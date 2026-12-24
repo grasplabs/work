@@ -27,6 +27,7 @@ import type { Question } from "./chat-turn.ts";
 import { resultLimits } from "./code-mode.ts";
 import { conversation, workspace } from "./durable-objects.ts";
 import { readableSources } from "./history-access.ts";
+import { noUsage } from "./models.ts";
 import { soulsOf } from "./teammate-access.ts";
 
 // One chat of a person's has another of their Souls do a part of its work,
@@ -118,12 +119,8 @@ const notReadable =
 
 /** What another chat's turn cost, as a call's result keeps it: the dollars alone, as its tokens are that chat's. */
 const costing = (total: number) => ({
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  totalTokens: 0,
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total },
+  ...noUsage,
+  cost: { ...noUsage.cost, total },
 });
 
 /** Whether all of `reads` may be read in the chat of `scope` too. */

@@ -161,6 +161,59 @@ const told = async (person: Person) =>
   );
 
 /**
+ * A routine's turn, once it stopped, which its person sent eight files to
+ * judge while it ran: the model answers `answer` of each.
+ */
+const readingEight = async (ann: Person, answer: string) => {
+  const files: string[] = [];
+  const first = pausedReply(says("One moment."), 3);
+  const lead: ProviderReply[] = [first.reply];
+  const provider = await answeringProvider((requests) => {
+    if (!sentText(requests.slice(-1)).includes("You read one document")) {
+      return lead.shift();
+    }
+    // Dear on the small model too: one such answer is past the limit.
+    return {
+      ...says(answer),
+      outputTokens: 10_000_000,
+    };
+  });
+  const { chats } = await routineOf(ann);
+  await own(ann).askRoutines(Date.now() + 2 * day);
+  await first.reached;
+  const [chat] = await chats();
+  const chatId = chat?.id ?? "";
+  for (let at = 0; at < 8; at += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- in order, as a person attaches them
+    const { id } = await ann.api.chats.attachFile(chatId, {
+      name: `${at}.txt`,
+      bytes: new TextEncoder().encode("Worked for 3 years."),
+    });
+    files.push(id);
+  }
+  // Sent while it works: it joins the turn nobody was there for.
+  await ann.api.chats.send(chatId, { text: "Rank these.", model, files });
+  lead.push(
+    toolStep("readAlone", {
+      files,
+      questions: [{ id: "years", question: "How long?", kind: "number" }],
+    }),
+    says("Four are read.")
+  );
+  first.release();
+  const tab = await openTab(ann.api.chats, chatId);
+  const why = await vi.waitFor(
+    () => {
+      const { stopped } = tab.state();
+      expect(stopped).not.toBeNull();
+      return stopped;
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  return { chatId, provider, tab, why };
+};
+
+/**
  * Until `person`'s object was told that a routine's answer was cut off by
  * what passes, for the `times`th time: the last message of its chat, after
  * `last`, that of the time before.
@@ -892,6 +945,123 @@ describe("a routine", slow, () => {
 
     expect(asked).toMatchObject({ state: "asks" });
     await expect(homeOf(ann)).resolves.toStrictEqual([asked]);
+  });
+
+  it("counts the files a Soul it asked read: both stop at 5 dollars, and no file is read after", async () => {
+    const ann = await member(idp);
+    const files: string[] = [];
+    const first = pausedReply(says("One moment."), 3);
+    const lead: ProviderReply[] = [
+      toolStep("askSoul", { soul: "Mia", task: "Rank them." }),
+      first.reply,
+    ];
+    // Dear on the small model too: one such answer is past the limit.
+    const provider = await answeringProvider((requests) =>
+      sentText(requests.slice(-1)).includes("You read one document")
+        ? {
+            ...says(JSON.stringify({ years: { answer: 3, quote: "3 years" } })),
+            outputTokens: 10_000_000,
+          }
+        : lead.shift()
+    );
+    const { chats } = await routineOf(ann);
+    const mia = await ann.api.teammates.create({
+      ...setup,
+      name: "Mia",
+      key: crypto.randomUUID(),
+    });
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await first.reached;
+    const [asked] = await ann.api.chats.listForSubject({
+      kind: "teammate",
+      id: mia.teammateId,
+    });
+    const there = asked?.id ?? "";
+    for (let at = 0; at < 40; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in order, as a person attaches them
+      const { id } = await ann.api.chats.attachFile(there, {
+        name: `${at}.txt`,
+        bytes: new TextEncoder().encode("Worked for 3 years."),
+      });
+      files.push(id);
+    }
+    await ann.api.chats.send(there, { text: "These.", model, files });
+    lead.push(
+      toolStep("readAlone", {
+        files,
+        questions: [{ id: "years", question: "How long?", kind: "number" }],
+      }),
+      says("Never asked.")
+    );
+    first.release();
+    const stopped = await told(ann);
+    const [chat] = await chats();
+    const why = await Promise.all(
+      [chat?.id ?? "", there].map(async (id) => {
+        const tab = await openTab(ann.api.chats, id);
+        return await vi.waitFor(
+          () => {
+            const { stopped: over } = tab.state();
+            expect(over).not.toBeNull();
+            return over?.code;
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+      })
+    );
+
+    expect({ stopped, why }).toMatchObject({
+      stopped: { state: "stopped", chatId: chat?.id },
+      why: ["agent.turn_spent", "agent.turn_spent"],
+    });
+    // The routine's one, the Soul's two, and the four files read at once.
+    expect(provider.requests).toHaveLength(7);
+  });
+
+  it("ends a long reading of files at the same 5 dollars, keeps what it read, and its person goes on from there", async () => {
+    const ann = await member(idp);
+    const { chatId, provider, tab, why } = await readingEight(
+      ann,
+      JSON.stringify({ years: { answer: 3, quote: "3 years" } })
+    );
+    const sent = provider.requests.length;
+    await ann.api.chats.continueTurn(chatId, { model });
+    await vi.waitFor(
+      () => {
+        expect(tab.shown().at(-1)?.text).toBe("Four are read.");
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const results = await toolResults(own(ann), chatId);
+    const { returned } = readResult(
+      results.find(({ tool }) => tool === "readAlone")?.text ?? ""
+    );
+    const read = z
+      .object({
+        note: z.array(z.string()),
+        files: z.array(z.object({ notRead: z.string().optional() })),
+      })
+      .parse(returned);
+    const wasRead = read.files.map(({ notRead }) => notRead === undefined);
+
+    expect(why).toMatchObject({ code: "agent.turn_spent" });
+    // The four read at once, and none after the first of them was paid for.
+    expect(read.note[0]).toContain("4 of 8 files weren't read");
+    expect(wasRead).toStrictEqual([
+      ...Array.from({ length: 4 }, () => true),
+      ...Array.from({ length: 4 }, () => false),
+    ]);
+    // The chat's two requests and the four files; then only the answer.
+    expect([sent, provider.requests.length]).toStrictEqual([6, 7]);
+  });
+
+  it("ends a reading at 5 dollars too where no answer could be used, and asks for none again", async () => {
+    const ann = await member(idp);
+    const { provider, why } = await readingEight(ann, "Three years, I think.");
+
+    expect(why).toMatchObject({ code: "agent.turn_spent" });
+    // The chat's two requests, and one for each of the four read at once.
+    expect(provider.requests).toHaveLength(6);
   });
 
   it("skips a time its Soul is paused, says so, and switches itself off after three", async () => {
