@@ -10,7 +10,9 @@ import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatAppPlanSchema,
   chatAskSchema,
+  chatDocumentSchema,
   chatSecretRequestSchema,
+  chatStepsSchema,
   shownVisibly,
   chatPlanSchema,
   chatProposedPlanSchema,
@@ -19,8 +21,6 @@ import {
   webSourceSchema,
 } from "@grasp-os/shared/chat";
 import type {
-  ChatAppPlanned,
-  ChatAsked,
   ChatSecretRequest,
   ChatCode,
   ChatPlan,
@@ -32,6 +32,7 @@ import type {
   ChatReplyEnd,
   ChatReplyUsage,
   ChatSoul,
+  ChatSteps,
   ChatToolCall,
 } from "@grasp-os/shared/chat";
 import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
@@ -51,8 +52,10 @@ import {
   proposeRoutineName,
   proposeSoulName,
   rememberName,
+  showStepsName,
   showThinkingName,
   writeAppPlanName,
+  writeDocumentName,
 } from "./agent-messages.ts";
 import { contextWindowOf, modelFailureOf } from "./models.ts";
 
@@ -79,6 +82,15 @@ const thinkingOf = (message: ToolResultMessage): ThinkingStep | undefined => {
   }
   const step = thinkingStepSchema.safeParse(message.details);
   return step.success ? step.data : undefined;
+};
+
+/** The steps a call of `showSteps` showed (agent-task.ts); none for any other result. */
+const stepsOf = (message: ToolResultMessage): { steps?: ChatSteps } => {
+  if (message.toolName !== showStepsName || message.isError) {
+    return {};
+  }
+  const shown = chatStepsSchema.safeParse(message.details);
+  return shown.success ? { steps: shown.data.steps } : {};
 };
 
 /**
@@ -228,21 +240,21 @@ const toolsOf = (message: AssistantMessage, chars?: number): ChatToolCall[] =>
   });
 
 /**
- * The questions a response asked the person (`askQuestions`), as the tool
- * took them: its first call the tool took; none when it asked none, or
- * only in shapes the tool refused (the model was told why).
+ * The calls of `tool` in a response that the tool took, as it took them,
+ * oldest first: one outside `schema` it refused (the model was told why).
  */
-const askedOf = (message: AssistantMessage): ChatAsked | undefined => {
-  for (const part of message.content) {
-    if (part.type === "toolCall" && part.name === "askQuestions") {
-      const ask = chatAskSchema.safeParse(part.arguments);
-      if (ask.success) {
-        return { callId: part.id, ...ask.data };
-      }
+const takenOf = <T extends object>(
+  message: AssistantMessage,
+  tool: string,
+  schema: z.ZodType<T>
+): (T & { callId: string })[] =>
+  message.content.flatMap((part) => {
+    if (part.type !== "toolCall" || part.name !== tool) {
+      return [];
     }
-  }
-  return undefined;
-};
+    const call = schema.safeParse(part.arguments);
+    return call.success ? [{ callId: part.id, ...call.data }] : [];
+  });
 
 /**
  * What a plan names its chat after, as a first question names it after
@@ -251,25 +263,11 @@ const askedOf = (message: AssistantMessage): ChatAsked | undefined => {
 export const planNameOf = ({ parts }: ChatPlan): string | undefined =>
   (parts.find(({ kind }) => kind === "app") ?? parts[0])?.name;
 
-/**
- * The plan a response proposed (`proposePlan`), as the tool took it: its
- * first call the tool took; none when it proposed none, or only in shapes
- * the tool refused (the model was told why).
- */
+/** The plan a response proposed (`proposePlan`): its first call the tool took. */
 export const proposedOf = (
   message: AssistantMessage,
   schema: typeof chatPlanSchema = chatProposedPlanSchema
-): ChatPlanned | undefined => {
-  for (const part of message.content) {
-    if (part.type === "toolCall" && part.name === "proposePlan") {
-      const plan = schema.safeParse(part.arguments);
-      if (plan.success) {
-        return { callId: part.id, ...plan.data };
-      }
-    }
-  }
-  return undefined;
-};
+): ChatPlanned | undefined => takenOf(message, "proposePlan", schema)[0];
 
 /**
  * The plan a response shows: the one it proposed, else an App's without
@@ -280,44 +278,16 @@ const plannedOf = (message: AssistantMessage): ChatPlanned | undefined =>
   proposedOf(message) ?? proposedOf(message, chatPlanSchema);
 
 /**
- * The plan of a change to an App a response wrote in Plan mode
- * (`writeAppPlan`), as the tool took it: its last call the tool took;
- * none when it wrote none.
- */
-const appPlannedOf = (
-  message: AssistantMessage
-): ChatAppPlanned | undefined => {
-  let written: ChatAppPlanned | undefined;
-  for (const part of message.content) {
-    if (part.type === "toolCall" && part.name === writeAppPlanName) {
-      const plan = chatAppPlanSchema.safeParse(part.arguments);
-      if (plan.success) {
-        written = { callId: part.id, ...plan.data };
-      }
-    }
-  }
-  return written;
-};
-
-/**
- * The Soul a response proposed (`proposeSoul`), as the tool took it: its
- * last call the tool took, read as the yes reads it (`soulProposalSchema`),
- * so the card shows exactly what gets made; and what was made of it, once
- * it was.
+ * The Soul a response proposed (`proposeSoul`): its last call the tool took,
+ * read as the yes reads it (`soulProposalSchema`), so the card shows exactly
+ * what gets made; and what was made of it, once it was.
  */
 const soulOf = (
   id: number,
   message: AssistantMessage,
   made: CardStates["soulMade"] | undefined
 ): ChatSoul | undefined => {
-  const proposed = message.content.flatMap((part) => {
-    if (part.type !== "toolCall" || part.name !== proposeSoulName) {
-      return [];
-    }
-    const soul = soulProposalSchema.safeParse(part.arguments);
-    return soul.success ? [{ callId: part.id, ...soul.data }] : [];
-  });
-  const last = proposed.at(-1);
+  const last = takenOf(message, proposeSoulName, soulProposalSchema).at(-1);
   const soul = made?.(id);
   return last === undefined || soul === undefined
     ? last
@@ -387,19 +357,23 @@ const cardsOf = (
   cards?: CardStates
 ): Pick<
   Extract<ChatMessage, { role: "assistant" }>,
-  "asked" | "planned" | "appPlan" | "secretRequest" | "soul"
+  "asked" | "planned" | "appPlan" | "documents" | "secretRequest" | "soul"
 > => {
   const secretRequest =
     cards === undefined ? undefined : secretCardOf(id, message, cards);
-  const asked = askedOf(message);
+  const [asked] = takenOf(message, "askQuestions", chatAskSchema);
   const planned = plannedOf(message);
-  const appPlan = appPlannedOf(message);
+  // Written again, the last is the plan.
+  const appPlan = takenOf(message, writeAppPlanName, chatAppPlanSchema).at(-1);
+  // One of a call that never ran, or was refused, has a failed result.
+  const documents = takenOf(message, writeDocumentName, chatDocumentSchema);
   const soul = soulOf(id, message, cards?.soulMade);
   return {
     ...(secretRequest === undefined ? {} : { secretRequest }),
     ...(asked === undefined ? {} : { asked }),
     ...(planned === undefined ? {} : { planned }),
     ...(appPlan === undefined ? {} : { appPlan }),
+    ...(documents.length === 0 ? {} : { documents }),
     ...(soul === undefined ? {} : { soul }),
   };
 };
@@ -487,6 +461,14 @@ const usageOf = ({
         contextWindow: contextWindowOf(model) ?? null,
       };
 
+/** Whether a response called `showSteps` or `writeDocument`, whose text is a progress note. */
+const hasTaskCall = (message: AssistantMessage): boolean =>
+  message.content.some(
+    (part) =>
+      part.type === "toolCall" &&
+      (part.name === showStepsName || part.name === writeDocumentName)
+  );
+
 /** A response being written, as the person sees it so far, thought for `thinkingMs` so far. */
 export const partialOf = (
   message: AssistantMessage,
@@ -497,6 +479,7 @@ export const partialOf = (
   tools: toolsOf(message, chatToolPreviewChars),
   reasoning: thoughtOf(message),
   ...(thinkingMs === undefined ? {} : { thinkingMs }),
+  ...(hasTaskCall(message) ? { taskCall: true } : {}),
 });
 
 /**
@@ -570,6 +553,7 @@ export const chatMessageOf = (
       ...(reasoning === undefined ? {} : { reasoning }),
       ...(asking ? cardsOf(id, message, cards) : {}),
       ...endOf(message),
+      ...(hasTaskCall(message) ? { taskCall: true } : {}),
       ...(usage === undefined ? {} : { usage }),
       ...(message.durationMs === undefined
         ? {}
@@ -592,6 +576,7 @@ export const chatMessageOf = (
       ...(saved === undefined ? {} : { saved }),
       ...(connectorProposal === undefined ? {} : { connectorProposal }),
       ...routineOf(message),
+      ...stepsOf(message),
       ...webPagesOf(message),
     };
   }

@@ -34,7 +34,9 @@ import { conversation } from "./durable-objects.ts";
 //   call's or a confirmed held call's;
 // - an App's answer, when the App may read through such a connection
 //   (app-provenance.ts `sourcesOf`), as connect lets it for the person
-//   the chat acts for (agent-apps.ts).
+//   the chat acts for (agent-apps.ts);
+// - another chat of the person's that is marked, when it asks this one for
+//   a part of its work or answers it (chat-ask-soul.ts).
 // Rows of an App's table only the person may read (an `owner` table, a
 // read row rule) don't mark yet: GRA-1932.
 // Their own instruction file, their own agent's instructions and
@@ -91,7 +93,7 @@ import { conversation } from "./durable-objects.ts";
 //   keeps a `purpose` they read: GRA-1918.
 
 /** What handed restricted content to a chat. */
-export type PrivateRead = "recall" | "connection";
+export type PrivateRead = "recall" | "connection" | "soul";
 
 /** The chat a scope names, as its own object keeps it. */
 type ChatScope = Pick<

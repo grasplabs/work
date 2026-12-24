@@ -332,6 +332,7 @@ const stops = new Set<string>([
   "person_inactive",
   "unreadable",
   "overdue",
+  "spent",
   "lost",
   "held_unheard",
 ] satisfies TurnStop[]);
@@ -723,6 +724,7 @@ export const storedInChat = async (
       lastMessageId: ids.at(-1),
       lastAnswerId: answers.at(-1) ?? null,
       lastAt: now,
+      asks: false,
     },
     []
   );

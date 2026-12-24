@@ -59,6 +59,7 @@ import type {
   ChatPartial,
   ChatPictureType,
   ChatQueued,
+  ChatStop,
 } from "@grasp-os/shared/chat";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -85,6 +86,7 @@ import {
 } from "./agent-connections.ts";
 import type { TurnGuard } from "./agent-conversation.ts";
 import { isMessage, showThinkingName } from "./agent-messages.ts";
+import { readAlone } from "./agent-read-alone.ts";
 import { rememberTool } from "./agent-remember.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
@@ -109,16 +111,18 @@ import {
   changedConnections,
   questionContent,
   questionText,
-  recallTextOf,
   relayedStream,
   requestRefusal,
   runPart,
+  runTextOf,
   withhold,
 } from "./chat-agent.ts";
+import { askSoul, SoulAnswered, waitsForAsk } from "./chat-ask-soul.ts";
 import type { Audience } from "./chat-audiences.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { ChatCodeRuns, CodeRunOpening } from "./chat-code-runs.ts";
 import {
+  isAskedKey,
   isRoutineKey,
   isSecretAnswer,
   ProfileEntry,
@@ -150,6 +154,7 @@ import { viewedSubject } from "./chat-subjects.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
+import { turnStopError, turnStopReason } from "./chat-turn.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
@@ -171,7 +176,13 @@ import {
   modelCredentialSchema,
   sameCredential,
 } from "./model-transport-connect.ts";
-import { inputTokens, modelFailureOf, models } from "./models.ts";
+import {
+  failurePasses,
+  inputTokens,
+  modelFailureOf,
+  models,
+  noUsage,
+} from "./models.ts";
 import type { AdmittedSession, AgentModel } from "./models.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
@@ -347,8 +358,12 @@ export interface TurnShown {
   running: boolean;
   queued: ChatQueued[];
   waiting: ModelWait | null;
+  /** Why the chat's last turn stopped short, if core stopped it (`#settle`). */
+  stopped: ChatStop | null;
   /** Whether the chat's last turn ended cut off (`cutOffIn`). */
   cutOff: boolean;
+  /** Whether what cut it off passes by itself (models.ts `failurePasses`). */
+  passes: boolean;
 }
 
 /** One question of a chat, as its Workspace hands it over. */
@@ -380,6 +395,8 @@ export interface TurnRequest {
     make?: ChatMake;
     /** Build it, said to the chat's plan: what core made of it (`ChatsApi.build`). */
     built?: QuestionBuilt;
+    /** The run its words rest on, where another chat of its person's asked it (agent-conversation.ts `#takeHanded`). */
+    handed?: string;
     /**
      * Asked in Plan mode (`ChatQuestion.planMode`): it reads what Plan
      * mode asks with it, and its entry keeps that it was. Its turn's
@@ -414,6 +431,12 @@ export interface TurnRequest {
   continues?: {
     after?: EntryId;
   };
+  /**
+   * What the chat had cost before a turn nobody is there for, in US dollars,
+   * as the turn was claimed (`#submit`): what it may cost itself
+   * (`unattendedMostUsd`) counts from there.
+   */
+  spentBefore?: number;
   /** A chat others share, which reads only what they all may. */
   shared: boolean;
   /**
@@ -460,6 +483,7 @@ export type TurnStop =
   | "teammate_paused"
   | "unreadable"
   | "overdue"
+  | "spent"
   | "lost"
   | "held_unheard";
 
@@ -657,7 +681,8 @@ const decisionQueued = async (
 
 /**
  * Most a turn pi runs may go without pi committing anything (a word, a
- * step, a result) before it is stopped as overdue (`#watchdog`): past the
+ * step, a result), or a tool of it asking a model for more, before it is
+ * stopped as overdue (`#watchdog`): past the
  * gateway's 15 minutes for one request, which streams as it goes, and any
  * code run's limit. A turn that keeps going is never stopped for it.
  */
@@ -665,6 +690,13 @@ const turnIdleMs = 20 * 60_000;
 
 /** Most a turn may run however it goes: a turn calling tools without end. */
 const turnMostMs = 4 * 60 * 60_000;
+
+/**
+ * Most a turn nobody is there for (`AgentScope.unattended`) may cost, in
+ * US dollars at list prices: it stops before its next request, for its
+ * person to continue. That turn is theirs, so it has no such end.
+ */
+const unattendedMostUsd = 5;
 
 /** Most reading who pays for a queued question may take (`queueQuestion`). */
 const payerReadMs = 10_000;
@@ -785,6 +817,15 @@ const tapped = (
  */
 const cutOffTooOften = "Restarts cut the turn off too often for it to go on.";
 
+/** Why a settled turn stopped short, as its person reads it; null when it didn't. */
+const settledStop = (
+  chatId: TurnRequest["scope"]["chatId"],
+  end: TurnEnd | undefined
+): ChatStop | null =>
+  end?.stopped === undefined
+    ? null
+    : turnStopReason(chatId, turnStopError(end.stopped));
+
 /**
  * Why a turn that ended as `end` failed, for its record: what stopped it
  * (`TurnStop`), restarts, or the gateway's code for its failure (models.ts
@@ -852,6 +893,36 @@ const CaptureDoc = defineDocFamily<TurnCapture, TurnCapture>({
   initial: (owed) => owed,
   checkpointWhen: () => true,
 });
+
+/** What a turn another chat of its person's asked came to, for that chat (chat-ask-soul.ts). */
+interface AskedEnd extends JsonObject {
+  /** What it cost, in US dollars. */
+  usd: number;
+  /** Why it stopped short, in core's own words; null when it didn't. */
+  why: string | null;
+}
+
+/**
+ * Kept as such a turn settles (`#settle`), by its turn's ID: who asked may
+ * look only once its person has said something else there, whose turn takes
+ * its place in `TurnDoc`.
+ */
+const AskedEndDoc = defineDocFamily<AskedEnd, AskedEnd>({
+  kind: "grasp.asked-end",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: (end) => end,
+  checkpointWhen: () => true,
+});
+
+/** Why a turn that ended as `end` stopped short, for the chat that asked it. */
+const whyShort = (end: TurnEnd | undefined): string | null => {
+  if (end?.stopped !== undefined) {
+    return turnStopError(end.stopped).message;
+  }
+  return end?.outcome === "cancelled" ? "The person stopped it there." : null;
+};
 
 /**
  * What a sequential tool of the turn's may ask its person, by the signal it
@@ -934,6 +1005,7 @@ const questionInput = (
     | "make"
     | "built"
     | "plan"
+    | "handed"
     | "key"
   >,
   reactions: readonly Reaction[],
@@ -952,9 +1024,11 @@ const questionInput = (
       built: question.built,
       plan: question.plan,
       routine: isRoutineKey(question.key),
+      asked: isAskedKey(question.key),
     },
     connected,
-    reactions.length === 0 ? undefined : reactionsNoteText(reactions)
+    reactions.length === 0 ? undefined : reactionsNoteText(reactions),
+    question.handed
   ),
   entry: {
     kind: questionKind,
@@ -985,6 +1059,8 @@ const questionInput = (
       // Its page's key: with the question, never in its content.
       ...(question.key === undefined ? {} : { key: question.key }),
       ...(question.typed === undefined ? {} : { typed: question.typed }),
+      // Whose words they are: the run they rest on, of another chat.
+      ...(question.handed === undefined ? {} : { handed: question.handed }),
       // Shown with the question, as asked in Plan mode.
       ...(question.plan === undefined ? {} : { plan: true }),
       // Shown with the person's Build it, as what it built.
@@ -1032,7 +1108,8 @@ const questionTextSchema = z.string();
  * What a question's entry keeps besides its message: the files it carries,
  * what its Build it built, its recall's call, so the chat shows the recall
  * as a step of its own, the key its page sent it with (`key`), what of it
- * its person typed (`typed`), whether it was asked in Plan mode (`plan`),
+ * its person typed (`typed`), the run its words rest on where another chat
+ * of theirs asked it (`handed`), whether it was asked in Plan mode (`plan`),
  * and the reactions it told the model of (`reactions`). Each read on its
  * own: one that doesn't parse is left out alone, never the others with it,
  * and a `typed` that doesn't says they typed nothing. Only the shape this
@@ -1048,6 +1125,7 @@ export const questionDataOf = (
   queued?: true;
   key?: string;
   typed?: string;
+  handed?: string;
   plan?: true;
   reactions?: ToldReactions;
 } => {
@@ -1061,6 +1139,7 @@ export const questionDataOf = (
   const recall = questionRecallSchema.safeParse(field("recall"));
   const key = questionTextSchema.safeParse(field("key"));
   const typed = field("typed");
+  const handed = questionTextSchema.safeParse(field("handed"));
   const reactions = toldReactionsSchema.safeParse(field("reactions"));
   return {
     files: files.success ? files.data : [],
@@ -1072,18 +1151,10 @@ export const questionDataOf = (
     ...(typed === undefined
       ? {}
       : { typed: typeof typed === "string" ? typed : "" }),
+    ...(handed.success ? { handed: handed.data } : {}),
     ...(field("plan") === true ? { plan: true as const } : {}),
     ...(reactions.success ? { reactions: reactions.data } : {}),
   };
-};
-
-const noUsage = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  totalTokens: 0,
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
 /**
@@ -1435,11 +1506,11 @@ const unansweredShown = (entry: EntryRecord): ShownMessage[] => {
 
 /**
  * Whether a run went on by itself from a response the model's limit cut
- * off, `later` the entries after it: what it was told then (chat-agent.ts
- * `goOnText`), pi's plain input, comes before anything else of the turn or
- * the next. pi keeps it in the response's own commit, after the writes that
- * waited in its queue (a note, a summary). Unknown (`undefined`) while
- * `later` holds neither.
+ * off, or that left steps of its list open, `later` the entries after it:
+ * what it was told then (chat-agent.ts `onYield`), pi's plain input, comes
+ * before anything else of the turn or the next. pi keeps it in the
+ * response's own commit, after the writes that waited in its queue (a note,
+ * a summary). Unknown (`undefined`) while `later` holds neither.
  */
 const wentOnIn = (later: readonly EntryRecord[]): boolean | undefined => {
   const next = later.find(
@@ -1459,7 +1530,7 @@ const shownResponse = (
   message: AssistantMessage,
   wentOn: boolean
 ): AssistantMessage =>
-  message.stopReason === "length"
+  wentOn || message.stopReason === "length"
     ? {
         ...message,
         content: message.content.filter(
@@ -1510,10 +1581,14 @@ const shownOf = (entry: EntryRecord, wentOn: boolean): ShownMessage[] => {
   }
   if (entry.kind === questionKind && message.role === "user") {
     const { recall, ...details } = questionDataOf(entry.data);
-    const recalled = recall === undefined ? undefined : recallTextOf(message);
+    const recalled =
+      recall === undefined ? undefined : runTextOf(message, "recall");
     return [
       {
-        message: { ...message, content: questionText(message) },
+        message: {
+          ...message,
+          content: runTextOf(message, "handed") ?? questionText(message),
+        },
         ...details,
       },
       ...(recall === undefined || recalled === undefined
@@ -1692,6 +1767,9 @@ const stopOf = (error: unknown): TurnStop => {
     case "agent.held_unheard": {
       return "held_unheard";
     }
+    case "agent.turn_spent": {
+      return "spent";
+    }
     case "agent.turn_lost": {
       return "lost";
     }
@@ -1860,18 +1938,21 @@ const cutShort = async (
   return false;
 };
 
-/**
- * Whether `entry` is a response the model's limit cut off that its run went
- * on from (`wentOnIn`), as the entries after it say.
- */
+/** Whether `entry` is a response whose run may have gone on from it (`wentOnIn`). */
+const mayHaveGoneOn = (entry: EntryRecord): boolean => {
+  const [message] = entry.model ?? [];
+  return (
+    entry.kind === "pi.assistant" &&
+    message?.role === "assistant" &&
+    (message.stopReason === "length" || message.stopReason === "stop")
+  );
+};
+
+/** Whether the run of response `entry` went on from it (`wentOnIn`), as pi's log says after it. */
 const wentOnFrom = async (
   conversation: Conversation,
   entry: EntryRecord
 ): Promise<boolean> => {
-  const [message] = entry.model ?? [];
-  if (message?.role !== "assistant" || message.stopReason !== "length") {
-    return false;
-  }
   let cursor: Cursor | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- page after page, rare
@@ -1915,6 +1996,9 @@ const shownIn = async (
     return [];
   }
   const shown: ShownMessage[][] = [];
+  // Newest first, the entries read so far are the ones after `entry`: what
+  // the last of them that says anything says of it (`wentOnIn`).
+  let readBefore: boolean | undefined;
   let cursor: Cursor | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- page after page
@@ -1930,13 +2014,22 @@ const shownIn = async (
       cursor,
       context
     );
-    for (const entry of page.items) {
+    for (const [index, entry] of page.items.entries()) {
+      const wentOn =
+        range.order === "ascending"
+          ? wentOnIn(page.items.slice(index + 1))
+          : readBefore;
+      readBefore = wentOnIn([entry]) ?? readBefore;
       const messages =
         // oxlint-disable-next-line no-await-in-loop -- rare: a response cut short
         (await cutShort(conversation, through, entry))
           ? []
-          : // oxlint-disable-next-line no-await-in-loop -- rare: one cut off
-            shownOf(entry, await wentOnFrom(conversation, entry));
+          : shownOf(
+              entry,
+              mayHaveGoneOn(entry) &&
+                // oxlint-disable-next-line no-await-in-loop -- rare: an answer at a page's edge
+                (wentOn ?? (await wentOnFrom(conversation, entry)))
+            );
       if (messages.length > 0) {
         shown.push(messages);
         if (shown.length >= limit) {
@@ -2358,7 +2451,7 @@ export class ChatHarness {
    */
   async run(
     request: TurnRequest,
-    taken?: () => void,
+    taken?: (fresh: boolean) => void,
     admitted?: AdmittedSession
   ): Promise<TurnEnd> {
     if (isAgentSetup(request)) {
@@ -2382,7 +2475,7 @@ export class ChatHarness {
    */
   async #follow(
     request: TurnRequest,
-    taken?: () => void,
+    taken?: (fresh: boolean) => void,
     admitted?: AdmittedSession
   ): Promise<TurnEnd> {
     const taking = this.#taking;
@@ -2488,11 +2581,11 @@ export class ChatHarness {
    */
   async #take(
     request: TurnRequest,
-    taken?: () => void,
+    taken?: (fresh: boolean) => void,
     admitted?: AdmittedSession
   ): Promise<TurnEnd> {
-    const submission = await this.#question(request, admitted);
-    taken?.();
+    const { submission, fresh } = await this.#question(request, admitted);
+    taken?.(fresh);
     // After the submit: a stop that came before it was kept, and one that
     // comes after it stops the run itself. A stopped turn takes no question
     // queued into it: one sent meanwhile is asked on its own.
@@ -2672,7 +2765,7 @@ export class ChatHarness {
   async #question(
     request: TurnRequest,
     admitted?: AdmittedSession
-  ): Promise<Submission> {
+  ): Promise<{ submission: Submission; fresh: boolean }> {
     const placed = await this.submissionFor(request.turnId);
     try {
       const id = placed?.id ?? (await this.#submit(request, admitted));
@@ -2680,7 +2773,7 @@ export class ChatHarness {
       if (submission === undefined) {
         throw new Error(`Turn ${request.turnId} has no submission`);
       }
-      return submission;
+      return { submission, fresh: placed === undefined };
     } catch (error) {
       await this.#settle(request.turnId);
       throw error;
@@ -2710,6 +2803,7 @@ export class ChatHarness {
     // read up to, later, in the background (`#record`).
     const newest = end === undefined ? undefined : await this.#newest();
     const upTo = newest?.id;
+    const asked = await this.#askedEndOf(turnId, end);
     const settled = await this.#conversation.commit(async (tx) => {
       const turn = await tx.doc(TurnDoc);
       const settling = requestOf(turn);
@@ -2732,9 +2826,15 @@ export class ChatHarness {
         await tx.doc(CaptureDoc, turnId, owed);
         turn.captureOwed = true;
       }
+      if (asked !== undefined) {
+        await tx.doc(AskedEndDoc, turnId, asked);
+      }
       return { request: settling, waitedMs: turn.waitedMs };
     }, context);
     const request = settled?.request ?? null;
+    if (request !== null) {
+      this.#host.show({ stopped: settledStop(request.scope.chatId, end) });
+    }
     // A `run` frees its claim however its record stood; the sync only the
     // turn it settled. After a restart, clearing a held write can tell the
     // list the turn runs before a sync sees it. Tell it again on release.
@@ -3022,37 +3122,50 @@ export class ChatHarness {
     // Where a continue's own entries begin: after the chat's newest now.
     const newest = continues ? await this.#newest() : undefined;
     const last = continues ? await this.#lastTurnInput() : undefined;
-    const kept: TurnRequest = continues
-      ? { ...request, continues: { ...request.continues, after: newest?.id } }
-      : request;
     // Keep the prior accepted turn durably on `TurnDoc.previous` while this
     // turn is claimed and not yet submitted to pi, so a failure or restart
     // before submission restores what a continue or ask-again is held to.
     const before = await this.#harness.snapshot(TurnDoc, context);
-    const beforeId =
-      before === undefined ? undefined : requestOf(before)?.turnId;
+    const prior = before === undefined ? undefined : requestOf(before);
+    const beforeId = prior?.turnId;
+    // A continue counts on from where the turn it picks up began.
+    const counted: TurnRequest =
+      request.scope.unattended === true
+        ? {
+            ...request,
+            spentBefore: continues ? prior?.spentBefore : await this.#spent(),
+          }
+        : request;
+    const kept: TurnRequest = continues
+      ? { ...counted, continues: { ...counted.continues, after: newest?.id } }
+      : counted;
     const beforeAccepted =
       beforeId !== undefined &&
       (await this.submissionFor(beforeId)) !== undefined;
     await this.#conversation.commit(async (tx) => {
       // The turn's record, before anything else of it: a fresh one.
       const turn = await tx.doc(TurnDoc);
+      const was = requestOf(turn);
+      const prevId = was?.turnId;
       // A continue only of a turn cut off, checked in the commit that
       // claims the turn after it; one a restart cut off before its submit
-      // holds the record already, claimed as that check allowed.
+      // holds the record already, claimed as that check allowed. With nobody
+      // there (a routine's) only of one nobody was there for either: what its
+      // person asked is theirs to go on with, whatever their object kept of it.
       if (
         continues &&
-        requestOf(turn)?.turnId !== request.turnId &&
-        !cutOffIn(
-          turn,
-          await tx.doc(StoppedDoc),
-          await tx.doc(LiveDoc, this.#conversation.id),
-          last
-        )
+        prevId !== request.turnId &&
+        ((request.scope.unattended === true &&
+          was?.scope.unattended !== true) ||
+          !cutOffIn(
+            turn,
+            await tx.doc(StoppedDoc),
+            await tx.doc(LiveDoc, this.#conversation.id),
+            last
+          ))
       ) {
         throw agentErrors.create("agent.nothing_to_continue");
       }
-      const prevId = requestOf(turn)?.turnId;
       if (prevId !== request.turnId) {
         if (prevId === undefined) {
           turn.previous = null;
@@ -3068,7 +3181,7 @@ export class ChatHarness {
       turn.waitedMs = 0;
     }, context);
     try {
-      return await this.#setUpAndSubmit(request, admitted);
+      return await this.#setUpAndSubmit(counted, admitted);
     } catch (error) {
       // A turn that never reached pi gives the one before it its record
       // back: a continue leaves the chat as cut off as it was, for the
@@ -3141,6 +3254,12 @@ export class ChatHarness {
     // asks it again (`withheld`).
     const { withheld } = await this.#setUpGuard(request.scope);
     await this.#withholdNow(withheld);
+    // What another chat handed over (chat-ask-soul.ts) is never put in again,
+    // nor for the first time, once what it rests on may no longer be read.
+    const { handed } = request.question;
+    if (!continues && handed !== undefined && withheld.includes(handed)) {
+      throw agentErrors.create("agent.history_revoked");
+    }
     const turn = this.#codeTurn(request);
     const { messages, entries, contributions } =
       await this.#conversation.context(context);
@@ -3578,6 +3697,7 @@ export class ChatHarness {
     this.#active = turnId;
     if ((await this.submissionFor(turnId)) === undefined) {
       await this.#restore(turnId);
+      this.#host.show({ stopped: null });
       return;
     }
     await this.#settle(turnId, {
@@ -3676,6 +3796,33 @@ export class ChatHarness {
   /** What the turn's tool asks its person now, if it sleeps on their answer. */
   asks(): AskKind | undefined {
     return this.#askTask()?.kind;
+  }
+
+  /** The calls that sleep until a Soul they asked may be done (chat-ask-soul.ts), each with the key it sleeps on. */
+  #soulWaits(): { taskId: TaskId; key: string }[] {
+    return Object.values(this.#tasks.tasks).flatMap((node) =>
+      node.conversationId === this.#conversation.id &&
+      !node.abortRequested &&
+      node.state.status === "sleeping"
+        ? (node.state.signals ?? []).flatMap(({ signal, key }) =>
+            signal === SoulAnswered.name ? [{ taskId: node.id, key }] : []
+          )
+        : []
+    );
+  }
+
+  /** Has the call that waits for ask `id` look at how it stands, if one sleeps. */
+  async soulAnswered(id: string): Promise<void> {
+    const wait = this.#soulWaits().find(({ key }) => waitsForAsk(key, id));
+    if (wait !== undefined) {
+      await this.#harness.signal(
+        wait.taskId,
+        SoulAnswered,
+        wait.key,
+        {},
+        context
+      );
+    }
   }
 
   async heldAsk(personId: string): Promise<HeldAsk | undefined> {
@@ -4257,12 +4404,13 @@ export class ChatHarness {
   }
 
   /**
-   * Stops the turn under way once pi has committed nothing for
+   * Stops the turn under way once it has made no progress for
    * `turnIdleMs`, or it has run `turnMostMs`: it ends as overdue, as a
    * turn its guard stopped ends, rather than keeping its chat busy without
-   * end. A run parked on its person's decision (`#parked`) isn't one:
-   * nothing works for it while it waits, however long, and its time runs
-   * again from when it goes on (`#runningSince`).
+   * end. A run parked on its person's decision (`#parked`) or asleep until
+   * a Soul it asked is done (`#soulWaits`), whose own turn ends by itself,
+   * isn't one: nothing works for it while it waits, however long, and its
+   * time runs again from when it goes on (`#runningSince`).
    */
   async #watchdog(): Promise<void> {
     try {
@@ -4276,6 +4424,7 @@ export class ChatHarness {
         turn.ended ||
         !this.#running ||
         this.#parked() ||
+        this.#soulWaits().length > 0 ||
         turnId !== this.#active
       ) {
         return;
@@ -4350,11 +4499,18 @@ export class ChatHarness {
    * task that waits on a held write ends, the run's time runs again from
    * when it goes on (`#runningSince`); and whenever it starts or ends, the
    * chat's pages and list read it as waiting, or working again (`#sync`).
-   * Within pi's commit: it only records it.
+   * Its time runs again too once a Soul it asked may be done, while the
+   * chat goes on showing it as working. Within pi's commit: it only
+   * records it.
    */
   #tasksChanged(graph: TaskGraph): void {
     const parked = this.#parked();
+    const asleep = this.#soulWaits().length > 0;
     this.#tasks = graph;
+    if (asleep && this.#soulWaits().length === 0) {
+      this.#runningSince = Date.now();
+      this.#progressAt = Date.now();
+    }
     if (parked === this.#parked()) {
       return;
     }
@@ -4721,6 +4877,47 @@ export class ChatHarness {
     return guard;
   }
 
+  /**
+   * What the chat cost so far, in US dollars, as pi keeps it with each answer
+   * and result, through a restart too: its own model requests, those of a
+   * tool that asked a model itself (agent-read-alone.ts), and the chats it
+   * asked for a part of its work (chat-ask-soul.ts).
+   */
+  async #spent(): Promise<number> {
+    const { models: own, tools } = await this.#harness.usage(context);
+    return [...Object.values(own), ...Object.values(tools)].reduce(
+      (sum, { cost }) => sum + cost.total,
+      0
+    );
+  }
+
+  /** What turn `turnId` comes to as it settles with `end`, where another chat asked it. */
+  async #askedEndOf(
+    turnId: string,
+    end: TurnEnd | undefined
+  ): Promise<AskedEnd | undefined> {
+    const request = await this.#requestNow();
+    return isAskedKey(request?.question.key)
+      ? { usd: await this.spentIn(turnId), why: whyShort(end) }
+      : undefined;
+  }
+
+  /** What the settled turn `turnId`, which another chat asked, came to (`AskedEndDoc`): none for one pi never had. */
+  async askedEnd(turnId: string): Promise<Readonly<AskedEnd> | undefined> {
+    return await this.#harness.snapshot(AskedEndDoc, turnId, context);
+  }
+
+  /**
+   * What turn `turnId`, which nobody is there for, cost so far, in US dollars:
+   * nothing once another took its place in the chat's record.
+   */
+  async spentIn(turnId: string): Promise<number> {
+    const request = await this.#requestNow();
+    return request?.turnId === turnId
+      ? (await this.#spent()) - (request.spentBefore ?? 0)
+      : 0;
+  }
+
   /** What the turn's scripts and the model's own calls run with. */
   #codeTurn(request: TurnRequest): CodeTurn {
     const env = this.#env;
@@ -4841,6 +5038,15 @@ export class ChatHarness {
         return undefined;
       }
     };
+    // What a turn nobody is there for may cost, `usd` under way with it.
+    const affords = async (usd: number) => {
+      if (
+        scope.unattended === true &&
+        (await this.spentIn(request.turnId)) + usd >= unattendedMostUsd
+      ) {
+        throw agentErrors.create("agent.turn_spent");
+      }
+    };
     // The turn's guard: no request while the write it held waits, and what
     // the chat may read now, asked before each request and each summary.
     // One that stops the turn is its answer, as one that can't be read is:
@@ -4857,6 +5063,7 @@ export class ChatHarness {
         if (teammateRefused !== undefined) {
           throw teammateRefused;
         }
+        await affords(0);
         this.#withheldSeen = checked.withheld;
         return new Set(checked.withheld);
       },
@@ -4901,6 +5108,20 @@ export class ChatHarness {
       reader: this.#harness,
       conversationId: this.#conversation.id,
     });
+    // The same guard for what a tool of the turn asks a model: one that
+    // stops the turn has it ask nothing. Whom the chat is with is read here,
+    // as no request of the turn's own does while a tool is at work.
+    const mayAsk = async () => {
+      await teammate();
+      const stop = await requestRefusal(guard, reader(), context);
+      if (stop !== undefined) {
+        guard.stop(stop);
+        throw stop;
+      }
+      // pi sees nothing of a tool at work, and one that goes on to its next
+      // request isn't overdue (`#watchdog`).
+      this.#progressAt = Date.now();
+    };
     const asking = guardedStream(guard, reader, context, sending);
     this.#models.setProvider(
       createProvider({
@@ -4981,6 +5202,25 @@ export class ChatHarness {
                 waited
               ),
             }),
+        ...(request.context.helpers === undefined
+          ? {}
+          : {
+              askSoul: askSoul(
+                turn,
+                request.context.helpers,
+                {
+                  model: request.question.model,
+                  ...(request.question.effort === undefined
+                    ? {}
+                    : { effort: request.question.effort }),
+                  // The deployment's own is what a question that names none has.
+                  ...(request.modelKey.credential === "platform"
+                    ? {}
+                    : { credential: request.modelKey.credential }),
+                },
+                request.turnId
+              ),
+            }),
         // Only where the answer reaches the person alone, in a turn they
         // started (`personal`, workspace.ts `answersAlone`): their own chat
         // in Grasp's app, or their direct message on a chat app (GRA-1920),
@@ -4994,19 +5234,23 @@ export class ChatHarness {
                 env,
                 scope,
                 async () => await this.#recentQuestions(),
-                // The turn's guard, read as each request's is: one that
-                // stops the turn asks no check.
-                async () => {
-                  const stop = await requestRefusal(guard, reader(), context);
-                  if (stop !== undefined) {
-                    guard.stop(stop);
-                    throw stop;
-                  }
-                },
+                mayAsk,
                 asked
               ),
             }
           : {}),
+        // A chat app's conversation carries no files.
+        ...(isChannelWorkspace(scope.workspaceId)
+          ? {}
+          : {
+              readAlone: readAlone({
+                turn,
+                session: asked,
+                admitted: mayAsk,
+                affords,
+                provenance: () => this.#sources,
+              }),
+            }),
         // Only in a person's own chat.
         ...(request.shared
           ? {}
@@ -5297,9 +5541,20 @@ export class ChatHarness {
   async #showCutOff(running: boolean): Promise<void> {
     const cutOff = !running && (await this.cutOff());
     if (cutOff !== this.#told.cutOff) {
-      this.#host.show({ cutOff });
+      this.#host.show({ cutOff, passes: cutOff && (await this.passes()) });
       this.#told.cutOff = cutOff;
     }
+  }
+
+  /** Whether what cut the last turn off passes by itself (models.ts `failurePasses`). */
+  async passes(): Promise<boolean> {
+    const live = await this.#harness.snapshot(
+      LiveDoc,
+      this.#conversation.id,
+      context
+    );
+    const failed = live?.runFailure;
+    return failed?.reason === "model_error" && failurePasses(failed.detail);
   }
 
   /**
