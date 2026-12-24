@@ -535,12 +535,14 @@ interface Read {
   inbox: string | null;
   /** What a run asks for, for a builder: by the live version, or by the draft before the first, as last read: what is half filled in for it is kept while it can't be read again; undefined when it never could be. */
   form: WorkflowStartForm | undefined;
-  /** Whether it, or `draft`, couldn't be read the last time. */
+  /** Whether it couldn't be read the last time. */
   formUnread: boolean;
   /** Which asking for it to be read this answers. */
   generation: number;
   /** What the draft of a live workflow asks for, as last read; undefined when it never could be, and before one is live. */
   draft: WorkflowStartForm | undefined;
+  /** Whether that couldn't be read the last time. */
+  draftUnread: boolean;
   connections: ListedConnection[];
   /** The workspace's webhook sources, for a builder to add a trigger on. */
   sources: EventSource[];
@@ -669,7 +671,10 @@ export const WorkflowTriggers = ({
   // Where focus goes as the list, the choice and the form take each other's
   // place, as the button pressed goes with it.
   const stage = useRef<HTMLDivElement>(null);
+  // The link filled in, or passed over for one the person began themselves.
+  const filled = useRef<StartPrefill>(undefined);
   const show = (next?: Setting): void => {
+    filled.current = prefill;
     flushSync(() => {
       setSetting(next);
     });
@@ -718,9 +723,8 @@ export const WorkflowTriggers = ({
             inbox: organization.inbox,
             sources,
             form: form ?? before?.form,
-            formUnread:
-              builder &&
-              (form === undefined || (of === "live" && draft === undefined)),
+            formUnread: builder && form === undefined,
+            draftUnread: builder && of === "live" && draft === undefined,
             draft: of === "live" ? (draft ?? before?.draft) : undefined,
             generation,
             ...accounts,
@@ -748,7 +752,7 @@ export const WorkflowTriggers = ({
     setRetried((before) => (before ?? 0) + 1);
     readAgain();
   };
-  const formUnread = read?.formUnread === true;
+  const formUnread = read?.formUnread === true || read?.draftUnread === true;
   useFocusLanding(
     retried === undefined
       ? undefined
@@ -762,7 +766,6 @@ export const WorkflowTriggers = ({
   };
 
   // Filled in once what it is filled in for is known, as if it were typed.
-  const filled = useRef<StartPrefill>(undefined);
   const fillIn = useEffectEvent((given: StartPrefill, from: Read) => {
     if (filled.current !== given) {
       filled.current = given;

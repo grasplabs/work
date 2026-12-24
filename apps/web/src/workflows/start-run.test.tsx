@@ -55,6 +55,9 @@ const form: WorkflowStartForm = {
   },
 };
 
+/** What a read of the page waits for before it answers. */
+let pageHeld: Promise<unknown> = Promise.resolve();
+
 /**
  * `page` shown with core faked, its start form `given` or refused with it,
  * whom a person field may name `people`, and its starts and the reads of
@@ -120,6 +123,9 @@ const shown = async (
   const route = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
+    loader: async () => {
+      await pageHeld;
+    },
     component: page,
   });
   const router = createRouter({
@@ -362,6 +368,27 @@ describe("starting a workflow by hand", () => {
       ],
       started: true,
     });
+  });
+
+  it("says the run started without waiting for the page to be read again", async () => {
+    await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      form
+    );
+    await press("Run");
+    await type("Who", "Ada");
+    await type("Times", "2");
+    pageHeld = Promise.withResolvers<never>().promise;
+    await press("Start the run");
+    pageHeld = Promise.resolve();
+
+    expect(said()).toContain("The run started.");
   });
 
   it("starts at nothing made up, sends a No and a 0 that were chosen, and leaves out what was not", async () => {

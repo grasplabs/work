@@ -211,7 +211,7 @@ const setUpWords: Readonly<Record<AddedKind, MessageDescriptor>> = {
 
 /**
  * What a run asks for as it starts, by the version `read` asks of; undefined
- * when it can't be read, which the form says, to read it again.
+ * when it can't be read, which the page says, to read it again.
  */
 export const startFormOf = async (
   read: () => Promise<WorkflowStartForm>

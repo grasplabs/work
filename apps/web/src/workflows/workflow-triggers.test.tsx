@@ -2213,6 +2213,18 @@ describe("when a workflow runs, in its Settings", () => {
     });
   });
 
+  it("leaves what a builder began themselves as it is, though a link's could be filled in since", async () => {
+    startArgs = undefined;
+    prefill = { kind: "schedule", cron: "0 9 * * 1", timeZone: "UTC" };
+    await shown(true);
+    await openAdd("email");
+    await fill("Name (optional)", "Bills");
+    startArgs = { type: "object", properties: {} };
+    await press("Try again");
+
+    expect(field("Name (optional)")?.value).toBe("Bills");
+  });
+
   it("fills in what a link says for its builder to check, adding nothing until they do, and only once", async () => {
     startArgs = {
       type: "object",
