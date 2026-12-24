@@ -800,31 +800,24 @@ const answerText = (answer: AssistantMessage): string =>
     .join("");
 
 /**
- * The JSON an answer ends with, or nothing where it ends with none: asked for
- * JSON alone, a model may still work it out in words first, or draft it.
+ * What a model may put around the JSON it was asked for alone: a code fence,
+ * and words before it, where it worked the answer out first. The JSON starts
+ * at the first bracket of all, so a piece of one cut short never counts.
  */
-const lastJson = (text: string): { value: unknown } | undefined => {
-  const answer = text.trim().replace(/\s*```$/u, "");
-  for (const { index } of answer.matchAll(/^|[[{]/gu)) {
-    try {
-      return { value: JSON.parse(answer.slice(index)) };
-    } catch {
-      // More than one value from here on, or none.
-    }
-  }
-  return undefined;
-};
+const aroundJsonPattern = /^(?!")[^[{]*(?=[[{])|^```(?:json)?|```$/gu;
 
 /** The answer's JSON parsed with the schema, or why it doesn't fit. */
 const parseOutput = <Output>(
   text: string,
   schema: z.ZodType<Output>
 ): { ok: true; output: Output } | { ok: false; problem: string } => {
-  const json = lastJson(text);
-  if (json === undefined) {
-    return { ok: false, problem: "it doesn't end with JSON." };
+  let value: unknown;
+  try {
+    value = JSON.parse(text.trim().replaceAll(aroundJsonPattern, ""));
+  } catch {
+    return { ok: false, problem: "it isn't JSON." };
   }
-  const parsed = schema.safeParse(json.value);
+  const parsed = schema.safeParse(value);
   return parsed.success
     ? { ok: true, output: parsed.data }
     : { ok: false, problem: z.prettifyError(parsed.error) };
