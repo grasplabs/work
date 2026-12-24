@@ -414,7 +414,10 @@ interface ConnectionSyncState {
  * What fails counts once the last success is long ago, or at once while
  * there was none: it is tried again in a minute, and one hiccup of an
  * Outlook folder is no news. A first read the provider's rate limit holds
- * counts once it was held that long. A folder deleted for good fails until
+ * counts once it was held that long. What core failed to keep counts only
+ * where connect's last whole read is long ago too: connect reads no further
+ * while a page of its waits for core, and a quiet mailbox gives core nothing
+ * new for hours. A folder deleted for good fails until
  * connect next lists the folders, within a day.
  */
 const syncStatesOf = async (
@@ -458,7 +461,10 @@ const syncStatesOf = async (
     }
   }
   for (const { connectionId } of unkept) {
-    stateOf(connectionId).failing = true;
+    const state = stateOf(connectionId);
+    state.failing ||=
+      state.readAt.length === 0 ||
+      state.readAt.some((at) => at === null || isLongAgo(at, now));
   }
   return states;
 };

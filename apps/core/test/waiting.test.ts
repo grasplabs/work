@@ -1498,7 +1498,8 @@ describe("what waits", slow, () => {
     });
     const unansweredFeed = await core.authenticate().waiting.list();
     // One the provider's rate limit has held since before its first read,
-    // and one read just now, whose newest page core failed to keep once.
+    // and one long quiet and read just now, whose newest page core failed
+    // to keep once.
     await connectDb().batch([
       connectDb()
         .prepare(
@@ -1509,11 +1510,6 @@ describe("what waits", slow, () => {
         .prepare("UPDATE event_sources SET read_at = ? WHERE connection_id = ?")
         .bind(now, myId),
     ]);
-    await env.DB.prepare(
-      "UPDATE brain_sync_sources SET last_success_at = ? WHERE connection_id = ?"
-    )
-      .bind(now - 60_000, myId)
-      .run();
     const heldFeed = await person.api.waiting.list();
 
     expect({
