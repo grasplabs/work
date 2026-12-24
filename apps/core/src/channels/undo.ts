@@ -22,8 +22,10 @@ import { say } from "./words.ts";
 //   it is posted, through a restart too. One the platform refuses is
 //   retired at once, and so is one whose conversation was erased or
 //   forgotten first (unseen-memories.ts). What is left, in use with no
-//   notice (it is still on their Memories page in Grasp): one whose
-//   retiring failed twice, and one of a person no longer a member, which
+//   notice (it is still on their Memories page in Grasp): one saved as its
+//   conversation's object stopped, before the call's result was kept (pi
+//   ends that call as interrupted, and doesn't run it again); one whose
+//   retiring failed twice; and one of a person no longer a member, which
 //   can't be retired as them (`forgetAs` refuses), whose store their
 //   erasure clears.
 // - An Undo by someone else, or forged. A press comes through the door as

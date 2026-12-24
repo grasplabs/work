@@ -485,11 +485,6 @@ export interface HeldWriteView {
   state: WriteState;
 }
 
-/** What the turn read that other people wrote, which the card warns about. */
-export interface ReadCheck {
-  read: "mail";
-}
-
 /**
  * A press refused at a write before anything of it was taken, as a
  * connection's pause refused it: that write and every one after it on the
@@ -531,7 +526,7 @@ export interface HeldWritesCard {
   platform: string;
   /** In the order they run. */
   writes: readonly HeldWriteView[];
-  check?: ReadCheck;
+  check?: Press["check"];
   /**
    * Set once the press has ended; the card is edited in place. None on a
    * card whose writes ended in more than one way (press.ts `goneAs`): each
@@ -708,10 +703,7 @@ const laidOut = ({
 }: Pick<HeldWritesCard, "locale" | "platform" | "writes" | "check">) => {
   const room: Room = { left: outsideBytes };
   const shown = writes.slice(0, maxWritesOnCard);
-  const press = pressOfWrites(
-    shown,
-    check?.read === "mail" ? check : undefined
-  );
+  const press = pressOfWrites(shown, check);
   // A press that names more than a button carries can't be on the card.
   const pressFits = press.length <= buttonValueChars;
   room.left -= sizeOf(press);
@@ -741,7 +733,7 @@ const laidOut = ({
  * because a turn had no warning, and a press measures it the same,
  * whatever its card warned of.
  */
-const measuredCheck: ReadCheck = { read: "mail" };
+const measuredCheck: Press["check"] = { read: "mail" };
 
 /**
  * Whether `writes` lay out whole on one card to confirm on `platform`:
