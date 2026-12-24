@@ -3,7 +3,7 @@ import type {
   Request as OwnRequest,
 } from "@grasp-os/shared/teammates";
 import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
-import { designOf, stephen, unmade } from "@grasp-os/souls/design";
+import { designOf, stephen } from "@grasp-os/souls/design";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -17,10 +17,9 @@ import { canBeAsked, useChatWith } from "../chat/chat-soul.ts";
 import { folded } from "../folded.ts";
 import { useMinute } from "../use-minute.ts";
 import { ranWhen } from "../workflows/runs-view.ts";
-import { CompanySoul } from "./company.tsx";
 import { useCopied, useRequestStands, useStands } from "./draft-words.ts";
 import { useJobs } from "./jobs.ts";
-import { LineUp, UNMADE } from "./line-up.tsx";
+import { LineUp } from "./line-up.tsx";
 import type { Standing } from "./line-up.tsx";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
@@ -28,11 +27,10 @@ import { isGoing } from "./message.ts";
 import { Unread } from "./pages.tsx";
 import { QuietRow, QuietRows, QuietSection, SeeAll } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";
-import { toMeet } from "./soul-cards.tsx";
 
 // My Souls: the person's own in one line round Stephen, then what of their
-// work is ready to be checked, then each with what it does, what the person
-// asked of others, and, while they have few, some of the company's.
+// work is ready to be checked, then each with what it does, and what the
+// person asked of others. A press on one of them opens the chat with it.
 
 /** So many of what waits are shown here; the rest is a press away. */
 const SOME = 4;
@@ -152,42 +150,14 @@ const Ready = ({
   );
 };
 
-const ChatWith = ({
-  teammate,
-  way: { busy, chatWith },
-}: {
-  teammate: Teammate;
-  /** The one way into a chat all rows share: one is opened at a time. */
-  way: ReturnType<typeof useChatWith>;
-}) => {
-  const { t } = useLingui();
-  const { name } = teammate;
-  return canBeAsked(teammate) ? (
-    <Button
-      aria-label={t`Chat with ${name}`}
-      disabled={busy}
-      onClick={() => {
-        void chatWith(teammate);
-      }}
-      size="sm"
-      variant="secondary"
-    >
-      {t({ message: "Chat", context: "open a chat with a Soul" })}
-    </Button>
-  ) : null;
-};
-
 export const Overview = ({
   mine,
   whole,
   moreMine,
-  others,
-  moreOthers,
   waiting,
   requests,
   moreRequests,
   you,
-  canCreate,
   moodOf,
   sought,
 }: {
@@ -196,21 +166,16 @@ export const Overview = ({
   whole: boolean;
   /** The way to the rest of them; none where these are all. */
   moreMine: ReactNode;
-  /** Colleagues' teammates, which can be given work too. */
-  others: readonly Teammate[];
-  /** In place of theirs, where they couldn't be read. */
-  moreOthers: ReactNode;
   waiting: Waits;
   requests: readonly OwnRequest[];
   moreRequests: ReactNode;
   you: string;
-  canCreate: boolean;
   moodOf: (teammate: Teammate) => Mood;
   /** What the person looks for among their own. */
   sought: string;
 }) => {
   const { t } = useLingui();
-  const way = useChatWith();
+  const { busy, chatWith } = useChatWith();
   const jobs = useJobs();
   const stands = useRequestStands();
   const ready = waiting.items.filter(isReady);
@@ -224,6 +189,15 @@ export const Overview = ({
     .toReversed()
     .toSorted((a, b) => Math.sign(of(b).length) - Math.sign(of(a).length));
 
+  /** The chat with it; one that can't be asked anything leads to its page. */
+  const opens = (teammate: Teammate) =>
+    canBeAsked(teammate)
+      ? () => {
+          if (!busy) {
+            void chatWith(teammate);
+          }
+        }
+      : undefined;
   /** What it is doing, where there is something to say of it. */
   const doing = (teammate: Teammate): string | undefined => {
     const count = of(teammate).length;
@@ -257,12 +231,12 @@ export const Overview = ({
               aboutOf(teammate) ??
               (does === undefined ? undefined : teammate.role)
             }
-            action={<ChatWith teammate={teammate} way={way} />}
             key={teammate.teammateId}
             meta={does ?? teammate.role}
             mood={moodOf(teammate)}
             name={teammate.name}
             soul={teammate}
+            onOpen={opens(teammate)}
             to={{ to: "/teammates", search: { item: teammate.teammateId } }}
           />
         );
@@ -297,9 +271,7 @@ export const Overview = ({
 
   const standing = own.map((teammate): Standing => {
     const { teammateId: item, name, role, state } = teammate;
-    const its = of(teammate);
-    const [first] = its;
-    const count = its.length;
+    const count = of(teammate).length;
     return {
       id: item,
       name,
@@ -308,25 +280,10 @@ export const Overview = ({
         count === 0 ? "" : plural(count, { one: "# ready", other: "# ready" }),
       design: designOf(teammate),
       asleep: state === "paused",
-      to:
-        first === undefined
-          ? { to: "/teammates", search: { item } }
-          : toDraft(first.draft),
+      to: { to: "/teammates", search: { item } },
+      onOpen: opens(teammate),
     };
   });
-  // Until there are two, a white one stands where the next would be.
-  if (canCreate && whole && own.length < 2) {
-    standing.push({
-      id: UNMADE,
-      name: t`New Soul`,
-      line: "",
-      short: "",
-      design: unmade,
-      asleep: false,
-      to: { to: "/teammates", search: { view: "new" } },
-    });
-  }
-  const theirs = toMeet(others, you);
   return (
     <>
       <LineUp
@@ -340,7 +297,7 @@ export const Overview = ({
           short: "",
           design: stephen,
           asleep: false,
-          to: { to: "/" },
+          to: { to: "/", search: { with: "stephen" } },
         }}
       />
       <div {...stylex.props(look.stack, styles.parts)}>
@@ -372,28 +329,6 @@ export const Overview = ({
               })}
             </QuietRows>
             {moreRequests}
-          </QuietSection>
-        )}
-        {own.length >= SOME ||
-        (theirs.length === 0 && moreOthers === null) ? null : (
-          <QuietSection
-            end={
-              <SeeAll to={{ to: "/teammates", search: { view: "company" } }} />
-            }
-            name={t`From your company`}
-          >
-            <QuietRows>
-              {theirs.map((teammate) => (
-                <CompanySoul
-                  canGet={canCreate}
-                  key={teammate.teammateId}
-                  meta={teammate.ownerName ?? undefined}
-                  mood={moodOf(teammate)}
-                  teammate={teammate}
-                />
-              ))}
-            </QuietRows>
-            {moreOthers}
           </QuietSection>
         )}
       </div>

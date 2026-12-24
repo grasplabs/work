@@ -648,19 +648,6 @@ const areaOf = (words: string): HTMLTextAreaElement | null => {
 /** Whether the browser would ask before this page goes. */
 const asksToLeave = (): boolean =>
   !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-/** Writes `text` in the box that gives a teammate work. */
-const give = async (text: string): Promise<void> => {
-  await until(() => {
-    expect(document.querySelector('[role="textbox"]')).not.toBeNull();
-  });
-  await act(async () => {
-    const box = document.querySelector('[role="textbox"]');
-    if (box !== null) {
-      typeInPrompt(box, text);
-    }
-    await Promise.resolve();
-  });
-};
 
 /** What was said as a Soul was made, as its chat's page gets it. */
 const SaidThere = () => {
@@ -679,6 +666,7 @@ const open = async (
       catalog: () => Promise<OfferedCatalog>;
     };
     skills?: { forChat: () => Promise<ChatSkill[]> };
+    chats?: { listForSubject: () => Promise<[]> };
     soul?: typeof finn;
     chatBarOnChat?: boolean;
   }
@@ -692,6 +680,7 @@ const open = async (
       ? {}
       : { connections: extra.connections }),
     ...(extra?.skills === undefined ? {} : { skills: extra.skills }),
+    ...(extra?.chats === undefined ? {} : { chats: extra.chats }),
   });
   tab = core;
   const top = createRootRoute({ component: Outlet });
@@ -1709,43 +1698,6 @@ describe("teammates", () => {
     expect(pageText()).not.toContain("You copied this earlier.");
   });
 
-  it("offers for the next quote only the files that gave the last one its prices", async () => {
-    const core = fakeCore();
-    core.teammates.get = async () =>
-      await Promise.resolve({ ...profile, starter: "quotes" });
-    const source = { kind: "reference" as const, cited: true };
-    core.change(idOf(1), {
-      block: "Oak desk × 2 × €450.00 = €900.00\nTotal: €900.00",
-      sources: [
-        {
-          ...source,
-          index: 1,
-          name: "jess-home.pdf",
-          excerpt: "Jess, 1 Main St\nOak desk",
-        },
-        {
-          ...source,
-          index: 2,
-          name: "prices.csv",
-          excerpt: "Oak desk,EUR,450",
-        },
-      ],
-    });
-    const { go } = await open(core, at1);
-    await until(() => {
-      expect(field()?.value).toBe("Hello Jess");
-    });
-
-    await go(workOf(teammateId));
-    await act(async () => {
-      document.querySelector<HTMLElement>('[role="textbox"]')?.focus();
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(buttonsNamed("Use prices.csv again")).toHaveLength(1);
-    });
-  });
-
   it("names the reply that opens by itself in the address, so a bookmark finds it again", async () => {
     const core = fakeCore();
     const { address } = await open(core, workOf(teammateId));
@@ -1863,53 +1815,6 @@ describe("teammates", () => {
     expect(core.asked).not.toContain("dismissDraft");
   });
 
-  it("adds files to the request that is there already once, however often it is pressed", async () => {
-    const core = fakeCore();
-    await open(core, at1);
-    await give("Jess asks");
-    await writeIn(inputOf("To"), "jess@client.example");
-    await writeIn(inputOf("Subject"), "Jess’s question");
-    const picker = document.querySelector<HTMLInputElement>(
-      'input[type="file"][aria-label="Add files"]'
-    );
-    Object.defineProperty(picker, "files", {
-      value: [new File(["Desk,EUR,450"], "new.csv")],
-    });
-    await act(async () => {
-      picker?.dispatchEvent(new Event("change", { bubbles: true }));
-      await Promise.resolve();
-    });
-    const { promise, resolve } = Promise.withResolvers<null>();
-    core.held.set("draft", promise);
-    core.asked.length = 0;
-    const send = document.querySelector<HTMLElement>(
-      'button[aria-label="Ask Ada for a draft"]'
-    );
-    await act(async () => {
-      send?.click();
-      send?.click();
-      await Promise.resolve();
-    });
-    expect(core.asked).toStrictEqual(["draft"]);
-    resolve(null);
-    await until(() => {
-      expect(buttonsNamed("Add new.csv to it")).toHaveLength(1);
-    });
-    const [add] = buttonsNamed("Add new.csv to it");
-    await act(async () => {
-      add?.click();
-      add?.click();
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(pageText()).toContain("Ada is writing…");
-    });
-    expect(core.redrafts.map(({ draftId }) => draftId)).toStrictEqual([
-      idOf(1),
-    ]);
-    expect(core.asked).not.toContain("assign");
-  });
-
   it("keeps who was chosen as backup while core can't save it", async () => {
     const core = fakeCore();
     core.teammates.people = async () =>
@@ -1993,8 +1898,16 @@ describe("teammates", () => {
     const core = fakeCore();
     core.teammates.get = async () =>
       await Promise.resolve({ ...profile, starter: "quotes" });
-    core.teammates.threads = async () => await Promise.resolve(listOf([]));
-    await open(core, workOf(teammateId));
+    core.change(idOf(1), {
+      failure: "prices",
+      reasons: ["missing", "conflict"],
+      unmatched: [core.cardOf(idOf(1)).task],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(buttonsNamed("Change the request")).toHaveLength(1);
+    });
+    await press("Change the request");
     await until(() => {
       expect(buttonsNamed("Add a price list")).toHaveLength(1);
     });
@@ -2221,34 +2134,6 @@ describe("teammates", () => {
     expect(buttonsNamed("Details")).toStrictEqual([]);
   });
 
-  it("names nobody as who checks a request where its teammate has lost its owner", async () => {
-    const core = fakeCore();
-    const { ownerId: _, ...nobodys } = finn;
-    core.teammates.get = async () =>
-      await Promise.resolve({
-        ...profile,
-        ...nobodys,
-        ownerId: null,
-        ownerName: null,
-        rights: ["assign"],
-        management: null,
-      });
-    core.teammates.assign = async () =>
-      await Promise.withResolvers<never>().promise;
-    await open(core, workOf(finn.teammateId));
-    await give("Please answer jess@client.example about desks");
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>('button[aria-label="Ask Finn for a draft"]')
-        ?.click();
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(pageText()).toContain("Finn is writing…");
-    });
-    expect(pageText()).not.toContain("will check it");
-  });
-
   it("reads for a page only what that page shows", async () => {
     const core = fakeCore();
     const { go } = await open(core, "?view=company");
@@ -2307,9 +2192,9 @@ describe("teammates", () => {
     });
   });
 
-  it("leads from a teammate with a reply to check straight to that reply", async () => {
+  it("leads from a reply that is ready straight to it", async () => {
     const { go } = await open(fakeCore(), "", waitingOn(2, "Liv"));
-    const theirs = 'a[aria-label="Ada, 1 ready for you"]';
+    const theirs = 'a[aria-label^="Look at"]';
     await until(() => {
       expect(document.querySelector(theirs)).not.toBeNull();
     });
@@ -2443,25 +2328,10 @@ describe("teammates", () => {
       );
     await open(core, "");
     await until(() => {
-      expect(pageText()).toContain("AdaCustomer questionsChat");
+      expect(pageText()).toContain("AdaCustomer questions");
       expect(pageText()).toContain(
-        "MiraAnswer WriterAnswers customer questionsChat"
+        "MiraAnswer WriterAnswers customer questions"
       );
-    });
-  });
-
-  it("has a colleague's Soul say and offer the same on My Souls as on Company", async () => {
-    const core = fakeCore();
-    core.teammates.list = async ({ view }) =>
-      await Promise.resolve(listOf(view === "mine" ? [] : [finn]));
-    const row = "FinnOlga ParkFinds the answer in your own wordsGet";
-    const { go } = await open(core, "");
-    await until(() => {
-      expect(pageText()).toContain(`From your companySee all${row}`);
-    });
-    await go("?view=company");
-    await until(() => {
-      expect(pageText()).toContain(`All Souls1${row}`);
     });
   });
 
@@ -2738,7 +2608,7 @@ describe("teammates", () => {
     core.failing.add("requests");
     await open(core, "");
     await until(() => {
-      expect(pageText()).toContain("Finn");
+      expect(pageText()).toContain("My Souls");
     });
     expect(pageText()).toContain("This couldn’t be read just now.");
     // Here core doesn't say what waits either: that is told, not taken for nothing.
@@ -3191,21 +3061,14 @@ describe("teammates", () => {
     expect(pageText()).not.toMatch(/Linear|Slack|Microsoft Entra ID|Jira/u);
   });
 
-  it("shows a first screen when a colleague opens a Soul's work before asking anything", async () => {
+  it("opens the chat with a Soul in the place of its work where nothing was asked yet", async () => {
     const core = fakeCore();
-    core.teammates.get = async () =>
-      await Promise.resolve({
-        ...profile,
-        ...finn,
-        rights: ["assign"],
-        management: null,
-      });
-    await open(core, workOf(finn.teammateId));
+    core.teammates.threads = async () => await Promise.resolve(listOf([]));
+    const { address } = await open(core, workOf(teammateId), undefined, {
+      chats: { listForSubject: async () => await Promise.resolve([]) },
+    });
     await until(() => {
-      expect(pageText()).toContain("What’s the first one?");
-      expect(pageText()).toContain(
-        "Paste a customer’s message. Finn drafts a reply and Olga Park checks it."
-      );
+      expect(address()).toMatch(/^\/chats\//u);
     });
   });
 

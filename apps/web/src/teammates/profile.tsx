@@ -13,8 +13,7 @@ import type { ReactNode } from "react";
 import { layout } from "../home/home-mail-styles.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
 import type { Writer } from "./checking.tsx";
-import type { Thread } from "./draft-words.ts";
-import { Foot } from "./foot.tsx";
+import { Foot, NothingYet } from "./foot.tsx";
 import { look } from "./look-styles.ts";
 import { OnItsWay, useUnder } from "./on-its-way.tsx";
 import { page as pageStyles } from "./page-styles.ts";
@@ -34,65 +33,8 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
   },
-  room: {
-    alignItems: "center",
-    justifyContent: "center",
-    flexGrow: 1,
-    gap: space["1"],
-    padding: space["4"],
-    textAlign: "center",
-  },
   head: { paddingBlock: space["3"] },
 });
-
-/** What stands where the colleague hasn't asked this Soul anything yet. */
-const First = ({
-  teammate: { name, starter, ownerName },
-}: {
-  teammate: OpenTeammate;
-}) => {
-  let line: ReactNode;
-  if (ownerName === null) {
-    line =
-      starter === "quotes" ? (
-        <Trans>
-          Add your price list and paste what the customer wants. {name} drafts
-          the quote.
-        </Trans>
-      ) : (
-        <Trans>Paste a customer’s message. {name} drafts a reply.</Trans>
-      );
-  } else {
-    line =
-      starter === "quotes" ? (
-        <Trans>
-          Add your price list and paste what the customer wants. {name} drafts
-          the quote and {ownerName} checks it.
-        </Trans>
-      ) : (
-        <Trans>
-          Paste a customer’s message. {name} drafts a reply and {ownerName}{" "}
-          checks it.
-        </Trans>
-      );
-  }
-  return (
-    <div {...stylex.props(look.stack, styles.room)}>
-      <Heading level={2} size="lg">
-        <Trans>What’s the first one?</Trans>
-      </Heading>
-      <Text as="p" color="muted" size="sm">
-        {line}
-      </Text>
-    </div>
-  );
-};
-
-/** A colleague sees none of its work, and so has none to open. */
-const none: readonly Thread[] = [];
-const openNone = () => {
-  // There is nothing here to open.
-};
 
 /** What becomes of a request just given, and who checks it, where someone does. */
 const Underway = ({
@@ -145,7 +87,7 @@ export const Profile = ({
       <WorkTop detailed={details !== null} teammate={teammate} />
       <MessageScrollerProvider autoScroll key={teammateId}>
         <div {...stylex.props(pageStyles.scroll, empty && styles.emptyScroll)}>
-          {empty ? <First teammate={teammate} /> : null}
+          {empty ? <NothingYet teammate={teammate} /> : null}
           <div {...stylex.props(look.stack, pageStyles.column, styles.about)}>
             {linked ? (
               <Text as="p" size="sm">
@@ -155,10 +97,8 @@ export const Profile = ({
             {under.map((each) => (
               <OnItsWay
                 key={each.request.key}
-                onOpen={openNone}
                 sending={each}
                 teammate={teammate}
-                threads={none}
                 writer={writer}
               >
                 <div {...stylex.props(look.row, layout.edge, styles.head)}>
@@ -187,7 +127,7 @@ export const Profile = ({
             )}
           </div>
         </div>
-        <Foot onOpen={openNone} teammate={teammate} threads={none} />
+        <Foot teammate={teammate} />
       </MessageScrollerProvider>
       {details}
     </>

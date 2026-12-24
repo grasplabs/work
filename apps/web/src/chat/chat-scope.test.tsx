@@ -279,7 +279,7 @@ const DoorPage = () => {
       </button>
       <button
         onClick={() => {
-          void chatWith(ada, true);
+          void chatWith(ada, { fresh: true });
         }}
         type="button"
       >
@@ -766,7 +766,7 @@ describe("what Grasp's chat is about", () => {
       reads,
       before,
       says: pill === undefined ? undefined : wordsOf(pill),
-      back: control("Back to Ada")?.getAttribute("href"),
+      back: control("Back to Souls")?.getAttribute("href"),
       labels: labels(),
       look: drawn?.dataset.soul,
       placeholder: box.getAttribute("aria-placeholder"),
@@ -776,7 +776,7 @@ describe("what Grasp's chat is about", () => {
       reads: [ada.teammateId],
       before: false,
       says: "Ada",
-      back: `/teammates?item=${ada.teammateId}`,
+      back: "/teammates",
       labels: [],
       look: "oval-leaf",
       placeholder: "Message Ada…",

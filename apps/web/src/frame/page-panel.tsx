@@ -11,7 +11,8 @@ import type {
 } from "@grasp-os/ui/components/side-panel";
 import { useI18n } from "@grasp-os/ui/lib/i18n";
 import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import {
   createContext,
@@ -84,6 +85,8 @@ const SeatContext = createContext<Seat | undefined>(undefined);
 
 // The panel's width, the reference's inspector's (#2503's `--grasp-inspector-width`).
 const PANEL_FIRST = 420;
+/** So long it takes to slide in or out beside the page, in ms. */
+const SLIDES = 480;
 /**
  * The least a page's column keeps beside the panel, in pixels, unless the
  * page asks for more. The reference (#2503) seats its panel beside the
@@ -251,13 +254,25 @@ const styles = stylex.create({
   inCardCloseBesideChat: {
     insetInlineEnd: `calc(${cornerInsetEnd} + ${size.sidebarIconButton} + ${space["1"]})`,
   },
-  // In the page's card, at its end, flush with its end and foot: a hairline
-  // at its start, on the card's ground.
-  panel: {
+  // The panel's place beside the page: it opens and closes as the panel
+  // slides in from the card's end, the page making room as it comes.
+  place: {
     flexShrink: 0,
-    boxSizing: "border-box",
-    width: `${PANEL_FIRST}px`,
+    width: 0,
     maxWidth: "100%",
+    minHeight: 0,
+    overflow: "clip",
+    transitionProperty: "width",
+    transitionDuration: { default: `${SLIDES}ms`, [media.reducedMotion]: "0s" },
+    transitionTimingFunction: "cubic-bezier(0.32, 0.72, 0, 1)",
+  },
+  placeOpen: { width: `${PANEL_FIRST}px` },
+  // In the page's card, at its end, flush with its end and foot: a hairline
+  // at its start, on the card's ground. As wide in a place still opening.
+  panel: {
+    boxSizing: "border-box",
+    height: "100%",
+    width: `${PANEL_FIRST}px`,
     minHeight: 0,
     borderInlineStartWidth: size.hairline,
     borderInlineStartStyle: "solid",
@@ -354,6 +369,44 @@ const useSeat = (host: HTMLElement) => {
     />
   );
   return { seat, seated };
+};
+
+/**
+ * The place beside a page, there while its panel is closed too, so that it
+ * can open. The panel stands in it from when it is `open` until it has slid
+ * out again; on another page it is another place, which stands open from the
+ * first.
+ */
+const Beside = ({ open, children }: { open: boolean; children: ReactNode }) => {
+  const reduced = useReducedMotion();
+  const [stood, setStood] = useState(open);
+  if (stood !== open && (open || reduced)) {
+    setStood(open);
+  }
+  const leaves = stood && !open;
+  useEffect(() => {
+    if (!leaves) {
+      return holdNothing;
+    }
+    const timer = setTimeout(() => {
+      setStood(false);
+    }, SLIDES);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [leaves]);
+  return (
+    <div
+      inert={!open}
+      {...stylex.props(styles.place, open && styles.placeOpen)}
+    >
+      {open || stood ? (
+        <div data-slot="app-shell-page-panel" {...stylex.props(styles.panel)}>
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
 };
 
 /** What a keyboard reaches in the panel, but for what is disabled, hidden or out of reach. */
@@ -600,11 +653,11 @@ export const PageWithPanel = ({
         >
           {children}
         </div>
-        {open && !narrow ? (
-          <div data-slot="app-shell-page-panel" {...stylex.props(styles.panel)}>
+        {claim === undefined || narrow ? null : (
+          <Beside key={claim.page} open={open}>
             {seat}
-          </div>
-        ) : null}
+          </Beside>
+        )}
         {inCard ? (
           <InCard
             cardRef={card}

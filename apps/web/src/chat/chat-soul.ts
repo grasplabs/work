@@ -178,12 +178,16 @@ export const canBeAsked = ({
 
 /**
  * Opens a chat with `soul`: the last one, or where there is none, or `fresh`,
- * a new one, which is the one the tab is still starting, if it is.
+ * a new one, which is the one the tab is still starting, if it is. With
+ * `replace` the page it is opened from isn't gone back to.
  */
 export const useChatWith = () => {
   const navigate = useNavigate();
   const { busy, run } = useCoreAction();
-  const chatWith = async (soul: Soul, fresh = false): Promise<void> => {
+  const chatWith = async (
+    soul: Soul,
+    { fresh = false, replace = false } = {}
+  ): Promise<void> => {
     const about = { kind: "teammate", id: soul.teammateId } as const;
     const had = fresh
       ? []
@@ -205,6 +209,7 @@ export const useChatWith = () => {
     await navigate({
       ...chatLink(chatId),
       state: { chatWith: { chatId, soul } },
+      replace,
     });
   };
   return { busy, chatWith };

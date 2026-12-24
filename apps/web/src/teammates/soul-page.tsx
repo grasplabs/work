@@ -7,8 +7,20 @@ import type {
   Request as OwnRequest,
 } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
-import { focusRingText } from "@grasp-os/ui/lib/styles";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import { focusRing, focusRingText } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  duration,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -32,7 +44,6 @@ import { useMinute } from "../use-minute.ts";
 import { useRequestStands, useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
 import { GetSoul, WhiteButton } from "./get-soul.tsx";
-import { isOwnJob, useJobs } from "./jobs.ts";
 import { look } from "./look-styles.ts";
 import { isGoing } from "./message.ts";
 import { Unread } from "./pages.tsx";
@@ -44,7 +55,8 @@ import { nextText, whenText } from "./routine-when.ts";
 import { RoutineSwitch, useRoutines } from "./routines.tsx";
 import { Running } from "./running.tsx";
 import { useApps } from "./soul-apps.tsx";
-import type { App } from "./soul-apps.tsx";
+import type { AppLine } from "./soul-apps.tsx";
+import { useDoes, useJobOf } from "./soul-does.ts";
 import { SoulStage } from "./soul-night.tsx";
 
 // A Soul's own page: an overview of who it is, what it knows and can do, its
@@ -104,7 +116,22 @@ const styles = stylex.create({
     textUnderlineOffset: "0.25em",
   },
   start: { alignSelf: "flex-start" },
-  marks: { display: "inline-flex", flexWrap: "wrap", gap: "0.375rem" },
+  marks: {
+    display: "inline-flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+  },
+  app: {
+    display: "inline-flex",
+    borderRadius: radius.base,
+    transitionProperty: "transform",
+    transitionDuration: duration.ui,
+    transform: {
+      default: "none",
+      ":hover": { default: "translateY(-2px)", [media.reducedMotion]: "none" },
+    },
+  },
 });
 
 /** What the person's chats can follow: a Soul's too. */
@@ -112,28 +139,6 @@ const skillsInChat: FrameRead<Loaded<ChatSkill[]>> = {
   name: "chat-skills",
   read: async (core) =>
     await loadFromCore(core, async (session) => await session.skills.forChat()),
-};
-
-/** Its job, or `own` where someone put it in their own words. */
-const useJobOf = (teammate: OpenTeammate) =>
-  isOwnJob(teammate, useJobs()) ? "own" : teammate.starter;
-
-/** What it does, in a sentence or two, by its job. One in someone's own words is said by them already. */
-const useLead = (teammate: OpenTeammate, owns: boolean) => {
-  const { t } = useLingui();
-  const { name, ownerName } = teammate;
-  const job = useJobOf(teammate);
-  const does = {
-    answers: t`Give ${name} a customer’s question. It looks up the answer and writes the reply.`,
-    quotes: t`Give ${name} what a customer wants. It works out the quote from your prices.`,
-    demos: t`Give ${name} a request for a demo. It finds free times and writes the reply.`,
-    own: undefined,
-  }[job];
-  const checked =
-    owns || ownerName === null
-      ? t`Nothing goes out before you have checked it.`
-      : t`${ownerName} checks it before it goes out.`;
-  return does === undefined ? checked : `${does} ${checked}`;
 };
 
 const useKnows = (
@@ -177,7 +182,10 @@ const useKnows = (
   return lines;
 };
 
-const useAbilities = (teammate: OpenTeammate) => {
+const useAbilities = (
+  teammate: OpenTeammate,
+  { busy, chatWith }: ReturnType<typeof useChatWith>
+) => {
   const { t } = useLingui();
   const { teammateId, name, rights } = teammate;
   const kind = useJobOf(teammate);
@@ -205,15 +213,18 @@ const useAbilities = (teammate: OpenTeammate) => {
     },
   }[kind];
   let jobFoot: ReactNode;
-  if (rights.includes("assign")) {
+  if (canBeAsked(teammate)) {
     jobFoot = (
-      <Link
-        search={{ item: teammateId, view: "work" }}
-        to="/teammates"
-        {...stylex.props(look.small, styles.plainLink, focusRingText)}
+      <button
+        disabled={busy}
+        onClick={() => {
+          void chatWith(teammate);
+        }}
+        type="button"
+        {...stylex.props(wordsButton)}
       >
         <Trans>Give {name} one</Trans>
-      </Link>
+      </button>
     );
   } else if (rights.includes("threads")) {
     jobFoot = (
@@ -392,10 +403,27 @@ const Working = ({
   );
 };
 
-const Marks = ({ apps }: { apps: readonly App[] }) => (
+/** Its apps at a glance: each says its name under the pointer, and leads to its page. */
+const Marks = ({ apps }: { apps: readonly AppLine[] }) => (
   <span {...stylex.props(styles.marks)}>
-    {apps.slice(0, 5).map((app) => (
-      <ProviderMark {...app} decorative={false} key={app.id} size="xs" />
+    {apps.slice(0, 5).map(({ id, name, leads, app }) => (
+      <Tooltip key={id}>
+        <TooltipTrigger asChild>
+          <Link
+            aria-label={name}
+            {...(leads === undefined
+              ? { to: "/connectors" }
+              : {
+                  to: "/connectors/$integration",
+                  params: { integration: leads },
+                })}
+            {...stylex.props(styles.app, focusRing)}
+          >
+            <ProviderMark {...app} size="sm" />
+          </Link>
+        </TooltipTrigger>
+        <TooltipContent>{name}</TooltipContent>
+      </Tooltip>
     ))}
     {apps.length > 5 ? (
       <span {...stylex.props(look.small, look.muted)}>
@@ -502,13 +530,14 @@ export const SoulPage = ({
   others: ReactNode;
 }) => {
   const { t } = useLingui();
-  const { busy, chatWith } = useChatWith();
+  const chats = useChatWith();
+  const { busy, chatWith } = chats;
   const { shown, show } = usePagePanelShown();
   const { name, role, rights, ownerId, ownerName, shared, management } =
     teammate;
-  const lead = useLead(teammate, ownerId === you);
+  const lead = useDoes(teammate, ownerId === you);
   const knows = useKnows(teammate, playbook, playbookUnread);
-  const abilities = useAbilities(teammate);
+  const abilities = useAbilities(teammate, chats);
   const routines = useRoutines(teammate);
   const apps = useApps(teammate, () => {
     show(true);
@@ -598,7 +627,7 @@ export const SoulPage = ({
             )}
             {apps.length === 0 ? null : (
               <Fact name={t`Apps`}>
-                <Marks apps={apps.map(({ app }) => app)} />
+                <Marks apps={apps} />
               </Fact>
             )}
           </Facts>

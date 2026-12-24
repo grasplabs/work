@@ -19,7 +19,7 @@ import { useTakesFocus } from "../home/use-takes-focus.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { addedNumbers } from "./added-numbers.ts";
-import { askedFor, beforeOf, useAnew, usePriceLists } from "./begun.ts";
+import { askedFor, beforeOf, useAnew } from "./begun.ts";
 import { useCopied, useNoText } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
 import { Going } from "./going.tsx";
@@ -1209,7 +1209,6 @@ export const Checking = (checked: Checked) => {
     checked;
   const { t } = useLingui();
   const doing = useChecking(checked);
-  usePriceLists(card);
   const boxes = useMailing(card, doing);
   const { mailing } = boxes;
   const { busy, subject, text, fixed, asks, ask, unask } = doing;

@@ -1,5 +1,4 @@
 import type { Profile as OpenTeammate } from "@grasp-os/shared/teammates";
-import { Heading } from "@grasp-os/ui/components/heading";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -10,7 +9,6 @@ import {
   useMessageScroller,
 } from "@grasp-os/ui/components/message-scroller";
 import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
-import { Text } from "@grasp-os/ui/components/text";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -22,7 +20,7 @@ import type { ReactNode } from "react";
 import type { Writer } from "./checking.tsx";
 import { useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
-import { Foot } from "./foot.tsx";
+import { Foot, NothingYet } from "./foot.tsx";
 import { look } from "./look-styles.ts";
 import { OnItsWay, useUnder } from "./on-its-way.tsx";
 import { Unread, usePages } from "./pages.tsx";
@@ -33,7 +31,7 @@ import { WorkTop } from "./work-top.tsx";
 import { ClosedWork, LinkedWork, ListedWork } from "./work.tsx";
 
 // The work of one teammate, as a conversation: what was asked of it, the
-// oldest first, what it wrote to each, and the box to give it more. One
+// oldest first, what it wrote to each, and the way to its chat for more. One
 // piece of work is open at a time, in its own place; the others are a line.
 
 const styles = stylex.create({
@@ -50,14 +48,6 @@ const styles = stylex.create({
     gap: space["3"],
     paddingBlockStart: space["4"],
   },
-  room: {
-    alignItems: "center",
-    justifyContent: "center",
-    flexGrow: 1,
-    gap: space["1"],
-    padding: space["4"],
-    textAlign: "center",
-  },
   scroller: {
     // Its rows run up to the message box, whose edge alone ends them.
     [messageScrollerVars.fadeBottom]: "black, black",
@@ -65,27 +55,6 @@ const styles = stylex.create({
     minHeight: 0,
   },
 });
-
-/** What stands where nothing was asked yet. */
-const First = ({ teammate: { name, starter } }: { teammate: OpenTeammate }) => (
-  <div {...stylex.props(look.stack, styles.room)}>
-    <Heading level={2} size="lg">
-      <Trans>What’s the first one?</Trans>
-    </Heading>
-    <Text as="p" color="muted" size="sm">
-      {starter === "quotes" ? (
-        <Trans>
-          Add your price list and paste what the customer wants. You send the
-          quote.
-        </Trans>
-      ) : (
-        <Trans>
-          Paste a customer’s message. {name} drafts a reply. You send it.
-        </Trans>
-      )}
-    </Text>
-  </div>
-);
 
 /**
  * The work in the order it stands in the conversation: the oldest first,
@@ -254,8 +223,6 @@ export const Desk = ({
   }, [unnamed]);
   // oxlint-disable-next-line react/hook-use-state -- as it was opened, never told anew
   const [opened] = useState(draft);
-  // It keeps to its newest work once some is opened or asked for, never by itself.
-  const [follows, setFollows] = useState(draft !== undefined);
   const empty =
     threads.length === 0 &&
     under.length === 0 &&
@@ -267,7 +234,8 @@ export const Desk = ({
       <WorkTop detailed={details !== null} teammate={teammate} />
       <output {...stylex.props(visuallyHidden)}>{said}</output>
       <MessageScrollerProvider
-        autoScroll={follows}
+        // It keeps to the piece of work it was opened for, never by itself.
+        autoScroll={opened !== undefined}
         // From the top, unless the address names a piece of its work.
         defaultScrollPosition={opened === undefined ? "start" : "end"}
         key={teammateId}
@@ -276,7 +244,7 @@ export const Desk = ({
         <MessageScroller style={styles.scroller}>
           <MessageScrollerViewport aria-label={name}>
             <MessageScrollerContent>
-              {empty ? <First teammate={teammate} /> : null}
+              {empty ? <NothingYet teammate={teammate} /> : null}
               <Missing closed={closed} open={pages} />
               {threads.map((thread) => (
                 <MessageScrollerItem
@@ -294,7 +262,6 @@ export const Desk = ({
                       }}
                       teammate={teammate}
                       thread={thread}
-                      threads={threads}
                       writer={writer}
                       you={you}
                     />
@@ -322,7 +289,6 @@ export const Desk = ({
                       go(draft);
                     }}
                     teammate={teammate}
-                    threads={threads}
                     writer={writer}
                     you={you}
                   />
@@ -335,10 +301,8 @@ export const Desk = ({
                   style={styles.item}
                 >
                   <OnItsWay
-                    onOpen={go}
                     sending={each}
                     teammate={teammate}
-                    threads={threads}
                     writer={writer}
                   />
                 </MessageScrollerItem>
@@ -347,15 +311,7 @@ export const Desk = ({
           </MessageScrollerViewport>
           <MessageScrollerButton />
         </MessageScroller>
-        <Foot
-          onOpen={go}
-          onSent={() => {
-            setFollows(true);
-            go();
-          }}
-          teammate={teammate}
-          threads={threads}
-        />
+        <Foot teammate={teammate} />
       </MessageScrollerProvider>
       {details}
     </>

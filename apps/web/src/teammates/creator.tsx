@@ -33,7 +33,7 @@ import { keepDraft } from "../chat/drafts.ts";
 import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import { resolvedTheme } from "../frame/theme.ts";
 import { loadDrawing, usePlain } from "../souls/drawing.ts";
-import { SoulHead } from "../souls/soul-head.tsx";
+import { PillHead } from "../souls/pill-head.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
@@ -660,7 +660,7 @@ const Pill = ({
           ref={head}
           {...stylex.props(styles.waits, phase === "here" && styles.comes)}
         >
-          <SoulHead look={soul} mood="watching" size="xs" />
+          <PillHead look={soul} mood="watching" />
         </span>
       )}
     </span>
