@@ -92,9 +92,16 @@ const refusalOf = (
     return forbidden(requestId, "not_configured");
   }
   if (inboundRecipientOf(mail.to)?.inbox === inbox) {
-    return mail.size > inboundMailMaxBytes
-      ? bounced("The message is too large.")
-      : undefined;
+    if (mail.size <= inboundMailMaxBytes) {
+      return undefined;
+    }
+    log.warn("mail.ingress_refused", {
+      reason: "too_large",
+      requestId,
+      message: mail.sha256,
+      size: mail.size,
+    });
+    return bounced("The message is too large.");
   }
   log.warn("mail.ingress_refused", {
     reason: "foreign_recipient",
