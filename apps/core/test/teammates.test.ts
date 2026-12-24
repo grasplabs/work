@@ -210,6 +210,26 @@ const knownCustomer = async (
   return source;
 };
 
+/** What a draft's writer is given, in the first request for it. */
+const firstInputOf = (body: unknown) => {
+  const { messages } = z
+    .object({
+      messages: z.tuple([
+        z.object({ content: z.tuple([z.object({ text: z.string() })]) }),
+      ]),
+    })
+    .parse(body);
+  return z
+    .object({
+      context: z.object({ today: z.string() }),
+      data: z.object({
+        to: z.string(),
+        evidence: z.array(z.object({ text: z.string() })),
+      }),
+    })
+    .parse(JSON.parse(messages[0].content[0].text));
+};
+
 describe("Teammates", () => {
   it("deduplicates creation, protects the book and keeps opt-out independent of existing work", async () => {
     const member = await signedInApi(idp, "user");
@@ -2361,6 +2381,42 @@ describe("Desk review", () => {
     ]);
   });
 
+  it("takes a reply that names today and whom it is to as it stands", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const provider = await answeringProvider((sent) => {
+      const { context, data } = firstInputOf(sent[0]?.body);
+      return answerFor(`On ${context.today} we wrote to ${data.to}.`);
+    });
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const { body, notes, failure } = await reviewed(api, {
+      ...key,
+      draftId: draftId ?? "",
+    });
+    const { context, data } = firstInputOf(provider.requests[0]?.body);
+
+    expect({
+      asked: provider.requests.length,
+      body,
+      notes,
+      failure,
+    }).toStrictEqual({
+      asked: 1,
+      body: `On ${context.today} we wrote to ${data.to}.`,
+      notes: [],
+      failure: null,
+    });
+  });
+
   it("keeps neither reply once its evidence is erased while the model is asked once more", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -2677,24 +2733,7 @@ describe("Desk review", () => {
         });
       }
     }
-    const inputs = provider.requests.map(({ body }) => {
-      const { messages } = z
-        .object({
-          messages: z.tuple([
-            z.object({ content: z.tuple([z.object({ text: z.string() })]) }),
-          ]),
-        })
-        .parse(body);
-      return z
-        .object({
-          context: z.object({ today: z.string() }),
-          data: z.object({
-            to: z.string(),
-            evidence: z.array(z.object({ text: z.string() })),
-          }),
-        })
-        .parse(JSON.parse(messages[0].content[0].text));
-    });
+    const inputs = provider.requests.map(({ body }) => firstInputOf(body));
 
     expect(
       inputs.slice(0, 3).map(({ context, data }) => ({
