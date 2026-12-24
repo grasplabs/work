@@ -28,6 +28,7 @@ export const hrPlatforms = [
   "Loket",
 ] as const;
 export const hrPlatformSchema = z.enum(hrPlatforms);
+
 /** The most places the admin can ask for by name. */
 export const sourcesWantedMax = 10;
 
@@ -43,6 +44,7 @@ export const hrChoiceSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("asked"), name: wantedSchema }),
   z.strictObject({ kind: z.literal("none") }),
 ]);
+
 export const setupChoicesSchema = z.strictObject({
   /** The places where documents live, noted or connected, each once. */
   sources: z

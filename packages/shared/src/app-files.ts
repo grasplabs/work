@@ -69,6 +69,7 @@ export const beginUploadSchema = z.strictObject({
    */
   key: z.string().regex(/^[0-9a-f]{32}$/u),
 });
+
 /** Where an upload is, as core answers its start or a look at it. */
 export const uploadStateSchema = z.strictObject({
   file: fileIdSchema,

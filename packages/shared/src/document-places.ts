@@ -133,12 +133,14 @@ export const placesReadRequestSchema = z.strictObject({
 export const placeItemsRequestSchema = placeItemsSchema.extend({
   connectionId: z.string().min(1).max(128),
 });
+
 /** What core asks connect to fetch. */
 export const placeFileRequestSchema = z.strictObject({
   connectionId: z.string().min(1).max(128),
   place: idSchema,
   item: idSchema,
 });
+
 /** A file the admin picked, to share as a document. */
 export const sharePlaceFileSchema = z.strictObject({
   locale: interviewLocaleSchema,

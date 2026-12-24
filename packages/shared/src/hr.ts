@@ -83,6 +83,7 @@ export interface HrConnection {
 export const hrReadRequestSchema = z.strictObject({
   connectionId: z.string().min(1).max(128),
 });
+
 /** The HR platform the onboarding is connected to, as its admin sees it. */
 export interface OnboardingHr {
   platform: HrPlatform;

@@ -35,6 +35,7 @@ export const adminSummaryMaxBytes = 1024;
 export const adminSummaryRequestSchema = z.strictObject({
   sentAt: z.iso.datetime(),
 });
+
 /** The days of workflow runs the summary counts, today's included. */
 export const adminSummaryRunDays = 30;
 

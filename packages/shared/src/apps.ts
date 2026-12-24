@@ -422,6 +422,7 @@ const releaseReasonSchema = z.string().trim().min(1).max(500);
 export const releaseRevocationSchema = z.strictObject({
   reason: releaseReasonSchema,
 });
+
 /**
  * A legal hold on an App's release (`AppReleasesApi.placeHold`): its name,
  * such as a case reference, which lifting it names again, and why.
@@ -430,6 +431,7 @@ export const releaseHoldSchema = z.strictObject({
   hold: identifierSchema,
   reason: releaseReasonSchema,
 });
+
 /** A legal hold that keeps a release, until an admin lifts it. */
 export interface AppReleaseHold {
   hold: string;

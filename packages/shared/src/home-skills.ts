@@ -105,6 +105,7 @@ export const homeCardTypeSchema = z.enum([
   "needs_decision",
   "needs_action",
 ]);
+
 /** What a card came from: a mail thread. */
 export const homeTriageSourceSchema = z.strictObject({
   kind: z.literal("thread"),

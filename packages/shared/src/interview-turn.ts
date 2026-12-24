@@ -42,6 +42,7 @@ export type VoiceTag = (typeof voiceTags)[number];
 export const turnAnswerMax = 4000;
 /** The longest line Stephen says: what his voice takes in one go. */
 export const sayMax = 560;
+
 /** What Stephen does next. */
 export interface StephenTurn {
   /** What he says. Empty when he says nothing: they stopped mid-sentence, or simply agreed. */

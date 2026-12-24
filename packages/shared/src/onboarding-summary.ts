@@ -23,6 +23,7 @@ export const onboardingSummaryMaxBytes = 1024;
 export const onboardingSummaryRequestSchema = z.strictObject({
   sentAt: z.iso.datetime(),
 });
+
 /**
  * Where a client's onboarding stands: none begun; being prepared (closed
  * to the company, interviews not started); the interviews running;

@@ -229,6 +229,7 @@ export const receiptScopeSchema = z.strictObject({
   contractVersion: z.number().int().min(1),
   functionKind: z.literal("mutation"),
 });
+
 /**
  * A receipt's key, as core makes it from the caller's idempotency key
  * (`submissionKey`): its parts, such as a workflow step's key and the
