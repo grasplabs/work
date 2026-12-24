@@ -64,6 +64,7 @@ import {
   copyIn,
   deliveryOf,
   editOf,
+  editorOf,
   isLocked,
   mailOf,
   messageOf,
@@ -191,6 +192,8 @@ interface Around {
   /** What the teammate waits for before it writes on (`Hold`). */
   waitsFor: string | null;
   people: People;
+  /** Who edited it, once they are erased. */
+  erased: string | null;
   workflow?: Card["workflow"];
   /** Whom it goes to is outside the company. */
   outside: boolean;
@@ -226,6 +229,15 @@ const withheld = (draft: Draft, ...why: Reason[]): Draft => ({
     ...stored<Reason[]>(draft.reasons, "array"),
   ]),
 });
+/** `draft` without its edit where that is `erased`'s, as the clean-up leaves it. */
+const unedited = (draft: Draft, erased: string | null): Draft => {
+  const mail = mailOf(draft);
+  if (mail === null || erased === null || editorOf(draft) !== erased) {
+    return draft;
+  }
+  const { edit: _, ...rest } = mail;
+  return { ...draft, mail: JSON.stringify(rest) };
+};
 /**
  * Whom what a chat reads of a draft is about, `also` of whoever's access or
  * edit is in its text: erasing one of them takes it from the chat
@@ -1011,6 +1023,16 @@ export class Teammate extends CoreObject {
       }
     );
   }
+  /** `person` once they are erased, also while the clean-up still has to take their words. */
+  async #erasedOf(person: string | null): Promise<string | null> {
+    if (person === null) {
+      return null;
+    }
+    const found = await drizzle(this.env.DB).get<{ id: string }>(
+      sql`select user_id id from person_erasures where user_id=${person}`
+    );
+    return found?.id ?? null;
+  }
   /** The names of those of `ids` who may still act, by id. */
   async #people(ids: (string | null)[]): Promise<People> {
     const asked = [...new Set(ids)].filter((id) => id !== null);
@@ -1172,15 +1194,13 @@ export class Teammate extends CoreObject {
   async draftForChat(user: string, key: Input<"draft">) {
     const { card, shown } = await this.#read(user, key);
     const proof = proofOf(shown);
-    const editor =
-      mailOf(shown)?.copied === true ? shown.copied_by : shown.decided_by;
     return {
       card,
       out: wentOut(shown, card.block),
       about: aboutOf(
         shown,
         proof?.reader,
-        card.edit === undefined ? null : editor
+        card.edit === undefined ? null : editorOf(shown)
       ),
       pins: proof?.pins ?? [],
     };
@@ -1306,7 +1326,9 @@ export class Teammate extends CoreObject {
     } else {
       this.#shown.set(`${user} ${draft.id}`, draft.revision);
     }
-    const shown = hidden ? withheld(draft, "withdrawn") : draft;
+    const shown = hidden
+      ? withheld(draft, "withdrawn")
+      : unedited(draft, around.erased);
     return {
       fresh,
       shown,
@@ -1377,6 +1399,7 @@ export class Teammate extends CoreObject {
         draft.decided_by,
         user,
       ]),
+      erased: await this.#erasedOf(editorOf(draft)),
       ...(draft.workflow === null
         ? {}
         : { workflow: await workflowSeenBy(this.env, user, draft.workflow) }),
@@ -1402,7 +1425,7 @@ export class Teammate extends CoreObject {
     }
     return Teammate.#card(
       row,
-      seen ? draft : withheld(draft),
+      seen ? unedited(draft, around.erased) : withheld(draft),
       around,
       this.#files(draft)
     );
