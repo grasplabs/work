@@ -183,8 +183,9 @@ describe("the organization's AI, for the admin", () => {
         keyChanger
       );
     }
-    // A call on Grasp's own key says nothing of the organization's AI.
-    await said(monthBack(0));
+    // A call on Grasp's own key says nothing of the organization's AI. In a
+    // month the report doesn't show, so it isn't among what the others sum.
+    await said(monthBack(2));
     const none = await organizationOf();
 
     const key = `test-status-key-${crypto.randomUUID()}`;
