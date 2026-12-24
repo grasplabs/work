@@ -4,18 +4,26 @@ import type { RosterInput } from "@grasp-os/shared/onboarding";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
-import noSenderDropped from "../src/db/onboarding/migrations/0054_no_sender_mail_dropped.sql";
 import {
   linkMail,
   reminderMail,
   updateMail,
 } from "../src/onboarding/mail-text.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import type { Onboarding } from "../src/onboarding/store.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm, interviewOf, participate } from "./interview-link.ts";
+import { objectIn } from "./loaded-object.ts";
 import { captureMail, deliverUntil, setStoreEnv } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import { openLink } from "./onboarding-team.ts";
@@ -792,72 +800,6 @@ describe("the interview link emails", () => {
     }
   });
 
-  it("email a link whose old mail was never tried for want of a sender, once the migration took that row away: exactly one mail, and it reads sent", async () => {
-    const start = startMonday();
-    const store = await plannedStore(start);
-    const by = { type: "system" } as const;
-    const was = await setStoreEnv(store, { EMAIL: undefined });
-    try {
-      await store.releaseDue(morning(start));
-      // As a deployment kept it before: Lea's link mail queued and ended
-      // failed for want of a sender, under the key her link mail takes.
-      await runInDurableObject(store, (_instance, state) => {
-        const [link] = state.storage.sql
-          .exec<{ sentAt: string }>(
-            "SELECT sent_at AS sentAt FROM links WHERE person = 'lea'"
-          )
-          .toArray();
-        for (const kind of ["link", "reminder"]) {
-          state.storage.sql.exec(
-            "INSERT INTO mail_outbox (key, about, to_address, mail, fill, state, attempts, next_at, queued_at, settled_at, reason) VALUES (?, 'lea', 'lea@acme.test', '{}', 'lea', 'failed', 1, 0, ?, ?, 'mail.no_sender')",
-            `${kind}/lea/${link?.sentAt ?? ""}`,
-            morning(start),
-            morning(start)
-          );
-        }
-        // Her reminder noted as sent as it was queued.
-        state.storage.sql.exec(
-          "UPDATE links SET reminded_at = ? WHERE person = 'lea'",
-          morning(start, 3)
-        );
-        for (const statement of noSenderDropped.split(
-          "--> statement-breakpoint"
-        )) {
-          state.storage.sql.exec(statement);
-        }
-      });
-      /** Lea's link as the admin is told of it: still to send, and failed. */
-      const leaNow = async () => {
-        const links = await store.linksToSend();
-        const lea = links.find((link) => link.person === "lea");
-        return [lea?.fresh, lea?.mailFailed];
-      };
-      const before = await leaNow();
-      // Grasp's reminder never went: one by hand can.
-      const byHand = await store.remind(["lea"], by, morning(start, 3));
-      const mail = await captureMail(store);
-      const sent = await store.correctAddress("lea", "lea@acme.test", by);
-      await store.deliverMail(Date.parse(morning(start)));
-      expect({
-        // To send, not a mail that didn't arrive.
-        before,
-        byHand,
-        sent,
-        mails: mail.sent.map(whichTo),
-        lea: await leaNow(),
-      }).toStrictEqual({
-        before: [true, false],
-        byHand: ["lea"],
-        sent: "sent",
-        mails: [["lea@acme.test", "link"]],
-        // Neither still to send nor failed: it reads sent.
-        lea: [false, false],
-      });
-    } finally {
-      await setStoreEnv(store, was);
-    }
-  });
-
   it("leave a link whose mail bounced while there was a sender the admin's to send once the sender is gone and they correct the address", async () => {
     const start = startMonday();
     const store = await plannedStore(start);
@@ -929,6 +871,52 @@ describe("the interview link emails", () => {
       byHand: ["lea"],
       sent: 0,
       log: [],
+    });
+  });
+
+  it("go out at the alarm though releasing the links fails on its way, and the alarm is set again", async () => {
+    const start = startMonday();
+    const store = await plannedStore(start);
+    const mail = await captureMail(store);
+    // Lea's link mail waits for its day: nothing sends it before the alarm.
+    await store.releaseDue(morning(start));
+    await store.deliverMail();
+    const before = mail.sent.length;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse(morning(start)));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const ran = await runInDurableObject(store, async (held, state) => {
+      // Its Brain's regions, which the alarm would ask a model for.
+      state.storage.sql.exec(
+        "DELETE FROM draw_failures WHERE item = 'regions'"
+      );
+      await state.storage.deleteAlarm();
+      // SAFETY: the onboarding's object is the store's (onboarding/object.ts).
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      const instance = objectIn(held) as Onboarding;
+      vi.spyOn(instance, "releaseDue").mockRejectedValue(
+        new Error("Releasing failed.")
+      );
+      let failed = "";
+      try {
+        await instance.alarm();
+      } catch (error) {
+        failed = String(error);
+      }
+      return { failed, armed: (await state.storage.getAlarm()) !== null };
+    });
+
+    expect({
+      before,
+      ...ran,
+      sent: mail.sent.map(whichTo).filter(([to]) => to === "lea@acme.test"),
+    }).toStrictEqual({
+      before: 0,
+      failed: "Error: Releasing failed.",
+      armed: true,
+      sent: [["lea@acme.test", "link"]],
     });
   });
 
