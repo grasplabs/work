@@ -814,13 +814,13 @@ export const SkillsPage = ({
   const timesAsked = useRef(0);
   const shownRead = useRef(0);
   /**
-   * Shows what was read, unless one asked for later shows already. What
-   * couldn't be read stays as the page had it, with why above it, and Try
-   * again.
+   * Shows what was read, and the proposal a link asked for, unless one
+   * asked for later shows already. What couldn't be read stays as the page
+   * had it, with why above it, and Try again.
    */
-  const showPage = ({ order, overview: page, proposed }: Page): boolean => {
+  const showPage = ({ order, overview: page, proposed }: Page): void => {
     if (order < shownRead.current) {
-      return false;
+      return;
     }
     shownRead.current = order;
     setOverview((current) =>
@@ -828,20 +828,12 @@ export const SkillsPage = ({
     );
     if (proposed.state === "ready") {
       setProposals(proposed.data);
+      openRequested(proposed.data);
     }
     setUnread(whyUnread({ overview: page, proposed }));
-    return true;
   };
 
-  const firstRead = useEffectEvent((page: Page) => {
-    if (showPage(page)) {
-      if (page.proposed.state === "ready") {
-        openRequested(page.proposed.data);
-      }
-    } else if (unread === undefined) {
-      openRequested(proposals);
-    }
-  });
+  const firstRead = useEffectEvent(showPage);
 
   useEffect(() => {
     let left = false;
@@ -902,10 +894,7 @@ export const SkillsPage = ({
   const readAgain = () => {
     setBusy(true);
     void (async () => {
-      const page = await readPage(core, timesAsked);
-      if (showPage(page) && page.proposed.state === "ready") {
-        openRequested(page.proposed.data);
-      }
+      showPage(await readPage(core, timesAsked));
       setBusy(false);
     })();
   };

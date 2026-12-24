@@ -153,6 +153,7 @@ const shown = async ({
   savedSkill = own,
   existing = [],
   waiting = request,
+  beforeApprove,
   approveRefusal,
   company = ["file-expenses"],
   overviewRefusals = [],
@@ -180,6 +181,8 @@ const shown = async ({
   existing?: OwnSkillShare[];
   /** The share that waits for an admin. */
   waiting?: SkillShareRequest;
+  /** What approving waits for. */
+  beforeApprove?: Promise<boolean>;
   /** Refuses approving with this, after core moved the share on. */
   approveRefusal?: string;
   /** The names of the company's live skills. */
@@ -209,7 +212,7 @@ const shown = async ({
   let catalogReads = 0;
   const shares: OwnSkillShare[] = [...existing];
   let requests = [waiting];
-  let proposals = [...proposed];
+  let proposals = proposed;
   let overviews = 0;
   let proposalReads = 0;
   const skills = {
@@ -310,7 +313,7 @@ const shown = async ({
       );
     },
     approve: async (id: string) => {
-      await Promise.resolve();
+      await beforeApprove;
       calls.push(`approve ${id}`);
       requests = [];
       if (approveRefusal !== undefined) {
@@ -415,6 +418,13 @@ const shown = async ({
     saved,
     tried,
     link: () => router.state.location.searchStr,
+    /** Follows a link to the proposal `key`. */
+    follow: async (key: string) => {
+      await act(async () => {
+        router.history.push(`/brain/skills?proposal=${key}`);
+        await router.load();
+      });
+    },
     /** Leaves the page for another, and says which one is open. */
     leave: async () => {
       await act(async () => {
@@ -1043,6 +1053,40 @@ describe("the skills page", () => {
     });
   });
 
+  it("opens a proposal whose link is followed while an approval is on its way", async () => {
+    const key = "a".repeat(64);
+    const approved = Promise.withResolvers<boolean>();
+    const linked = Promise.withResolvers<boolean>();
+    const since = Promise.withResolvers<boolean>();
+    let proposalsRead = Promise.resolve(true);
+    const proposed: SkillProposal[] = [];
+    const { follow } = await shown({
+      admin: true,
+      requested: "gone",
+      proposed,
+      beforeApprove: approved.promise,
+      beforeProposals: async () => await proposalsRead,
+    });
+    await press(card("Close the month"));
+    await inDialog("Approve");
+    await closeDialog();
+    proposed.push(proposalOf(key, "monthly-report"));
+    proposalsRead = linked.promise;
+    await follow(key);
+    // The approval goes through first, then the link's read answers, then the approval's.
+    proposalsRead = since.promise;
+    for (const held of [approved, linked, since]) {
+      // oxlint-disable-next-line no-await-in-loop -- one answer after another
+      await act(async () => {
+        held.resolve(true);
+        await held.promise;
+      });
+    }
+    await settle();
+
+    expect(title()).toBe("Monthly report Skill");
+  });
+
   it("keeps a skill just saved when a read asked for before it answers after it", async () => {
     const before = Promise.withResolvers<boolean>();
     const since = Promise.withResolvers<boolean>();
@@ -1120,7 +1164,7 @@ describe("the skills page", () => {
     await shown({
       admin: true,
       requested: "a".repeat(64),
-      proposalRefusals: [1],
+      proposalRefusals: [1, 2],
       overviewRefusals: [2],
     });
     await press(card("Close the month"));
