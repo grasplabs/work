@@ -180,10 +180,16 @@ describe("a client's mail", () => {
         await callServerFn(setMailCapFn, { clientId, cap: 2500 }, { email });
       const stop = async (stopped: boolean, email: string) =>
         await callServerFn(setMailStoppedFn, { clientId, stopped }, { email });
+      // Its core answers no command until every act is answered.
+      const answered = Promise.withResolvers<null>();
+      core.held = async () => {
+        await answered.promise;
+      };
       await cap("raises@grasp.test");
       await cap("repeats@grasp.test");
       await stop(true, "stops@grasp.test");
       await stop(false, "starts@grasp.test");
+      answered.resolve(null);
 
       await vi.waitFor(() => {
         expect(
