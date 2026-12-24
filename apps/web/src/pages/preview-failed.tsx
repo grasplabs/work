@@ -16,10 +16,10 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
+import { StephenEmpty } from "../souls/stephen-empty.tsx";
 
 // An App that doesn't work, in its place: one calm card in the middle of
-// the canvas, Grasp's broken Orb over it. Grasp draws it outside the App's
+// the canvas, Stephen over it. Grasp draws it outside the App's
 // frame, so no App can stand in for it or for what it offers: the frame is
 // gone (frame-failure.tsx) or covered, unseen and inert (call-failed.tsx).
 
@@ -88,7 +88,7 @@ export const PreviewFailed = ({
       <Card asChild padding="none" style={styles.card}>
         <section>
           <div {...stylex.props(styles.said)}>
-            <EmptyOrb mood="broken" />
+            <StephenEmpty />
             {/* Said as it appears: the App failed while the person was at
                 work elsewhere on the page. */}
             <div role="alert" {...stylex.props(styles.words)}>

@@ -41,11 +41,11 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 
-import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { useCoreRead } from "../apps/use-core-read.ts";
 import { useChatRemovalRevision } from "../chat/chat-list.ts";
 import { formatDay } from "../format.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
+import { StephenEmpty } from "../souls/stephen-empty.tsx";
 import type { Atlas } from "./brain-atlas.ts";
 import { kindLabel } from "./brain.ts";
 import type { Brain } from "./brain.ts";
@@ -456,7 +456,7 @@ const NoMatch = ({
   return (
     <Empty>
       <EmptyHeader>
-        <EmptyOrb mood="search" />
+        <StephenEmpty />
         <EmptyTitle>
           <Trans comment="Use the quotation marks of your language.">
             No pages match “{query}”
@@ -556,7 +556,7 @@ export const BrainOverview = ({
       {empty ? (
         <Empty>
           <EmptyHeader>
-            <EmptyOrb mood="nothing" />
+            <StephenEmpty />
             <EmptyTitle>
               <Trans>Nothing in the Brain yet</Trans>
             </EmptyTitle>

@@ -26,12 +26,12 @@ import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { use, useEffect, useEffectEvent, useRef } from "react";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
-import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { Backdrop } from "../chat/backdrop/backdrop.tsx";
 import type { CoreReach } from "../core-connection.ts";
 import { isUnplannedText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { StephenEmpty } from "../souls/stephen-empty.tsx";
 import { useCoreReach } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { CalmPage, CalmSkeleton } from "./calm-page.tsx";
@@ -226,7 +226,7 @@ const isIconData = (icon: StateIcon): icon is IconData => Array.isArray(icon);
 /** What wasn't found, over its title: its icon, or the picture of no page here. */
 const LostMedia = ({ icon }: { icon: StateIcon | undefined }) => {
   if (icon === undefined) {
-    return <EmptyOrb mood="lost" />;
+    return <StephenEmpty />;
   }
   if (isIconData(icon)) {
     return <EmptyMedia icon={icon} />;

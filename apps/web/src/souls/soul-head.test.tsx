@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { untilShown } from "../test-dom.ts";
+import { loadDrawing } from "./drawing.ts";
 import { keepStill, keptStill } from "./kept-stills.ts";
 import { SoulFigure } from "./soul-figure.tsx";
 import { SoulHead } from "./soul-head.tsx";
@@ -19,15 +20,14 @@ const look = { shape: "cloud", hue: "mint" } as const;
 const still = "data:image/png;base64,iVBORw0KGgo=";
 
 let root: Root | undefined;
-const show = async (soul: React.ReactNode) => {
+const show = (soul: React.ReactNode) => {
   // Nothing is laid out here, and a head is drawn for the size it has.
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(40);
   const host = document.createElement("div");
   document.body.append(host);
-  await act(async () => {
+  act(() => {
     root = createRoot(host);
     root.render(soul);
-    await Promise.resolve();
   });
 };
 
@@ -47,14 +47,24 @@ describe("a Soul", () => {
     localStorage.clear();
   });
 
-  it("shows by its still where the browser stores nothing", async () => {
+  it("shows by its still where the browser stores nothing, and goes back to it as less motion is asked for", async () => {
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    vi.spyOn(window, "matchMedia").mockReturnValue(motion);
     vi.spyOn(globalThis, "localStorage", "get").mockImplementation(() => {
       throw new DOMException("Refused", "SecurityError");
     });
     keepStill("cloud-mint-open-40", still, true);
-    await show(<SoulHead look={look} />);
-    const head = await untilShown('[data-slot="soul-head"] img');
-    expect(head.getAttribute("src")).toBe(still);
+    // All in one go: what it loads finds no WebGL2 here, and then a plain head stands in.
+    show(<SoulHead look={look} mood="working" />);
+    expect(document.querySelector("canvas")).not.toBeNull();
+    vi.spyOn(motion, "matches", "get").mockReturnValue(true);
+    act(() => {
+      motion.dispatchEvent(new Event("change"));
+    });
+    expect(document.querySelector("canvas")).toBeNull();
+    const head = document.querySelector('[data-slot="soul-head"] img');
+    expect(head?.getAttribute("src")).toBe(still);
+    await act(loadDrawing);
   });
 
   it("gives its stills up for a new one where the storage is full, and leaves what else is there", () => {
@@ -93,7 +103,7 @@ describe("a Soul", () => {
   });
 
   it("shows as a plain head, and a sleeping one with its eyes shut, where it can't be drawn", async () => {
-    await show(
+    show(
       <>
         <SoulHead look={{ shape: "drop", hue: "rose" }} />
         <SoulFigure asleep design={designOf(look)} size="hero" />

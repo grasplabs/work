@@ -1,5 +1,5 @@
-import type { Look } from "@grasp-os/souls/design";
-import { designOf } from "@grasp-os/souls/design";
+import type { HeadDesign, Look } from "@grasp-os/souls/design";
+import { designOf, stephen } from "@grasp-os/souls/design";
 import type { Head } from "@grasp-os/souls/draw";
 import { duration, media } from "@grasp-os/ui/lib/tokens.stylex";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
@@ -83,6 +83,8 @@ const styles = stylex.create({
 });
 
 const sizes = stylex.create({
+  /** In an icon's place. */
+  "2xs": { width: "1.25rem", height: "1.25rem" },
   /** Before its name over its chat. */
   xs: { width: "1.5rem", height: "1.5rem" },
   sm: { width: "1.75rem", height: "1.75rem" },
@@ -156,7 +158,7 @@ const useWait = (beside: string | undefined) => {
 
 /** The head in motion, over its still: it starts as the still is, and ends as it. */
 const MovingHead = ({
-  look: { shape, hue },
+  design,
   side,
   pointed,
   working,
@@ -164,7 +166,7 @@ const MovingHead = ({
   onDrawn,
   onRest,
 }: {
-  look: Look;
+  design: HeadDesign;
   side: number;
   pointed: boolean;
   working: boolean;
@@ -188,7 +190,7 @@ const MovingHead = ({
   });
   // Only at work: one that comes to rest starts nothing more.
   const waits = useEffectEvent(useWait(working ? beside : undefined));
-  const { size, wide, left, top } = placeIn({ shape, hue }, side);
+  const { size, wide, left, top } = placeIn(design, side);
 
   useEffect(() => {
     if (drawn) {
@@ -211,7 +213,7 @@ const MovingHead = ({
       if (gone || drawing === null || at === null) {
         return;
       }
-      const head = drawing.mountHead(designOf({ shape, hue }), { seed });
+      const head = drawing.mountHead(design, { seed });
       const paper = { canvas: at, size, drawn: false };
       moving.current = head;
       let ready = false;
@@ -246,7 +248,7 @@ const MovingHead = ({
       gone = true;
       stop?.();
     };
-  }, [canvas, shape, hue, seed, size]);
+  }, [canvas, design, seed, size]);
 
   return (
     <canvas
@@ -276,18 +278,18 @@ const Still = ({
 
 /** Asleep: grey, its eyes closed, and half open while it is pointed at. */
 const Sleeping = ({
-  look,
+  design,
   side,
   stays,
   pointed,
 }: {
-  look: Look;
+  design: HeadDesign;
   side: number;
   stays: boolean;
   pointed: boolean;
 }) => {
-  const shut = useStill(look, "shut", side, stays);
-  const half = useStill(look, "half", pointed ? side : 0, stays);
+  const shut = useStill(design, "shut", side, stays);
+  const half = useStill(design, "half", pointed ? side : 0, stays);
   return (
     <>
       <Still picture={shut} style={styles.asleep} />
@@ -301,21 +303,21 @@ const Sleeping = ({
 
 /** Awake: its still, and over it the head that moves, for as long as it does. */
 const Awake = ({
-  look,
+  design,
   side,
   stays,
   pointed,
   working,
   beside,
 }: {
-  look: Look;
+  design: HeadDesign;
   side: number;
   stays: boolean;
   pointed: boolean;
   working: boolean;
   beside: string | undefined;
 }) => {
-  const still = useStill(look, "open", side, stays);
+  const still = useStill(design, "open", side, stays);
   const reduced = useReducedMotion();
   // Whether its still was there as it came; if not, it comes in softly.
   // oxlint-disable-next-line react/hook-use-state -- as it was when it came, never told anew
@@ -327,6 +329,11 @@ const Awake = ({
   if (!moving && !reduced && (pointed || working)) {
     setMoving(true);
   }
+  if (moving && reduced) {
+    // Back to its still at once.
+    setMoving(false);
+    setDrawnAt(0);
+  }
   return (
     <>
       <Still
@@ -337,7 +344,7 @@ const Awake = ({
         <MovingHead
           beside={beside}
           key={side}
-          look={look}
+          design={design}
           onDrawn={() => {
             setDrawnAt(side);
           }}
@@ -361,33 +368,37 @@ export const SoulHead = ({
   size = "md",
   beside,
   tried = false,
+  pointable = true,
 }: {
-  look: Look;
+  /** Stephen has no stored look: his is his alone. */
+  look: Look | "stephen";
   mood?: Mood;
   size?: keyof typeof sizes;
   /** What it says it does, in the words beside it: it glances at new ones, and over a wait turns into dots. */
   beside?: string | undefined;
   /** A look that is only tried on: its stills aren't kept past this page. */
   tried?: boolean;
+  /** Whether it answers the pointer, on it or on the row it stands in. */
+  pointable?: boolean;
 }) => {
   const box = useRef<HTMLSpanElement>(null);
   const side = useSide(box);
-  const pointed = usePointed(box);
+  const pointed = usePointed(box, pointable);
   const plain = usePlain();
   const asleep = mood === "paused";
-  const { shape, hue } = look;
+  const design = look === "stephen" ? stephen : designOf(look);
   let head = null;
   if (plain) {
-    head = <PlainHead asleep={asleep} colours={designOf(look).colours} />;
+    head = <PlainHead asleep={asleep} colours={design.colours} />;
   } else if (side > 0) {
     head = asleep ? (
-      <Sleeping look={look} pointed={pointed} side={side} stays={!tried} />
+      <Sleeping design={design} pointed={pointed} side={side} stays={!tried} />
     ) : (
       // Another look starts anew from its own still.
       <Awake
         beside={beside}
-        key={`${shape}-${hue}`}
-        look={look}
+        design={design}
+        key={design.name}
         pointed={pointed}
         side={side}
         stays={!tried}
@@ -398,9 +409,8 @@ export const SoulHead = ({
   return (
     <span
       aria-hidden="true"
-      data-hue={hue}
+      data-soul={design.name}
       data-mood={mood}
-      data-shape={shape}
       data-slot="soul-head"
       ref={box}
       {...stylex.props(styles.box, sizes[size], asleep && styles.sleep)}

@@ -504,8 +504,10 @@ const endOf = (chatId: string) => {
     working: mark("working"),
     dot: mark("unread"),
     waits: mark("status"),
-    // The one Orb its mark is, in the mark's place.
-    orbs: item.querySelectorAll("[data-slot^=sidebar-row-] canvas").length,
+    // The one head its mark is, in the mark's place.
+    heads: item.querySelectorAll(
+      "[data-slot^=sidebar-row-] [data-soul=stephen]"
+    ).length,
     said: linkIn(item).textContent.includes("Waiting for you"),
   };
 };
@@ -665,7 +667,7 @@ describe("renaming a recent chat from its row", () => {
       working: false,
       dot: false,
       waits: false,
-      orbs: 1,
+      heads: 1,
       said: false,
     };
     await vi.waitFor(() => {
@@ -740,18 +742,18 @@ describe("renaming a recent chat from its row", () => {
 
     const row = itemOf("chat-1");
     const mark = (state: "working" | "unread") =>
-      row.querySelector(`[data-slot=sidebar-row-${state}] canvas`);
-    const canvas = mark("unread");
-    expect(canvas).toBeInstanceOf(HTMLCanvasElement);
+      row.querySelector(`[data-slot=sidebar-row-${state}] [data-soul=stephen]`);
+    const head = mark("unread");
+    expect(head).not.toBeNull();
 
     // Asked in again: the Working mark takes the dot's place, and the title
     // its regular weight.
     await push({ ...chatNamed("chat-1", "Month-end", true), unread: true });
     expect(bold("chat-1")).toBeFalsy();
-    expect(mark("working")).toBe(canvas);
+    expect(mark("working")).toBe(head);
 
     await push({ ...chatNamed("chat-1", "Month-end"), unread: true });
-    expect(mark("unread")).toBe(canvas);
+    expect(mark("unread")).toBe(head);
 
     // Read: no dot, nor the bold weight.
     await push(chatNamed("chat-1", "Month-end"));

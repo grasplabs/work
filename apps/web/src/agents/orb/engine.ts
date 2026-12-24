@@ -128,7 +128,7 @@ const swell = (a: number, b: number, c: number, x: number): number =>
   ease(a, b, x) * (1 - ease(b, c, x));
 
 /** What a frame is drawn from: the motion's state as the kit's renderer passes it on. */
-export interface Frame {
+interface Frame {
   lookX: number;
   lookY: number;
   listen: number;

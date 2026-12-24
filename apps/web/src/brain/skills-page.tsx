@@ -34,13 +34,13 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { useAskInChat } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { StephenEmpty } from "../souls/stephen-empty.tsx";
 import { useCore } from "../use-core.ts";
 import { callSkills, composedText, emptyComposer } from "./compose-skill.ts";
 import type { Skills } from "./compose-skill.ts";
@@ -551,7 +551,7 @@ const Library = ({
     return (
       <Empty size="lg">
         <EmptyHeader>
-          <EmptyOrb mood="nothing" />
+          <StephenEmpty />
           <EmptyTitle>{t`No skills yet`}</EmptyTitle>
           <EmptyDescription>
             <Trans>
@@ -586,7 +586,7 @@ const Library = ({
     empty = (
       <Empty>
         <EmptyHeader>
-          <EmptyOrb mood="search" />
+          <StephenEmpty />
           <EmptyDescription>
             <Trans>No skill is called or described as “{searched}”.</Trans>
           </EmptyDescription>
@@ -597,7 +597,7 @@ const Library = ({
     empty = (
       <Empty>
         <EmptyHeader>
-          <EmptyOrb mood="nothing" />
+          <StephenEmpty />
           <EmptyDescription>{none[shown]}</EmptyDescription>
         </EmptyHeader>
       </Empty>

@@ -21,6 +21,7 @@ export type ActName =
   | "ponder"
   | "read"
   | "rock"
+  | "stare"
   | "sway"
   | "swim"
   | "whirl";
@@ -221,6 +222,18 @@ export const acts: Record<ActName, Act> = {
     "curious",
     0.7,
     0.7,
+  ],
+  // Grows a little, looks straight at it, and blinks twice.
+  stare: [
+    2.4,
+    (p, t) => {
+      const a = hold(t, 0.1, 0.7, 1.6, 2.2);
+      p.sx *= 1 + 0.1 * a;
+      p.sy *= 1 + 0.1 * a;
+      p.size *= 1 + 0.12 * a;
+      blink(p, t, 0.95, 0.09);
+      blink(p, t, 1.3, 0.07);
+    },
   ],
   sway: [
     3.2,

@@ -1,6 +1,6 @@
 import { ROOM, createArrival } from "@grasp-os/souls/arrival";
 import type { Scene } from "@grasp-os/souls/arrival";
-import type { Entrance, HeadName, SoulDesign } from "@grasp-os/souls/draw";
+import type { Entrance, LookName, SoulDesign } from "@grasp-os/souls/draw";
 import { duration } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef } from "react";
@@ -238,7 +238,7 @@ export const SoulArrival = ({
   onStart,
   onEnd,
 }: {
-  soul: HeadName;
+  soul: LookName;
   colours: SoulDesign["colours"];
   /** It has begun. */
   seen: boolean;

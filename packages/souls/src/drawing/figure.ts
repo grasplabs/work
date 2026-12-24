@@ -17,6 +17,8 @@ import { tempers } from "./temper.ts";
 const { abs, exp, max, min, round, sin, sqrt } = Math;
 /** Where it stands, from the top of its square. */
 export const FOOT = 474 / 512;
+/** Narrower than this, in px, it is small. */
+const SMALL = 120;
 
 /** How it stands, for one frame. */
 export interface Pose {
@@ -302,12 +304,19 @@ export const mountFigure = (
       if (paper === null) {
         return;
       }
-      if (canvas.width !== px) {
-        canvas.width = px;
-        canvas.height = px;
+      // Left to the browser, one drawn many times larger than it is shown gets a pattern of dots.
+      const small = wide > 0 && wide < SMALL;
+      const shown = small
+        ? min(px, round(wide * max(2, devicePixelRatio)))
+        : px;
+      const k = shown / px;
+      if (canvas.width !== shown || canvas.height !== shown) {
+        canvas.width = shown;
+        canvas.height = shown;
       }
+      paper.imageSmoothingQuality = "high";
       paper.globalCompositeOperation = "copy";
-      paper.drawImage(sheet, x, y, w, h, X, Y, w, h);
+      paper.drawImage(sheet, x, y, w, h, X * k, Y * k, w * k, h * k);
       drawn = true;
       if (entrance === undefined) {
         canvas.style.transformOrigin = `50% ${FOOT * 100}%`;

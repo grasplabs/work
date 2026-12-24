@@ -41,8 +41,8 @@ import * as stylex from "@stylexjs/stylex";
 import { createContext, use, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { SidebarOrb } from "../agents/orb/sidebar-orb.tsx";
 import { formatList } from "../format.ts";
+import { StephenMark } from "../souls/stephen-mark.tsx";
 import type { AnswerStep, AnswerWork, StepKind } from "./answer-parts.ts";
 import type { StepStatus } from "./chat-states.ts";
 import { ConnectionMark } from "./connection-mark.tsx";
@@ -122,8 +122,8 @@ const styles = stylex.create({
     color: colors.subtleForeground,
   },
   atWork: { color: colors.foreground },
-  // The Orb stands a little past an icon's room, so the words keep their line.
-  waitingOrb: {
+  // Stephen stands a little past an icon's room, so the words keep their line.
+  waitingMark: {
     display: "inline-flex",
     width: size.iconSm,
     justifyContent: "center",
@@ -501,8 +501,8 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
           <span {...stylex.props(styles.failed)}>{t`Refused`}</span>
         </Aside>
       ) : null}
-      {/* The card under the answer says what waits, and is where to act: the
-        Orb says it here, the words only to a screen reader. */}
+      {/* The card under the answer says what waits, and is where to act:
+        Stephen says it here, the words only to a screen reader. */}
       {step.status === "waiting" ? (
         <span
           {...stylex.props(visuallyHidden)}
@@ -520,15 +520,15 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
 const resultOf = (step: AnswerStep): StepResult | undefined =>
   step.result === undefined ? undefined : stepResultOf(step.result, step.from);
 
-/** What stands before a step instead of its kind's icon: the Orb while it waits, else the mark of what it asked. */
+/** What stands before a step instead of its kind's icon: Stephen while it waits, else the mark of what it asked. */
 const markOf = (
   step: AnswerStep,
   sourceNames: ReadonlyMap<string, SourceName>
 ) => {
   if (step.status === "waiting") {
     return (
-      <span {...stylex.props(styles.waitingOrb)}>
-        <SidebarOrb state="waiting" />
+      <span {...stylex.props(styles.waitingMark)}>
+        <StephenMark state="waiting" />
       </span>
     );
   }
