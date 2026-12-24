@@ -1,4 +1,3 @@
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { LabInvite, LabRow } from "@grasp-os/shared/interview-lab";
 import {
   approvedFactsSchema,
@@ -7,7 +6,6 @@ import {
   interviewErrors,
   interviewLimits,
   interviewSaveSchema,
-  isErased,
   readBackOrder,
 } from "@grasp-os/shared/interview-links";
 import type {
@@ -18,6 +16,11 @@ import type {
   InterviewSaved,
   InterviewSession,
 } from "@grasp-os/shared/interview-links";
+import {
+  bringsBack,
+  goesOnFromKept,
+  receiptOf,
+} from "@grasp-os/shared/interview-saves";
 
 export interface LabProgress {
   progress: InterviewProgress | null;
@@ -83,17 +86,6 @@ export const sessionOf = (
   version: state.version,
 });
 
-const restoresErased = (held: InterviewProgress, next: InterviewProgress) =>
-  held.lines.some(
-    (line, index) =>
-      line.removed === true && next.lines[index]?.removed !== true
-  ) ||
-  held.facts.some(
-    (fact) =>
-      isErased(fact) &&
-      !next.facts.some((other) => other.id === fact.id && isErased(other))
-  );
-
 export const saveProgress = async (
   state: LabProgress,
   save: InterviewSave,
@@ -105,14 +97,16 @@ export const saveProgress = async (
   }
   const { page, version, progress } = parsed.data;
   const held = state.progress;
-  // A later save from the same page includes its own unacknowledged edits.
-  const follows =
-    page !== undefined &&
-    state.page?.id === page.id &&
-    page.save > state.page.save;
+  // The lab's version moves only with a save, so its page made the one kept.
+  const kept = {
+    version: state.version,
+    savedByPage: state.page?.id ?? null,
+    savedPageSave: state.page?.save ?? null,
+    savedVersion: state.version,
+  };
   if (
-    (version !== state.version && !follows) ||
-    (held && restoresErased(held, progress))
+    !goesOnFromKept(kept, version, page) ||
+    (held && bringsBack(held, progress))
   ) {
     return { saved: false, version: state.version, progress: held };
   }
@@ -194,11 +188,7 @@ export const approveProgress = async (
   if (matches.includes(null)) {
     return { approved: false, version, progress };
   }
-  const keys = parsed.data
-    .map(({ id, revision }) => `${id}\u0000${revision}`)
-    .toSorted();
-  const hash = await sha256Hex(keys.join("\u0001"));
-  const receipt = `rb-${hash.slice(0, 32)}`;
+  const receipt = await receiptOf(parsed.data);
   const at = state.receipts[receipt] ?? new Date(now).toISOString();
   // Keep a full read-back's worth of retry receipts even if the participant
   // approves one fact at a time, the latest used last: a retried batch

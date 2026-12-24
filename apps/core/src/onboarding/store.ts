@@ -45,6 +45,14 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { interviewReviewSchema } from "@grasp-os/shared/interview-review";
 import type { ReviewTotals } from "@grasp-os/shared/interview-review";
+import {
+  admissionKey,
+  bringsBack,
+  goesOnFromKept,
+  receiptOf,
+  revisionKey,
+} from "@grasp-os/shared/interview-saves";
+import type { SavingPage } from "@grasp-os/shared/interview-saves";
 import type { FactTag } from "@grasp-os/shared/interview-turn";
 import { canonicalJson } from "@grasp-os/shared/json";
 import {
@@ -670,24 +678,6 @@ const acted = <T>(work: LinkWork, answer: LinkAnswer<T>): LinkActed<T> => ({
 /** Each fact's revision as saved, by its id (`interviews.revisions`). */
 const revisionsSchema = z.record(z.string(), z.string());
 
-/** A fact at a revision, as approvals are looked up by. */
-const revisionKey = (fact: string, revision: string): string =>
-  `${fact}\u0000${revision}`;
-
-/** What counts of an interview, as it stands for comparing: the same facts at the same revisions. */
-const admissionKey = (keys: readonly string[]): string =>
-  keys.toSorted().join("\u0001");
-
-/**
- * The receipt of a read-back: from exactly the revisions approved, so the
- * same approval asked again, a lost answer retried, finds the same one.
- */
-const receiptOf = async (facts: readonly ApprovedFact[]): Promise<string> => {
-  const hash = await sha256Hex(
-    admissionKey(facts.map(({ id, revision }) => revisionKey(id, revision)))
-  );
-  return `rb-${hash.slice(0, 32)}`;
-};
 const answered = <T>(value: T) => ({ ok: true, value }) as const;
 
 /** A person's first name, as Stephen calls them. */
@@ -1573,23 +1563,6 @@ const withTakenOutErased = (
 });
 
 /**
- * Whether `progress` brings back what `held` holds erased: a line they
- * removed, or the words of a statement erased (or the statement gone).
- */
-const bringsBack = (
-  held: InterviewProgress,
-  progress: InterviewProgress
-): boolean =>
-  held.lines.some(
-    (line, at) => line.removed === true && progress.lines[at]?.removed !== true
-  ) ||
-  held.facts.some(
-    (fact) =>
-      isErased(fact) &&
-      !progress.facts.some((each) => each.id === fact.id && isErased(each))
-  );
-
-/**
  * What a save erases (GRA-1897): lines removed and statements erased
  * by the page or taken out at completion. Either takes everything the
  * voice said in the interview out of the cache (`#keepErased`).
@@ -1638,12 +1611,6 @@ const countsOf = (
   interviewer: progress.interviewer ?? null,
 });
 
-/** The page a save names: its id, and how many saves it sent with this one. */
-interface SavingPage {
-  id: string;
-  save: number;
-}
-
 /**
  * Why a flow opens the company's Grasp by itself (gate.ts `GateOpening`):
  * its admin `finished` every screen, or there is `no_onboarding` at all.
@@ -1673,29 +1640,6 @@ const opensAsSet = (
   }
   return opensAsFinished(flow, done) ? "finished" : null;
 };
-
-/**
- * Whether a save over `version` goes on from the version `link` keeps:
- * it is that version, or an earlier save of the same page made it, which
- * this one comes after, and nothing moved it since (a delete, another
- * tab). A page's later save holds all its earlier ones did.
- */
-const goesOnFromKept = (
-  link: {
-    version: number;
-    savedByPage: string | null;
-    savedPageSave: number | null;
-    savedVersion: number | null;
-  },
-  version: number,
-  page: SavingPage | undefined
-): boolean =>
-  version === link.version ||
-  (page !== undefined &&
-    link.savedByPage === page.id &&
-    link.savedPageSave !== null &&
-    page.save > link.savedPageSave &&
-    link.savedVersion === link.version);
 
 export class Onboarding extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);

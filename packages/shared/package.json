@@ -152,6 +152,7 @@
     "./interview-links": "./src/interview-links.ts",
     "./interview-speech": "./src/interview-speech.ts",
     "./interview-review": "./src/interview-review.ts",
+    "./interview-saves": "./src/interview-saves.ts",
     "./interview-turn": "./src/interview-turn.ts",
     "./interview-voice": "./src/interview-voice.ts",
     "./kickoff": "./src/kickoff.ts",
