@@ -43,7 +43,6 @@ import { copyOf, kill, restore } from "./store-copy.ts";
 /** The floor of the model core ships, which its recalls by meaning carry. */
 const floor = shippedModel.meaningFloor;
 
-/** A store, as its namespace gives it. */
 /**
  * This test's person, and their own store, named as `personalBrainOf`
  * names it; or `who`'s, for a test that names a person of its own.

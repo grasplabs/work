@@ -1,5 +1,5 @@
-// What the entity and recall tests share: the store, unique names and
-// words, readers, and adding memories.
+// What the store's tests share: the store, unique names and words, readers,
+// and adding memories.
 import type {
   Access,
   NewEntity,

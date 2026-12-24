@@ -32,7 +32,6 @@ import type { Store } from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 
-/** A store, as its namespace gives it. */
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
 
