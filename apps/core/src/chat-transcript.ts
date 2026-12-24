@@ -20,7 +20,7 @@ import {
   proposedOf,
   savedOf,
 } from "./chat-messages.ts";
-import type { SecretCards, ShownBody, ShownBuilt } from "./chat-messages.ts";
+import type { CardStates, ShownBody, ShownBuilt } from "./chat-messages.ts";
 import { knownRatingSchema, sameRating } from "./chat-reactions.ts";
 import type { Reaction, ToldReactions } from "./chat-reactions.ts";
 import { saidMax, saidOf } from "./chat-search.ts";
@@ -874,6 +874,42 @@ export class ChatTranscript {
     return found;
   }
 
+  /**
+   * The newest call to tool `name` that the tool took (a good result right
+   * after it), with the message that made it; `undefined` where the chat
+   * shows none.
+   */
+  async latestCall(
+    name: string
+  ): Promise<{ args: unknown; id: number } | undefined> {
+    const accepted = new Set<string>();
+    let found: { args: unknown; id: number } | undefined;
+    await this.#each("descending", {}, ({ id, shown: { message } }) => {
+      if (message.role === "toolResult") {
+        if (message.toolName === name && !message.isError) {
+          accepted.add(message.toolCallId);
+        }
+        return true;
+      }
+      if (message.role !== "assistant") {
+        return true;
+      }
+      const part = message.content.findLast(
+        (each) =>
+          each.type === "toolCall" &&
+          each.name === name &&
+          accepted.has(each.id)
+      );
+      accepted.clear();
+      if (part?.type !== "toolCall") {
+        return true;
+      }
+      found = { args: part.arguments, id };
+      return false;
+    });
+    return found;
+  }
+
   // Indexed in the same commit as the shown cursor. A reused model ID
   // invalidates both calls, even in one message or across a restart.
   // Keep the first card's ID so a returning follower can remove it.
@@ -1213,7 +1249,7 @@ export class ChatTranscript {
   render(
     shown: readonly Shown[],
     withheld: ReadonlySet<string>,
-    secrets?: SecretCards
+    cards?: CardStates
   ): ChatMessage[] {
     const asking = this.facts?.via === "web";
     const notes = new Map(
@@ -1250,7 +1286,7 @@ export class ChatTranscript {
         each.built,
         each.key,
         each.plan,
-        secrets
+        cards
       );
       if (message === undefined) {
         return [];

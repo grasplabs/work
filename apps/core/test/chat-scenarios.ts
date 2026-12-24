@@ -231,6 +231,8 @@ export const openTab = async (chats: Chats, chatId: string) => {
     /** The messages the tab shows, by who said them and their words. */
     shown: (): Shown[] =>
       view.messages.filter((message) => !ofRecall(message)).map(shownOf),
+    /** The messages it shows, whole, with the cards that come with them. */
+    messages: (): readonly ChatMessage[] => view.messages,
     /** The ID of the last answer the tab shows, as its page rates it by. */
     lastAnswer: (): number => {
       const answer = view.messages.findLast(

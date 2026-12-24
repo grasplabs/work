@@ -5,7 +5,7 @@ import type {
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
-import { chatListPage, chatPlanKinds } from "@grasp-os/shared/chat";
+import { chatListPage, chatMakeKinds } from "@grasp-os/shared/chat";
 import type {
   ChatListOptions,
   ChatListUpdate,
@@ -201,7 +201,7 @@ const makeOf = ({
   if (makeKind === "agent") {
     return { kind: "agent", toolClasses: makeToolClasses ?? [] };
   }
-  const kind = chatPlanKinds.find((each) => each === makeKind);
+  const kind = chatMakeKinds.find((each) => each === makeKind);
   return kind === undefined ? null : { kind };
 };
 

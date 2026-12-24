@@ -76,7 +76,7 @@ import type { Speech } from "@grasp-os/shared/voice";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { chatAuthority, chatContext } from "./agent-scope.ts";
+import { chatWork } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import {
   aiRoutesOf,
@@ -492,6 +492,8 @@ const sessionShape = {
       z.strictObject({
         authority: authoritySchema,
         context: workContextSchema,
+        /** The Soul the chat is with: only what its spend counts as. */
+        teammate: z.string().optional(),
       }),
       /**
        * Core's own onboarding (onboarding/): reading the kickoff, Stephen's
@@ -4815,7 +4817,7 @@ export const models = (env: Env) => ({
     provenance: string[],
     by: { staff: boolean } | { key: ModelCredential }
   ): Promise<AdmittedSession> => {
-    const authority = chatAuthority(scope);
+    const work = chatWork(scope);
     const own =
       isPrivateWebChat(scope) &&
       ("staff" in by ? !by.staff : by.key.credential === "personal");
@@ -4828,9 +4830,9 @@ export const models = (env: Env) => ({
         ...(model === undefined ? {} : { model }),
         effort,
         purpose: chatTurnPurpose,
-        trigger: delegateActorOf(authority, scope.via),
+        trigger: delegateActorOf(work.authority, scope.via),
         provenance,
-        work: { authority, context: chatContext(scope) },
+        work,
       },
       {
         kind: "chosen",
