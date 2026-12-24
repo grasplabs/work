@@ -1,3 +1,4 @@
+import { TextCheck } from "@grasp-os/shared/app-file-limits";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import {
   attachmentLimits,
@@ -552,29 +553,10 @@ const append = async (
   };
 };
 
-/** The bytes a text file's must be: UTF-8 with no NUL. */
-const textOf = (decoder: TextDecoder, bytes: Uint8Array): boolean => {
-  try {
-    return !decoder.decode(bytes, { stream: true }).includes("\0");
-  } catch {
-    return false;
-  }
-};
-
-/** Whether the text `decoder` read ends whole, not within a character. */
-const textEnds = (decoder: TextDecoder): boolean => {
-  try {
-    decoder.decode();
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/** Whether all of `bytes` are what a text file's must be (`textOf`). */
+/** Whether all of `bytes` are what a text file's must be (`TextCheck`). */
 export const isRunFileText = (bytes: Uint8Array): boolean => {
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-  return textOf(decoder, bytes) && textEnds(decoder);
+  const text = new TextCheck();
+  return text.add(bytes) && text.end();
 };
 
 /**
@@ -582,13 +564,11 @@ export const isRunFileText = (bytes: Uint8Array): boolean => {
  * their size, and whether they are what a file of `type` holds.
  */
 export const fileChecker = (type: RunFileType) => {
-  const text = runFileTextTypes.has(type);
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+  const text = runFileTextTypes.has(type) ? new TextCheck() : undefined;
   const digest = new crypto.DigestStream("SHA-256");
   const writer = digest.getWriter();
   const head = new Uint8Array(16);
   let headLength = 0;
-  let readable = true;
   let size = 0;
   return {
     add: async (bytes: Uint8Array): Promise<void> => {
@@ -599,7 +579,7 @@ export const fileChecker = (type: RunFileType) => {
         head.set(taken, headLength);
         headLength += taken.length;
       }
-      readable &&= !text || textOf(decoder, bytes);
+      text?.add(bytes);
     },
     end: async (): Promise<{ sha256: string; size: number; fits: boolean }> => {
       await writer.close();
@@ -608,8 +588,7 @@ export const fileChecker = (type: RunFileType) => {
         sha256,
         size,
         fits:
-          readable &&
-          (text ? textEnds(decoder) : size > 0) &&
+          (text === undefined ? size > 0 : text.end()) &&
           runFileTypeOfBytes(head.subarray(0, headLength), type),
       };
     },
