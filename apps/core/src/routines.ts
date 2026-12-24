@@ -75,10 +75,10 @@ import type { Workspace } from "./workspace.ts";
 // - Its answer stops short, as the AI is down or busy. Nobody is there to
 //   press Continue, so it is picked up where it stopped, as that does: no
 //   step runs twice, and nothing is asked again. Still with nobody there
-//   (`AgentScope.unattended`), at most four times over the first quarter of
-//   an hour, each by rights read anew, and never once its person did
-//   something there, archived it or switched the routine off, nor for what
-//   asking again won't change (models.ts `failurePasses`).
+//   (`AgentScope.unattended`), at most four times, 1, 3, 7 and 15 minutes
+//   after it stopped, each by rights read anew, and never once its person
+//   did something there, archived it or switched the routine off, nor for
+//   what asking again won't change (models.ts `failurePasses`).
 // - It asks for someone who left, or a Soul that is gone or paused. Both
 //   are read before each try, and the chat reads them again.
 // - Costs run away. It names days and one time, so it asks at most once a
@@ -393,15 +393,20 @@ export class Routines {
     if (!this.#own.cutOff(chatId)) {
       return;
     }
+    const at = Date.now();
+    // The asking was the first try. Cut off again, it waits from then: it may
+    // have worked for hours in between.
+    const first: RoutineClaim = { at, chatId, tries: 1, goesOn: true };
     this.#db
       .update(routines)
-      // The asking was the first try.
-      .set({ claim: { at: Date.now(), chatId, tries: 1, goesOn: true } })
+      .set({
+        claim: sql`iif(${routines.claim} is null, ${JSON.stringify(first)}, json_set(${routines.claim}, '$.at', ${at}))`,
+      })
       .where(
         and(
           eq(routines.chatId, chatId),
           isNotNull(routines.nextAt),
-          isNull(routines.claim)
+          or(isNull(routines.claim), sql`${routines.claim} ->> 'goesOn'`)
         )
       )
       .run();

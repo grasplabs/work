@@ -550,7 +550,7 @@ describe("a routine", slow, () => {
       });
     });
 
-    it("says that it stopped after a quarter of an hour, and asks again the next time", async () => {
+    it("says that it stopped after four more tries, and asks again the next time", async () => {
       const ann = await member(idp);
       const provider = await fakeProvider(
         down,
@@ -632,6 +632,33 @@ describe("a routine", slow, () => {
       await own(ann).askRoutines(Date.now() + 15 * minute + 2000);
 
       expect(provider.requests).toHaveLength(before);
+    });
+
+    it("waits out an outage that comes long after the one before as it did that one", async () => {
+      const ann = await member(idp);
+      const provider = await fakeProvider(down, step, down, says("Two."));
+      await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      const first = await cutOff(ann, 1);
+      // It worked for an hour since.
+      await runInDurableObject(own(ann), (_instance, { storage }) => {
+        const db = drizzle(storage);
+        const claim = db.select().from(routines).get()?.claim;
+        if (claim) {
+          db.update(routines)
+            .set({ claim: { ...claim, at: claim.at - 60 * minute } })
+            .run();
+        }
+      });
+      await own(ann).askRoutines(Date.now());
+      await cutOff(ann, 2, first);
+      const asked = provider.requests.length;
+      await own(ann).askRoutines(Date.now() + minute);
+      const early = provider.requests.length;
+      await own(ann).askRoutines(Date.now() + 3 * minute + 1000);
+
+      await expect(told(ann)).resolves.toMatchObject({ state: "done" });
+      expect({ asked, early }).toStrictEqual({ asked: 3, early: 3 });
     });
 
     it("leaves its person's own question in that chat, also once they switched it off and on", async () => {
