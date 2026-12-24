@@ -5,13 +5,17 @@ import { env } from "cloudflare:workers";
 // answer lost. For the races a test can't time: no sleeps, what happens
 // runs at that await. Every statement still runs on the real database, in
 // the order the code under test sends it. All of it is `aroundD1`, so each
-// sees a statement run alone and one in a batch alike.
+// that looks for a statement finds it run alone and in a batch alike.
 
 /** What the code sends D1 at once: one statement, or a batch. */
 type Sent = readonly D1PreparedStatement[];
 
 /** Sends what it was given to D1 when it chooses (`send`), and answers for it. */
-type Around = (sent: Sent, send: () => Promise<unknown>) => Promise<unknown>;
+type Around = (
+  sent: Sent,
+  send: () => Promise<unknown>,
+  how: { batched: boolean }
+) => Promise<unknown>;
 
 const sends = new Set<PropertyKey>(["run", "all", "raw", "first"]);
 
@@ -33,7 +37,9 @@ const aroundD1 = (database: D1Database, around: Around): D1Database => {
           Reflect.apply(value, target, args);
         return sends.has(key)
           ? async (...args: unknown[]): Promise<unknown> =>
-              await around([target], async () => await call(...args))
+              await around([target], async () => await call(...args), {
+                batched: false,
+              })
           : call;
       },
     });
@@ -48,7 +54,9 @@ const aroundD1 = (database: D1Database, around: Around): D1Database => {
       if (key === "batch") {
         return async (statements: D1PreparedStatement[]): Promise<unknown> => {
           const sent = statements.map((each) => own.get(each) ?? each);
-          return await around(sent, async () => await target.batch(sent));
+          return await around(sent, async () => await target.batch(sent), {
+            batched: true,
+          });
         };
       }
       const value: unknown = Reflect.get(target, key);
@@ -193,12 +201,13 @@ export const writes = (sent: Sent): boolean =>
   sent.some((each) => !readsOnly.test(queryOf(each)));
 
 /**
- * Core's database, with `first` run just before each write: a change made
- * by someone else between a check and the write it allowed.
+ * Core's database, with `first` run just before each batch that writes: a
+ * change made by someone else between a check and the write it allowed. A
+ * write sent alone goes through: only a batch holds what must land together.
  */
 export const racingDb = (first: (db: D1Database) => unknown): D1Database =>
-  aroundD1(env.DB, async (sent, send) => {
-    if (writes(sent)) {
+  aroundD1(env.DB, async (sent, send, { batched }) => {
+    if (batched && writes(sent)) {
       await Promise.resolve(first(env.DB));
     }
     return await send();
