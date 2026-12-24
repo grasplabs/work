@@ -87,12 +87,13 @@ describe("document extraction", () => {
       ["mmm", "168"],
       ["mm:ss", "45"],
       ["[mm]", "169"],
+      ["[>=100]yyyy-mm-dd;0.00", "170"],
     ] as const;
     const styles = `<styleSheet><numFmts>${styled
       .filter(([, id]) => Number(id) >= 164)
       .map(
         ([code, id]) =>
-          `<numFmt numFmtId="${id}" formatCode="${code.replaceAll('"', "&quot;")}"/>`
+          `<numFmt numFmtId="${id}" formatCode="${code.replaceAll('"', "&quot;").replaceAll(">", "&gt;")}"/>`
       )
       .join(
         ""
@@ -130,24 +131,26 @@ describe("document extraction", () => {
           [9, "0.5"],
           // The end of a day is that day still.
           [1, "45292.999999"],
+          [10, "42"],
         ])
       )
     ).toBe(
-      "| 45292 | 2024-01-01 | 2024-02-28 | 2024-01-01T09:30 | 18:00 | 36:00 | 45292 | 2024-01-01 | 00:05:00 | 12:00 | 2024-01-01 |"
+      "| 45292 | 2024-01-01 | 2024-02-28 | 2024-01-01T09:30 | 18:00 | 36:00 | 45292 | 2024-01-01 | 00:05:00 | 12:00 | 2024-01-01 | 42 |"
     );
-    // Its first days, before the 29 February 1900 Excel counts; and no date.
+    // Its first days, about the 29 February 1900 that never was; and no date.
     expect(
       dated(
         styledRow([
           [1, "1"],
           [1, "59"],
+          [1, "60"],
           [1, "61"],
           [1, "0"],
           [1, "-3"],
           [1, "2958466"],
         ])
       )
-    ).toBe("| 1900-01-01 | 1900-02-28 | 1900-03-01 | 0 | -3 | 2958466 |");
+    ).toBe("| 1900-01-01 | 1900-02-28 | 60 | 1900-03-01 | 0 | -3 | 2958466 |");
     expect(
       dated(
         styledRow([

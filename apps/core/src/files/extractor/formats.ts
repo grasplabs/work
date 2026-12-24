@@ -176,15 +176,39 @@ interface Paragraph {
   level: number | undefined;
 }
 
+/** Adds to `paragraph` what `tag` in it says: its style, its level or more text. */
+const readInto = (
+  paragraph: Paragraph,
+  tag: string,
+  { name, text }: { name: string | undefined; text: string | undefined }
+): void => {
+  if (name === "w:pStyle") {
+    paragraph.style ??= attribute(tag, "w:val");
+  } else if (name === "w:outlineLvl") {
+    paragraph.level ??= levelOfOutline(tag);
+  } else if (name === "w:tab") {
+    paragraph.text += "\t";
+  } else if (name === "w:br") {
+    paragraph.text += "\n";
+  } else {
+    paragraph.text += xmlText(text ?? "");
+  }
+};
+
 /**
  * A document's paragraphs in the order they start, each with its own text
  * only: a text box is paragraphs inside the one it hangs from. The
  * paragraphs a box holds again for a Word too old to show it
  * (`mc:Fallback`) are left out; other text there, an emoji's, is said
  * nowhere else.
+ *
+ * @yields {Paragraph} One paragraph at a time.
  */
-const paragraphsOf = (document: string): Paragraph[] => {
-  const paragraphs: Paragraph[] = [];
+const paragraphsOf = function* paragraphsOf(
+  document: string
+): Generator<Paragraph> {
+  // Those read since the last one that is in no other, to be handed on.
+  let paragraphs: Paragraph[] = [];
   const open: Paragraph[] = [];
   let fallbacks = 0;
   for (const { 0: tag, groups } of document.matchAll(documentPieces)) {
@@ -193,13 +217,17 @@ const paragraphsOf = (document: string): Paragraph[] => {
     const within = open.at(-1);
     if (name === "mc:Fallback") {
       if (closes) {
-        fallbacks -= 1;
+        fallbacks = Math.max(0, fallbacks - 1);
       } else if (!rest.endsWith("/")) {
         fallbacks += 1;
       }
     } else if (name === "w:p") {
       if (closes) {
         open.pop();
+        if (open.length === 0) {
+          yield* paragraphs;
+          paragraphs = [];
+        }
       } else if (!rest.endsWith("/")) {
         const paragraph = { text: "", style: undefined, level: undefined };
         open.push(paragraph);
@@ -208,20 +236,10 @@ const paragraphsOf = (document: string): Paragraph[] => {
         }
       }
     } else if (within !== undefined && !closes) {
-      if (name === "w:pStyle") {
-        within.style ??= attribute(tag, "w:val");
-      } else if (name === "w:outlineLvl") {
-        within.level ??= levelOfOutline(tag);
-      } else if (name === "w:tab") {
-        within.text += "\t";
-      } else if (name === "w:br") {
-        within.text += "\n";
-      } else {
-        within.text += xmlText(text ?? "");
-      }
+      readInto(within, tag, { name, text });
     }
   }
-  return paragraphs;
+  yield* paragraphs;
 };
 
 const docxParts = new Set(["word/document.xml", "word/styles.xml"]);
@@ -350,11 +368,18 @@ const builtInFormats: Readonly<Record<string, string>> = {
   47: "mm:ss",
 };
 
-/** Text a number format shows as it is, and its colours and conditions. */
+/** Text a number format shows as it is, and its colours. */
 const formatLiterals = /"[^"]*"|\\.|[_*].|\[(?!h+\]|m+\]|s+\])[^[\]]*\]/giu;
 
-/** What a number format code shows a number as, if a date or a time. */
+/**
+ * What a number format code shows a number as, if a date or a time. One
+ * with conditions (`[>=100]yyyy;0.00`) shows some numbers so and others
+ * not, so its numbers stay as they are.
+ */
 const dateFormatOf = (code: string): DateFormat | undefined => {
+  if (/\[[<>=]/u.test(code)) {
+    return undefined;
+  }
   const [shown = ""] = code.replaceAll(formatLiterals, "").split(";");
   const time = /[hs]|\[m/iu.test(shown);
   // `General` has neither; an `m` beside no hour or second is a month.
@@ -419,7 +444,9 @@ const dateText = (
   const serial = Number(value);
   const first = format.date && !from1904 ? 1 : 0;
   const last = from1904 ? lastSerials.from1904 : lastSerials.from1900;
-  if (value === "" || !(serial >= first && serial < last + 1)) {
+  const isLeapDay =
+    format.date && !from1904 && Math.floor(serial) === leapDayOf1900;
+  if (value === "" || isLeapDay || !(serial >= first && serial < last + 1)) {
     return value;
   }
   // A moment is kept as a fraction, so a whole second may fall just short.
