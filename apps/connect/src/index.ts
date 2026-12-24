@@ -95,7 +95,7 @@ import type {
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
 import type { HrConnection, HrRead } from "@grasp-os/shared/hr";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { errorFields, log, withoutQueryValues } from "@grasp-os/shared/log";
 import type {
   NpmAdvisories,
   NpmMalwareReports,
@@ -1381,9 +1381,10 @@ export default class Connect
         mailbox: progress.mailbox,
         ...versionAudited(progress),
       });
+      // The runtime logs what leaves connect uncaught: never the call's input.
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(lost ? undefined : detailsOf(error))
-        : error;
+        : withoutQueryValues(error);
     }
     // Nothing is returned, or stored for a repeat, that the audit log
     // doesn't have: a side effect's answer is stored with its events. If
