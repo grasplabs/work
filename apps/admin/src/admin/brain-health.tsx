@@ -242,9 +242,7 @@ const useBrainAction = (clientId: string) => {
       try {
         const { outcome } = await thenRefresh(
           async () => await brainActionFn({ data: { clientId, action } }),
-          async () => {
-            await readReport();
-          }
+          readReport
         );
         next = saidOf(action, outcome);
       } catch {

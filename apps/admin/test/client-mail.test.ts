@@ -174,25 +174,28 @@ describe("a client's mail", () => {
         signIn: null,
       });
       core.admin = emptyAdminSnapshot("Noordkade");
-      const sent = () => core.commands.map(({ type }) => type);
-      const cap = async () =>
-        await callServerFn(setMailCapFn, { clientId, cap: 2500 }, staff);
-      const stop = async (stopped: boolean) =>
-        await callServerFn(setMailStoppedFn, { clientId, stopped }, staff);
+      // Sent once the change is answered, so each act is by a staff
+      // member of its own, whom its command names.
+      const cap = async (email: string) =>
+        await callServerFn(setMailCapFn, { clientId, cap: 2500 }, { email });
+      const stop = async (stopped: boolean, email: string) =>
+        await callServerFn(setMailStoppedFn, { clientId, stopped }, { email });
+      await cap("raises@grasp.test");
+      await cap("repeats@grasp.test");
+      await stop(true, "stops@grasp.test");
+      await stop(false, "starts@grasp.test");
 
-      // Sent once the change is answered, so each send is waited for.
-      await cap();
       await vi.waitFor(() => {
-        expect(sent()).toStrictEqual(["onboarding.deliver_mail"]);
-      });
-      await cap();
-      await stop(true);
-      await stop(false);
-      await vi.waitFor(() => {
-        expect(sent()).toStrictEqual([
-          "onboarding.deliver_mail",
-          "onboarding.deliver_mail",
-        ]);
+        expect(
+          new Set(
+            core.commands.map(({ type, staff: by }) => `${type} by ${by.email}`)
+          )
+        ).toStrictEqual(
+          new Set([
+            "onboarding.deliver_mail by raises@grasp.test",
+            "onboarding.deliver_mail by starts@grasp.test",
+          ])
+        );
       });
     });
   });
