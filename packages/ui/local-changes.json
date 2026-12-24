@@ -395,6 +395,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/tabs.tsx",
+    "reason": "A row fades at a side only when a tab stands beyond it, not for the row's own padding, so the last tab scrolled into view shows its ×.",
+    "since": "2026-12-24"
+  },
+  {
     "path": "src/components/theme-toggle.tsx",
     "reason": "Update the stale comment above iconXs that still referred to Button's squircle corner.",
     "since": "2026-12-13"
