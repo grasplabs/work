@@ -263,6 +263,10 @@ const type = async (words: string) => {
   });
 };
 
+/** What the list's search holds. */
+const searched = (): string | undefined =>
+  document.querySelector<HTMLInputElement>("input[type=search]")?.value;
+
 describe("the Brain's lists", () => {
   afterEach(() => {
     act(() => {
@@ -604,19 +608,33 @@ describe("the Brain's lists", () => {
     });
   });
 
-  it("holds and finds what is typed while the address hasn't followed yet", async () => {
+  it("holds and finds what is typed while the address follows, a letter erased meanwhile staying erased", async () => {
     const router = await listOn("/brain/sections/sources", testWorkspace());
     await untilShown("table");
-    vi.spyOn(router, "navigate").mockReturnValue(
-      Promise.withResolvers<never>().promise
-    );
-    await type("SEEN");
+    await type("see");
+    // The router, slow: each search waits until it is let go.
+    const waiting: (() => Promise<void>)[] = [];
+    const go = router.navigate;
+    vi.spyOn(router, "navigate").mockImplementation(async (options) => {
+      waiting.push(async () => {
+        await go(options);
+      });
+      await Promise.resolve();
+    });
+    await type("seen");
+    const ahead = { typed: searched(), count: countShown() };
+    await type("see");
+    const typed: (string | undefined)[] = [];
+    for (const follow of waiting) {
+      // oxlint-disable-next-line no-await-in-loop -- one address after another
+      await act(follow);
+      typed.push(searched());
+    }
 
-    expect({
-      typed:
-        document.querySelector<HTMLInputElement>("input[type=search]")?.value,
-      count: countShown(),
-    }).toStrictEqual({ typed: "SEEN", count: 1 });
+    expect({ ahead, typed }).toStrictEqual({
+      ahead: { typed: "seen", count: 1 },
+      typed: ["see", "see"],
+    });
   });
 
   it("follows a link to the same list without its search", async () => {

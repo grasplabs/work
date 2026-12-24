@@ -76,22 +76,23 @@ const shown = async (node: ReactElement): Promise<void> => {
   });
 };
 
-/** The statements `before`, on the kind of `opened`, and `after` once its button is pressed. */
+/** The statements `before`, on the kind of `opened`, and the next of `after` each time its button is pressed. */
 const Changing = ({
   before,
   after,
   opened,
 }: {
   before: Statement[];
-  after: Statement[];
+  after: Statement[][];
   opened?: string;
 }) => {
-  const [rows, setRows] = useState(before);
+  const [read, setRead] = useState(0);
+  const rows = [before, ...after][read] ?? [];
   return (
     <>
       <button
         onClick={() => {
-          setRows(after);
+          setRead(read + 1);
         }}
         type="button"
       >
@@ -206,23 +207,27 @@ describe("what the Brain page says of the interviews", () => {
     });
   });
 
-  it("shows the kind that is left once the last statement of the one shown was removed", async () => {
+  it("shows the kind that is left once the last statement of the one shown was removed, and stays on it when one comes back", async () => {
     const tool = statement("st-tool", "Zendesk holds every ticket.");
     const blocker: Statement = {
       ...statement("st-blocker", "Tickets wait for days."),
       kind: "blocker",
     };
     await shown(
-      <Changing after={[tool]} before={[tool, blocker]} opened={blocker.id} />
+      <Changing
+        after={[[tool], [blocker, tool]]}
+        before={[tool, blocker]}
+        opened={blocker.id}
+      />
     );
-    const before = lines().map(({ id }) => id);
-    act(() => {
-      document.querySelector("button")?.click();
-    });
-    expect({ before, after: lines().map(({ id }) => id) }).toStrictEqual({
-      before: [blocker.id],
-      after: [tool.id],
-    });
+    const seen = [lines().map(({ id }) => id)];
+    for (const _read of ["removed", "come back"]) {
+      act(() => {
+        document.querySelector("button")?.click();
+      });
+      seen.push(lines().map(({ id }) => id));
+    }
+    expect(seen).toStrictEqual([[blocker.id], [tool.id], [tool.id]]);
   });
 
   it("stays on the kind shown when one of an earlier kind comes in", async () => {
@@ -231,7 +236,7 @@ describe("what the Brain page says of the interviews", () => {
       ...statement("st-blocker", "Tickets wait for days."),
       kind: "blocker",
     };
-    await shown(<Changing after={[blocker, tool]} before={[tool]} />);
+    await shown(<Changing after={[[blocker, tool]]} before={[tool]} />);
     act(() => {
       document.querySelector("button")?.click();
     });

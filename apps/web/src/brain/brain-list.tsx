@@ -312,17 +312,25 @@ export const BrainList = <Row extends ListRow>({
   const all = groups.flatMap((group) => group.rows);
   // A choice the address names that this list doesn't have shows every row.
   const chosen = options.find((option) => option.value === search.show);
-  // The box holds what is typed, which the address follows a moment later;
-  // an address changed by anything else, a link or Back, is followed here.
+  // The box holds what is typed, which the address follows a moment later
+  // (`sent`: what it was sent and hasn't come to yet). An address changed by
+  // anything else, a link or Back, the box follows.
   const asked = search.q ?? "";
   const [typed, setTyped] = useState(asked);
   const [seen, setSeen] = useState(asked);
+  const [sent, setSent] = useState<readonly string[]>([]);
   if (asked !== seen) {
+    const came = sent.indexOf(asked);
     setSeen(asked);
-    if (typed === seen) {
+    setSent(came === -1 ? [] : sent.slice(came + 1));
+    if (came === -1) {
       setTyped(asked);
     }
   }
+  const type = (value: string) => {
+    setTyped(value);
+    setSent([...sent, value]);
+  };
   const query = folded(typed).trim();
   const headings = groups.some((group) => group.name !== undefined);
   // A row is found by every word shown with it, its group's heading too where headings show.
@@ -373,7 +381,7 @@ export const BrainList = <Row extends ListRow>({
                     <InputGroupInput
                       aria-label={t`Search this list`}
                       onValueChange={(value) => {
-                        setTyped(value);
+                        type(value);
                         onSearch({
                           ...(chosen === undefined
                             ? {}
@@ -437,7 +445,7 @@ export const BrainList = <Row extends ListRow>({
                 <EmptyContent>
                   <Button
                     onClick={() => {
-                      setTyped("");
+                      type("");
                       onSearch({});
                     }}
                     size="sm"

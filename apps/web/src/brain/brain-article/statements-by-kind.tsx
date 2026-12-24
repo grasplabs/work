@@ -48,10 +48,11 @@ export const StatementsByKind = ({
   const [chosen, setChosen] = useState(
     kindOf(activeId) ?? kern.counts[0]?.kind
   );
-  // A kind whose last statement went gives way to the first.
-  const tab = (
-    kern.counts.find(({ kind }) => kind === chosen) ?? kern.counts[0]
-  )?.kind;
+  // A kind whose last statement went gives way to the first, for good.
+  const [first] = kern.counts;
+  if (first !== undefined && !kern.counts.some(({ kind }) => kind === chosen)) {
+    setChosen(first.kind);
+  }
   const [opened, setOpened] = useState(activeId);
   if (activeId !== opened) {
     setOpened(activeId);
@@ -75,7 +76,7 @@ export const StatementsByKind = ({
       title={t`What they told us`}
     >
       <div ref={box}>
-        {tab === undefined ? null : (
+        {first === undefined || chosen === undefined ? null : (
           <PillTabs
             label={t`Kinds of statements`}
             onChange={setChosen}
@@ -86,11 +87,11 @@ export const StatementsByKind = ({
               leading: <Icon icon={kindIcon[kind]} />,
               count,
             }))}
-            value={tab}
+            value={chosen}
           >
             <ul {...stylex.props(styles.list)}>
               {rows
-                .filter((row) => row.statement.kind === tab)
+                .filter((row) => row.statement.kind === chosen)
                 .map((row) => (
                   <StatementLine
                     key={row.statement.id}
