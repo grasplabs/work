@@ -83,12 +83,6 @@ const thenableOf = <T,>(value: Deferred<T>): PromiseLike<T> => {
 export const useSettled = <T,>(value: Deferred<T>): T =>
   use(useDeferredValue(thenableOf(value)));
 
-/** Whether `value` is still a read, rather than its answer. */
-const isUnderWay = <T,>(value: Deferred<T>): value is PromiseLike<T> =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof Reflect.get(value, "then") === "function";
-
 /** Whether React marked `read` settled, as it does a thenable it read (`use`). */
 const isMarkedIn = <T,>(
   read: PromiseLike<T>
@@ -97,7 +91,7 @@ const isMarkedIn = <T,>(
 
 /** `value` when it is in already: its answer, or a read React marked settled; else null. */
 const inAlready = <T,>(value: Deferred<T>): T | null => {
-  if (!isUnderWay(value)) {
+  if (!isThenable(value)) {
     return value;
   }
   return isMarkedIn(value) ? value.value : null;
