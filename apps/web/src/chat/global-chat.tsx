@@ -39,8 +39,7 @@ import {
 import type { AskOffer } from "./ask-offer.tsx";
 import { pendingAsk } from "./asked-questions-data.ts";
 import { useChatBuilds } from "./builds.tsx";
-import { readChatNames, useChatSummary } from "./chat-details.ts";
-import type { ChatNames } from "./chat-details.ts";
+import { chatNames, useChatSummary } from "./chat-details.ts";
 import {
   closeChat,
   crowdedQuery,
@@ -109,12 +108,6 @@ export const offeredModels: FrameRead<Loaded<OfferedModels>> = {
   name: "offered-models",
   read: async (core) =>
     await loadFromCore(core, async (session) => await session.chats.offered()),
-};
-
-/** The chat's names, as core says them. */
-const chatNames: FrameRead<Loaded<ChatNames>> = {
-  name: "chat-names",
-  read: readChatNames,
 };
 
 /** Why nothing can be asked yet: no AI provider, or the models unreadable. */

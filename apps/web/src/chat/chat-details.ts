@@ -5,6 +5,7 @@ import { connectionNames } from "../connections/integrations.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { withTimeout } from "../core.ts";
 import type { Session } from "../core.ts";
+import type { FrameRead } from "../frame/frame-read.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
@@ -69,13 +70,18 @@ const readSourceNames = async (
   return names;
 };
 
-/** The chat's names, as core says them (a frame read, `useFrameRead`). */
 export const readChatNames = async (
   core: CoreConnection
 ): Promise<Loaded<ChatNames>> =>
   await loadFromCore(core, async (session) => ({
     sourceNames: await readSourceNames(session),
   }));
+
+/** The chat's names, as core says them (a frame read, `useFrameRead`). */
+export const chatNames: FrameRead<Loaded<ChatNames>> = {
+  name: "chat-names",
+  read: readChatNames,
+};
 
 /**
  * The open chat's summary, read as it opens and again once a turn ends

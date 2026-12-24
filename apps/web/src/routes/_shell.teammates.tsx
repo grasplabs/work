@@ -1,9 +1,7 @@
-import type { BlueprintId } from "@grasp-os/shared/ids";
 import type {
   Card,
   Public,
   Request as OwnRequest,
-  Starter,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
@@ -26,7 +24,8 @@ import { PillTabs } from "../frame/pill-tabs.tsx";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import { SoulIcon } from "../souls/soul-icon.ts";
-import { Company, MoreFrom } from "../teammates/company.tsx";
+import { Company, MoreSouls } from "../teammates/company.tsx";
+import type { Teams } from "../teammates/company.tsx";
 import { Creator } from "../teammates/creator.tsx";
 import { Desk } from "../teammates/desk.tsx";
 import { Details, hasDetails } from "../teammates/details.tsx";
@@ -39,13 +38,16 @@ import { listed, usePages } from "../teammates/pages.tsx";
 import type { Listed } from "../teammates/pages.tsx";
 import { Profile } from "../teammates/profile.tsx";
 import { SearchField } from "../teammates/search-field.tsx";
+import { SoulPage } from "../teammates/soul-page.tsx";
 import { usePageInStep } from "../teammates/sync.ts";
 import type { Person } from "../teammates/whom.ts";
 import { useNarrow } from "../use-narrow.ts";
 
 interface Search {
-  view?: "company" | "new";
-  from?: Starter;
+  /** With `item`, `work` is that one's work. */
+  view?: "company" | "new" | "work";
+  /** The team whose people's Souls the company's page lists. */
+  team?: string;
   for?: string;
   item?: string;
   /** The piece of `item`'s work that is open. */
@@ -58,8 +60,8 @@ const idOf = (prefix: string) =>
     .regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"))
     .optional();
 const searchSchema = z.strictObject({
-  view: z.enum(["company", "new"]).optional(),
-  from: z.enum(["answers", "quotes", "demos"]).optional(),
+  view: z.enum(["company", "new", "work"]).optional(),
+  team: z.string().min(1).optional(),
   for: z.string().min(1).optional(),
   item: idOf("tm"),
   draft: idOf("tmdraft"),
@@ -68,9 +70,12 @@ const validateSearch = (value: Record<string, unknown>): Search => {
   const { success, data } = searchSchema.safeParse(value);
   if (
     !success ||
-    (data.view !== undefined && data.item !== undefined) ||
+    (data.view === "work"
+      ? data.item === undefined
+      : data.view !== undefined && data.item !== undefined) ||
     (data.draft !== undefined && data.item === undefined) ||
-    (data.view !== "new" && (data.from !== undefined || data.for !== undefined))
+    (data.view !== "company" && data.team !== undefined) ||
+    (data.view !== "new" && data.for !== undefined)
   ) {
     return { invalid: true };
   }
@@ -84,12 +89,12 @@ const MANY = 5;
 interface Asked {
   view: Search["view"];
   item: string | undefined;
+  /** A piece of its work is named: that is on the page of its work. */
+  work: boolean;
+  you: string;
   owner: string | undefined;
   admin: boolean;
 }
-
-/** The people, for a page that lets nobody be chosen. */
-const nobody: Listed<Person> = { items: [], next: null };
 
 /** Whom a teammate is made for, by the name they have here; nobody who isn't. */
 const personNamed = async (
@@ -112,58 +117,124 @@ const personNamed = async (
   return undefined;
 };
 
-/** So many others of its owner's stand on a colleague's Soul's page. */
+/** So many pages of people are read for their teams: past them a person's team is only not said. */
+const PEOPLE_PAGES = 20;
+
+/** The teams each person here is in; none of who couldn't be read, whom no filter then finds. */
+const teamsOfPeople = async (api: TeammatesApi): Promise<Teams> => {
+  const teams = new Map<string, readonly string[]>();
+  let cursor: string | undefined;
+  for (let page = 0; page < PEOPLE_PAGES; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each page names the next
+    const { items, next } = await listed(
+      api.people({ limit: 100, ...(cursor === undefined ? {} : { cursor }) })
+    );
+    for (const { userId, teamNames } of items) {
+      teams.set(userId, teamNames);
+    }
+    if (next === null) {
+      break;
+    }
+    cursor = next;
+  }
+  return teams;
+};
+
+/** So many others stand on a Soul's page. */
 const OTHERS = 6;
 
-/** What of one teammate the person may see; what is behind it, its Details read as they open. */
-const readOne = async (api: TeammatesApi, item: string) => {
+/** One teammate as the person may have it now, and what they use to ask after it. */
+const readTeammate = async (api: TeammatesApi, item: string) => {
   const { teammateIdSchema } = await import("@grasp-os/shared/teammates");
   const teammate = await api.get({ teammateId: teammateIdSchema.parse(item) });
-  const { teammateId, generation, rights, ownerId } = teammate;
-  const key = { teammateId, generation };
-  const works = rights.includes("threads");
-  const [threads, closed, requests, theirs] = await Promise.all([
+  const { teammateId, generation, rights } = teammate;
+  return {
+    teammate,
+    key: { teammateId, generation },
+    works: rights.includes("threads"),
+  };
+};
+
+/** Others to look at beside `teammate`: what else a colleague shares, or, beside the person's own, colleagues' Souls, those with the same job first. */
+const othersLike = (
+  { teammateId, ownerId, starter }: Public,
+  all: readonly Public[],
+  own: boolean
+): Public[] => {
+  const like = (each: Public) =>
+    Number(each.starter === starter) * 2 + Number(each.shared !== null);
+  return all
+    .filter(
+      (each) =>
+        each.teammateId !== teammateId &&
+        (own
+          ? each.ownerId !== ownerId &&
+            each.ownerId !== null &&
+            each.state === "active"
+          : each.shared !== null)
+    )
+    .toSorted((a, b) => like(b) - like(a))
+    .slice(0, OTHERS);
+};
+
+/** What a teammate's own page shows of it; what is behind it, its Details read as they open. */
+const readOne = async (api: TeammatesApi, item: string, you: string) => {
+  const { teammate, key, works } = await readTeammate(api, item);
+  const { rights, ownerId } = teammate;
+  const own = ownerId === you;
+  const [threads, requests, books, all] = await Promise.all([
     works ? listed(api.threads(key)) : null,
-    works ? listed(api.threads({ ...key, state: "closed", limit: 5 })) : null,
     // Whoever sees its work sees what they asked among it.
     works ? null : listed(api.requests({ limit: 20 })),
-    works || ownerId === null
-      ? null
-      : listed(api.list({ view: "directory", ownerId, limit: 100 })),
+    rights.includes("playbook") ? listed(api.playbook(key)) : null,
+    listed(
+      api.list({
+        view: "directory",
+        ...(own || ownerId === null ? {} : { ownerId }),
+        limit: 100,
+      })
+    ),
   ]);
   return {
     view: "one",
     teammate,
     threads,
-    closed,
     requests,
-    others: (theirs?.items ?? [])
-      .filter((each) => each.shared !== null && each.teammateId !== teammateId)
-      .slice(0, OTHERS),
+    playbook: books?.items.at(0)?.body,
+    others: othersLike(teammate, all.items, own),
   } as const;
+};
+
+/** What a page of a teammate's work shows. */
+const readWork = async (api: TeammatesApi, item: string) => {
+  const { teammate, key, works } = await readTeammate(api, item);
+  const [threads, closed, requests] = await Promise.all([
+    works ? listed(api.threads(key)) : null,
+    works ? listed(api.threads({ ...key, state: "closed", limit: 5 })) : null,
+    works ? null : listed(api.requests({ limit: 20 })),
+  ]);
+  return { view: "work", teammate, threads, closed, requests } as const;
 };
 
 /** What the page open in Teammates shows, and none of what the others do. */
 const readView = async (
   api: TeammatesApi,
-  { view, item, owner, admin }: Asked
+  { view, item, work, you, owner, admin }: Asked
 ) => {
   if (item !== undefined) {
-    return await readOne(api, item);
+    return work ? await readWork(api, item) : await readOne(api, item, you);
   }
   const all = async () =>
     await listed(api.list({ view: "directory", limit: 100 }));
-  const everyone = async () => await listed(api.people({ limit: 100 }));
   if (view === "company") {
-    return { view, directory: await all() } as const;
+    const [directory, teams] = await Promise.all([all(), teamsOfPeople(api)]);
+    return { view, directory, teams } as const;
   }
   if (view === "new") {
-    const [people, person] = await Promise.all([
-      // Only an admin makes one for someone else.
-      admin ? everyone() : nobody,
-      admin && owner !== undefined ? personNamed(api, owner) : undefined,
-    ]);
-    return { view, people, owner: person } as const;
+    // Only an admin makes one for someone else.
+    const person =
+      admin && owner !== undefined ? await personNamed(api, owner) : undefined;
+    return { view, owner: person } as const;
   }
   const [mine, directory, requests] = await Promise.all([
     listed(api.list({ view: "mine", limit: 100 })),
@@ -247,18 +318,14 @@ const useWaiting = () => {
   return { feed, failed, items, drafts, moodOf: moodFrom(drafts) };
 };
 
-/** One whose work isn't the person's to see: who it is, and what they asked of it. */
+/** The work of one whose work isn't the person's to see: what they asked of it. */
 const Colleague = ({
   teammate,
   requests: first,
-  blueprint,
-  others,
   details,
   linked,
 }: {
-  teammate: Open<"one">["teammate"];
-  blueprint: BlueprintId | undefined;
-  others: ReactNode;
+  teammate: Open<"work">["teammate"];
   requests: Listed<OwnRequest>;
   details: ReactNode;
   linked: boolean;
@@ -266,11 +333,9 @@ const Colleague = ({
   const requests = useRequests(first);
   return (
     <Profile
-      blueprint={blueprint}
       details={details}
       linked={linked}
       more={requests.button}
-      others={others}
       requests={requests.items.filter(
         ({ teammateId }) => teammateId === teammate.teammateId
       )}
@@ -279,23 +344,14 @@ const Colleague = ({
   );
 };
 
-const OpenOne = ({
-  open: { teammate, threads, closed, requests, others },
-  draft,
-  canCreate,
-  you,
-  admin,
-}: Reader & {
-  open: Open<"one">;
-  draft: string | undefined;
-  canCreate: boolean;
-}) => {
-  const blueprint =
-    canCreate && teammate.ownerId !== you ? teammate.shared?.id : undefined;
-  // Behind its button: the work is what the page opens on.
-  // Unless it has nobody to check it: then choosing who does is all there is to do.
+/** What is behind a teammate, in the page's own panel; none where the person has nothing there. */
+const useDetails = (
+  teammate: Open<"one">["teammate"],
+  { you, admin }: Reader
+): ReactNode => {
+  // Behind its button, unless it has nobody to check it: then choosing who does is all there is to do.
   const [detailed, setDetailed] = useState(admin && teammate.ownerId === null);
-  const details = hasDetails(teammate) ? (
+  return hasDetails(teammate) ? (
     <Details
       admin={admin}
       onOpen={setDetailed}
@@ -304,32 +360,77 @@ const OpenOne = ({
       you={you}
     />
   ) : null;
-  return threads === null || closed === null ? (
-    <Colleague
-      blueprint={blueprint}
+};
+
+const none: Listed<OwnRequest> = { items: [], next: null };
+
+const OpenOne = ({
+  open: { teammate, threads, requests: first, playbook, others },
+  canCreate,
+  ...reader
+}: Reader & {
+  open: Open<"one">;
+  canCreate: boolean;
+}) => {
+  const { t } = useLingui();
+  const { you } = reader;
+  const { ownerId, ownerName, name, shared, teammateId } = teammate;
+  const own = ownerId === you;
+  const requests = useRequests(first ?? none);
+  const details = useDetails(teammate, reader);
+  const asked = requests.items.filter((each) => each.teammateId === teammateId);
+  return (
+    <SoulPage
+      blueprint={canCreate && !own ? shared?.id : undefined}
       details={details}
-      linked={draft !== undefined}
+      moreRequests={asked.length === 0 ? null : requests.button}
       others={
-        others.length === 0 || teammate.ownerName === null ? null : (
-          <MoreFrom
+        others.length === 0 ? null : (
+          <MoreSouls
             canGet={canCreate}
-            owner={teammate.ownerName}
+            name={
+              own || ownerName === null
+                ? t`More like ${name}`
+                : t`More from ${ownerName}`
+            }
             souls={others}
+            whose={own || ownerName === null}
           />
         )
       }
-      requests={requests ?? { items: [], next: null }}
+      playbook={playbook}
+      requests={asked}
+      teammate={teammate}
+      threads={threads?.items ?? []}
+      you={you}
+    />
+  );
+};
+
+const OpenWork = ({
+  open: { teammate, threads, closed, requests },
+  draft,
+  ...reader
+}: Reader & {
+  open: Open<"work">;
+  draft: string | undefined;
+}) => {
+  const details = useDetails(teammate, reader);
+  return threads === null || closed === null ? (
+    <Colleague
+      details={details}
+      linked={draft !== undefined}
+      requests={requests ?? none}
       teammate={teammate}
     />
   ) : (
     <Desk
-      blueprint={blueprint}
       closed={closed}
       details={details}
       draft={draft}
       teammate={teammate}
       threads={threads}
-      you={you}
+      you={reader.you}
     />
   );
 };
@@ -339,20 +440,38 @@ const Everyone = ({
   canCreate,
   you,
   sought,
+  field,
 }: Pick<Reader, "you"> & {
   open: Open<"company">;
   canCreate: boolean;
   sought: string;
+  field: ReactNode;
 }) => {
   const directory = useDirectory(open.directory);
   const { moodOf } = useWaiting();
+  const { team } = Route.useSearch();
+  const navigate = useNavigate();
   return (
     <Company
+      field={field}
       moodOf={moodOf}
       more={directory.button}
       canGet={canCreate}
+      onTeam={(chosen) => {
+        void navigate({
+          to: "/teammates",
+          search: {
+            view: "company",
+            ...(chosen === undefined ? {} : { team: chosen }),
+          },
+          replace: true,
+          resetScroll: false,
+        });
+      }}
       sought={sought}
+      team={team}
       teammates={directory.items}
+      teams={open.teams}
       whole={directory.whole}
       you={you}
     />
@@ -436,7 +555,7 @@ const Views = ({
       <PageHeader
         actions={
           <>
-            {length > 0 && !phone ? (
+            {length > 0 && !phone && !company ? (
               <span {...stylex.props(pageStyles.search)}>{field}</span>
             ) : null}
             {canCreate && !company ? (
@@ -468,10 +587,15 @@ const Views = ({
       >
         <div {...stylex.props(pageStyles.view)}>
           {/* On a phone there is no room beside the title, and few are found at a glance. */}
-          {phone && length > MANY ? field : null}
+          {phone && !company && length > MANY ? field : null}
           {open.view === "company" ? (
             <Everyone
               canCreate={canCreate}
+              field={
+                length > 0 && !(phone && length <= MANY) ? (
+                  <span {...stylex.props(pageStyles.search)}>{field}</span>
+                ) : null
+              }
               open={open}
               sought={sought}
               you={you}
@@ -490,8 +614,8 @@ const Views = ({
   );
 };
 
-/** A page with a bar of its own, which stays as what is under it scrolls. */
-const UnderBar = ({ children }: { children: ReactNode }) => {
+/** A page as high as its card, which scrolls what is in it itself. */
+const Whole = ({ children }: { children: ReactNode }) => {
   const { shown } = usePagePanelShown();
   return (
     <div
@@ -512,16 +636,26 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   }
   if (open.view === "one") {
     return (
-      <UnderBar>
-        <OpenOne
+      <OpenOne
+        admin={admin}
+        canCreate={canCreate}
+        key={open.teammate.teammateId}
+        open={open}
+        you={you}
+      />
+    );
+  }
+  if (open.view === "work") {
+    return (
+      <Whole>
+        <OpenWork
           admin={admin}
-          canCreate={canCreate}
           draft={search.draft}
           key={open.teammate.teammateId}
           open={open}
           you={you}
         />
-      </UnderBar>
+      </Whole>
     );
   }
   if (open.view === "new") {
@@ -530,15 +664,9 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
       return <Nowhere />;
     }
     return (
-      <UnderBar>
-        <Creator
-          admin={admin}
-          from={search.from}
-          owner={whose ? open.owner : undefined}
-          people={open.people}
-          you={you}
-        />
-      </UnderBar>
+      <Whole>
+        <Creator owner={whose ? open.owner : undefined} you={you} />
+      </Whole>
     );
   }
   return <Views canCreate={canCreate} open={open} you={you} />;
@@ -549,7 +677,7 @@ const workOn = (
   open: Data["open"],
   waiting: readonly WaitingDraft[]
 ): readonly (Pick<Card, "delivery"> & { state: string })[] => {
-  if (open.view === "one") {
+  if (open.view === "one" || open.view === "work") {
     return open.threads?.items ?? open.requests?.items ?? [];
   }
   return open.view === "overview" ? [...open.requests.items, ...waiting] : [];
@@ -579,6 +707,7 @@ export const Route = createFileRoute("/_shell/teammates")({
   loaderDeps: ({ search }) => ({
     view: search.view,
     item: search.item,
+    work: search.view === "work" || search.draft !== undefined,
     owner: search.for,
   }),
   loader: async ({ context: { core, identity }, deps, abortController }) =>
@@ -587,6 +716,7 @@ export const Route = createFileRoute("/_shell/teammates")({
       async (session) =>
         await read(session, {
           ...deps,
+          you: identity.userId,
           admin: identity.role === "admin",
         }),
       abortController.signal

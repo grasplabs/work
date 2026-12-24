@@ -170,6 +170,12 @@ export const unmade: SoulDesign = {
   colours: ["#ffffff", "#f4f5f7", "#e3e5ea", "#c9ccd5"],
 };
 
+/** A design as the engine's own scenes take it. */
+export const worn = ({ soul, colours }: SoulDesign) => ({
+  soul,
+  palette: colours,
+});
+
 /** The colours of one that is asleep, whoever it is. */
 export const silver: SoulDesign["colours"] = [
   "#e4e7ed",

@@ -138,6 +138,15 @@ const styles = stylex.create({
     "--damsko-sidebar-secondary-foreground": {
       default: null,
       [media.maxSm]: colors.foreground,
+      [stylex.when.ancestor(NIGHT, cardMarker)]: "#fff",
+    },
+    "--damsko-foreground": {
+      default: null,
+      [stylex.when.ancestor(NIGHT, cardMarker)]: "#fff",
+    },
+    "--damsko-sidebar-hover": {
+      default: null,
+      [stylex.when.ancestor(NIGHT, cardMarker)]: "rgb(255 255 255 / 14%)",
     },
     zIndex: 25,
   },

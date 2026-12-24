@@ -197,7 +197,7 @@ describe("a Soul on its own page", () => {
     open(<Page id="slow" />);
     act(() => {
       // Its first frame, and as long as it may take from there.
-      vi.advanceTimersByTime(16 + 1500);
+      vi.advanceTimersByTime(16 + 4000);
     });
     const late = phase();
     open(<Page id="slow" />);

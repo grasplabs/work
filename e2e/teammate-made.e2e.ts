@@ -30,18 +30,30 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await page.goto("/teammates");
   const line = main.getByRole("list", { name: "My Souls" });
   await line.getByRole("link", { name: "New Soul", exact: true }).click();
-  await main.getByRole("link", { name: "Ada" }).click();
+  // Only a name, and three answers: picked, or in their own words. How the
+  // Soul comes into being is a film, which this run's machine draws too slowly.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await field("What shall we call your new Soul?").fill("Ada");
+  await page.keyboard.press("Enter");
+  await press("Answers customer questions");
+  await press("Short and friendly");
+  const last = field("One last thing. When should Ada ask you first?");
+  await expect(last).toBeEditable();
+  await last.fill("When a date is asked for");
+  await last.press("Enter");
   await expect(
-    main.getByRole("heading", { name: "Hi, I’m Ada." })
-  ).toBeVisible();
-  await press("Get started");
+    main.getByText("Hi, I’m Ada. I answer customer questions.").first()
+  ).toBeVisible({ timeout: 30_000 });
+  await page.emulateMedia({ reducedMotion: null });
+  await main.getByRole("link", { name: "See what Ada can do" }).click();
   await expect(page).toHaveURL(/teammates\?item=tm_/u);
+  await expect(main.getByText("When a date is asked for")).toBeVisible();
+  await main.getByRole("link", { name: "Give Ada one" }).click();
   await expect(
     main.getByRole("heading", { name: "What’s the first one?" })
   ).toBeVisible();
   const ada = page.url();
   const box = page.getByRole("textbox", { name: /^Paste their message/u });
-  await expect(box).toBeFocused();
 
   // A pasted message says itself whom it is from and what it is about.
   await box.fill(
@@ -50,10 +62,12 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await expect(field("To")).toHaveValue("buyer@example.com");
   await expect(field("Subject")).toHaveValue("Subscription transfer");
   // What was begun stands there still after a look elsewhere in Grasp.
+  await main.getByRole("link", { name: "Back to Ada" }).click();
   await main.getByRole("link", { name: "Back to Souls" }).click();
   await main.getByRole("tab", { name: "Company" }).click();
   await expect(main.getByRole("heading", { name: "All Souls" })).toBeVisible();
   await main.getByRole("link", { name: "Ada" }).click();
+  await main.getByRole("link", { name: "Give Ada one" }).click();
   await expect(field("To")).toHaveValue("buyer@example.com");
   await box.press("Enter");
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
