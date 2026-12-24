@@ -20,6 +20,7 @@ import { useCoreAction } from "../use-core-action.ts";
 import { Failed } from "./parts.tsx";
 
 const styles = stylex.create({
+  // As far in as the dialog's own words.
   refused: { paddingBlockStart: space["3"], paddingInline: space["6"] },
 });
 

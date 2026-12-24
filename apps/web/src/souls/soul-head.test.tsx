@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { untilShown } from "../test-dom.ts";
+import { withRoomFor } from "../test-storage.ts";
 import { loadDrawing } from "./drawing.ts";
 import { keepStill, keptStill } from "./kept-stills.ts";
 import { SoulFigure } from "./soul-figure.tsx";
@@ -71,24 +72,9 @@ describe("a Soul", () => {
     localStorage.setItem("grasp.chat.draft.one.chat-1", "Who owes us?");
     keepStill("orb-coral-open-40", still, true);
     const stored = localStorage;
-    const roomForTwo: Storage = {
-      length: stored.length,
-      key: (at) => stored.key(at),
-      getItem: (key) => stored.getItem(key),
-      removeItem: (key) => {
-        stored.removeItem(key);
-      },
-      clear: () => {
-        stored.clear();
-      },
-      setItem: (key, value) => {
-        if (stored.length > 1) {
-          throw new DOMException("Full", "QuotaExceededError");
-        }
-        stored.setItem(key, value);
-      },
-    };
-    vi.spyOn(globalThis, "localStorage", "get").mockReturnValue(roomForTwo);
+    vi.spyOn(globalThis, "localStorage", "get").mockReturnValue(
+      withRoomFor(2, stored)
+    );
     keepStill("orb-mint-open-40", still, true);
     expect([stored.key(0), stored.key(1), stored.key(2)]).toStrictEqual([
       "grasp.chat.draft.one.chat-1",

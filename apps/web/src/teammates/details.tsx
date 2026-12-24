@@ -67,7 +67,6 @@ const styles = stylex.create({
   version: { alignItems: "flex-start", gap: space["2"] },
   face: { alignSelf: "center" },
   grows: { overflowWrap: "anywhere" },
-  // As far in as the dialog's own words.
 });
 
 /** The pages of how it works, the newest first. */
