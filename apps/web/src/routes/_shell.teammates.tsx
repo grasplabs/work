@@ -1,3 +1,4 @@
+import type { BlueprintId } from "@grasp-os/shared/ids";
 import type {
   Public,
   Request as OwnRequest,
@@ -5,13 +6,6 @@ import type {
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -25,31 +19,30 @@ import type { Session } from "../core.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage, CalmSkeleton } from "../frame/calm-page.tsx";
 import { useFrameRead } from "../frame/frame-read.ts";
-import { PageNotLoaded } from "../frame/page-states.tsx";
+import { usePagePanelShown } from "../frame/page-panel.tsx";
+import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
-import { Company } from "../teammates/company.tsx";
-import type { Person } from "../teammates/company.tsx";
+import { SoulIcon } from "../souls/soul-icon.ts";
+import { Company, MoreFrom } from "../teammates/company.tsx";
 import { Creator } from "../teammates/creator.tsx";
 import { Desk } from "../teammates/desk.tsx";
 import { Details, hasDetails } from "../teammates/details.tsx";
-import { Directory } from "../teammates/directory.tsx";
 import type { WaitingDraft } from "../teammates/draft-words.ts";
 import type { Mood } from "../teammates/look.ts";
 import { Overview } from "../teammates/overview.tsx";
-import { PageBar } from "../teammates/page-bar.tsx";
 import { page as pageStyles } from "../teammates/page-styles.ts";
 import { listed, usePages } from "../teammates/pages.tsx";
 import type { Listed } from "../teammates/pages.tsx";
-import { usePeople } from "../teammates/person-select.tsx";
 import { Profile } from "../teammates/profile.tsx";
 import { SearchField } from "../teammates/search-field.tsx";
 import { usePageInStep } from "../teammates/sync.ts";
+import type { Person } from "../teammates/whom.ts";
 import { useNarrow } from "../use-narrow.ts";
 
 interface Search {
-  view?: "directory" | "company" | "new";
+  view?: "company" | "new";
   from?: Starter;
   for?: string;
   item?: string;
@@ -63,7 +56,7 @@ const idOf = (prefix: string) =>
     .regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"))
     .optional();
 const searchSchema = z.strictObject({
-  view: z.enum(["directory", "company", "new"]).optional(),
+  view: z.enum(["company", "new"]).optional(),
   from: z.enum(["answers", "quotes", "demos"]).optional(),
   for: z.string().min(1).optional(),
   item: idOf("tm"),
@@ -117,18 +110,24 @@ const personNamed = async (
   return undefined;
 };
 
+/** So many others of its owner's stand on a colleague's Soul's page. */
+const OTHERS = 6;
+
 /** What of one teammate the person may see; what is behind it, its Details read as they open. */
 const readOne = async (api: TeammatesApi, item: string) => {
   const { teammateIdSchema } = await import("@grasp-os/shared/teammates");
   const teammate = await api.get({ teammateId: teammateIdSchema.parse(item) });
-  const { teammateId, generation, rights } = teammate;
+  const { teammateId, generation, rights, ownerId } = teammate;
   const key = { teammateId, generation };
   const works = rights.includes("threads");
-  const [threads, closed, requests] = await Promise.all([
+  const [threads, closed, requests, theirs] = await Promise.all([
     works ? listed(api.threads(key)) : null,
     works ? listed(api.threads({ ...key, state: "closed", limit: 5 })) : null,
     // Whoever sees its work sees what they asked among it.
     works ? null : listed(api.requests({ limit: 20 })),
+    works || ownerId === null
+      ? null
+      : listed(api.list({ view: "directory", ownerId, limit: 100 })),
   ]);
   return {
     view: "one",
@@ -136,6 +135,9 @@ const readOne = async (api: TeammatesApi, item: string) => {
     threads,
     closed,
     requests,
+    others: (theirs?.items ?? [])
+      .filter((each) => each.shared !== null && each.teammateId !== teammateId)
+      .slice(0, OTHERS),
   } as const;
 };
 
@@ -150,12 +152,8 @@ const readView = async (
   const all = async () =>
     await listed(api.list({ view: "directory", limit: 100 }));
   const everyone = async () => await listed(api.people({ limit: 100 }));
-  if (view === "directory") {
-    return { view, directory: await all() } as const;
-  }
   if (view === "company") {
-    const [directory, people] = await Promise.all([all(), everyone()]);
-    return { view, directory, people } as const;
+    return { view, directory: await all() } as const;
   }
   if (view === "new") {
     const [people, person] = await Promise.all([
@@ -196,30 +194,14 @@ const moodFrom =
       : "watching";
   };
 
-/** An address that leads nowhere here, and the way back. */
+/** An address that leads nowhere here, said as on every page. */
 const Nowhere = () => {
   const { t } = useLingui();
   return (
-    <>
-      <PageBar title={t`Souls`} />
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle level={2}>
-            <Trans>There is nothing here</Trans>
-          </EmptyTitle>
-          <EmptyDescription>
-            <Trans>This link is wrong, or it isn’t yours to open.</Trans>
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button asChild size="sm" variant="outline">
-            <Link to="/teammates">
-              <Trans>Back to Souls</Trans>
-            </Link>
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </>
+    <NotFound
+      crumbs={[{ label: t`Souls`, to: "/teammates" }, { label: t`Not found` }]}
+      icon={SoulIcon}
+    />
   );
 };
 
@@ -267,10 +249,14 @@ const useWaiting = () => {
 const Colleague = ({
   teammate,
   requests: first,
+  blueprint,
+  others,
   details,
   linked,
 }: {
   teammate: Open<"one">["teammate"];
+  blueprint: BlueprintId | undefined;
+  others: ReactNode;
   requests: Listed<OwnRequest>;
   details: ReactNode;
   linked: boolean;
@@ -278,9 +264,11 @@ const Colleague = ({
   const requests = useRequests(first);
   return (
     <Profile
+      blueprint={blueprint}
       details={details}
       linked={linked}
       more={requests.button}
+      others={others}
       requests={requests.items.filter(
         ({ teammateId }) => teammateId === teammate.teammateId
       )}
@@ -290,11 +278,18 @@ const Colleague = ({
 };
 
 const OpenOne = ({
-  open: { teammate, threads, closed, requests },
+  open: { teammate, threads, closed, requests, others },
   draft,
+  canCreate,
   you,
   admin,
-}: Reader & { open: Open<"one">; draft: string | undefined }) => {
+}: Reader & {
+  open: Open<"one">;
+  draft: string | undefined;
+  canCreate: boolean;
+}) => {
+  const blueprint =
+    canCreate && teammate.ownerId !== you ? teammate.shared?.id : undefined;
   // Behind its button: the work is what the page opens on.
   // Unless it has nobody to check it: then choosing who does is all there is to do.
   const [detailed, setDetailed] = useState(admin && teammate.ownerId === null);
@@ -309,13 +304,24 @@ const OpenOne = ({
   ) : null;
   return threads === null || closed === null ? (
     <Colleague
+      blueprint={blueprint}
       details={details}
       linked={draft !== undefined}
+      others={
+        others.length === 0 || teammate.ownerName === null ? null : (
+          <MoreFrom
+            canGet={canCreate}
+            owner={teammate.ownerName}
+            souls={others}
+          />
+        )
+      }
       requests={requests ?? { items: [], next: null }}
       teammate={teammate}
     />
   ) : (
     <Desk
+      blueprint={blueprint}
       closed={closed}
       details={details}
       draft={draft}
@@ -330,44 +336,22 @@ const Everyone = ({
   open,
   canCreate,
   you,
-}: Pick<Reader, "you"> & { open: Open<"directory">; canCreate: boolean }) => {
+  sought,
+}: Pick<Reader, "you"> & {
+  open: Open<"company">;
+  canCreate: boolean;
+  sought: string;
+}) => {
   const directory = useDirectory(open.directory);
-  const { moodOf } = useWaiting();
-  return (
-    <Directory
-      canCreate={canCreate}
-      moodOf={moodOf}
-      more={directory.button}
-      teammates={directory.items}
-      whole={directory.whole}
-      you={you}
-    />
-  );
-};
-
-const ByPerson = ({
-  open,
-  canCreate,
-  you,
-  admin,
-}: Reader & { open: Open<"company">; canCreate: boolean }) => {
-  const directory = useDirectory(open.directory);
-  const people = usePeople(open.people);
   const { moodOf } = useWaiting();
   return (
     <Company
-      admin={admin}
-      canCreate={canCreate}
       moodOf={moodOf}
-      more={
-        <>
-          {people.button}
-          {people.whole || directory.unread ? directory.button : null}
-        </>
-      }
-      people={people.items}
+      more={directory.button}
+      canGet={canCreate}
+      sought={sought}
       teammates={directory.items}
-      whole={people.whole && directory.whole}
+      whole={directory.whole}
       you={you}
     />
   );
@@ -423,43 +407,45 @@ const Views = ({
   open,
   canCreate,
   you,
-  admin,
-}: Reader & {
-  open: Open<"company" | "directory" | "overview">;
+}: Pick<Reader, "you"> & {
+  open: Open<"company" | "overview">;
   canCreate: boolean;
 }) => {
   const { t } = useLingui();
   const navigate = useNavigate();
-  const [sought, setSought] = useState("");
+  // What is looked for in the one is nothing to the other.
+  const [search, setSearch] = useState({ view: open.view, words: "" });
+  const sought = search.view === open.view ? search.words : "";
   const phone = useNarrow();
-  const search = (
+  const company = open.view === "company";
+  const field = (
     <SearchField
-      label={t`Search your Souls`}
-      onSeek={setSought}
+      label={company ? t`Search Souls or people` : t`Search your Souls`}
+      onSeek={(words) => {
+        setSearch({ view: open.view, words });
+      }}
       placeholder={t`Search`}
       sought={sought}
     />
   );
-  const own = open.view === "overview" ? open.mine.items.length : 0;
+  const { length } = (company ? open.directory : open.mine).items;
   return (
     <CalmPage>
       <PageHeader
         actions={
-          open.view === "overview" ? (
-            <>
-              {own > 0 && !phone ? (
-                <span {...stylex.props(pageStyles.search)}>{search}</span>
-              ) : null}
-              {canCreate ? (
-                <Button asChild>
-                  <Link search={{ view: "new" }} to="/teammates">
-                    <Icon icon={PlusIcon} />
-                    {t`New Soul`}
-                  </Link>
-                </Button>
-              ) : null}
-            </>
-          ) : undefined
+          <>
+            {length > 0 && !phone ? (
+              <span {...stylex.props(pageStyles.search)}>{field}</span>
+            ) : null}
+            {canCreate && !company ? (
+              <Button asChild>
+                <Link search={{ view: "new" }} to="/teammates">
+                  <Icon icon={PlusIcon} />
+                  {t`New Soul`}
+                </Link>
+              </Button>
+            ) : null}
+          </>
         }
         style={calmPageStyles.heading}
         title={t`Souls`}
@@ -475,34 +461,27 @@ const Views = ({
         tabs={[
           { value: "overview", label: t`My Souls` },
           { value: "company", label: t`Company` },
-          { value: "directory", label: t`Directory` },
         ]}
         value={open.view}
       >
         <div {...stylex.props(pageStyles.view)}>
-          {open.view === "overview" ? (
-            <>
-              {/* On a phone there is no room beside the title, and few are found at a glance. */}
-              {phone && own > MANY ? search : null}
-              <First
-                canCreate={canCreate}
-                open={open}
-                sought={sought}
-                you={you}
-              />
-            </>
-          ) : null}
+          {/* On a phone there is no room beside the title, and few are found at a glance. */}
+          {phone && length > MANY ? field : null}
           {open.view === "company" ? (
-            <ByPerson
-              admin={admin}
+            <Everyone
               canCreate={canCreate}
               open={open}
+              sought={sought}
               you={you}
             />
-          ) : null}
-          {open.view === "directory" ? (
-            <Everyone canCreate={canCreate} open={open} you={you} />
-          ) : null}
+          ) : (
+            <First
+              canCreate={canCreate}
+              open={open}
+              sought={sought}
+              you={you}
+            />
+          )}
         </div>
       </PillTabs>
     </CalmPage>
@@ -510,28 +489,31 @@ const Views = ({
 };
 
 /** A page with a bar of its own, which stays as what is under it scrolls. */
-const UnderBar = ({ children }: { children: ReactNode }) => (
-  <div data-app-shell-self-clip="" {...stylex.props(pageStyles.root)}>
-    {children}
-  </div>
-);
+const UnderBar = ({ children }: { children: ReactNode }) => {
+  const { shown } = usePagePanelShown();
+  return (
+    <div
+      data-app-shell-self-clip=""
+      {...stylex.props(pageStyles.root, !shown && pageStyles.rounded)}
+    >
+      {children}
+    </div>
+  );
+};
 
 const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   const search = Route.useSearch();
   const { userId: you, role } = Route.useRouteContext().identity;
   const admin = role === "admin";
   if (search.invalid === true) {
-    return (
-      <UnderBar>
-        <Nowhere />
-      </UnderBar>
-    );
+    return <Nowhere />;
   }
   if (open.view === "one") {
     return (
       <UnderBar>
         <OpenOne
           admin={admin}
+          canCreate={canCreate}
           draft={search.draft}
           key={open.teammate.teammateId}
           open={open}
@@ -542,23 +524,22 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   }
   if (open.view === "new") {
     const whose = search.for !== undefined && search.for !== you;
+    if (!canCreate || (whose && open.owner === undefined)) {
+      return <Nowhere />;
+    }
     return (
       <UnderBar>
-        {canCreate && !(whose && open.owner === undefined) ? (
-          <Creator
-            admin={admin}
-            from={search.from}
-            owner={whose ? open.owner : undefined}
-            people={open.people}
-            you={you}
-          />
-        ) : (
-          <Nowhere />
-        )}
+        <Creator
+          admin={admin}
+          from={search.from}
+          owner={whose ? open.owner : undefined}
+          people={open.people}
+          you={you}
+        />
       </UnderBar>
     );
   }
-  return <Views admin={admin} canCreate={canCreate} open={open} you={you} />;
+  return <Views canCreate={canCreate} open={open} you={you} />;
 };
 
 /** What on the page core may still be writing; `waiting`, what waits on the person, stands on the first page alone. */
@@ -579,11 +560,7 @@ const Teammates = () => {
   const work = page.state === "ready" ? workOn(page.data.open, drafts) : [];
   usePageInStep(work.some(({ state }) => state === "writing"));
   if (page.state === "missing") {
-    return (
-      <UnderBar>
-        <Nowhere />
-      </UnderBar>
-    );
+    return <Nowhere />;
   }
   if (page.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: t`Souls` }]} page={page} />;

@@ -4,6 +4,7 @@ import { useMessageScroller } from "@grasp-os/ui/components/message-scroller";
 import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import type { RefObject } from "react";
 
 import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { Composer } from "./composer.tsx";
@@ -74,11 +75,14 @@ export const Foot = ({
   threads,
   onOpen,
   onSent,
+  box,
 }: {
   teammate: OpenTeammate;
   threads: readonly Thread[];
   onOpen: (draftId: string) => void;
   onSent?: () => void;
+  /** Where its words are written. */
+  box: RefObject<HTMLDivElement | null>;
 }) => {
   const { scrollToEnd } = useMessageScroller();
   const { show } = usePagePanelShown();
@@ -86,6 +90,7 @@ export const Foot = ({
     <div {...stylex.props(pageStyles.column, styles.foot)}>
       {teammate.rights.includes("assign") ? (
         <Composer
+          box={box}
           onCalendars={() => {
             show(true);
           }}

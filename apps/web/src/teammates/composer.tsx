@@ -552,6 +552,8 @@ interface ComposerProps {
   /** Opens a piece of its work. */
   onOpen: (draftId: string) => void;
   onSent: () => void;
+  /** Its words, for the page to give them the focus. */
+  box?: RefObject<HTMLDivElement | null>;
 }
 
 /** What goes with the words: files, and times where its work has them. */
@@ -600,6 +602,7 @@ export const Composer = ({
   onCalendars,
   onOpen,
   onSent,
+  box,
 }: ComposerProps) => {
   const { t } = useLingui();
   const core = useCore();
@@ -610,7 +613,8 @@ export const Composer = ({
   const [inside, setInside] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const toField = useRef<HTMLInputElement>(null);
-  const words = useRef<HTMLDivElement>(null);
+  const ownWords = useRef<HTMLDivElement>(null);
+  const words = box ?? ownWords;
   const picker = useRef<HTMLInputElement>(null);
   const { to, subject, own, text, files } = begun;
   const changes = instead !== undefined;
@@ -630,7 +634,7 @@ export const Composer = ({
       keep(core, freshOne(teammateId));
       words.current?.focus();
     }
-  }, [changes, core, teammateId]);
+  }, [changes, core, teammateId, words]);
   const give = async () => {
     const went = await submit();
     if (!went) {

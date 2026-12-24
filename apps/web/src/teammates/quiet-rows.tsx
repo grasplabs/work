@@ -122,6 +122,9 @@ const styles = stylex.create({
     textWrap: "balance",
   },
   about: { display: { default: "-webkit-box", [media.maxSm]: "none" } },
+  // On a phone too with what it offers.
+  roomy: { alignItems: "start", paddingBlock: { default: INSET } },
+  stays: { display: "block" },
   // Over the name's link, so it is pressed on its own.
   action: {
     position: "relative",
@@ -195,21 +198,28 @@ export const QuietRow = ({
   about,
   to,
   action,
+  roomy = false,
 }: {
   soul: Look;
   mood: Mood;
   name: string;
-  meta: string;
+  meta?: string | undefined;
   /** What must be known of it. */
   words?: string | undefined;
   /** What it does: left out on a phone. */
   about?: string | undefined;
   to?: Leads | undefined;
   action?: ReactNode;
+  /** What to do with it stays on a phone, where another row is only a press. */
+  roomy?: boolean;
 }) => (
   <li
     data-soul-row={to === undefined ? undefined : ""}
-    {...stylex.props(styles.row, to !== undefined && styles.leads)}
+    {...stylex.props(
+      styles.row,
+      to !== undefined && styles.leads,
+      roomy && styles.roomy
+    )}
   >
     <SoulHead look={soul} mood={mood} size="row" />
     <div {...stylex.props(look.stack)}>
@@ -222,7 +232,9 @@ export const QuietRow = ({
           </Link>
         )}
       </h3>
-      <p {...stylex.props(look.small, look.muted, styles.meta)}>{meta}</p>
+      {meta === undefined ? null : (
+        <p {...stylex.props(look.small, look.muted, styles.meta)}>{meta}</p>
+      )}
       {words === undefined || words === "" ? null : (
         <p {...stylex.props(look.muted, styles.words)}>{words}</p>
       )}
@@ -231,7 +243,9 @@ export const QuietRow = ({
       )}
     </div>
     {action === undefined ? null : (
-      <span {...stylex.props(styles.action)}>{action}</span>
+      <span {...stylex.props(styles.action, roomy && styles.stays)}>
+        {action}
+      </span>
     )}
   </li>
 );

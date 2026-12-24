@@ -6,6 +6,8 @@ import {
 import type { RosterPerson, RosterTeam } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
+import { folded } from "../folded.ts";
+
 // Who Stephen talks to, as the admin picks it on the leads step
 // (leads-step.tsx): everyone the directory or a staff list gave, each
 // ticked to take part or not, and the leads marked in each team, as many
@@ -126,10 +128,6 @@ export const countsOf = (
     all: picks.people.length,
   };
 };
-
-/** Whether `person` is found by `query`: by name, address, job or team, any case, any accents. */
-const folded = (text: string): string =>
-  text.normalize("NFD").replaceAll(/\p{M}/gu, "").toLocaleLowerCase();
 
 /** The people `query` finds, in the order they are in. Every one for an empty query. */
 export const found = (picks: Picks, query: string): RosterPerson[] => {

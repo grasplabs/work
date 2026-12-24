@@ -152,7 +152,6 @@ const files = z
 const person = identifierSchema;
 const blueprint = z.strictObject({ blueprint: blueprintIdSchema });
 export const teammateInputs = {
-  listBlueprints: page,
   markBlueprint: key.extend(
     soulDefinitionSchema.pick({ description: true, playbook: true }).shape
   ),
@@ -254,6 +253,11 @@ export type Public = Omit<Setup, "playbook" | "outsideMail"> &
     ownerName: string | null;
     offersTimes: boolean;
     state: "active" | "paused";
+    /**
+     * The edition its owner shares now, which others get their own copy of,
+     * by what it says it does. None of what goes into a copy.
+     */
+    shared: { id: BlueprintId; description: string } | null;
   };
 export type Profile = Public &
   Key & {
@@ -413,16 +417,7 @@ export interface List<T> {
 export interface Receipt {
   id: string;
 }
-/** Only the edition the owner explicitly shared. No desk or access settings. */
-export interface TeammateBlueprint {
-  id: BlueprintId;
-  teammateId: Key["teammateId"];
-  definition: SoulDefinition;
-  markedBy: string;
-  makerName: string;
-}
 export interface TeammateBlueprintsApi {
-  list: (input: Input<"listBlueprints">) => Promise<List<TeammateBlueprint>>;
   /** Replaces any previous edition. The owner reviews and supplies the public text. */
   mark: (input: Input<"markBlueprint">) => Promise<{ id: BlueprintId }>;
   unmark: (input: Input<"unmarkBlueprint">) => Promise<void>;

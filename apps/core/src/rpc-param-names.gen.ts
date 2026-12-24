@@ -516,7 +516,6 @@ export const rpcParamNames: ParamNames = {
   },
   "TeammateBlueprintsRpc": {
     "create": ["input"],
-    "list": ["input"],
     "mark": ["input"],
     "unmark": ["input"],
   },

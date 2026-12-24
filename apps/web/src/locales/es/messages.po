@@ -109,16 +109,6 @@ msgstr "{0, plural, one {# encontrada} other {# encontradas}}"
 msgid "{0, plural, one {# page} other {# pages}}"
 msgstr "{0, plural, one {# página} other {# páginas}}"
 
-#. placeholder {0}: all.length
-#: src/teammates/company.tsx
-msgid "{0, plural, one {# person} other {# people}}"
-msgstr "{0, plural, one {# persona} other {# personas}}"
-
-#. placeholder {0}: teammates.length
-#: src/teammates/company.tsx
-msgid "{0, plural, one {# Soul} other {# Souls}}"
-msgstr "{0, plural, one {# Soul} other {# Souls}}"
-
 #. placeholder {0}: teamNotes.length
 #: src/brain/space-page.tsx
 msgid "{0, plural, one {# team} other {# teams}}"
@@ -1906,10 +1896,6 @@ msgstr "{ownerName} añade los horarios"
 msgid "{ownerName} will check it."
 msgstr "{ownerName} lo revisará."
 
-#: src/teammates/desk.tsx
-msgid "{ownerName}’s Soul. You’re the backup."
-msgstr "Soul de {ownerName}. Tú eres el suplente."
-
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
 msgstr "{passed} superadas"
@@ -2998,7 +2984,7 @@ msgstr "Unos {ending} a final de mes"
 msgid "About {label}"
 msgstr "Acerca de {label}"
 
-#: src/teammates/profile.tsx
+#: src/teammates/soul-stage.tsx
 msgid "About {name}"
 msgstr "Acerca de {name}"
 
@@ -3344,10 +3330,6 @@ msgstr "Añadir una pregunta"
 #: src/workflows/canvas/step-summaries.ts
 msgid "Add a search question"
 msgstr "Añadir una pregunta de búsqueda"
-
-#: src/teammates/company.tsx
-msgid "Add a Soul"
-msgstr "Añadir un Soul"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a step after “{name}” ({id}) that "
@@ -3923,7 +3905,6 @@ msgid "AI spend"
 msgstr "Gasto en IA"
 
 #: src/brain/brain-overview.tsx
-#: src/teammates/directory.tsx
 msgid "All"
 msgstr "Todo"
 
@@ -4012,6 +3993,10 @@ msgstr "Todas las ejecuciones"
 msgctxt "opens every run of a workflow and its tests"
 msgid "All runs"
 msgstr "Todas las ejecuciones"
+
+#: src/teammates/company.tsx
+msgid "All Souls"
+msgstr "Todos los Souls"
 
 #: src/workflows/canvas/action-picker.tsx
 msgctxt "back to the whole list"
@@ -5046,6 +5031,11 @@ msgstr "Preguntar"
 msgid "Ask {0}"
 msgstr "Preguntar a {0}"
 
+#: src/teammates/soul-stage.tsx
+msgctxt "ask a Soul something"
+msgid "Ask {name}"
+msgstr "Pregunta a {name}"
+
 #: src/teammates/composer.tsx
 msgid "Ask {name} for a draft"
 msgstr "Pedir un borrador a {name}"
@@ -5550,8 +5540,8 @@ msgstr "Volver a la referencia {number}"
 msgid "Back to reference {number}-{mark}"
 msgstr "Volver a la referencia {number}-{mark}"
 
-#: src/routes/_shell.teammates.tsx
 #: src/teammates/page-bar.tsx
+#: src/teammates/soul-stage.tsx
 msgid "Back to Souls"
 msgstr "Volver a Souls"
 
@@ -6152,6 +6142,7 @@ msgstr "No se puede ejecutar hasta que un administrador apruebe lo que usa"
 #: src/teammates/checking.tsx
 #: src/teammates/details.tsx
 #: src/teammates/routines.tsx
+#: src/teammates/share.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Cancel"
 msgstr "Cancelar"
@@ -7365,6 +7356,10 @@ msgstr "Código de {file}"
 msgid "Collapse all"
 msgstr "Contraer todo"
 
+#: src/teammates/share.tsx
+msgid "Colleagues can get their own {name}."
+msgstr "Tus compañeros pueden obtener su propio {name}."
+
 #: src/brain/interviews-loading.tsx
 msgid "Colleagues talked"
 msgstr "Compañeros que hablaron"
@@ -7410,6 +7405,7 @@ msgstr "Comercio"
 #: src/interview/role.tsx
 #: src/routes/_shell.teammates.tsx
 #: src/settings/billing-card.tsx
+#: src/teammates/share.tsx
 msgid "Company"
 msgstr "Empresa"
 
@@ -9182,6 +9178,7 @@ msgstr "Dato del evento"
 #: src/settings/identity-card.tsx
 #: src/teammates/details.tsx
 #: src/teammates/page-bar.tsx
+#: src/teammates/soul-stage.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Details"
 msgstr "Detalles"
@@ -9379,7 +9376,6 @@ msgstr "No inició un flujo de trabajo desde un correo"
 msgid "Didn't work"
 msgstr "No funcionó"
 
-#: src/routes/_shell.teammates.tsx
 #: src/settings/directory-reads.tsx
 msgid "Directory"
 msgstr "Directorio"
@@ -10957,10 +10953,6 @@ msgstr "Todos con el rol {name}"
 msgid "Everyone with the {role} role"
 msgstr "Todos con el rol {role}"
 
-#: src/teammates/directory.tsx
-msgid "Everyone’s Souls"
-msgstr "Souls de todos"
-
 #: src/teammates/details.tsx
 msgid "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again."
 msgstr "Desaparece todo lo que se le pidió a {name} y lo que escribió para esta dirección. No se puede deshacer, y {name} no podrá volver a escribirle."
@@ -11394,6 +11386,10 @@ msgstr "Rellena {label}."
 #: src/error-words.ts
 msgid "Fill in all the details in [brackets] before sending your reply."
 msgstr "Completa todos los datos entre [corchetes] antes de enviar tu respuesta."
+
+#: src/teammates/share.tsx
+msgid "Fill in both first."
+msgstr "Rellena los dos primero."
 
 #: src/workflows/workflow-flow.tsx
 msgid "Fill in its details"
@@ -12080,6 +12076,15 @@ msgstr "Genera vídeos e imágenes a partir de descripciones"
 msgid "Generation"
 msgstr "Generación"
 
+#: src/teammates/get-soul.tsx
+msgctxt "get your own copy of a Soul"
+msgid "Get"
+msgstr "Obtener"
+
+#: src/teammates/get-soul.tsx
+msgid "Get {name}"
+msgstr "Obtener a {name}"
+
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Consigue una clave de {name}"
@@ -12087,6 +12092,10 @@ msgstr "Consigue una clave de {name}"
 #: src/teammates/creator.tsx
 msgid "Get started"
 msgstr "Empezar"
+
+#: src/teammates/soul-cards.tsx
+msgid "Get to know them"
+msgstr "Conócelos"
 
 #: src/workflows/canvas/action-picker.tsx
 msgctxt "steps of a workflow that do something"
@@ -12110,8 +12119,6 @@ msgid "Give {name} to {whom}?"
 msgstr "¿Dar {name} a {whom}?"
 
 #: src/teammates/composer.tsx
-#: src/teammates/overview.tsx
-#: src/teammates/parts.tsx
 msgid "Give {name} work"
 msgstr "Dar trabajo a {name}"
 
@@ -12179,11 +12186,6 @@ msgstr "Dale esto al remitente"
 #: src/teammates/details.tsx
 msgid "Give to {whom}"
 msgstr "Dar a {whom}"
-
-#: src/teammates/overview.tsx
-#: src/teammates/parts.tsx
-msgid "Give work"
-msgstr "Dar trabajo"
 
 #: src/connections/revocations-by-hand.tsx
 msgid "Given up {date}"
@@ -13555,6 +13557,7 @@ msgstr "Cómo espera"
 
 #: ../research/client/interview.tsx
 #: src/teammates/details.tsx
+#: src/teammates/share.tsx
 msgid "How it works"
 msgstr "Cómo funciona"
 
@@ -15970,10 +15973,6 @@ msgstr "Hacer el cambio"
 msgid "Make this version your draft?"
 msgstr "¿Convertir esta versión en tu borrador?"
 
-#: src/teammates/directory.tsx
-msgid "Make your own"
-msgstr "Crea el tuyo"
-
 #: src/frame/ui-words.tsx
 msgid "Makers"
 msgstr "Fabricantes"
@@ -16489,6 +16488,10 @@ msgstr "Más opciones de este chat"
 msgid "More for this page"
 msgstr "Más para esta página"
 
+#: src/teammates/company.tsx
+msgid "More from {owner}"
+msgstr "Más de {owner}"
+
 #: src/brain/learned-section.tsx
 msgid "More memories contradict it."
 msgstr "Más recuerdos lo contradicen."
@@ -16982,10 +16985,6 @@ msgstr "Nueva skill"
 msgid "New Soul"
 msgstr "Nuevo Soul"
 
-#: src/teammates/company.tsx
-msgid "New Soul for {name}"
-msgstr "Nuevo Soul para {name}"
-
 #: src/brain/organize-spaces-dialog.tsx
 msgid "New space"
 msgstr "Nuevo espacio"
@@ -17425,6 +17424,7 @@ msgstr "Ninguna oportunidad coincide con «{trimmed}»"
 #: src/teammates/company.tsx
 #: src/teammates/details.tsx
 #: src/teammates/parts.tsx
+#: src/teammates/soul-cards.tsx
 msgid "No owner"
 msgstr "Sin responsable"
 
@@ -17565,7 +17565,7 @@ msgstr "Ninguna skill coincide con «{query}»"
 msgid "No skills yet"
 msgstr "Aún no hay skills"
 
-#: src/teammates/directory.tsx
+#: src/teammates/company.tsx
 #: src/teammates/overview.tsx
 msgid "No Soul fits. Try other words."
 msgstr "Ningún Soul encaja. Prueba con otras palabras."
@@ -17770,10 +17770,6 @@ msgstr "Aún no se ha contado a nadie"
 msgid "Nobody else to add."
 msgstr "No hay nadie más que añadir."
 
-#: src/teammates/company.tsx
-msgid "Nobody fits. Try other words."
-msgstr "Nadie encaja. Prueba con otras palabras."
-
 #: src/workflows/trigger-readiness.ts
 msgid "Nobody has been asked to approve it yet, so it starts nothing."
 msgstr "Todavía no se ha pedido a nadie que lo apruebe, así que no inicia nada."
@@ -17790,7 +17786,7 @@ msgstr "Todavía no ha hablado nadie."
 msgid "Nobody has that name."
 msgstr "Nadie tiene ese nombre."
 
-#: src/teammates/directory.tsx
+#: src/teammates/company.tsx
 msgid "Nobody here has a Soul yet."
 msgstr "Aquí nadie tiene todavía un Soul."
 
@@ -17821,10 +17817,6 @@ msgstr "Nadie espera una respuesta. {noReplyReason}"
 #: src/brain/skills-page.tsx
 msgid "Nobody is waiting for you to decide a share."
 msgstr "Nadie espera que decidas sobre una solicitud."
-
-#: src/teammates/profile.tsx
-msgid "Nobody looks after {name} now."
-msgstr "Ahora nadie se ocupa de {name}."
 
 #: src/onboarding/leads-step.tsx
 msgid "Nobody on the list yet"
@@ -17860,7 +17852,6 @@ msgid "None live"
 msgstr "Ninguna publicada"
 
 #: src/teammates/company.tsx
-#: src/teammates/directory.tsx
 #: src/teammates/overview.tsx
 msgid "None of these fits. Show more to look further."
 msgstr "Ninguno de estos encaja. Muestra más para seguir buscando."
@@ -18017,6 +18008,7 @@ msgstr "Aún sin trazar"
 
 #: src/frame/page-states.tsx
 #: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.teammates.tsx
 #: src/routes/decisions.$decision.tsx
 msgid "Not found"
 msgstr "No encontrado"
@@ -19118,6 +19110,11 @@ msgctxt "open a link to another site"
 msgid "Open"
 msgstr "Abrir"
 
+#: src/teammates/overview.tsx
+msgctxt "open a Soul's own page"
+msgid "Open"
+msgstr "Abrir"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
@@ -19133,6 +19130,7 @@ msgstr "Abrir {app}"
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
 #: src/home/home-handover-body.tsx
+#: src/teammates/overview.tsx
 msgid "Open {name}"
 msgstr "Abrir {name}"
 
@@ -19880,9 +19878,8 @@ msgstr "Al pausar, la conversación y la grabación se detienen a la vez. El aud
 #: src/interview/start.tsx
 #: src/settings/stephen-card.tsx
 #: src/teammates/company.tsx
-#: src/teammates/desk.tsx
 #: src/teammates/overview.tsx
-#: src/teammates/parts.tsx
+#: src/teammates/soul-stage.tsx
 msgid "Paused"
 msgstr "En pausa"
 
@@ -19951,7 +19948,6 @@ msgstr "personas"
 #: src/onboarding/leads-step.tsx
 #: src/people/people-teams-picker.tsx
 #: src/settings/team-members-dialog.tsx
-#: src/teammates/company.tsx
 #: src/workflows/person-field.tsx
 msgid "People"
 msgstr "Personas"
@@ -23350,10 +23346,6 @@ msgstr "Busca reuniones pasadas y sus informes"
 msgid "Search people"
 msgstr "Buscar personas"
 
-#: src/teammates/company.tsx
-msgid "Search people and Souls"
-msgstr "Buscar personas y Souls"
-
 #: src/people/people-teams-picker.tsx
 #: src/workflows/person-field.tsx
 msgid "Search people, teams and roles"
@@ -23372,9 +23364,9 @@ msgstr "Resultados de la búsqueda"
 msgid "Search skills"
 msgstr "Buscar skills"
 
-#: src/teammates/directory.tsx
-msgid "Search Souls"
-msgstr "Buscar Souls"
+#: src/routes/_shell.teammates.tsx
+msgid "Search Souls or people"
+msgstr "Busca Souls o personas"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Search steps"
@@ -24074,6 +24066,7 @@ msgstr "Forma"
 #: src/apps/app-tiles.tsx
 #: src/brain/memory-share.tsx
 #: src/drafts/share-with-team.tsx
+#: src/teammates/share.tsx
 #: src/workflows/workflow-menu.tsx
 msgid "Share"
 msgstr "Compartir"
@@ -24094,6 +24087,7 @@ msgid "Share"
 msgstr "Proporción"
 
 #: src/drafts/share-dialog.tsx
+#: src/teammates/share.tsx
 msgid "Share {name}"
 msgstr "Compartir {name}"
 
@@ -24232,7 +24226,6 @@ msgstr "Más breve"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
-#: src/teammates/directory.tsx
 msgid "Show"
 msgstr "Mostrar"
 
@@ -25543,6 +25536,7 @@ msgid "Stop and ask"
 msgstr "Parar y preguntar"
 
 #: src/drafts/sharing.tsx
+#: src/teammates/share.tsx
 msgid "Stop sharing"
 msgstr "Dejar de compartir"
 
@@ -27757,10 +27751,6 @@ msgstr "No hay texto que copiar."
 msgid "There is nobody in this list."
 msgstr "No hay nadie en esta lista."
 
-#: src/routes/_shell.teammates.tsx
-msgid "There is nothing here"
-msgstr "Aquí no hay nada"
-
 #: src/workflows/rule-editor.tsx
 msgid "There is nothing to ask about yet. Add information to the trigger, or a step before this one."
 msgstr "Aún no hay nada sobre lo que crear una regla. Añade información al disparador o un paso antes de este."
@@ -28808,10 +28798,6 @@ msgstr "Este enlace ya se ha usado. Cada enlace funciona una sola vez."
 msgid "This link has expired. Write to Grasp in the chat app for a new one."
 msgstr "Este enlace ha caducado. Escribe a Grasp en la aplicación de chat para recibir uno nuevo."
 
-#: src/routes/_shell.teammates.tsx
-msgid "This link is wrong, or it isn’t yours to open."
-msgstr "Este enlace no es correcto o no puedes abrirlo."
-
 #: src/settings/chat-accounts.tsx
 msgid "This link isn’t one Grasp sent. Write to Grasp in the chat app for a new one."
 msgstr "Este enlace no lo envió Grasp. Escribe a Grasp en la aplicación de chat para recibir uno nuevo."
@@ -28832,6 +28818,10 @@ msgstr "Esta lista cambió. Vuelve a la primera página."
 #: src/onboarding/company-step.tsx
 msgid "This list is too large. I can take up to {peopleMost} people in up to {teamsMost} teams."
 msgstr "Esta lista es demasiado grande. Puedo aceptar hasta {peopleMost} personas en hasta {teamsMost} equipos."
+
+#: src/error-words.ts
+msgid "This looks like it contains a password or key. Remove it before sharing."
+msgstr "Parece que contiene una contraseña o una clave. Quítala antes de compartirlo."
 
 #: src/workflows/insert-data.tsx
 msgid "This loop"
@@ -31636,6 +31626,10 @@ msgstr "¿Qué cambió esta semana y qué está pendiente de revisión?"
 msgid "What changes"
 msgstr "Qué cambia"
 
+#: src/teammates/share.tsx
+msgid "What colleagues see"
+msgstr "Lo que ven tus compañeros"
+
 #: src/brain/goals-editor.tsx
 msgid "What does the board want to reach?"
 msgstr "¿Qué quiere lograr el consejo?"
@@ -32981,10 +32975,6 @@ msgstr "Trabajar con otros"
 #: src/teammates/creator.tsx
 msgid "Works for"
 msgstr "Trabaja para"
-
-#: src/teammates/profile.tsx
-msgid "Works for {ownerName}, who checks every reply."
-msgstr "Trabaja para {ownerName}, que revisa cada respuesta."
 
 #: src/brain/brain-article/team-work.tsx
 msgid "Works in"

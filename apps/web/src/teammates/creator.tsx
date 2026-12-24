@@ -23,7 +23,6 @@ import { SoulFigure } from "../souls/soul-figure.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { Why } from "../why-tooltip.tsx";
-import type { Person } from "./company.tsx";
 import { beginWith } from "./composer.tsx";
 import { useJobs } from "./jobs.ts";
 import type { Job } from "./jobs.ts";
@@ -37,7 +36,7 @@ import type { Listed } from "./pages.tsx";
 import { Failed, Heroes } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
 import { tellDesks } from "./sync.ts";
-import type { Whom } from "./whom.ts";
+import type { Person, Whom } from "./whom.ts";
 
 // Making a teammate: choose a job by its face, then meet it, on one quiet
 // stage, where its look and name can be changed. That is all it takes. A

@@ -51,7 +51,6 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
-import type { Person } from "./company.tsx";
 import { forget, ofTeammate, useKept } from "./kept.ts";
 import { LookPicker } from "./look-picker.tsx";
 import { look } from "./look-styles.ts";
@@ -63,9 +62,10 @@ import { PersonSelect } from "./person-select.tsx";
 import { Routines } from "./routines.tsx";
 import { Running } from "./running.tsx";
 import { letGoOf } from "./sending.ts";
+import { Share } from "./share.tsx";
 import { tellDesks, useReadAgain } from "./sync.ts";
 import { useChange } from "./use-change.ts";
-import type { Whom } from "./whom.ts";
+import type { Person, Whom } from "./whom.ts";
 
 // What is behind a teammate, in the page's own panel: who looks after it,
 // how it works, whose calendars it looks in, how it looks, and its end.
@@ -1042,6 +1042,7 @@ const Parts = ({ teammate, you, admin, open }: Behind) => {
         <>
           <Runs teammate={teammate} />
           <Looks teammate={teammate} />
+          <Share owns={owns} teammate={teammate} />
         </>
       )}
       {admin && ownerId !== null ? (

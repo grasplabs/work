@@ -2,6 +2,8 @@
 import { setTimeout } from "node:timers/promises";
 
 import { internalErrors } from "@grasp-os/shared/errors";
+import { blueprintIdSchema } from "@grasp-os/shared/ids";
+import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Routine } from "@grasp-os/shared/routines";
 import type {
   Card,
@@ -10,7 +12,7 @@ import type {
   Public,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
-import { teammateErrors } from "@grasp-os/shared/teammates";
+import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
@@ -76,8 +78,11 @@ const ada: Public = {
   ownerName: anna.name,
   offersTimes: false,
   state: "active",
+  shared: null,
 };
-/** A colleague's, beside the person's own. */
+const editionId = (n: number): BlueprintId =>
+  blueprintIdSchema.parse(`0b5d2bd2-7b07-402d-8000-00000000000${n}`);
+/** A colleague's, beside the person's own, which everyone can get their own copy of. */
 const finn: Public = {
   ...ada,
   // SAFETY: an ID of the form core gives them, which only core makes.
@@ -86,7 +91,19 @@ const finn: Public = {
   name: "Finn",
   ownerId: olga.userId,
   ownerName: olga.name,
+  shared: {
+    id: editionId(1),
+    description: "Finds the answer in your own words",
+  },
 };
+/** Another of hers. */
+const another = (n: number, name: string): Public => ({
+  ...finn,
+  teammateId: teammateIdSchema.parse(
+    `tm_0b5d2bd2-7b07-402d-8000-00000000001${n}`
+  ),
+  name,
+});
 const profile: Profile = {
   ...ada,
   generation: 1,
@@ -222,7 +239,15 @@ const fakeCore = () => {
   };
   /** The person's own routines, whichever teammate they ask. */
   const routines: Routine[] = [];
-  const teammates: Partial<TeammatesApi> & Pick<TeammatesApi, "routines"> = {
+  const { promise: never } = Promise.withResolvers<never>();
+  const blueprints: TeammatesApi["blueprints"] = {
+    mark: async () => await never,
+    unmark: async () => await never,
+    create: async () => await never,
+  };
+  const teammates: Partial<TeammatesApi> &
+    Pick<TeammatesApi, "blueprints" | "routines"> = {
+    blueprints,
     routines: {
       list: async () => await Promise.resolve([...routines]),
       save: async (input) => {
@@ -347,6 +372,11 @@ const until = async (shown: () => void): Promise<void> => {
 const buttonsNamed = (name: string): HTMLButtonElement[] =>
   [...document.querySelectorAll("button")].filter(
     (button) => button.textContent.trim() === name
+  );
+/** What each that `selector` finds is called. */
+const namesOf = (selector: string): string[] =>
+  [...document.querySelectorAll(selector)].map(
+    (each) => each.getAttribute("aria-label") ?? each.textContent
   );
 const press = async (name: string): Promise<void> => {
   await act(async () => {
@@ -1039,7 +1069,7 @@ describe("teammates", () => {
 
   it("reads for a page only what that page shows", async () => {
     const core = fakeCore();
-    const { go } = await open(core, "?view=directory");
+    const { go } = await open(core, "?view=company");
     await until(() => {
       expect(pageText()).toContain("Finn");
     });
@@ -1102,6 +1132,216 @@ describe("teammates", () => {
     await until(() => {
       expect(field()?.value).toBe("Hello Liv");
     });
+  });
+
+  it("introduces a few of the company's Souls and lists every one, which only who may have their own can get", async () => {
+    const core = fakeCore();
+    const nobodys: Public = {
+      ...another(4, "Juno"),
+      ownerId: null,
+      ownerName: null,
+      state: "paused",
+      shared: null,
+    };
+    const theirs = ["Mila", "Otis", "Noor"].map((name, n) => another(n, name));
+    core.teammates.list = async () =>
+      await Promise.resolve(listOf([ada, finn, ...theirs, nobodys]));
+    let canCreate = false;
+    core.teammates.capabilities = async () =>
+      await Promise.resolve({ available: true, canCreate });
+    const { readAgain } = await open(core, "?view=company");
+    await until(() => {
+      expect(namesOf('section[aria-label="Get to know them"] a')).toStrictEqual(
+        ["Finn", "Mila", "Otis", "Noor"]
+      );
+    });
+    expect(pageText()).toContain("JunoNo owner");
+    const get = 'button[aria-label^="Get "]';
+    expect(namesOf(get)).toStrictEqual([]);
+
+    canCreate = true;
+    await readAgain();
+    await until(() => {
+      // On the four cards, then in the list: never the person's own.
+      const four = ["Get Finn", "Get Mila", "Get Otis", "Get Noor"];
+      expect(namesOf(get)).toStrictEqual([...four, ...four]);
+    });
+  });
+
+  it("gets a person their own copy of a colleague's Soul, as its owner shares it by then", async () => {
+    const core = fakeCore();
+    const copy = another(3, "Finn").teammateId;
+    let { shared } = finn;
+    core.teammates.list = async () =>
+      await Promise.resolve(listOf([ada, { ...finn, shared }]));
+    const made: Parameters<TeammatesApi["blueprints"]["create"]>[0][] = [];
+    core.teammates.blueprints.create = async (input) => {
+      made.push(input);
+      if (made.length === 1) {
+        // Its owner changed it a moment before.
+        shared = {
+          id: editionId(2),
+          description: "Finds the answer, and where it stands",
+        };
+        throw teammateErrors.create("teammate.not_found");
+      }
+      return await Promise.resolve({ ...profile, teammateId: copy });
+    };
+    core.teammates.get = async (which) =>
+      await Promise.resolve({ ...profile, ...which });
+    const { address } = await open(core, "?view=company");
+    const get = 'button[aria-label="Get Finn"]:not(:disabled)';
+    const pressGet = async () => {
+      await until(() => {
+        expect(document.querySelectorAll(get)).toHaveLength(1);
+      });
+      await act(async () => {
+        document.querySelector<HTMLElement>(get)?.click();
+        await Promise.resolve();
+      });
+    };
+    await until(() => {
+      expect(pageText()).toContain("Finds the answer in your own words");
+    });
+    await pressGet();
+    await until(() => {
+      expect(pageText()).toContain("Finds the answer, and where it stands");
+    });
+    expect(address()).toBe("/teammates?view=company");
+    await pressGet();
+    await until(() => {
+      expect(address()).toContain(`item=${copy}`);
+    });
+    expect(made).toStrictEqual([
+      { blueprint: editionId(1), key: made[0]?.key },
+      { blueprint: editionId(2), key: made[0]?.key },
+    ]);
+  });
+
+  it("shows what else a colleague shares until the person asked their Soul something", async () => {
+    const core = fakeCore();
+    const own: Public = { ...another(2, "Otis"), shared: null };
+    core.teammates.list = async ({ ownerId }) =>
+      await Promise.resolve(
+        listOf(
+          [ada, finn, another(1, "Zoe"), own].filter(
+            (each) => each.ownerId === ownerId
+          )
+        )
+      );
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    core.teammates.assign = async () =>
+      await Promise.withResolvers<never>().promise;
+    await open(core, `?item=${finn.teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("More from Olga Park");
+    });
+    expect(namesOf("[data-soul-row] a")).toStrictEqual(["Zoe"]);
+    expect(pageText()).toContain("ZoeFinds the answer in your own wordsGet");
+
+    await give("Please answer jess@client.example about desks");
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('button[aria-label="Ask Finn for a draft"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(pageText()).toContain("Finn is writing");
+    });
+    expect(pageText()).not.toContain("More from Olga Park");
+  });
+
+  it("shares a Soul in the words its owner read over, and takes it back", async () => {
+    const core = fakeCore();
+    let blueprintId: BlueprintId | null = null;
+    const marked: Parameters<TeammatesApi["blueprints"]["mark"]>[0][] = [];
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        management: {
+          backupId: null,
+          backupName: null,
+          outsideMail: "review",
+          blueprintId,
+        },
+      });
+    core.teammates.blueprints.mark = async (input) => {
+      marked.push(input);
+      blueprintId = editionId(1);
+      return await Promise.resolve({ id: blueprintId });
+    };
+    core.teammates.blueprints.unmark = async () => {
+      blueprintId = null;
+      await Promise.resolve();
+    };
+    await open(core, at1);
+    await openDetails();
+    await until(() => {
+      expect(buttonsNamed("Share Ada")).toHaveLength(1);
+    });
+    await press("Share Ada");
+    await until(() => {
+      expect(inputOf("What colleagues see")?.value).toBe("Customer questions");
+    });
+    expect(marked).toStrictEqual([]);
+    await writeIn(inputOf("What colleagues see"), "Answers customers");
+    await press("Share");
+    await until(() => {
+      expect(pageText()).toContain("Colleagues can get their own Ada.");
+    });
+    expect(marked).toStrictEqual([
+      {
+        teammateId,
+        generation: 1,
+        description: "Answers customers",
+        playbook: "Be kind.",
+      },
+    ]);
+    await press("Stop sharing");
+    await until(() => {
+      expect(buttonsNamed("Share Ada")).toHaveLength(1);
+    });
+  });
+
+  it("lets an admin take back what a colleague shares, and share nothing in their name", async () => {
+    const core = fakeCore();
+    let blueprintId: BlueprintId | null = editionId(1);
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign", "update", "erase", "unmarkBlueprint"],
+        management: {
+          backupId: null,
+          backupName: null,
+          outsideMail: "review",
+          blueprintId,
+        },
+      });
+    core.teammates.blueprints.unmark = async ({ blueprint }) => {
+      if (blueprint === blueprintId) {
+        blueprintId = null;
+      }
+      await Promise.resolve();
+    };
+    await open(core, `?item=${finn.teammateId}`);
+    await openDetails();
+    await until(() => {
+      expect(buttonsNamed("Stop sharing")).toHaveLength(1);
+    });
+    await press("Stop sharing");
+    await until(() => {
+      expect(buttonsNamed("Stop sharing")).toHaveLength(0);
+    });
+    expect(blueprintId).toBeNull();
+    expect(buttonsNamed("Share Finn")).toHaveLength(0);
   });
 
   it("shows the rest of a page where one of its lists can't be read", async () => {
