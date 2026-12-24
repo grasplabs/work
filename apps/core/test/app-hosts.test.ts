@@ -861,9 +861,16 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     pastModuleChecks();
     const archived = await statuses();
     await builder.api.apps.remove(app);
-    const tab = await routedTo(new URL(own?.page.entry ?? "").origin, {
-      "sec-fetch-dest": "document",
-    });
+    const entry = new URL(own?.page.entry ?? "");
+    // A module's own address too, asked before its moment is past.
+    const tabs = await Promise.all(
+      [entry.href, entry.origin].map(async (address) => {
+        const { status } = await routedTo(address, {
+          "sec-fetch-dest": "document",
+        });
+        return status;
+      })
+    );
     pastModuleChecks();
     const removed = await statuses();
 
@@ -872,13 +879,13 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       lost,
       archived: archived.own,
       removed: removed.own,
-      tab: tab.status,
+      tabs,
     }).toStrictEqual({
       before: { used: 200, built: 200, own: 200 },
       lost: { used: 403, built: 403, own: 200 },
       archived: 403,
       removed: 404,
-      tab: 404,
+      tabs: [404, 404],
     });
   });
 

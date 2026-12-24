@@ -683,17 +683,27 @@ export const Route = createFileRoute("/")({ component: Desk });
     // Naming its address takes a read of its own, before any ask.
     const atOpen = lookups;
     const loaded = await loadFrame(opened);
-    const [file = ""] = Object.keys(loaded?.packages ?? {});
+    const packages = Object.keys(loaded?.packages ?? {});
+    const statuses = async (some: readonly string[]) =>
+      await Promise.all(
+        some.map(async (file) => {
+          const response = await fromFrame(file, loaded?.cookie ?? "");
+          await response.body?.cancel();
+          return response.status;
+        })
+      );
+    // Each served, not refused: a refusal would take no lookup either.
+    const kept = await statuses(packages);
     const loading = lookups - atOpen;
     pastModuleChecks();
-    const response = await fromFrame(file, loaded?.cookie ?? "");
-    await response.body?.cancel();
+    const later = await statuses(packages.slice(0, 1));
 
     expect({
-      files: Object.keys(loaded?.packages ?? {}).length > 6,
+      files: packages.length > 6,
+      served: [...new Set([...kept, ...later])],
       loading,
       later: lookups - atOpen - loading,
-    }).toStrictEqual({ files: true, loading: 3, later: 1 });
+    }).toStrictEqual({ files: true, served: [200], loading: 3, later: 1 });
   });
 
   it("answers a published frame's ask for a file of its packages at a generation its release's artifact no longer has with a 404, and names the one it has at the next open", async () => {

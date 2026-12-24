@@ -1938,6 +1938,10 @@ const frameNavigationAnswer = async (
 const isModule = (url: URL): boolean =>
   url.pathname.startsWith(`${pageModulePath}/`);
 
+/** Whether a tab asked for `request`'s address, rather than a frame. */
+const isTab = (request: Request): boolean =>
+  request.headers.get("sec-fetch-dest") === "document";
+
 /**
  * What App `app`'s address answers `request` for `url` (`host`: Grasp's
  * own origin): a tab sent to Grasp, a frame's navigations
@@ -1951,7 +1955,7 @@ const ownAnswer = async (
   at: AppAt
 ): Promise<Response> => {
   const { app, draft, host, requestId } = at;
-  if (request.headers.get("sec-fetch-dest") === "document") {
+  if (isTab(request)) {
     return topLevelAnswer(host, app);
   }
   const navigated = await frameNavigationAnswer(env, request, url, at);
@@ -2034,13 +2038,21 @@ const hostsFound = new Map<
   { found: NonNullable<Awaited<ReturnType<typeof appAtHost>>>; at: number }
 >();
 
-/** The App `url` asks (`appAtHost`): for a module, as found within `moduleCheckMs`. */
-const appAsked = async (env: Env, url: URL): ReturnType<typeof appAtHost> => {
+/**
+ * The App `request` asks at `url` (`appAtHost`): for a module a frame
+ * loads, as found within `moduleCheckMs`.
+ */
+const appAsked = async (
+  env: Env,
+  request: Request,
+  url: URL
+): ReturnType<typeof appAtHost> => {
   const { host } = url;
   const now = Date.now();
   const kept = hostsFound.get(host);
   if (
     isModule(url) &&
+    !isTab(request) &&
     kept !== undefined &&
     now >= kept.at &&
     now - kept.at < moduleCheckMs
@@ -2077,7 +2089,7 @@ const answerAt = async (
   if (answer !== undefined) {
     return answer;
   }
-  const found = await appAsked(env, url);
+  const found = await appAsked(env, request, url);
   return found === undefined
     ? refusal(404)
     : await ownAnswer(env, request, url, {
