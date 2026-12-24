@@ -1594,6 +1594,16 @@ export class ChatSession extends ConversationObject {
         ...(workflow === undefined ? {} : { workflow }),
       });
     });
+    this.#showStopped(stopped);
+  }
+
+  /** Shows why `personId`'s own chat didn't go on by itself (`Workspace.goOnAllowed`). */
+  async notGoneOn(personId: string, stopped: ChatStop): Promise<void> {
+    await this.conversation.ownChat(personId);
+    this.#showStopped(stopped);
+  }
+
+  #showStopped(stopped: ChatStop): void {
     this.conversation.keepStopped(stopped);
     this.#tellList();
     this.#watchChanged();
@@ -2330,6 +2340,10 @@ export class ChatSession extends ConversationObject {
     await this.conversation.work(async (harness) => {
       await harness.decideRoutine(by, id, approve, timeZone);
     });
+  }
+
+  async goesOnWith(...args: Parameters<AgentConversation["goesOnWith"]>) {
+    return await this.conversation.goesOnWith(...args);
   }
 
   async heldAt(...args: Parameters<AgentConversation["heldAt"]>) {

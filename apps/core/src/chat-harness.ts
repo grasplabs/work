@@ -124,7 +124,7 @@ import type { ChatCodeRuns, CodeRunOpening } from "./chat-code-runs.ts";
 import {
   isAskedKey,
   isRoutineKey,
-  isSecretAnswer,
+  isCardAnswer,
   ProfileEntry,
   questionKind,
   ShownDoc,
@@ -2741,7 +2741,7 @@ export class ChatHarness {
     // A continue asks nothing new: its question's recall is in the context.
     const [, recall] = await allInOrder([
       settingUp,
-      continues || isSecretAnswer(request.question.key)
+      continues || isCardAnswer(request.question.key)
         ? undefined
         : this.#recall(
             turn,
@@ -2754,8 +2754,7 @@ export class ChatHarness {
               kind === noteKind ||
               kind === noticeKind ||
               kind === UserEntry.kind ||
-              (kind === questionKind &&
-                isSecretAnswer(questionDataOf(data).key))
+              (kind === questionKind && isCardAnswer(questionDataOf(data).key))
                 ? []
                 : (contributions[index] ?? [])
             )
@@ -2803,12 +2802,12 @@ export class ChatHarness {
 
   /**
    * The reactions `question` has to tell the model of (chat-reactions.ts):
-   * none with a secret card's answer, which nobody wrote as a question.
+   * none with a card's answer, which nobody wrote as a question.
    */
   async #reactionsWith({
     key,
   }: Pick<TurnRequest["question"], "key">): Promise<Reaction[]> {
-    return isSecretAnswer(key)
+    return isCardAnswer(key)
       ? []
       : await this.#host.transcript.reactionsToTell();
   }
@@ -3196,11 +3195,11 @@ export class ChatHarness {
   }
 
   /**
-   * What the chat's last accepted turn might change, as it was admitted:
-   * its record's own scope, or the saved prior accepted turn's scope while
-   * a claimed turn has not yet reached pi.
+   * The chat's last accepted turn, as it was admitted: its record's own
+   * request, or the saved prior accepted turn's while a claimed turn has
+   * not yet reached pi.
    */
-  async lastScope(): Promise<TurnRequest["scope"] | undefined> {
+  async lastTaken(): Promise<TurnRequest | undefined> {
     const turn = await this.#harness.snapshot(TurnDoc, context);
     if (turn === undefined) {
       return undefined;
@@ -3210,10 +3209,10 @@ export class ChatHarness {
       current !== undefined &&
       (await this.submissionFor(current.turnId)) !== undefined
     ) {
-      return current.scope;
+      return current;
     }
     const prior = previousOf(turn);
-    return prior === undefined ? undefined : requestOf(prior)?.scope;
+    return prior === undefined ? undefined : requestOf(prior);
   }
 
   /** The chat's last turn, as its record names it, and its last input (`LastInput`). */
@@ -4769,7 +4768,7 @@ export class ChatHarness {
         if (
           kind === questionKind &&
           message?.role === "user" &&
-          !isSecretAnswer(questionDataOf(data).key)
+          !isCardAnswer(questionDataOf(data).key)
         ) {
           latest ??= id;
           messages.unshift(questionText(message));
@@ -4958,7 +4957,7 @@ export class ChatHarness {
     if (queuedNow !== this.#told.queued) {
       this.#host.show({
         queued: this.#inbox
-          .filter(({ data }) => !isSecretAnswer(questionDataOf(data).key))
+          .filter(({ data }) => !isCardAnswer(questionDataOf(data).key))
           .map((question) => queuedOf(question, this.#host)),
       });
       this.#told.queued = queuedNow;

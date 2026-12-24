@@ -60,7 +60,9 @@ import { ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening, Rests } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import {
+  isAllowedKey,
   isAskedKey,
+  isRoutineKey,
   isSecretAnswer,
   ownTurnOf,
   piTablePrefix,
@@ -3204,7 +3206,12 @@ export class AgentConversation {
         chat,
         listed,
         question,
-        { turnId, key: as.key },
+        {
+          turnId,
+          key: as.key,
+          // It may change no more than the turn that asked for what was allowed.
+          ...(isAllowedKey(as.key) ? { goesOn: "again" as const } : {}),
+        },
         ended
       );
       return;
@@ -3256,7 +3263,7 @@ export class AgentConversation {
     chat: TurnChat,
     listed: TurnListed,
     question: Question,
-    as: { turnId: string; key?: string },
+    as: { turnId: string; key?: string; goesOn?: "again" },
     ended?: TurnEnded
   ): Promise<void> {
     if (await this.asked(as.turnId)) {
@@ -4156,9 +4163,46 @@ export class AgentConversation {
     }
     // The turn it goes on from, by its own record: what that might
     // change, however the chat is bound.
-    return goesOn === undefined
-      ? undefined
-      : await this.work(async (harness) => await harness.lastScope());
+    if (goesOn === undefined) {
+      return undefined;
+    }
+    const last = await this.work(async (harness) => await harness.lastTaken());
+    return last?.scope;
+  }
+
+  /**
+   * How `personId`'s own chat goes on by itself once they allowed, at `at`
+   * (ms), what its agent asked for: on the model, effort and payer of its
+   * last turn. None where a turn went on since, or was stopped or cut off,
+   * where it waits on them for something else (a change it held, a question
+   * it asked back), and in a chat a routine or another Soul asked in, whose
+   * turn had limits this one wouldn't.
+   */
+  async goesOnWith(
+    personId: string,
+    at: number
+  ): Promise<
+    Pick<Question, "model" | "effort" | "credential" | "viewing"> | undefined
+  > {
+    await this.ownChat(personId);
+    const last = await this.work(async (harness) => await harness.lastTaken());
+    if (
+      last === undefined ||
+      isRoutineKey(last.question.key) ||
+      isAskedKey(last.question.key) ||
+      this.write.get() !== undefined ||
+      !(await this.transcript.restsSince(at))
+    ) {
+      return undefined;
+    }
+    const { question, modelKey, viewing } = last;
+    return {
+      model: question.model,
+      ...(question.effort === undefined ? {} : { effort: question.effort }),
+      ...(viewing === undefined ? {} : { viewing }),
+      credential:
+        modelKey.credential === "personal" ? "personal" : "organization",
+    };
   }
 
   /**

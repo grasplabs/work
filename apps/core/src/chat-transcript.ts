@@ -15,7 +15,7 @@ import { z } from "zod";
 import { proposeRoutineName } from "./agent-messages.ts";
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
 import { questionText } from "./chat-agent.ts";
-import { isSecretAnswer } from "./chat-entries.ts";
+import { isCardAnswer } from "./chat-entries.ts";
 import {
   chatMessageOf,
   planNameOf,
@@ -415,7 +415,7 @@ const agreedRoutineTask = (
 /** `folded` with message `id`, `shown`, folded into it. */
 const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
-  if (isSecretAnswer(shown.key)) {
+  if (isCardAnswer(shown.key)) {
     folded.latest = "";
     folded.latestTyped = "";
     folded.through = id;
@@ -628,7 +628,7 @@ export class ChatTranscript {
       {},
       ({ id, shown }) => {
         // Hidden from the page (`render`), so never its last shown message.
-        if (isSecretAnswer(shown.key)) {
+        if (isCardAnswer(shown.key)) {
           return true;
         }
         last ??= { id, at: shownAt(shown.message) };
@@ -652,6 +652,24 @@ export class ChatTranscript {
       asks,
       ...(named === undefined ? {} : { named }),
     };
+  }
+
+  /** Whether the chat rests on an answer its agent finished by `at` (ms), with nothing said, asked back or stopped since. */
+  async restsSince(at: number): Promise<boolean> {
+    let rests = false;
+    await this.#each(
+      "descending",
+      {},
+      ({ shown: { message } }) => {
+        rests =
+          message.role === "assistant" &&
+          message.stopReason === "stop" &&
+          shownAt(message) <= at;
+        return false;
+      },
+      1
+    );
+    return rests;
   }
 
   /** The ID of the last message the chat shows, 0 for none. */
@@ -688,7 +706,7 @@ export class ChatTranscript {
           return false;
         }
         read += 1;
-        const text = isSecretAnswer(shown.key) ? "" : saidOf(shown.message);
+        const text = isCardAnswer(shown.key) ? "" : saidOf(shown.message);
         if (text !== "") {
           said.push({ id, text });
           chars += text.length;
@@ -736,10 +754,7 @@ export class ChatTranscript {
   }> {
     let opening: Shown | undefined;
     await this.#each("descending", { before: after + 1 }, (each) => {
-      if (
-        each.shown.message.role !== "user" ||
-        isSecretAnswer(each.shown.key)
-      ) {
+      if (each.shown.message.role !== "user" || isCardAnswer(each.shown.key)) {
         return true;
       }
       opening = each;
@@ -753,7 +768,7 @@ export class ChatTranscript {
     for (const row of rows) {
       const { message } = row.shown;
       const group = groups.at(-1);
-      if (isSecretAnswer(row.shown.key)) {
+      if (isCardAnswer(row.shown.key)) {
         continue;
       }
       if (message.role === "user") {
@@ -1041,7 +1056,7 @@ export class ChatTranscript {
   /** Message `id`: pi's, or a question a stop withdrew; `undefined` for none. */
   async message(id: number): Promise<ShownBody | undefined> {
     const shown = await this.#one(id);
-    return isSecretAnswer(shown?.key) ? undefined : shown?.message;
+    return isCardAnswer(shown?.key) ? undefined : shown?.message;
   }
 
   /** When answer `id` was said, in ms; `undefined` for a message that is no answer. */
@@ -1106,14 +1121,14 @@ export class ChatTranscript {
     return question === "" ? undefined : question;
   }
 
-  /** The last question before message `before` (of all, without it), but a secret card's answer. */
+  /** The last question before message `before` (of all, without it), but a card's answer. */
   async #askedBefore(before?: number): Promise<ShownMessage | undefined> {
     let asked: ShownMessage | undefined;
     await this.#each(
       "descending",
       before === undefined ? {} : { before },
       ({ shown }) => {
-        if (shown.message.role !== "user" || isSecretAnswer(shown.key)) {
+        if (shown.message.role !== "user" || isCardAnswer(shown.key)) {
           return true;
         }
         asked = shown;
@@ -1328,7 +1343,7 @@ export class ChatTranscript {
             .map((row) => [row.messageId, row] as const)
     );
     return shown.flatMap(({ id, shown: each }) => {
-      if (isSecretAnswer(each.key)) {
+      if (isCardAnswer(each.key)) {
         return [];
       }
       const run = runOf(each.message);
