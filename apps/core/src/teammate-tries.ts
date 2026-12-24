@@ -126,8 +126,9 @@ export const nextTry = (
   }
   if (kind === "slow" || kind === "changed") {
     // It says nothing of the next draft, and one more try shows whether it
-    // was chance.
-    return tries >= triesMost ? undefined : { tries: triesMost - 1, hold };
+    // was chance. That one still has a try left, so an outage then only
+    // makes it wait.
+    return tries >= triesMost - 1 ? undefined : { tries: triesMost - 2, hold };
   }
   const longest = {
     asleep: kept ? 0 : Infinity,

@@ -98,6 +98,19 @@ describe(nextTry, () => {
   });
 
   it.each([
+    ["model.timeout", modelErrors.create("model.timeout")],
+    ["teammate.changed", teammateErrors.create("teammate.changed")],
+  ])(
+    "waits for a provider that is down right after %s, and then still ends",
+    (_code, error) => {
+      expect(triedUntil([error, down])).toStrictEqual({
+        ended: 1,
+        waits: [0, 1],
+      });
+    }
+  );
+
+  it.each([
     ["model.request_refused", modelErrors.create("model.request_refused")],
     ["model.invalid_output", modelErrors.create("model.invalid_output")],
     ["teammate.outside_off", teammateErrors.create("teammate.outside_off")],
