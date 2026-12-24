@@ -134,9 +134,11 @@ export const eraseDraft = async (
  * never keep the rest waiting. Each failure is noted and logged, as an
  * error once the subject has been gone a day and the clock tried it
  * before: one gone long before this mechanism (an App removed before its
- * draft had an object) is never an error at its first try.
+ * draft had an object) is never an error at its first try. Answers how
+ * many failed.
  */
-export const eraseOwedDrafts = async (env: Env): Promise<void> => {
+export const eraseOwedDrafts = async (env: Env): Promise<number> => {
+  let failed = 0;
   for (const kind of subjectKinds) {
     // oxlint-disable-next-line no-await-in-loop -- one kind at a time
     const owed = await erasable[kind].owed(env, draftErasuresPerSweep);
@@ -149,6 +151,7 @@ export const eraseOwedDrafts = async (env: Env): Promise<void> => {
         // oxlint-disable-next-line no-await-in-loop -- one object at a time
         await eraseDraft(env, kind, id);
       } catch (error) {
+        failed += 1;
         const fields = { kind, id, ...errorFields(error) };
         if (
           triedAt !== null &&
@@ -162,4 +165,5 @@ export const eraseOwedDrafts = async (env: Env): Promise<void> => {
       }
     }
   }
+  return failed;
 };

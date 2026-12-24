@@ -901,15 +901,16 @@ const removeUpload = async (
  * each minute. Unbounded, as `retryErasures` beside it: what is owed is
  * only a removal whose completion failed, and a run that overlaps the next
  * (or starts over after an interruption) repeats nothing, as a completion
- * is safe to repeat and stores its one event once.
+ * is safe to repeat and stores its one event once. Answers how many failed.
  */
-export const completeOwedRemovals = async (env: Env): Promise<void> => {
+export const completeOwedRemovals = async (env: Env): Promise<number> => {
   const owed = await drizzle(env.DB)
     .select()
     .from(brainUploads)
     // As the partial index on owed removals is written, so it is used.
     .where(sql.raw("removal_owed = 1"))
     .orderBy(asc(brainUploads.removedAt));
+  let failed = 0;
   for (const row of owed) {
     if (row.removedAt === null) {
       continue;
@@ -918,12 +919,14 @@ export const completeOwedRemovals = async (env: Env): Promise<void> => {
       // oxlint-disable-next-line no-await-in-loop -- one removal at a time
       await completeRemoval(env, { ...row, removedAt: row.removedAt });
     } catch (error) {
+      failed += 1;
       log.warn("brain.upload.removal_owed", {
         uploadId: row.id,
         errorName: errorName(error),
       });
     }
   }
+  return failed;
 };
 
 /**

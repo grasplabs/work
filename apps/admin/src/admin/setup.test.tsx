@@ -11,6 +11,7 @@ import {
   gridRow,
   openAdmin,
   settle,
+  summaryOf,
   until,
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
@@ -1015,6 +1016,25 @@ describe("an organization's background jobs", () => {
       failing: [failing.includes(line), failing.includes("Needs attention")],
       working: [working.includes(line), working.includes("Healthy")],
     }).toStrictEqual({ failing: [true, true], working: [false, true] });
+  });
+
+  it("need a look from its summary alone, never named, while its core refuses Grasp's staff the rest", async () => {
+    const summary = summaryOf(answeredAdmin({ client: acme }), [
+      { kind: "jobs", count: 1 },
+    ]);
+    const { main } = await openSetup(setupOf(), undefined, {
+      fetchClientSummaries: [summary],
+      fetchClientAdmin: {
+        client: acme,
+        state: "unreachable",
+        error: "refused",
+      },
+    });
+
+    expect([
+      main().includes("Background jobs aren’t doing their work."),
+      main().includes("Needs attention"),
+    ]).toStrictEqual([true, true]);
   });
 });
 

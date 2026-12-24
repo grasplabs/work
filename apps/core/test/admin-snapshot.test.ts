@@ -848,18 +848,20 @@ describe("what the snapshot says the company suggested to Grasp's catalog", () =
     }).toStrictEqual({ status: 200, suggested: null, members: true });
   });
 
-  it("names the background jobs that keep failing, core's and connect's, and none that work or had a bad minute", async () => {
+  it("names the background jobs that keep failing, core's and connect's, a clock that doesn't answer, and none that work or had a bad minute", async () => {
     await runInDurableObject(clock(env), (_, state) => {
       for (const [name, failures] of [
         ["members.erasures", 6],
         ["brain.sync", 1],
       ] as const) {
         state.storage.sql.exec(
-          `INSERT INTO clock_schedule (name, due_at, failures) VALUES (?, ?, ?)
-           ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, failures = excluded.failures, running_since = NULL`,
+          `INSERT INTO clock_schedule (name, due_at, failures, running_since) VALUES (?, ?, ?, ?)
+           ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, failures = excluded.failures, running_since = excluded.running_since`,
           name,
           Date.now() + clockPeriods.day,
-          failures
+          failures,
+          // Claimed, so an alarm meanwhile leaves them as they are.
+          Date.now()
         );
       }
     });
@@ -883,7 +885,10 @@ describe("what the snapshot says the company suggested to Grasp's catalog", () =
         { name: "members.erasures", failures: 6 },
         { name: "oauth.revocations", failures: 9 },
       ],
-      connectDown: [{ name: "members.erasures", failures: 6 }],
+      connectDown: [
+        { name: "members.erasures", failures: 6 },
+        { name: "connect.clock", failures: 0 },
+      ],
     });
   });
 

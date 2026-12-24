@@ -753,9 +753,10 @@ const disconnectBatchesAtOnce = 4;
  * that with room to spare. First it revokes what their chats' agent was
  * granted or asked for (as the system), as `disconnectPersonal` does, so
  * a removal whose revoke failed ends revoked too. When nobody is pending,
- * it doesn't call connect at all. The clock calls it.
+ * it doesn't call connect at all. The clock calls it. Answers how many
+ * people's revokes and batches of disconnects failed.
  */
-export const retryDisconnects = async (env: Env): Promise<void> => {
+export const retryDisconnects = async (env: Env): Promise<number> => {
   const pending = await drizzle(env.DB)
     .select({ userId: users.id })
     .from(users)
@@ -785,6 +786,7 @@ export const retryDisconnects = async (env: Env): Promise<void> => {
   // is tried again on the next run. A few at a time, from one shared list,
   // so a long backlog doesn't send connect every batch at once.
   const queue = batches.values();
+  let failed = 0;
   const disconnectNext = async (): Promise<void> => {
     for (const ownerUserIds of queue) {
       try {
@@ -809,6 +811,7 @@ export const retryDisconnects = async (env: Env): Promise<void> => {
           }
           return settled?.status === "fulfilled";
         });
+        failed += ownerUserIds.length - revoked.length;
         // oxlint-disable-next-line no-await-in-loop -- one batch at a time per lane
         await env.CONNECT.disconnectPersonal({ person: null, ownerUserIds });
         if (revoked.length > 0) {
@@ -816,6 +819,7 @@ export const retryDisconnects = async (env: Env): Promise<void> => {
           await markDisconnected(env, revoked);
         }
       } catch (error) {
+        failed += 1;
         log.error("member.disconnect_failed", errorFields(error));
       }
     }
@@ -823,6 +827,7 @@ export const retryDisconnects = async (env: Env): Promise<void> => {
   await Promise.all(
     Array.from({ length: disconnectBatchesAtOnce }, disconnectNext)
   );
+  return failed;
 };
 
 // Invitations: people join by signing in through the organization's IdP,

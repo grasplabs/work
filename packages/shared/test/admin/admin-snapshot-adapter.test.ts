@@ -385,7 +385,7 @@ describe("an organization from core's admin snapshot", () => {
     const [first] = view.needs;
 
     expect(first === undefined ? null : needText(first, view)).toBe(
-      "2 background jobs aren’t doing their work: members.erasures (12 failures in a row), oauth.revocations (overdue). The organization’s logs say why."
+      "2 background jobs aren’t doing their work: members.erasures (12 failures in a row), oauth.revocations (not running on time). The organization’s logs say why."
     );
     expect(kindsOf(adminOrgOf(snapshot, client))).not.toContain("jobs");
   });

@@ -47,7 +47,7 @@ import {
 } from "./interview-link.ts";
 import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
-import { runMinuteTasks } from "./maintenance.ts";
+import { runClockTask, runMinuteTasks } from "./maintenance.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import {
@@ -1426,6 +1426,10 @@ describe("erasing a person", () => {
        BEGIN SELECT RAISE(ABORT, 'held by the test'); END`
     ).run();
     const pending = await admin.api.members.erase(person.userId, name);
+    // The clock's run fails with it, so its record says the job fails.
+    await expect(runClockTask("members.erasures")).rejects.toThrow(
+      "of what it owed failed"
+    );
     await env.DB.prepare(
       `DROP TRIGGER keep_accounts_${person.userId.replaceAll("-", "_")}`
     ).run();

@@ -247,7 +247,7 @@ export interface IntegrationView extends Integration {
 export const failingJobsLine = (jobs: readonly AdminFailingJob[]): string => {
   const each = jobs.map(({ name, failures }) =>
     failures === 0
-      ? `${name} (overdue)`
+      ? `${name} (not running on time)`
       : `${name} (${failures} ${failures === 1 ? "failure" : "failures"} in a row)`
   );
   const said =

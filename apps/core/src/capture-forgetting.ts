@@ -799,12 +799,12 @@ const owedForgetsPerTick = 100;
  * left), so a few that keep failing, or hang past the clock's time, go to
  * the back and never keep the rest waiting, nor those after them in a run
  * they hang. One that fails again is logged and left for a later run.
- * The clock calls it.
+ * The clock calls it. Answers how many failed.
  */
 export const completeOwedForgets = async (
   env: Env,
   at: Date
-): Promise<void> => {
+): Promise<number> => {
   const db = drizzle(env.DB);
   const owed = await db
     .select()
@@ -812,6 +812,7 @@ export const completeOwedForgets = async (
     .where(sql`${captureGenerations.erasing} = 1`)
     .orderBy(asc(captureGenerations.triedAt), asc(captureGenerations.sourceId))
     .limit(owedForgetsPerTick);
+  let failed = 0;
   for (const row of owed) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
@@ -825,12 +826,14 @@ export const completeOwedForgets = async (
         await finished(env, row);
       }
     } catch (error) {
+      failed += 1;
       log.warn("brain.capture_forget_owed", {
         connectionId: row.connectionId,
         errorName: errorName(error),
       });
     }
   }
+  return failed;
 };
 
 /**

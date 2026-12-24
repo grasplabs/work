@@ -289,16 +289,22 @@ const graspAiOf = async (env: Env): Promise<AdminSnapshot["graspAi"]> => {
   }
 };
 
-/** `tasks` of `worker`'s clock; none when it doesn't answer: the rest of the snapshot is still worth reading. */
-const clockTasksOf = async (
+/**
+ * `tasks` of `worker`'s clock that don't do their work at `now`; the clock
+ * itself when it doesn't answer: then none of its tasks is known to.
+ */
+const failingOf = async (
   worker: "core" | "connect",
-  tasks: () => Promise<ClockTaskState[]>
-): Promise<ClockTaskState[]> => {
+  tasks: () => Promise<ClockTaskState[]>,
+  now: string
+): Promise<AdminSnapshot["failingJobs"]> => {
   try {
-    return await tasks();
+    return failingTasks(await tasks(), Date.parse(now)).map(
+      ({ name, failures }) => ({ name, failures })
+    );
   } catch (error) {
     log.warn("admin.snapshot.clock_unread", { worker, ...errorFields(error) });
-    return [];
+    return [{ name: `${worker}.clock`, failures: 0 }];
   }
 };
 
@@ -307,13 +313,11 @@ const failingJobsOf = async (
   env: Env,
   now: string
 ): Promise<AdminSnapshot["failingJobs"]> => {
-  const tasks = await Promise.all([
-    clockTasksOf("core", async () => await clock(env).tasks()),
-    clockTasksOf("connect", async () => await env.CONNECT.clockTasks()),
+  const jobs = await Promise.all([
+    failingOf("core", async () => await clock(env).tasks(), now),
+    failingOf("connect", async () => await env.CONNECT.clockTasks(), now),
   ]);
-  return failingTasks(tasks.flat(), Date.parse(now)).map(
-    ({ name, failures }) => ({ name, failures })
-  );
+  return jobs.flat();
 };
 
 /**

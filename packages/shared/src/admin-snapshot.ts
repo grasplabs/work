@@ -603,8 +603,8 @@ export const adminSnapshotSchema = z.object({
    */
   souls: adminSoulSignalsSchema.nullable().default(null),
   /**
-   * The background jobs that don't do their work, core's and connect's. A
-   * core older than the release that sends them answers without, read as
+   * The background jobs that don't do their work, core's and connect's; a
+   * clock that didn't answer as `core.clock` or `connect.clock`. A core older than the release that sends them answers without, read as
    * none: the admin deploys before the cores it reads. Remove the default
    * in the first release after this one is on every production core.
    */

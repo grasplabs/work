@@ -474,32 +474,35 @@ export const stepErasure = async (
  * invocation (`brainCallsPerTick`): once it is spent, the rest wait for
  * the next run. One that fails is logged with its connection and its
  * error's name, and tried again at the clock's next run. The clock runs
- * it each minute.
+ * it each minute. Answers how many failed.
  */
 export const completeOwedErasures = async (
   env: Env,
   given?: Budget
-): Promise<void> => {
+): Promise<number> => {
   const budget = given ?? { left: brainCallsPerTick };
   const owed = await drizzle(env.DB)
     .select({ connectionId: connectionBrainErasures.connectionId })
     .from(connectionBrainErasures)
     .where(eq(connectionBrainErasures.erasing, true))
     .orderBy(asc(connectionBrainErasures.requestedAt));
+  let failed = 0;
   for (const { connectionId } of owed) {
     if (budget.left <= 0) {
-      return;
+      break;
     }
     try {
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
       await stepErasure(env, connectionId, budget);
     } catch (error) {
+      failed += 1;
       log.warn("brain.shared_reads.erasure_owed", {
         connectionId,
         errorName: errorName(error),
       });
     }
   }
+  return failed;
 };
 
 /**

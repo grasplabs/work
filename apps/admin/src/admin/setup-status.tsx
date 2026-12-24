@@ -10,10 +10,7 @@
  * other sections it reads the admin's own records (apps/deployer/src/clients/setup.ts),
  * so it shows whether or not the company's core answers.
  */
-import type {
-  AdminFailingJob,
-  AdminSoulSignals,
-} from "@grasp-os/shared/admin-snapshot";
+import type { AdminSoulSignals } from "@grasp-os/shared/admin-snapshot";
 import { failingJobsLine } from "@grasp-os/shared/admin/admin-account";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 import type { DriftCheck } from "@grasp-os/shared/deployer";
@@ -67,7 +64,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import { ArrowUpRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { getRouteApi, Link, useRouter } from "@tanstack/react-router";
 import { use, useState, Suspense } from "react";
 import type { ReactNode } from "react";
 
@@ -90,7 +87,7 @@ import { placeRefusals } from "./hosting-refusals.ts";
 import { useOrgReadNow } from "./organization.tsx";
 import { attentionWords } from "./platform-parts.tsx";
 import { ProvisioningProgressView, ReadySteps } from "./progress-view.tsx";
-import { partValue } from "./settled.tsx";
+import { partValue, useSettled } from "./settled.tsx";
 import type { Part } from "./settled.tsx";
 import { LiveNumbers } from "./setup-actions.tsx";
 import {
@@ -109,6 +106,8 @@ export const dayOf = (at: Date): string =>
 
 /** A version's id, short. */
 const shortVersion = (id: string): string => id.slice(0, 8);
+
+const root = getRouteApi("__root__");
 
 // The words of the admin's own records, as staff read them.
 
@@ -145,7 +144,7 @@ type PlatformNeed =
   | { kind: "teams_bot_secret"; days: number }
   | { kind: "stephen"; over: number }
   | { kind: "souls"; over: Set<SoulSignalKind> }
-  | { kind: "jobs"; jobs: AdminFailingJob[] };
+  | { kind: "jobs"; line: string };
 
 /** How many days before its Teams bot's secret expires its Setup says it needs a new one. */
 const botSecretWarnDays = 30;
@@ -218,14 +217,34 @@ const soulNeedsOf = (souls: AdminSoulSignals | null): PlatformNeed[] => {
   return over !== null && over.size > 0 ? [{ kind: "souls", over }] : [];
 };
 
-/** A look at a live company's background jobs, once its core answered that some don't do their work. */
-const useJobNeeds = (setup: ClientSetup): PlatformNeed[] => {
+/**
+ * A look at a live company's background jobs, once its core answered that
+ * some don't do their work: each by name from the page's own read, or that
+ * there are some from its summary, which a company that keeps Grasp's staff
+ * out still answers.
+ */
+const useJobNeeds = (clientId: string, setup: ClientSetup): PlatformNeed[] => {
   const read = useOrgReadNow();
-  const jobs =
-    setup.provisioning.state.live && read?.admin.state === "answered"
-      ? read.admin.snapshot.failingJobs
+  const summaries = useSettled(root.useLoaderData().summaries);
+  if (!setup.provisioning.state.live) {
+    return [];
+  }
+  if (read?.admin.state === "answered") {
+    const { failingJobs } = read.admin.snapshot;
+    return failingJobs.length > 0
+      ? [{ kind: "jobs", line: failingJobsLine(failingJobs) }]
       : [];
-  return jobs.length > 0 ? [{ kind: "jobs", jobs }] : [];
+  }
+  const entry = summaries?.find(({ client }) => client.id === clientId);
+  return entry?.state === "answered" &&
+    entry.summary.needs.some(({ kind }) => kind === "jobs")
+    ? [
+        {
+          kind: "jobs",
+          line: "Background jobs aren’t doing their work. The organization’s logs say which and why.",
+        },
+      ]
+    : [];
 };
 
 /** Whether its secrets rotated and no deploy has made them live since. */
@@ -355,7 +374,7 @@ const needWords = (need: PlatformNeed, stopWords: StopWords): ReactNode => {
     return `${botSecretWords(need.days)} Create a new client secret in this organization's Entra tenant, then save it and its expiry date under Teams bot in Settings.`;
   }
   if (need.kind === "jobs") {
-    return failingJobsLine(need.jobs);
+    return need.line;
   }
   if (need.kind === "souls") {
     return [
@@ -1318,7 +1337,7 @@ export const Status = ({
   const going = shown && lines.state !== "ready";
   const stephen = useStephen(setup);
   const souls = useSouls(setup);
-  const jobNeeds = useJobNeeds(setup);
+  const jobNeeds = useJobNeeds(clientId, setup);
   const shownNeeds = [
     ...needs,
     ...jobNeeds,

@@ -63,6 +63,20 @@ import { sweepRunDetails } from "./workflows/retention.ts";
 import { sweepRunFiles } from "./workflows/run-files.ts";
 import { sweepSourceDeliveries } from "./workflows/source-deliveries.ts";
 
+/**
+ * A task that takes what is owed one by one and answers how many failed
+ * (each logged, and tried again at its next run): any that did fail its
+ * run, so the clock's record says what never succeeds.
+ */
+const eachOwed =
+  (complete: (env: Env, at: Date) => Promise<number>) =>
+  async (env: Env, at: Date): Promise<void> => {
+    const failed = await complete(env, at);
+    if (failed > 0) {
+      throw new Error(`${failed} of what it owed failed`);
+    }
+  };
+
 /** Maintenance tasks share one alarm. Each workflow queue has its own D1 allowance. */
 export const maintenanceTasks: readonly ClockTask<Env>[] = [
   // Connect's events also tell people of the mailboxes and drives it
@@ -104,7 +118,11 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
       await removeLostRunSources(env);
     },
   },
-  { name: "members.disconnects", period: "minute", run: retryDisconnects },
+  {
+    name: "members.disconnects",
+    period: "minute",
+    run: eachOwed(retryDisconnects),
+  },
   {
     name: "teammates.erasures",
     period: "minute",
@@ -113,29 +131,27 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
       await cleanupTeammates(env, at);
     },
   },
-  { name: "members.erasures", period: "minute", run: retryErasures },
+  { name: "members.erasures", period: "minute", run: eachOwed(retryErasures) },
   // Shared uploads their uploaders removed, whose removal from the Brain,
   // or its record, is still owed (src/brain/uploads.ts).
   {
     name: "brain.upload_removals",
     period: "minute",
-    run: completeOwedRemovals,
+    run: eachOwed(completeOwedRemovals),
   },
   // Erasures of what the Brain kept from a shared connection, each a step
   // on until it ends (src/shared-reads.ts, GRA-1831).
   {
     name: "brain.shared_read_erasures",
     period: "minute",
-    run: async (env) => {
-      await completeOwedErasures(env);
-    },
+    run: eachOwed(async (env) => await completeOwedErasures(env)),
   },
   // Erasures of single captures their people forgot that failed or were
   // cut off, finished in both of the Brain's stores (src/capture-forgetting.ts).
   {
     name: "brain.capture_forgets",
     period: "minute",
-    run: completeOwedForgets,
+    run: eachOwed(completeOwedForgets),
   },
   // Brain sync (src/brain/sync.ts, GRA-1758): what disconnects owe the
   // shared store erased, then pages of each connected system's changes
@@ -231,7 +247,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   {
     name: "drafts.erasures",
     period: "quarterHour",
-    run: eraseOwedDrafts,
+    run: eachOwed(eraseOwedDrafts),
   },
   // Approved packages scanned again for malware and advisories reported
   // since, a few a run (src/packages/rescan.ts).

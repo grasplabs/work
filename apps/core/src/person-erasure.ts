@@ -1080,9 +1080,10 @@ const areasByPerson = async (
 /**
  * Runs every area of `userId`'s erasure still pending, each on its own: one
  * that fails stays pending, for the clock to try again. Once every area is
- * complete the erasure is, recorded once as of who asked for it.
+ * complete the erasure is, recorded once as of who asked for it. Answers
+ * whether an area failed: one that only waits didn't.
  */
-const runErasure = async (env: Env, userId: string): Promise<void> => {
+const runErasure = async (env: Env, userId: string): Promise<boolean> => {
   const db = drizzle(env.DB);
   const pending = await db
     .select({ area: personErasureAreas.area })
@@ -1098,6 +1099,7 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
   const due = new Set(pending.map(({ area }) => area));
   // Pending still once this run tried them: what waits for one is held.
   const unfinished = new Set<ErasureAreaName>();
+  let failed = false;
   for (const step of steps) {
     if (!due.has(step.area)) {
       continue;
@@ -1124,6 +1126,7 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
         log.info("member.erasure_waiting", { area, until: "voice_lines_gone" });
         continue;
       }
+      failed = true;
       log.error("member.erasure_failed", { area, ...errorFields(error) });
       // oxlint-disable-next-line no-await-in-loop -- one area at a time
       await db
@@ -1145,7 +1148,7 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
     .from(personErasures)
     .where(eq(personErasures.userId, userId));
   if (erasure === undefined) {
-    return;
+    return failed;
   }
   const done: AuditEntry = {
     actor: await requesterOf(env, erasure),
@@ -1170,6 +1173,7 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
       ),
     outboxedIfChanged(db, done),
   ]);
+  return failed;
 };
 
 /** The person `userId` as `users` has them now. */
@@ -1562,20 +1566,24 @@ export const removedPeople = async (
 
 /**
  * Runs every erasure not yet complete again, oldest first: what failed
- * last time is tried once more, each person on their own.
+ * last time is tried once more, each person on their own. Answers how many
+ * failed again.
  */
-export const retryErasures = async (env: Env): Promise<void> => {
+export const retryErasures = async (env: Env): Promise<number> => {
   const pending = await drizzle(env.DB)
     .select({ userId: personErasures.userId })
     .from(personErasures)
     .where(isNull(personErasures.completedAt))
     .orderBy(asc(personErasures.requestedAt));
+  let failed = 0;
   for (const { userId } of pending) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one person at a time
-      await runErasure(env, userId);
+      failed += (await runErasure(env, userId)) ? 1 : 0;
     } catch (error) {
+      failed += 1;
       log.error("member.erasure_failed", errorFields(error));
     }
   }
+  return failed;
 };
