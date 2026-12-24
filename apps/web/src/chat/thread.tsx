@@ -2653,8 +2653,11 @@ const GreetingRow = ({
 
 /** When what a row says was said; none for one that says nothing of its own. */
 const saidAt = (row: Row): string | undefined => {
-  if (row.kind === "question" || row.kind === "pending") {
-    return questionOf(row).message.at;
+  if (row.kind === "question") {
+    return row.message.at;
+  }
+  if (row.kind === "pending") {
+    return row.question.at;
   }
   return row.kind === "answer" ? row.replies[0]?.at : undefined;
 };

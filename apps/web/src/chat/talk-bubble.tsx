@@ -115,14 +115,21 @@ const styles = stylex.create({
   before: { order: -1, flexDirection: "row-reverse" },
   // Nothing hovers there: a hold on the bubble opens them, and they stay for
   // who hears the page, or comes to them with a keyboard: then they show, over
-  // the bubble's foot. The reactions open from here, under the bubble.
+  // the bubble's foot, as long as their menu is open too. The reactions open
+  // from here, under the bubble, also from that hold.
   held: {
     position: "absolute",
     insetBlock: "auto 0",
     borderRadius: radius.full,
     backgroundColor: colors.background,
-    opacity: { default: 0, ":has(:focus-visible)": 1 },
-    pointerEvents: { default: "none", ":has(:focus-visible)": "auto" },
+    opacity: {
+      default: 0,
+      ":has(:focus-visible, [aria-haspopup=menu][aria-expanded=true])": 1,
+    },
+    pointerEvents: {
+      default: "none",
+      ":has(:focus-visible, [aria-haspopup=menu][aria-expanded=true])": "auto",
+    },
   },
   waits: { visibility: "hidden" },
   time: {
