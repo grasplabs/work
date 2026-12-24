@@ -121,7 +121,7 @@
   },
   {
     "path": "src/components/command.tsx",
-    "reason": "A command can be highlighted at first (`defaultHighlighted`), once its row is listed: a window someone comes back to, such as Grasp's chats after renaming one in a dialog, opens on the row they left, where a large CommandDialog otherwise opens on none.",
+    "reason": "A command can be highlighted at first (`defaultHighlighted`), as its list first stands: a window someone comes back to, such as Grasp's chats after renaming one in a dialog, opens on the row they left, where a large CommandDialog otherwise opens on none.",
     "since": "2026-12-24"
   },
   {

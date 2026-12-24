@@ -233,8 +233,8 @@ export interface CommandProps {
    */
   loading?: boolean;
   /**
-   * The command highlighted at first, once it is listed, such as the one a person comes back to.
-   * Without it, none is in a large CommandDialog, and the first one elsewhere.
+   * The command highlighted at first, if it is listed once `loading` ends, such as the one a person
+   * comes back to. Without it, none is in a large CommandDialog, and the first one elsewhere.
    */
   defaultHighlighted?: string | undefined;
   /** Runs one of a command's `actions`, with the command's value and the action's. */
@@ -1458,6 +1458,41 @@ const failAloud = (words: string): never => {
   throw new CommandError(words);
 };
 
+/**
+ * The command's controller, by which `value` is highlighted as the list first stands: UI SDK's own
+ * first value must be listed as the command mounts. Only then: from there on the highlight is the
+ * person's.
+ */
+const useFirstHighlight = ({
+  value,
+  listed,
+  query,
+  loading,
+}: {
+  value: string | undefined;
+  listed: ReadonlyMap<string, CommandItemData>;
+  query: string;
+  loading: boolean;
+}) => {
+  const first =
+    value !== undefined && query === "" && listed.has(value)
+      ? value
+      : undefined;
+  // oxlint-disable-next-line react/hook-use-state -- made once, never set
+  const [controller] = useState(createCommandController);
+  const started = useRef(false);
+  useEffect(() => {
+    if (loading || started.current) {
+      return;
+    }
+    started.current = true;
+    if (first !== undefined) {
+      controller.setValue(first);
+    }
+  }, [controller, first, loading]);
+  return controller;
+};
+
 /** The command list, on a surface of its own, or bare in a panel that is one (CommandDialog's, a Popover's). */
 const CommandRoot = ({
   children,
@@ -1499,25 +1534,12 @@ const CommandRoot = ({
   // The words in the field, held by the page or here.
   const [queryHere, setQueryHere] = useState(defaultInputValue ?? "");
   const query = inputValue ?? queryHere;
-  // Set once its row is there, as UI SDK's own first value must be listed as the command mounts;
-  // and only at first: once the person types, the highlight is theirs.
-  // oxlint-disable-next-line react/hook-use-state -- made once, never set
-  const [controller] = useState(createCommandController);
-  const started = useRef(false);
-  const typing = query !== "";
-  const listsDefault =
-    !loading &&
-    defaultHighlighted !== undefined &&
-    byValue.has(defaultHighlighted);
-  useEffect(() => {
-    if (started.current || (!typing && !listsDefault)) {
-      return;
-    }
-    started.current = true;
-    if (!typing) {
-      controller.setValue(defaultHighlighted ?? null);
-    }
-  }, [controller, defaultHighlighted, listsDefault, typing]);
+  const controller = useFirstHighlight({
+    value: defaultHighlighted,
+    listed: byValue,
+    query,
+    loading,
+  });
   const run = (value: string, details: CommandActionDetails) =>
     runAction(
       () => onAction?.(value, details),
