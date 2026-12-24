@@ -28586,6 +28586,10 @@ msgstr "This change would break an App that uses this workflow. Ask Grasp in the
 msgid "This change would break workflows that use this App. Ask Grasp in the chat to keep what they need."
 msgstr "This change would break workflows that use this App. Ask Grasp in the chat to keep what they need."
 
+#: src/teammates/use-change.ts
+msgid "This changed in the meantime. Check it and try again."
+msgstr "This changed in the meantime. Check it and try again."
+
 #: src/error-words.ts
 msgid "This changed in the meantime. Load the page again."
 msgstr "This changed in the meantime. Load the page again."
@@ -28593,6 +28597,10 @@ msgstr "This changed in the meantime. Load the page again."
 #: src/teammates/checking.tsx
 msgid "This changed just now. Read it again before you send it."
 msgstr "This changed just now. Read it again before you send it."
+
+#: src/teammates/details.tsx
+msgid "This changed since you began. Saving puts your text in its place, and keeps the other under Earlier versions."
+msgstr "This changed since you began. Saving puts your text in its place, and keeps the other under Earlier versions."
 
 #: src/settings/chat-accounts.tsx
 msgid "This chat account is linked to someone else. They need to unlink it first."

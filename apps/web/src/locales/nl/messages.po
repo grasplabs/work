@@ -28586,6 +28586,10 @@ msgstr "Deze wijziging zou een app die deze workflow gebruikt laten breken. Vraa
 msgid "This change would break workflows that use this App. Ask Grasp in the chat to keep what they need."
 msgstr "Deze wijziging zou workflows die deze app gebruiken laten breken. Vraag Grasp in de chat om te behouden wat ze nodig hebben."
 
+#: src/teammates/use-change.ts
+msgid "This changed in the meantime. Check it and try again."
+msgstr "Dit is intussen veranderd. Controleer het en probeer het opnieuw."
+
 #: src/error-words.ts
 msgid "This changed in the meantime. Load the page again."
 msgstr "Dit is intussen veranderd. Laad de pagina opnieuw."
@@ -28593,6 +28597,10 @@ msgstr "Dit is intussen veranderd. Laad de pagina opnieuw."
 #: src/teammates/checking.tsx
 msgid "This changed just now. Read it again before you send it."
 msgstr "Dit is net veranderd. Lees het nog eens voordat je het verstuurt."
+
+#: src/teammates/details.tsx
+msgid "This changed since you began. Saving puts your text in its place, and keeps the other under Earlier versions."
+msgstr "Dit is veranderd sinds je begon. Als je opslaat, komt jouw tekst ervoor in de plaats en blijft de andere bij Eerdere versies staan."
 
 #: src/settings/chat-accounts.tsx
 msgid "This chat account is linked to someone else. They need to unlink it first."

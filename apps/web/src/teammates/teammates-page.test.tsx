@@ -512,6 +512,10 @@ const field = (): HTMLTextAreaElement | null =>
   document.querySelector<HTMLTextAreaElement>(
     'textarea[aria-label="The reply"]'
   );
+const howItWorks = (): HTMLTextAreaElement | null =>
+  document.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="How Ada works"]'
+  );
 const subjectField = (): HTMLInputElement | null =>
   document.querySelector<HTMLInputElement>('input[aria-label="Subject"]');
 const writeIn = async (
@@ -1863,6 +1867,74 @@ describe("teammates", () => {
     await openDetails();
     await readAgain();
     expect(behind()).toHaveLength(2);
+  });
+
+  it("says that how a teammate works changed under a half-written edit, before the edit takes its place", async () => {
+    const core = fakeCore();
+    const books = [{ version: 1, body: "Be kind.", createdAt: at }];
+    core.teammates.playbook = async () =>
+      await Promise.resolve(listOf(books.toReversed()));
+    core.teammates.savePlaybook = async ({ version, body }) => {
+      await Promise.resolve();
+      if (version !== books.length) {
+        throw teammateErrors.create("teammate.conflict");
+      }
+      books.push({ version: version + 1, body, createdAt: at });
+      return { version: version + 1 };
+    };
+    const changed = "This changed since you began.";
+    await open(core, at1);
+    await openDetails();
+    await until(() => {
+      expect(pageText()).toContain("Be kind.");
+    });
+    await press("Edit");
+    await writeIn(howItWorks(), "Be brief.");
+    expect(pageText()).not.toContain(changed);
+
+    // An admin saves theirs, which this page hasn't heard of.
+    books.push({ version: 2, body: "Be formal.", createdAt: at });
+    await press("Save");
+    await until(() => {
+      expect(pageText()).toContain(changed);
+    });
+    expect({ own: howItWorks()?.value, kept: books.length }).toStrictEqual({
+      own: "Be brief.",
+      kept: 2,
+    });
+
+    await press("Save");
+    await until(() => {
+      expect(books.map(({ body }) => body)).toStrictEqual([
+        "Be kind.",
+        "Be formal.",
+        "Be brief.",
+      ]);
+    });
+  });
+
+  it("saves of a teammate's name and look only what the person changed", async () => {
+    const core = fakeCore();
+    let now = profile;
+    const saved: unknown[] = [];
+    core.teammates.get = async () => await Promise.resolve(now);
+    core.teammates.update = async (input) => {
+      saved.push("profile" in input ? input.profile : input);
+      return await Promise.resolve(now);
+    };
+    const { readAgain } = await open(core, at1);
+    await openDetails();
+    await writeIn(inputOf("What it does"), "Answers suppliers");
+
+    // Renamed by an admin meanwhile.
+    now = { ...profile, name: "Adele", generation: 2 };
+    await readAgain();
+    await press("Save");
+    await until(() => {
+      expect(saved).toMatchObject([
+        { name: "Adele", role: "Answers suppliers" },
+      ]);
+    });
   });
 
   it("offers to read how a teammate works again where it couldn't be", async () => {
