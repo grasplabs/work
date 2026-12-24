@@ -24,7 +24,12 @@ import type {
   Stage,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import type { ReviewProblem } from "@grasp-os/shared/interview-review";
+import {
+  orgSettingsErrors,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 
+import { wordsOf } from "../shared-words.ts";
 import { interviewDay } from "./standing.ts";
 
 const months = [
@@ -309,8 +314,8 @@ export const agreementWords: Record<keyof Agreed, string> = {
 export const coreRefusalWords = {
   not_deployed:
     "This organization’s Grasp isn’t deployed yet or can’t be reached.",
-  shut_out:
-    "Grasp staff access is turned off for this organization. An organization admin can re-enable it in settings.",
+  // Core's own, in its English (@grasp-os/shared/org-settings): one wording.
+  shut_out: wordsOf(orgSettingsErrors)(staffAccessOffCode),
   refused: "This organization’s Grasp rejected the request.",
   not_answered:
     "This organization’s Grasp didn’t respond. Try again in a moment.",

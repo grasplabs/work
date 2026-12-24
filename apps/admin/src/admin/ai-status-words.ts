@@ -43,7 +43,7 @@ const troubleWords: Readonly<Record<ProviderTrouble, string>> = {
 /**
  * The client's own AI in one plain line, from what its core reported
  * (`null`: it couldn't be asked), by its organization's default provider:
- * "OpenAI connected · working · last used 5 min ago", "OpenAI connected ·
+ * "OpenAI connected · working · last used 5 minutes ago", "OpenAI connected ·
  * refusing the key since 14:02 UTC" (or "not answering", "limiting
  * requests": what was seen, never a guess at why) from the first such
  * failure after the last call that worked, "OpenAI connected · not used
