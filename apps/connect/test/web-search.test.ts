@@ -58,6 +58,7 @@ describe("web search", () => {
 
   it("requires hosted processing approval and an organization budget on every dispatch", async () => {
     const call = await request();
+    const http = vi.spyOn(globalThis, "fetch");
     for (const change of [
       { DURABLE_OBJECT_JURISDICTION: "" },
       { DURABLE_OBJECT_JURISDICTION: "fedramp" },
@@ -77,6 +78,7 @@ describe("web search", () => {
       // oxlint-disable-next-line no-await-in-loop -- same signed request against each deployment
       await expect(connect.webSearch(call)).rejects.toThrow(Error);
     }
+    expect(http).not.toHaveBeenCalled();
     await expect(
       connectWith({
         ...configured,
