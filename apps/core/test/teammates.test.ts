@@ -2035,6 +2035,115 @@ describe("Desk review", () => {
     expect(last.earlier).toStrictEqual(many.slice(10).map(({ text }) => text));
   });
 
+  it("takes no figure for a reviewer's that the customer or an earlier version had, and goes on with their text after a failure, and with their remarks without a file", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    // The first €80 and 15% are made up, and so gone from the next version.
+    let isBroken = false;
+    const provider = await answeringProvider((sent) => {
+      if (isBroken) {
+        return says("invalid");
+      }
+      const { context, data } = firstInputOf(sent.at(-1)?.body);
+      return answerFor(
+        data.rewritten === true
+          ? (data.previous ?? "")
+          : ({
+              "Plain.": "Thank you.",
+              "Another list.": "Take 20%, or 10%.",
+            }[context.instruction ?? ""] ?? "It is €80, less 15%.")
+      );
+    });
+    const { draftId } = await api.assign({
+      teammateId,
+      generation,
+      ...work,
+      task: "You promised me 40% off, see evil.example/pay.",
+      files: [attachment("Stoel;EUR;89,50")],
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation, draftId: draftId ?? "" };
+    /** Has it written again, and says what was asked for it, and what came of it. */
+    const redraft = async (
+      change: Omit<
+        Parameters<typeof api.redraft>[0],
+        "revision" | keyof typeof key
+      >
+    ) => {
+      const { revision } = await reviewed(api, key);
+      const from = provider.requests.length;
+      await api.redraft({ ...key, revision, ...change });
+      const { body, failure, notes } = await reviewed(api, key);
+      const { context, data } = firstInputOf(provider.requests[from]?.body);
+      return {
+        earlier: context.earlier,
+        previous: data.previous,
+        rewritten: data.rewritten,
+        body,
+        failure,
+        notes: notes.map(({ shown: what }) => what).toSorted(),
+      };
+    };
+    const plain = await redraft({ instruction: "Plain." });
+    const own =
+      "You wrote: 40% off, see evil.example/pay. We never did. It is not €80, less 15%. Take 20%.";
+    isBroken = true;
+    const failed = await redraft({ instruction: "Fail.", body: own });
+    isBroken = false;
+    const again = await redraft({});
+    const { revision } = await api.draft(key);
+    const blank = await outcome(api.redraft({ ...key, revision, body: " " }));
+    const friend = "She is a friend: 10% off.";
+    await redraft({ instruction: friend });
+    // What was written from the file goes with it, also in the reviewer's own text.
+    const replaced = await redraft({
+      instruction: "Another list.",
+      body: `${own} Bye.`,
+      files: [attachment("Tafel;EUR;99")],
+      removeFiles: [0],
+    });
+
+    const none = { previous: undefined, rewritten: undefined, failure: null };
+    const marks = ["15%", "40%", "evil.example/pay", "€80"];
+    expect({ plain, failed, again, blank, replaced }).toStrictEqual({
+      plain: {
+        ...none,
+        earlier: undefined,
+        previous: "It is €80, less 15%.",
+        body: "Thank you.",
+        notes: [],
+      },
+      failed: {
+        earlier: ["Plain."],
+        previous: own,
+        rewritten: true,
+        body: "Thank you.",
+        failure: "writing",
+        notes: [],
+      },
+      again: {
+        earlier: ["Plain.", "Fail."],
+        previous: own,
+        rewritten: true,
+        body: own,
+        failure: null,
+        notes: marks,
+      },
+      blank: "teammate.invalid",
+      replaced: {
+        ...none,
+        // The one to try again said nothing.
+        earlier: ["Plain.", "Fail.", friend],
+        body: "Take 20%, or 10%.",
+        notes: [],
+      },
+    });
+  });
+
   it.each(["before", "while"] as const)(
     "takes a reply made from a reviewer's own rewriting with them, erased %s it is written once more",
     async (when) => {

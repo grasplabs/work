@@ -163,6 +163,10 @@ export type Proof = {
      * their words: the figures they put in.
      */
     asked?: { by: string | null; text: string; added?: string[] }[];
+    /** The figures, links and accounts marked in the versions before it (`notes`). */
+    marked?: string[];
+    /** The reply as the last of `asked` to rewrite it had it, until one is written from that. */
+    rewritten?: string;
   };
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 export const validateReferences = (files: Reference[]) => {

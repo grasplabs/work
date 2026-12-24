@@ -117,8 +117,6 @@ const jobSchema = z.strictObject({
   redraft: z
     .strictObject({
       instruction: z.string().nullable(),
-      /** The reply as `by` rewrote it, where they did. */
-      rewritten: z.string().nullish(),
       /** What was written before still held, so it may be written on. */
       keeps: z.boolean(),
     })
@@ -252,6 +250,25 @@ const writtenBy = (draft: Draft) => {
 /** Whether one of those `draft` was written by is `gone`: what was written is, with them. */
 const ownerGone = (draft: Draft, gone: Gone) =>
   writtenBy(draft).some((person) => gone.has(person));
+/** What stays of `proof` once a file it rests on is taken away: what reviewers said, and what was marked. */
+const withoutText = ({
+  bookVersion,
+  role,
+  reader,
+  asked,
+  marked,
+}: Proof): Proof => ({
+  ...unwritten,
+  body: "",
+  cited: [],
+  pins: [],
+  grantIds: [],
+  bookVersion,
+  role,
+  reader,
+  asked,
+  marked,
+});
 /**
  * What `user` made of `draft` themselves, where they did. Not once a file it
  * was written from goes. Nor where a colleague's edit stood in the field:
@@ -265,7 +282,10 @@ const rewritingOf = (
   const mail = mailOf(draft);
   const isTheirs =
     mail?.edit === undefined ? mail?.copied === true : editorOf(draft) !== user;
-  return isTheirs || removeFiles.length > 0 || body === draft.body
+  return isTheirs ||
+    removeFiles.length > 0 ||
+    draft.body === null ||
+    body === draft.body
     ? undefined
     : body;
 };
@@ -283,20 +303,19 @@ const writtenOn = (
   if (proof === null || redraft === null || ownerGone(draft, gone)) {
     return {};
   }
-  const { asked = [] } = proof;
+  const { asked = [], rewritten } = proof;
   // The last is what this one is written for.
   const earlier = asked
     .slice(0, -1)
     .flatMap(({ by, text }) => (text === "" || gone.has(by) ? [] : [text]))
     .slice(-earlierMost);
-  const { keeps, rewritten } = redraft;
   return {
     ...(earlier.length > 0 && { earlier }),
     added: asked.flatMap(({ added = [] }) => added),
-    ...(keeps &&
+    ...(redraft.keeps &&
       draft.body !== null && {
         previous: { ...proof, body: rewritten ?? draft.body },
-        ...(typeof rewritten === "string" && { rewritten: true }),
+        ...(rewritten !== undefined && { rewritten: true }),
       }),
   };
 };
@@ -1115,8 +1134,9 @@ export class Teammate extends CoreObject {
           const { proof, reasons } = written;
           // Read now: who asked for a change may have been erased while it
           // was made. It is there already, unless nothing was that it could stand beside.
+          const before = proofOf(current);
           const asked =
-            proofOf(current)?.asked ??
+            before?.asked ??
             (redraft ? [{ by, text: redraft.instruction ?? "" }] : []);
           failure =
             proof.unmatched.length > 0 || proof.unreadableFiles.length > 0
@@ -1125,7 +1145,7 @@ export class Teammate extends CoreObject {
           this.#sql.exec(
             "update drafts set body=?,proof=?,reasons=? where id=?",
             proof.body || null,
-            JSON.stringify({ ...proof, asked }),
+            JSON.stringify({ ...proof, asked, marked: before?.marked }),
             JSON.stringify(reasons),
             id
           );
@@ -1353,7 +1373,7 @@ export class Teammate extends CoreObject {
     ]);
     if (keepWriting) {
       this.#sql.exec(
-        "update drafts set body=null,proof=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),lease_until=null,job=json_set(iif(json_extract(job,'$.redraft') is null,job,json_set(job,'$.redraft.keeps',json('false'),'$.redraft.rewritten',null)),'$.tries',max(0,coalesce(json_extract(job,'$.tries'),0)-iif(lease_until is not null,1,0))),revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
+        "update drafts set body=null,proof=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),lease_until=null,job=json_set(iif(json_extract(job,'$.redraft') is null,job,json_set(job,'$.redraft.keeps',json('false'))),'$.tries',max(0,coalesce(json_extract(job,'$.tries'),0)-iif(lease_until is not null,1,0))),revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
         this.#version(),
         now,
         now,
@@ -1878,19 +1898,40 @@ export class Teammate extends CoreObject {
       return this.#answered(by.userId, row, current, around, gone);
     });
   }
-  /** Keeps what `by` asked to have changed, and the figures they put in as they had `rewritten` it, beside what was written, also where writing it again fails. */
+  /**
+   * Keeps what `by` asked to have changed, and the reply as they had
+   * `rewritten` it, beside what was written, also where writing it again
+   * fails. Of the figures in it, theirs are those that stood nowhere yet: not
+   * in the reply, the customer's words, or marked in a version before it.
+   */
   #keepAsked(id: string, by: string, text: string, rewritten?: string) {
     const draft = this.#draft(id);
     const proof = proofOf(draft);
     if (proof) {
+      const marked = [
+        ...new Set([
+          ...(proof.marked ?? []),
+          ...(proof.notes ?? []).flatMap(({ why, shown }) =>
+            why === "done" ? [] : [shown]
+          ),
+        ]),
+      ];
       const added =
         rewritten === undefined
           ? undefined
-          : addedIn(draft.body ?? "", rewritten);
+          : addedIn(
+              [draft.body ?? "", draft.subject, draft.task, ...marked],
+              rewritten
+            );
       const asked = [...(proof.asked ?? []), { by, text, added }];
       this.#sql.exec(
         "update drafts set proof=? where id=?",
-        JSON.stringify({ ...proof, asked }),
+        JSON.stringify({
+          ...proof,
+          asked,
+          marked,
+          rewritten: rewritten ?? proof.rewritten,
+        }),
         id
       );
     }
@@ -1961,7 +2002,6 @@ export class Teammate extends CoreObject {
         generation: key.generation,
         redraft: {
           instruction: redraft ? (key.instruction ?? null) : null,
-          rewritten,
           keeps,
         },
       };
@@ -2010,8 +2050,10 @@ export class Teammate extends CoreObject {
             if (removed.length) {
               // Neither a new prompt nor a failed redraft may reuse content
               // derived from a reference the reviewer removed.
+              const proof = proofOf(draft);
               this.#sql.exec(
-                "update drafts set body=null,proof=null,reasons=? where id=?",
+                "update drafts set body=null,proof=?,reasons=? where id=?",
+                proof && JSON.stringify(withoutText(proof)),
                 JSON.stringify([
                   draft.audience === "outside" ? "outside" : "internal",
                 ]),
@@ -2823,7 +2865,7 @@ export class Teammate extends CoreObject {
               );
               // Nobody asks for it any more, so its turn ends without a reply.
               const { rowsWritten } = this.#sql.exec(
-                "update drafts set lease_until=null,job=json_set(job,'$.by',null,'$.redraft.instruction',null,'$.redraft.rewritten',null) where id=? and json_extract(job,'$.by')=?",
+                "update drafts set lease_until=null,job=json_set(job,'$.by',null,'$.redraft.instruction',null) where id=? and json_extract(job,'$.by')=?",
                 item.id,
                 lookup
               );

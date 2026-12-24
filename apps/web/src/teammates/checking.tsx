@@ -29,7 +29,6 @@ import type { Look } from "./look.ts";
 import { NoMailbox, Send, useMailing } from "./mailing.tsx";
 import type { Mailing } from "./mailing.tsx";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
-import type { Message } from "./message.ts";
 import { Failed, PriceColumns } from "./parts.tsx";
 import {
   filesNamed,
@@ -376,6 +375,16 @@ const copiedByOther = (
   you: string
 ): boolean => copied !== null && copied.by.userId !== you;
 
+/** Whether a colleague's words may be in what stands here: it is theirs, or was begun on it. */
+const isShared = (
+  card: DraftCard,
+  you: string,
+  kept: Words | undefined
+): boolean =>
+  kept?.revision === card.revision
+    ? kept.shared === true
+    : card.edit?.copied === true && copiedByOther(card, you);
+
 /** What can be done with a draft that is to be checked, and what the person made of it so far. */
 const useChecking = ({
   card,
@@ -403,11 +412,12 @@ const useChecking = ({
   );
   const key = { teammateId, generation, draftId, revision };
   const { subject, text } = kept?.revision === revision ? kept : written;
+  const shared = isShared(card, you, kept);
   /** What the person made of it: written here just now, or approved before and not sent. */
   const own =
     kept?.revision === revision ||
     (card.edit !== undefined && card.edit.copied !== true)
-      ? { subject, text, revision, to }
+      ? { subject, text, revision, to, shared }
       : undefined;
   const held = useHeld(card, text, writer);
   const wasCopied =
@@ -574,11 +584,11 @@ const useChecking = ({
     // Refused, or cut off before core's answer came: what it is by now is read, never sent again.
     void tellDesks();
   };
-  const write = (next: Pick<Message, "subject" | "text">) => {
+  const write = (next: Pick<Words, "shared" | "subject" | "text">) => {
     setKept(
       next.text === written.text && next.subject === written.subject
         ? undefined
-        : { ...next, revision, to }
+        : { shared, ...next, revision, to }
     );
   };
   /** Has it written again, from what the person made of it; their text is let go of, and still a press away. */
@@ -596,13 +606,17 @@ const useChecking = ({
     const mine =
       own ??
       (card.edit?.copied === true && card.copied?.by.userId === you
-        ? { subject, text, revision, to }
+        ? { subject, text, revision, to, shared }
         : undefined);
+    // Core knows whose an approval was that was taken back, this page doesn't.
+    const isUnsure = card.edit !== undefined && card.edit.copied !== true;
     const next = await ask(
       async (session) =>
         await session.teammates.redraft({
           ...key,
-          ...(mine === undefined || text.trim() === "" ? {} : { body: text }),
+          ...(mine === undefined || shared || text.trim() === ""
+            ? {}
+            : { body: text }),
           ...(instruction === undefined || instruction === ""
             ? {}
             : { instruction }),
@@ -615,7 +629,7 @@ const useChecking = ({
       return false;
     }
     if (mine !== undefined) {
-      setKept(mine, true);
+      setKept({ ...mine, shared: shared || isUnsure }, true);
     }
     setCopied(undefined);
     setAsks(undefined);
