@@ -9,8 +9,11 @@
  * `graphControlUrl`. Imported by vite.config.ts (Node) and the tests
  * (workerd), so it only holds data.
  */
-import { fixturesSchema, fixtureVendor } from "@grasp-os/runtime/connector";
-import type { Exchange } from "@grasp-os/runtime/connector";
+import {
+  fixturesSchema,
+  fixtureVendor,
+} from "@grasp-os/runtime/connector/fixtures";
+import type { Exchange } from "@grasp-os/runtime/connector/fixtures";
 
 import { botFrameworkKeysFake } from "../../connect/test/bot-framework-keys-fake.ts";
 import pipedriveFixtures from "../../connect/test/fixtures/pipedrive/fixtures.json" with { type: "json" };

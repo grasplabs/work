@@ -11,7 +11,7 @@ import { ToolError } from "./server.ts";
  * Largest file or attachment a tool reads, in bytes; connect's egress lets
  * a connector read 10 MiB of a provider's answer (`maxEgressResponseBytes`).
  */
-export const maxReadBytes = 4 * 1024 * 1024;
+const maxReadBytes = 4 * 1024 * 1024;
 
 /**
  * Largest content a read returns, in bytes of JSON: base64 of the largest

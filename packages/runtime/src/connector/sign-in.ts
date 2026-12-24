@@ -181,7 +181,7 @@ const plainEndpointTemplateSchema = endpointTemplateSchema.refine(
  * that bind it to the flow, the client, the scopes, and the request object
  * forms that could carry any of those past connect.
  */
-export const reservedAuthorizationParams: ReadonlySet<string> = new Set([
+const reservedAuthorizationParams: ReadonlySet<string> = new Set([
   "response_type",
   "client_id",
   "client_secret",
@@ -243,7 +243,7 @@ const pointerSchema = z.string().regex(/^(?:\/[\w.-]{1,64}){1,8}$/u);
  * personal connection the person's own: without one, the app's accounts
  * are connected only as shared ones, by an admin.
  */
-export const accountLookupSchema = z.strictObject({
+const accountLookupSchema = z.strictObject({
   /** On a host template too, filled as the connection's calls are. */
   url: z
     .string()
@@ -1087,7 +1087,7 @@ export const signInSchema = z.discriminatedUnion("kind", [
   loginSignInSchema,
   fieldsSignInSchema,
 ]);
-export type FieldsSignIn = z.output<typeof fieldsSignInSchema>;
+type FieldsSignIn = z.output<typeof fieldsSignInSchema>;
 export type LoginSignIn = z.output<typeof loginSignInSchema>;
 export type SignIn = z.output<typeof signInSchema>;
 export type SignInInput = z.input<typeof signInSchema>;

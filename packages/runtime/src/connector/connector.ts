@@ -1,8 +1,8 @@
 // `@grasp-os/runtime/connector`: what a connector is written with (the
 // surface `@grasp-os/sdk/connector` re-exports), the MCP server it becomes
 // in its isolate, and the manifest, contracts and sign-in records connect
-// decides by. The one entry of the runtime connect imports: it reaches no
-// React, TanStack or App code (scripts/check-runtime-boundary.ts).
+// decides by. It reaches no React, TanStack or App code
+// (scripts/check-runtime-boundary.ts).
 
 export { v } from "../common/values.ts";
 export type { Infer, InferInput } from "../common/value-types.ts";
@@ -49,7 +49,6 @@ export type {
   ConnectorAuth,
   ConnectorDeclaration,
   ConnectorTool,
-  DefinedConnector,
   ExtraGrantDeclaration,
   IdTokenDeclaration,
   LoginDeclaration,
@@ -63,64 +62,18 @@ export type {
 } from "./define.ts";
 export type {
   Api,
-  ApiAnswer,
   ApiRequest,
   QueryValue,
-  RouteMethod,
   RouteText,
   VendorErrors,
 } from "./api.ts";
-export {
-  credentialStandIn,
-  fixtureVendor,
-  fixturesSchema,
-  recordedFixtures,
-} from "./fixtures.ts";
-export type {
-  Captured,
-  Exchange,
-  FixtureCall,
-  FixtureCase,
-  Fixtures,
-  Seen,
-} from "./fixtures.ts";
-export { isClosed } from "./closed-schema.ts";
-export {
-  ToolError,
-  callMetaOf,
-  checkOneWrite,
-  failure,
-  invalidCode,
-  isWriteMethod,
-  lookUp,
-  recoveryOf,
-  runFailure,
-  serveConnector,
-} from "./server.ts";
-export type {
-  CallMeta,
-  CallResult,
-  Connector,
-  ConnectorBase,
-  FailureKind,
-  JsonObject,
-  PollAnswer,
-  RpcError,
-  ServedEvent,
-  Tool,
-  ToolChange,
-  ToolErrorCode,
-  ToolErrorDetails,
-  ToolResult,
-} from "./server.ts";
+export { ToolError, isWriteMethod, serveConnector } from "./server.ts";
+export type { Connector } from "./server.ts";
 export {
   descriptionMaxLength,
   connectorManifestSchema,
   connectorNameSchema,
-  eventManifestSchema,
-  eventNameSchema,
   eventPollResultSchema,
-  generatedContractMajor,
   generatedContracts,
   hostSchema,
   isPaid,
@@ -129,9 +82,7 @@ export {
   mcpServerAddress,
   mcpServerKey,
   provenanceSchema,
-  readAsSchema,
   recordlessConnectors,
-  recoveryModes,
   redirectHostMatches,
   readRouteSchema,
   routeSchema,
@@ -142,25 +93,19 @@ export {
   syncPollResultSchemaOf,
 } from "./manifest.ts";
 export type {
-  ActionDescribe,
   ActionManifest,
   ConnectorManifest,
   ContractAction,
   EventManifest,
   EventPollResult,
   McpManifest,
-  PlacesManifest,
   RecoveryMode,
   Route,
   SyncPollResult,
 } from "./manifest.ts";
 export { readContractSchema } from "./contract-schema.ts";
 export type { ReadSchema } from "./contract-schema.ts";
-export type {
-  DeclaredShapes,
-  DeclaredSpec,
-  DeclaredToolShapes,
-} from "./declared.ts";
+export type { DeclaredShapes, DeclaredSpec } from "./declared.ts";
 export {
   accountAddressesMethod,
   attachmentsMetaKey,
@@ -174,25 +119,18 @@ export {
   effectKeyPattern,
   connectorIsolateRequests,
   egressHeader,
-  eventActionMetaKey,
   eventErrorCodes,
-  eventsExtension,
-  eventsListMethod,
   eventsPollMethod,
   egressKind,
   egressTooLargeMessage,
   findMetaKey,
   clientManifestMaxBytes,
   httpMethods,
-  isEventTimestamp,
-  isTooLarge,
   manifestMethod,
   maxChangeBytes,
   maxEventCursorBytes,
   maxEventDataBytes,
-  maxEventIdLength,
   maxPollEvents,
-  maxProvenanceItems,
   maxRetryAfterSeconds,
   mcpProtocolVersion,
   notPerformedMetaKey,
@@ -201,7 +139,6 @@ export {
   placesMethod,
   provenanceMetaKey,
   providerReasonIn,
-  resourceMetaKey,
   stampHeader,
   stampMetaKey,
   stampPattern,
@@ -212,15 +149,10 @@ export {
   itemIdPartNames,
   pathParameters,
   syncContentMethod,
-  syncModes,
 } from "./protocol.ts";
 export type { EgressKind } from "./protocol.ts";
+export { segmentValuePattern } from "../common/value-formats.ts";
 export {
-  forbiddenInValue,
-  segmentValuePattern,
-} from "../common/value-formats.ts";
-export {
-  accountLookupSchema,
   areItsFields,
   atIssuersHost,
   endpointHost,
@@ -229,7 +161,6 @@ export {
   loginPlaceholderOf,
   openIdScopes,
   plainEndpointSchema,
-  reservedAuthorizationParams,
   scopeToken,
   signInHeaders,
   signInSchema,
@@ -247,17 +178,13 @@ export {
 } from "./hosts.ts";
 export type {
   AccountLookup,
-  DeclaredRights,
-  FieldsSignIn,
   ExtraGrantName,
   IdTokenCheck,
   LoginSignIn,
   SignIn,
-  SignInInput,
-  TenantKind,
 } from "./sign-in.ts";
 export { jsonSchemaOf } from "../common/json-schema.ts";
-export { jsonBody, providerFetch, retryAfterOf, segment } from "./provider.ts";
+export { retryAfterOf } from "./provider.ts";
 export {
   classByRules,
   isJsonArray,
@@ -276,17 +203,9 @@ export type {
   RuledTool,
   ToolHints,
 } from "./tool-rules.ts";
-export type { Provider, ProviderDefinition } from "./provider.ts";
-export {
-  checkReadable,
-  contentAs,
-  fromBase64,
-  maxContentBytes,
-  maxReadBytes,
-  toBase64,
-} from "./content.ts";
+export { checkReadable, contentAs, fromBase64, toBase64 } from "./content.ts";
 export { http, httpProblem } from "./http.ts";
 export { httpServer } from "./http-server.ts";
 export type { HttpCall } from "./http-server.ts";
 export { httpRunnerBusy, runExclusive } from "./runner.ts";
-export { toolContractOf, contractSchemaOf } from "./tool-contract.ts";
+export { toolContractOf } from "./tool-contract.ts";
