@@ -485,7 +485,6 @@ const ToCheck = ({
                 {expanded ? (
                   <div {...stylex.props(styles.body)}>
                     <ConflictBody
-                      busy={false}
                       onChangedElsewhere={(words) => {
                         done(id, words);
                       }}
@@ -571,8 +570,7 @@ export const MemoriesPage = ({
     "own-entity"
   );
   const own = ownRead?.state === "ready" ? ownRead.data : null;
-  // What waits on the person to settle: the frame's read, the one the
-  // sidebar counts, so the pill and the sidebar never disagree.
+  // What waits on the person to settle, kept by the frame between visits.
   const {
     value: waiting,
     failed: waitingFailed,

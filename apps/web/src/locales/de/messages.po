@@ -19382,10 +19382,6 @@ msgstr "In neuem Tab öffnen"
 msgid "Open in Gmail"
 msgstr "In Gmail öffnen"
 
-#: src/inbox/conflict-detail.tsx
-msgid "Open in Memories"
-msgstr "In Erinnerungen öffnen"
-
 #: src/home/home-mail-parts.tsx
 msgid "Open in Outlook"
 msgstr "In Outlook öffnen"
@@ -29810,10 +29806,6 @@ msgstr "Das wurde aus dem Brain entfernt, deshalb kann es nicht erneut hinzugef�
 #: src/inbox/conflict-detail.tsx
 msgid "This was settled or changed elsewhere."
 msgstr "Das wurde anderswo schon geklärt oder geändert."
-
-#: src/inbox/conflict-detail.tsx
-msgid "This was settled or changed elsewhere. Look at it again in Memories."
-msgstr "Das wurde anderswo schon geklärt oder geändert. Sehen Sie es sich in Erinnerungen noch einmal an."
 
 #: src/teammates/checking.tsx
 msgid "This wasn’t sent."

@@ -11,14 +11,12 @@ import type { Loaded } from "../load-from-core.tsx";
 import { decidesRequests } from "./waiting.ts";
 import type { Viewer } from "./waiting.ts";
 
-// The facts sources disagree on, as the inbox lists them: one item each,
-// for the person it is theirs to settle. Pure, so the Memories page links
-// to the same item the inbox lists.
+// The facts sources disagree on, as Memories' To check lists them: one item
+// each, for the person it is theirs to settle.
 
 /**
  * A fact sources disagree on that is the person's to settle, as Memories'
- * To check draws it (brain/memories-page.tsx) on Home's decision body
- * (conflict-detail.tsx).
+ * To check and what it is about draw it (conflict-detail.tsx).
  */
 export interface ConflictItem {
   kind: "conflict";
@@ -30,7 +28,7 @@ export interface ConflictItem {
   you: boolean;
 }
 
-/** The inbox's item of the fact `attribute` of `entity`, as the address names it. */
+/** The item of the fact `attribute` of `entity`, as the address names it. */
 export const conflictItemId = (
   entity: BrainEntityRef,
   attribute: BrainMemoryAttribute
@@ -56,7 +54,7 @@ export const isConflictFor = (
 ): boolean =>
   entity.store === "own" || decides || sides.some(({ yours }) => yours);
 
-/** Whether `fact` waits in the viewer's inbox: unsettled, and theirs to settle. */
+/** Whether `fact` waits on the viewer: unsettled, and theirs to settle. */
 export const isConflictForViewer = (
   fact: Pick<BrainContestedFact, "about" | "sides">,
   viewer: Viewer
@@ -69,8 +67,8 @@ export const isConflictForViewer = (
  * until its last: a page full of settled facts, or of others' to settle, never hides one behind
  * it. Each page is read on its own (`loadFromCore`, its own few seconds), and the first that isn't
  * ready is the answer, with no page asked for after it. A cursor given twice ends the read, so a
- * page that points back never loops. Each fact once, by its inbox item, should it move between
- * pages while they are read. What Home lists and what the sidebar counts both read it so.
+ * page that points back never loops. Each fact once, by its item, should it move between
+ * pages while they are read.
  */
 export const conflictsWaitingOn = async (
   contested: (

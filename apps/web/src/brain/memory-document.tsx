@@ -1243,7 +1243,6 @@ export const MemoryDocument = ({
           bare: true,
           content: (
             <ConflictBody
-              busy={false}
               onChangedElsewhere={settledHere}
               onOpen={null}
               onSettled={settledHere}

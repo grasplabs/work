@@ -19382,10 +19382,6 @@ msgstr "Openen in een nieuw tabblad"
 msgid "Open in Gmail"
 msgstr "Openen in Gmail"
 
-#: src/inbox/conflict-detail.tsx
-msgid "Open in Memories"
-msgstr "Openen in Herinneringen"
-
 #: src/home/home-mail-parts.tsx
 msgid "Open in Outlook"
 msgstr "Openen in Outlook"
@@ -29810,10 +29806,6 @@ msgstr "Dit is uit het Brain verwijderd, dus het kan niet opnieuw worden toegevo
 #: src/inbox/conflict-detail.tsx
 msgid "This was settled or changed elsewhere."
 msgstr "Dit is elders al beslist of gewijzigd."
-
-#: src/inbox/conflict-detail.tsx
-msgid "This was settled or changed elsewhere. Look at it again in Memories."
-msgstr "Dit is elders al beslist of gewijzigd. Bekijk het opnieuw bij Herinneringen."
 
 #: src/teammates/checking.tsx
 msgid "This wasn’t sent."

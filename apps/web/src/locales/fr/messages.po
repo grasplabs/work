@@ -19382,10 +19382,6 @@ msgstr "Ouvrir dans un nouvel onglet"
 msgid "Open in Gmail"
 msgstr "Ouvrir dans Gmail"
 
-#: src/inbox/conflict-detail.tsx
-msgid "Open in Memories"
-msgstr "Ouvrir dans Souvenirs"
-
 #: src/home/home-mail-parts.tsx
 msgid "Open in Outlook"
 msgstr "Ouvrir dans Outlook"
@@ -29810,10 +29806,6 @@ msgstr "Ceci a été retiré du Brain, il ne peut donc pas être ajouté à nouv
 #: src/inbox/conflict-detail.tsx
 msgid "This was settled or changed elsewhere."
 msgstr "Cela a déjà été tranché ou modifié ailleurs."
-
-#: src/inbox/conflict-detail.tsx
-msgid "This was settled or changed elsewhere. Look at it again in Memories."
-msgstr "Cela a déjà été tranché ou modifié ailleurs. Revoyez-le dans Souvenirs."
 
 #: src/teammates/checking.tsx
 msgid "This wasn’t sent."
