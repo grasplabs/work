@@ -38,7 +38,8 @@ const decoder = new TextDecoder();
  * The parts of `workbook` named, as text, by name: one it doesn't have is
  * left out. A small file can unpack to a very large one, so a part larger
  * than `xlsxMost.unpacked` is refused by the size the zip gives for it,
- * past which nothing is unpacked.
+ * past which nothing is unpacked: one that gives too small a size is cut
+ * short.
  */
 const partsOf = async (
   workbook: Uint8Array,

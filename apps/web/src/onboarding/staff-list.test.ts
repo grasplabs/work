@@ -86,9 +86,12 @@ describe("a staff list as rows", () => {
     ]);
   });
 
-  it("refuses a file with a cell whose quotes never close, rather than leave out who comes after it", () => {
+  it("refuses a file with a cell whose quotes never close, or close too soon, rather than leave out who comes after it", () => {
     expect(() => csvRows('Name,Team\n"Jan,Sales\nLisa,Sales\n')).toThrow(
       "Quote Not Closed"
+    );
+    expect(() => csvRows('Name,Team\n"TJ" Bos,Sales\nLisa,Sales\n')).toThrow(
+      "Invalid Closing Quote"
     );
   });
 

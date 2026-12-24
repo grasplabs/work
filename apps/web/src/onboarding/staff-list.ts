@@ -105,8 +105,8 @@ const separatorOf = (text: string): string => {
  * The rows in a CSV file, read by a conformant parser (csv-parse): the
  * separator is whichever of comma, semicolon or tab its first lines use
  * most. A quote amid a cell's words (`Jan 12" Jansen`) is one of them.
- * Throws on a cell whose quotes never close, rather than take the rows
- * after it for its words.
+ * Throws on a cell whose quotes never close, or close before its words end
+ * (`"TJ" Bos`), rather than take the rows after it for its words.
  */
 export const csvRows = (text: string): string[][] =>
   parse(text, {
