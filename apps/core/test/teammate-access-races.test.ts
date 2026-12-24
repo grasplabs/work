@@ -6,7 +6,7 @@
 // already gone. So here each right is taken away ahead of every single trip,
 // one after another, until there is no trip left to land ahead of.
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { TeammatesApi } from "@grasp-os/shared/teammates";
+import type { Input, TeammatesApi } from "@grasp-os/shared/teammates";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
@@ -214,6 +214,15 @@ const desk = async () => {
           teammateId
         ),
     },
+    before: {
+      take: async () =>
+        await run(
+          "insert into person_erasures(user_id,name,email_key_version,requested_by,requested_at) values(?,'Before',1,'test',0)",
+          owner.userId
+        ),
+      giveBack: async () =>
+        await run("delete from person_erasures where user_id=?", owner.userId),
+    },
   } satisfies Record<string, Loss>;
   return {
     asker,
@@ -313,6 +322,46 @@ const eachOf = async (
     await land(name);
   }
 };
+
+/** What a new owner may ask of a draft, and what that says of it; `at`: the revision it was done at. */
+const asks: [
+  string,
+  (
+    api: TeammatesApi,
+    draft: Input<"dismissDraft">
+  ) => Promise<{ said: string | null; at?: number }>,
+][] = [
+  [
+    "opens it",
+    async (api, { teammateId, generation, draftId }) => {
+      const card = await api.draft({ teammateId, generation, draftId });
+      return { said: card.body };
+    },
+  ],
+  [
+    "copies it",
+    async (api, draft) => {
+      const words = { body: "Edited.", seenCopy: null };
+      const { text } = await api.copyDraft({ ...draft, ...words });
+      return { said: text };
+    },
+  ],
+  [
+    "notes a copy of it, never shown it",
+    async (api, draft) => {
+      const words = { text: "Edited.", seenCopy: null };
+      const card = await api.confirmCopy({ ...draft, ...words });
+      return { said: card.body };
+    },
+  ],
+  [
+    "dismisses it",
+    async (api, draft) => {
+      const { body, revision } = await api.dismissDraft(draft);
+      return { said: body, at: revision };
+    },
+  ],
+];
 
 describe("A teammate whose rights end midway", () => {
   it("asks the model nothing and keeps no reply once the right to a first draft is gone", async () => {
@@ -525,6 +574,51 @@ describe("A teammate whose rights end midway", () => {
           whole?.copied?.by.userId,
         ]).toStrictEqual([name, [], backup.userId]);
       });
+    },
+    300_000
+  );
+
+  it.each(asks)(
+    "gives nothing written for an owner before, erased meanwhile, to a new one who %s",
+    async (how, ask) => {
+      const own = await desk();
+      const { asker, drafts, key, losses, other, owner, revision } = own;
+      const api = as(other);
+      let asked = false;
+      const { tries, whole } = await landing(
+        own,
+        losses.before,
+        async (trip) => {
+          // Written for the owner, whose teammate is somebody else's since.
+          asked = false;
+          await losses.moved.giveBack();
+          await as(asker).assign({
+            ...key,
+            ...work,
+            subject: `Terms ${trip}`,
+            key: crypto.randomUUID(),
+          });
+          const all = await drafts();
+          const draft = { ...key, draftId: all.at(-1)?.id ?? "" };
+          await reviewed(as(owner), draft);
+          await losses.moved.take();
+          if (how === "dismisses it") {
+            await api.draft(draft);
+          }
+          const now = { ...draft, revision: await revision() };
+          asked = true;
+          return await ask(api, now);
+        },
+        async () => await Promise.resolve(asked)
+      );
+      expect({
+        // What was done already as they went was answered before that.
+        given: tries.flatMap(({ given, was }) =>
+          given === null || given.at === was ? [] : (given.said ?? [])
+        ),
+        tried: tries.length > 0,
+        whole: typeof whole?.said,
+      }).toStrictEqual({ given: [], tried: true, whole: "string" });
     },
     300_000
   );

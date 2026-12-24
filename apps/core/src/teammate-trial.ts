@@ -205,8 +205,8 @@ const fitting = async (
     effort: "low",
     timeoutMs: 30_000,
     reauthorize: async () => {
-      await requireCreator(env, by.userId);
       await requireOn(env, by, mails);
+      await requireCreator(env, by.userId);
     },
   });
   return new Set([...new Set(output.fits)].toSorted((a, b) => a - b));
@@ -257,8 +257,11 @@ export const trialMailsOf = async (
     return [];
   }
   const fits = await fitting(env, by, setup, mails);
+  const picked = [...fits]
+    .flatMap((at) => mails[at] ?? [])
+    .slice(0, trialMailsMax);
   const shown = await inTurns(
-    [...fits].flatMap((at) => mails[at] ?? []).slice(0, trialMailsMax),
+    picked,
     async ({ asked: { source, about }, answer, sample }) => {
       const yours = await wordsOf(reader, answer);
       return yours === undefined || yours === ""
@@ -275,7 +278,7 @@ export const trialMailsOf = async (
           ];
     }
   );
-  await requireOn(env, by, mails);
+  await requireOn(env, by, picked);
   return shown.flat();
 };
 
