@@ -110,11 +110,10 @@ import {
   changedConnections,
   questionContent,
   questionText,
-  handedTextOf,
-  recallTextOf,
   relayedStream,
   requestRefusal,
   runPart,
+  runTextOf,
   withhold,
 } from "./chat-agent.ts";
 import { askSoul, SoulAnswered, waitsForAsk } from "./chat-ask-soul.ts";
@@ -1558,12 +1557,13 @@ const shownOf = (entry: EntryRecord, wentOn: boolean): ShownMessage[] => {
   }
   if (entry.kind === questionKind && message.role === "user") {
     const { recall, ...details } = questionDataOf(entry.data);
-    const recalled = recall === undefined ? undefined : recallTextOf(message);
+    const recalled =
+      recall === undefined ? undefined : runTextOf(message, "recall");
     return [
       {
         message: {
           ...message,
-          content: handedTextOf(message) ?? questionText(message),
+          content: runTextOf(message, "handed") ?? questionText(message),
         },
         ...details,
       },
