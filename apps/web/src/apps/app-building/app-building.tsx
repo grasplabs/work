@@ -80,6 +80,7 @@ const useScene = (paused: boolean) => {
         return;
       }
       team = heads;
+      paint();
       update();
     };
     void start();

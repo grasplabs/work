@@ -172,15 +172,17 @@ export const SoulFigure = ({
     setDrawn(true);
     if (chosen) {
       standing.current?.wave();
+      place.current?.wake();
     }
     void onDrawn?.();
   });
-  const mount = useEffectEvent((draw: Drawing, at: HTMLCanvasElement) =>
-    draw.mountFigure(
-      at,
-      { soul, colours },
-      { seed, doing, pure: chosen, ground }
-    )
+  const mount = useEffectEvent(
+    (draw: Drawing, at: HTMLCanvasElement, drawnNow: () => void) =>
+      draw.mountFigure(
+        at,
+        { soul, colours },
+        { seed, doing, pure: chosen, ground, onDrawn: drawnNow }
+      )
   );
   const loud = useEffectEvent(() => talk?.loud() ?? 0);
   /** Another figure, as the plain head made way for it again, goes on where the one before it was. */
@@ -205,7 +207,9 @@ export const SoulFigure = ({
       if (gone || drawing === null || at === null || around === null) {
         return;
       }
-      const figure = mount(drawing, at);
+      const figure = mount(drawing, at, () => {
+        tell();
+      });
       standing.current = figure;
       takeOver(figure);
       const toPointer = (pointer: { x: number; y: number }) => {
@@ -219,7 +223,6 @@ export const SoulFigure = ({
           far < NEAR ? 1 - (far / NEAR) * 0.5 : 0
         );
       };
-      let told = false;
       const staged = drawing.onStage(
         // Not its canvas: coming in, that is off the stage at times.
         around,
@@ -232,10 +235,6 @@ export const SoulFigure = ({
           }
           figure.speaks(loud());
           figure.step(seconds);
-          if (!told && figure.drawn) {
-            told = true;
-            tell();
-          }
         },
         {
           rests: () => now.current.quiet && figure.settled,

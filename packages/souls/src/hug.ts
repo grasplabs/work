@@ -166,7 +166,9 @@ export const mountHug = (
   let seat: Seat | undefined;
   /** Their own canvases are empty. */
   let gone = false;
+  /** They are on their way home. */
   let over = false;
+  let done = false;
 
   const empty = (now: boolean) => {
     gone = now;
@@ -200,26 +202,47 @@ export const mountHug = (
     });
   };
   const finish = () => {
-    seat?.leave();
-    seat = undefined;
-    ended();
-  };
-  /** Everybody goes back. Only once all of them are drawn there does the picture of the scene go, over `ms`. */
-  const home = (ms: number) => {
-    if (over) {
+    if (done) {
       return;
     }
-    over = true;
+    done = true;
+    seat?.leave();
+    ended();
+  };
+  /** Ends the scene and gives all of them back: `drawn` is told by each. Whether there was one. */
+  const part = (drawn?: () => void): boolean => {
     // oxlint-disable-next-line no-use-before-define -- the loop is there before anything can end it
     loop.leave();
     if (scene === undefined) {
-      finish();
-      return;
+      return false;
     }
     scene.end();
     scene = undefined;
+    for (const lender of line) {
+      lender.back(drawn);
+    }
+    return true;
+  };
+  /** Ends at once. It waits for nobody to be drawn: on its own canvas each still is as it was before. */
+  const stop = () => {
+    if (!done) {
+      part();
+      empty(false);
+      out(false);
+      finish();
+    }
+  };
+  /** Everybody goes back. Only once all of them are drawn there does the picture of the scene go, over `ms`. */
+  const home = (ms: number) => {
+    if (done || over) {
+      return;
+    }
+    over = true;
     let left = line.length;
     const back = () => {
+      if (done) {
+        return;
+      }
       left -= 1;
       if (left > 0) {
         return;
@@ -234,8 +257,8 @@ export const mountHug = (
           .addEventListener("finish", finish);
       }
     };
-    for (const lender of line) {
-      lender.back(back);
+    if (!part(back)) {
+      finish();
     }
   };
   const begin = () => {
@@ -248,9 +271,7 @@ export const mountHug = (
       paint,
       first: true,
       busy: () => scene !== undefined,
-      failed: () => {
-        home(0);
-      },
+      failed: stop,
     });
     seat.ask();
   };
@@ -280,8 +301,6 @@ export const mountHug = (
     release: () => {
       home(GOES);
     },
-    stop: () => {
-      home(0);
-    },
+    stop,
   };
 };

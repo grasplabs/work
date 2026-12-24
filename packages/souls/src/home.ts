@@ -4,6 +4,7 @@
 import { mountHome as mount } from "#engine/home.js";
 import type { Home } from "#engine/home.js";
 
+import { watchCard } from "./card.ts";
 import type { SoulDesign } from "./design.ts";
 
 export type { Home } from "#engine/home.js";
@@ -18,8 +19,8 @@ export const mountHome = (
   host: HTMLElement,
   team: readonly Mate[],
   how: Parameters<typeof mount>[2]
-): Home =>
-  mount(
+): Home => {
+  const mounted = mount(
     host,
     team.map(({ id, design: { soul, colours } }) => ({
       id,
@@ -27,3 +28,6 @@ export const mountHome = (
     })),
     how
   );
+  watchCard();
+  return mounted;
+};
