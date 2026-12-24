@@ -493,4 +493,31 @@ describe("the interview as it runs", () => {
       opened: agents.length - 1,
     }).toStrictEqual({ held: 1, opened: 1 });
   });
+
+  it("leaves the conversation to the other tab that took it, also when it dropped here a moment before", async () => {
+    const agents = agentSockets();
+    const { asked } = await running(starting, opening);
+    await joinedTo(agents);
+    await doing(() => {
+      agents[0]?.drops();
+    });
+    const otherTab = new BroadcastChannel("grasp-interview");
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel has no origin to name
+    otherTab.postMessage({ tab: "another" });
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(seen().trouble?.message).toBe(words.elsewhere);
+    });
+    otherTab.close();
+    // Past every moment it would open again by itself.
+    await doing(() => {
+      // Nothing pressed.
+    }, 30_000);
+    expect({ opens: asked.length, trouble: seen().trouble }).toStrictEqual({
+      opens: 1,
+      trouble: { message: words.elsewhere, again: true },
+    });
+  });
 });

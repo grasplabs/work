@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import type { InterviewApi } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewApi,
+  InterviewSession,
+} from "@grasp-os/shared/interview-links";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -62,6 +65,24 @@ const button = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
     (each) => each.textContent === name
   );
+
+/** An interview not begun yet. */
+const session: InterviewSession = {
+  state: "open",
+  name: "Oli",
+  team: "Ops",
+  lead: null,
+  kind: "own",
+  closes: "2030-10-12",
+  closed: false,
+  reminds: false,
+  readOnly: false,
+  progress: null,
+  feedback: null,
+  version: 1,
+  withdrawn: false,
+  removing: false,
+};
 
 /** Core refusing the interview to whoever is signed in: they have none. */
 const noneForThem: Partial<InterviewApi> = {
@@ -137,6 +158,7 @@ const shown = async (
 
 /** Takes the page away, and what it stubbed. */
 const unmounted = (): void => {
+  vi.useRealTimers();
   act(() => {
     root?.unmount();
   });
@@ -212,5 +234,35 @@ describe("the interviews' page for an account no interview went to", () => {
       heldOn: 0,
       released: 1,
     });
+  });
+
+  it("waits for a core that answers slowly, however long after it would ask again", async () => {
+    vi.useFakeTimers();
+    let opens = 0;
+    const slowly = Promise.withResolvers<InterviewSession>();
+    const { asked } = await shown(
+      {
+        open: async () => {
+          opens += 1;
+          if (opens === 1) {
+            throw coreFailing();
+          }
+          // Longer than the page waits before it asks again.
+          return await slowly.promise;
+        },
+      },
+      "One moment"
+    );
+    // Twice past the moment it asks again, rendered in between.
+    for (let time = 0; time < 2; time += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(11_000);
+      });
+    }
+    slowly.resolve(session);
+    await until(() => text().includes("Pick your language"), "their interview");
+
+    expect(askedNames(asked)).toStrictEqual(["open", "open"]);
   });
 });

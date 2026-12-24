@@ -20,6 +20,7 @@ import { hangUp, micProblem, micStream, reachMic } from "./mic.ts";
 // - Asked for again after it was let go of, and given the old question's
 //   answer, which was let go of.
 // - Asked for twice at once, two questions put up.
+// - Given, and its browser sign left on, though the page can't listen to it.
 
 /** A track of a microphone given: whether it was stopped. */
 const trackOf = () => ({ enabled: true, stop: vi.fn<() => void>() });
@@ -98,6 +99,30 @@ describe("the microphone let go of while it is asked for", () => {
       stopped: [1, 1],
       held: null,
       problem: null,
+    });
+  });
+
+  it("stops every track of a microphone given when nothing can listen to it", async () => {
+    vi.stubGlobal(
+      "AudioContext",
+      vi.fn(() => {
+        throw new Error("No more audio contexts.");
+      })
+    );
+    const reached = reachMic();
+    const tracks = [trackOf(), trackOf()];
+    asked[0]?.resolve(streamOf(tracks));
+
+    expect({
+      reached: await reached,
+      stopped: tracks.map(({ stop }) => stop.mock.calls.length),
+      held: micStream(),
+      problem: micProblem() !== null,
+    }).toStrictEqual({
+      reached: false,
+      stopped: [1, 1],
+      held: null,
+      problem: true,
     });
   });
 

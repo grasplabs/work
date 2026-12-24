@@ -107,8 +107,9 @@ let generation = 0;
 /** Asks the browser for the microphone, and listens to it once given. */
 const reachNow = async (): Promise<boolean> => {
   const asked = generation;
+  let got: MediaStream | null = null;
   try {
-    const got = await navigator.mediaDevices.getUserMedia({
+    got = await navigator.mediaDevices.getUserMedia({
       audio: micWanted(),
     });
     // Let go of while the browser asked (paused, or the page went): never held.
@@ -137,7 +138,13 @@ const reachNow = async (): Promise<boolean> => {
     problem = null;
     return true;
   } catch (error) {
+    // Given, but nothing can listen to it: never left on.
+    for (const track of got?.getTracks() ?? []) {
+      track.stop();
+    }
     if (asked === generation) {
+      stream = null;
+      ears = null;
       problem = problemOf(error);
     }
     return false;

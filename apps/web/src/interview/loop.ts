@@ -1937,6 +1937,8 @@ const claimTab = (): void => {
 
 /** Another tab took the conversation: this one leaves it, and offers to take it back. */
 const elsewhereNow = (): void => {
+  // Nor does this one take it back by itself, after a drop just before.
+  stopRejoining?.();
   void leaveLive();
   show("idle", { line: "", said: null, sign: null });
   if (words !== null) {
