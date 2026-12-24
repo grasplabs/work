@@ -505,11 +505,13 @@ const FilesView = ({ files, asked, onAsk }: OpenFile & { files: AppFiles }) => {
                   <TabsTrigger
                     icon={fileIconOf(path)}
                     key={path}
-                    // The middle button closes a tab, as in a browser.
+                    // The middle button closes a tab, as in a browser: it
+                    // presses the tab's own ×, which keeps the focus.
                     onAuxClick={(event) => {
-                      if (event.button === 1) {
+                      const close = event.currentTarget.nextElementSibling;
+                      if (event.button === 1 && close instanceof HTMLElement) {
                         event.preventDefault();
-                        closeTab(path);
+                        close.click();
                       }
                     }}
                     onClose={() => {

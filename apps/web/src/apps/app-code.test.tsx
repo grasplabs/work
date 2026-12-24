@@ -739,19 +739,21 @@ describe("An App's Code", () => {
     ]);
   });
 
-  it("closes a tab with the middle button", async () => {
+  it("closes a tab with the middle button, focus going to the tab beside it", async () => {
     await shown("builder");
     await press(named(entries, "inbox.tsx"));
 
     await act(async () => {
-      tabFor("grasp.config.ts")?.dispatchEvent(
+      const tab = tabFor("src/routes/inbox.tsx");
+      tab?.focus();
+      tab?.dispatchEvent(
         new MouseEvent("auxclick", { bubbles: true, button: 1 })
       );
       await Promise.resolve();
     });
-    await settled();
+    await expect.poll(focusedTab).toBe("grasp.config.ts");
 
-    expect(tabsShown()).toStrictEqual(["src/routes/inbox.tsx"]);
+    expect(tabsShown()).toStrictEqual(["grasp.config.ts"]);
   });
 
   it("collapses and expands all folders from the tree header", async () => {
