@@ -180,6 +180,7 @@ import {
   inputTokens,
   modelFailureOf,
   models,
+  noUsage,
 } from "./models.ts";
 import type { AdmittedSession, AgentModel } from "./models.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
@@ -1122,15 +1123,6 @@ export const questionDataOf = (
     ...(field("plan") === true ? { plan: true as const } : {}),
     ...(reactions.success ? { reactions: reactions.data } : {}),
   };
-};
-
-const noUsage = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  totalTokens: 0,
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
 /**
