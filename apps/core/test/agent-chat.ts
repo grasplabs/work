@@ -332,6 +332,7 @@ const stops = new Set<string>([
   "person_inactive",
   "unreadable",
   "overdue",
+  "spent",
   "lost",
   "held_unheard",
 ] satisfies TurnStop[]);
