@@ -128,11 +128,16 @@ describe("the floating window", () => {
   ])(
     "docks at the edge only when let go there ($ending)",
     async ({ ending, placed }) => {
-      const { host, pointer, onPlacementChange } = await float();
+      const { host, pointer, onPlacementChange, onPositionChange } =
+        await float();
       pointer(host.querySelector('[data-testid="head"]'), "pointerdown", 600);
       pointer(window, "pointermove", 1199);
       pointer(window, ending, 1199);
-      expect(onPlacementChange.mock.calls).toStrictEqual(placed);
+      expect({
+        placed: onPlacementChange.mock.calls,
+        // The window stays where the drag left it.
+        places: onPositionChange.mock.calls.length,
+      }).toStrictEqual({ placed, places: 1 });
     }
   );
 });
