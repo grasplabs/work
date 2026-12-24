@@ -1,6 +1,7 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
 import { connectErrors } from "@grasp-os/shared/connect";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { unresolvedPlaceholdersOf } from "@grasp-os/shared/home-skills";
 import { teammateActorSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -1865,7 +1866,7 @@ export class Teammate extends CoreObject {
         ...errorFields(error),
       });
       const code = connectErrors.codeOf(error);
-      if (code === undefined || code === "connect.call_in_progress") {
+      if (!isExpectedError(error) || code === "connect.call_in_progress") {
         return undefined;
       }
       const failure = sendFailure(error);

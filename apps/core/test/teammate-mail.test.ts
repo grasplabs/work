@@ -795,22 +795,51 @@ describe("Approving a teammate's reply to be sent", () => {
     await expect(gmail.sent()).resolves.toHaveLength(1);
   });
 
-  it("refuses an approved reply with times at once when reading calendars is turned off", async () => {
-    const { api, gmail, input, draft, alarm } = await fixture("demos");
-    const admin = await signedInApi(idp, "admin");
-    const queued = await api.approveSend(input);
-    await admin.api.connections.setToolClass("read-own", { who: "nobody" });
-    try {
-      advance(queued);
-      await alarm();
-      await expect(api.draft(draft)).resolves.toMatchObject({
-        delivery: { state: "refused", code: "teammate.forbidden" },
-      });
-      await expect(gmail.sent()).resolves.toStrictEqual([]);
-    } finally {
-      await admin.api.connections.setToolClass("read-own", { who: "everyone" });
+  it.each([
+    {
+      why: "reading calendars is turned off",
+      block: async (
+        admin: Awaited<ReturnType<typeof signedInApi>>,
+        off: boolean
+      ) => {
+        await admin.api.connections.setToolClass("read-own", {
+          who: off ? "nobody" : "everyone",
+        });
+      },
+    },
+    {
+      why: "the calendar tool is blocked",
+      block: async (
+        admin: Awaited<ReturnType<typeof signedInApi>>,
+        blocked: boolean
+      ) => {
+        await admin.api.connections.blockSuiteTools({
+          provider: "google",
+          changes: [
+            { tool: "calendar.calendars.primary.events.list", blocked },
+          ],
+        });
+      },
+    },
+  ])(
+    "refuses an approved reply with times at once when $why",
+    async ({ block }) => {
+      const { api, gmail, input, draft, alarm } = await fixture("demos");
+      const admin = await signedInApi(idp, "admin");
+      const queued = await api.approveSend(input);
+      await block(admin, true);
+      try {
+        advance(queued);
+        await alarm();
+        await expect(api.draft(draft)).resolves.toMatchObject({
+          delivery: { state: "refused", code: "teammate.forbidden" },
+        });
+        await expect(gmail.sent()).resolves.toStrictEqual([]);
+      } finally {
+        await block(admin, false);
+      }
     }
-  });
+  );
 
   it("sends an approved reply once what has to check it answers again", async () => {
     const { api, gmail, input, draft, stub, alarm } = await fixture();

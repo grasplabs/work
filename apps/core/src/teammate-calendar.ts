@@ -1,5 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { calendarInputHash, signCapability } from "@grasp-os/shared/capability";
+import { connectErrors } from "@grasp-os/shared/connect";
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { teammateActorSchema } from "@grasp-os/shared/ids";
@@ -438,6 +439,14 @@ export const availableTimes = async (
     ids,
   };
 };
+/** Connect failures on a calendar read that may pass on a later try. */
+const calendarMayPass: ReadonlySet<string> = new Set([
+  "connect.server_unavailable",
+  "connect.rate_limited",
+  "connect.server_changed",
+  "connect.class_changed",
+]);
+
 /** Refuses unless every one of the times a reply offers can still be offered. */
 export const requireFree = async (
   env: Env,
@@ -457,6 +466,10 @@ export const requireFree = async (
       const code = teammateErrors.codeOf(error);
       if (code !== undefined && code !== "teammate.unavailable") {
         throw error;
+      }
+      const connect = connectErrors.codeOf(error);
+      if (connect !== undefined && !calendarMayPass.has(connect)) {
+        refuse("forbidden");
       }
       log.warn("teammate.calendar_unread", errorFields(error));
       return null;
