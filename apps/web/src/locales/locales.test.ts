@@ -32,6 +32,20 @@ const wholeWords = (text: string): RegExp =>
     "u"
   );
 
+/**
+ * Where German says "du": the interviews, a talk between two; and what the
+ * person says to Grasp, in words the app offers them.
+ */
+const saysDu = [
+  "/interview/",
+  "../research/",
+  "/apps/fix-with-grasp.ts",
+  "/brain/opportunity-drafts.ts",
+  "/chat/home-starters.ts",
+  "/connections/connector-prompts.ts",
+  "/routes/_shell.settings.instructions.tsx",
+];
+
 const unquote = (quoted: string): string => {
   const value: unknown = JSON.parse(quoted);
   if (typeof value !== "string") {
@@ -179,4 +193,21 @@ describe("translations", () => {
       expect(mixed).toStrictEqual([]);
     }
   );
+
+  it("says Sie to a person in German, outside the interviews", () => {
+    const du = /(?<!\p{L})(?:du|dich|dir|dein(?:e[mnrs]?)?)(?!\p{L})/iu;
+    const spoken = (files["./de/messages.po"] ?? "")
+      .split(blankLine)
+      .filter((block) => {
+        const from = [...block.matchAll(/^#: (?<file>.+)$/gmu)].map(
+          ({ groups }) => groups?.file ?? ""
+        );
+        return !from.every((file) =>
+          saysDu.some((each) => file.includes(each))
+        );
+      })
+      .map((block) => fieldsOf(block).msgstr ?? "");
+    expect(spoken.length).toBeGreaterThan(1000);
+    expect(spoken.filter((text) => du.test(text))).toStrictEqual([]);
+  });
 });
