@@ -63,8 +63,9 @@ import { useUnsentGuard } from "./home-unsent.ts";
 
 // Home's component and loader share a split chunk. Load it with the
 // harness so a cold transform can't outlive the first test and mount a
-// second Home after teardown.
+// second Home after teardown. The words of a Soul's answer have a chunk too.
 await homeRoute.options.component?.preload?.();
+await import("./home-answer.tsx");
 
 /** Whether `verdict` settles `item`, as core takes it by its kind's own ID. */
 const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
