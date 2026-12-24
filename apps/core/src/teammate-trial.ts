@@ -13,8 +13,14 @@ import { z } from "zod";
 
 import { ownSyncedReaderAs, sourceRefSchema } from "./brain/index.ts";
 import type { AboutSource, OwnSyncedReader } from "./brain/index.ts";
-import { citeKeyOf, colleaguesAmong } from "./home-brief.ts";
-import { addressIn } from "./home-calls.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
+import {
+  citeKeyOf,
+  colleaguesAmong,
+  listMail,
+  mailSenderOf,
+} from "./home-brief.ts";
+import { addressIn, ownAddressesOf } from "./home-calls.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import { ownWordsOf, redactMail } from "./home-mail-text.ts";
 import { inTurns } from "./in-turns.ts";
@@ -40,6 +46,9 @@ import { targetOf } from "./teammate-input.ts";
 //   data. A sign-in code never leaves (`redactMail`).
 
 const dayMs = 24 * 60 * 60 * 1000;
+
+/** Most pages of mail looked through for them, over all mailboxes: as many as a brief on Home takes. */
+const mailPages = 40;
 
 /** Most of what they answered lately the pick is made from, the latest first. */
 const weighedMax = 20;
@@ -69,42 +78,38 @@ const mailOf = (source: AboutSource): Mail | undefined =>
   "thread" in source.about ? { source, about: source.about } : undefined;
 
 /**
- * The latest message in each thread that came to `connectionId` since
- * `from` and that the person answered, with that answer: only where the
- * mailbox itself says they sent that. Of what came in, Outlook can't say
- * that they didn't.
+ * The latest message in each thread of `mails`, one mailbox's with the
+ * latest first, that came from outside and that the person answered, with
+ * that answer: only where the mailbox itself says they sent that. Of what
+ * came in, Outlook can't say that they didn't: their own addresses are
+ * among those `inside`, as their colleagues' are.
  */
-const answeredIn = async (
-  reader: OwnSyncedReader,
-  connectionId: ConnectionId,
-  window: { from: Date; until: Date }
-): Promise<Answered[]> => {
+const answeredIn = (
+  mails: readonly Mail[],
+  inside: ReadonlySet<string>
+): Answered[] => {
   const found: Answered[] = [];
-  const answers = new Map<string, Mail>();
+  // What they sent in each thread, the latest first.
+  const written = new Map<string, Mail[]>();
   const done = new Set<string>();
-  let after: Awaited<ReturnType<OwnSyncedReader["about"]>>["next"] = null;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
-    const page = await reader.about(connectionId, {
-      kind: "mail",
-      ...window,
-      ...(after === null ? {} : { after }),
-    });
-    for (const mail of page.sources.flatMap((each) => mailOf(each) ?? [])) {
-      const { thread, sent, automated, from } = mail.about;
-      const answer = answers.get(thread);
-      if (automated || done.has(thread)) {
-        continue;
-      }
-      if (sent === true) {
-        answers.set(thread, mail);
-      } else if (from !== null && answer?.about.to.includes(from) === true) {
+  for (const mail of mails) {
+    const { thread, sent, automated, from } = mail.about;
+    const later = written.get(thread) ?? [];
+    // Without a thread nothing says what answers what.
+    if (automated || thread === "" || done.has(thread)) {
+      continue;
+    }
+    if (sent === true) {
+      written.set(thread, [...later, mail]);
+    } else if (from !== null && !inside.has(from)) {
+      // The first to whoever wrote it: what went to someone else is no answer.
+      const answer = later.findLast(({ about }) => about.to.includes(from));
+      if (answer !== undefined) {
         found.push({ asked: mail, answer });
         done.add(thread);
       }
     }
-    after = page.next;
-  } while (after !== null && found.length < weighedMax);
+  }
   return found;
 };
 
@@ -173,18 +178,22 @@ const fitting = async (
       },
     }),
     schema: z.strictObject({
-      fits: z.array(
-        z
-          .int()
-          .min(0)
-          .max(mails.length - 1)
-      ),
+      fits: z
+        .array(
+          z
+            .int()
+            .min(0)
+            .max(mails.length - 1)
+        )
+        .max(mails.length),
     }),
     trigger: actorOf(by),
     work: { platform: "teammate", person: by.userId },
     provenance: mails.map(({ asked }) => citeKeyOf(asked.source)),
     purpose: "teammate.trial",
     effort: "low",
+    // Some providers count reasoning against the same output budget.
+    maxTokens: 2048,
     timeoutMs: 30_000,
     reauthorize: async () => {
       await requireCreator(env, by.userId);
@@ -207,22 +216,34 @@ export const trialMailsOf = async (
     homeConnectionsOf(env, by),
     ownSyncedReaderAs(env, by.userId),
   ]);
+  const ids = [...enabled];
   const until = new Date();
-  const window = {
-    from: new Date(until.getTime() - trialDays * dayMs),
-    until,
-  };
-  const answered = await inTurns([...enabled], async (connectionId) => {
-    const found = await answeredIn(reader, connectionId, window);
-    return found.map((each) => ({ ...each, connectionId }));
-  });
-  const all = answered.flat();
-  const colleagues = await colleaguesAmong(
+  const [listed, owners] = await Promise.all([
+    listMail(
+      reader,
+      ids.map((id) => ({ id })),
+      { from: new Date(until.getTime() - trialDays * dayMs), until },
+      { mailPages }
+    ),
+    connectionOwnersOf(env, ids),
+  ]);
+  const boxes = [...listed].map(([connectionId, { sources }]) => ({
+    connectionId,
+    mails: sources.flatMap((each) => mailOf(each) ?? []),
+  }));
+  const inside = await colleaguesAmong(
     env,
-    all.flatMap(({ asked }) => asked.about.from ?? [])
+    boxes.flatMap(({ mails }) => mails.flatMap(({ about }) => about.from ?? []))
   );
-  const latest = all
-    .filter(({ asked }) => !colleagues.has(asked.about.from ?? ""))
+  for (const own of ownAddressesOf(by.userId, owners).values()) {
+    for (const address of own) {
+      inside.add(address);
+    }
+  }
+  const latest = boxes
+    .flatMap(({ connectionId, mails }) =>
+      answeredIn(mails, inside).map((each) => ({ ...each, connectionId }))
+    )
     .toSorted(
       (a, b) => Date.parse(b.asked.about.at) - Date.parse(a.asked.about.at)
     )
@@ -248,7 +269,7 @@ export const trialMailsOf = async (
             {
               mail: { id: source.source.id, version: source.version },
               at: about.at,
-              from: redactMail(about.fromName ?? "").trim() || sample.to,
+              from: mailSenderOf(about) ?? sample.to,
               subject: sample.subject,
               message: sample.message,
               yours,

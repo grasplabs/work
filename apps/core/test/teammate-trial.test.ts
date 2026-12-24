@@ -1,12 +1,14 @@
+import { addressesOf } from "@grasp-os/runtime/connector/mail-addresses";
 import { trialMailsMax } from "@grasp-os/shared/teammates";
 import type { TrialMail } from "@grasp-os/shared/teammates";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { addSource } from "../src/brain/index.ts";
 import { dayInWords, organizationTimeZone } from "../src/company-day.ts";
 import { trialMailsOf } from "../src/teammate-trial.ts";
-import { says } from "./agent-chat.ts";
+import { says, steeredObjects } from "./agent-chat.ts";
 import { storeCallHeld } from "./brain-erasures-failing.ts";
 import { newSource } from "./brain-leaks-harness.ts";
 import { ownGmail, syncedMail } from "./home-mail-harness.ts";
@@ -15,6 +17,7 @@ import { mockIdp } from "./idp.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 import { answerFor, setup } from "./teammate-review.ts";
+import { connectDb } from "./test-env.ts";
 
 // A new teammate tried on mail its person answered themselves
 // (teammate-trial.ts). The ways it can fail:
@@ -25,6 +28,9 @@ import { answerFor, setup } from "./teammate-review.ts";
 //   mail came in, and looks better than it is.
 // - It is tried on what nobody answered, a colleague's or a machine's mail,
 //   or one it was never meant to answer; or a mail picks itself.
+// - A customer's mail stays behind a week of colleagues' mail, or behind one
+//   passed on to them before it was answered.
+// - A mailbox is read without end.
 // - A sign-in code in a mail leaves the mailbox.
 // - Trying makes something: a teammate, a draft, a card on Home.
 
@@ -64,7 +70,7 @@ const answered = (mail: Mail, body = answerText): Mail[] => [
   {
     thread: mail.thread,
     from: "me",
-    to: "bob@customer.test",
+    to: addressesOf(mail.from)[0]?.address ?? "",
     subject: `Re: ${mail.subject}`,
     body,
     ago: mail.ago - 60,
@@ -225,6 +231,78 @@ describe("a new teammate's trial", slow, () => {
     }
   });
 
+  it("finds a customer's mail behind a week of colleagues' mail, also one passed on to them before it was answered", async () => {
+    const colleague = await signedInApi(idp, "user");
+    const from = String(colleague.person.email).toLowerCase();
+    const { api, person, gmail } = await someoneWith([
+      { ...asked, ago: 6 * 24 * 60 },
+      {
+        ...asked,
+        from: "me",
+        to: from,
+        body: "Do you know this?",
+        ago: 6 * 24 * 60 - 10,
+      },
+      { ...asked, from, body: "On Tuesday.", ago: 6 * 24 * 60 - 20 },
+      {
+        ...asked,
+        from: "me",
+        to: "bob@customer.test",
+        body: answerText,
+        ago: 6 * 24 * 60 - 30,
+      },
+    ]);
+    // More than one page of the listing.
+    const inside = Array.from({ length: 30 }, (_, index) =>
+      answered({
+        ...asked,
+        thread: `t-inside-${index}`,
+        from,
+        ago: 100 + index,
+      })
+    ).flat();
+    await Promise.all(
+      inside.map(async (mail, index) => {
+        await syncedMail(person, gmail.connectionId, gmail.mailbox, {
+          id: `inside-${index}`,
+          at: Date.now() - mail.ago * 60_000,
+          mail: mail.from === "me" ? { ...mail, from: gmail.mailbox } : mail,
+        });
+      })
+    );
+    await fakeProvider(picks(0));
+    await expect(api.trial({ setup })).resolves.toMatchObject([
+      { from: "Bob Vos", message: asked.body, yours: answerText },
+    ]);
+  });
+
+  it("reads no more than a brief on Home does of a mailbox without end", async () => {
+    const { person } = await someoneWith(answered(asked));
+    const by = await person.api.whoami();
+    await fakeProvider(picks(0));
+    let pages = 0;
+    let first: unknown;
+    const endless = {
+      ...env,
+      // SAFETY: the real store, whose first page of mail is all it ever gives, with more to come.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
+        listAbout:
+          (own) =>
+          async (...args) => {
+            pages += 1;
+            if (pages > 100) {
+              throw new Error("It goes on reading");
+            }
+            first ??= await own(...args);
+            return { ...z.looseObject({}).parse(first), more: true };
+          },
+      }) as Env["BRAIN_STORE"],
+    };
+    await expect(trialMailsOf(endless, by, setup)).resolves.toHaveLength(1);
+    expect(pages).toBe(40);
+  });
+
   it("shows no more than a few, the latest first, and asks no model where there is none", async () => {
     const provider = await answeringProvider(() => picks(5, 4, 3, 2, 1, 0));
     const { api } = await someoneWith(
@@ -296,22 +374,25 @@ describe("a new teammate's trial", slow, () => {
     const { api, gmail } = await someoneWith(
       answered({ ...asked, sent: null })
     );
-    // A copy of their own, kept elsewhere: nobody asked them this.
-    await gmail.receive({
-      ...asked,
-      thread: "t-own",
-      from: gmail.mailbox,
-      body: "A note to myself.",
-      sent: null,
-    });
-    await gmail.receive({
-      thread: "t-own",
-      from: gmail.mailbox,
-      to: gmail.mailbox,
-      subject: "Re: Heliodor bracket",
-      body: "Noted.",
-      ago: 20,
-    });
+    const other = "me@private.test";
+    await connectDb()
+      .prepare("UPDATE connections SET account_addresses = ? WHERE id = ?")
+      .bind(JSON.stringify([other]), gmail.connectionId)
+      .run();
+    // Copies of their own, kept elsewhere: nobody asked them these.
+    for (const from of [gmail.mailbox, other]) {
+      const own = { ...asked, thread: `t-${from}`, from };
+      // oxlint-disable-next-line no-await-in-loop -- they arrive in order
+      await gmail.receive({ ...own, body: "A note to myself.", sent: null });
+      // oxlint-disable-next-line no-await-in-loop -- they arrive in order
+      await gmail.receive({
+        ...own,
+        from: gmail.mailbox,
+        to: from,
+        body: "Noted.",
+        ago: 20,
+      });
+    }
     const provider = await fakeProvider(picks(0), answerFor("On Tuesday."));
     const mails = await api.trial({ setup });
     expect(mails).toMatchObject([{ message: asked.body, yours: answerText }]);
