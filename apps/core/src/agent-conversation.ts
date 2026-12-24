@@ -308,7 +308,9 @@ const turnRecordPrefix = "turnRecord:";
 /**
  * How often a turn record is tried before it is given up, once each time
  * the outbox drains: from the alarm alone, backing off as the outbox does
- * (`auditRetryMs`, doubling to `auditRetryMostMs`), about two hours.
+ * (`auditRetryMs`, doubling to `auditRetryMostMs`), about two hours. Each
+ * try of the chat's erasure counts as well, so a record that can't be
+ * written never keeps a chat from being erased.
  */
 const turnRecordTriesMost = 16;
 

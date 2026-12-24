@@ -213,6 +213,39 @@ describe("a chat turn's record", () => {
     ]);
   });
 
+  it("erases a chat whose turn's record can never be written, after a bounded number of tries", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const asking = await chatOf(userId, says("First."));
+    const { chat, stub } = asking;
+    const object = chatObjectOf(stub, chat.id);
+    const real = env.DB;
+    let refused = 0;
+    await setObjectDb(
+      object,
+      refusingRecords(() => {
+        refused += 1;
+      })
+    );
+    try {
+      await stub.send(chat.id, userId, { text: "One?", model });
+      await expect(turnEnded(asking)).resolves.toBe("First.");
+      await vi.waitFor(() => {
+        expect(refused).toBeGreaterThan(0);
+      });
+      const erased = async (): Promise<string> => {
+        const how = await outcome(object.erase());
+        return how === "internal.unexpected" && refused < 32
+          ? await erased()
+          : how;
+      };
+      await expect(erased()).resolves.toBe("ok");
+    } finally {
+      await setObjectDb(object, real);
+    }
+
+    expect(refused).toBe(16);
+  });
+
   it("keeps no record of a chat erased while its record's write waited", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId, says("First."));
