@@ -23,9 +23,3 @@ export const releaseTitle = (notes: string): string => {
     ? ""
     : `${title.charAt(0).toUpperCase()}${title.slice(1)}`;
 };
-
-/** A release in a line: its id, and its title when it has one. */
-export const releaseName = (release: { id: string; notes: string }): string => {
-  const title = releaseTitle(release.notes);
-  return title === "" ? release.id : `${release.id} · ${title}`;
-};

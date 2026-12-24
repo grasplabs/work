@@ -217,26 +217,6 @@ const requireIds = (
   return found;
 };
 
-/** The catalog of `schema` alone: what a store that held only it holds. */
-export const catalogOf = (schema: IdentifiedSchema): Catalog =>
-  Object.fromEntries(
-    Object.entries(schema.manifest.tables).map(([name, table]) => {
-      const ids = requireIds(schema.ids, name, table);
-      return [
-        ids.id,
-        {
-          name,
-          fields: Object.fromEntries(
-            Object.entries(table.fields).map(([field, type]) => [
-              own(ids.fields, field) ?? "",
-              { name: field, type },
-            ])
-          ),
-        },
-      ];
-    })
-  );
-
 /** The fields a table's row rules read, by name. */
 const ruleFields = (table: ManifestTable): Set<string> =>
   new Set(

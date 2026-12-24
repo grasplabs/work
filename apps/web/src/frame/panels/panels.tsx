@@ -31,13 +31,7 @@ import {
   ResizablePanel as ResizablePanelPrimitive,
 } from "@ui-sdk/react/resizable";
 import type { ResizableLayoutChangeDetails } from "@ui-sdk/react/resizable";
-import {
-  createContext,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { cardLine } from "./card-line.stylex.ts";
@@ -776,12 +770,7 @@ const usePhase = (
  * it; lifted off their side in the box they have there, for one frame; growing over the page as its
  * side takes the column; over it; and easing back to their box beside it as the page's side narrows.
  */
-export type Cover = "docked" | "lifting" | "covering" | "covered" | "docking";
-
-/** Where the panels beside the page are in going full screen or coming back, for the page's card in
- * them: it stays shown while they move, and goes at once when they lie over it (F82, batch 4). Only
- * while the panels are out; otherwise "docked". */
-export const ShellCoverContext = createContext<Cover>("docked");
+type Cover = "docked" | "lifting" | "covering" | "covered" | "docking";
 
 /** The step after `cover` toward being over the page (`wanted`) or beside it, or there at once
  * when the host draws the move (`morph`). */
@@ -1403,9 +1392,8 @@ export const Panels = ({
   };
   const travel =
     travelOf(phase) ?? coverTravelOf(cover) ?? floatTravelOf(float.moving);
-  // What the page's card is told of the move: only while the panels are out.
-  const told: Cover = resting ? cover : "docked";
-  const held = told !== "docked" && told !== "covered";
+  // Only while the panels are out does the page hold its size for their move.
+  const held = resting && cover !== "docked" && cover !== "covered";
   const group = measured
     ? {
         layout: [100 - percent, percent],
@@ -1437,9 +1425,7 @@ export const Panels = ({
             data-slot="app-shell-fit"
             {...stylex.props(styles.fit, held && styles.heldPage(shown))}
           >
-            <ShellCoverContext.Provider value={told}>
-              {card}
-            </ShellCoverContext.Provider>
+            {card}
           </div>
         </ResizablePanelPrimitive>
         {/* Full screen by the host's word the gutter keeps its room, out of sight, so the page's card

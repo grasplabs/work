@@ -279,18 +279,6 @@ export const contractWords: Record<ContractState, string> = {
   signed: "Signed",
 };
 
-/** What each source of what Grasp knows about a company is (`knowledge-words.ts`). */
-export const knowledgeWords: Record<KnowledgeSource, string> = {
-  vision: "First conversation and research",
-  directory: "Team directory from sign-in",
-  sources: "Connected document sources",
-  documents: "Uploaded documents",
-  leadsKnown: "Team leads from HR platform",
-  leadsHeard: "Team leads interviewed",
-  everyoneHeard: "Team members interviewed",
-  review: "Mapped workflows",
-};
-
 /** How many things the first conversation left open, to ask the sponsor. */
 const missingOf = (view: OrgView): number => {
   const { vision } = view;

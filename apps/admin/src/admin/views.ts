@@ -82,11 +82,6 @@ export const organizationsOf = (
   admins: readonly ListedAdmin[]
 ): Organization[] => admins.map(organizationOf);
 
-/** Why a client's core isn't read now, in words: not deployed yet, or not answering. */
-export const unreadWords = (
-  admin: Extract<ClientAdmin, { state: "unreachable" }>
-): string => (admin.error === "not_deployed" ? "not deployed" : "unreachable");
-
 /** Why a core didn't answer, as the rest of a sentence. */
 const whyWords: Record<
   Exclude<

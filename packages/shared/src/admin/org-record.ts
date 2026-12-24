@@ -1,6 +1,5 @@
 import { interviewFeedbackLimit } from "../interview-links.ts";
 import type { ReviewTotals } from "../interview-review.ts";
-import { interviewLocales } from "../onboarding.ts";
 import type { InterviewLocale as Locale } from "../onboarding.ts";
 import type { DocumentReading } from "./document-reading.ts";
 import type { InterviewFact, InterviewLine } from "./interview-turn.ts";
@@ -18,10 +17,6 @@ import { present } from "./present.ts";
  * Core's onboarding rules (apps/core/src/onboarding/rules.ts) are these rules adapted to core's own
  * roster and plan, and count days with the helpers here.
  */
-
-/** A language the interviews are held in: the ones Grasp holds interviews in. */
-const isLocale = (value: unknown): value is Locale =>
-  interviewLocales.some((locale) => locale === value);
 
 /** Whether a value is an object to read fields from, as what comes in is read: an array counts as one without any. */
 const isFields = (value: unknown): value is Record<string, unknown> =>
@@ -55,15 +50,6 @@ export const splitCode = (
   return groups?.org !== undefined && groups.secret !== undefined
     ? { org: groups.org, secret: groups.secret }
     : null;
-};
-
-/** A new secret: 128 random bits, written in the letters a link can carry. */
-export const newSecret = (): string => {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return btoa(String.fromCodePoint(...bytes))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/[=]+$/u, "");
 };
 
 /** Words as an id: lower case, letters and digits, a dash between. */
@@ -1100,38 +1086,6 @@ const text = (value: unknown, most: number): string =>
   typeof value === "string"
     ? value.replaceAll(/\s+/gu, " ").trim().slice(0, most)
     : "";
-
-const contact = (value: unknown): OrgContact => {
-  const raw = fieldsIn(value);
-  return {
-    name: text(raw.name, 80),
-    title: text(raw.title, 80),
-    email: text(raw.email, 120).toLowerCase(),
-  };
-};
-
-/** What Grasp fills in to add an organization, checked. */
-export const parseNewOrg = (
-  value: unknown
-): Omit<OrgProfile, "id" | "created"> => {
-  const raw = fieldsIn(value);
-  const name = text(raw.name, 80);
-  if (!name) {
-    throw new OrgRecordError("Give the organization a name.");
-  }
-  return {
-    name,
-    about: text(raw.about, 200),
-    website: text(raw.website, 120)
-      .replace(/^https?:\/\//u, "")
-      .replace(/\/$/u, ""),
-    place: text(raw.place, 80),
-    language: isLocale(raw.language) ? raw.language : "en",
-    sponsor: contact(raw.sponsor),
-    admin: contact(raw.admin),
-    test: raw.test === true,
-  };
-};
 
 /** The most people one organization can have here. */
 export const MAX_PEOPLE = 2000;
