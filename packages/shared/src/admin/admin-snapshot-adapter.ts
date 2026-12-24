@@ -110,8 +110,6 @@ const planOf = (snapshot: AdminSnapshot): Plan | null => {
 /** One person's link, without its code: core never sends one, for a link is a credential. */
 const linkOf = (link: AdminLink): StaffLink => ({
   person: link.person,
-  secret: "",
-  code: "",
   sent: link.sentAt,
   opened: link.openedAt,
   reminded: link.remindedAt,
@@ -264,7 +262,6 @@ export const staffSnapshotOf = (
       created: createdOf(snapshot, client),
       test: false,
     },
-    clientCode: "",
     client: clientOf(snapshot),
     roster:
       snapshot.roster === null

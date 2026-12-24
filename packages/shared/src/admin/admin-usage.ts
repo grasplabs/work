@@ -260,8 +260,7 @@ const spendOf = (models: Record<Model, number>): number => {
 
 /**
  * The AI an organization used up to `day`: what the Worker counted, and before it counted, Stephen
- * reading the first conversation and looking the company up, and every interview he held and the
- * work drawn from it, worked out.
+ * reading the first conversation, every interview he held and the work drawn from it, worked out.
  */
 // oxlint-disable-next-line complexity -- ported as the prototype has it, every source of use in one place; the admin's tests pin what it counts
 export const usageOf = (view: OrgView, day: string): Usage => {

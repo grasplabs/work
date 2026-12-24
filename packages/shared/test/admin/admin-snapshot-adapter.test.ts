@@ -600,22 +600,13 @@ describe("an organization from core's admin snapshot", () => {
     const staff = staffSnapshotOf(snapshot, client);
     const { view } = shown();
 
-    // Nothing anyone said, and no link: a link is a credential.
-    expect({
-      said: staff.interviews.map(({ progress }) => [
-        progress.lines,
-        progress.facts,
-      ]),
-      links: staff.links.map((each) => each.secret + each.code),
-      client: staff.clientCode,
-    }).toStrictEqual({
-      said: [
-        [[], []],
-        [[], []],
-      ],
-      links: ["", "", "", ""],
-      client: "",
-    });
+    // Nothing anyone said.
+    expect(
+      staff.interviews.map(({ progress }) => [progress.lines, progress.facts])
+    ).toStrictEqual([
+      [[], []],
+      [[], []],
+    ]);
     // The only words in the admin's view, beyond its own codes, ids and times, are names and what a team does.
     const words = new Set(
       Array.from(

@@ -710,16 +710,14 @@ export const metered = (day: MeterDay["use"], took: Took): MeterDay["use"] => {
 // ---------------------------------------------------------------------------------------------
 // What each may see
 
-/** One person's link as Grasp's staff sees it: the code to send, and where they stand. */
-export interface StaffLink extends LinkRecord {
-  code: string;
+/** One person's link as Grasp's staff sees it: where they stand, never the code. */
+export interface StaffLink extends Omit<LinkRecord, "secret"> {
   state: PersonState | "waiting";
 }
 
 /** Everything about one organization, for Grasp's staff. */
 export interface StaffSnapshot {
   profile: OrgProfile;
-  clientCode: string;
   client: ClientRecord;
   roster: Roster | null;
   plan: Plan | null;

@@ -91,7 +91,7 @@ export const ADMIN_TOOLS = [
     name: "brief",
     title: "Brief for the next call",
     description:
-      "What to take into the next conversation with a company: where it stands, what to bring up, what Grasp does not know yet, and the next steps.",
+      "What to take into the next conversation with a company: where it stands, what to bring up, and the next steps.",
     inputSchema: {
       type: "object",
       properties: { organization: ORGANIZATION },
@@ -206,8 +206,7 @@ const given = (text: string | null | undefined): text is string =>
  * text goes to an outside model, often beside tools that can act, so it
  * carries ids, roles and numbers only: what a company wrote (an
  * organization's, a team's, a piece of work's or an app's name) is given
- * only as a quoted field here, and a person's name, or research text, not
- * at all.
+ * only as a quoted field here, and a person's name not at all.
  */
 export interface Names {
   organizations: Map<string, { name: string; about?: string; place?: string }>;
@@ -433,13 +432,6 @@ export const briefText = (
       "",
       "Bring up:",
       ...brief.bringUp.map((need) => `- ${needText(need, view, names)}`)
-    );
-  }
-  if (brief.questions > 0) {
-    lines.push(
-      "",
-      "What Grasp does not know yet:",
-      `- ${brief.questions} questions people could not answer, for the next interviews.`
     );
   }
   if (brief.next.length > 0) {

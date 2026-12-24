@@ -51,7 +51,6 @@ const link = (
 ) => ({
   person: id,
   secret: "s",
-  code: `rivierdal.${id}`,
   sent,
   opened: sent,
   reminded: null,
@@ -158,7 +157,6 @@ const snapshot: StaffSnapshot = {
     created: "2026-10-01T08:00:00Z",
     test: true,
   },
-  clientCode: "rivierdal.client",
   client: { ...NEW_CLIENT, directory: "list", reached: 7 },
   roster: {
     teams: [
