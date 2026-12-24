@@ -34,6 +34,7 @@ import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
   drainDueHomeBriefs,
+  refreshHomeFirst,
 } from "../src/home-auto-refresh.ts";
 import {
   homeBriefAutoMinIntervalMs,
@@ -52,7 +53,7 @@ import { mockIdp } from "./idp.ts";
 import { connectorConnection, noSharedReads } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
-import { openRpc, outcome, signedInApi } from "./sign-in.ts";
+import { openRpc, outcome, signedIn, signedInApi } from "./sign-in.ts";
 import { storeHomeSkills } from "./stored-skills.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -611,6 +612,36 @@ const clearDueAfterTest = (userId: string) => {
       .bind(userId)
       .run();
   });
+};
+
+/** Someone whose Home is due since `minutes` ago, for a mail that says `body`. */
+const dueSince = async (minutes: number, body?: string) => {
+  const person = await signedInApi(idp, "user");
+  const { userId } = person;
+  const gmail = await gmailConnection(userId, `${userId}@acme.test`);
+  await choosing(person, [gmail]);
+  await aMail(person, gmail, body);
+  const at = Date.now() - minutes * 60_000;
+  await env.DB.prepare(
+    "INSERT INTO home_brief_due (user_id, due_at, marked_at) VALUES (?1, ?2, ?2)"
+  )
+    .bind(userId, at)
+    .run();
+  clearDueAfterTest(userId);
+  return {
+    ...person,
+    /** Whether their Home was refreshed, and since when it is due. */
+    home: async () => {
+      const { brief } = await person.api.home.brief();
+      const due = await env.DB.prepare(
+        "SELECT due_at AS dueAt FROM home_brief_due WHERE user_id = ?"
+      )
+        .bind(userId)
+        .first<number>("dueAt");
+      return { refreshed: brief !== null, due };
+    },
+    at,
+  };
 };
 
 describe("a person's Home brief", slow, () => {
@@ -3670,7 +3701,7 @@ describe("a person's Home brief", slow, () => {
 
     const during = await outcome(core.authenticate().home.makeBrief());
     erasing = inBackground;
-    await drainDueHomeBriefs(env, new Date());
+    await drainDueHomeBriefs(env);
     await admin.api.members.remove(kept.userId);
     await admin.api.members.erase(kept.userId, String(kept.person.name));
 
@@ -5156,8 +5187,9 @@ describe("a person's Home brief", slow, () => {
       if (drainDuringBrief) {
         drainDuringBrief = false;
         // The clock's tick, while Look again's brief is being made.
-        drainedAt = new Date();
-        await drainDueHomeBriefs(env, drainedAt);
+        const at = new Date();
+        drainedAt = at;
+        await drainDueHomeBriefs(env, () => at);
       }
       const { threads } = dataOf(requests.at(-1));
       return answering({
@@ -5280,7 +5312,7 @@ describe("a person's Home brief", slow, () => {
         "thr-optout-1"
       )
     );
-    await drainDueHomeBriefs(env, new Date());
+    await drainDueHomeBriefs(env);
     const optOutBrief = await optOut.api.home.brief();
     const optOutDueLeft = await env.DB.prepare(
       "SELECT count(*) AS count FROM home_brief_due WHERE user_id = ?"
@@ -5302,7 +5334,7 @@ describe("a person's Home brief", slow, () => {
     );
     const t0 = new Date();
     const callsInsideSync = asked().length;
-    await drainDueHomeBriefs(env, t0);
+    await drainDueHomeBriefs(env, () => t0);
     const afterFirstAuto = await me.api.home.brief();
     const callsAfterFirstAuto = asked().length;
 
@@ -5320,7 +5352,7 @@ describe("a person's Home brief", slow, () => {
       )
     );
     const tDuringCooldown = new Date(t0.getTime() + 60_000);
-    await drainDueHomeBriefs(env, tDuringCooldown);
+    await drainDueHomeBriefs(env, () => tDuringCooldown);
     const afterDebounced = await me.api.home.brief();
     const callsAfterDebounced = asked().length;
     const rescheduledRow = await env.DB.prepare(
@@ -5333,7 +5365,7 @@ describe("a person's Home brief", slow, () => {
     const tAfterCooldown = new Date(
       t0.getTime() + homeBriefAutoMinIntervalMs + 1000
     );
-    await drainDueHomeBriefs(env, tAfterCooldown);
+    await drainDueHomeBriefs(env, () => tAfterCooldown);
     const afterCooldownDrain = await me.api.home.brief();
     const callsAfterCooldownDrain = asked().length;
 
@@ -5838,46 +5870,44 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("keeps FIFO queue position when an active inbox receives repeated mail and preserves rows marked mid-refresh", async () => {
-    const userA = await signedInApi(idp, "user");
-    const userB = await signedInApi(idp, "user");
-    const addrA = "fifo-a@acme.test";
-    const addrB = "fifo-b@acme.test";
-    const gmailA = await gmailConnection(userA.userId, addrA);
-    const gmailB = await gmailConnection(userB.userId, addrB);
-    await choosing(userA, [gmailA]);
-    await choosing(userB, [gmailB]);
+  it("keeps an inbox's place in line when more mail comes, and its row when a mail comes mid-refresh", async () => {
+    const person = await signedInApi(idp, "user");
+    const { userId } = person;
+    const address = "in-line@acme.test";
+    const gmail = await gmailConnection(userId, address);
+    await choosing(person, [gmail]);
+    clearDueAfterTest(userId);
 
-    const sourceA = crypto.randomUUID();
-    const sourceB = crypto.randomUUID();
-    let bumpMidRefresh = false;
-    let readMark: number | undefined;
-    const asked = await briefing(async (requests) => {
-      if (bumpMidRefresh) {
-        bumpMidRefresh = false;
-        // A third mail synced while the refresh runs, at the very clock
-        // time of the mark the tick read.
-        readMark =
-          (await env.DB.prepare(
-            "SELECT marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"
-          )
-            .bind(userA.userId)
-            .first<number>("markedAt")) ?? undefined;
-        vi.useFakeTimers({ toFake: ["Date"], now: readMark });
-        try {
-          await syncOneMail(
-            gmailA,
-            userA.userId,
-            addrA,
-            sourceA,
-            3,
-            "fifo-a-3",
-            "A mail three",
-            "thr-fifo-a-3"
-          );
-        } finally {
-          vi.useRealTimers();
-        }
+    const source = crypto.randomUUID();
+    const mail = async (nth: number) => {
+      await syncOneMail(
+        gmail,
+        userId,
+        address,
+        source,
+        nth,
+        `in-line-${nth}`,
+        `Mail ${nth}`,
+        `thr-in-line-${nth}`
+      );
+    };
+    const row = async () =>
+      await env.DB.prepare(
+        "SELECT due_at AS dueAt, marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"
+      )
+        .bind(userId)
+        .first<{ dueAt: number; markedAt: number }>();
+    let markRead = 0;
+    await briefing(async (requests) => {
+      // A third mail synced while the refresh runs, at the very clock time
+      // of the mark the run read.
+      const read = await row();
+      markRead = read?.markedAt ?? 0;
+      vi.useFakeTimers({ toFake: ["Date"], now: markRead });
+      try {
+        await mail(3);
+      } finally {
+        vi.useRealTimers();
       }
       const { threads } = dataOf(requests.at(-1));
       return answering({
@@ -5889,121 +5919,150 @@ describe("a person's Home brief", slow, () => {
       });
     });
 
-    // User A is marked first (t1 = base - 20s), then User B (t2 = base - 10s).
-    const base = Date.now();
-    const t1 = base - 20_000;
-    const t2 = base - 10_000;
-    await syncOneMail(
-      gmailA,
-      userA.userId,
-      addrA,
-      sourceA,
-      1,
-      "fifo-a-1",
-      "A mail one",
-      "thr-fifo-a-1"
-    );
+    await mail(1);
+    const since = Date.now() - 20_000;
     await env.DB.prepare(
-      "UPDATE home_brief_due SET due_at = ?, marked_at = ? WHERE user_id = ?"
+      "UPDATE home_brief_due SET due_at = ?1, marked_at = ?1 WHERE user_id = ?2"
     )
-      .bind(t1, t1, userA.userId)
+      .bind(since, userId)
       .run();
+    await mail(2);
+    const afterSecondMail = await row();
+    await drainDueHomeBriefs(env);
+    const { brief } = await person.api.home.brief();
 
-    await syncOneMail(
-      gmailB,
-      userB.userId,
-      addrB,
-      sourceB,
-      1,
-      "fifo-b-1",
-      "B mail one",
-      "thr-fifo-b-1"
-    );
-    await env.DB.prepare(
-      "UPDATE home_brief_due SET due_at = ?, marked_at = ? WHERE user_id = ?"
-    )
-      .bind(t2, t2, userB.userId)
-      .run();
-
-    // User A receives a second email later (t3 > t2): `due_at` must stay at `t1`
-    // while `marked_at` advances past `t2`.
-    await syncOneMail(
-      gmailA,
-      userA.userId,
-      addrA,
-      sourceA,
-      2,
-      "fifo-a-2",
-      "A mail two",
-      "thr-fifo-a-2"
-    );
-    const rowAAfterSecondMail = await env.DB.prepare(
-      "SELECT due_at AS dueAt, marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"
-    )
-      .bind(userA.userId)
-      .first<{ dueAt: number; markedAt: number }>();
-
-    // Tick 1 (capped to 1 brief): User A drains ahead of User B; a mid-refresh
-    // mark keeps User A's row from being deleted.
-    bumpMidRefresh = true;
-    const tick1 = new Date();
-    await drainDueHomeBriefs(env, tick1, 1);
-    const [briefAAfterTick1, briefBAfterTick1, rowAAfterTick1] =
-      await Promise.all([
-        userA.api.home.brief(),
-        userB.api.home.brief(),
-        env.DB.prepare(
-          "SELECT due_at AS dueAt, marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"
-        )
-          .bind(userA.userId)
-          .first<{ dueAt: number; markedAt: number }>(),
-      ]);
-
-    // Tick 2 (capped to 1 brief): User A hits cooldown and reschedules without
-    // consuming the brief slot, so User B drains in the same tick.
-    await drainDueHomeBriefs(env, new Date(tick1.getTime() + 1000), 1);
-    const [briefBAfterTick2, rowAAfterTick2, rowBAfterTick2] =
-      await Promise.all([
-        userB.api.home.brief(),
-        env.DB.prepare(
-          "SELECT due_at AS dueAt FROM home_brief_due WHERE user_id = ?"
-        )
-          .bind(userA.userId)
-          .first<{ dueAt: number }>(),
-        env.DB.prepare(
-          "SELECT due_at AS dueAt FROM home_brief_due WHERE user_id = ?"
-        )
-          .bind(userB.userId)
-          .first<{ dueAt: number }>(),
-      ]);
-
-    expect({
-      keptOldestDueAt: rowAAfterSecondMail?.dueAt === t1,
-      advancedMarkedAt: (rowAAfterSecondMail?.markedAt ?? 0) > t2,
-      userARefreshedFirst:
-        briefAAfterTick1.brief?.entries.map(({ text }) => text) ?? [],
-      userBStillWaitingAfterTick1: briefBAfterTick1.brief === null,
-      userARowKeptOnMidRefreshMark: rowAAfterTick1,
-      userBRefreshedOnTick2:
-        briefBAfterTick2.brief?.entries.map(({ text }) => text) ?? [],
-      userARescheduledPastCooldown:
-        (rowAAfterTick2?.dueAt ?? 0) >=
-        tick1.getTime() + homeBriefAutoMinIntervalMs,
-      userBRowDeletedAfterTick2: rowBAfterTick2 === null,
-      briefsAsked: asked().length,
-    }).toStrictEqual({
-      keptOldestDueAt: true,
-      advancedMarkedAt: true,
-      userARefreshedFirst: ["Reply on A mail two", "Reply on A mail one"],
-      userBStillWaitingAfterTick1: true,
-      userARowKeptOnMidRefreshMark: {
-        dueAt: t1,
-        markedAt: (readMark ?? 0) + 1,
-      },
-      userBRefreshedOnTick2: ["Reply on B mail one"],
-      userARescheduledPastCooldown: true,
-      userBRowDeletedAfterTick2: true,
-      briefsAsked: 2,
+    expect(afterSecondMail?.dueAt).toBe(since);
+    expect(afterSecondMail?.markedAt).toBeGreaterThan(since);
+    expect(brief?.entries.map(({ text }) => text)).toStrictEqual([
+      "Reply on Mail 2",
+      "Reply on Mail 1",
+    ]);
+    await expect(row()).resolves.toStrictEqual({
+      dueAt: since,
+      markedAt: markRead + 1,
     });
+  });
+
+  it("refreshes in the background only who signed in these last four days, and keeps the others due until they do", async () => {
+    await briefing(() => plainAnswer);
+    const back = await dueSince(60);
+    await env.DB.prepare("UPDATE accounts SET updated_at = ? WHERE user_id = ?")
+      .bind(Date.now() - 4 * 24 * 60 * 60_000, back.userId)
+      .run();
+    await drainDueHomeBriefs(env);
+    const away = await back.home();
+    await signedIn(idp, "microsoft", back.person);
+    await drainDueHomeBriefs(env);
+
+    expect(away).toStrictEqual({ refreshed: false, due: back.at });
+    await expect(back.home()).resolves.toStrictEqual({
+      refreshed: true,
+      due: null,
+    });
+  });
+
+  it("puts nobody first who looks at their feed within their cooldown", async () => {
+    const looking = await dueSince(-5);
+    await refreshHomeFirst(env, looking.userId);
+
+    await expect(looking.home()).resolves.toMatchObject({ due: looking.at });
+  });
+
+  it("refreshes everyone else due while one person's model call hangs", async () => {
+    const others = Promise.withResolvers<null>();
+    let answered = 0;
+    await briefing(async (requests) => {
+      const [asked] = dataOf(requests.at(-1)).threads;
+      if (asked?.text.includes("slow model") === true) {
+        await others.promise;
+      } else {
+        answered += 1;
+        if (answered === 7) {
+          others.resolve(null);
+        }
+      }
+      return plainAnswer;
+    });
+    const slowest = await dueSince(60, "Can you answer about the slow model?");
+    const people = [slowest];
+    for (let minutes = 7; minutes > 0; minutes -= 1) {
+      // oxlint-disable-next-line no-await-in-loop -- they sign in one after the other
+      people.push(await dueSince(minutes));
+    }
+    await drainDueHomeBriefs(env);
+
+    await expect(
+      Promise.all(people.map(async ({ home }) => await home()))
+    ).resolves.toStrictEqual(
+      people.map(() => ({ refreshed: true, due: null }))
+    );
+  });
+
+  it("puts off one whose object breaks off, and refreshes everyone else", async () => {
+    await briefing(() => plainAnswer);
+    const broken = await dueSince(60);
+    const other = await dueSince(1);
+    const at = new Date();
+    await drainDueHomeBriefs(
+      {
+        ...env,
+        // SAFETY: the same namespace with one person's refresh broken off.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        WORKSPACES: steeredObjects(env.WORKSPACES, {
+          refreshHome:
+            (own) =>
+            async (...args) => {
+              if (args[0] === broken.userId) {
+                throw new Error("The object broke off");
+              }
+              return await own(...args);
+            },
+        }) as typeof env.WORKSPACES,
+      },
+      () => at
+    );
+
+    await expect(broken.home()).resolves.toStrictEqual({
+      refreshed: false,
+      due: at.getTime() + homeBriefAutoMinIntervalMs,
+    });
+    await expect(other.home()).resolves.toStrictEqual({
+      refreshed: true,
+      due: null,
+    });
+  });
+
+  it("starts nobody new once a run's time is up, and whoever looked at their feed went first", async () => {
+    const people: Awaited<ReturnType<typeof dueSince>>[] = [];
+    for (let minutes = 12; minutes > 0; minutes -= 1) {
+      // oxlint-disable-next-line no-await-in-loop -- they sign in one after the other
+      people.push(await dueSince(minutes));
+    }
+    let at = new Date();
+    await briefing(() => {
+      at = new Date(at.getTime() + 2 * 60_000);
+      return plainAnswer;
+    });
+    const homes = async () =>
+      await Promise.all(people.map(async ({ home }) => await home()));
+    // The last in line.
+    const looking = people.at(-1);
+    await looking?.api.waiting.list();
+    // The feed does not wait for the move.
+    await vi.waitFor(async () => {
+      await expect(looking?.home()).resolves.toMatchObject({ due: 0 });
+    });
+    await drainDueHomeBriefs(env, () => at);
+    const afterFirst = await homes();
+    await drainDueHomeBriefs(env, () => at);
+
+    const done = { refreshed: true, due: null };
+    // One in each of the ten lanes had started.
+    expect(afterFirst).toStrictEqual(
+      people.map(({ at: since }, index) =>
+        index < 9 || index === 11 ? done : { refreshed: false, due: since }
+      )
+    );
+    await expect(homes()).resolves.toStrictEqual(people.map(() => done));
   });
 });

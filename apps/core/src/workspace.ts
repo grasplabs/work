@@ -107,7 +107,12 @@ import {
   homeSources,
   keptEventPayloads,
 } from "./db/workspace/schema.ts";
-import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
+import {
+  callObject,
+  chatSession,
+  CoreObject,
+  withOwnObject,
+} from "./durable-objects.ts";
 import {
   attachmentLifetime,
   pruneAttachments,
@@ -116,6 +121,7 @@ import {
   readAttachments,
 } from "./home-attachments.ts";
 import type { ReplyFiles } from "./home-attachments.ts";
+import type { AutoRefreshOutcome } from "./home-auto-refresh.ts";
 import {
   homeBriefAutoMinIntervalMs,
   homeBriefMailWindowMs,
@@ -3530,6 +3536,26 @@ export class Workspace extends CoreObject {
         ? { status: "claimed" }
         : { status: "busy", retryAt: now + 60_000 };
     });
+  }
+
+  /**
+   * Refreshes `personId`'s Home by `modelId`, for the clock's run
+   * (home-auto-refresh.ts): here, so each person's refresh is an invocation
+   * of its own, with its own D1 queries and subrequests.
+   */
+  async refreshHome(
+    personId: string,
+    modelId: string,
+    now: Date
+  ): Promise<AutoRefreshOutcome> {
+    this.#ownPersonal(personId);
+    const { autoRefreshHomeBrief } = await import("./home-auto-refresh.ts");
+    return await autoRefreshHomeBrief(
+      withOwnObject(this.env, this.ctx, this),
+      personId,
+      now,
+      modelId
+    );
   }
 
   /**

@@ -68,6 +68,7 @@ import { insertWhere } from "./db/insert-where.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
+import { refreshHomeFirst } from "./home-auto-refresh.ts";
 import { expired } from "./home-brief.ts";
 import { suiteOf } from "./home-calls.ts";
 import { shownEntry, shownPrepared } from "./home-choices.ts";
@@ -1670,10 +1671,10 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
   }
 
   async list(): Promise<WaitingFeed> {
-    return await withPerson(
-      this.#check,
-      async (person) => await feedOf(this.#env, this.#sources, person)
-    );
+    return await withPerson(this.#check, async (person) => {
+      waitUntil(refreshHomeFirst(this.#env, person.userId));
+      return await feedOf(this.#env, this.#sources, person);
+    });
   }
 
   async snooze(

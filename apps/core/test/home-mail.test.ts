@@ -18,7 +18,10 @@ import {
 import type { SourceReaders } from "../src/brain/index.ts";
 import { companyDayOf } from "../src/company-day.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
+import {
+  autoRefreshHomeBrief,
+  drainDueHomeBriefs,
+} from "../src/home-auto-refresh.ts";
 import { daysAround } from "../src/home-brief.ts";
 import { latestOf } from "../src/home-calls.ts";
 import { prepareCards } from "../src/home-drafts.ts";
@@ -131,6 +134,26 @@ const someoneWith = async (mails: readonly Mail[]) => {
   }
   await person.api.home.makeBrief();
   return { person, gmail, cards: await cardsOf(person) };
+};
+
+/** Someone whose Home is due, for `mail` in their own Gmail. */
+const dueWith = async (mail: Mail): Promise<Person> => {
+  const person = await signedInApi(idp, "user");
+  const gmail = await ownGmail(person);
+  await person.api.home.makeBrief();
+  await gmail.receive(mail);
+  await env.DB.prepare(
+    "INSERT INTO home_brief_due (user_id, due_at, marked_at) VALUES (?1, ?2, ?2)"
+  )
+    .bind(person.userId, Date.now())
+    .run();
+  return person;
+};
+
+/** The reply each card of `person`'s Home is prepared with. */
+const repliesOf = async (person: Person) => {
+  const { entries } = await objectOf(person).homeBriefForFeed(person.userId);
+  return entries.map(({ prepared }) => prepared?.reply);
 };
 
 /** What the card `id` is prepared with, as `answer` says; undefined when it isn't. */
@@ -1757,6 +1780,32 @@ describe("a mail card on Home", slow, () => {
       ).toStrictEqual([told]);
     }
   );
+
+  it("makes the replies of several people ready in one background run, side by side", async () => {
+    const both = Promise.withResolvers<null>();
+    let writing = 0;
+    const replyTo = draftsOf({
+      Contract: drafted("By Thursday."),
+      Quote: drafted("It does."),
+    });
+    await homeModel({
+      ...allWait("t1"),
+      draft: async (asked) => {
+        writing += 1;
+        if (writing === 2) {
+          both.resolve(null);
+        }
+        await both.promise;
+        return replyTo(asked);
+      },
+    });
+    const sam = await dueWith(contract);
+    const kim = await dueWith(quote);
+    await drainDueHomeBriefs(env);
+
+    await expect(repliesOf(sam)).resolves.toStrictEqual(["By Thursday."]);
+    await expect(repliesOf(kim)).resolves.toStrictEqual(["It does."]);
+  });
 
   it("keeps a prepared reply as it is while the messages before it slide out of what a refresh lists", async () => {
     const model = await homeModel({
