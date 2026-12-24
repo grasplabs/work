@@ -88,20 +88,22 @@ const accessOfPrincipals = (
     : undefined;
 };
 
-/** The principals the set of readers keyed `key` holds, each as written there: none for a key that isn't one. */
-const principalsHeld = (key: string): ReadonlySet<string> => {
+/** The principals `key` was written from ({@link keyOf}): undefined for text that isn't a key. */
+const principalsOfKey = (key: string) => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(key);
   } catch {
-    return new Set();
+    parsed = undefined;
   }
-  return new Set(
-    (keyPrincipalsSchema.safeParse(parsed).data ?? []).map((principal) =>
-      JSON.stringify(principal)
-    )
-  );
+  return keyPrincipalsSchema.safeParse(parsed).data;
 };
+
+/** The principals the set of readers keyed `key` holds, each as written there: none for text that isn't a key. */
+const principalsHeld = (key: string): ReadonlySet<string> =>
+  new Set(
+    (principalsOfKey(key) ?? []).map((principal) => JSON.stringify(principal))
+  );
 
 /**
  * Whether `access` names a principal the set of readers keyed `before`
@@ -138,17 +140,9 @@ export const narrowedAccess = (before: string, access: Access): Access => {
  * never read as someone's.
  */
 export const accessOfKey = (key: string): Access | undefined => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(key);
-  } catch {
-    return undefined;
-  }
-  const principals = keyPrincipalsSchema.safeParse(parsed);
-  if (!principals.success) {
-    return undefined;
-  }
-  const access = accessOfPrincipals(principals.data);
+  const principals = principalsOfKey(key);
+  const access =
+    principals === undefined ? undefined : accessOfPrincipals(principals);
   return access !== undefined && readerSetKeyOf(access) === key
     ? access
     : undefined;
