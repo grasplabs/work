@@ -55,8 +55,8 @@ const keptAs = (text: string): string | null => {
 /** The longest each detail may be, as core takes them (`billingSettingsSchema`). */
 const longest = { email: 254, company: 120, address: 500, vatNumber: 14 };
 
-/** What the person typed, by detail; none for one put back as it was. */
-type TypedDetails = Partial<Record<keyof typeof longest, string | undefined>>;
+/** What the person typed, by detail. */
+type TypedDetails = Partial<Record<keyof typeof longest, string>>;
 
 /** Saves the billing details `change` names; whether core took it. */
 export type SaveBilling = (
@@ -81,10 +81,7 @@ const EditBilling = ({
   const fieldOf = (detail: keyof TypedDetails) => ({
     maxLength: longest[detail],
     onValueChange: (value: string): void => {
-      setTyped((all) => ({
-        ...all,
-        [detail]: value === (billing[detail] ?? "") ? undefined : value,
-      }));
+      setTyped((all) => ({ ...all, [detail]: value }));
     },
     value: typed[detail] ?? billing[detail] ?? "",
   });
@@ -99,15 +96,20 @@ const EditBilling = ({
   };
   const save = async (): Promise<void> => {
     setFailure(undefined);
-    const done = await saveChange(
-      {
-        ...changed("email"),
-        ...changed("company"),
-        ...changed("address"),
-        ...changed("vatNumber"),
-      },
-      setFailure
+    const change = {
+      ...changed("email"),
+      ...changed("company"),
+      ...changed("address"),
+      ...changed("vatNumber"),
+    };
+    // A detail put back as it was is none of their changes, in a later save
+    // over what another admin made of it either.
+    setTyped(
+      Object.fromEntries(
+        Object.entries(typed).filter(([detail]) => detail in change)
+      )
     );
+    const done = await saveChange(change, setFailure);
     if (!done) {
       // Core's reason shows in the dialog, which stays open with what was typed.
       throw new Error("The billing details were not saved.");

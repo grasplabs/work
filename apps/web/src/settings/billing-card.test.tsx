@@ -77,9 +77,12 @@ const shown = async (): Promise<{
   changedElsewhere: (change: Partial<BillingSettings>) => void;
   /** Whether core's answers to changes it made are lost from now on. */
   loseAnswers: (lost: boolean) => void;
+  /** Holds core's answer to the next change it makes until it is settled. */
+  holdAnswer: () => PromiseWithResolvers<void>;
 }> => {
   let kept = first;
   let answerLost = false;
+  let held: PromiseWithResolvers<void> | undefined;
   const orgSettings = {
     billing: async (): Promise<BillingSettings> => await Promise.resolve(kept),
     // As core answers: the details as it keeps them now.
@@ -87,6 +90,9 @@ const shown = async (): Promise<{
       change: Partial<BillingSettings>
     ): Promise<BillingSettings> => {
       kept = { ...kept, ...change };
+      const answer = held;
+      held = undefined;
+      await answer?.promise;
       if (answerLost) {
         throw new Error("The connection dropped.");
       }
@@ -126,6 +132,10 @@ const shown = async (): Promise<{
     },
     loseAnswers: (lost) => {
       answerLost = lost;
+    },
+    holdAnswer: () => {
+      held = Promise.withResolvers();
+      return held;
     },
   };
 };
@@ -243,7 +253,7 @@ describe("Settings › Billing", () => {
 
     await press("Edit billing information");
     await fill("Billing email", "a");
-    await fill("Billing email", "");
+    await fill("Billing email", " ");
     await company("Acme BV");
     changedElsewhere({ email: "finance@acme.test" });
     loseAnswers(true);
@@ -271,6 +281,24 @@ describe("Settings › Billing", () => {
     await press("Save");
     loseAnswers(false);
     await company("Acme");
+    // Save says for a moment that it didn't work, and takes no press then.
+    await vi.waitFor(async () => {
+      await press("Save");
+    }, 4000);
+
+    expect(kept().company).toBe("Acme");
+  });
+
+  it("saves a detail put back while a save whose answer was lost still ran", async () => {
+    const { kept, holdAnswer } = await shown();
+
+    const answer = holdAnswer();
+    await press("Edit billing information");
+    await company("Acme BV");
+    await press("Save");
+    await company("Acme");
+    answer.reject(new Error("The connection dropped."));
+    await settled();
     // Save says for a moment that it didn't work, and takes no press then.
     await vi.waitFor(async () => {
       await press("Save");
