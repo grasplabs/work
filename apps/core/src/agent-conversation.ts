@@ -1518,12 +1518,14 @@ export class AgentConversation {
    * How turn `turnId` stands, for the chat of `personId`'s that asked it
    * (chat-ask-soul.ts): `works` until it ended, whatever it waits on; then
    * its last words, empty for none, whether it was cut off before it was
-   * done, and what they rest on.
+   * done, what they rest on, and what the turn cost, in US dollars.
    */
   async answerTo(
     personId: string,
     turnId: string
-  ): Promise<"works" | { text: string; cut: boolean; rests: Rests }> {
+  ): Promise<
+    "works" | { text: string; cut: boolean; rests: Rests; usd: number }
+  > {
     await this.ownedBy(personId);
     const active = await this.activeTurn();
     if (
@@ -1549,10 +1551,16 @@ export class AgentConversation {
     );
     const end = next === -1 ? answers.length : next;
     const answer = from === -1 ? undefined : answers[end - 1];
+    // As pi has it: what the chat shows of it comes a moment later.
+    const { cutOff, usd } = await this.work(async (harness) => ({
+      cutOff: await harness.cutOff(),
+      usd: await harness.spentIn(turnId),
+    }));
     return {
       text: answer?.text ?? "",
-      cut: this.shown.cutOff && answer !== undefined && end === answers.length,
+      cut: cutOff && answer !== undefined && end === answers.length,
       rests: this.#restsOn("everything"),
+      usd,
     };
   }
 
@@ -3918,7 +3926,7 @@ export class AgentConversation {
         this.#goesOnFrom(personId, goesOn),
         memberTakingTurn(this.#env, personId),
         this.#teammateFor(personId),
-        this.#soulsFor(chat),
+        isAskedKey(key) ? [] : this.#soulsFor(chat),
       ]);
       // Before anything is kept: a chat that holds all it may, or a file
       // the question names that the chat hasn't or another question

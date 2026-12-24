@@ -58,7 +58,9 @@ import { soulsOf } from "./teammate-access.ts";
 //   tool (chat-teammate.ts `helpersIn`).
 // - One question, or a mail that talks the model into it, starts hundreds of
 //   turns. A chat waits for a few at once and asks no more than {@link asksMost}
-//   in one turn, counted by the person's object, through any restart.
+//   in one turn, counted by the person's object, through any restart. What
+//   they cost counts with a turn nobody is there for, which ends at the same
+//   amount as without them (chat-harness.ts `unattendedMostUsd`).
 // - The call never ends. The other chat's own object says how it stands, and
 //   is asked again after {@link lookMs} whatever was lost on the way; every
 //   turn there ends by itself (chat-harness.ts `#watchdog`). One that waits on
@@ -113,6 +115,16 @@ const asleep = (asked: Asked, now: number) => ({
 
 const notReadable =
   "it rests on something that may only be read in the chat it was read in";
+
+/** What another chat's turn cost, as a call's result keeps it: the dollars alone, as its tokens are that chat's. */
+const costing = (total: number) => ({
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total },
+});
 
 /** Whether all of `reads` may be read in the chat of `scope` too. */
 const readableIn = async (
@@ -288,7 +300,7 @@ export const askSoul = (
       if (said === "works" && !late) {
         return asleep({ ...asked, woken: asked.woken + 1 }, api.now());
       }
-      return await callAs(
+      const result = await callAs(
         turn,
         api.callId,
         askSoulName,
@@ -340,6 +352,10 @@ export const askSoul = (
           };
         }
       );
+      // Counted with this turn's own (chat-harness.ts `#spent`).
+      return typeof said === "string"
+        ? result
+        : { ...result, usage: costing(said.usd) };
     },
     // The turn was stopped while the call waited: so is what it asked. Not
     // where a restart cut the call off before it first slept, which isn't

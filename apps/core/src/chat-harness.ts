@@ -430,6 +430,12 @@ export interface TurnRequest {
   continues?: {
     after?: EntryId;
   };
+  /**
+   * What the chat had cost before a turn nobody is there for, in US dollars,
+   * as the turn was claimed (`#submit`): what it may cost itself
+   * (`unattendedMostUsd`) counts from there.
+   */
+  spentBefore?: number;
   /** A chat others share, which reads only what they all may. */
   shared: boolean;
   /**
@@ -3088,9 +3094,13 @@ export class ChatHarness {
     // Where a continue's own entries begin: after the chat's newest now.
     const newest = continues ? await this.#newest() : undefined;
     const last = continues ? await this.#lastTurnInput() : undefined;
+    const counted: TurnRequest =
+      request.scope.unattended === true
+        ? { ...request, spentBefore: await this.#spent() }
+        : request;
     const kept: TurnRequest = continues
-      ? { ...request, continues: { ...request.continues, after: newest?.id } }
-      : request;
+      ? { ...counted, continues: { ...counted.continues, after: newest?.id } }
+      : counted;
     // Keep the prior accepted turn durably on `TurnDoc.previous` while this
     // turn is claimed and not yet submitted to pi, so a failure or restart
     // before submission restores what a continue or ask-again is held to.
@@ -3134,7 +3144,7 @@ export class ChatHarness {
       turn.waitedMs = 0;
     }, context);
     try {
-      return await this.#setUpAndSubmit(request, admitted);
+      return await this.#setUpAndSubmit(counted, admitted);
     } catch (error) {
       // A turn that never reached pi gives the one before it its record
       // back: a continue leaves the chat as cut off as it was, for the
@@ -3207,6 +3217,12 @@ export class ChatHarness {
     // asks it again (`withheld`).
     const { withheld } = await this.#setUpGuard(request.scope);
     await this.#withholdNow(withheld);
+    // What another chat handed over (chat-ask-soul.ts) is never put in again,
+    // nor for the first time, once what it rests on may no longer be read.
+    const { handed } = request.question;
+    if (!continues && handed !== undefined && withheld.includes(handed)) {
+      throw agentErrors.create("agent.history_revoked");
+    }
     const turn = this.#codeTurn(request);
     const { messages, entries, contributions } =
       await this.#conversation.context(context);
@@ -4825,13 +4841,27 @@ export class ChatHarness {
   }
 
   /**
-   * What the chat's model requests cost so far, in US dollars, as pi keeps
-   * it with each answer, through a restart too. All of it is the turn's
-   * where nobody was there: such a question is the first of its chat.
+   * What the chat cost so far, in US dollars, as pi keeps it with each answer
+   * and result, through a restart too: its own model requests, and the chats
+   * it asked for a part of its work (chat-ask-soul.ts).
    */
   async #spent(): Promise<number> {
-    const { models: spent } = await this.#harness.usage(context);
-    return Object.values(spent).reduce((sum, { cost }) => sum + cost.total, 0);
+    const { models: own, tools } = await this.#harness.usage(context);
+    return [...Object.values(own), ...Object.values(tools)].reduce(
+      (sum, { cost }) => sum + cost.total,
+      0
+    );
+  }
+
+  /**
+   * What turn `turnId`, which nobody is there for, cost so far, in US dollars:
+   * nothing once another took its place in the chat's record.
+   */
+  async spentIn(turnId: string): Promise<number> {
+    const request = await this.#requestNow();
+    return request?.turnId === turnId
+      ? (await this.#spent()) - (request.spentBefore ?? 0)
+      : 0;
   }
 
   /** What the turn's scripts and the model's own calls run with. */
@@ -4972,7 +5002,7 @@ export class ChatHarness {
         }
         if (
           scope.unattended === true &&
-          (await this.#spent()) >= unattendedMostUsd
+          (await this.spentIn(request.turnId)) >= unattendedMostUsd
         ) {
           throw agentErrors.create("agent.turn_spent");
         }
