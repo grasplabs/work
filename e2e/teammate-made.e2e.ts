@@ -76,13 +76,14 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   const page = await pageOf(member);
   const { main, press, field } = on(page);
 
+  // How a Soul comes into being is a film, which this run's machine draws too
+  // slowly: there are still pictures instead, from the first page on.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   // Nobody yet but Stephen, and one still to be made beside him.
   await page.goto("/teammates");
   const line = main.getByRole("list", { name: "My Souls" });
   await line.getByRole("link", { name: "New Soul", exact: true }).click();
-  // Only a name, and three answers: picked, or in their own words. How the
-  // Soul comes into being is a film, which this run's machine draws too slowly.
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  // Only a name, and three answers: picked, or in their own words.
   await field("What shall we call your new Soul?").fill("Ada");
   await page.keyboard.press("Enter");
   await press("Answers customer questions");

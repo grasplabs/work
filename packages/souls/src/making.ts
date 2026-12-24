@@ -36,6 +36,10 @@ const watchCardGone = (hear: () => void): (() => void) => {
   };
 };
 
+/** Asked here as well as on the page, which hears of it a moment later: the engine's own clock never starts then, and nothing live would ever be over. */
+const lessMotion = () =>
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const runSafe = async (run: () => Promise<boolean>): Promise<boolean> => {
   try {
     return await run();
@@ -56,7 +60,7 @@ export const mountMaking = (
     calm: boolean;
   }
 ): Making => {
-  const still = calm || cardGone();
+  const still = calm || lessMotion() || cardGone();
   const film = mount(host, {
     look: { stephen: worn(stephen) },
     theme: dark ? "dark" : "light",

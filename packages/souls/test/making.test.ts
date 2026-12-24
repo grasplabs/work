@@ -136,4 +136,16 @@ describe("making", () => {
       Promise.all([second.grow(1, mint), second.born(mint, false)])
     ).resolves.toStrictEqual([true, true]);
   });
+
+  it("answers at once where motion is turned off just before the page hears of it", async () => {
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    vi.spyOn(motion, "matches", "get").mockReturnValue(true);
+    vi.spyOn(window, "matchMedia").mockReturnValue(motion);
+    scene = mountMaking(prepareHost(), { dark: false, calm: false });
+    comeIntoView();
+    await scene.there;
+    await expect(
+      Promise.all([scene.grow(1, mint), scene.born(mint, false)])
+    ).resolves.toStrictEqual([true, true]);
+  });
 });
