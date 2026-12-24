@@ -187,6 +187,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           role: row.role,
           hue: row.hue,
           shape: row.shape,
+          variant: row.variant,
           outsideMail: row.outside_mail,
           starter: row.starter,
           playbook: book.body,

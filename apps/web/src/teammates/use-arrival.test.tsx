@@ -315,6 +315,7 @@ describe("a Soul on its own page", () => {
                 role: "Answers",
                 hue: "leaf",
                 shape: "oval",
+                variant: null,
                 starter: "answers",
                 ownerId: "user-1",
                 ownerName: "Anna",

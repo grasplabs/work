@@ -88,6 +88,7 @@ const ada: Public = {
   role: "Customer questions",
   hue: "leaf",
   shape: "oval",
+  variant: null,
   starter: "answers",
   ownerId: anna.userId,
   ownerName: anna.name,
@@ -271,6 +272,7 @@ const fakeCore = () => {
   /** The person's own mailboxes, off where none may send, and what they had core send. */
   let own: readonly Mailbox[] | "off" = boxes;
   const sends: Input<"approveSend">[] = [];
+  const updates: Input<"update">[] = [];
   const called = async (call: Call) => {
     asked.push(call);
     await held.get(call);
@@ -476,8 +478,9 @@ const fakeCore = () => {
         { state: "done", settled: { by: anna, at } }
       );
     },
-    update: async () => {
+    update: async (input) => {
       await called("update");
+      updates.push(input);
       return profile;
     },
   };
@@ -489,6 +492,7 @@ const fakeCore = () => {
     held,
     redrafts,
     sends,
+    updates,
     change,
     settle,
     move,
@@ -1669,6 +1673,36 @@ describe("teammates", () => {
     await until(() => {
       expect(buttonsNamed("Let Olga Park check")).toHaveLength(0);
     });
+  });
+
+  it("keeps the figure a Soul was made with as it is renamed, until another shape is chosen", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({ ...profile, variant: 7 });
+    await open(core, at1);
+    await openDetails();
+    await until(() => {
+      expect(inputOf("Name")?.value).toBe("Ada");
+    });
+    await writeIn(inputOf("Name"), "Mira");
+    await press("Save");
+    await until(() => {
+      expect(core.updates).toHaveLength(1);
+    });
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('input[type="radio"][aria-label="Cloud"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await press("Save");
+    await until(() => {
+      expect(core.updates).toHaveLength(2);
+    });
+    expect(core.updates).toMatchObject([
+      { profile: { name: "Mira", shape: "oval", variant: 7 } },
+      { profile: { shape: "cloud", variant: null } },
+    ]);
   });
 
   it("asks before leaving only while a name or look is changed", async () => {

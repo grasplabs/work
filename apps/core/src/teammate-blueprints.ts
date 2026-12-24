@@ -41,7 +41,7 @@ const markBlueprint = async (
   by: Identity,
   input: Input<"markBlueprint">
 ) => {
-  const { teammateId, name, role, hue, shape, starter } = publicOf(
+  const { teammateId, name, role, hue, shape, variant, starter } = publicOf(
     await live(env, by.userId, input, "owner", true)
   );
   if (!name || !role) {
@@ -53,11 +53,13 @@ const markBlueprint = async (
     role,
     hue,
     shape,
+    variant,
     starter,
     description: input.description,
     playbook: input.playbook,
   };
-  if (Object.values(soul).some(holdsKnownCredential)) {
+  const texts = [name, role, input.description, input.playbook];
+  if (texts.some(holdsKnownCredential)) {
     return refuse("credential_found");
   }
   const definition = canonicalText(soul);

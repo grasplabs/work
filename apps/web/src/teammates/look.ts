@@ -7,8 +7,8 @@ export type { Hue as Colour, Shape } from "@grasp-os/shared/teammates";
 
 // What a Soul can look like.
 
-/** The eight shapes: each is a figure of its own (packages/souls). */
-export const shapes: readonly Shape[] = [
+/** The eight shapes to choose from: each is a figure of its own (packages/souls). */
+export const shapes = [
   "orb",
   "oval",
   "squircle",
@@ -17,7 +17,8 @@ export const shapes: readonly Shape[] = [
   "hex",
   "cloud",
   "drop",
-];
+] as const satisfies readonly Shape[];
+export type DrawnShape = (typeof shapes)[number];
 
 /** The ten colours it can be drawn in. */
 export const colours: readonly Hue[] = [

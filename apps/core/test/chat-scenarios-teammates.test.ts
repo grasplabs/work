@@ -99,6 +99,7 @@ const profile: Extract<Input<"update">, { profile: unknown }>["profile"] = {
   role: "Answer Writer",
   hue: "leaf",
   shape: "oval",
+  variant: null,
   outsideMail: "review",
 };
 

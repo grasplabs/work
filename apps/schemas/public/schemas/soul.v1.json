@@ -38,7 +38,23 @@
         "triangle",
         "hex",
         "cloud",
-        "drop"
+        "drop",
+        "mountain",
+        "egg",
+        "square"
+      ]
+    },
+    "variant": {
+      "default": null,
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "starter": {

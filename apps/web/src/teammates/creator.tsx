@@ -390,6 +390,7 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       name,
       role: job?.role ?? lineIn(what, 120),
       ...lookFrom(key),
+      variant: null,
       starter: starter ?? "answers",
       playbook: [
         job?.playbook ?? what,
