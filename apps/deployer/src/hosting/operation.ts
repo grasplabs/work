@@ -1364,10 +1364,6 @@ export const startClientProvision = async (
       releaseId,
       again: releaseId === operation.releaseId,
     });
-    // Its change already started, as one that stopped part way: resumed.
-    if (started.change === operation.change) {
-      await resumedBy(db, actor, held, operation, now);
-    }
     return started.operationId;
   }
   await (operation.releaseId === releaseId
