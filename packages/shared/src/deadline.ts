@@ -64,14 +64,18 @@ export const deadline = (ms: number, caller?: AbortSignal): Deadline => {
 export interface IdleDeadline extends Deadline {
   /** Says the work made progress: the quiet starts again from now. */
   touch: () => void;
+  /** Whether the quiet ended the work, rather than its whole time or its caller. */
+  silent: () => boolean;
 }
 
 /**
  * Ends work once `idleMs` pass with no {@link IdleDeadline.touch}, or `ms`
  * pass in all, or when its caller cancels it: for work, such as a stream,
  * that may rightly take long but not go silent. Both count as time
- * running out (`timeout`). It looks at the quiet once per `idleMs` at
- * most, however often it is touched, and leaves no timer once cleared.
+ * running out (`timeout`); {@link IdleDeadline.silent} tells the quiet
+ * apart from the whole time or a caller. It looks at the quiet once per
+ * `idleMs` at most, however often it is touched, and leaves no timer once
+ * cleared.
  */
 export const idleDeadline = (
   idleMs: number,
@@ -91,10 +95,15 @@ export const idleDeadline = (
     }
   };
   handle = setTimeout(look, idleMs);
+  const signal = AbortSignal.any([total.signal, idle.signal]);
+  // `AbortSignal.any` keeps the first abort's reason, and each abort makes
+  // its own `DOMException`, so only silence matches `idle.signal.reason`.
+  const silent = () =>
+    idle.signal.aborted && signal.reason === idle.signal.reason;
   return {
-    signal: AbortSignal.any([total.signal, idle.signal]),
-    stopped: () =>
-      total.stopped() ?? (idle.signal.aborted ? "timeout" : undefined),
+    signal,
+    stopped: () => (silent() ? "timeout" : total.stopped()),
+    silent,
     touch: () => {
       last = Date.now();
     },

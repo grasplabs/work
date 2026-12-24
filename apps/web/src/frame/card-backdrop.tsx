@@ -1,6 +1,8 @@
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
+import { hashOf } from "../hash.ts";
+
 // The calm ground behind a card's picture (a skill's miniature sheet, an App's window, a memory's
 // or a source's page), one system for every card in Grasp so the cards of every page read as one
 // family. Something in use stands on one of eight airy Evergreen washes with one of four quiet
@@ -123,15 +125,6 @@ const styles = stylex.create({
       "repeating-radial-gradient(circle at 100% 0%, transparent 0 18px, light-dark(oklch(0.45 0.08 60 / 0.08), oklch(0.9 0.05 75 / 0.07)) 18px 19px)",
   },
 });
-
-/** A whole number from `seed`, the same for the same seed: arithmetic, so it stays in range. */
-const hashOf = (seed: string): number => {
-  let hash = 0;
-  for (const letter of seed) {
-    hash = (hash * 31 + (letter.codePointAt(0) ?? 0)) % 2_147_483_647;
-  }
-  return hash;
-};
 
 /** The item of `list` that `index` falls on, round and round. */
 const pick = <T,>(list: readonly [T, ...T[]], index: number): T =>

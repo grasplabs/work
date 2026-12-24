@@ -466,17 +466,25 @@ export const connectSocket = async (
 };
 
 /**
- * `model` answering as itself alone. For some Claude models pi names others
- * for Anthropic to answer with where the model declines, at other prices:
- * the model chosen is the one asked and paid for, or the call is declined.
+ * `model` as it was chosen, without what pi turns on by itself for Claude:
+ *
+ * - Other models for Anthropic to answer with where this one declines, at
+ *   other prices: the model chosen is the one asked and paid for, or the
+ *   call is declined.
+ * - Message threads: Anthropic would hold a chat's whole conversation until
+ *   up to an hour after its last use, outside zero data retention and with
+ *   no way to delete it. What is erased or taken back here would live on
+ *   there. So every request carries its conversation itself.
  */
-const withoutModelFallbacks = (model: ModelRef["catalog"]) => {
-  const { compat } = model;
-  if (compat === undefined || !("allowedFallbackModels" in compat)) {
+const asChosen = (model: ModelRef["catalog"]) => {
+  if (model.api !== "anthropic-messages") {
     return model;
   }
-  const { allowedFallbackModels: _others, ...own } = compat;
-  return { ...model, compat: own };
+  const { allowedFallbackModels: _others, ...compat } = {
+    allowedFallbackModels: undefined,
+    ...model.compat,
+  };
+  return { ...model, compat: { ...compat, supportsMessageThreads: false } };
 };
 
 /**
@@ -500,7 +508,7 @@ export const connectRoute = (
   return {
     transport: "connect",
     model: {
-      ...withoutModelFallbacks(ref.catalog),
+      ...asChosen(ref.catalog),
       api,
       baseUrl: base.replace(/\/+$/u, ""),
     },

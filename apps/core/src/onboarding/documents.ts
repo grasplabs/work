@@ -248,12 +248,7 @@ export const shareDocument = async (
     answered = await models(env).call({
       model,
       system: instructions(input.locale, teams),
-      messages: [
-        {
-          role: "user",
-          content: `<document name="${tidy(input.name, 160).replaceAll('"', "'")}">\n${trimmed}\n</document>\n\nThis document was just shared. Write down what it is about.`,
-        },
-      ],
+      input: `<document name="${tidy(input.name, 160).replaceAll('"', "'")}">\n${trimmed}\n</document>\n\nThis document was just shared. Write down what it is about.`,
       schema: answerSchema,
       timeoutMs: readingTimeoutMs,
       purpose: "onboarding.document",

@@ -1065,6 +1065,68 @@ describe("AI providers in connect", () => {
       expect(refusals).toStrictEqual(["stored", "stored", "stored"]);
       expect(sent).toStrictEqual([]);
     });
+
+    it("refuses a request to Anthropic on any key that asks for message threads, while other betas go on untouched", async () => {
+      const anthropicUrl = "https://api.anthropic.com/v1/messages?beta=true";
+      const withKey = connect({
+        ANTHROPIC_API_KEY: "test-platform-anthropic-key-0001",
+      });
+      await withKey.saveAiProviderKey(
+        orgScope,
+        { provider: "anthropic", key: newKey() },
+        byAdmin
+      );
+      const personal = await savePersonalKey(
+        "first",
+        newKey(),
+        null,
+        "anthropic"
+      );
+      const toAnthropic = (beta: string) =>
+        modelRequest(anthropicUrl, {
+          headers: {
+            "x-api-key": aiCredentialPlaceholder,
+            "anthropic-beta": beta,
+          },
+        });
+      const ask = async (beta: string, scope: Partial<ModelGrantScope> = {}) =>
+        refusalOf(
+          await withKey.modelFetch(
+            toAnthropic(beta),
+            await grantFor({
+              provider: "anthropic",
+              host: "api.anthropic.com",
+              ...scope,
+            })
+          )
+        );
+
+      const refusals = await Promise.all([
+        ask("message-threads-2026-08-12", { credential: "platform" }),
+        ask(
+          "fine-grained-tool-streaming-2025-05-14,  Message-Threads-2026-08-12 "
+        ),
+        ask("MESSAGE-THREADS", {
+          credential: "personal",
+          userId: "first",
+          keyId: personal.id,
+          revision: personal.revision,
+        }),
+      ]);
+      const otherBeta =
+        "fine-grained-tool-streaming-2025-05-14, interleaved-thinking-2025-05-14";
+      const allowed = await ask(otherBeta);
+
+      expect({
+        refusals,
+        allowed,
+        sentBetas: sent.map(({ headers }) => headers["anthropic-beta"]),
+      }).toStrictEqual({
+        refusals: ["stored", "stored", "stored"],
+        allowed: "sent",
+        sentBetas: [otherBeta],
+      });
+    });
   });
 
   describe("a model request connect sends", () => {

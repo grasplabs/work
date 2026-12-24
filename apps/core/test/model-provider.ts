@@ -67,6 +67,15 @@ const command = async (
   await response.body?.cancel();
 };
 
+/** The model a JSON request body asked for, if it named one. */
+const requestedModel = (body: unknown): string | undefined =>
+  typeof body === "object" &&
+  body !== null &&
+  "model" in body &&
+  typeof body.model === "string"
+    ? body.model
+    : undefined;
+
 /**
  * Answers the bridged request `id`, which asked at `url`, with `reply`:
  * whether that was an answer, rather than a refusal or none.
@@ -74,7 +83,8 @@ const command = async (
 const answerOrNot = async (
   id: string,
   url: string,
-  reply: ProviderReply
+  reply: ProviderReply,
+  model?: string
 ): Promise<boolean> => {
   if ("hang" in reply) {
     // No answer: the request waits until its caller goes away.
@@ -97,7 +107,7 @@ const answerOrNot = async (
     ]);
     return false;
   }
-  const events = eventsFor(url, reply);
+  const events = eventsFor(url, reply, model);
   if (events === undefined) {
     await command(id, [{ status: 404, body: { error: "No such route" } }]);
     return false;
@@ -505,10 +515,16 @@ export const answeringProvider = async (
   const answered: (string | undefined)[] = [];
   const answerWith = async (
     taken: BridgedRequest,
-    reply: ProviderReply
+    reply: ProviderReply,
+    model?: string
   ): Promise<void> => {
     if (
-      await answerOrNot(taken.id, `https://${taken.host}${taken.path}`, reply)
+      await answerOrNot(
+        taken.id,
+        `https://${taken.host}${taken.path}`,
+        reply,
+        model
+      )
     ) {
       answered.push(
         new Headers(taken.headers).get("x-request-id") ?? undefined
@@ -522,6 +538,7 @@ export const answeringProvider = async (
     } catch {
       ({ body } = taken);
     }
+    const model = requestedModel(body);
     // Stephen's request sorting answers apart from the test's script, as
     // it isn't part of the turn the script is written for.
     if (isStephenRequests(body)) {
@@ -531,7 +548,8 @@ export const answeringProvider = async (
         taken,
         judging
           ? (stephenJudgeReplies.shift() ?? answeredIt)
-          : (stephenRequestReplies.shift() ?? sortsNothing)
+          : (stephenRequestReplies.shift() ?? sortsNothing),
+        model
       );
       return;
     }
@@ -539,7 +557,7 @@ export const answeringProvider = async (
       arrangementCalls.push(body);
       const queued = arrangementReplies.shift() ?? arrangesNothing;
       const reply = typeof queued === "function" ? await queued() : queued;
-      await answerWith(taken, reply);
+      await answerWith(taken, reply, model);
       return;
     }
     const controller = new AbortController();
@@ -560,7 +578,8 @@ export const answeringProvider = async (
         taken,
         answerAnalysis === undefined
           ? (analysisReplies.shift() ?? literalSearch)
-          : await answerAnalysis(analysis)
+          : await answerAnalysis(analysis),
+        model
       );
       return;
     }
@@ -572,7 +591,7 @@ export const answeringProvider = async (
         body,
         signal: controller.signal,
       });
-      await answerWith(taken, titleReplies.shift() ?? noTitle);
+      await answerWith(taken, titleReplies.shift() ?? noTitle, model);
       return;
     }
     requests.push({
@@ -591,7 +610,8 @@ export const answeringProvider = async (
       reply ?? {
         status: 500,
         body: { error: "The fake provider has no reply left" },
-      }
+      },
+      model
     );
   };
   /** Answers `taken`, or refuses it when its scripted reply failed to come. */
