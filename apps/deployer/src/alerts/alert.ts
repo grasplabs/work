@@ -20,8 +20,8 @@
  * (two releases that recovered, one card listing both), but an
  * organization's are told on their own, each linked to its Setup. A
  * channel that refuses a message, or can't send yet, is
- * tried again at the next run, up to `MAX_ATTEMPTS` runs, then given up
- * on, logged. Nothing here
+ * tried again for a day, backing off (`dueAt`), then given up on, logged.
+ * Nothing here
  * ever throws into what called it: an import or a rollout never fails
  * for an alert.
  */
@@ -46,10 +46,8 @@ import type { AlertFacts, AlertOrganization } from "./message.ts";
 import { factsOf, messageOf } from "./message.ts";
 import {
   channelOffSchema,
-  noticeDueAt,
   noticeKey,
   noticeKinds,
-  noticeLifetimeMs,
   stableChangeSchema,
 } from "./notice.ts";
 import type { AlertSender } from "./senders.ts";
@@ -218,8 +216,24 @@ const bounded = (event: AlertEvent): AlertEvent => {
   return alertEventSchema.parse(fields);
 };
 
-/** How many cron runs try a channel that refuses a message before giving up on it. */
-export const MAX_ATTEMPTS = 5;
+/** How long a change is tried before it's given up on: a day. */
+const lifetimeMs = 24 * 60 * 60 * 1000;
+
+const minuteMs = 60_000;
+
+/**
+ * When a change recorded at `changedAt` that `attempts` runs tried is due
+ * again: at once, then after 1, 2, 4 … minutes, at most an hour between
+ * tries, so a channel that's down for hours still gets it, and its
+ * service isn't pressed every minute meanwhile.
+ */
+const dueAt = (changedAt: Date, attempts: number): number => {
+  let due = changedAt.getTime();
+  for (let tried = 0; tried < attempts; tried += 1) {
+    due += Math.min(2 ** tried, 60) * minuteMs;
+  }
+  return due;
+};
 
 /**
  * When `event`, a failure, is told though what it's about fails already:
@@ -472,11 +486,11 @@ interface Delivery {
   /** The channels it still has to tell, and those its failure reached. */
   pending: readonly AlertChannel[];
   told: Set<AlertChannel>;
-  /** The channels that refused it or can't send yet: tried next run. */
+  /** The channels that refused it or can't send yet: tried again when due. */
   left: AlertChannel[];
   /** Changed since this run read it: left whole to the next run. */
   changed: boolean;
-  /** A notice not due yet (`noticeDueAt`): left whole to its time. */
+  /** Not due again yet (`dueAt`): left whole to its time. */
   waiting: boolean;
 }
 
@@ -620,8 +634,7 @@ const tellGroup = async (
 
 /**
  * What's left of `delivery` once each channel had its turn: the channels
- * that refused it, for the next run, until `MAX_ATTEMPTS` runs tried (a
- * notice: for a day, `noticeLifetimeMs`), then given up on. A
+ * that refused it, tried again for a day (`lifetimeMs`), then given up on. A
  * change that recovered is gone once told, and so is one that can't be
  * read and told no channel. Saved only while the row still holds this
  * change.
@@ -631,13 +644,9 @@ const settle = async (
   { row, left, facts }: Delivery,
   now: Date
 ): Promise<void> => {
-  const attempts = row.attempts + 1;
   const notice = facts !== null && noticeKinds.has(facts.event.kind);
   const givenUp =
-    left.length > 0 &&
-    (notice
-      ? now.getTime() - row.changedAt.getTime() >= noticeLifetimeMs
-      : attempts >= MAX_ATTEMPTS);
+    left.length > 0 && now.getTime() - row.changedAt.getTime() >= lifetimeMs;
   if (givenUp) {
     log.error("alerts.given_up", { key: row.key, channels: left.join(",") });
   }
@@ -651,32 +660,29 @@ const settle = async (
     ? db.delete(alerts).where(still)
     : db
         .update(alerts)
-        .set({ pending: JSON.stringify(pending), attempts })
+        .set({ pending: JSON.stringify(pending), attempts: row.attempts + 1 })
         .where(still));
 };
 
 /**
- * Whether `delivery` is a notice not due again yet at `now`
- * (`noticeDueAt`). One past its day is tried once more, then given up on
- * (`settle`).
+ * Whether change `row` isn't due again yet at `now` (`dueAt`). One past
+ * its day is tried once more, then given up on (`settle`).
  */
-const isWaiting = ({ facts, row }: Delivery, now: Date): boolean =>
-  facts !== null &&
-  noticeKinds.has(facts.event.kind) &&
-  now.getTime() < noticeDueAt(row.changedAt, row.attempts) &&
-  now.getTime() - row.changedAt.getTime() < noticeLifetimeMs;
+const isWaiting = (row: typeof alerts.$inferSelect, now: Date): boolean =>
+  now.getTime() < dueAt(row.changedAt, row.attempts) &&
+  now.getTime() - row.changedAt.getTime() < lifetimeMs;
 
 /**
  * Tells the channels that are on and set up of each recorded change they
  * haven't been told yet: a pass at the end of each cron run, one run at a
  * time (the `alerts` lease, src/db/lease.ts), so runs that overlap never
  * send a change twice. A channel switched off since is passed over; one
- * that isn't set up, or can't be read just now, keeps the change for the
- * next run. Changes of one kind go in one message (`groupsOf`), and each
- * message on its own: one that fails is logged and the rest go on, its
- * changes left to the next run. A notice (src/alerts/notice.ts) goes to
- * every channel set up, switched on or not, and is tried for a day,
- * backing off. Never throws.
+ * that refuses it, isn't set up, or can't be read just now, keeps the
+ * change, tried for a day, backing off. Changes of one kind go in one
+ * message (`groupsOf`), and each message on its own: one that fails is
+ * logged and the rest go on, its changes left to the next run. A notice
+ * (src/alerts/notice.ts) goes to every channel set up, switched on or not.
+ * Never throws.
  */
 export const deliverAlerts = async (
   env: Env,
@@ -708,7 +714,7 @@ export const deliverAlerts = async (
         }
       }
       for (const delivery of deliveries) {
-        delivery.waiting = isWaiting(delivery, now);
+        delivery.waiting = isWaiting(delivery.row, now);
       }
       const passes: {
         channel: AlertChannel;

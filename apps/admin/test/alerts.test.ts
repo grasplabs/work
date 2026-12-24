@@ -3,11 +3,7 @@ import { env } from "cloudflare:workers";
 import { DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  alert,
-  deliverAlerts,
-  MAX_ATTEMPTS,
-} from "../../deployer/src/alerts/alert.ts";
+import { alert, deliverAlerts } from "../../deployer/src/alerts/alert.ts";
 import { sendTestAlert } from "../../deployer/src/alerts/channels.ts";
 import type { DiscordEmbed } from "../../deployer/src/alerts/discord.ts";
 import { adminDatabase } from "../../deployer/src/db/act.ts";
@@ -191,7 +187,7 @@ const runImport = async (now: Date) => {
 };
 
 /** Delivers as the cron's runs do, with the refusals it logs kept out of the test output. */
-const deliver = async (on: Env = env) => {
+const deliver = async (on: Env = env, now = new Date()) => {
   const warnings = vi.spyOn(console, "warn").mockImplementation(() => {
     // Refusals are logged; the tests read what each channel got.
   });
@@ -199,7 +195,7 @@ const deliver = async (on: Env = env) => {
     // Giving up is logged too.
   });
   try {
-    await deliverAlerts(on);
+    await deliverAlerts(on, now);
   } finally {
     warnings.mockRestore();
     errors.mockRestore();
@@ -479,7 +475,7 @@ CREATE TABLE t (id TEXT);`,
     await deliver();
     const before = discord.posts.length;
     await withWebhook();
-    await deliver();
+    await deliver(env, new Date(Date.now() + 61_000));
 
     expect({ before, after: titlesOf(discord.posts) }).toStrictEqual({
       before: 0,
@@ -717,8 +713,9 @@ CREATE TABLE t (id TEXT);`,
 
     await deliver();
     discord.answer = () => new Response(null, { status: 204 });
-    await deliver();
-    await deliver();
+    const later = new Date(Date.now() + 61_000);
+    await deliver(env, later);
+    await deliver(env, later);
 
     expect({
       redirects: discord.redirects,
@@ -1025,28 +1022,51 @@ CREATE TABLE t (id TEXT);`,
     });
   });
 
-  it("tries a channel that refuses again at the next run, up to its attempts, while the other channel is told once", async () => {
+  it("tries a channel that refuses for a day, backing off, while the other channel is told once", async () => {
     const mail = mailbox();
     await withWebhook();
     await switchChannel("mail", true);
     await switchChannel("discord", true);
     discord.answer = () => new Response("busy", { status: 500 });
-    await alert(db, {
-      kind: "import_failed",
-      releaseId: "26.11.2",
-      message: "Something failed",
-      retryAt: Date.now() + 50_000,
-    });
+    const at = new Date(Date.UTC(2026, 10, 30, 9, 0));
+    const hours = (n: number) => new Date(at.getTime() + n * 3_600_000);
+    const pending = async () =>
+      await db.select({ pending: alerts.pending }).from(alerts);
+    await alert(
+      db,
+      {
+        kind: "deploy_failed",
+        clientId: "told-later",
+        releaseId: "26.11.2",
+        code: "probe_failed",
+      },
+      at
+    );
 
-    for (let run = 0; run < MAX_ATTEMPTS + 2; run += 1) {
+    for (let minute = 0; minute <= 10; minute += 1) {
       // oxlint-disable-next-line no-await-in-loop -- runs in order
-      await deliver(mail.env);
+      await deliver(mail.env, hours(minute / 60));
     }
+    const triedInTenMinutes = discord.posts.length;
+    await deliver(mail.env, hours(23));
+    const beforeADay = await pending();
+    await deliver(mail.env, hours(25));
 
     expect({
       mail: mail.sent.length,
-      discord: discord.posts.length,
-    }).toStrictEqual({ mail: 1, discord: MAX_ATTEMPTS });
+      triedInTenMinutes,
+      beforeADay,
+      afterADay: await pending(),
+      tried: discord.posts.length,
+    }).toStrictEqual({
+      mail: 1,
+      // At 0, 1, 3 and 7 minutes.
+      triedInTenMinutes: 4,
+      beforeADay: [{ pending: '["discord"]' }],
+      // Given up on; it still fails, so the same failure isn't told again.
+      afterADay: [{ pending: "[]" }],
+      tried: 6,
+    });
   });
 
   it("sends a change once when runs overlap, and leaves it to the next run while another delivers", async () => {
@@ -1311,7 +1331,6 @@ CREATE TABLE t (id TEXT);`,
     );
     discord.answer = () => new Response("down", { status: 503 });
     const minutes = (n: number) => new Date(at.getTime() + n * 60_000);
-    // Discord is down for well over the five runs other alerts get.
     for (const n of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
       // oxlint-disable-next-line no-await-in-loop -- one run after another
       await deliverAlerts(mail.env, minutes(n));
