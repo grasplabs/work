@@ -194,7 +194,7 @@ const requestJson = async (
     await response.body?.cancel();
     throw new ProviderError(provider, "http", response.status);
   }
-  const json = await boundedText(response, maxBytes).catch(() => {
+  const json = await boundedText(response.body, maxBytes).catch(() => {
     throw new ProviderError(provider, "network");
   });
   if (json === undefined) {
@@ -426,7 +426,7 @@ const classifyAgentBadRequest = async (
   response: Response
 ): Promise<ProviderFailure> => {
   try {
-    const body = await boundedText(response, 4096);
+    const body = await boundedText(response.body, 4096);
     if (
       body !== undefined &&
       rejectedAgentKey.safeParse(JSON.parse(body)).success

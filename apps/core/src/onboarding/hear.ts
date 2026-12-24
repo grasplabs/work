@@ -9,12 +9,12 @@ import {
 import type { HearAnswer } from "@grasp-os/shared/interview-hear";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
+import { boundedBytes } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
 import { errorResponse } from "../errors.ts";
 import { models } from "../models.ts";
 import type { Listening } from "../models.ts";
-import { boundedBytes } from "../request-body.ts";
 import { transcriptionModel } from "../transcription.ts";
 import { interviewCaller } from "./interview-caller.ts";
 import {

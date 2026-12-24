@@ -5,6 +5,7 @@ import {
   brainStoreErrors,
 } from "@grasp-os/shared/brain-exports";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
+import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
@@ -14,7 +15,6 @@ import { organizationId } from "../auth/auth.ts";
 import { identify } from "../auth/identity.ts";
 import { errorResponse } from "../errors.ts";
 import { isOwnOrigin } from "../own-origin.ts";
-import { boundedText, jsonOf } from "../request-body.ts";
 import { routeMember } from "../staff-audit.ts";
 import {
   brainExportFile,

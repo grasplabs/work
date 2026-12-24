@@ -32,6 +32,7 @@ import {
   connectVersionPath,
   provisionProbePath,
 } from "@grasp-os/shared/provision-probe";
+import { boundedBytes } from "@grasp-os/shared/request-body";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 
 import { adminCommandResponse } from "./admin-command.ts";
@@ -76,7 +77,6 @@ import {
   connectVersionResponse,
   provisionProbeResponse,
 } from "./provision-probe.ts";
-import { boundedBytes } from "./request-body.ts";
 import { webIconResponse } from "./web-icons.ts";
 import {
   runFileResponse,

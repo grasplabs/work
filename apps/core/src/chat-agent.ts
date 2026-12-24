@@ -44,6 +44,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { chatPictureTypes, isChatPictureType } from "@grasp-os/shared/chat";
 import type { ChatPictureType } from "@grasp-os/shared/chat";
 import { toBase64 } from "@grasp-os/shared/encoding";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 import { z } from "zod";
 
@@ -94,7 +95,6 @@ import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
 import { noUsage } from "./models.ts";
-import { jsonOf } from "./request-body.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
 // sections of its system prompt and the hooks that keep what a chat can no

@@ -69,7 +69,7 @@ export const verifyEnrollment = async (
       await response.body?.cancel();
       return false;
     }
-    const body = await boundedText(response, 16_384);
+    const body = await boundedText(response.body, 16_384);
     return (
       body !== undefined &&
       verified.safeParse(JSON.parse(body)).data?.hostname ===
