@@ -1,3 +1,5 @@
+import { supported, takePlace } from "#engine/theatre.js";
+
 // The graphics card can go, and come back, at any time. While it is gone
 // nothing is drawn, shown or asked for; what asked stays, and is drawn once
 // it is back (engine/theatre.js). Whoever shows a Soul is told here, so that
@@ -13,6 +15,8 @@ export const onCard = (hear: (here: boolean) => void): void => {
 export const there = async (): Promise<void> => {
   await back?.promise;
 };
+/** Whether the graphics card is gone just now. */
+export const cardGone = (): boolean => back !== null;
 
 /** It went, or what it is to draw with doesn't run on it, which is as good as gone. */
 export const goes = (): void => {
@@ -31,13 +35,25 @@ const comes = () => {
   }
 };
 
-/** The one canvas everything is painted on, as soon as something was. */
-let painted: EventTarget | undefined;
-/** Hears the card go and come back from the first picture on. */
-export const hearCard = ({ canvas }: WebGL2RenderingContext): void => {
-  if (painted !== canvas) {
-    painted = canvas;
-    canvas.addEventListener("webglcontextlost", goes);
-    canvas.addEventListener("webglcontextrestored", comes);
+let watched = false;
+/** Hears the card go and come back, as soon as anything is to be drawn: everything on a page is painted on one canvas. */
+export const watchCard = (): void => {
+  if (watched || !supported()) {
+    return;
   }
+  watched = true;
+  // Its only turn to paint is where it is handed that canvas.
+  const seat = takePlace({
+    names: () => [],
+    paint: ({ painter: { gl } }) => {
+      gl.canvas.addEventListener("webglcontextlost", goes);
+      gl.canvas.addEventListener("webglcontextrestored", comes);
+      seat.leave();
+    },
+    failed: () => {
+      goes();
+      seat.leave();
+    },
+  });
+  seat.ask();
 };

@@ -4,7 +4,7 @@
 import { supported } from "#engine/theatre.js";
 import { mountThinking } from "#engine/think.js";
 
-import { goes } from "./card.ts";
+import { goes, watchCard } from "./card.ts";
 import { silver } from "./design.ts";
 import type { HeadName, SoulDesign } from "./design.ts";
 
@@ -52,6 +52,7 @@ export const mountHead = (
     { soul, palette: lids < 1 ? silver : colours },
     { seed, front: true, lids, eyes: false, outputs }
   );
+  watchCard();
   let performs = false;
   return {
     get act() {

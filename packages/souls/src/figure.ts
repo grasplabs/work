@@ -11,7 +11,7 @@ import { fine, takePlace, warm } from "#engine/theatre.js";
 import type { Brush } from "#engine/theatre.js";
 import { hold, release } from "#engine/who.js";
 
-import { goes, hearCard } from "./card.ts";
+import { cardGone, goes, watchCard } from "./card.ts";
 import { silver } from "./design.ts";
 import type { SoulDesign } from "./design.ts";
 import { createBearing, rounds } from "./doing.ts";
@@ -58,8 +58,8 @@ export interface Lender {
   };
   /** It is out: until it is back nobody draws it here. */
   lend: () => void;
-  /** It is back, and stands here as it stood. `drawn`: told once it can be seen here again. */
-  back: (drawn: () => void) => void;
+  /** It is back, and stands here as it stood. `drawn`: told once it can be seen here again, or where it can't be for now. */
+  back: (drawn?: () => void) => void;
 }
 export const lenders = new WeakMap<HTMLCanvasElement, Lender>();
 
@@ -72,8 +72,8 @@ export interface Figure {
   /** It is drawn, and at ease: nothing plays, it looks at nobody and its eyes are open, or it sleeps. */
   readonly settled: boolean;
   wave: () => void;
-  /** Has it come in so; undefined: it stands there at once. */
-  enter: (entrance: Entrance | undefined) => void;
+  /** Has it come in so; omitted or undefined: it stands there at once. */
+  enter: (entrance?: Entrance) => void;
   /** Looks that way, from -1 to 1 each, as much as `on` says. */
   look: (x: number, y: number, on: number) => void;
   /** Turns into another, before one's eyes: new colours run over it, and in a new shape it springs up. `once`, it just is the other. */
@@ -113,11 +113,14 @@ export const mountFigure = (
     doing: first = "idle",
     pure = false,
     ground: under = "page",
+    onDrawn,
   }: {
     seed?: number;
     doing?: Doing;
     pure?: boolean;
     ground?: Ground;
+    /** Told once its first picture is there. */
+    onDrawn?: () => void;
   } = {}
 ): Figure => {
   const host = canvas.parentElement ?? canvas;
@@ -171,8 +174,17 @@ export const mountFigure = (
   let gone = false;
   /** It plays somewhere else (hug.ts). */
   let lent = false;
+  /** Its first picture has been told. */
+  let told = false;
   /** Who waits for it to be drawn here again. */
   let waits: (() => void) | undefined;
+  /** Tells who waits. While it is painted, that is as soon as this round of pictures is there. */
+  const answer = () => {
+    if (waits !== undefined) {
+      queueMicrotask(waits);
+      waits = undefined;
+    }
+  };
 
   const bearing = createBearing();
   let loud = 0;
@@ -199,7 +211,6 @@ export const mountFigure = (
     if (soul === undefined || lent) {
       return;
     }
-    hearCard(brush.painter.gl);
     // As sharp as the screen, and a small one on a coarse screen as sharp as on a fine one.
     const { devicePixelRatio: dpr } = window;
     let sharp = dpr >= 1.5 || wide > 380 ? min(2.5, dpr) : 2;
@@ -223,9 +234,14 @@ export const mountFigure = (
       reach: ground.reach,
       sides: ground.sides,
     });
-    if (waits !== undefined) {
-      queueMicrotask(waits);
-      waits = undefined;
+    answer();
+    if (!told) {
+      told = true;
+      queueMicrotask(() => {
+        if (!gone) {
+          onDrawn?.();
+        }
+      });
     }
     const larger = `scale(${more.join(",")})`;
     if (shown !== larger) {
@@ -277,9 +293,14 @@ export const mountFigure = (
       act = null;
       canvas.width = 1;
       canvas.height = 1;
+      answer();
     },
-    failed: goes,
+    failed: () => {
+      goes();
+      answer();
+    },
   });
+  watchCard();
 
   /** Whom it was the engine may forget, once it is the other one through and through. */
   const settle = () => {
@@ -318,6 +339,9 @@ export const mountFigure = (
       reframe(Infinity);
       settle();
       seat.ask();
+      if (wanted !== name) {
+        void turn(once);
+      }
       return;
     }
     if (entrance === undefined && soul.playing !== null) {
@@ -421,9 +445,12 @@ export const mountFigure = (
       lent = false;
       owed = 0;
       soul?.lead(lead);
-      waits = drawn;
       ease();
+      waits = drawn;
       seat.ask();
+      if (!seat.live || cardGone()) {
+        answer();
+      }
     },
   });
 
@@ -464,9 +491,15 @@ export const mountFigure = (
       }
     },
     enter: (next) => {
+      const cut = entering && next !== entrance;
       entrance = next;
       entering = false;
       ease();
+      if (cut && soul !== undefined) {
+        seat.drop(soul);
+        make();
+        seat.ask();
+      }
     },
     become: (next, once) => {
       its = next;
@@ -523,6 +556,7 @@ export const mountFigure = (
       gone = true;
       lenders.delete(canvas);
       seat.leave(soul);
+      answer();
     },
   };
 };

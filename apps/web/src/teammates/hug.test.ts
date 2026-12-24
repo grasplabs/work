@@ -302,4 +302,60 @@ describe("Stephen's hug", () => {
     press(460);
     expect(opened.mock.calls).toStrictEqual([["finn"]]);
   });
+
+  it("ends once, and at once, where it is stopped while they go home", async () => {
+    await stand(four);
+    const first = hug(["finn", "stephen", "mila", "noor"]);
+    await pass(300, () => out().length > 0);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    await pass(4);
+    first?.stop();
+    expect(out()).toStrictEqual([]);
+    expect(picture()).toBeNull();
+    // Their picture would have been gone by now.
+    await pass(30);
+    expect(ended).toHaveBeenCalledOnce();
+  });
+
+  it.each(["it", "the figures"])(
+    "ends where the page goes away at a press, %s first",
+    async (first) => {
+      await stand(four);
+      const all = hug(["finn", "stephen", "mila", "noor"]);
+      await pass(300, () => out().length > 0);
+      press(460);
+      const goes = [
+        () => {
+          all?.stop();
+        },
+        () => {
+          for (const figure of figures) {
+            figure.stop();
+          }
+        },
+      ];
+      for (const go of first === "it" ? goes : goes.toReversed()) {
+        go();
+      }
+      expect(picture()).toBeNull();
+      await pass(30);
+      expect(ended).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("ends where one of them leaves the line, and hears no key or press after it", async () => {
+    await stand(four);
+    hug(["finn", "stephen", "mila", "noor"]);
+    await pass(300, () => out().length > 0);
+    scroller.querySelector("[data-place=mila]")?.remove();
+    figures[2]?.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(out()).toStrictEqual([]);
+    expect(picture()).toBeNull();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    press(460);
+    await pass(30);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(opened).not.toHaveBeenCalled();
+  });
 });

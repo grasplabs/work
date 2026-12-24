@@ -2028,6 +2028,22 @@ describe("Home", () => {
     });
   });
 
+  it("speaks for the group when an active Soul joins Stephen in the heap", async () => {
+    await openHome({
+      items: [],
+      teammates: {
+        list: async () =>
+          await Promise.resolve({
+            items: [adaAt(1), { ...adaAt(1), state: "paused" }],
+            next: null,
+          }),
+      },
+    });
+    await vi.waitFor(() => {
+      expect(heap()?.textContent).toBe("We'll wait here for the next task.");
+    });
+  });
+
   it("brings back just the reminders due while Home stays open and when the tab returns", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     vi.setSystemTime(at);
