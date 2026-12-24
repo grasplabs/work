@@ -70,6 +70,7 @@ import { quoteOf, withQuote } from "./quote.ts";
 import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 import type { SoulAsking } from "./soul-asks.tsx";
 import { ChatSources } from "./sources.tsx";
+import { Speaker, speakerRoom } from "./speaker.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import { BoundBadge, useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
@@ -571,13 +572,19 @@ const useOwnAsked = (
 };
 
 /** What the Soul the chat is with says before the person's first question. */
-const Hello = ({ name }: { name: string }) => (
-  <Bubble variant="tinted">
-    <BubbleContent>
-      <Trans>Hi, I’m {name}. What can I help you with?</Trans>
-    </BubbleContent>
-  </Bubble>
-);
+const Hello = ({ soul }: { soul: Soul }) => {
+  const { name } = soul;
+  return (
+    <div {...stylex.props(speakerRoom)}>
+      <Speaker look={soul} name={name} />
+      <Bubble variant="tinted">
+        <BubbleContent>
+          <Trans>Hi, I’m {name}. What can I help you with?</Trans>
+        </BubbleContent>
+      </Bubble>
+    </div>
+  );
+};
 
 /**
  * Who says the same over what was asked, once it is known that the thread
@@ -628,7 +635,7 @@ const Greeting = ({
 }) => {
   const said = useSaidBefore(chatId);
   return said === undefined ? (
-    <Hello name={soul.name} />
+    <Hello soul={soul} />
   ) : (
     <MadeTalk said={said} soul={soul} />
   );

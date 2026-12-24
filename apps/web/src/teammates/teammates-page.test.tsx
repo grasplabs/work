@@ -818,6 +818,12 @@ const asksName = "What shall we call your new Soul?";
 const asksWay =
   "How do you do that today? Tell it as you would to a new colleague.";
 
+/** The heads of whoever speaks as a Soul is made. */
+const speakers = () => [
+  ...document.querySelectorAll<HTMLElement>("[role=log] button[aria-label]"),
+];
+const names = () => speakers().map((each) => each.getAttribute("aria-label"));
+
 describe("teammates", () => {
   beforeEach(() => {
     vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
@@ -2807,6 +2813,36 @@ describe("teammates", () => {
       expect(pageText()).toContain("Hi, I’m Mila.");
     });
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
+  });
+
+  it("shows who says what by their head, and the name of who is pressed", async () => {
+    wantStillness();
+    const core = fakeCore();
+    core.teammates.create = async ({ name }) =>
+      await Promise.resolve({ ...profile, name });
+    await open(core, "?view=new");
+    expect(names()).toStrictEqual(["Stephen"]);
+    await act(async () => {
+      speakers()[0]?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(document.querySelector("[role=tooltip]")?.textContent).toBe(
+        "Stephen"
+      );
+    });
+    await say(asksName, "Mila");
+    await say(
+      "Mila, that’s a good name. What should Mila do for you?",
+      "Answer my mail"
+    );
+    await say(asksWay, "Short and warm");
+    await say("One last thing. When should Mila ask you first?", "About money");
+    await until(() => {
+      expect(names().at(-1)).toBe("Mila");
+    });
+    // Once for each time they speak: twice in a row is one turn.
+    expect(names().filter((name) => name === "Mila")).toHaveLength(1);
   });
 
   it("goes on in the Soul's own chat, with what was written there until then", async () => {

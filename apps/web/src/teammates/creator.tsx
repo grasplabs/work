@@ -95,6 +95,10 @@ const styles = stylex.create({
     colorScheme: "dark",
     "--damsko-background": "#110f33",
     "--damsko-card": "#1a1842",
+    "--damsko-muted-foreground": "#a9a6cf",
+    // The send button while there is nothing to send.
+    "--damsko-mint-deep": "#cfcaf5",
+    "--damsko-bubble-tinted": "#2d2a63",
     "--damsko-primary": "#f0ecff",
     "--damsko-primary-hover": "#fff",
     "--damsko-primary-disabled": "rgb(240 236 255 / 14%)",
@@ -978,6 +982,7 @@ const Talk = ({
                   by={by}
                   fresh
                   key={nth}
+                  lasts={by === "you" ? 0 : words.split(" ").length * PACE}
                   name={speakerOf(said, nth, name)}
                   soul={look}
                 >
