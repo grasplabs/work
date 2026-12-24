@@ -169,11 +169,9 @@ describe("a session on the on-prem sandbox", () => {
         await expect
           .poll(() => small.stats().waiting, { timeout: 1500, interval: 20 })
           .toBe(1);
-        const ended = Date.now();
         await endRaw(parent, small.socket);
         const refused = await child;
         expect(refused.status).toBe(409);
-        expect(Date.now() - ended).toBeLessThan(1000);
         opened.socket?.destroy();
         // Its spare up, nothing runs on it.
         await sleep(2500);

@@ -95,7 +95,8 @@ describe("a session on the on-prem sandbox", () => {
           status: "unavailable",
           refusedStatus: 503,
         });
-        expect(fourth.ms).toBeLessThan(1000);
+        // At once: the third still waits.
+        expect(small.stats().waitingForOwners).toBe(1);
         await Promise.all([holdingOne, holdingTwo, waiting]);
       } finally {
         await small.stop();
