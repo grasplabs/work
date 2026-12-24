@@ -222,13 +222,32 @@ export const revokeAtProvider = async (
   );
 
 /**
- * The active connections that hold `connection`'s grant now, where its
- * provider's grant is the account's (`accountWideGrant`): connections of
- * the same account at a provider of the same group. By the account's ID,
+ * The connections of `connection`'s account, as SQL: by the account's ID,
  * or, where either side has none recorded, its email, so a Google account
  * named only by its address is still found; never by email between two
- * different IDs. None where each token is a
- * grant of its own: revoking the old one ends nothing new.
+ * different IDs, which are two accounts whatever address each once had.
+ * Undefined where it names no account (its person was erased).
+ */
+const sameAccountAs = ({
+  accountId,
+  accountEmail,
+}: ConnectionRow): SQL | undefined =>
+  or(
+    accountId === null ? undefined : eq(connections.accountId, accountId),
+    accountEmail === null
+      ? undefined
+      : and(
+          sql`lower(${connections.accountEmail}) = lower(${accountEmail})`,
+          accountId === null ? undefined : isNull(connections.accountId)
+        )
+  );
+
+/**
+ * The active connections that hold `connection`'s grant now, where its
+ * provider's grant is the account's (`accountWideGrant`): connections of
+ * the same account (`sameAccountAs`) at a provider of the same group. None
+ * where each token is a grant of its own: revoking the old one ends
+ * nothing new.
  */
 const liveOnSameGrant = async (
   env: Env,
@@ -240,20 +259,7 @@ const liveOnSameGrant = async (
   if (group === undefined) {
     return [];
   }
-  const { accountId, accountEmail } = connection;
-  // An email names the account only where one side has no ID: two
-  // different IDs are two accounts, whatever address each once had.
-  const sameEmail =
-    accountEmail === null
-      ? undefined
-      : and(
-          sql`lower(${connections.accountEmail}) = lower(${accountEmail})`,
-          accountId === null ? undefined : isNull(connections.accountId)
-        );
-  const sameAccount = or(
-    accountId === null ? undefined : eq(connections.accountId, accountId),
-    sameEmail
-  );
+  const sameAccount = sameAccountAs(connection);
   if (sameAccount === undefined) {
     return [];
   }
@@ -343,13 +349,13 @@ const signInOpen = async (
 /**
  * The active connections that may hold the grant `connection` had: the same
  * connection connected again in place, or another of the same account at
- * the same provider (by its ID, or its email where an ID is missing).
+ * the same provider (`sameAccountAs`).
  */
 export const connectedAgain = async (
   env: Env,
   connection: ConnectionRow
 ): Promise<{ id: string }[]> => {
-  const { accountId, accountEmail } = connection;
+  const sameAccount = sameAccountAs(connection);
   return await drizzle(env.DB)
     .select({ id: connections.id })
     .from(connections)
@@ -358,17 +364,9 @@ export const connectedAgain = async (
         eq(connections.status, "active"),
         or(
           eq(connections.id, connection.id),
-          and(
-            eq(connections.provider, connection.provider),
-            or(
-              accountId === null
-                ? undefined
-                : eq(connections.accountId, accountId),
-              accountEmail === null
-                ? undefined
-                : sql`lower(${connections.accountEmail}) = lower(${accountEmail})`
-            )
-          )
+          sameAccount === undefined
+            ? undefined
+            : and(eq(connections.provider, connection.provider), sameAccount)
         )
       )
     );

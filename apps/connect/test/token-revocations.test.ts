@@ -222,6 +222,36 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
     });
   });
 
+  it("still lists such a revoke while others are connected at its provider: one under the same address, and anyone once its person is erased", async () => {
+    const person = someone();
+    const { connectionId } = await connected(person);
+    // Another account that has the same address.
+    const other = await connected(someone());
+    await env.DB.prepare(
+      "UPDATE connections SET account_email = (SELECT account_email FROM connections WHERE id = ?) WHERE id = ?"
+    )
+      .bind(connectionId, other.connectionId)
+      .run();
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET sealed = 'changed at rest' WHERE connection_id = ?"
+    )
+      .bind(connectionId)
+      .run();
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    await exports.default.disconnect({ person, connectionId });
+    logged.mockRestore();
+    const before = await listedFor(connectionId);
+    await exports.default.erasePersonal({ ownerUserId: person.userId });
+
+    expect({
+      before,
+      erased: await listedFor(connectionId),
+    }).toMatchObject({
+      before: [{ state: "given_up", reason: "unreadable" }],
+      erased: [{ state: "given_up", reason: "unreadable" }],
+    });
+  });
+
   it("lists for an admin the grant of a connection that has to sign in again as its tokens don't open, until it did", async () => {
     const person = someone();
     const { account, connectionId } = await connected(person);
