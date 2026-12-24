@@ -22,11 +22,10 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { onceMoreIfDropped } from "../core-connection.ts";
-import type { Repeat } from "../core-connection.ts";
 import { CoreDroppedError } from "../core-dropped-error.ts";
 import { formatDay } from "../format.ts";
 import { Route } from "../routes/_shell.brain.interviews.tsx";
+import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
 
 // Brain › Interviews, on what core answers the company's admin
@@ -194,7 +193,7 @@ const fakeOf = (over: Partial<Fake> = {}): Fake => ({
 
 /** Core's connection dropping under a change. */
 const dropped = (): never => {
-  throw new CoreDroppedError(new Error("The socket closed"));
+  throw droppedUnder();
 };
 
 /** Lets every pending promise and render settle. */
@@ -268,12 +267,7 @@ const opened = (
     },
   };
   const core = {
-    withSession: async <T,>(
-      run: (reached: typeof session) => Promise<T>,
-      _onReady?: unknown,
-      repeat: Repeat = {}
-    ): Promise<T> =>
-      await onceMoreIfDropped(async () => await run(session), repeat),
+    withSession: withSessionOn(session),
     // Out of reach until asked again by hand: no connection comes back.
     connected: false,
     onConnected: () => () => {

@@ -1231,8 +1231,8 @@ msgid "{liveLabel} is live"
 msgstr "{liveLabel} is live"
 
 #: src/brain/interview-teams.tsx
-msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
-msgstr "{mailed, plural, one {Je herinnering ging naar # persoon} other {Je herinnering ging naar # mensen}} {teams, plural, one {in # team.} other {in # teams.}}"
+msgid "{mailed, plural, one {{teams, plural, one {Your reminder went to {people} person in # team.} other {Your reminder went to {people} person in # teams.}}} other {{teams, plural, one {Your reminder went to {people} people in # team.} other {Your reminder went to {people} people in # teams.}}}}"
+msgstr "{mailed, plural, one {{teams, plural, one {Je herinnering ging naar {people} persoon in # team.} other {Je herinnering ging naar {people} persoon in # teams.}}} other {{teams, plural, one {Je herinnering ging naar {people} mensen in # team.} other {Je herinnering ging naar {people} mensen in # teams.}}}}"
 
 #: src/chat/call-foot.tsx
 msgid "{make}: {what}"
@@ -2272,7 +2272,7 @@ msgstr "{teams, plural, one {# team} other {# teams}}"
 
 #: src/brain/brain.ts
 msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# piece of work} other {# pieces of work}}"
-msgstr "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# uitspraak} other {# uitspraken}}, {candidates, plural, one {# stuk werk} other {# stukken werk}}"
+msgstr ""
 
 #: src/brain/brain.ts
 msgid "{teams, plural, one {Employee interviews from # team} other {Employee interviews from # teams}}"

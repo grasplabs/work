@@ -43,7 +43,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import { changeFailureText, CoreDroppedError } from "../core-dropped-error.ts";
-import { formatDay, formatList } from "../format.ts";
+import { formatDay, formatList, formatNumber } from "../format.ts";
 import { RowAlert, SettingsGroup } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
@@ -432,16 +432,20 @@ interface Outcome {
 const OutcomeLines = ({ outcome }: { outcome: Outcome }) => {
   const { t } = useLingui();
   const { mailed, teams } = outcome;
+  const people = formatNumber(mailed);
   return (
     <>
       {teams === 0 ? null : (
         <RowAlert variant="success">
           {t`${plural(mailed, {
-            one: "Your reminder went to # person",
-            other: "Your reminder went to # people",
-          })} ${plural(teams, {
-            one: "in # team.",
-            other: "in # teams.",
+            one: plural(teams, {
+              one: `Your reminder went to ${people} person in # team.`,
+              other: `Your reminder went to ${people} person in # teams.`,
+            }),
+            other: plural(teams, {
+              one: `Your reminder went to ${people} people in # team.`,
+              other: `Your reminder went to ${people} people in # teams.`,
+            }),
           })}`}
         </RowAlert>
       )}
