@@ -71,9 +71,9 @@ export class ChatState extends DurableObject {
   }
 
   /**
-   * Whether the object was ever written, or not since it was cleared. A
-   * read of one that wasn't answers without making its tables: nothing
-   * would wake the object to clear them again.
+   * Whether the object's tables exist: it was written, and not cleared
+   * since. A read of one without them answers without making them, as
+   * nothing would wake the object to clear them again.
    */
   private isStored(): boolean {
     this.hasTables ||=
@@ -317,7 +317,7 @@ export class ChatState extends DurableObject {
       )
       .one().rows;
     if (holds === 0) {
-      // Drops the tables too: the next call makes them again.
+      // Drops the tables too: the next write makes them again.
       await this.ctx.storage.deleteAll();
       this.hasTables = false;
     }
