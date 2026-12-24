@@ -421,6 +421,7 @@ export interface RoutineClaim {
 /** Why a routine couldn't ask when it was due, the last of `inARow` times. */
 export interface RoutineRefusal {
   code: string;
+  /** When it was last tried. */
   at: number;
   inARow: number;
 }
@@ -431,6 +432,8 @@ export const routines = sqliteTable("routines", {
   teammateId: text("teammate_id").$type<Key["teammateId"]>().notNull(),
   name: text().notNull(),
   task: text().notNull(),
+  /** Of `task`, the words its person typed themselves (routines.ts `typedInTask`). */
+  typed: text().notNull().default(""),
   days: text().$type<RoutineDays>().notNull(),
   /** Local time in `time_zone`, `08:00`. */
   time: text().notNull(),

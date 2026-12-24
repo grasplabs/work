@@ -157,6 +157,7 @@ import {
   personOfWorkspace,
 } from "./personal-workspace.ts";
 import { Routines } from "./routines.ts";
+import type { AskedRoutine } from "./routines.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 
 export type Chat = typeof chats.$inferSelect;
@@ -2336,15 +2337,16 @@ export class Workspace extends CoreObject {
     return this.#routines.list(teammateId);
   }
 
-  /** Makes or changes `personId`'s own routine: whether it is new. */
+  /** Makes or changes `personId`'s own routine, as `asked` for in a chat or not (routines.ts `save`): whether it is new. */
   async saveRoutine(
     personId: string,
     said: RoutineInput,
     by: AuditActor,
+    asked?: AskedRoutine,
     now = Date.now()
   ): Promise<boolean> {
     this.#ownPersonal(personId);
-    return await this.#routines.save(said, by, now);
+    return await this.#routines.save(said, by, asked, now);
   }
 
   routineTeammate(personId: string, id: string): Routine["teammateId"] {

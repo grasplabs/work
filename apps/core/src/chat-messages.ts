@@ -35,6 +35,8 @@ import type {
 } from "@grasp-os/shared/chat";
 import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
 import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
+import { routineAnswerSchema } from "@grasp-os/shared/routines";
+import type { RoutineAnswer } from "@grasp-os/shared/routines";
 import { thinkingStepSchema } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import { z } from "zod";
@@ -43,6 +45,7 @@ import {
   isDedicatedTool,
   proposeAddMcpName,
   proposeConnectAppName,
+  proposeRoutineName,
   rememberName,
   showThinkingName,
   writeAppPlanName,
@@ -105,6 +108,15 @@ const connectorProposalOf = (
   }
   const proposal = chatConnectionProposalSchema.safeParse(message.details);
   return proposal.success ? proposal.data : undefined;
+};
+
+/** The routine a Soul proposed and what the person said to it (chat-routines.ts), for the chat's line. */
+const routineOf = (message: ToolResultMessage): { routine?: RoutineAnswer } => {
+  if (message.toolName !== proposeRoutineName || message.isError) {
+    return {};
+  }
+  const answer = routineAnswerSchema.safeParse(message.details);
+  return answer.success ? { routine: answer.data } : {};
 };
 
 const webPagesOf = (message: ToolResultMessage) => {
@@ -544,6 +556,7 @@ export const chatMessageOf = (
       ...(thinking === undefined ? {} : { thinking }),
       ...(saved === undefined ? {} : { saved }),
       ...(connectorProposal === undefined ? {} : { connectorProposal }),
+      ...routineOf(message),
       ...webPagesOf(message),
     };
   }

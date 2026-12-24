@@ -71,6 +71,7 @@ import m0068 from './0068_retire_memory_uses.sql';
 import m0069 from './0069_chat_company_brain.sql';
 import m0070 from './0070_drop_chat_company_brain.sql';
 import m0071 from './0071_crazy_photon.sql';
+import m0072 from './0072_new_beyonder.sql';
 
   export default {
     journal,
@@ -146,7 +147,8 @@ m0067,
 m0068,
 m0069,
 m0070,
-m0071
+m0071,
+m0072
     }
   }
   

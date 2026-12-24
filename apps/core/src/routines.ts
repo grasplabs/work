@@ -4,7 +4,11 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import { nextRoutineTime, routinesOnMax } from "@grasp-os/shared/routines";
+import {
+  nextRoutineTime,
+  routinesOnMax,
+  saysTheSame,
+} from "@grasp-os/shared/routines";
 import type {
   Routine,
   RoutineInput,
@@ -24,6 +28,7 @@ import {
 import { drizzle } from "drizzle-orm/durable-sqlite";
 
 import { nameableRole } from "./auth/identity.ts";
+import { typedKeysOf } from "./chat-addresses.ts";
 import { routineKeyPrefix } from "./chat-entries.ts";
 import { routines } from "./db/workspace/schema.ts";
 import type { RoutineClaim } from "./db/workspace/schema.ts";
@@ -55,6 +60,12 @@ import type { Workspace } from "./workspace.ts";
 //   over joins it and is answered by the same rules; what they type after
 //   is a question like any other. Nothing it reads can make or change a
 //   routine.
+// - A web address its person typed in a chat may be visited without a yes
+//   (chat-addresses.ts), here every day with nobody there. Its question is
+//   theirs, but a Soul may have written its words, and a mail the Soul had
+//   read may have named the address (chat-routines.ts). So a routine keeps
+//   which of its words its person typed (`typedInTask`), and its question says
+//   so: a visit to any other address waits in its chat for their yes.
 // - It asks twice. A due time is claimed in one write, which moves the
 //   next time on and names the new chat it will ask in. The chat, its
 //   start and its question all go by that name, so asking again after a
@@ -101,6 +112,35 @@ interface Own {
   startChat: Workspace["startChat"];
   send: Workspace["send"];
 }
+
+/** A change a Soul proposed and its person said yes to, in a chat. */
+export interface AskedRoutine {
+  /** The routine as the card showed it before; null for a new one. */
+  was: RoutineInput | null;
+  /** What they wrote in that chat. */
+  said: string;
+}
+
+/**
+ * Of `task`, what its person typed: all of it as long as no Soul wrote in
+ * it, else the words they had written in a chat, each as an address is told
+ * by (`typedKeysOf`). What they add in the form to a Soul's words counts for
+ * nothing: beside those, no address is surely theirs.
+ */
+const typedInTask = (
+  task: string,
+  was: { task: string; typed: string } | undefined,
+  asked: AskedRoutine | undefined
+): string => {
+  if (task === was?.task) {
+    return was.typed;
+  }
+  if (asked === undefined && was?.typed === was?.task) {
+    return task;
+  }
+  const theirs = typedKeysOf(`${asked?.said ?? ""} ${was?.typed ?? ""}`);
+  return [...typedKeysOf(task)].filter((key) => theirs.has(key)).join(" ");
+};
 
 export class Routines {
   readonly #env: Env;
@@ -166,22 +206,42 @@ export class Routines {
     }
   }
 
-  /** Keeps `said` as `by` says it, never for another Soul than before: whether it is new. */
+  /**
+   * Keeps `said` as `by` says it, never for another Soul than before:
+   * whether it is new. `asked` for in a chat, only as a change of one that
+   * still says what its card showed, or as a new one: a yes given again, as
+   * its answer was lost, does nothing twice, nor undoes what its person
+   * changed since.
+   */
   async save(
     said: RoutineInput,
     by: AuditActor,
+    asked: AskedRoutine | undefined,
     now: number
   ): Promise<boolean> {
+    const from = asked?.was;
     const next = nextRoutineTime(said, new Date(now)) ?? refuse("invalid");
     const made = this.#storage.transactionSync(() => {
       const was = this.#get(said.id);
-      if (was !== undefined && was.teammateId !== said.teammateId) {
+      if (
+        was === undefined
+          ? from !== null && from !== undefined
+          : was.teammateId !== said.teammateId
+      ) {
         refuse("not_found");
       }
       if (was === undefined) {
         this.#requireRoom(said.id);
+      } else if (from === null || saysTheSame(was, said)) {
+        return false;
+      } else if (from !== undefined && !saysTheSame(was, from)) {
+        refuse("routine_changed");
       }
-      const kept = { ...said, nextAt: was?.nextAt === null ? null : next };
+      const kept = {
+        ...said,
+        typed: typedInTask(said.task, was, asked),
+        nextAt: was?.nextAt === null ? null : next,
+      };
       this.#db
         .insert(routines)
         .values(kept)
@@ -330,7 +390,7 @@ export class Routines {
       );
     for (const { id, claim } of claimed.slice(0, asksPerAlarm)) {
       // oxlint-disable-next-line no-await-in-loop -- one question at a time, as each starts a chat
-      await this.#try(person, id, claim);
+      await this.#try(person, id, claim, now);
     }
     await this.arm();
   }
@@ -356,7 +416,12 @@ export class Routines {
     );
   }
 
-  async #try(person: string, id: string, claim: RoutineClaim): Promise<void> {
+  async #try(
+    person: string,
+    id: string,
+    claim: RoutineClaim,
+    askedAt: number
+  ): Promise<void> {
     const { at, chatId } = claim;
     const tries = claim.tries + 1;
     // Counted first, so a try that takes the object down counts too.
@@ -385,7 +450,12 @@ export class Routines {
       const key = `${routineKeyPrefix}${chatId}`;
       const by = { type: "system" } as const;
       this.#own.startChat(chatId, person, { key, title: now.name, about, by });
-      await this.#own.send(chatId, person, { text: now.task, about }, key);
+      await this.#own.send(
+        chatId,
+        person,
+        { text: now.task, typed: now.typed, about },
+        key
+      );
       this.#storage.transactionSync(() => {
         // It asked, also where it was switched off or removed meanwhile.
         this.#settle(id, chatId, { claim: null, refused: null, chatId });
@@ -393,11 +463,12 @@ export class Routines {
       });
       this.#own.deliver();
     } catch (error) {
-      this.#refused(person, id, { at, chatId, tries }, error);
+      // As of now, not of when it was due: what its person set aside meanwhile was the answer before.
+      this.#refused(person, id, { at: askedAt, chatId, tries }, error);
     }
   }
 
-  /** Keeps why a try failed, once this due time is not tried again. */
+  /** Keeps why the try at `at` failed, once this due time is not tried again. */
   #refused(
     person: string,
     id: string,

@@ -22,6 +22,7 @@ import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -45,7 +46,7 @@ import {
   readChatFile,
   storedAs,
 } from "./chat-file-store.ts";
-import type { TurnRequest } from "./chat-harness.ts";
+import type { AskKind, TurnRequest } from "./chat-harness.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
 import { withFiles } from "./chat-messages.ts";
 import { saidOf, snippetOf } from "./chat-search.ts";
@@ -1398,7 +1399,7 @@ export class ChatSession extends ConversationObject {
       waiting:
         !running &&
         (conversation.write.get() !== undefined ||
-          conversation.waitsOnWebSearch()),
+          conversation.asks() !== undefined),
       cutOff: conversation.shown.cutOff,
       ...(about === undefined ? {} : { about }),
       planMode: conversation.binding.mode() === "plan",
@@ -2008,16 +2009,18 @@ export class ChatSession extends ConversationObject {
     const held = conversation.heldStep(userId);
     // Of a kind with no bound, its first page is sent, and how many more wait.
     const more: ChatWaits["more"] = {};
+    const asked = async (kind: AskKind) => {
+      if (conversation.asks() !== kind) {
+        return [];
+      }
+      const ask = await conversation.work(
+        async (harness) => await harness.heldAsk(userId)
+      );
+      return ask?.kind === kind ? [ask] : [];
+    };
     const readers: Record<ChatWaitingKind, () => Promise<ChatWaiting[]>> = {
-      webSearch: async () => {
-        if (!conversation.waitsOnWebSearch()) {
-          return [];
-        }
-        const item = await conversation.work(
-          async (harness) => await harness.heldWebSearch(userId)
-        );
-        return item ? [{ kind: "webSearch", item }] : [];
-      },
+      webSearch: async () => await asked("webSearch"),
+      routine: async () => await asked("routine"),
       step: async () => {
         const step = await held;
         return step === null ? [] : [{ kind: "step", item: step }];
@@ -2072,6 +2075,7 @@ export class ChatSession extends ConversationObject {
     };
     const kinds: readonly ChatWaitingKind[] = [
       "webSearch",
+      "routine",
       "step",
       "action",
       "appWrite",
@@ -2292,6 +2296,18 @@ export class ChatSession extends ConversationObject {
     await this.conversation.ownChat(personId);
     await this.conversation.work(async (harness) => {
       await harness.decideWebSearch(personId, id, approve);
+    });
+  }
+
+  async decideRoutine(
+    by: Identity,
+    id: string,
+    approve: boolean,
+    timeZone: string
+  ): Promise<void> {
+    await this.conversation.ownChat(by.userId);
+    await this.conversation.work(async (harness) => {
+      await harness.decideRoutine(by, id, approve, timeZone);
     });
   }
 

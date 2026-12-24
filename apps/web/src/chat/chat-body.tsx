@@ -299,7 +299,11 @@ const heldStepsOf = (
  * call of the step that holds it waits, not one already being sent.
  */
 const changeWaitsIn = (waits: ChatWaits | undefined): boolean => {
-  if (waits?.waiting.some(({ kind }) => kind === "webSearch") === true) {
+  if (
+    waits?.waiting.some(
+      ({ kind }) => kind === "webSearch" || kind === "routine"
+    ) === true
+  ) {
     return true;
   }
   const steps = waits === undefined ? undefined : waitingOf(waits, "step");
@@ -322,6 +326,7 @@ const nothingWaits = ({ waits }: Pick<ChatView, "waits">): boolean =>
   waits !== undefined &&
   "found" in waitingOf(waits, "step") &&
   "found" in waitingOf(waits, "webSearch") &&
+  "found" in waitingOf(waits, "routine") &&
   !changeWaitsIn(waits);
 
 /**

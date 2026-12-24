@@ -67,6 +67,7 @@ import {
 } from "./chat-entries.ts";
 import { isBareGreeting, isBareGreetingTurn } from "./chat-greetings.ts";
 import type {
+  AskKind,
   ChatHarness,
   ChatHost,
   HeldCheck,
@@ -90,7 +91,7 @@ import type {
 } from "./chat-held-calls.ts";
 import type { ShownBody } from "./chat-messages.ts";
 import { boundSubject, draftRevisionOf } from "./chat-subjects.ts";
-import { chatTeammate, reviewsIn } from "./chat-teammate.ts";
+import { chatTeammate, reviewsIn, routinesIn } from "./chat-teammate.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript, messageIdOf } from "./chat-transcript.ts";
@@ -645,12 +646,7 @@ export class AgentConversation {
         this.#surface.changed();
         // Whether a turn runs is what its person's list shows too.
         if (now.running !== undefined) {
-          this.#ctx.storage.kv.put(
-            runningKey,
-            !now.running && this.#current?.waitsOnWebSearch() === true
-              ? "webSearch"
-              : now.running
-          );
+          this.#keepRunning();
           void this.#surface.tellList?.();
         }
         if (now.cutOff !== undefined) {
@@ -672,14 +668,9 @@ export class AgentConversation {
         void this.#surface.tellList?.();
       },
       heldChanged: () => {
-        // Stop can settle a parked turn without ever showing it running again.
-        const { kv } = this.#ctx.storage;
-        if (
-          kv.get(runningKey) === "webSearch" &&
-          this.#current?.waitsOnWebSearch() !== true
-        ) {
-          kv.put(runningKey, this.shown.running);
-        }
+        // A parked turn may never show running again: Stop settles it, or it
+        // asks the next thing at once.
+        this.#keepRunning();
         this.#bump("held");
         // Whether it waits on its person is what its list shows too.
         void this.#surface.tellList?.();
@@ -3842,6 +3833,7 @@ export class AgentConversation {
             ...context,
             worked: this.workedNow().length > 0,
             ...reviewsIn(teammate, personal),
+            ...routinesIn(teammate, personal, scope),
           },
         },
         () => {
@@ -3975,13 +3967,23 @@ export class AgentConversation {
     );
   }
 
-  // The same display state that restores the spinner tells an idle chat
-  // whether to reopen pi to read a search card. Only pi decides the call.
-  waitsOnWebSearch(): boolean {
-    return (
-      this.#current?.waitsOnWebSearch() ??
-      this.#ctx.storage.kv.get(runningKey) === "webSearch"
+  /** Keeps whether the turn runs and, while it doesn't, what it asks its person now (`asks`). */
+  #keepRunning(): void {
+    this.#ctx.storage.kv.put(
+      runningKey,
+      this.shown.running || (this.#current?.asks() ?? false)
     );
+  }
+
+  // The same display state that restores the spinner tells an idle chat
+  // whether to reopen pi to read what it asks (`AskKind`), a search or a
+  // routine. Only pi decides the call.
+  asks(): AskKind | undefined {
+    if (this.#current !== undefined) {
+      return this.#current.asks();
+    }
+    const kept = this.#ctx.storage.kv.get<boolean | AskKind>(runningKey);
+    return typeof kept === "string" ? kept : undefined;
   }
 
   /** The chat's turn not yet settled, if there is one (`ChatHarness.run`). */

@@ -111,7 +111,7 @@ export const routineAnswered = (
   state: "done" | "stopped" = "done"
 ): RoutineItem => ({
   kind: "routine",
-  id: `routine:${name}:${at}`,
+  id: `routine:${name}`,
   at,
   urgent: false,
   waitsOn: { type: "person", userId: person.userId },

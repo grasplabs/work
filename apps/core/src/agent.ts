@@ -727,6 +727,12 @@ export interface TurnContext {
    * call checked again (chat-teammate-tools.ts).
    */
   reviews?: Key["teammateId"];
+  /**
+   * The teammate the chat is with, where its person, there as the turn
+   * runs, may be proposed a routine with it: only then are the tools for
+   * their routines offered (chat-routines.ts).
+   */
+  routines?: Key["teammateId"];
   /** Whether the chat worked on an App or a workflow before (chat-work.ts). */
   worked?: boolean;
   /**

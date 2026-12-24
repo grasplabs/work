@@ -39,6 +39,9 @@ const cronDays: Record<RoutineDays, string> = {
 /** Longest name of a routine. */
 export const routineNameMax = 60;
 
+/** Longest question of a routine. */
+export const routineTaskMax = 4000;
+
 /** Most routines one person has switched on: each costs a question a day. */
 export const routinesOnMax = 50;
 
@@ -50,7 +53,7 @@ export const routineSchema = z.strictObject({
   teammateId: teammateIdSchema,
   name: teammateText(routineNameMax),
   /** The question, in the person's own words. */
-  task: teammateText(4000, true),
+  task: teammateText(routineTaskMax, true),
   days: daysSchema,
   /** Local time, `08:00`. */
   time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u),
@@ -64,6 +67,49 @@ export const routineInputs = {
   switch: z.strictObject({ id: idSchema, on: z.boolean() }),
   remove: z.strictObject({ id: idSchema }),
 };
+
+/** What a Soul can ask its person's yes for, in a chat with them. */
+export const routineActs = [
+  "make",
+  "change",
+  "start",
+  "stop",
+  "delete",
+] as const;
+
+/** What a person has of a routine, without what became of it. */
+const keptSchema = routineSchema.strip();
+
+/**
+ * What a Soul asks its person's yes for (core's chat-routines.ts): the
+ * routine as it is once they say yes, or, for one to delete, as it was.
+ */
+export const routineAskSchema = z.strictObject({
+  id: idSchema,
+  act: z.enum(routineActs),
+  /** As it is now, of one to change: its card shows what differs. */
+  was: keptSchema.nullable(),
+  routine: keptSchema.extend({
+    /** None for one to make: it takes that of who says yes, as the form does. */
+    timeZone: routineSchema.shape.timeZone.nullable(),
+  }),
+});
+export type RoutineAsk = z.infer<typeof routineAskSchema>;
+
+/** What its person said to it. */
+export const routineAnswerSchema = routineAskSchema.extend({
+  yes: z.boolean(),
+});
+export type RoutineAnswer = z.infer<typeof routineAnswerSchema>;
+
+/** Whether two say the same: what to ask, by which name, and when. */
+export const saysTheSame = (
+  one: RoutineAsk["routine"],
+  other: RoutineAsk["routine"]
+): boolean =>
+  (["name", "task", "days", "time", "timeZone"] as const).every(
+    (part) => one[part] === other[part]
+  );
 
 export interface Routine extends RoutineInput {
   on: boolean;

@@ -84,6 +84,8 @@ export interface ShownMessage {
   built?: ShownBuilt;
   /** For a question: the key its page sent it with. */
   key?: string;
+  /** For a question its person didn't type all of: what of it they did (routines.ts). */
+  typed?: string;
   /** For a response as it was just shown: how long it thought, as core timed it. */
   thinkingMs?: number;
   /** A question queued into its turn. */
@@ -385,13 +387,7 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
     );
   } else if (message.role === "user") {
     if (!folded.asked) {
-      folded.said.push(
-        ...(typeof message.content === "string"
-          ? [message.content]
-          : message.content.flatMap((part) =>
-              part.type === "text" ? [part.text] : []
-            ))
-      );
+      folded.said.push(shown.typed ?? questionText(message));
     }
     folded.latest = folded.asked ? "" : questionText(message);
     folded.asked = false;
@@ -792,7 +788,8 @@ export class ChatTranscript {
    * What the people of the chat wrote in it, their messages' text in order,
    * one a line, never the model's: what a chat app's write is traced to
    * (channels/stephen-rules.ts) and the web addresses they typed
-   * (chat-addresses.ts). Left out: the message after the agent asked its
+   * (chat-addresses.ts). Of a question a routine asked, the words they typed
+   * alone (`ShownMessage.typed`). Left out: the message after the agent asked its
    * questions (`askQuestions`), which the page writes from the model's own
    * questions and options (asked-questions.tsx `answersText`), or the
    * person typed while they waited; holding it out only asks more.
@@ -970,11 +967,12 @@ export class ChatTranscript {
 
   /**
    * The chat's last question, in the person's words (`questionText`), with
-   * what Build it made where it is that: what a turn that continues it, or
-   * asks it again, goes on from. None before any, or for one of no words.
+   * what of it they typed where they didn't type it all, and what Build it
+   * made where it is that: what a turn that continues it, or asks it again,
+   * goes on from. None before any, or for one of no words.
    */
   async lastQuestion(): Promise<
-    { text: string; built?: ShownBuilt } | undefined
+    { text: string; typed?: string; built?: ShownBuilt } | undefined
   > {
     const asked = await this.#askedBefore();
     const text = asked === undefined ? "" : wordsOf(asked);
@@ -982,6 +980,7 @@ export class ChatTranscript {
       ? undefined
       : {
           text,
+          ...(asked?.typed === undefined ? {} : { typed: asked.typed }),
           ...(asked?.built === undefined ? {} : { built: asked.built }),
         };
   }

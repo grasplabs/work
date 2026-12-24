@@ -60,6 +60,7 @@ export const refuse = (
     | "changed"
     | "outside_off"
     | "routine_limit"
+    | "routine_changed"
     | "unavailable"
 ): never => {
   throw teammateErrors.create(`teammate.${code}`);

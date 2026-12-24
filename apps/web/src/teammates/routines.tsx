@@ -1,5 +1,9 @@
-import { routineDays, routineNameMax } from "@grasp-os/shared/routines";
-import type { Routine, RoutineDays } from "@grasp-os/shared/routines";
+import {
+  routineDays,
+  routineNameMax,
+  routineTaskMax,
+} from "@grasp-os/shared/routines";
+import type { Routine } from "@grasp-os/shared/routines";
 import type { Public } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -36,8 +40,6 @@ import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { ClockIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
-import type { I18n } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -46,11 +48,11 @@ import { useId, useState } from "react";
 import { chatLink } from "../chat/chat-link.ts";
 import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
-import { formatZone } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { Why } from "../why-tooltip.tsx";
-import { ownTimeZone, weekdayNames } from "../workflows/schedule.ts";
+import { ownTimeZone } from "../workflows/schedule.ts";
 import { Failed } from "./parts.tsx";
+import { dayText, whenText } from "./routine-when.ts";
 import { useReadAgain } from "./sync.ts";
 import { useChange } from "./use-change.ts";
 
@@ -66,43 +68,6 @@ const styles = stylex.create({
   },
   failed: { paddingBlock: space["2"], paddingInline: space["4"] },
 });
-
-/** A day of the week, which begins a line, so it begins large. */
-const dayName = (
-  day: Exclude<RoutineDays, "weekdays" | "daily">,
-  length: "long" | "short",
-  { locale }: I18n
-): string => {
-  // Monday first, after the two that aren't one day.
-  const name =
-    weekdayNames(locale, length)[routineDays.indexOf(day) - 2] ?? day;
-  return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
-};
-
-/** The days a routine runs on, as its field names them. */
-const dayText = (days: RoutineDays, i18n: I18n): string => {
-  if (days === "weekdays") {
-    return i18n._(msg`Weekdays`);
-  }
-  return days === "daily"
-    ? i18n._(msg`Every day`)
-    : dayName(days, "long", i18n);
-};
-
-/** When a routine runs, in words short enough to stand whole beside its name. */
-const whenText = (
-  { days, time }: Pick<Routine, "days" | "time">,
-  i18n: I18n
-): string => {
-  if (days === "weekdays") {
-    return i18n._(msg`Weekdays at ${time}`);
-  }
-  if (days === "daily") {
-    return i18n._(msg`Daily at ${time}`);
-  }
-  const day = dayName(days, "short", i18n);
-  return i18n._(msg`${day} at ${time}`);
-};
 
 /** What a routine is to begin with. */
 const fresh = { name: "", task: "", days: "weekdays", time: "08:00" } as const;
@@ -195,7 +160,7 @@ const RoutineForm = ({
               <Trans>What should {name} do?</Trans>
             </FieldLabel>
             <Textarea
-              maxLength={4000}
+              maxLength={routineTaskMax}
               onValueChange={(next) => {
                 say({ task: next });
               }}
@@ -302,8 +267,7 @@ const RoutineRow = ({
   const { i18n } = useLingui();
   /** Where the switch was put, until core's is read: it answers the press at once. */
   const [asked, setAsked] = useState<boolean>();
-  const { id, name, on, timeZone } = routine;
-  const when = whenText(routine, i18n);
+  const { id, name, on } = routine;
   const turn = async (next: boolean) => {
     setAsked(next);
     await change(async ({ teammates }) => {
@@ -319,11 +283,7 @@ const RoutineRow = ({
       <ItemContent>
         <ItemTitle>
           {name}
-          <ItemDetail>
-            {timeZone === ownTimeZone()
-              ? when
-              : `${when} · ${formatZone(timeZone)}`}
-          </ItemDetail>
+          <ItemDetail>{whenText(routine, i18n)}</ItemDetail>
         </ItemTitle>
       </ItemContent>
       <ItemActions>

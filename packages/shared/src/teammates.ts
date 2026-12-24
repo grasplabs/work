@@ -44,6 +44,8 @@ export const teammateErrors = defineErrorFamily({
     "This Soul may not write to people outside the company.",
   "teammate.routine_limit":
     "You’ve reached the most routines you can have on. Switch one off first.",
+  "teammate.routine_changed":
+    "This routine changed in the meantime. Decline this, and ask again.",
   "teammate.changed":
     "Something changed since this was written. Redraft it first.",
   "teammate.unavailable": "This didn’t work just now. Try again.",

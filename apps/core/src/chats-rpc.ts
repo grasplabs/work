@@ -44,6 +44,7 @@ import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { OfferedModels } from "@grasp-os/shared/models";
 import { requireBuilder } from "@grasp-os/shared/roles";
+import { routineSchema } from "@grasp-os/shared/routines";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { chatAboutSchema } from "@grasp-os/shared/subject";
 import type { ChatAbout } from "@grasp-os/shared/subject";
@@ -98,11 +99,11 @@ const ratedSchema = z.strictObject({
 
 /**
  * A question as the page sends it: what it is about, and what it
- * mentions, named by ID alone. What Build it made is core's to say
- * (`build`), never the page's.
+ * mentions, named by ID alone. What Build it made (`build`), and which of
+ * its words nobody typed, is core's to say, never the page's.
  */
 const askedSchema = lazy(() =>
-  questionSchema.omit({ built: true }).extend({
+  questionSchema.omit({ built: true, typed: true }).extend({
     model: questionSchema.shape.model.unwrap(),
     about: chatAboutSchema.optional(),
     planMode: z.literal(true).optional(),
@@ -116,6 +117,11 @@ const askedSchema = lazy(() =>
 const continuedSchema = lazy(() =>
   questionSchema.pick({ model: true, effort: true, credential: true })
 );
+
+/** The answer to a routine a Soul proposed, as the page sends it (`ChatsApi.decideRoutine`). */
+const routineDecisionSchema = routineSchema
+  .pick({ id: true, timeZone: true })
+  .extend({ approve: z.boolean() });
 
 /** The mode a page puts a chat in (`ChatsApi.setMode`). */
 const modeSchema = z.enum(chatModes);
@@ -1273,6 +1279,27 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       }
       const chat = await this.#ownChat(userId, chatId);
       await chatSession(this.#env, chat).decideWebSearch(userId, id, approve);
+    });
+  }
+
+  async decideRoutine(
+    chatId: string,
+    id: string,
+    approve: boolean,
+    timeZone: string
+  ): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      const said = routineDecisionSchema.safeParse({ id, approve, timeZone });
+      if (!said.success) {
+        throw agentErrors.create("agent.invalid_request");
+      }
+      const chat = await this.#ownChat(person.userId, chatId);
+      await chatSession(this.#env, chat).decideRoutine(
+        person,
+        id,
+        approve,
+        timeZone
+      );
     });
   }
 

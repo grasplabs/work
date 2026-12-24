@@ -36,7 +36,7 @@ const addressKey = (address: string): string =>
  * by its key (`addressKey`): every word, bare and without the punctuation
  * around it, and from where an address starts in it; never an empty key.
  */
-const typedKeysOf = (said: string): Set<string> => {
+export const typedKeysOf = (said: string): Set<string> => {
   const keys = new Set<string>();
   for (const word of said.split(/\s+/u)) {
     const start = word.search(webAddressStart);
