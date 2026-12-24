@@ -42,12 +42,12 @@ import { apisHost } from "./google.ts";
 // How it reads (Calendar's "Synchronize resources efficiently",
 // https://developers.google.com/workspace/calendar/api/guides/sync): a
 // listing, page by page, whose last page gives a sync token; from then on,
-// only what changed since that token, cancelled events included, which
-// are the page's deleted IDs. A listing names none: a cancelled occurrence
-// of a repeating event it lists is left out, though the text of the event,
-// which says its rule alone, then still names that day. A token Google no longer
-// takes is a restart (`isTokenGone`). A repeating event is one item, its
-// rule in its text; an exception to it is an item of its own.
+// only what changed since that token, cancelled events included, which are the
+// page's deleted IDs. A listing names none: a cancelled occurrence of a
+// repeating event it lists is left out, though the text of the event, which
+// says its rule alone, then still names that day. A token Google no longer
+// takes is a restart (`isTokenGone`). A repeating event is one item, its rule
+// in its text; an exception to it is an item of its own.
 
 const event = `${primaryEvents}/{item}`;
 
@@ -363,9 +363,7 @@ const eventsPage = async (
 ): Promise<SyncPage<typeof brainItem>> => {
   const owner = await ownerOf(api);
   if (readFor !== null && readFor !== owner) {
-    throw new ToolError("The person's primary calendar is another now", {
-      code: "restart",
-    });
+    throw restart("The person's primary calendar is another now");
   }
   let read: Infer<typeof EventsPage>;
   try {
@@ -380,9 +378,7 @@ const eventsPage = async (
     });
   } catch (error) {
     if (isTokenGone(error, since !== null || page !== null)) {
-      throw new ToolError("Calendar no longer has the changes from there", {
-        code: "restart",
-      });
+      throw restart("Calendar no longer has the changes from there");
     }
     throw error;
   }

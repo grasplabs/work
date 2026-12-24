@@ -527,8 +527,8 @@ export const contentBytes = (
   (about === undefined ? 0 : utf8Bytes(JSON.stringify(about)));
 
 /**
- * The most a file of `size` bytes takes as content (`contentBytes`): its
- * base64, and a kilobyte for its keys and its type.
+ * What a file of `size` bytes takes at most as content without `headers`
+ * (`contentBytes`): its base64, and a kilobyte for its keys and its type.
  */
 export const fileContentBytes = (size: number): number =>
   Math.ceil(size / 3) * 4 + 1024;

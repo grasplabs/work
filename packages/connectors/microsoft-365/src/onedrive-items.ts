@@ -104,8 +104,8 @@ const sharingBatches = 2;
 
 /**
  * The files a page reads the permissions of: 12 of the call's 50 requests
- * (`syncPageLimits.requests`), beside the drive, the person, the latest token and
- * the feed.
+ * (`syncPageLimits.requests`), beside the drive, the person, the latest token
+ * and the feed.
  */
 const sharingReads = sharingBatch * sharingBatches;
 

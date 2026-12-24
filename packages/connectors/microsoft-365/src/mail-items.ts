@@ -52,7 +52,8 @@ import { mailTools, ownFolderMessagesRoute } from "./mail.ts";
 // Its places are the mailbox's folders (mailFolder delta,
 // https://learn.microsoft.com/en-us/graph/api/mailfolder-delta?view=graph-rest-1.0),
 // less Deleted Items, Junk Email and Drafts and every folder under them,
-// hidden folders and search folders: message delta is per folder ("Delta query is a per-folder operation",
+// hidden folders and search folders: message delta is per folder ("Delta query
+// is a per-folder operation",
 // https://learn.microsoft.com/en-us/graph/delta-query-messages). A folder
 // whose ID no path can carry is no place, and is left out of the list.
 //
@@ -73,14 +74,14 @@ import { mailTools, ownFolderMessagesRoute } from "./mail.ts";
 // of the changes; a listing names none, as what it doesn't list its end
 // removes. Its attachments are its parts: the Brain removes them with it.
 //
-// What is left out: drafts (`isDraft`); inline
-// attachments (pictures in the body, such as signatures); attachments that
-// are an Outlook item (an attached message, event or contact) or a link to
-// a cloud file; Bcc and Reply-To in a message's header lines. A message
-// names at most `maxParts` of its files, which no message has in practice:
-// a page holds `pageRecords` records, the message's own one of them. A
-// message or file whose ID isn't one path segment is left out too: a message's `/` would make its key read as another message's
-// file, and no path could read its content.
+// What is left out: drafts (`isDraft`); inline attachments (pictures in the
+// body, such as signatures); attachments that are an Outlook item (an attached
+// message, event or contact) or a link to a cloud file; Bcc and Reply-To in a
+// message's header lines. A message names at most `maxParts` of its files,
+// which no message has in practice: a page holds `pageRecords` records, the
+// message's own one of them. A message or file whose ID isn't one path segment
+// is left out too: a message's `/` would make its key read as another
+// message's file, and no path could read its content.
 //
 // Content, by ID: a message's header lines and body as text; a file's
 // bytes, up to `maxReadBytes`. One that is gone, or that Graph refuses for

@@ -282,13 +282,13 @@ const positionOf = (checkpoint: string): Position => {
 };
 
 /**
- * Whether Graph no longer takes the token the sync kept and sent: a 410,
- * the SDK's `gone`, whatever code it names (Graph's sync reset); one of
- * its codes for that (graph.ts `tokenGoneCodes`); or not found. A needless new listing costs a listing; a token
- * that is gone and not taken as gone would stop the calendar's sync for
- * good. Without a token, as a listing's first page reads, there is none
- * to have lost: the page fails, and is read again from there, never a
- * listing started over and over.
+ * Whether Graph no longer takes the token the sync kept and sent: a 410, the
+ * SDK's `gone`, whatever code it names (Graph's sync reset); one of its codes
+ * for that (graph.ts `tokenGoneCodes`); or not found. A needless new listing
+ * costs a listing; a token that is gone and not taken as gone would stop the
+ * calendar's sync for good. Without a token, as a listing's first page reads,
+ * there is none to have lost: the page fails, and is read again from there,
+ * never a listing started over and over.
  */
 const isTokenGone = (error: unknown, fromToken: boolean): boolean =>
   fromToken &&

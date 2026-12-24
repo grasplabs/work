@@ -337,9 +337,10 @@ const keptAttachments = (message: Message) =>
     .slice(0, maxAttachments);
 
 /**
- * A message as the Brain's items: the message, then each attachment kept (`keptAttachments`), `partOf` it. Attachments
- * keep their message ID as version. The message also changes when one of
- * the labels in its facts changes.
+ * A message as the Brain's items: the message, then each attachment kept
+ * (`keptAttachments`), `partOf` it. Attachments keep their message ID as
+ * version. The message also changes when one of the labels in its facts
+ * changes.
  */
 const itemsOf = (
   owner: string,

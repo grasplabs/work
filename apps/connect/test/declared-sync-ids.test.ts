@@ -25,21 +25,20 @@ import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
-// How long a declared sync's record ID may be: as long as core
-// keeps an item's ID (`syncItemLimits.idLength`). Microsoft Graph's IDs run long, and a
-// mail's attachment, named `<folder>/<message>/<attachment>`, longer. The
-// sample CRM's files and notes (fixtures/sample-deals) carry such IDs,
-// read through connect's public path: its files where a trigger listens,
-// as core's clock drives it (`syncEventSources`), each page staged in the
-// source's index and taken by core from the outbox, read with core's own
-// schemas; its notes, the Brain's items, at a pipeline an admin picked,
-// through the Brain's own sources (`syncBrainSources`, `takeBrainPages`,
-// `ackBrainPages`), and their content read for core by ID
-// (`readSyncContent`). What must not happen: a record of an ID within the
-// bound left out, so its changes and deletion never reach core, and the
-// source lists from the start on every page of changes; a read failed
-// whole because the audit log can't name a record; a record past the
-// bound taken, past what core keeps.
+// How long a declared sync's record ID may be: as long as core keeps an item's
+// ID (`syncItemLimits.idLength`). Microsoft Graph's IDs run long, and a mail's
+// attachment, named `<folder>/<message>/<attachment>`, longer. The sample
+// CRM's files and notes (fixtures/sample-deals) carry such IDs, read through
+// connect's public path: its files where a trigger listens, as core's clock
+// drives it (`syncEventSources`), each page staged in the source's index and
+// taken by core from the outbox, read with core's own schemas; its notes, the
+// Brain's items, at a pipeline an admin picked, through the Brain's own
+// sources (`syncBrainSources`, `takeBrainPages`, `ackBrainPages`), and their
+// content read for core by ID (`readSyncContent`). What must not happen: a
+// record of an ID within the bound left out, so its changes and deletion never
+// reach core, and the source lists from the start on every page of changes; a
+// read failed whole because the audit log can't name a record; a record past
+// the bound taken, past what core keeps.
 
 const files = "sample-deals/pipeline.files";
 const notes = "sample-deals/pipeline-notes";
