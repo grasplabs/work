@@ -2254,8 +2254,7 @@ export class Onboarding extends CoreObject {
         .run();
     }
     const written = this.#writePeople(roster.people, hashes, now);
-    // A piece of work goes with its team, and who is asked about it goes
-    // with them, or when they move to another team.
+    // A piece of work goes with its team.
     const teamOf = new Map(roster.people.map(({ id, team }) => [id, team]));
     this.#pruneVerifications(before, roster, teamOf);
     const teamIds = new Set(roster.teams.map(({ id }) => id));
@@ -2273,11 +2272,7 @@ export class Onboarding extends CoreObject {
       }
     }
     this.#dropOrphanDrawings();
-    for (const { person, work } of this.#db.select().from(askedAbout).all()) {
-      if (teamOf.get(person) !== workTeam.get(work)) {
-        this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
-      }
-    }
+    this.#dropAsked(roster, teamOf, workTeam);
     const erased: string[] = [...written.closed];
     const forgetting: string[] = [...written.forgetting];
     // Whoever left keeps nothing: no link, nothing said, no state.
@@ -2307,6 +2302,26 @@ export class Onboarding extends CoreObject {
     // transaction commits (`#recountStanding`).
     this.#recountStanding("all");
     return { removed: gone.length, erased, forgetting };
+  }
+
+  /**
+   * Who is asked about a piece of work goes with it, when they move to
+   * another team, and when they come to lead one: a lead is asked about the
+   * whole team (`#kindOf`).
+   */
+  #dropAsked(
+    roster: Roster,
+    teamOf: ReadonlyMap<string, string>,
+    workTeam: ReadonlyMap<string, string>
+  ): void {
+    for (const { person, work } of this.#db.select().from(askedAbout).all()) {
+      if (
+        teamOf.get(person) !== workTeam.get(work) ||
+        this.#kindOf(person, roster) === "lead"
+      ) {
+        this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
+      }
+    }
   }
 
   /** A move or change of role can take evidence out without deleting the drawing. */
@@ -12778,6 +12793,10 @@ export class Onboarding extends CoreObject {
           .run();
       }
       for (const { person: who, work } of change.asked) {
+        if (leads(now, who)) {
+          // Asked about the whole team, not one piece of its work.
+          continue;
+        }
         this.#db
           .insert(askedAbout)
           .values({ person: who, work })

@@ -14,7 +14,7 @@ import {
   rosterOf,
   team,
 } from "./onboarding-team.ts";
-import type { Key } from "./onboarding-team.ts";
+import type { Ids } from "./onboarding-team.ts";
 
 // When someone says the work they were asked about isn't theirs
 // (GRA-1285, src/onboarding/referral.ts): once they agree to it, Grasp
@@ -38,34 +38,61 @@ const referralReply = (does: string, person: string) => ({
   outputTokens: 20,
 });
 
-describe("who a team's map asks about which work", () => {
+/** The team's list again, with the people `coLeads` leading it beside Lea. */
+const ledBy = async (
+  ids: Ids,
+  coLeads: ("max" | "mia" | "mo" | "pim")[]
+): Promise<void> => {
+  const { teams, people } = rosterOf(ids, ["lea", "max", "mia", "mo", "pim"]);
+  await onboardingStore(env).saveRoster(
+    {
+      teams: teams.map((each) => ({
+        ...each,
+        coLeads: coLeads.map((key) => ids[key]),
+      })),
+      people: people.map((person) => ({
+        ...person,
+        email: `${person.id}@acme.test`,
+      })),
+    },
+    { type: "system" }
+  );
+};
+
+describe("a team's second lead", () => {
   eachAloneInTheStore();
 
-  it("asks a second lead about none of it, as their interview is about the whole team, whatever job they share", async () => {
+  it("is asked about no single piece of work, as their interview is about the whole team: not by the map, nor once they come to lead it, nor when a colleague names them", async () => {
     const store = onboardingStore(env);
-    const keys: Key[] = ["lea", "max", "mia", "mo", "pim"];
-    const ids = await team(keys);
-    const { teams, people } = rosterOf(ids, keys);
-    await store.saveRoster(
-      {
-        teams: teams.map((each) => ({ ...each, coLeads: [ids.pim] })),
-        people: people.map((person) => ({
-          ...person,
-          email: `${person.id}@acme.test`,
-        })),
-      },
-      { type: "system" }
-    );
+    const ids = await team(["lea", "max", "mia", "mo", "pim"]);
+    /** Who is asked about the tickets now, and who does them. */
+    const tickets = async () => {
+      const works = await store.teamWorks(ids.team);
+      const work = works.find(({ name }) => name === "handling new tickets");
+      return {
+        asked: work?.asked.toSorted(),
+        pimDoes: work?.doers.includes(ids.pim),
+      };
+    };
+    // Pim, an agent like those the map names.
+    await ledBy(ids, ["pim"]);
     await mapped(ids);
+    const map = await tickets();
+    await ledBy(ids, ["pim", "mia"]);
+    const list = await tickets();
+    await agree(ids.max, [
+      fact("x1", "who", "Pim handles the new tickets, not Max."),
+    ]);
+    await answering(
+      [referralReply("none", ids.pim)],
+      async () => await store.drawNext()
+    );
 
-    const works = await store.teamWorks(ids.team);
-    const tickets = works.find(({ name }) => name === "handling new tickets");
-    expect({
-      asked: tickets?.asked.toSorted(),
-      doer: tickets?.doers.includes(ids.pim),
-    }).toStrictEqual({
-      asked: [ids.max, ids.mia, ids.mo].toSorted(),
-      doer: false,
+    expect({ map, list, named: await tickets() }).toStrictEqual({
+      map: { asked: [ids.max, ids.mia, ids.mo].toSorted(), pimDoes: false },
+      list: { asked: [ids.max, ids.mo].toSorted(), pimDoes: false },
+      // Max told it already; Pim does it, and is asked about the whole team.
+      named: { asked: [ids.max, ids.mo].toSorted(), pimDoes: true },
     });
   });
 });
@@ -115,7 +142,10 @@ describe("work someone says isn't theirs", () => {
         "Max plans the rota",
         "not theirs",
       ].filter((words) => (pimContext?.known ?? "").includes(words)),
-      logged: entries.map(({ about, named }) => [about, named]),
+      // The store is shared: only this test's Max counts.
+      logged: entries.flatMap(({ about, named }) =>
+        about === ids.max ? [named] : []
+      ),
     }).toStrictEqual({
       read: 1,
       ticketsBy: [ids.mia, ids.mo, ids.pim].toSorted(),
@@ -124,7 +154,7 @@ describe("work someone says isn't theirs", () => {
       maxKnows: true,
       pimAsked: tickets.local,
       pimHearsMax: [],
-      logged: [[ids.max, ids.pim]],
+      logged: [ids.pim],
     });
   });
 
