@@ -607,7 +607,7 @@ export const unfoundedIn = (
       .flatMap((day) => [
         day,
         ...facts
-          .filter((fact) => inKnown(fact, own) || inKnown(fact, theirs))
+          .filter((fact) => inKnown(fact, own))
           .flatMap(({ date }) => (date === undefined ? [] : isoOf(date, day))),
       ])
       .flatMap((from) =>
