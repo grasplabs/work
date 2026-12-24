@@ -16,6 +16,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { CoreDroppedError } from "../core-dropped-error.ts";
 import { StaffAccessSection } from "./staff-access.tsx";
 
 // Settings › Workspace › Grasp support access against core's org settings as
@@ -145,5 +146,20 @@ describe("Settings › Workspace › Grasp support access", () => {
       checked: "false",
       link: "/settings/audit?by=staff",
     });
+  });
+
+  it("shows what core holds after a change whose answer never came back", async () => {
+    const { session } = fakeSettings({ offered: true, on: true });
+    const { updateStaffAccess } = session.orgSettings;
+    session.orgSettings.updateStaffAccess = async (settings) => {
+      await updateStaffAccess(settings);
+      throw new CoreDroppedError(new Error("dropped"));
+    };
+    await shown(session);
+
+    await flip();
+
+    expect(toggle()?.getAttribute("aria-checked")).toBe("false");
+    expect(text()).toContain("may have gone through");
   });
 });

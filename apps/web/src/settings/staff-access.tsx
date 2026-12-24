@@ -5,6 +5,7 @@ import { Switch } from "@grasp-os/ui/components/switch";
 import { useLingui } from "@lingui/react/macro";
 import { Link, useRouter } from "@tanstack/react-router";
 
+import { changeThenRefresh } from "../change-then-refresh.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { SettingRow, SettingsGroup } from "./section.tsx";
 
@@ -59,8 +60,14 @@ export const StaffAccessSection = ({
             disabled={!editable || busy}
             onCheckedChange={(on) => {
               void run(async (session) => {
-                await session.orgSettings.updateStaffAccess({ on });
-                await router.invalidate({ sync: true });
+                await changeThenRefresh(
+                  async () => {
+                    await session.orgSettings.updateStaffAccess({ on });
+                  },
+                  async () => {
+                    await router.invalidate({ sync: true });
+                  }
+                );
               });
             }}
           />
