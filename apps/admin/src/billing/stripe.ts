@@ -270,8 +270,8 @@ const openInvoices = async (
 };
 
 /**
- * Customer `customerId`'s records in Stripe, with its subscriptions, and
- * its latest invoices, or why they weren't read. Throws only when
+ * Customer `customerId`'s records in Stripe, with its subscriptions, its
+ * latest invoices and every open one, or why they weren't read. Throws only when
  * `signal` aborts.
  */
 export const readStripeCustomer = async ({
