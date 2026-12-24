@@ -348,7 +348,7 @@ export const adminStephenSignalsSchema = z.object({
   busy: z.int().nonnegative(),
   /** Answers or lines the platform didn't take. */
   sendFailed: z.int().nonnegative(),
-  /** Of those, the ones the platform refused with 403: the app uninstalled. */
+  /** Of those, the ones the platform refused as the app was uninstalled. */
   uninstalled: z.int().nonnegative(),
   /**
    * Answer times, from the person's message to the answer posted, in

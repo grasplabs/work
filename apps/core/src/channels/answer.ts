@@ -25,6 +25,7 @@ import type { Conversation } from "./poster.ts";
 import { sortRequest } from "./request-sorting.ts";
 import { countAnswered, countSignal } from "./signals.ts";
 import type { ChannelSignal } from "./signals.ts";
+import { slackRefusalCode, slackUninstalled } from "./slack-refusals.ts";
 import {
   answerDecides,
   heardRequest,
@@ -305,19 +306,12 @@ const refusedSchema = z.looseObject({
     .optional(),
 });
 
-/** What Slack's Web API refused a call with (`ok: false`), as its client throws it. */
-const slackRefusedSchema = z.looseObject({
-  code: z.literal("slack_webapi_platform_error"),
-  data: z.looseObject({ error: z.string() }),
-});
-
 /** Slack's refusals that mean nobody can read the conversation any more. */
 const slackGone: ReadonlySet<string> = new Set([
   "channel_not_found",
   "not_in_channel",
   "is_archived",
-  "account_inactive",
-  "token_revoked",
+  ...slackUninstalled,
 ]);
 
 /** Slack's refusals that may pass when tried again. */
@@ -363,7 +357,7 @@ const passingStatuses: ReadonlySet<number> = new Set([408, 412, 429]);
 export const refusalOf = (
   error: unknown
 ): "gone" | "refused" | { afterMs: number | undefined } => {
-  const slack = slackRefusedSchema.safeParse(error).data?.data.error;
+  const slack = slackRefusalCode(error);
   if (slack !== undefined) {
     return slackRefusalOf(slack);
   }

@@ -2,6 +2,7 @@ import type { ChatChannel } from "@grasp-os/shared/chat";
 import type { PostableCard } from "chat";
 
 import { countSignal } from "./signals.ts";
+import { slackRefusalCode, slackUninstalled } from "./slack-refusals.ts";
 import { slackAdapter } from "./slack.ts";
 import { teamsAdapter } from "./teams.ts";
 
@@ -29,10 +30,18 @@ const adapterFor = async (env: Env, platform: string) => {
 };
 
 /**
+ * Whether `error` says the app was uninstalled: Teams answers 403 to a bot
+ * no longer in the chat, which its adapter throws as a `PermissionError`;
+ * Slack refuses the token.
+ */
+const isUninstalled = (error: unknown): boolean =>
+  (error instanceof Error && error.name === "PermissionError") ||
+  slackUninstalled.has(slackRefusalCode(error) ?? "");
+
+/**
  * What posts in `platform`'s conversation `threadId` through its adapter:
- * a post it refused as forbidden is counted as the app uninstalled
- * (`uninstalled`: Teams answers 403 to a bot no longer in the chat, which
- * its adapter throws as a `PermissionError`). Throws what posting threw.
+ * a post refused as the app was uninstalled is counted (`uninstalled`).
+ * Throws what posting threw.
  */
 export const channelPoster = async (
   env: Env,
@@ -49,7 +58,7 @@ export const channelPoster = async (
       try {
         return await adapter.postMessage(threadId, content);
       } catch (error) {
-        if (error instanceof Error && error.name === "PermissionError") {
+        if (isUninstalled(error)) {
           await countSignal(env, platform, "uninstalled");
         }
         throw error;

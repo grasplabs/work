@@ -733,6 +733,9 @@ const slackAnswer = async (request, url) => {
   if (method === "auth.test") {
     return Response.json({ ok: true, user_id: ${JSON.stringify(slackApp.botUserId)}, bot_id: "BSTEPHEN", team_id: "TACME" });
   }
+  if (method === "chat.postMessage" && fields.channel.startsWith("DUNINSTALLED")) {
+    return Response.json({ ok: false, error: "token_revoked" });
+  }
   if (method === "chat.postMessage") {
     return Response.json({ ok: true, channel: fields.channel, ts: String(Date.now() / 1000) });
   }

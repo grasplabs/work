@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { chatWorkflowOffers } from "../db/core/schema.ts";
 import { inertInMessage } from "./inert.ts";
+import { countSignal } from "./signals.ts";
 import { channelLocales, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 
@@ -80,10 +81,15 @@ export const tellOfferedRunEnd = async (
       const poster = await channelPoster(env, platform, offer.threadId);
       // The workflow's name as the line shows it, inert (inert.ts).
       const workflow = inertInMessage(platform)(offer.workflowName);
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await poster.post(
-        postableLine(platform, say(line, localeOf(offer.locale), { workflow }))
-      );
+      const said = say(line, localeOf(offer.locale), { workflow });
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await poster.post(postableLine(platform, said));
+      } catch (error) {
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await countSignal(env, platform, "send_failed");
+        throw error;
+      }
     }
   } catch (error) {
     log.warn("channel.run_end_untold", {
