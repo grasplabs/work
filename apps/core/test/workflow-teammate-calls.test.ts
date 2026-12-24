@@ -765,7 +765,7 @@ describe("a workflow asking a Soul for a draft", () => {
     const { revision } = await teammates.draft(draft);
     await sources.readBy("team");
     await eraseSource(env, { source, readers, reason: "deleted" });
-    const receipt = { ...draft, revision, seenCopy: null, edited: false };
+    const receipt = { ...draft, revision, seenCopy: null, text: body };
     let hidden: string[] = [];
     const events = await auditedDuring(async () => {
       hidden = [

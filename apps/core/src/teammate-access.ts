@@ -190,6 +190,8 @@ export const publicOf = (row: Row): Public => ({
 /** Whether edition `b` is shared now: its Soul works, and still has the owner who shared it, who may still act. */
 const published = sql`${eligible(sql`b.marked_by`)}
   and exists(select 1 from teammates t where t.id=b.teammate_id and t.owner_id=b.marked_by and t.state='active')`;
+/** What shows a Soul: its name, its look and what it does. */
+export const face = sql`teammates.name,teammates.hue,teammates.shape,teammates.variant,teammates.starter`;
 export const ownerName = sql`(select name from users where id=teammates.owner_id) owner_name`;
 export const names = sql`${ownerName},(select json_object('id',b.id,'description',json_extract(b.definition,'$.description')) from blueprints b where b.teammate_id=teammates.id and ${published}) shared,(select name from users where id=teammates.backup_id) backup_name,exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar`;
 /** Whether a teammate's owner, where it has one, may act: while they are suspended nobody finds it. */
@@ -730,18 +732,12 @@ const handoverAt = (transfer: boolean, state: Row["state"]) => {
   }
   return state === "active" ? null : undefined;
 };
-const interruptedBy = (row: Row, profile: Profile, outsideMail: string) => {
-  if (
-    row.owner_id !== profile.ownerId ||
-    profile.state === "paused" ||
-    row.role !== profile.role
-  ) {
-    return "all";
-  }
-  return outsideMail !== row.outside_mail && outsideMail === "off"
-    ? "outside"
-    : null;
-};
+/**
+ * Whether what is being written has to begin again. One that may no longer
+ * go outside finds that out by itself (`#write`, teammate.ts).
+ */
+const interruptedBy = (row: Row, { ownerId, role, state }: Profile) =>
+  row.owner_id !== ownerId || row.role !== role || row.state !== state;
 /**
  * The edges of whom a change names, and of the owner it puts to work again:
  * someone suspended since they were named never keeps the others from pausing
@@ -801,7 +797,7 @@ export const changeProfile = async (
       backupId === row.backup_id,
     ].every(Boolean)
   ) {
-    return { profile: profileOf(row, user), interrupt: null };
+    return { profile: profileOf(row, user), interrupt: false };
   }
   const edges = await newEdges(env, row, { ownerId, backupId, state });
   await checkAddresses(env, row.id, edges);
@@ -844,7 +840,7 @@ export const changeProfile = async (
     await live(env, user, { teammateId: row.id }),
     user
   );
-  return { profile, interrupt: interruptedBy(row, profile, outsideMail) };
+  return { profile, interrupt: interruptedBy(row, profile) };
 };
 export const eraseProfile = async (
   env: Env,

@@ -223,12 +223,16 @@ export const formatDayMonth = (value: string | number | Date): string =>
     month: "short",
   }).format(new Date(value));
 
-/** An amount in US dollars, to the cent: what the model gateway counts spend in. */
-export const formatDollars = (value: number): string =>
-  new Intl.NumberFormat(i18n.locale, {
+/** An amount in US dollars, to the cent: what the model gateway counts spend in; one under a cent as "<$0.01", never as nothing. */
+export const formatDollars = (value: number): string => {
+  const least = 0.01;
+  const small = value > 0 && value < least;
+  const dollars = new Intl.NumberFormat(i18n.locale, {
     style: "currency",
     currency: "USD",
-  }).format(value);
+  }).format(small ? least : value);
+  return small ? `<${dollars}` : dollars;
+};
 
 /** The ISO week number (1 to 53) of a day kept as an ISO date: week 1 holds the year's first Thursday. */
 export const isoWeek = (iso: string): number => {

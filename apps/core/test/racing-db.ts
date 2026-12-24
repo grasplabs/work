@@ -80,10 +80,17 @@ export const membershipRead = /^select "id" from "members" where/iu;
 /** A membership being written. */
 export const membershipWritten = /^insert into "members"/iu;
 
-/** `statement`, run through `step` (`steppedDb`). */
+/** Runs a statement when it chooses, knowing the values bound to it. */
+type Step = (
+  run: () => Promise<unknown>,
+  bound: readonly unknown[]
+) => Promise<unknown>;
+
+/** `statement`, `bound` to its values, run through `step` (`steppedDb`). */
 const stepped = (
   statement: D1PreparedStatement,
-  step: (run: () => Promise<unknown>) => Promise<unknown>
+  step: Step,
+  bound: readonly unknown[] = []
 ): D1PreparedStatement =>
   new Proxy(statement, {
     get: (target, name): unknown => {
@@ -92,13 +99,14 @@ const stepped = (
         return member;
       }
       if (name === "bind") {
-        return (...given: unknown[]) => stepped(target.bind(...given), step);
+        return (...given: unknown[]) =>
+          stepped(target.bind(...given), step, given);
       }
       return async (...given: unknown[]): Promise<unknown> =>
         await step(async () => {
           const result: unknown = await Reflect.apply(member, target, given);
           return result;
-        });
+        }, bound);
     },
   });
 
@@ -107,9 +115,7 @@ const stepped = (
  * through that step's function, which runs it (`run`) when it chooses:
  * what happens at the database between a check and the write it allowed.
  */
-export const steppedDb = (
-  steps: [RegExp, (run: () => Promise<unknown>) => Promise<unknown>][]
-): D1Database =>
+export const steppedDb = (steps: [RegExp, Step][]): D1Database =>
   new Proxy(env.DB, {
     get: (target, name): unknown => {
       const member: unknown = Reflect.get(target, name);

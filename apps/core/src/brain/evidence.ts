@@ -24,6 +24,7 @@ import {
 import type { HistoryRead, MemoryBasis, PinnedMemory } from "./access.ts";
 import { readerOf } from "./readers.ts";
 import { pinnedPlacementKey } from "./recall-contract.ts";
+import type { Recall } from "./recall-contract.ts";
 import { recallOwnedAs } from "./recall.ts";
 import { recordAccess } from "./record-access.ts";
 import { sourceKeyOf } from "./source-keys.ts";
@@ -331,13 +332,14 @@ const pinAccessOf = async (
 const candidatesOf = async (
   env: Env,
   readerId: string,
-  question: string
+  { question, meaning }: Pick<Recall, "question" | "meaning">
 ): Promise<Candidate[]> => {
   const { pack, fromOwn } = await recallOwnedAs(
     env,
     readerId,
     {
       question,
+      meaning,
       budget: { tokens: 4000 },
       company: true,
       personal: false,
@@ -433,12 +435,10 @@ const settledAccessOf = async (
 export const companyEvidenceAs = async (
   env: Env,
   readerId: string,
-  request: { question: string } | { pins: readonly Pin[] }
+  request: Pick<Recall, "question" | "meaning"> | { pins: readonly Pin[] }
 ): Promise<Result[]> => {
   const [pins, reader] = await Promise.all([
-    "pins" in request
-      ? request.pins
-      : candidatesOf(env, readerId, request.question),
+    "pins" in request ? request.pins : candidatesOf(env, readerId, request),
     readerOf(env, readerId, "company"),
   ]);
   const store = brain(env);

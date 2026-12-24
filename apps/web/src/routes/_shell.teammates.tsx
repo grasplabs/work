@@ -39,7 +39,7 @@ import { listed, usePages } from "../teammates/pages.tsx";
 import type { Listed } from "../teammates/pages.tsx";
 import { Profile } from "../teammates/profile.tsx";
 import { SearchField } from "../teammates/search-field.tsx";
-import { usePageInStep } from "../teammates/sync.ts";
+import { usePageInStep, writingMs, writingPace } from "../teammates/sync.ts";
 import type { Person } from "../teammates/whom.ts";
 import { useNarrow } from "../use-narrow.ts";
 
@@ -548,7 +548,10 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
 const workOn = (
   open: Data["open"],
   waiting: readonly WaitingDraft[]
-): readonly (Pick<Card, "delivery"> & { state: string })[] => {
+): readonly (Pick<Card, "delivery"> & {
+  state: string;
+  waiting?: boolean;
+})[] => {
   if (open.view === "one") {
     return open.threads?.items ?? open.requests?.items ?? [];
   }
@@ -560,7 +563,7 @@ const Teammates = () => {
   const page = Route.useLoaderData();
   const { drafts } = useWaiting();
   const work = page.state === "ready" ? workOn(page.data.open, drafts) : [];
-  usePageInStep(work.some((each) => each.state === "writing" || isGoing(each)));
+  usePageInStep(work.some(isGoing) ? writingMs : writingPace(work));
   if (page.state === "missing") {
     return <Nowhere />;
   }
