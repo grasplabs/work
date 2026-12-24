@@ -30,10 +30,14 @@ export const became = `case
   when d.copied_edited is not null then iif(d.copied_edited,'changed','asWritten')
   else 'unknown' end`;
 
-/** What became of the drafts settled in the last `days`, of those `ofWorkflows` lets through. */
+/**
+ * What became of the drafts settled in the last `days`, of those
+ * `ofWorkflows` lets through; of all of them where `workflows` is null,
+ * for who reads no more than the numbers.
+ */
 export const tallyOf = (
   sql: SqlStorage,
-  workflows: string[],
+  workflows: string[] | null,
   days: number
 ): Tally => {
   const since = Date.now() - days * dayMs;
@@ -52,12 +56,27 @@ export const tallyOf = (
     n: number;
   }>(
     `select ${became} became,count(*) n from drafts d join messages m on m.id=d.message_id
-    where (d.settled_at is not null)=1 and d.updated_at>=? and d.settled_at>=? and ${ofWorkflows} group by 1`,
+    where (d.settled_at is not null)=1 and d.updated_at>=? and d.settled_at>=?${workflows === null ? "" : ` and ${ofWorkflows}`} group by 1`,
     since,
     since,
-    JSON.stringify(workflows)
+    ...(workflows === null ? [] : [JSON.stringify(workflows)])
   )) {
     tally[what] = n;
   }
   return tally;
 };
+
+/**
+ * Of the open drafts changed in the last `days`, how many were written and
+ * wait for somebody to use them, and how many couldn't be. One written for
+ * the first time just now is neither.
+ */
+export const openOf = (sql: SqlStorage, days: number) =>
+  sql
+    .exec<{ waiting: number; stuck: number }>(
+      `select count(*) filter (where body is not null or (proof is not null and failure is not 'writing')) waiting,
+      count(*) filter (where body is null and failure='writing') stuck
+      from drafts where (settled_at is not null)=0 and updated_at>=?`,
+      Date.now() - days * dayMs
+    )
+    .one();
