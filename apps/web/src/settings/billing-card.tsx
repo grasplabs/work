@@ -55,6 +55,9 @@ const keptAs = (text: string): string | null => {
 /** The longest each detail may be, as core takes them (`billingSettingsSchema`). */
 const longest = { email: 254, company: 120, address: 500, vatNumber: 14 };
 
+/** What the person typed, by detail. */
+type TypedDetails = Partial<Record<keyof typeof longest, string>>;
+
 /** Saves the billing details `change` names; whether core took it. */
 export type SaveBilling = (
   change: BillingChange,
@@ -72,36 +75,25 @@ const EditBilling = ({
   const { t } = useLingui();
   const [failure, setFailure] = useState<string>();
   const dialog = useHeldDialog();
-  // The details as the dialog opened on them.
-  const [opened, setOpened] = useState(billing);
-  const [email, setEmail] = useState(billing.email ?? "");
-  const [company, setCompany] = useState(billing.company ?? "");
-  const [address, setAddress] = useState(billing.address ?? "");
-  const [vatNumber, setVatNumber] = useState(billing.vatNumber ?? "");
-  // Each opening starts from what core keeps.
-  const reset = (): void => {
-    setOpened(billing);
-    setFailure(undefined);
-    setEmail(billing.email ?? "");
-    setCompany(billing.company ?? "");
-    setAddress(billing.address ?? "");
-    setVatNumber(billing.vatNumber ?? "");
-  };
+  // Only what the person typed in this opening, over the details as they
+  // are now: what another admin changed meanwhile stays.
+  const [typed, setTyped] = useState<TypedDetails>({});
+  const fieldOf = (detail: keyof TypedDetails) => ({
+    maxLength: longest[detail],
+    onValueChange: (value: string): void => {
+      setTyped((all) => ({ ...all, [detail]: value }));
+    },
+    value: typed[detail] ?? billing[detail] ?? "",
+  });
   const save = async (): Promise<void> => {
     setFailure(undefined);
-    const typed = {
-      email: keptAs(email),
-      company: keptAs(company),
-      address: keptAs(address),
-      vatNumber: keptAs(vatNumber),
-    };
     const done = await saveChange(
       {
-        ...(typed.email !== opened.email && { email: typed.email }),
-        ...(typed.company !== opened.company && { company: typed.company }),
-        ...(typed.address !== opened.address && { address: typed.address }),
-        ...(typed.vatNumber !== opened.vatNumber && {
-          vatNumber: typed.vatNumber,
+        ...(typed.email !== undefined && { email: keptAs(typed.email) }),
+        ...(typed.company !== undefined && { company: keptAs(typed.company) }),
+        ...(typed.address !== undefined && { address: keptAs(typed.address) }),
+        ...(typed.vatNumber !== undefined && {
+          vatNumber: keptAs(typed.vatNumber),
         }),
       },
       setFailure
@@ -115,7 +107,8 @@ const EditBilling = ({
     <Dialog
       onOpenChange={(open, details) => {
         if (open) {
-          reset();
+          setTyped({});
+          setFailure(undefined);
         }
         dialog.handleOpenChange(open, details);
       }}
@@ -138,38 +131,19 @@ const EditBilling = ({
             )}
             <Field name="company">
               <FieldLabel>{t`Company`}</FieldLabel>
-              <Input
-                maxLength={longest.company}
-                onValueChange={setCompany}
-                value={company}
-              />
+              <Input {...fieldOf("company")} />
             </Field>
             <Field name="address">
               <FieldLabel>{t`Address`}</FieldLabel>
-              <Textarea
-                autoResize
-                maxLength={longest.address}
-                onValueChange={setAddress}
-                rows={3}
-                value={address}
-              />
+              <Textarea autoResize {...fieldOf("address")} rows={3} />
             </Field>
             <Field name="vatNumber">
               <FieldLabel>{t`VAT number`}</FieldLabel>
-              <Input
-                maxLength={longest.vatNumber}
-                onValueChange={setVatNumber}
-                value={vatNumber}
-              />
+              <Input {...fieldOf("vatNumber")} />
             </Field>
             <Field name="email">
               <FieldLabel>{t`Billing email`}</FieldLabel>
-              <Input
-                maxLength={longest.email}
-                onValueChange={setEmail}
-                type="email"
-                value={email}
-              />
+              <Input {...fieldOf("email")} type="email" />
             </Field>
           </div>
         </DialogBody>

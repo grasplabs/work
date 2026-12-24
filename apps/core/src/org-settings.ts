@@ -2,7 +2,6 @@ import { appsShareSiteWith } from "@grasp-os/shared/app-addresses";
 import { actorOf } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
 import {
-  billingChangeSchema,
   billingSettingsSchema,
   noBilling,
   orgSettingsErrors,
@@ -22,7 +21,7 @@ import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import type { z } from "zod";
+import { z } from "zod";
 
 import { appsOriginOf } from "./apps-origin.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
@@ -56,8 +55,6 @@ import {
 interface Kind<T> {
   key: "billing" | "member_teammates" | typeof staffAccessKind;
   schema: z.ZodType<T>;
-  /** What a change of it may name: the whole of it, or some of its fields. */
-  change: z.ZodType<Partial<T>>;
   fallback: T;
   unreadable?: T;
   invalid:
@@ -69,7 +66,6 @@ interface Kind<T> {
 const memberCreation: Kind<{ on: boolean }> = {
   key: "member_teammates",
   schema: staffAccessSettingsSchema,
-  change: staffAccessSettingsSchema,
   fallback: { on: true },
   unreadable: { on: false },
   invalid: "org_settings.member_teammates_invalid",
@@ -77,7 +73,6 @@ const memberCreation: Kind<{ on: boolean }> = {
 const billing: Kind<BillingSettings> = {
   key: "billing",
   schema: billingSettingsSchema,
-  change: billingChangeSchema,
   fallback: noBilling,
   invalid: "org_settings.billing_invalid",
 };
@@ -85,7 +80,6 @@ const billing: Kind<BillingSettings> = {
 const staffAccess: Kind<StaffAccessSettings> = {
   key: staffAccessKind,
   schema: staffAccessSettingsSchema,
-  change: staffAccessSettingsSchema,
   fallback: staffAccessDefault,
   invalid: "org_settings.staff_access_invalid",
 };
@@ -158,8 +152,8 @@ const requireStillAdmin = async (env: Env, by: Identity): Promise<void> => {
 };
 
 /**
- * Changes the fields of a setting that `input`, checked, names, while `by`
- * is an admin (Grasp's staff access: one of the organization's own): in one
+ * Changes the fields of a setting that `input` names, checked with the
+ * others as they stand, while `by` is an admin (Grasp's staff access: one of the organization's own): in one
  * batch, the write (only over the very setting the change was made to, and
  * while they still are an admin) and its audit event, recorded only when it
  * wrote. Another change that came first is read, and this one made over it.
@@ -174,12 +168,13 @@ const saveSetting = async <T extends object>(
     log.warn("org_settings.refused", { actor: by.userId, kind: kind.key });
     throw roleErrors.create("role.forbidden");
   }
-  const parsed = kind.change.safeParse(input);
-  if (!parsed.success) {
+  const { text, setting: before } = await storedSetting(env, kind);
+  const change = z.looseObject({}).safeParse(input);
+  const parsed = kind.schema.safeParse({ ...before, ...change.data });
+  if (!change.success || !parsed.success) {
     throw orgSettingsErrors.create(kind.invalid);
   }
-  const { text, setting: before } = await storedSetting(env, kind);
-  const next = { ...before, ...parsed.data };
+  const next = parsed.data;
   const value = JSON.stringify(next);
   const fields = changedFields(before, next);
   if (value === text || (text === undefined && fields === "")) {

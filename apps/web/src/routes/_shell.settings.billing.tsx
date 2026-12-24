@@ -25,7 +25,8 @@ import { useSavedSwitch } from "../use-saved-switch.ts";
 // button; the plan, with the way to what AI costs (on Organization AI, not
 // repeated here); and which billing emails go out. Core keeps the
 // billing details (`orgSettings.billing()`), which the organization's
-// admins change here, each field saved as it is left. No payment provider
+// admins change here: the details with the form's Save, and each email's
+// switch as it is turned. No payment provider
 // is linked yet, so there is no plan, card or invoice, and no way into
 // Stripe: what would only lead there is left out until it is.
 // Which emails Stripe sends is kept with the details.

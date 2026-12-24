@@ -136,9 +136,11 @@ describe("the organization's settings", () => {
       outcome(api.updateBilling({ ...billing, email: "not an email" })),
       outcome(api.updateBilling({ ...billing, company: "Two\nlines" })),
       outcome(api.updateBilling({ ...billing, vatNumber: "123" })),
+      outcome(api.updateBilling({ company: undefined })),
     ]);
     expect({ sent, kept: await api.billing() }).toStrictEqual({
       sent: [
+        "org_settings.billing_invalid",
         "org_settings.billing_invalid",
         "org_settings.billing_invalid",
         "org_settings.billing_invalid",

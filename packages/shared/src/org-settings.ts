@@ -56,8 +56,7 @@ export const billingSettingsSchema = z.strictObject({
 export type BillingSettings = z.output<typeof billingSettingsSchema>;
 
 /** The billing details a change names; the others stay as they are. */
-export const billingChangeSchema = billingSettingsSchema.partial();
-export type BillingChange = z.input<typeof billingChangeSchema>;
+export type BillingChange = Partial<BillingSettings>;
 
 /** Billing until an admin sets it: nothing on file, no emails. */
 export const noBilling: BillingSettings = {

@@ -11,7 +11,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { BillingCard } from "./billing-card.tsx";
 import type { SaveBilling } from "./billing-card.tsx";
@@ -75,8 +75,11 @@ const shown = async (): Promise<{
   kept: () => BillingSettings;
   /** Another admin's change, which this page hasn't read. */
   changedElsewhere: (change: Partial<BillingSettings>) => void;
+  /** Whether core's answers to changes it made are lost from now on. */
+  loseAnswers: (lost: boolean) => void;
 }> => {
   let kept = first;
+  let answerLost = false;
   const orgSettings = {
     billing: async (): Promise<BillingSettings> => await Promise.resolve(kept),
     // As core answers: the details as it keeps them now.
@@ -84,6 +87,9 @@ const shown = async (): Promise<{
       change: Partial<BillingSettings>
     ): Promise<BillingSettings> => {
       kept = { ...kept, ...change };
+      if (answerLost) {
+        throw new Error("The connection dropped.");
+      }
       return await Promise.resolve(kept);
     },
   };
@@ -117,6 +123,9 @@ const shown = async (): Promise<{
     kept: () => kept,
     changedElsewhere: (change) => {
       kept = { ...kept, ...change };
+    },
+    loseAnswers: (lost) => {
+      answerLost = lost;
     },
   };
 };
@@ -224,6 +233,23 @@ describe("Settings › Billing", () => {
       email: "finance@acme.test",
       emailReceipts: true,
     });
+  });
+
+  it("saves a detail put back after a save whose answer was lost", async () => {
+    const { kept, loseAnswers } = await shown();
+
+    loseAnswers(true);
+    await press("Edit billing information");
+    await company("Acme BV");
+    await press("Save");
+    loseAnswers(false);
+    await company("Acme");
+    // Save says for a moment that it didn't work, and takes no press then.
+    await vi.waitFor(async () => {
+      await press("Save");
+    }, 4000);
+
+    expect(kept().company).toBe("Acme");
   });
 
   it("saves the VAT number and billing email from the dialog, and shows them on the card as core keeps them", async () => {
