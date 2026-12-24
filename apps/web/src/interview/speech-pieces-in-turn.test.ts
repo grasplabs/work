@@ -16,7 +16,7 @@ import { reachFakeInterview } from "./test-interview.ts";
 
 // A line said a sentence at a time (speech.ts `sayInPieces`) asks the
 // voice for its pieces in turn, as lines fetched ahead are: the piece about
-// to be heard at once, the rest no more than a few at a time. The way it
+// to be heard at once, the rest no more than a few at a time. The ways it
 // can fail, tried here:
 //
 // - Every sentence of a long line asked for at once, so the voice refuses
@@ -33,7 +33,7 @@ let asked: {
   answer: PromiseWithResolvers<Response>;
 }[] = [];
 
-/** The pieces played, in turn: how many so far, whether each was stopped, and `ends`, which ends the last. */
+/** The pieces played, in turn: whether each was stopped, and `ends`, which ends it. */
 let played: { stopped: boolean; ends: () => void }[] = [];
 
 class FakeAudioContext {
