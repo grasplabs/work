@@ -307,6 +307,9 @@ export const turnStopError = (stop: TurnStop): Error => {
     case "overdue": {
       return agentErrors.create("agent.turn_overdue");
     }
+    case "spent": {
+      return agentErrors.create("agent.turn_spent");
+    }
     case "lost": {
       return agentErrors.create("agent.turn_lost");
     }

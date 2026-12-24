@@ -29302,6 +29302,10 @@ msgstr "Diese Frage ist bereits geschlossen."
 msgid "This question is no longer open. Reload the page."
 msgstr "Diese Frage ist nicht mehr offen. Laden Sie die Seite neu."
 
+#: src/error-words.ts
+msgid "This ran by itself and cost $5 so far, so it was stopped."
+msgstr "Das lief von allein und hat bisher 5 $ gekostet, deshalb wurde es gestoppt."
+
 #: src/chat/draft-people.tsx
 msgid "This recipient is already on the list."
 msgstr "Dieser Empfänger steht schon auf der Liste."

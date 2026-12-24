@@ -18,7 +18,6 @@ import type {
   ChatWaits,
 } from "@grasp-os/shared/chat";
 import type { SealedChatSecret } from "@grasp-os/shared/connect";
-import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -29,7 +28,7 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { AgentConversation } from "./agent-conversation.ts";
-import type { ConversationSurface, TurnEnded } from "./agent-conversation.ts";
+import type { ConversationSurface } from "./agent-conversation.ts";
 import { proposeSoulName } from "./agent-messages.ts";
 import { soulMadeNote } from "./agent-propose-soul.ts";
 import type { AgentScope } from "./agent-scope.ts";
@@ -70,12 +69,7 @@ import type {
   Shown,
   TurnTold,
 } from "./chat-transcript.ts";
-import {
-  memberTakingTurn,
-  proposedTitle,
-  stopReason,
-  turnStopReason,
-} from "./chat-turn.ts";
+import { memberTakingTurn, proposedTitle, stopReason } from "./chat-turn.ts";
 import type { AskedQuestion, Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
@@ -1166,8 +1160,7 @@ export class ChatSession extends ConversationObject {
         // Named by now, as it was asked for the plan.
         { title: "", make: null },
         question,
-        { turnId },
-        this.#turnEnded(chat.ref.chatId)
+        { turnId }
       );
     } catch (error) {
       // A failure that came after pi had it lost only its answer.
@@ -1600,7 +1593,7 @@ export class ChatSession extends ConversationObject {
         ...(workflow === undefined ? {} : { workflow }),
       });
     });
-    this.conversation.shown.stopped = stopped;
+    this.conversation.keepStopped(stopped);
     this.#tellList();
     this.#watchChanged();
   }
@@ -1639,13 +1632,7 @@ export class ChatSession extends ConversationObject {
       key,
       ...(planMode === true ? { planMode } : {}),
     };
-    await this.conversation.ask(
-      chat,
-      listed,
-      question,
-      as,
-      this.#turnEnded(chat.ref.chatId)
-    );
+    await this.conversation.ask(chat, listed, question, as);
   }
 
   /**
@@ -1661,12 +1648,7 @@ export class ChatSession extends ConversationObject {
     await this.conversation.ownChat(personId);
     const chat = await this.conversation.turnChat(personId);
     await this.#startBuildFirst();
-    await this.conversation.continueTurn(
-      chat,
-      listed,
-      model,
-      this.#turnEnded(chat.ref.chatId)
-    );
+    await this.conversation.continueTurn(chat, listed, model);
   }
 
   /**
@@ -1682,28 +1664,7 @@ export class ChatSession extends ConversationObject {
     await this.conversation.ownChat(personId);
     const chat = await this.conversation.turnChat(personId);
     await this.#startBuildFirst();
-    await this.conversation.askAgain(
-      chat,
-      listed,
-      model,
-      this.#turnEnded(chat.ref.chatId)
-    );
-  }
-
-  /**
-   * How a turn of chat `chatId` that ended is shown: why one under way
-   * stopped short, where that says something its person can act on
-   * (`turnStopReason`; else the page says it was cut off), only while no
-   * later turn took the chat, as one may have as this one ended
-   * (`#endLive`): that one's stop is the chat's now.
-   */
-  #turnEnded(chatId: ChatId): TurnEnded {
-    return (turnId, end) => {
-      if ("stopped" in end && this.conversation.lastTurn === turnId) {
-        this.conversation.shown.stopped = turnStopReason(chatId, end.stopped);
-        this.#watchChanged();
-      }
-    };
+    await this.conversation.askAgain(chat, listed, model);
   }
 
   /**
