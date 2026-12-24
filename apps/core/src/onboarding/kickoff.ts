@@ -34,6 +34,7 @@ import type { LocalExtractorEnv } from "../files/extract.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { nativeTenants } from "../native-tool-classes.gen.ts";
 import type { Took } from "./store.ts";
+import { tookOf } from "./took.ts";
 
 // The kickoff, read for the ten things Stephen needs before his first
 // interview (GRA-318), from the prototype's `worker/first-conversation.ts`
@@ -546,7 +547,7 @@ export const readKickoff = async (
   let answer: Answer;
   let took: Took;
   try {
-    const { output, usage } = await models(env).call({
+    const answered = await models(env).call({
       model,
       system: instructions(locale),
       input: `<transcript>\n${transcript}\n</transcript>\n\nThis is the transcript of Grasp's first conversation with the company. Write down what it brought.`,
@@ -556,14 +557,8 @@ export const readKickoff = async (
       trigger: by,
       work: { onboarding: true },
     });
-    answer = output;
-    took = {
-      purpose: "reading",
-      model,
-      tokensIn: usage.inputTokens,
-      tokensCached: usage.cacheRead,
-      tokensOut: usage.outputTokens,
-    };
+    answer = answered.output;
+    took = tookOf("reading", answered);
   } catch {
     throw kickoffErrors.create("kickoff.not_read");
   }

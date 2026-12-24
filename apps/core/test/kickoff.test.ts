@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { defaultModelOf } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { tookOf } from "../src/onboarding/took.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProviderFor, testModel } from "./model-provider.ts";
@@ -124,11 +125,11 @@ const file = (name: string, text: string): KickoffInput => ({
   },
 });
 
-/** What its readings took so far, whatever the day. */
-const readings = async () => {
+/** What its readings with `model` took so far, whatever the day. */
+const readings = async (model: string) => {
   const took = { calls: 0, tokensIn: 0, tokensOut: 0 };
   for (const each of await onboardingStore(env).usage()) {
-    if (each.purpose === "reading") {
+    if (each.purpose === "reading" && each.model === model) {
       took.calls += each.calls;
       took.tokensIn += each.tokensIn;
       took.tokensOut += each.tokensOut;
@@ -215,18 +216,40 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     ).toStrictEqual([true]);
   });
 
-  it("counts its reading in the onboarding's own use", async () => {
-    const before = await readings();
+  it("counts its reading in the onboarding's own use, under the model that answered", async () => {
+    const before = await readings(testModel);
+    // The default model's provider refuses the key, so the next one reads.
     await answering(
-      [answer(reading)],
-      async () => await adminKickoff().saveKickoff(pasted(dutch))
+      [{ status: 401 }, answer(reading)],
+      async () => await adminKickoff().saveKickoff(pasted(dutch)),
+      { models: [euModel, testModel] }
     );
-    const after = await readings();
+    const after = await readings(testModel);
     expect({
       calls: after.calls - before.calls,
       tokensIn: after.tokensIn - before.tokensIn,
       tokensOut: after.tokensOut - before.tokensOut,
     }).toStrictEqual({ calls: 1, tokensIn: 900, tokensOut: 300 });
+  });
+
+  it("counts a prompt's cached tokens apart from those read new, never twice", () => {
+    expect(
+      tookOf("reading", {
+        model: testModel,
+        usage: {
+          inputTokens: 1000,
+          cacheRead: 400,
+          cacheWrite: 100,
+          outputTokens: 50,
+        },
+      })
+    ).toStrictEqual({
+      purpose: "reading",
+      model: testModel,
+      tokensIn: 600,
+      tokensCached: 400,
+      tokensOut: 50,
+    });
   });
 
   it("gives both roles the organization's default, and none while it chose none", () => {
