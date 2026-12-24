@@ -1,5 +1,7 @@
 import type { ChatAsked } from "@grasp-os/shared/chat";
 
+import { wordsOfItem } from "./asked-questions-data.ts";
+
 // The person's answers to the agent's questions, as the thread shows them
 // (thread.tsx): their message is the answers as text (`answersText` in
 // asked-questions.tsx, so it reads right wherever else it is read), each
@@ -27,7 +29,7 @@ export const answeredOf = (
   }
   const pairs: Answered[] = [];
   for (const [index, item] of asked.questions.entries()) {
-    const question = item.kind === "choice" ? item.question : item.label;
+    const question = wordsOfItem(item);
     const head = `${index + 1}. ${question} — `;
     const line = lines[index] ?? "";
     if (!line.startsWith(head)) {

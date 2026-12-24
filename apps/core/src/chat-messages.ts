@@ -10,7 +10,9 @@ import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatAppPlanSchema,
   chatAskSchema,
+  chatDocumentSchema,
   chatSecretRequestSchema,
+  chatStepsSchema,
   shownVisibly,
   chatPlanSchema,
   chatProposedPlanSchema,
@@ -23,6 +25,7 @@ import type {
   ChatAsked,
   ChatSecretRequest,
   ChatCode,
+  ChatDocumentWritten,
   ChatPlan,
   ChatFile,
   ChatMessage,
@@ -31,12 +34,16 @@ import type {
   ChatReasoning,
   ChatReplyEnd,
   ChatReplyUsage,
+  ChatSoul,
+  ChatSteps,
   ChatToolCall,
 } from "@grasp-os/shared/chat";
 import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
 import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
+import { soulProposalSchema } from "@grasp-os/shared/teammates";
+import type { SoulMade } from "@grasp-os/shared/teammates";
 import { thinkingStepSchema } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import { z } from "zod";
@@ -46,9 +53,12 @@ import {
   proposeAddMcpName,
   proposeConnectAppName,
   proposeRoutineName,
+  proposeSoulName,
   rememberName,
+  showStepsName,
   showThinkingName,
   writeAppPlanName,
+  writeDocumentName,
 } from "./agent-messages.ts";
 import { contextWindowOf, modelFailureOf } from "./models.ts";
 
@@ -75,6 +85,15 @@ const thinkingOf = (message: ToolResultMessage): ThinkingStep | undefined => {
   }
   const step = thinkingStepSchema.safeParse(message.details);
   return step.success ? step.data : undefined;
+};
+
+/** The steps a call of `showSteps` showed (agent-task.ts); none for any other result. */
+const stepsOf = (message: ToolResultMessage): { steps?: ChatSteps } => {
+  if (message.toolName !== showStepsName || message.isError) {
+    return {};
+  }
+  const shown = chatStepsSchema.safeParse(message.details);
+  return shown.success ? { steps: shown.data.steps } : {};
 };
 
 /**
@@ -295,10 +314,53 @@ const appPlannedOf = (
   return written;
 };
 
-export interface SecretCards {
+/**
+ * The documents a response wrote (`writeDocument`), as the tool took them,
+ * oldest first; one of a call that never ran, or was refused, has a failed
+ * result.
+ */
+const documentsOf = (message: AssistantMessage): ChatDocumentWritten[] =>
+  message.content.flatMap((part) => {
+    if (part.type !== "toolCall" || part.name !== writeDocumentName) {
+      return [];
+    }
+    const document = chatDocumentSchema.safeParse(part.arguments);
+    return document.success ? [{ callId: part.id, ...document.data }] : [];
+  });
+
+/**
+ * The Soul a response proposed (`proposeSoul`), as the tool took it: its
+ * last call the tool took, read as the yes reads it (`soulProposalSchema`),
+ * so the card shows exactly what gets made; and what was made of it, once
+ * it was.
+ */
+const soulOf = (
+  id: number,
+  message: AssistantMessage,
+  made: CardStates["soulMade"] | undefined
+): ChatSoul | undefined => {
+  const proposed = message.content.flatMap((part) => {
+    if (part.type !== "toolCall" || part.name !== proposeSoulName) {
+      return [];
+    }
+    const soul = soulProposalSchema.safeParse(part.arguments);
+    return soul.success ? [{ callId: part.id, ...soul.data }] : [];
+  });
+  const last = proposed.at(-1);
+  const soul = made?.(id);
+  return last === undefined || soul === undefined
+    ? last
+    : { ...last, made: soul };
+};
+
+/** What became of the cards a chat's answers show, which their messages don't say. */
+export interface CardStates {
+  /** The message whose accepted call asks for a credential, by that call. */
   accepted: (callId: string) => number | undefined;
   readOutside: boolean;
   answer: (id: string) => Record<string, string> | null | undefined;
+  /** The Soul its person had made of the one message `id` proposed. */
+  soulMade: (id: number) => SoulMade | undefined;
 }
 
 // A proposed call alone is never permission to show a credential form.
@@ -306,7 +368,7 @@ export interface SecretCards {
 const secretCardOf = (
   id: number,
   message: AssistantMessage,
-  { accepted, readOutside, answer }: SecretCards
+  { accepted, readOutside, answer }: CardStates
 ): ChatSecretRequest | undefined => {
   for (const part of message.content) {
     if (part.type !== "toolCall" || part.name !== "requestSecret") {
@@ -351,21 +413,25 @@ const secretCardOf = (
 const cardsOf = (
   id: number,
   message: AssistantMessage,
-  secrets?: SecretCards
+  cards?: CardStates
 ): Pick<
   Extract<ChatMessage, { role: "assistant" }>,
-  "asked" | "planned" | "appPlan" | "secretRequest"
+  "asked" | "planned" | "appPlan" | "documents" | "secretRequest" | "soul"
 > => {
   const secretRequest =
-    secrets === undefined ? undefined : secretCardOf(id, message, secrets);
+    cards === undefined ? undefined : secretCardOf(id, message, cards);
   const asked = askedOf(message);
   const planned = plannedOf(message);
   const appPlan = appPlannedOf(message);
+  const documents = documentsOf(message);
+  const soul = soulOf(id, message, cards?.soulMade);
   return {
     ...(secretRequest === undefined ? {} : { secretRequest }),
     ...(asked === undefined ? {} : { asked }),
     ...(planned === undefined ? {} : { planned }),
     ...(appPlan === undefined ? {} : { appPlan }),
+    ...(documents.length === 0 ? {} : { documents }),
+    ...(soul === undefined ? {} : { soul }),
   };
 };
 
@@ -452,6 +518,14 @@ const usageOf = ({
         contextWindow: contextWindowOf(model) ?? null,
       };
 
+/** Whether a response called `showSteps` or `writeDocument`, whose text is a progress note. */
+const hasTaskCall = (message: AssistantMessage): boolean =>
+  message.content.some(
+    (part) =>
+      part.type === "toolCall" &&
+      (part.name === showStepsName || part.name === writeDocumentName)
+  );
+
 /** A response being written, as the person sees it so far, thought for `thinkingMs` so far. */
 export const partialOf = (
   message: AssistantMessage,
@@ -462,6 +536,7 @@ export const partialOf = (
   tools: toolsOf(message, chatToolPreviewChars),
   reasoning: thoughtOf(message),
   ...(thinkingMs === undefined ? {} : { thinkingMs }),
+  ...(hasTaskCall(message) ? { taskCall: true } : {}),
 });
 
 /**
@@ -499,7 +574,7 @@ export const chatMessageOf = (
   built?: ShownBuilt,
   key?: string,
   plan?: true,
-  secrets?: SecretCards
+  cards?: CardStates
 ): ChatMessage | undefined => {
   const at = createdAt.toISOString();
   if (message.role === "unanswered") {
@@ -533,8 +608,9 @@ export const chatMessageOf = (
       code: codeOf(message),
       tools: toolsOf(message),
       ...(reasoning === undefined ? {} : { reasoning }),
-      ...(asking ? cardsOf(id, message, secrets) : {}),
+      ...(asking ? cardsOf(id, message, cards) : {}),
       ...endOf(message),
+      ...(hasTaskCall(message) ? { taskCall: true } : {}),
       ...(usage === undefined ? {} : { usage }),
       ...(message.durationMs === undefined
         ? {}
@@ -557,6 +633,7 @@ export const chatMessageOf = (
       ...(saved === undefined ? {} : { saved }),
       ...(connectorProposal === undefined ? {} : { connectorProposal }),
       ...routineOf(message),
+      ...stepsOf(message),
       ...webPagesOf(message),
     };
   }

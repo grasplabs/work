@@ -83,6 +83,7 @@ const soulNamed = (last: number, name: string, hue: Soul["hue"]): Soul => ({
   role: "Customer questions",
   hue,
   shape: "oval",
+  variant: null,
   starter: "answers",
   ownerId: identity.userId,
   ownerName: identity.name,

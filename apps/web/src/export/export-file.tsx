@@ -71,6 +71,16 @@ export interface ExportFile {
   markdown: () => string;
 }
 
+/** Characters a file name can't hold on some system, and runs of space. */
+const unsafeInFileName = /[\s"*/:<>?\\|]+/gu;
+
+/** The name `title` downloads under, made safe for a file; `unnamed` where nothing is left of it. */
+export const fileNameOf = (title: string, unnamed: string): string =>
+  title
+    .replaceAll(unsafeInFileName, "-")
+    .replaceAll(/^-+|-+$/gu, "")
+    .slice(0, 80) || unnamed;
+
 /** How long a download's address is kept: some browsers read the file only after the click returns. */
 const downloadKeptMs = 60_000;
 
@@ -119,7 +129,7 @@ const escaped = /\\(?<character>[!-/:-@[-`{-~])/gu;
  * undone to compare (a chat's title with Markdown's characters in it is
  * written escaped); any other first line stays as written.
  */
-const withoutTitleLine = (body: string, title: string): string => {
+export const withoutTitleLine = (body: string, title: string): string => {
   const [first = "", ...rest] = body.split("\n");
   return first.trim().replaceAll(escaped, "$<character>") === `# ${title}`
     ? rest.join("\n").trim()
