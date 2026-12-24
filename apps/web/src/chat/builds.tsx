@@ -22,25 +22,25 @@ import { useCore } from "../use-core.ts";
 // the chat's follow sends them (`ChatUpdate.worked`), which an App's
 // workspace previews (apps/app-workspace.tsx) and a workflow's page draws.
 
-/** What was read: the person's Apps and workflows, and what the chat worked on. */
-interface Builds {
+/** The person's Apps and workflows, as read. */
+interface Lists {
   apps: App[];
   workflows: WorkflowResource[];
-  worked: ChatWork[];
+}
+
+/** Those, and what the chat worked on, as its follow last sent it. */
+interface Builds extends Lists {
+  worked: readonly ChatWork[];
 }
 
 /**
- * The person's Apps and workflows, read after what the chat worked on,
- * `worked`, came: an App or workflow it names was made before it named
- * it, so the lists hold every one that is still there and the person's,
+ * The person's Apps and workflows, read after what the chat worked on
+ * came: an App or workflow it names was made before it named it, so the lists hold every one that is still there and the person's,
  * one Build it made a moment ago too, and `workOf` leaves out only what
  * is gone or no longer theirs. Outside the component, as the React
  * Compiler can't compile `try`.
  */
-const readBuilds = async (
-  core: CoreConnection,
-  worked: readonly ChatWork[]
-): Promise<Loaded<Builds>> => {
+const readLists = async (core: CoreConnection): Promise<Loaded<Lists>> => {
   try {
     const { apps, workflows } = await core.withSession(
       async (session) => {
@@ -53,14 +53,14 @@ const readBuilds = async (
       undefined,
       { repeatable: true }
     );
-    return { state: "ready", data: { apps, workflows, worked: [...worked] } };
+    return { state: "ready", data: { apps, workflows } };
   } catch (error) {
     return { state: "refused", message: failureText(error) };
   }
 };
 
 /** A read of the builds that came back without them. */
-type BuildsFailed = Exclude<Loaded<Builds>, { state: "ready" }>;
+type BuildsFailed = Exclude<Loaded<Lists>, { state: "ready" }>;
 
 /** What the chat's builds read. */
 export interface ChatBuildsRead {
@@ -78,10 +78,11 @@ export interface ChatBuildsRead {
 }
 
 /**
- * The person's Apps and what the chat worked on, read again whenever the
- * agent stops working (`running` turns false) or what it worked on
- * changes (`worked`, as the chat's follow sends it), and when the person
- * asks again, whatever the agent does.
+ * What the chat worked on (`worked`, as its follow sends it), with the
+ * person's Apps and workflows, which name it: read again whenever the
+ * agent stops working (`running` turns false) or works on another one, and
+ * when the person asks again, whatever the agent does. Each of its writes
+ * changes `worked`, and reads nothing.
  */
 export const useChatBuilds = (
   /** The chat; none while it is found, and nothing is read. */
@@ -92,11 +93,11 @@ export const useChatBuilds = (
   // Each answer with the chat it is of: another chat's never shows.
   const [answer, setAnswer] = useState<{
     chatId: string;
-    builds?: Builds;
+    lists?: Lists;
     failure?: BuildsFailed;
   }>();
   const ofChat = answer?.chatId === chatId ? answer : undefined;
-  const builds = ofChat?.builds;
+  const lists = ofChat?.lists;
   const failure = ofChat?.failure;
   const [reads, setReads] = useState(0);
   // The read the person asked for last, until it ends.
@@ -107,10 +108,13 @@ export const useChatBuilds = (
   const readFor = useRef<string | null>(null);
   // The reads asked for (again after a failure) done so far: those go whether the agent works or not.
   const handledReads = useRef(0);
-  // The writes read so far: those go whether the agent works or not, so a
-  // preview follows each write.
-  // None before the first read: any list is new to it.
-  const handledWorked = useRef<readonly ChatWork[] | null>(null);
+  // What the chat worked on, by ID alone, now and as of the last read: a
+  // new one is read whether the agent works or not. None before the first.
+  const named = worked
+    .map(({ kind, id }) => `${kind} ${id}`)
+    .toSorted()
+    .join("\n");
+  const handledNamed = useRef<string | null>(null);
   const core = useCore();
   useEffect(() => {
     // A read under way for a chat no longer shown never lands.
@@ -125,37 +129,37 @@ export const useChatBuilds = (
     if (
       running &&
       reads === handledReads.current &&
-      worked === handledWorked.current
+      named === handledNamed.current
     ) {
       return;
     }
     handledReads.current = reads;
-    handledWorked.current = worked;
+    handledNamed.current = named;
     latest.current += 1;
     const read = latest.current;
     const load = async (): Promise<void> => {
-      const found = await readBuilds(core, worked);
+      const found = await readLists(core);
       if (latest.current !== read) {
         return;
       }
       setRetried(undefined);
       if (found.state === "ready") {
-        setAnswer({ chatId, builds: found.data });
+        setAnswer({ chatId, lists: found.data });
       } else {
-        // A read that fails later leaves the builds read before.
+        // A read that fails later leaves the lists read before.
         setAnswer((before) => ({
           chatId,
-          ...(before?.chatId === chatId && before.builds !== undefined
-            ? { builds: before.builds }
+          ...(before?.chatId === chatId && before.lists !== undefined
+            ? { lists: before.lists }
             : {}),
           failure: found,
         }));
       }
     };
     void load();
-  }, [core, chatId, running, reads, worked]);
+  }, [core, chatId, running, reads, named]);
   return {
-    builds,
+    builds: lists && { ...lists, worked },
     failure,
     retrying: retried !== undefined,
     retry: () => {

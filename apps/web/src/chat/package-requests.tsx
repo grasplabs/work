@@ -18,7 +18,6 @@ import { useId, useState } from "react";
 
 import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
-import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { Facts } from "./approval-parts.tsx";
@@ -26,7 +25,7 @@ import { DraftFoot } from "./call-foot.tsx";
 import { CardDisc } from "./chat-card.tsx";
 import { DecisionButton } from "./decision-button.tsx";
 import { FailureLine } from "./failure-line.tsx";
-import { RequestCard, useRequestNames } from "./request-card.tsx";
+import { RequestCard, RequestList } from "./request-card.tsx";
 
 const styles = stylex.create({
   findings: {
@@ -42,7 +41,6 @@ const styles = stylex.create({
     alignItems: "baseline",
     gap: space["2"],
   },
-  list: { display: "grid", gap: space["2"] },
 });
 
 // The npm packages the chat's agent asked for (core's
@@ -244,35 +242,22 @@ export const PackageRequests = ({
   onApproved: () => void;
 }) => {
   const { t } = useLingui();
-  const named = useRequestNames();
-  // Decided here: gone at once, whether or not core sends so.
-  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  if (requests !== undefined && "refused" in requests) {
-    // The chat's own requests, read by its person alone.
-    return <FailureLine>{failureText(requests.refused, "own")}</FailureLine>;
-  }
-  const shown = requests?.found.filter(({ id }) => !gone.has(id)) ?? [];
-  if (shown.length === 0) {
-    return null;
-  }
   return (
-    <section aria-label={t`Package requests`} {...stylex.props(styles.list)}>
-      {named(shown, (each) => each.subject.name).map(({ request, name }) => (
+    <RequestList
+      label={t`Package requests`}
+      nameOf={({ subject }) => subject.name}
+      pause={pause}
+      requests={requests}
+    >
+      {(request, name, onDecided) => (
         <PackageRequest
-          key={request.id}
           name={name}
           onApproved={onApproved}
-          onDecided={(taken) => {
-            pause.hold();
-            if (taken) {
-              // To the set as it is then: another may have gone meanwhile.
-              setGone((before) => new Set([...before, request.id]));
-            }
-          }}
+          onDecided={onDecided}
           pause={pause}
           request={request}
         />
-      ))}
-    </section>
+      )}
+    </RequestList>
   );
 };
