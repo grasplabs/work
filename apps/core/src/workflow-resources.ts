@@ -1634,6 +1634,67 @@ const statedReads = async (
 };
 
 /**
+ * Whether a workflow uses what starts it (`args`) nowhere but in what it asks
+ * an app: then it can't write its own question on what an app found. An app
+ * that repeats the question in its answer gets round this, and nothing here
+ * tells that from a record's own word.
+ */
+const argsOnlyAsk = ({ document, reads }: CheckedWorkflow): boolean => {
+  const asks = eachStep(document.steps).flatMap(({ step, pointer }) =>
+    step.type === "call" && "connection" in step ? [`${pointer}/args`] : []
+  );
+  return [...reads].every(
+    ([pointer, roots]) =>
+      !roots.has("args") ||
+      asks.some((ask) => pointer === ask || pointer.startsWith(`${ask}/`))
+  );
+};
+
+/**
+ * Whether version `version` of workflow `id` does nothing but look things up
+ * in apps, as it was sealed: it changes nothing, asks no model, person, App,
+ * Soul or the Brain, waits for nothing, not to try again either, neither reads
+ * nor keeps what one run leaves for the next, keeps no file, and answers in the apps' words alone (`argsOnlyAsk`).
+ */
+export const onlyLooksUp = async (
+  env: Env,
+  id: string,
+  version: number
+): Promise<boolean> => {
+  const { row, checked } = await readWorkflowVersion(env, id, version);
+  if (!argsOnlyAsk(checked) || checked.roots.has("state")) {
+    return false;
+  }
+  const [readOnly, tasks] = await Promise.all([
+    statedReads(catalogOnce(env), sealedBindingsOf(row)),
+    reviewedTasksOf(
+      env,
+      id,
+      version,
+      row.manifest,
+      row.manifestHash,
+      row.sealId
+    ),
+  ]);
+  return tasks.every((task) => {
+    if (task.kind === "try") {
+      return task.catch.retry === undefined;
+    }
+    if (task.kind !== "call") {
+      return task.kind !== "wait" && task.kind !== "listen";
+    }
+    const { call, state } = task;
+    return (
+      call.name === "grasp.connector" &&
+      call.into === undefined &&
+      call.from === undefined &&
+      state === undefined &&
+      readOnly(call.binding, call.operation)
+    );
+  });
+};
+
+/**
  * What a version's review shows of the writes a model's answers may steer
  * (GRA-727), read from the version as sealed and the catalog, never
  * inspected again: when its build holds any model task, every write its
@@ -1697,67 +1758,6 @@ const versionTasksOf = async (
     row.manifestHash,
     row.sealId
   );
-};
-
-/**
- * Whether a workflow uses what starts it (`args`) nowhere but in what it asks
- * an app: then it can't write its own question on what an app found. An app
- * that repeats the question in its answer gets round this, and nothing here
- * tells that from a record's own word.
- */
-const argsOnlyAsk = ({ document, reads }: CheckedWorkflow): boolean => {
-  const asks = eachStep(document.steps).flatMap(({ step, pointer }) =>
-    step.type === "call" && "connection" in step ? [`${pointer}/args`] : []
-  );
-  return [...reads].every(
-    ([pointer, roots]) =>
-      !roots.has("args") ||
-      asks.some((ask) => pointer === ask || pointer.startsWith(`${ask}/`))
-  );
-};
-
-/**
- * Whether version `version` of workflow `id` does nothing but look things up
- * in apps, as it was sealed: it changes nothing, asks no model, person, App,
- * Soul or the Brain, waits for nothing, not to try again either, neither reads
- * nor keeps what one run leaves for the next, keeps no file, and answers in the apps' words alone (`argsOnlyAsk`).
- */
-export const onlyLooksUp = async (
-  env: Env,
-  id: string,
-  version: number
-): Promise<boolean> => {
-  const { row, checked } = await readWorkflowVersion(env, id, version);
-  if (!argsOnlyAsk(checked) || checked.roots.has("state")) {
-    return false;
-  }
-  const [readOnly, tasks] = await Promise.all([
-    statedReads(catalogOnce(env), sealedBindingsOf(row)),
-    reviewedTasksOf(
-      env,
-      id,
-      version,
-      row.manifest,
-      row.manifestHash,
-      row.sealId
-    ),
-  ]);
-  return tasks.every((task) => {
-    if (task.kind === "try") {
-      return task.catch.retry === undefined;
-    }
-    if (task.kind !== "call") {
-      return task.kind !== "wait" && task.kind !== "listen";
-    }
-    const { call, state } = task;
-    return (
-      call.name === "grasp.connector" &&
-      call.into === undefined &&
-      call.from === undefined &&
-      state === undefined &&
-      readOnly(call.binding, call.operation)
-    );
-  });
 };
 
 /**
