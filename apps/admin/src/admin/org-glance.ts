@@ -51,15 +51,9 @@ export const attioUnreadWords: Record<AttioReadError, string> = {
 export const moneyOf = (amounts: readonly Money[]): string =>
   formatList(amounts.map(({ amount, currency }) => money(amount, currency)));
 
-/** Its invoices once none is open: paid, not there yet, or some voided or written off. */
-export const settledWords = (invoices: BillingAccount["invoices"]): string => {
-  if (invoices.length === 0) {
-    return "No invoices yet.";
-  }
-  return invoices.every(({ status }) => status === "paid")
-    ? "All invoices paid."
-    : "No open invoices.";
-};
+/** Its invoices once none is open. */
+export const settledWords = (invoices: BillingAccount["invoices"]): string =>
+  invoices.length === 0 ? "No invoices yet." : "No open invoices.";
 
 /** Its billing in a line: what is overdue or open, or why Stripe says nothing. */
 export const billingGlance = (billing: Billing): Glance => {
@@ -101,10 +95,11 @@ export const billingGlance = (billing: Billing): Glance => {
           mark: "Open",
         };
       }
-      const line = settledWords(billing.account.invoices);
-      return line === "All invoices paid."
-        ? { line, tone: "success", mark: "Paid" }
-        : { line, tone: "default", mark: "None open" };
+      const { invoices } = billing.account;
+      const line = settledWords(invoices);
+      return invoices.length === 0
+        ? { line, tone: "default", mark: "None yet" }
+        : { line, tone: "success", mark: "None open" };
     }
     default: {
       return billing satisfies never;
