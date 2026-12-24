@@ -441,7 +441,7 @@ export class Teammate extends CoreObject {
         draftId: string;
         request_key: string;
       }>(
-        "select m.id,m.input_hash,d.id draftId,m.request_key from messages m join drafts d on d.message_id=m.id where m.request_key=?1 or (m.person_id=?2 and m.input_hash=?3 and (d.state='writing' or (d.state='review' and d.failure is null))) order by m.request_key=?1 desc limit 1",
+        "select m.id,m.input_hash,d.id draftId,m.request_key from messages m join drafts d on d.message_id=m.id where m.request_key=?1 or (m.person_id=?2 and m.workflow is null and m.input_hash=?3 and (d.state='writing' or (d.state='review' and d.failure is null))) order by m.request_key=?1 desc limit 1",
         request,
         twinOf,
         hash
@@ -1101,6 +1101,13 @@ export class Teammate extends CoreObject {
     user: string,
     closed = isClosed(draft)
   ): Promise<Around> {
+    // Whoever checks it now need not be who the run was let ask.
+    if (
+      draft.workflow !== null &&
+      !(await mayReadWorkflowData(this.env, draft.workflow, user))
+    ) {
+      refuse("not_found");
+    }
     const writing = await import("./teammate-writing.ts");
     const proof = proofOf(draft);
     const covered = closed ? proof : await this.#covered(proof, key, row);
@@ -1861,14 +1868,15 @@ export class Teammate extends CoreObject {
     const [d] = this.#sql
       .exec<{
         teammate_id: string;
-        author: string | null;
+        /** Who asked for it; nobody where a workflow did for them. */
+        requester: string | null;
         created_at: number;
         sync_version: number;
         state: string;
         updated_at: number;
         sync_attempts: number;
       }>(
-        "select teammate_id,sync_version,state,updated_at,sync_attempts,d.created_at,m.person_id author from drafts d join messages m on m.id=d.message_id cross join meta where d.id=? and sync_due is not null",
+        "select teammate_id,sync_version,state,updated_at,sync_attempts,d.created_at,iif(m.workflow is null,m.person_id,null) requester from drafts d join messages m on m.id=d.message_id cross join meta where d.id=? and sync_due is not null",
         id
       )
       .toArray();
@@ -1885,9 +1893,9 @@ export class Teammate extends CoreObject {
           d.sync_version,
           d.state,
           d.updated_at,
-          d.author === null
+          d.requester === null
             ? null
-            : await digest(this.env, ["requests", d.author]),
+            : await digest(this.env, ["requests", d.requester]),
           d.created_at,
           d.teammate_id,
           d.sync_version

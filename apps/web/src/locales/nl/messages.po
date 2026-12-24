@@ -28597,6 +28597,7 @@ msgid "This email address already belongs to an account that signs in another wa
 msgstr "Dit e-mailadres hoort al bij een account dat op een andere manier inlogt. Log op die manier in, of vraag het een beheerder."
 
 #: src/teammates/composer.tsx
+#: src/workflows/step-inspector.tsx
 msgid "This email address isn’t complete yet."
 msgstr "Dit e-mailadres is nog niet compleet."
 
@@ -31665,6 +31666,10 @@ msgstr "Waar de chat van een bouwer over deze App mee begint. Alleen de bouwers 
 msgid "What a run is given as it starts, by hand or by a trigger, as its live version asks for it."
 msgstr "Wat een run bij de start krijgt, met de hand of via een trigger, zoals de live versie erom vraagt."
 
+#: src/home/home-draft-body.tsx
+msgid "What a workflow asked"
+msgstr "Wat een workflow vroeg"
+
 #: src/brain/sources-page.tsx
 msgid "What agents read through shared connections"
 msgstr "Wat agents via gedeelde verbindingen lezen"
@@ -32152,10 +32157,6 @@ msgstr "Wat op je wacht"
 #: src/frame/ui-words.tsx
 msgid "What was added was left out: no more can be written"
 msgstr "Wat erbij kwam, is weggelaten: er past niets meer bij"
-
-#: src/home/home-draft-body.tsx
-msgid "What was asked"
-msgstr "Wat er gevraagd is"
 
 #: src/brain/opportunities-page.tsx
 msgid "What was described and what was seen use the same systems."

@@ -3087,26 +3087,32 @@ class SealedRun implements SealedRunKind {
         // step's, the same in every attempt, so a retry answers the draft
         // the first one asked for (workflows/teammate-calls.ts). A model
         // writes it, so it counts as one of the run's model calls, once.
-        return await makeCall(
-          this.#env,
-          calling,
-          task.id,
-          {
-            name: call.name,
-            teammate: call.teammate,
-            operation: call.operation,
-            arguments: value,
-          },
-          {
-            ...effect,
-            sending: () => {
-              if (this.#sendOf(attempt, effect.key) === undefined) {
-                this.#requireModelCallLeft();
-                this.#memory.modelSends.keep(effect.key, attempt.leaseId);
-              }
+        try {
+          return await makeCall(
+            this.#env,
+            calling,
+            task.id,
+            {
+              name: call.name,
+              teammate: call.teammate,
+              operation: call.operation,
+              arguments: value,
             },
-          }
-        );
+            {
+              ...effect,
+              sending: () => {
+                if (this.#sendOf(attempt, effect.key) === undefined) {
+                  this.#requireModelCallLeft();
+                  this.#memory.modelSends.keep(effect.key, attempt.leaseId);
+                }
+              },
+            }
+          );
+        } catch (error) {
+          // A Soul that took nothing counts for nothing.
+          this.#memory.modelSends.release(effect.key, attempt.leaseId);
+          throw error;
+        }
       }
       case "grasp.files": {
         return await makeCall(

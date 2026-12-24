@@ -31,17 +31,19 @@ import type { Effect, TeammateCall } from "./resource-calls.ts";
 //   before anything of the Soul is read.
 // - A workflow handing what one person may read to another: an editor's own
 //   Soul, given a colleague's mail. The Soul's owner and backup read the
-//   request, so each must be able to read all the workflow may have read
-//   (`mayReadWorkflowData`), decided by `assign` on the Soul as it writes
-//   (`workflow.teammate_may_not_read`). A request that reached a desk stays
-//   there, as a mail that was delivered does: a source narrowed since, or
-//   another owner or backup, stops the next one, not that copy. Erasing the
-//   person blanks it. What the Soul wrote never comes back to the run.
+//   request, so each must be able to read the workflow's sources, its
+//   connections and the Brain's teams (`mayReadWorkflowData`), decided by
+//   `assign` on the Soul as it writes (`workflow.teammate_may_not_read`),
+//   and again for whoever opens or lists the draft: another owner or backup,
+//   or a source narrowed since, hides it (`standing` in teammate-access.ts,
+//   `#around` in teammate.ts). Not covered, as for a run's own page: what
+//   somebody typed to start it, and rows of an App its role narrows. What
+//   the Soul wrote never comes back to the run.
 // - Words an editor or an outsider wrote, read as the person's own. The
 //   request keeps the workflow and the run, and its card says a workflow
 //   asked on the person's behalf, to everybody who sees it.
 // - Runs that fill a desk. Each draft counts as one of the run's model calls
-//   (`sending`: sealed-run.ts), a trigger starts at most
+//   (`sending`: sealed-run.ts), each trigger starts at most
 //   `triggeredRunsPerHour` runs an hour (runs.ts), and the Soul's owner can
 //   pause it, which stops the next draft at once.
 // - A draft asked for twice. The effect's key, the same in every attempt and

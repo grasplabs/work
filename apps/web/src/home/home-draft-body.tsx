@@ -27,7 +27,7 @@ import { paneOf } from "./use-settled-scroll.ts";
 
 const styles = stylex.create({
   asked: { gap: space["1"], paddingBlockEnd: space["3"] },
-  words: { paddingBlockStart: space["2"] },
+  words: { gap: space["2"], paddingBlockStart: space["2"] },
 });
 
 /** How far outside Home's pane a card counts as seen, so it is there as the person scrolls to it. */
@@ -103,7 +103,7 @@ export const HomeDraftBody = ({
         {card === undefined || gone ? null : (
           <Collapsible fitContent variant="plain">
             <CollapsibleTrigger weight="normal">
-              {byWorkflow ? t`What was asked` : whose}
+              {byWorkflow ? t`What a workflow asked` : whose}
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div {...stylex.props(layout.stack, styles.words)}>

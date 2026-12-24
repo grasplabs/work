@@ -454,6 +454,8 @@ const workflowRetryableCodes: ReadonlySet<unknown> = new Set([
   "workflow.lineage_busy",
   // Nothing ran; a slot comes back as attempts running at once settle.
   "workflow.queued",
+  // Nothing was asked: the Soul changed while it was, or couldn't be reached.
+  "teammate.unavailable",
   "internal.unexpected",
   "workflow.invalid_model_output",
 ]);

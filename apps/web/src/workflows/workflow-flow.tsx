@@ -1565,6 +1565,9 @@ export const WorkflowFlow = ({
           ({ code }) => !missingCodes.has(code)
         )}
         revision={draft.revision}
+        soulRefused={
+          problemsAt(draft.problems, [`${task.pointer}/teammate`]).length > 0
+        }
         source={draft.source}
         step={record}
         task={task}

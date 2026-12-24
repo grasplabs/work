@@ -344,7 +344,8 @@ const spanOf = (task: string, words: string, taken: Span[]): Span | null => {
       /[\p{L}\p{N}]{2}/u.test(task.slice(Math.max(0, start - 1), start + 1)) ||
       /[\p{L}\p{N}]{2}/u.test(task.slice(end - 1, end + 1)) ||
       // "10-15 chairs" are not 15.
-      (/^\d/u.test(words) && /\d\s*[-–/]\s*$/u.test(task.slice(0, start))) ||
+      (/^\d/u.test(words) &&
+        /\d\s*[-–/]\s*$/u.test(task.slice(Math.max(0, start - 12), start))) ||
       numbers.some(
         ({ index, value }) =>
           (index < start && index + value.length > start) ||

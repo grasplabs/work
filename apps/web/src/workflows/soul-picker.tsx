@@ -24,6 +24,7 @@ const styles = stylex.create({
 export const SoulPicker = ({
   asked,
   known,
+  refused,
   locked,
   onSoul,
 }: {
@@ -31,6 +32,8 @@ export const SoulPicker = ({
   asked: string | undefined;
   /** Its name, as the step was drawn, until the Souls are read. */
   known: string | undefined;
+  /** It takes no work now, as core found when it checked the draft. */
+  refused: boolean;
   locked: boolean;
   onSoul: (soul: Soul) => void;
 }) => {
@@ -62,7 +65,7 @@ export const SoulPicker = ({
   let problem: string | undefined;
   if (souls === "failed") {
     problem = t`Your Souls couldn't be loaded. Open this step again.`;
-  } else if (souls !== undefined && !isThere) {
+  } else if (souls !== undefined && refused) {
     problem =
       choices.length === 0
         ? t`No Soul takes work now.`

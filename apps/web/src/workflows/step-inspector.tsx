@@ -967,12 +967,29 @@ const useKindParts = (): ((
       { name: "task", label: t`What to write`, rows: 2 },
     ];
     const args = recordOf(step.args);
+    /** `field`, which refuses an address written out that is none. */
+    const addressed = (field: FieldOf): FieldOf => ({
+      ...field,
+      write: (text, each) => {
+        const written = field.write(text.trim(), each);
+        const to =
+          "invalid" in written ? undefined : recordOf(written.fields.args)?.to;
+        return typeof to === "string" && !isAddress(to)
+          ? { invalid: t`This email address isn’t complete yet.` }
+          : written;
+      },
+    });
     return {
       essentials: [
         { part: "soul", id: "soul" },
-        ...given.map(({ name, label, rows }) =>
-          fieldPart(argOf(step, name, data, { label, rows, empty: "remove" }))
-        ),
+        ...given.map(({ name, label, rows }) => {
+          const field = argOf(step, name, data, {
+            label,
+            rows,
+            empty: "remove",
+          });
+          return fieldPart(name === "to" ? addressed(field) : field);
+        }),
         {
           part: "missing",
           id: "missing",
@@ -1856,6 +1873,8 @@ interface FormState {
   onPartNoReply: (() => void) | undefined;
   /** The name of the Soul it asks, as it was drawn. */
   soul: string | undefined;
+  /** That Soul takes no work now. */
+  soulRefused: boolean;
   /** Asks another Soul. */
   onSoul: (soul: Soul) => void;
   /** What follows it whichever way it goes. */
@@ -2257,6 +2276,7 @@ const PartsForm = ({
     onBranch,
     onPartNoReply,
     soul,
+    soulRefused,
     onSoul,
     after,
     ...shared
@@ -2310,6 +2330,7 @@ const PartsForm = ({
                 known={soul}
                 locked={shared.locked}
                 onSoul={onSoul}
+                refused={soulRefused}
               />
             );
           }
@@ -2505,6 +2526,7 @@ export const StepInspector = ({
   step,
   source,
   problems,
+  soulRefused,
   catalog,
   calls,
   covered,
@@ -2521,6 +2543,8 @@ export const StepInspector = ({
   /** The draft's text, for what the step may read and what it declares. */
   source: string;
   problems: readonly Problem[];
+  /** The Soul it asks takes no work now, as core found when it checked the draft. */
+  soulRefused: boolean;
   catalog: StepCatalog;
   /** What the draft's calls answer, once read: later steps read it detail by detail. */
   calls?: Called;
@@ -2707,6 +2731,7 @@ export const StepInspector = ({
             });
           },
     soul: soulOf(task),
+    soulRefused,
     onSoul: (soul) => {
       autosave.handleAfter(() => {
         doing.askSoul?.(soul);

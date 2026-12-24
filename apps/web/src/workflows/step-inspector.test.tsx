@@ -161,6 +161,7 @@ const Harness = ({
   onPartNoReply,
   onUnderYes,
   onSoul,
+  soulRefused = false,
 }: {
   workflow?: string;
   /** Whether core refuses this save. */
@@ -173,6 +174,8 @@ const Harness = ({
   onPartNoReply?: (title: string) => void;
   onUnderYes?: (seen: Seen, title: string) => void;
   onSoul?: (soul: Soul) => void;
+  /** Whether core found that its Soul takes no work now. */
+  soulRefused?: boolean;
   task: DiagramTask;
   /** What it is opened by, where that isn't the step's ID. */
   open?: string;
@@ -220,6 +223,7 @@ const Harness = ({
       onClose={() => {}}
       problems={[]}
       revision={draft.revision}
+      soulRefused={soulRefused}
       source={draft.source}
       step={stepRecordAt(draft.source, task.pointer) ?? {}}
       task={task}
@@ -859,6 +863,13 @@ const asking = (ada: Soul, args?: unknown) =>
 const needs = () =>
   /Still needed before it can run: [^.]*/u.exec(document.body.textContent)?.[0];
 
+/** What the panel says is wrong. */
+const panelErrors = () =>
+  Array.from(
+    document.querySelectorAll("[role='alert'], [data-slot='field-error']"),
+    (each) => each.textContent
+  );
+
 describe("a panel of the canvas", () => {
   beforeAll(async () => {
     await loadExpressionParser();
@@ -1489,6 +1500,7 @@ describe("a panel of the canvas", () => {
         }}
         onClose={() => {}}
         problems={[]}
+        soulRefused={false}
         revision={revision}
         source={source}
         step={stepRecordAt(source, task.pointer) ?? {}}
@@ -2719,12 +2731,11 @@ describe("a panel of the canvas", () => {
     const [ada, max] = [soul(1, "Ada"), soul(2, "Max")];
     const saved: Record<string, unknown>[] = [];
     const asked: string[] = [];
-    let there = [ada, max];
     const actions: ActionSource = {
       seen: () => null,
       soulsSeen: () => null,
       list: async () => await Promise.reject(new Error("Not asked here")),
-      souls: async () => await Promise.resolve(there),
+      souls: async () => await Promise.resolve([ada, max]),
       functions: async () => await Promise.reject(new Error("Not asked here")),
       prepare: async () => await Promise.reject(new Error("Not asked here")),
       input: async () => await Promise.reject(new Error("Not asked here")),
@@ -2739,6 +2750,7 @@ describe("a panel of the canvas", () => {
               asked.push(name);
             }}
             saved={saved}
+            soulRefused={key === "refused"}
             task={taskOf("draft", "call", 3)}
           />
         </ActionsProvider>
@@ -2748,7 +2760,10 @@ describe("a panel of the canvas", () => {
     await draw(page("there"));
     const chosen = document.querySelector("[role='combobox']")?.textContent;
     const first = needs();
-    await typeInto(textbox("To"), "ben@acme.test");
+    await typeInto(textbox("To"), "ben at acme");
+    await leave(textbox("To"));
+    const noAddress = { said: panelErrors(), saved: saved.length };
+    await typeInto(textbox("To"), "ben@acme.test ");
     await leave(textbox("To"));
     await typeInto(textbox("Subject"), "Your order");
     await leave(textbox("Subject"));
@@ -2759,14 +2774,11 @@ describe("a panel of the canvas", () => {
       document.querySelector<HTMLElement>("[role='combobox']")?.click();
     });
     await pick("Max");
-    // Deleted or paused since: the step says so, and another can be chosen.
-    there = [max];
-    await draw(page("gone"));
-    const gone = document.querySelector("[data-slot='field-error']");
-    const goneSaid = gone?.textContent;
+    // Core found it takes no work now, though the list still has it.
+    await draw(page("refused"));
+    const refused = panelErrors();
     // Given all it takes by one formula: who is asked still shows, and a
     // Soul nobody can name is never called by what its workflow calls it.
-    there = [ada];
     await draw(page("formula", { $expr: "args" }));
     const formula = {
       chosen: document.querySelector("[role='combobox']")?.textContent,
@@ -2780,14 +2792,19 @@ describe("a panel of the canvas", () => {
       filled,
       asked,
       saved,
-      gone: goneSaid,
+      noAddress,
+      refused,
     }).toStrictEqual({
       formula: { chosen: "Ada", unnamed: true },
       chosen: "Ada",
       first: "Still needed before it can run: To and Subject",
       filled: undefined,
       asked: ["Max"],
-      gone: "This Soul doesn't take work now. Choose another.",
+      noAddress: {
+        said: ["Not saved yet", "This email address isn’t complete yet."],
+        saved: 0,
+      },
+      refused: ["This Soul doesn't take work now. Choose another."],
       saved: [
         { args: { task: { $expr: "args.customer" }, to: "ben@acme.test" } },
         {

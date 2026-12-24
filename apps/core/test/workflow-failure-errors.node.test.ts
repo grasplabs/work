@@ -174,6 +174,7 @@ describe("a step's failure, as a catch sees it", () => {
       soul: [
         "workflow.teammate_unavailable",
         "workflow.teammate_no_person",
+        "workflow.teammate_may_not_read",
         "teammate.outside_off",
         "teammate.excluded",
         "teammate.paused",

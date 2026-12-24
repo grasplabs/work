@@ -1268,10 +1268,11 @@ const noStepsProblem: WorkflowDefinitionProblem = {
 };
 
 /**
- * The fields each call of `checked` must be given and isn't: of its
- * connector operation's contract, its files action, its App's function or
- * its Soul (`missingInputs`). A step only just added has them all to fill in, so
- * they keep a definition from running, never from being drawn.
+ * What each call of `checked` still needs: the fields it must be given and
+ * isn't, of its connector operation's contract, its files action, its App's
+ * function or its Soul (`missingInputs`), and an address where one is
+ * written out. A step only just added has them all to fill in, so they
+ * keep a definition from running, never from being drawn.
  */
 const incompleteCalls = (
   checked: CheckedWorkflow,
@@ -1305,8 +1306,8 @@ const incompleteCalls = (
     // Its own check fills a default in, so none is asked for.
     return args === undefined ? undefined : jsonSchemaOf(args);
   };
-  return [...eachStep(checked.document.steps)].flatMap(({ step, pointer }) =>
-    missingInputs(
+  return [...eachStep(checked.document.steps)].flatMap(({ step, pointer }) => [
+    ...missingInputs(
       inputOf(step),
       step.type === "call" ? (step.args ?? {}) : {},
       `${pointer}/args`
@@ -1315,19 +1316,10 @@ const incompleteCalls = (
       message: `\`${step.id}\` needs \`${name}\`.`,
       pointer: at,
       remedy: "Give it a value, or one from an earlier step.",
-    }))
-  );
-};
-
-/** What `checked`'s steps still need before a run: every input, and an address where one is written out. */
-const incompleteSteps = (
-  checked: CheckedWorkflow,
-  catalog: ReadonlyMap<string, ResolvedCatalogContract>,
-  permitted: PermittedFunctions
-): WorkflowDefinitionProblem[] => [
-  ...incompleteCalls(checked, catalog, permitted),
-  ...[...eachStep(checked.document.steps)].flatMap(({ step, pointer }) =>
-    step.type === "call" && "teammate" in step && writesToNoAddress(step.args)
+    })),
+    ...(step.type === "call" &&
+    "teammate" in step &&
+    writesToNoAddress(step.args)
       ? [
           {
             code: "call.invalid_address",
@@ -1337,9 +1329,9 @@ const incompleteSteps = (
               "Give `to` one whole email address, or one from an earlier step.",
           },
         ]
-      : []
-  ),
-];
+      : []),
+  ]);
+};
 
 /** How `inspectDefinition` checks a definition, past what it always checks. */
 interface Inspection {
@@ -1358,8 +1350,7 @@ interface Inspection {
  * (`bindingProblems`); with `requireSteps`, last, it has a step. Returns
  * it with what each binding resolved to and what its early ends and calls
  * still need (`CheckedWorkflow.incomplete`, `incompleteCalls`,
- * `teammateProblems`), or its
- * problems.
+ * `teammateProblems`), or its problems.
  */
 const inspectDefinition = async (
   env: Env,
@@ -1475,7 +1466,7 @@ const inspectDefinition = async (
     bindings,
     incomplete: [
       ...problemsOf(checked.incomplete),
-      ...incompleteSteps(checked, catalog, permitted),
+      ...incompleteCalls(checked, catalog, permitted),
       ...(await teammateProblems(env, checked)),
     ],
   };

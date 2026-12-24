@@ -208,6 +208,17 @@ describe("a workflow asking a Soul for a draft", () => {
       .object({ id: z.string(), url: z.string() })
       .parse(run?.result);
     const card = await reviewed(owner.api.teammates, { ...key, draftId: id });
+    // What they ask in the very same words is theirs, and all they asked.
+    const own = await builder.api.teammates.assign({
+      ...key,
+      to: inside,
+      subject: "Your order",
+      task: "Where is my order?",
+      files: [],
+      suggestTimes: false,
+      key: crypto.randomUUID(),
+    });
+    const requests = await builder.api.teammates.requests({});
 
     expect({
       url,
@@ -223,6 +234,10 @@ describe("a workflow asking a Soul for a draft", () => {
       audited: events
         .filter(({ action }) => action === "teammate.assigned")
         .map(({ actor, detail }) => ({ actor, detail })),
+      byHand: {
+        anew: !own.existing,
+        requests: requests.items.map((each) => each.id === own.id),
+      },
     }).toStrictEqual({
       url: `${clientOrigin}/teammates?item=${key.teammateId}&draft=${id}`,
       card: {
@@ -244,6 +259,7 @@ describe("a workflow asking a Soul for a draft", () => {
           },
         },
       ],
+      byHand: { anew: true, requests: [true] },
     });
   });
 
@@ -345,11 +361,21 @@ describe("a workflow asking a Soul for a draft", () => {
 
   it("counts a draft as one of the run's model calls, once however often its step is made again, and asks for none past the limit", async () => {
     const set = await setUp();
-    const { builder, key, workflow } = set;
+    const { owner, builder, key, workflow } = set;
     await set.publish(asking(key.teammateId, inside, true));
     const runId = await started(builder, workflow, "Hello");
     const memory = memoryOfTest();
     const held = { memory, maxModelCalls: 1 };
+    // One it is refused counts for nothing.
+    const { generation } = await owner.api.teammates.update({
+      ...key,
+      state: "paused",
+    });
+    const refused = [
+      await asked(runId, inside, "Hello", held),
+      memory.modelSends.count(),
+    ];
+    await owner.api.teammates.update({ ...key, generation, state: "active" });
     const first = await asked(runId, inside, "Hello", held);
     const again = await asked(runId, inside, "Hello", held);
     const past = await asked(
@@ -360,11 +386,13 @@ describe("a workflow asking a Soul for a draft", () => {
     );
 
     expect({
+      refused,
       again,
       past,
       counted: memory.modelSends.count(),
       drafts: await draftsOf(key.teammateId),
     }).toStrictEqual({
+      refused: ["teammate.paused", 0],
       again: first,
       past: "workflow.model_call_limit",
       counted: 1,
@@ -396,6 +424,26 @@ describe("a workflow asking a Soul for a draft", () => {
       });
     } finally {
       await env.DB.prepare("drop trigger renamed_meanwhile").run();
+    }
+  });
+
+  it("asks a Soul again that changed before it took the work", async () => {
+    const set = await setUp();
+    const { builder, key, workflow } = set;
+    await set.publish(asking(key.teammateId));
+    // Its next generation, once it was looked at and before the work is its.
+    await env.DB.prepare(
+      `create trigger changed_first after insert on teammate_erasures when new.teammate_id='${key.teammateId}' begin update teammates set generation=generation+1,name='Grace' where id=new.teammate_id and name<>'Grace'; end`
+    ).run();
+    try {
+      const run = await ended(set, await started(builder, workflow, "Hello"));
+
+      expect({
+        status: run.status,
+        drafts: await draftsOf(key.teammateId),
+      }).toStrictEqual({ status: "completed", drafts: 1 });
+    } finally {
+      await env.DB.prepare("drop trigger changed_first").run();
     }
   });
 

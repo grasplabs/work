@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { noticeSources } from "../src/connector-source-notices.ts";
+import { teammateObject } from "../src/durable-objects.ts";
 import {
   listNotifications,
   markNotificationsRead,
@@ -27,15 +28,20 @@ import {
   revokePermission,
 } from "../src/permissions.ts";
 import { createProfile } from "../src/teammate-access.ts";
+import { waitingDrafts } from "../src/teammate-lists.ts";
 import {
   createTriggerResource,
+  deleteTriggerResource,
   listConnectionEvents,
   listWorkflowTriggers,
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import {
+  createWorkflowResource,
+  deleteWorkflowResource,
+} from "../src/workflow-resources.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import {
   holdsKeptMs,
@@ -872,9 +878,13 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       return [run.error?.code ?? run.status, drafts];
     };
 
+    const editorsRun = await mailed(editors);
+    const soul = await asksSoulOf(ann);
+    const ownersRun = await mailed(soul);
+
     expect({
-      editors: await mailed(editors),
-      owners: await mailed(await asksSoulOf(ann)),
+      editors: editorsRun,
+      owners: ownersRun,
       withTheEditorAsBackup: await mailed(
         await asksSoulOf(ann, mallory.userId)
       ),
@@ -882,6 +892,68 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       editors: ["workflow.teammate_may_not_read", 0],
       owners: ["completed", 1],
       withTheEditorAsBackup: ["workflow.teammate_may_not_read", 0],
+    });
+
+    // Whoever checks it later is asked the same: that mailbox stays Ann's.
+    const desk = teammateObject(env, soul);
+    const now = async () => {
+      const row = await env.DB.prepare(
+        "SELECT generation, draft_id FROM teammates JOIN teammate_drafts ON teammate_id = id WHERE id = ?"
+      )
+        .bind(soul)
+        .first<{ generation: number; draft_id: string }>();
+      if (row === null) {
+        throw new Error("The Soul has no draft");
+      }
+      const { generation, draft_id: draftId } = row;
+      return { teammateId: soul, generation, draftId };
+    };
+    const { revision } = await vi.waitFor(async () => {
+      const card = await desk.draft(ann.userId, await now());
+      expect(card.state).toBe("review");
+      return card;
+    });
+    /** What `who` finds of the draft: on the Soul's page, on Home, as they open it and as they dismiss it. */
+    const found = async (who: Identity) => {
+      const { draftId, ...key } = await now();
+      const { items } = await desk.threads(who.userId, key);
+      const { drafts } = await waitingDrafts(env, who.userId);
+      return {
+        listed: [items.length, drafts.length],
+        opened: await outcome(desk.draft(who.userId, { ...key, draftId })),
+      };
+    };
+    /** Gives the Soul to `to`, who puts it back to work. */
+    const givenTo = async (to: Identity) => {
+      const { draftId: _asked, ...key } = await now();
+      const given = await desk.update(ann, { ...key, ownerId: to.userId });
+      const { generation } = given;
+      await desk.update(to, { ...key, generation, state: "active" });
+    };
+    const mine = await found(ann);
+    await givenTo(mallory);
+    const takenOver = {
+      ...(await found(mallory)),
+      dismissed: await outcome(
+        desk.decide(mallory, { ...(await now()), revision }, "dismiss")
+      ),
+    };
+    await givenTo(ann);
+    await deleteTriggerResource(env, ann, trigger.id);
+    await deleteWorkflowResource(env, mallory, workflow.id);
+
+    expect({
+      mine,
+      takenOver,
+      onceTheWorkflowIsGone: await found(ann),
+    }).toStrictEqual({
+      mine: { listed: [1, 1], opened: "ok" },
+      takenOver: {
+        listed: [0, 0],
+        opened: "teammate.not_found",
+        dismissed: "teammate.not_found",
+      },
+      onceTheWorkflowIsGone: { listed: [1, 1], opened: "ok" },
     });
   });
 
