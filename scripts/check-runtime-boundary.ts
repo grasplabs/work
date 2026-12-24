@@ -2,10 +2,11 @@
  * Holds the runtime's import boundaries (GRA-1374), so a change that
  * breaks one fails CI rather than a review:
  *
- * - From `@grasp-os/runtime/connector`, its recorded vendor answers and
- *   its reader of mail addresses, the entries of the runtime connect and
- *   every connector reach, and from each connector package's entry,
- *   nothing reaches the runtime's App or workflow code, React, TanStack or the design system's packages.
+ * - From `@grasp-os/runtime/connector`, its recorded vendor answers and its
+ *   reader of mail addresses, the entries of the runtime connect and every
+ *   connector reach, and from each connector package's entry, nothing
+ *   reaches the runtime's App or workflow code, React, TanStack or the
+ *   design system's packages.
  * - Each of the runtime's folders imports only its own files and common's.
  * - A module of a connector package that connect's own Worker imports by
  *   value (an import in apps/connect/src whose specifier starts with

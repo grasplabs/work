@@ -38,7 +38,7 @@ interface ProviderDefinition {
 }
 
 /** Sending requests to one provider. */
-export interface Provider {
+interface Provider {
   /** Sends one request: its answer if it succeeded, else a ToolError. */
   fetch: (url: URL, init?: RequestInit) => Promise<Response>;
   /** Its JSON answer, checked against what the tool expects of it. */
