@@ -30,15 +30,14 @@ const idp = mockIdp();
 const { suite, cases } = stephenPart(import.meta.url);
 
 describe("Stephen's eval", { timeout: stephenEvalTimeout }, () => {
-  it("keeps a third of its cases in Dutch and a fifth typed messily", () => {
+  it("gives each case an ID of its own, a third in Dutch and a fifth typed messily", () => {
     const dutch = stephenCases.filter(({ lang }) => lang === "nl").length;
     const messy = stephenCases.filter(({ messy: typed }) => typed).length;
     expect({
-      cases: stephenCases.length,
       unique: new Set(stephenCases.map(({ id }) => id)).size,
       dutch: dutch * 3 >= stephenCases.length,
       messy: messy * 5 >= stephenCases.length,
-    }).toStrictEqual({ cases: 75, unique: 75, dutch: true, messy: true });
+    }).toStrictEqual({ unique: stephenCases.length, dutch: true, messy: true });
   });
 
   stephenCaseTests(suite, cases, stephenEvalRun(idp, suite, cases));

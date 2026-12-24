@@ -1256,7 +1256,7 @@ describe("Teammates", () => {
     ]);
   });
 
-  it("rehearses in memory, copies under live authority and erases an outside contact", async () => {
+  it("rehearses without keeping anything, drafts for review, copies the draft and takes no more work for an outside contact it erased", async () => {
     await expect(reviewAssignment(idp)).resolves.toBe("teammate.excluded");
   });
 });

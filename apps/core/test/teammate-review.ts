@@ -82,6 +82,11 @@ export const tallyFor = async (userId: string, key: Key) => {
   );
   return tally;
 };
+/**
+ * A teammate rehearsed, made, given work, its draft copied and the contact
+ * it wrote to erased, each step checked. Returns what giving it the same
+ * work again answers.
+ */
 export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
   const owner = await signedInApi(idp, "user");
   const api = owner.api.teammates;

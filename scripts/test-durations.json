@@ -501,7 +501,6 @@
   "@grasp-os/core test/draft-seals.test.ts": 25.8,
   "@grasp-os/core test/draft-versions.test.ts": 8.5,
   "@grasp-os/core test/drafts.test.ts": 130.2,
-  "@grasp-os/core test/durable-object-construction.test.ts": 12.3,
   "@grasp-os/core test/email-replies.test.ts": 14.6,
   "@grasp-os/core test/email-trigger-arrivals.test.ts": 3.6,
   "@grasp-os/core test/email-trigger-resources.test.ts": 31.4,
