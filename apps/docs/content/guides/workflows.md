@@ -404,7 +404,7 @@ When a request fits the skill, the workflow runs once as the Soul writes, with `
 - **What a customer may hear.** The Soul may tell the customer every other field of a record. Leave out margins, internal notes and what a customer typed, such as an order note, and a field that differs each time you ask, such as when it was read. Give amounts and days as a person would write them: `189.50`, not `18950` cents.
 - **Who runs it.** It runs for the Soul's owner, who needs a role in the workflow. The Soul's owner and their backup both have to be allowed to read the workflow's data.
 - **Without an answer.** After ten seconds, or when it can't run, the reply is written without it and says so to whoever checks it. A newer version of the workflow isn't used until the skill names it and is approved again.
-- **Before it leaves.** When the reply is copied or approved to send, Grasp looks again, and once more when an approved reply had to wait before it could go. It holds back a reply whose records changed since, so it can be redrafted.
+- **Before it leaves.** When the reply is copied or approved to send, Grasp looks again, and once more as an approved reply goes out. It holds back a reply whose records changed since, so it can be redrafted.
 
 ### Run files and draft test fixtures
 

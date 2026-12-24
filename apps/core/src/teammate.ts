@@ -2145,7 +2145,6 @@ export class Teammate extends CoreObject {
       revision,
       mailbox: chosen,
       edit,
-      since,
     }: Extract<Mail, { state: "queued" }>
   ): Promise<Outcome | undefined> {
     const user = draft.decided_by;
@@ -2169,11 +2168,9 @@ export class Teammate extends CoreObject {
       chosen,
       text
     );
-    // Looked up as it was approved, seconds ago, unless it had to wait since.
-    if (since !== undefined) {
-      const row = await live(this.env, user, key, "review", true);
-      await this.#requireFound(row, draft);
-    }
+    // However long ago it was approved, it goes out on what an app says now.
+    const row = await live(this.env, user, key, "review", true);
+    await this.#requireFound(row, draft);
     // Last of all that takes time, so that nothing it rests on is older.
     const { card, fresh } = await this.#read(user, key);
     if (!fresh || card.revision !== revision || card.to === null) {

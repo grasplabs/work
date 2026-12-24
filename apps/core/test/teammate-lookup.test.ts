@@ -12,7 +12,6 @@ import { teammateObject } from "../src/durable-objects.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
-import { setObjectEnv } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
@@ -446,7 +445,7 @@ describe("a skill that looks things up", () => {
     });
   });
 
-  it("looks again before a reply goes out that had to wait to be checked", async () => {
+  it("looks again before an approved reply goes out", async () => {
     const { builder, admin, backup } = await people();
     await reachingOthers(true);
     const gmail = await ownGmail(builder);
@@ -496,13 +495,9 @@ describe("a skill that looks things up", () => {
           .one()
       );
     };
-    const restore = await setObjectEnv(desk, { CONNECT: {} });
-    const unchecked = await tried();
-    await restore();
     const [silent, moved] = [await tried(), await tried()];
 
-    expect({ unchecked, silent, moved }).toStrictEqual({
-      unchecked: { state: "queued", code: null },
+    expect({ silent, moved }).toStrictEqual({
       silent: { state: "queued", code: null },
       moved: { state: "refused", code: "teammate.changed" },
     });

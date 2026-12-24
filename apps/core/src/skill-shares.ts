@@ -704,10 +704,7 @@ export const shareOwnSkill = async (
     throw skillErrors.create("skills.not_found");
   }
   const lookup = skillLookupOf(read.text);
-  if (lookup === null) {
-    throw skillErrors.create("skills.invalid");
-  }
-  if (lookup !== undefined) {
+  if (lookup) {
     const { requireLookup } = await import("./teammate-lookup.ts");
     await requireLookup(env, by, lookup);
   }
