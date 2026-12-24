@@ -165,6 +165,31 @@ describe("a question core didn't take", () => {
     });
   });
 
+  it("comes back after a reload for the Soul it was asked of", () => {
+    const about = {
+      kind: "teammate",
+      id: "tm_0b5d2bd2-7b07-402d-8000-000000000001",
+    } as const;
+    const question: PendingQuestion = {
+      ...pending,
+      chatId: "chat-ada",
+      told: { model: "openai/gpt-5", about },
+      start: {
+        key: "6f1c1f0e-1c2b-4b4e-9d6e-0a7c4d3e2b1a",
+        title: "Yes",
+        about,
+      },
+    };
+    askQuestion(question);
+    settleQuestion(question, refusal);
+
+    reloaded("ada");
+
+    expect(questionsIn("chat-ada")).toStrictEqual([
+      { ...question, owner: "", state: refusal },
+    ]);
+  });
+
   it("restores legacy unsent questions saved with start.companyBrain and strips the retired field", () => {
     const start = {
       key: "6f1c1f0e-1c2b-4b4e-9d6e-0a7c4d3e2b1a",

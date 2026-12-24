@@ -574,6 +574,13 @@ const filesHere = () => ({
 const greets = (): boolean =>
   document.body.textContent.includes("Hi, I’m Ada.");
 
+/** Whether the chat is Ada's to the eye: Ada says hello, and the box is to them. */
+const isAdas = (): boolean =>
+  greets() &&
+  document
+    .querySelector('[role="textbox"]')
+    ?.getAttribute("aria-placeholder") === "Message Ada…";
+
 /** Whom the bar over the chat says it is with. */
 const names = (): string[] =>
   ["Ada", "Bea"].filter((name) => control(`About ${name}`) !== undefined);
@@ -885,6 +892,90 @@ describe("what Grasp's chat is about", () => {
       about,
       start: { key: question?.start?.key, title: "What is new?", about },
     });
+  });
+
+  it("keeps a new chat with a Soul that Soul's beside another page too, all the way to what core has of it", async () => {
+    const taken = Promise.withResolvers<null>();
+    const begins = Promise.withResolvers<ChatUpdate>();
+    let made = false;
+    const door = await opened("/door", {
+      forSubject: async () => await Promise.resolve([]),
+      following: async (chatId) => {
+        await Promise.resolve();
+        if (chatId !== own && !made) {
+          throw agentErrors.create("agent.chat_not_found");
+        }
+        return await begins.promise;
+      },
+      taking: async () => {
+        await taken.promise;
+        made = true;
+      },
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("Chat");
+    await door.go("/reading/invoices");
+    const stood = [isAdas()];
+    await asked("What is new?");
+    // On its way, then taken, then in what core has of the chat.
+    stood.push(isAdas());
+    taken.resolve(null);
+    await settled();
+    stood.push(isAdas());
+    await act(async () => {
+      begins.resolve(withAda());
+      await Promise.resolve();
+    });
+    await settled();
+    stood.push(isAdas());
+
+    expect(stood).toStrictEqual([true, true, true, true]);
+  });
+
+  it("holds a Soul's hello in a chat still being read, whatever was asked there meanwhile", async () => {
+    const loads = Promise.withResolvers<ChatUpdate>();
+    await opened("/door", {
+      forSubject: async () => await Promise.resolve([summaryOf(own)]),
+      following: async () => await loads.promise,
+      taking: async () => await Promise.withResolvers<never>().promise,
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("Chat");
+    await asked("And this one?");
+    const reading = {
+      asks: document.body.textContent.includes("And this one?"),
+      greets: greets(),
+    };
+    await act(async () => {
+      loads.resolve(withAda());
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ reading, greets: greets() }).toStrictEqual({
+      reading: { asks: true, greets: false },
+      greets: true,
+    });
+  });
+
+  it("says hello in a new chat with a Soul that can't be followed, and why once something is asked there", async () => {
+    await opened("/door", {
+      forSubject: async () => await Promise.resolve([]),
+      following: async () => {
+        await Promise.resolve();
+        throw agentErrors.create("agent.too_many_watches");
+      },
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("Chat");
+    const before = greets();
+    await asked("What is new?");
+
+    expect({
+      before,
+      greets: greets(),
+      why: document.body.textContent.includes("Too much is open"),
+    }).toStrictEqual({ before: true, greets: true, why: true });
   });
 
   it("says why a chat with a Soul can't be read, with no hello over it", async () => {

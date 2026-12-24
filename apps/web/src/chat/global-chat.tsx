@@ -57,7 +57,7 @@ import {
 } from "./chat-presence.ts";
 import type { ChatPresence } from "./chat-presence.ts";
 import { isRepairing } from "./chat-repairs.ts";
-import { soulIn, useChatSoul } from "./chat-soul.ts";
+import { useChatSoul, useSoulIn } from "./chat-soul.ts";
 import { stageOf } from "./chat-stage.ts";
 import { useStart, useStarting } from "./chat-starts.ts";
 import {
@@ -598,7 +598,7 @@ const useGlobalChatValue = () => {
   const { view, failure, gone } = useFollowedChat(chatId);
   const left = useLeft(chatId, gone);
   const start = useStart(chatId);
-  const soulId = soulIn(view, start);
+  const soulId = useSoulIn(chatId, view);
   const soul = useChatSoul(chatId, view, soulId);
   // Plan mode, in an App's chat alone (app-plan.ts).
   const planNow = usePlanNow(slot, about, chatId, view);

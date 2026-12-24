@@ -7,7 +7,7 @@ import type {
   ChatStart,
 } from "@grasp-os/shared/chat";
 import { chatQuestionCredentials, modelEfforts } from "@grasp-os/shared/models";
-import { chatSubjectSchema } from "@grasp-os/shared/subject";
+import { chatAboutSchema, chatSubjectSchema } from "@grasp-os/shared/subject";
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
 
@@ -162,7 +162,7 @@ const storedSchema = z.object({
     model: z.string(),
     credential: z.enum(chatQuestionCredentials).optional(),
     effort: z.enum(modelEfforts).optional(),
-    about: chatSubjectSchema.optional(),
+    about: chatAboutSchema.optional(),
     viewing: chatSubjectSchema.optional(),
     planMode: z.literal(true).optional(),
   }),

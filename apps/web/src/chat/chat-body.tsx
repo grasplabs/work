@@ -60,7 +60,7 @@ import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
 import { unavailableText } from "./models-unavailable.tsx";
 import { isUnsent, taken, useQuestions } from "./pending-question.ts";
-import type { UnsentQuestion } from "./pending-question.ts";
+import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
 import { reading, readingStyles } from "./reading.stylex.ts";
 import { ChatSources } from "./sources.tsx";
@@ -543,12 +543,9 @@ const useOwnAsked = (
   };
 };
 
-/**
- * What the Soul the chat is with says before the person's first question, and
- * over it after. Nothing over one that can't be read: nobody knows where it starts.
- */
-const helloOf = ({ soul, view, failure }: GlobalChat): ReactNode => {
-  if (soul === undefined || (failure !== undefined && !view.loaded)) {
+/** What the Soul the chat is with says before the person's first question. */
+const helloOf = ({ soul }: GlobalChat): ReactNode => {
+  if (soul === undefined) {
     return undefined;
   }
   const { name } = soul;
@@ -560,6 +557,19 @@ const helloOf = ({ soul, view, failure }: GlobalChat): ReactNode => {
     </Bubble>
   );
 };
+
+/**
+ * The same over what was asked, once it is known that the thread starts there:
+ * core has sent the chat, or it starts with what was just asked here. Only a
+ * chat's first question says what it is about.
+ */
+const helloOver = (
+  chat: GlobalChat,
+  pending: PendingQuestion | undefined
+): ReactNode =>
+  chat.view.loaded || chat.empty || pending?.told.about !== undefined
+    ? helloOf(chat)
+    : undefined;
 
 /** A chat nothing is asked in yet. */
 const NothingAsked = ({
@@ -722,7 +732,7 @@ export const ChatConversation = ({
         sourceNames={sourceNames}
         held={heldStepsOf(view.waits)}
         changeWaits={changeWaitsIn(view.waits)}
-        greeting={helloOf(chat)}
+        greeting={helloOver(chat, pending)}
         tools={view.tools}
       >
         {turnFailureOf(chat, stopped, retry)}

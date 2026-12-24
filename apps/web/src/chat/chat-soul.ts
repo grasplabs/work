@@ -1,4 +1,3 @@
-import type { ChatStart } from "@grasp-os/shared/chat";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import { toast } from "@grasp-os/ui/components/toast";
@@ -13,8 +12,9 @@ import { useReadAgain } from "../teammates/sync.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { chatLink } from "./chat-link.ts";
-import { startedWith, starting } from "./chat-starts.ts";
+import { startedWith, starting, useStart } from "./chat-starts.ts";
 import type { ChatView } from "./follow-chat.ts";
+import { usePending } from "./pending-question.ts";
 
 // The Soul a chat is with, for good (`ChatBinding.about`), and the way into
 // a chat with one: the last the person had with it, or a new one, which its
@@ -37,12 +37,18 @@ const styles = stylex.create({
 export const soulTint = (soul: Soul | undefined) =>
   soul === undefined ? undefined : styles.tint(designOf(soul).colours[2]);
 
-/** The ID of the Soul a chat is with, as core says it, or as the tab starts it. */
-export const soulIn = (
-  { binding }: Pick<ChatView, "binding">,
-  start: ChatStart | undefined
+/**
+ * The ID of the Soul chat `chatId` is with, as core says it; before core has,
+ * as the tab starts the chat with, or told core in its first question.
+ */
+export const useSoulIn = (
+  chatId: string | undefined,
+  { binding }: Pick<ChatView, "binding">
 ): string | undefined => {
-  const about = binding === undefined ? start?.about : binding.about;
+  const start = useStart(chatId);
+  const asked = usePending(chatId);
+  const about =
+    binding === undefined ? (start?.about ?? asked?.told.about) : binding.about;
   return about?.kind === "teammate" ? about.id : undefined;
 };
 
