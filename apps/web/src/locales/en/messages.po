@@ -19171,6 +19171,7 @@ msgid "One mail folder"
 msgstr "One mail folder"
 
 #: src/interview/route.tsx
+#: src/teammates/creator.tsx
 msgid "One moment"
 msgstr "One moment"
 
