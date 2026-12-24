@@ -12811,7 +12811,6 @@ msgstr "Grasp kon de gebeurtenissen van deze verbinding nu niet lezen."
 msgid "Grasp couldn't read this file just now. Try again in a moment."
 msgstr "Grasp kon dit bestand nu niet lezen. Probeer het zo opnieuw."
 
-#: src/workflows/trigger-add.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Grasp couldn't read what this workflow needs to start."
 msgstr "Grasp kon niet lezen wat deze workflow nodig heeft om te starten."

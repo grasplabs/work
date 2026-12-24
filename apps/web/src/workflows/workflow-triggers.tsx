@@ -533,15 +533,15 @@ interface Read {
   triggers: WorkflowTrigger[];
   /** The organization's inbox, which email triggers receive mail at; null where none is set. */
   inbox: string | null;
-  /** What a run asks for, for a builder: by the live version, or by the draft before the first; undefined when it couldn't be read. */
+  /** What a run asks for, for a builder: by the live version, or by the draft before the first, as last read: what is half filled in for it is kept while it can't be read again; undefined when it never could be. */
   form: WorkflowStartForm | undefined;
+  /** Whether it couldn't be read the last time. */
+  formUnread: boolean;
   /** What the draft of a live workflow asks for; undefined when it couldn't be read, and before one is live. */
   draft: WorkflowStartForm | undefined;
   connections: ListedConnection[];
   /** The workspace's webhook sources, for a builder to add a trigger on. */
   sources: EventSource[];
-  /** The start form as last read: a change half made is kept, and one begun starts from it, while it can't be read again. */
-  known: WorkflowStartForm | undefined;
   /** Why the connections couldn't be read: its rows name a connection by its id then. */
   connectionsFailure?: string;
 }
@@ -564,19 +564,16 @@ const accountsOf = async (
 /** A trigger being changed, from what it keeps. */
 const EditTrigger = ({
   trigger,
-  known,
   ...rest
 }: {
   trigger: WorkflowTrigger;
-  /** The start form as last read. */
-  known: WorkflowStartForm | undefined;
 } & Omit<
   ComponentProps<typeof TriggerForm>,
   "kind" | "making" | "editing"
 >) => {
   const { told } = rest;
   const making = useTriggerDraft(told.workflow, () =>
-    heldTrigger(trigger, known)
+    heldTrigger(trigger, told.form)
   );
   return (
     <TriggerForm
@@ -594,15 +591,17 @@ const toldOf = (
   of: FormOf["of"],
   {
     form,
+    formUnread,
     draft,
     connections,
     connectionsFailure,
     sources,
     inbox,
-  }: Omit<Read, "triggers" | "known">
+  }: Omit<Read, "triggers">
 ): FormOf => ({
   workflow,
   form,
+  formUnread,
   of,
   // A draft that doesn't read says nothing of what it will ask for.
   ahead:
@@ -716,9 +715,9 @@ export const WorkflowTriggers = ({
             triggers,
             inbox: organization.inbox,
             sources,
-            form,
+            form: form ?? before?.form,
+            formUnread: builder && form === undefined,
             draft,
-            known: form ?? before?.known,
             ...accounts,
           }));
         }
@@ -744,7 +743,7 @@ export const WorkflowTriggers = ({
     setRetried((before) => (before ?? 0) + 1);
     readAgain();
   };
-  const formUnread = builder && read !== undefined && read.form === undefined;
+  const formUnread = read?.formUnread === true;
   useFocusLanding(
     retried === undefined
       ? undefined
@@ -772,32 +771,36 @@ export const WorkflowTriggers = ({
     }
   }, [builder, prefill, read]);
 
-  const unread = <RunReadFailed failure={failure} retry={tryAgain} />;
+  const unread = (
+    <RunReadFailed
+      failure={
+        failure ??
+        (formUnread
+          ? t`Grasp couldn't read what this workflow needs to start.`
+          : undefined)
+      }
+      retry={tryAgain}
+    />
+  );
   if (read === undefined) {
     return failure === undefined ? <LoadingLines lines={4} /> : unread;
   }
-  const { triggers, known, draft, inbox } = read;
+  const { triggers, form, draft, inbox } = read;
   const none = triggers.length === 0;
   const started: StartedWorkflow = {
     live,
     paused,
     unapproved,
     inbox,
-    args: known?.args,
+    args: form?.args,
   };
   const told = toldOf(workflow, of, read);
   const isLater = (trigger: WorkflowTrigger): boolean =>
     told.ahead &&
-    !isUnmet(unmetBy(trigger, known?.args ?? null)) &&
+    !isUnmet(unmetBy(trigger, form?.args ?? null)) &&
     isUnmet(unmetBy(trigger, draft?.args ?? null));
   const list = (
     <>
-      {formUnread && failure === undefined ? (
-        <RunReadFailed
-          failure={t`Grasp couldn't read what this workflow needs to start.`}
-          retry={tryAgain}
-        />
-      ) : null}
       <SectionCard aria-label={t`What starts it`} flush>
         <ItemGroup separated>
           {[
@@ -847,21 +850,24 @@ export const WorkflowTriggers = ({
       ) : null}
     </>
   );
+  const back = (
+    <div {...stylex.props(styles.foot)}>
+      <Button
+        onClick={() => {
+          show();
+        }}
+        variant="ghost"
+      >
+        {t({ message: "Back", context: "to the step before" })}
+      </Button>
+    </div>
+  );
   const choice = (
     <>
       <SectionCard aria-label={t`Start it automatically`} flush>
         <KindChoice onPick={show} />
       </SectionCard>
-      <div {...stylex.props(styles.foot)}>
-        <Button
-          onClick={() => {
-            show();
-          }}
-          variant="ghost"
-        >
-          {t({ message: "Back", context: "to the step before" })}
-        </Button>
-      </div>
+      {back}
     </>
   );
   const editing =
@@ -881,7 +887,6 @@ export const WorkflowTriggers = ({
     }
     const shared = {
       told,
-      onReadAgain: tryAgain,
       // The fields stand under the list, for the draft's own to change.
       onEditFields:
         of === "draft" && onSettingUp !== undefined
@@ -903,12 +908,16 @@ export const WorkflowTriggers = ({
       },
     };
     if (editing !== undefined) {
+      // What it keeps is shown by what the workflow asks for: until that
+      // is read there is nothing to change.
+      if (form === undefined) {
+        return back;
+      }
       return (
         <EditTrigger
           {...shared}
           // What it asks for changed meanwhile: from what it keeps again.
-          key={`${editing.id}/${askedKey(read.known)}`}
-          known={read.known}
+          key={`${editing.id}/${askedKey(form)}`}
           onBack={() => {
             show();
           }}

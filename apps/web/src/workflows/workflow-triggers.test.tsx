@@ -1949,7 +1949,10 @@ describe("when a workflow runs, in its Settings", () => {
     await shown(true, false, true, [
       {
         ...ownMail,
-        config: { input: { fields: {}, defaults: {} }, name: "Bills" },
+        config: {
+          input: { fields: {}, defaults: { subject: "Kept words" } },
+          name: "Bills",
+        },
       },
     ]);
     await chooseFor("Bills", "Edit");
@@ -1965,19 +1968,44 @@ describe("when a workflow runs, in its Settings", () => {
     const args = startArgs;
     startArgs = undefined;
     await press("Try again");
+    const asks = document.querySelector("form")?.textContent;
     startArgs = args;
     await press("Try again");
 
     expect({
       unread,
+      asks: asks?.includes("Subject"),
       typed: field("Name (optional)")?.value,
       says: document.body.textContent.includes("Core isn't answering."),
       tryAgain: buttons("Try again").length,
     }).toStrictEqual({
       unread: { typed: "Invoices", says: true },
+      asks: true,
       typed: "Invoices",
       says: false,
       tryAgain: 0,
+    });
+  });
+
+  it("offers no change of a trigger until what the workflow asks for was read once", async () => {
+    startArgs = undefined;
+    await shown(true, false, false, [ownMail]);
+    const [mail = ""] = changeable();
+    await chooseFor(mail, "Edit");
+    const unread = {
+      fields: document.querySelectorAll("form").length,
+      back: buttons("Back").length,
+      tryAgain: buttons("Try again").length,
+    };
+    startArgs = { type: "object", properties: {} };
+    await press("Try again");
+
+    expect({
+      unread,
+      fields: document.querySelectorAll("form").length,
+    }).toStrictEqual({
+      unread: { fields: 0, back: 1, tryAgain: 1 },
+      fields: 1,
     });
   });
 
