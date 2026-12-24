@@ -21,13 +21,20 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { stillBuiltBy } from "./app-access.ts";
 import { formKeptMs } from "./app-webhook-queue.ts";
-import { appFor, editableApp } from "./apps.ts";
+import {
+  appFor,
+  editableApp,
+  stillBuiltApp,
+  stillEditableSql,
+} from "./apps.ts";
 import {
   auditedBatch,
   outboxedIfChanged,
   outboxedWhere,
 } from "./audit-outbox.ts";
+import { actingNow } from "./auth/identity.ts";
 import {
   appFormSubmissions,
   apps,
@@ -248,7 +255,8 @@ export const addWebhook = async (
         approvedAt: null,
         dropped: 0,
       },
-      sql`${count} < ${appWebhookLimits.perApp}`
+      sql`${count} < ${appWebhookLimits.perApp}
+          AND ${stillEditableSql(env, found.id, by)}`
     ).returning(),
     outboxedIfChanged(db, {
       actor: actorOf(by),
@@ -259,6 +267,8 @@ export const addWebhook = async (
   ]);
   const [row] = inserted;
   if (row === undefined) {
+    // Archived, or their role taken away, since it was read.
+    await editableApp(env, await actingNow(env, by), found.id);
     throw webhookErrors.create("webhook.full");
   }
   return { webhook: toWebhook(row), secret: await webhookSecretOf(env, id) };
@@ -334,11 +344,15 @@ export const removeWebhook = async (
     throw webhookErrors.create("webhook.not_found");
   }
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const builds = stillBuiltBy(env, by, found.id);
+  const [, removed] = await auditedBatch(env, db, [
     db
       .delete(appWebhookDeliveries)
-      .where(eq(appWebhookDeliveries.webhookId, row.id)),
-    db.delete(appWebhooks).where(eq(appWebhooks.id, row.id)),
+      .where(and(eq(appWebhookDeliveries.webhookId, row.id), builds)),
+    db
+      .delete(appWebhooks)
+      .where(and(eq(appWebhooks.id, row.id), builds))
+      .returning({ id: appWebhooks.id }),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: "app.webhook.removed",
@@ -346,6 +360,9 @@ export const removeWebhook = async (
       detail: { webhook: row.id, origin: originOf(row.url) },
     }),
   ]);
+  if (removed.length === 0) {
+    await stillBuiltApp(env, by, found.id);
+  }
 };
 
 /** The body of `delivery`, for `webhook`: IDs, and values only if approved. */

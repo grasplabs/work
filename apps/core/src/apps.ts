@@ -35,7 +35,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, BlueprintId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { requireBuilder } from "@grasp-os/shared/roles";
+import { requireBuilder, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { dataErrors } from "@grasp-os/shared/stores";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
@@ -79,13 +79,14 @@ import type { Release } from "./app-releases.ts";
 import { queuedWebhookDeliveries } from "./app-webhook-queue.ts";
 import {
   auditedBatch,
-  outboxed,
   outboxedEventWhere,
+  outboxedIfChanged,
   outboxedWhere,
   storedEvent,
 } from "./audit-outbox.ts";
 import { actingNow } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import {
   appMembers,
   appReleaseStores,
@@ -93,6 +94,7 @@ import {
   apps,
 } from "./db/core/schema.ts";
 import { isUniqueViolation, retriedBatch } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import type { DraftState } from "./draft-store.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
@@ -424,6 +426,20 @@ export const editableApp = async (
   requireNotArchived(app);
   return app;
 };
+
+/**
+ * The App `app`, after a write that held `stillBuiltBy` changed nothing:
+ * refuses, as any call does, once `by` no longer builds it, by their role,
+ * teams and shares now.
+ */
+export const stillBuiltApp = async (
+  env: Env,
+  by: Member,
+  app: AppId
+): Promise<App> =>
+  await appFor(env, await actingNow(env, by), app, "builder", {
+    managing: true,
+  });
 
 /**
  * That App `app` is archived when the statement runs, as SQL: for a write
@@ -906,13 +922,22 @@ export const createApp = async (
   const db = drizzle(env.DB);
   // Admitted last, with nothing slow left before the write.
   await admit?.();
-  await auditedBatch(env, db, [
-    db.insert(apps).values(row),
-    outboxed(
+  const [created] = await auditedBatch(env, db, [
+    insertWhere(
+      db,
+      apps,
+      row,
+      activeMember(env, by.userId, ["builder", "admin"])
+    ).returning({ id: apps.id }),
+    outboxedIfChanged(
       db,
       changeEntry(by, "app.created", app.id, { blueprint: row.blueprint })
     ),
   ]);
+  if (created.length === 0) {
+    // Their role taken away since their session was read.
+    throw roleErrors.create("role.forbidden");
+  }
   return app;
 };
 

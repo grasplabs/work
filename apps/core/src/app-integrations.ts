@@ -12,10 +12,11 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { appFor, findApp } from "./apps.ts";
+import { stillBuiltBy } from "./app-access.ts";
+import { appFor, stillBuiltApp } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
-import { appIntegrations, apps, permissions } from "./db/core/schema.ts";
+import { appIntegrations, permissions } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { entryKey } from "./hidden-connectors.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -131,7 +132,7 @@ export const addIntegration = async (
         addedAt: new Date(),
       },
       sql`${count} < ${appLimits.addedIntegrations}
-          AND EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${found.id} AND ${apps.removedAt} IS NULL)`
+          AND ${stillBuiltBy(env, by, found.id)}`
     )
       .onConflictDoNothing()
       .returning({ appId: appIntegrations.appId }),
@@ -145,8 +146,9 @@ export const addIntegration = async (
   if (inserted.length > 0) {
     return;
   }
-  // Removed meanwhile (app-removal.ts): nothing is added to it.
-  await findApp(env, found.id);
+  // Removed meanwhile (app-removal.ts), or no longer theirs to build:
+  // nothing is added to it.
+  await stillBuiltApp(env, by, found.id);
   const there = await db
     .select({ appId: appIntegrations.appId })
     .from(appIntegrations)
@@ -172,8 +174,11 @@ export const removeIntegration = async (
   const found = await appFor(env, by, app, "builder");
   const entry = appErrors.parse("app.invalid", catalogEntryRefSchema, input);
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db.delete(appIntegrations).where(rowOf(found.id, entry)),
+  const [removed] = await auditedBatch(env, db, [
+    db
+      .delete(appIntegrations)
+      .where(and(rowOf(found.id, entry), stillBuiltBy(env, by, found.id)))
+      .returning({ appId: appIntegrations.appId }),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: "app.integration.removed",
@@ -181,6 +186,9 @@ export const removeIntegration = async (
       detail: { source: entry.source, provider: entry.id },
     }),
   ]);
+  if (removed.length === 0) {
+    await stillBuiltApp(env, by, found.id);
+  }
 };
 
 /** A signed-in person's `apps.integrations`. */

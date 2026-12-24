@@ -4,14 +4,14 @@ import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { BusinessProcess } from "@grasp-os/shared/business-processes";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { openToUsersSql } from "./app-access.ts";
-import { appColumns, appFor, toApp } from "./apps.ts";
+import { openToUsersSql, stillBuiltBy } from "./app-access.ts";
+import { appColumns, appFor, stillBuiltApp, toApp } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { memberMayAct } from "./auth/membership-sql.ts";
@@ -277,9 +277,9 @@ const planProcess = (
 /**
  * Changes App `app`'s settings, for its builders. Settings given as they
  * are already change and record nothing. The write goes through only
- * while what it changes is still what was read, and while whoever answers
- * for it and whom it is made for still qualify, or `app.conflict`; the
- * change and its audit event are one batch.
+ * while `by` still builds the App, and while what it changes is still what
+ * was read and whoever answers for it and whom it is made for still
+ * qualify, or `app.conflict`; the change and its audit event are one batch.
  */
 export const updateApp = async (
   env: Env,
@@ -317,7 +317,13 @@ export const updateApp = async (
       .update(apps)
       .set(plan.set)
       // Removed meanwhile (app-removal.ts), it is left as removed.
-      .where(and(eq(apps.id, found.id), isNull(apps.removedAt), ...plan.guards))
+      .where(
+        and(
+          eq(apps.id, found.id),
+          stillBuiltBy(env, by, found.id),
+          ...plan.guards
+        )
+      )
       .returning(appColumns),
     outboxedIfChanged(db, {
       actor: actorOf(by),
@@ -328,6 +334,7 @@ export const updateApp = async (
   ]);
   const [after] = updated;
   if (after === undefined) {
+    await stillBuiltApp(env, by, found.id);
     throw appErrors.create("app.conflict");
   }
   return toApp(after);

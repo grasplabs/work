@@ -1,4 +1,5 @@
 import { appErrors } from "@grasp-os/shared/apps";
+import type { App } from "@grasp-os/shared/apps";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -10,9 +11,11 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
+import { stillBuiltBy } from "./app-access.ts";
 import { deletePictures } from "./app-pictures.ts";
 import { appFor } from "./apps.ts";
 import { auditedBatch, outboxedEventWithDetailWhere } from "./audit-outbox.ts";
+import { actingNow } from "./auth/identity.ts";
 import { deleteStore } from "./data-stores.ts";
 import {
   appAddresses,
@@ -212,6 +215,20 @@ const afterRemoval = async (env: Env, appId: AppId): Promise<void> => {
   }
 };
 
+/** The App `input` names, for its owner or an admin to remove. */
+const removableApp = async (
+  env: Env,
+  by: Identity,
+  input: unknown
+): Promise<App> => {
+  // Removing it reads none of its data.
+  const found = await appFor(env, by, input, "builder", { managing: true });
+  if (found.owner !== by.userId && !isAdmin(by.role)) {
+    throw appErrors.create("app.remove_forbidden");
+  }
+  return found;
+};
+
 /**
  * Removes the archived App `input` names, for its owner or an admin of
  * the organization (see the header). Answers nothing.
@@ -221,11 +238,7 @@ export const removeApp = async (
   by: Identity,
   input: unknown
 ): Promise<void> => {
-  // Removing it reads none of its data.
-  const found = await appFor(env, by, input, "builder", { managing: true });
-  if (found.owner !== by.userId && !isAdmin(by.role)) {
-    throw appErrors.create("app.remove_forbidden");
-  }
+  const found = await removableApp(env, by, input);
   const db = drizzle(env.DB);
   // When it was archived, read before anything is
   // checked against it: the stops below are this very archive's, and the
@@ -263,7 +276,9 @@ export const removeApp = async (
       .where(
         and(
           eq(apps.id, found.id),
-          isNull(apps.removedAt),
+          // As `removableApp` decides it, by their rights now.
+          stillBuiltBy(env, by, found.id),
+          or(eq(apps.ownerId, by.userId), stillAdminSql(env, by)),
           sql`${apps.archivedAt} IS ${fence.at.getTime()}`,
           // And none settling still, read where the removal lands: a stop
           // claimed since the check above waits as one before it did.
@@ -291,6 +306,7 @@ export const removeApp = async (
     ),
   ]);
   if (removed === undefined) {
+    await removableApp(env, await actingNow(env, by), found.id);
     throw appErrors.create("app.conflict");
   }
   await afterRemoval(env, found.id);
