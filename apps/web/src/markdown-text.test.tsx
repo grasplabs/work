@@ -78,6 +78,7 @@ describe(escapeMarkdown, () => {
     ["[see https://x.example/r]", "[see ", "]"],
     ["|https://x.example/r|", "|", "|"],
     ["https://x.example/r<br>", "", "&lt;br&gt;"],
+    ["https://x.example/r>Report</a>", "", "&gt;Report&lt;/a&gt;"],
   ])(
     "keeps what closes around an address out of it: %s",
     (typed, before, after) => {
@@ -89,9 +90,10 @@ describe(escapeMarkdown, () => {
   );
 
   it("keeps the words of an address no reader links", () => {
-    const typed = "Use http://dev_box/__init__.py, https://~~x~~ and www.__b__";
+    const typed =
+      "http://dev_box/__init__.py, https://~~x~~, www.__b__, www.x.example<br>";
     expect(read(escapeMarkdown(typed)).replaceAll(/<\/?a\b[^>]*>/gu, "")).toBe(
-      `<p>${typed}</p>`
+      `<p>${typed.replace("<br>", "&lt;br&gt;")}</p>`
     );
   });
 
