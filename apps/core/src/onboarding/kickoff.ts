@@ -546,12 +546,7 @@ export const readKickoff = async (
     ({ output: answer } = await models(env).call({
       model,
       system: instructions(locale),
-      messages: [
-        {
-          role: "user",
-          content: `<transcript>\n${transcript}\n</transcript>\n\nThis is the transcript of Grasp's first conversation with the company. Write down what it brought.`,
-        },
-      ],
+      input: `<transcript>\n${transcript}\n</transcript>\n\nThis is the transcript of Grasp's first conversation with the company. Write down what it brought.`,
       schema: answerSchema,
       timeoutMs: readingTimeoutMs,
       purpose: "onboarding.kickoff",

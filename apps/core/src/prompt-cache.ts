@@ -12,8 +12,8 @@ import { z } from "zod";
 // the last tool, the system prompt's end and the last message: with this
 // one, four, Anthropic's most.
 //
-// The shared part is what every chat is told, up to `</code>`, and then,
-// in a chat that builds, the guides (agent-docs.ts). Each is a block of
+// The shared part is what every chat is told, up to `</codemode>`, and
+// then, in a chat that builds, the guides (agent-docs.ts). Each is a block of
 // its own, with the breakpoint on the last: Anthropic looks back from a
 // breakpoint for what another request cached at an earlier block's end, so
 // a chat that builds reads what a plain chat cached, and one that writes a
@@ -24,8 +24,8 @@ import { z } from "zod";
 // requests on one cache, so other chats reach that prefix only as far as
 // OpenAI's routing happens to share it.
 
-/** The end of what every chat is told, whatever it does (agent.ts `codeSection`). */
-const toldEnd = "</code>";
+/** The end of what every chat is told, whatever it does: pi's code mode (agent.ts `sectionsOf`). */
+const toldEnd = "</codemode>";
 
 /** The elements that go on from there in a chat that builds, in order. */
 const guideTags = ["guides", "connector-guide"] as const;
@@ -91,5 +91,38 @@ export const withSharedPrefixCached = (payload: unknown): unknown => {
       })),
       { ...block, text: own },
     ],
+  };
+};
+
+const askedSchema = z.looseObject({
+  messages: z.array(
+    z.looseObject({
+      content: z.union([
+        z.string(),
+        z.array(z.looseObject({ cache_control: z.unknown().optional() })),
+      ]),
+    })
+  ),
+});
+
+/**
+ * `payload` of a call that asks one thing once: only its system prompt is
+ * written to the cache, which the next such call has too. What it asks no
+ * other call has, and writing that costs a quarter more than sending it.
+ */
+export const withQuestionUncached = (payload: unknown): unknown => {
+  const parsed = askedSchema.safeParse(payload);
+  if (!parsed.success) {
+    return payload;
+  }
+  return {
+    ...parsed.data,
+    messages: parsed.data.messages.map(({ content, ...message }) => ({
+      ...message,
+      content:
+        typeof content === "string"
+          ? content
+          : content.map(({ cache_control: _breakpoint, ...part }) => part),
+    })),
   };
 };

@@ -347,12 +347,17 @@ describe("a new chat's title", () => {
     ).toStrictEqual([false]);
   });
 
-  it("is seeded with the first line trimmed and well-formed, cut between whole code points", () => {
+  it("is seeded with the first line trimmed, unquoted and well-formed, cut between whole code points", () => {
     const start = "x".repeat(77);
     const seeds = {
       fits: seedTitleOf(`  ${start}abc  \nAnd more.`),
       spaces: seedTitleOf("Where is the office?  \nAnd who runs it?"),
       windows: seedTitleOf("Where is the office?\r\nAnd who runs it?"),
+      quoted: seedTitleOf(
+        "> Lena de Vries · Start of the kitchen\n\nWhat is this about?"
+      ),
+      quoteOnly: seedTitleOf(">   \nAnd more."),
+      greaterThan: seedTitleOf(">1000 EUR\nAnd more."),
       pairFits: seedTitleOf(`${start}📦 trip`),
       pairAtCut: seedTitleOf(`${start}x📦 trip`),
       half: seedTitleOf("Where is the \uD83D office?"),
@@ -367,6 +372,9 @@ describe("a new chat's title", () => {
       fits: `${start}abc`,
       spaces: "Where is the office?",
       windows: "Where is the office?",
+      quoted: "Lena de Vries · Start of the kitchen",
+      quoteOnly: ">",
+      greaterThan: ">1000 EUR",
       pairFits: `${start}📦…`,
       pairAtCut: `${start}x…`,
       half: "Where is the \uFFFD office?",

@@ -16,7 +16,7 @@ import * as stylex from "@stylexjs/stylex";
 
 /** A question offered above the box. */
 export interface AskOffer {
-  /** The question, as it would stand in the box. */
+  /** The question's own words, without what it quotes. */
   text: string;
   /** Its short name, for the line: a card's title, a prompt's words. */
   label: string;

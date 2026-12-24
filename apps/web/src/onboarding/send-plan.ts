@@ -1,4 +1,7 @@
+import { addDays, addWorkingDays } from "@grasp-os/shared/admin/org-record";
 import type { PlanInput } from "@grasp-os/shared/onboarding";
+
+import { dayOnClock } from "../day-on-clock.ts";
 
 // When the links to an interview go out, as whoever sends them sets it: a
 // day and an hour for the first teams, and for the teams left out of that
@@ -12,27 +15,6 @@ import type { PlanInput } from "@grasp-os/shared/onboarding";
  * still the day before, which core refuses.
  */
 export const todayInUtc = (): string => new Date().toISOString().slice(0, 10);
-
-/** The ISO day `count` days after `day`. */
-export const addDays = (day: string, count: number): string => {
-  const date = new Date(`${day.slice(0, 10)}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + count);
-  return date.toISOString().slice(0, 10);
-};
-
-/** The ISO day `count` working days after `day`: weekends do not count. */
-const addWorkingDays = (day: string, count: number): string => {
-  let at = day.slice(0, 10);
-  let left = count;
-  while (left > 0) {
-    at = addDays(at, 1);
-    const weekday = new Date(`${at}T12:00:00Z`).getUTCDay();
-    if (weekday !== 0 && weekday !== 6) {
-      left -= 1;
-    }
-  }
-  return at;
-};
 
 /** The `count` working days after `day`, the next one first: the days a plan is usually for. */
 export const workingDaysAfter = (day: string, count: number): string[] =>
@@ -135,12 +117,6 @@ export const planOf = (choice: SendChoice, days: number): PlanInput => {
 const clockOf = (moment: string): string => {
   const at = new Date(moment);
   return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
-};
-
-/** The day of a moment on this device's own clock, as an ISO day. */
-const dayOnClock = (moment: string): string => {
-  const at = new Date(moment);
-  return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
 };
 
 /** The choice a saved plan was made from: what they set before stands. */

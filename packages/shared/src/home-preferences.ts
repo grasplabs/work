@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { addWorkingDays, daysBetween } from "./admin/org-record.ts";
 import { attachmentLimits } from "./connector-attachment-rules.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { recipientEmailSchema } from "./held-edits.ts";
@@ -378,6 +379,34 @@ export const replyBriefEntrySchema = z.strictObject({
   messages: z.int().min(1),
 });
 export type ReplyBriefEntry = z.output<typeof replyBriefEntrySchema>;
+
+/** The working days after which a mail nobody answered has waited too long: as many as core gives those the person wrote to (home-follow-ups.ts). */
+const replyAnsweredWithin = 3;
+
+/**
+ * For how many days a mail waits for the person's answer, once that is
+ * `replyAnsweredWithin` working days or more; none for what they may leave
+ * (priority 5), nor for a mail of their own that waits for someone else's.
+ * `came` and `today` are ISO days (`YYYY-MM-DD`).
+ */
+export const replyWaitedDays = (
+  entry: Pick<ReplyBriefEntry, "priority" | "followUpOn">,
+  came: string,
+  today: string
+): number | undefined => {
+  if (entry.followUpOn !== undefined || entry.priority === 5) {
+    return undefined;
+  }
+  return today >= addWorkingDays(came, replyAnsweredWithin)
+    ? daysBetween(came, today)
+    : undefined;
+};
+
+/** How pressing a mail is, 1 the most, and at least 2 once it has waited too long. */
+export const replyPressing = (
+  priority: ReplyBriefEntry["priority"],
+  waited: number | undefined
+): number => (waited === undefined ? priority : Math.min(priority, 2));
 
 /** One line of a brief: a meeting today or tomorrow, or a mail thread that waits for a reply. */
 const briefEntrySchema = z.discriminatedUnion("kind", [

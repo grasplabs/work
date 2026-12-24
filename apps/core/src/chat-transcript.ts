@@ -20,7 +20,7 @@ import {
   proposedOf,
   savedOf,
 } from "./chat-messages.ts";
-import type { SecretCards, ShownBody, ShownBuilt } from "./chat-messages.ts";
+import type { CardStates, ShownBody, ShownBuilt } from "./chat-messages.ts";
 import { knownRatingSchema, sameRating } from "./chat-reactions.ts";
 import type { Reaction, ToldReactions } from "./chat-reactions.ts";
 import { saidMax, saidOf } from "./chat-search.ts";
@@ -211,6 +211,8 @@ export const chatListedSchema = z.strictObject({
   lastAnswerId: z.int().positive().nullable(),
   /** In ms since the epoch. */
   lastAt: z.int(),
+  /** Whether that answer asks its person something (`asksPerson`). */
+  asks: z.boolean(),
   /**
    * What a plan in an answer shown since the list was last told names the
    * chat (chat-messages.ts `planNameOf`), the newest such, until told.
@@ -222,15 +224,17 @@ export type ChatListed = z.infer<typeof chatListedSchema>;
 /**
  * What a chat's own object tells its person's list of its turn
  * (`Workspace.chatChanged`): whether one runs, whether it waits on its
- * person's decision on a change instead, whether the last one ended cut
- * off (`ChatState.cutOff`), and a title for its first
- * question with the seed it replaces; and what the chat is about (null for
- * nothing in particular, left out until that is decided) and whether it is
- * in Plan mode (chat-binding.ts).
+ * person's decision on a change instead, whether it waits on another
+ * answer of theirs (`AskKind`), which no other list of what waits on them
+ * holds, whether the last one ended cut off (`ChatState.cutOff`), and a
+ * title for its first question with the seed it replaces; and what the chat
+ * is about (null for nothing in particular, left out until that is decided)
+ * and whether it is in Plan mode (chat-binding.ts).
  */
 export const turnToldSchema = z.strictObject({
   running: z.boolean().optional(),
   waiting: z.boolean().optional(),
+  asks: z.boolean().optional(),
   cutOff: z.boolean().optional(),
   title: z
     .strictObject({ seed: z.string(), title: z.string().min(1) })
@@ -373,6 +377,14 @@ const foldAnswer = (
   }
 };
 
+/** Whether an answer of the agent's asks its person something back, which ended its turn. */
+const asksPerson = (
+  message: Extract<Shown["shown"]["message"], { role: "assistant" }>
+): boolean =>
+  message.content.some(
+    (part) => part.type === "toolCall" && part.name === "askQuestions"
+  );
+
 /** `folded` with message `id`, `shown`, folded into it. */
 const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
@@ -382,9 +394,7 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
     return;
   }
   if (message.role === "assistant") {
-    folded.asked = message.content.some(
-      (part) => part.type === "toolCall" && part.name === "askQuestions"
-    );
+    folded.asked = asksPerson(message);
   } else if (message.role === "user") {
     if (!folded.asked) {
       folded.said.push(shown.typed ?? questionText(message));
@@ -570,17 +580,23 @@ export class ChatTranscript {
   async listed(): Promise<ChatListed | undefined> {
     let last: { id: number; at: number } | undefined;
     let answer: number | null = null;
+    let asks = false;
     // Back from the last: stops at the first answer, most often a step
     // or two back.
     await this.#each(
       "descending",
       {},
       ({ id, shown }) => {
+        // Hidden from the page (`render`), so never its last shown message.
+        if (isSecretAnswer(shown.key)) {
+          return true;
+        }
         last ??= { id, at: shownAt(shown.message) };
         if (shown.message.role !== "assistant") {
           return true;
         }
         answer = id;
+        asks = asksPerson(shown.message);
         return false;
       },
       4
@@ -593,6 +609,7 @@ export class ChatTranscript {
       lastMessageId: last.id,
       lastAnswerId: answer,
       lastAt: last.at,
+      asks,
       ...(named === undefined ? {} : { named }),
     };
   }
@@ -852,6 +869,42 @@ export class ChatTranscript {
         return true;
       }
       found = { id, args: part.arguments, at: message.timestamp };
+      return false;
+    });
+    return found;
+  }
+
+  /**
+   * The newest call to tool `name` that the tool took (a good result right
+   * after it), with the message that made it; `undefined` where the chat
+   * shows none.
+   */
+  async latestCall(
+    name: string
+  ): Promise<{ args: unknown; id: number } | undefined> {
+    const accepted = new Set<string>();
+    let found: { args: unknown; id: number } | undefined;
+    await this.#each("descending", {}, ({ id, shown: { message } }) => {
+      if (message.role === "toolResult") {
+        if (message.toolName === name && !message.isError) {
+          accepted.add(message.toolCallId);
+        }
+        return true;
+      }
+      if (message.role !== "assistant") {
+        return true;
+      }
+      const part = message.content.findLast(
+        (each) =>
+          each.type === "toolCall" &&
+          each.name === name &&
+          accepted.has(each.id)
+      );
+      accepted.clear();
+      if (part?.type !== "toolCall") {
+        return true;
+      }
+      found = { args: part.arguments, id };
       return false;
     });
     return found;
@@ -1196,7 +1249,7 @@ export class ChatTranscript {
   render(
     shown: readonly Shown[],
     withheld: ReadonlySet<string>,
-    secrets?: SecretCards
+    cards?: CardStates
   ): ChatMessage[] {
     const asking = this.facts?.via === "web";
     const notes = new Map(
@@ -1233,7 +1286,7 @@ export class ChatTranscript {
         each.built,
         each.key,
         each.plan,
-        secrets
+        cards
       );
       if (message === undefined) {
         return [];

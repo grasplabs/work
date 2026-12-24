@@ -20,15 +20,18 @@ import type {
 import type { SealedChatSecret } from "@grasp-os/shared/connect";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatAbout } from "@grasp-os/shared/subject";
+import { soulProposalSchema, teammateErrors } from "@grasp-os/shared/teammates";
+import type { SoulMade, SoulYes } from "@grasp-os/shared/teammates";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { AgentConversation } from "./agent-conversation.ts";
 import type { ConversationSurface, TurnEnded } from "./agent-conversation.ts";
+import { proposeSoulName } from "./agent-messages.ts";
+import { soulMadeNote } from "./agent-propose-soul.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { changedSince } from "./agent-targets.ts";
 import type { QuestionBuilt } from "./agent.ts";
@@ -57,6 +60,7 @@ import {
   endChatWatches,
   pushChatUpdates,
 } from "./chat-sockets.ts";
+import { keepSoulMade, soulMadeOf, soulsMadeIn } from "./chat-souls.ts";
 import { ChatTakenCalls, takenSchemas } from "./chat-taken-calls.ts";
 import { frameBytes, shownBytes, turnToldSchema } from "./chat-transcript.ts";
 import type {
@@ -80,11 +84,13 @@ import { ConversationObject } from "./conversation-object.ts";
 import { callObject, workspace } from "./durable-objects.ts";
 import { shownAppCalls } from "./held-app-calls.ts";
 import { heldStartsOf, heldStartsWaiting } from "./held-starts.ts";
+import { whyFailed } from "./model-failures.ts";
 import type { AdmittedSession } from "./models.ts";
 import { chatPackageRequests } from "./packages/requests.ts";
 import { heldInGrasp } from "./pending-actions.ts";
 import { personOfWorkspace } from "./personal-workspace.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
+import { createProfile } from "./teammate-access.ts";
 
 // One chat's agent: the object that runs its turns on pi-durable
 // (chat-harness.ts), named by its Workspace and chat (`chatSession` in
@@ -243,24 +249,6 @@ const permanentAgentBuildRefusals: ReadonlySet<
   "agent.plan_paused",
 ]);
 
-const permanentModelBuildRefusals: ReadonlySet<
-  Parameters<typeof modelErrors.create>[0]
-> = new Set([
-  "model.context_too_long",
-  "model.declined",
-  "model.grasp_limit_reached",
-  "model.invalid_call",
-  "model.no_provider",
-  "model.not_allowed",
-  "model.personal_unavailable",
-  "model.personal_key_failed",
-  "model.personal_out_of_credit",
-  "model.provider_key_failed",
-  "model.provider_out_of_credit",
-  "model.request_refused",
-  "model.unconfigured",
-]);
-
 /**
  * Whether `error`, as an approved build's turn couldn't start, refuses that
  * build for good: an explicit permanent refusal (the chat, its person's
@@ -277,11 +265,8 @@ const refusesBuild = (error: unknown): boolean => {
   if (agentCode !== undefined) {
     return permanentAgentBuildRefusals.has(agentCode);
   }
-  const modelCode = modelErrors.codeOf(error);
-  if (modelCode !== undefined) {
-    return permanentModelBuildRefusals.has(modelCode);
-  }
-  return false;
+  const why = whyFailed(error)?.kind;
+  return why === "account" || why === "refused";
 };
 
 /**
@@ -895,6 +880,70 @@ export class ChatSession extends ConversationObject {
     this.#taken.mark("proposePlan", callId);
   }
 
+  /**
+   * Makes the Soul message `messageId` proposed, as `by` said yes to it
+   * with the look they picked (`ChatsApi.makeSoul`): exactly what its card
+   * shows, and theirs. The key it is made by is this chat's and that
+   * message's, so however many presses, tabs or restarts come between, one
+   * is made, and the look of the first stands. `agent.busy` while the
+   * chat's agent works, for one not made yet. Its agent is told once before
+   * it is kept with the message, so its card says so only once both have
+   * happened; what is kept already answers as it is.
+   */
+  async makeSoul(
+    by: Identity,
+    { messageId, ...look }: SoulYes
+  ): Promise<SoulMade> {
+    await this.conversation.ownChat(by.userId);
+    const { kv } = this.ctx.storage;
+    const kept = soulMadeOf(kv, messageId);
+    if (kept !== undefined) {
+      return kept;
+    }
+    const call = await this.conversation.transcript.latestCall(proposeSoulName);
+    const active = await this.conversation.activeTurn();
+    const soul = soulProposalSchema.safeParse(call?.args);
+    if (call?.id !== messageId || !soul.success) {
+      throw teammateErrors.create("teammate.conflict");
+    }
+    if (this.conversation.live !== undefined || active !== undefined) {
+      throw agentErrors.create("agent.busy");
+    }
+    this.conversation.stillHere();
+    const { teammateId, hue, shape } = await createProfile(
+      this.ownEnv,
+      by,
+      {
+        ...soul.data,
+        ...look,
+        outsideMail: "review",
+        key: `chat:${this.ctx.id.toString()}:${messageId}`,
+      },
+      true
+    );
+    const made: SoulMade = { teammateId, hue, shape };
+    // Its chat deleted meanwhile: the Soul stands, with no card to say so.
+    if (this.conversation.erased()) {
+      return made;
+    }
+    try {
+      await this.conversation.note(soulMadeNote, `soul:${messageId}`);
+    } catch (error) {
+      if (this.conversation.erased()) {
+        return made;
+      }
+      throw error;
+    }
+    if (this.conversation.erased()) {
+      return made;
+    }
+    keepSoulMade(kv, messageId, made);
+    this.#replacedSeq += 1;
+    this.#replaced.set(messageId, this.#replacedSeq);
+    this.#watchChanged();
+    return made;
+  }
+
   /** Gives back the credential request `callId` a press took, of which nothing was kept. */
   async releaseSecret(personId: string, callId: string): Promise<void> {
     await this.conversation.ownChat(personId);
@@ -913,7 +962,8 @@ export class ChatSession extends ConversationObject {
    * Settles what the chat is about with its first question, for good:
    * `about`, else nothing in particular. One that came to make something
    * (`listed.make`) and has no subject is settled as Build it makes it
-   * (`AgentConversation.partMade`). A chat with questions from before
+   * (`AgentConversation.partMade`); but for a Soul, which its chat is
+   * never about: it makes one, and doesn't become it. A chat with questions from before
    * chats were bound is about nothing: what it wrote says nothing of what
    * it is about. A question about something else is refused
    * (`agent.chat_about_other`).
@@ -929,6 +979,7 @@ export class ChatSession extends ConversationObject {
       // One that came to make something, and may still.
       const makes =
         make !== null &&
+        make.kind !== "soul" &&
         (asked
           ? this.conversation.workedNow().length === 0
           : about === undefined);
@@ -1393,13 +1444,13 @@ export class ChatSession extends ConversationObject {
       return undefined;
     }
     const running = conversation.runningForList();
+    const holds = conversation.write.get() !== undefined;
+    const asks = conversation.asks() !== undefined;
     const about = conversation.binding.about();
     return {
       running,
-      waiting:
-        !running &&
-        (conversation.write.get() !== undefined ||
-          conversation.asks() !== undefined),
+      waiting: !running && (holds || asks),
+      asks: !running && !holds && asks,
       cutOff: conversation.shown.cutOff,
       ...(about === undefined ? {} : { about }),
       planMode: conversation.binding.mode() === "plan",
@@ -1468,6 +1519,7 @@ export class ChatSession extends ConversationObject {
               ? secretMasks.nullable().parse(JSON.parse(stored))
               : undefined;
           },
+          soulMade: (id) => soulMadeOf(this.ctx.storage.kv, id),
         }
       )
     );
@@ -1483,6 +1535,9 @@ export class ChatSession extends ConversationObject {
     }
     this.#cardsThrough = through;
     const cards = this.conversation.transcript.secretCards();
+    for (const [id, { teammateId }] of soulsMadeIn(this.ctx.storage.kv)) {
+      cards.set(id, `${cards.get(id) ?? ""}${teammateId}`);
+    }
     for (const [id, state] of cards) {
       if (
         this.#cards.get(id) !== state ||

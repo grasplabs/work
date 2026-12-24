@@ -580,7 +580,7 @@ const cast = {
   mermaidPackages: { builder: "builder" },
   chatPreview: { builder: "builder" },
   cardPictures: { builder: "builder" },
-  teammateMade: { member: "user" },
+  teammateMade: { member: "user", sender: "user" },
   appBuilt: { builder: "builder", user: "user" },
   workflowDrawnDecides: { builder: "builder", admin: "admin", decider: "user" },
   languages: { member: "user" },

@@ -53,9 +53,12 @@ export const modelErrors = defineErrorFamily({
   "model.invalid_output":
     "The AI model gave an answer Grasp couldn't use. Try again.",
   /**
-   * A streamed answer the AI provider sent nothing of for too long, or
-   * that ran past the longest a streamed request may take: a failure,
-   * never a stop someone asked for.
+   * An answer slower than its request may take, never a stop someone asked
+   * for: a call's, still on its way when the call's time ran out, which
+   * says nothing of an outage (one whose provider sent nothing back is
+   * `model.provider_unavailable`); or a streamed one the AI provider sent
+   * nothing of for too long, or that ran past the longest a stream may
+   * take.
    */
   "model.timeout": "The AI model took too long to answer. Try again.",
   /**
@@ -218,7 +221,17 @@ export interface ModelDaySpend {
   amount: number;
 }
 
-/** What the models cost this month: every call of the deployment, and the workflows that spent most. */
+/** What one Soul cost this month: never who had it work. */
+export interface SoulMonthSpend {
+  teammateId: string;
+  name: string;
+  /** US dollars charged this month: its replies, and its chats and routines. */
+  amount: number;
+  /** US dollars of `amount` for the replies it wrote. */
+  replies: number;
+}
+
+/** What the models cost this month: every call of the deployment, and the workflows and Souls that spent most. */
 export interface ModelMonthSpend {
   /** The UTC month it counts, such as `2026-10`. */
   month: string;
@@ -232,12 +245,16 @@ export interface ModelMonthSpend {
    * here, so figures rounded to cents for display need not add up.
    */
   days: ModelDaySpend[];
-  /** US dollars of `total` charged for people's chat turns. */
+  /** US dollars of `total` charged for people's chat turns, but for chats with a Soul. */
   chat: number;
   /** The workflows that spent most, most first: at most {@link modelSpendListed}. */
   workflows: WorkflowMonthSpend[];
   /** More workflows spent than `workflows` lists. */
   more: boolean;
+  /** The Souls that spent most, most first: at most {@link modelSpendListed}. */
+  souls: SoulMonthSpend[];
+  /** More Souls spent than `souls` lists. */
+  moreSouls: boolean;
 }
 
 /** One model's spend in a month, at list prices. */

@@ -128,15 +128,23 @@ describe("a deadline that waits for silence", () => {
   });
 
   it("ends work that goes quiet for its idle time, as time running out", async () => {
-    const limit = idleDeadline(1000, 60_000);
+    const caller = new AbortController();
+    const limit = idleDeadline(1000, 60_000, caller.signal);
 
     await vi.advanceTimersByTimeAsync(999);
-    const before = limit.stopped();
+    const before = { stopped: limit.stopped(), silent: limit.silent() };
     await vi.advanceTimersByTimeAsync(1);
+    const atQuiet = { stopped: limit.stopped(), silent: limit.silent() };
+    caller.abort();
 
-    expect({ before, after: limit.stopped() }).toStrictEqual({
-      before: undefined,
-      after: "timeout",
+    expect({
+      before,
+      atQuiet,
+      afterCancel: { stopped: limit.stopped(), silent: limit.silent() },
+    }).toStrictEqual({
+      before: { stopped: undefined, silent: false },
+      atQuiet: { stopped: "timeout", silent: true },
+      afterCancel: { stopped: "timeout", silent: true },
     });
     expect(limit.signal.aborted).toBeTruthy();
     limit.clear();
@@ -163,8 +171,16 @@ describe("a deadline that waits for silence", () => {
       await vi.advanceTimersByTimeAsync(500);
       limit.touch();
     }
+    const atCeiling = { stopped: limit.stopped(), silent: limit.silent() };
+    await vi.advanceTimersByTimeAsync(1000);
 
-    expect(limit.stopped()).toBe("timeout");
+    expect({
+      atCeiling,
+      afterQuiet: { stopped: limit.stopped(), silent: limit.silent() },
+    }).toStrictEqual({
+      atCeiling: { stopped: "timeout", silent: false },
+      afterQuiet: { stopped: "timeout", silent: false },
+    });
     limit.clear();
   });
 
@@ -174,11 +190,32 @@ describe("a deadline that waits for silence", () => {
 
     caller.abort();
     const stopped = limit.stopped();
+    const silent = limit.silent();
     limit.clear();
 
-    expect({ stopped, timers: vi.getTimerCount() }).toStrictEqual({
+    expect({ stopped, silent, timers: vi.getTimerCount() }).toStrictEqual({
       stopped: "cancelled",
+      silent: false,
       timers: 0,
     });
+  });
+
+  it("says a caller's own time running out is not silence", async () => {
+    const outer = deadline(500);
+    const limit = idleDeadline(1000, 5000, outer.signal);
+
+    await vi.advanceTimersByTimeAsync(500);
+    const atOuter = { stopped: limit.stopped(), silent: limit.silent() };
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect({
+      atOuter,
+      afterQuiet: { stopped: limit.stopped(), silent: limit.silent() },
+    }).toStrictEqual({
+      atOuter: { stopped: "timeout", silent: false },
+      afterQuiet: { stopped: "timeout", silent: false },
+    });
+    limit.clear();
+    outer.clear();
   });
 });

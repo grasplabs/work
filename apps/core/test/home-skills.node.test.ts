@@ -20,6 +20,7 @@ import {
   runBoundedSpokeReads,
 } from "../src/home-skills.ts";
 import type { HomeSkill } from "../src/home-skills.ts";
+import { knowledgeRules } from "../src/knowledge-rules.ts";
 
 // Home's skills from their threat model: a skill past what the Brain
 // takes, or whose frontmatter doesn't read, never installs; material in
@@ -398,6 +399,35 @@ describe("Home's prompts", () => {
       external: true,
       opens: false,
     });
+  });
+
+  it("always include the company knowledge rules in a draft prompt, also with a company's own skill", () => {
+    const customDraft = homeSkill(
+      skillText("home-draft", "", "Keep replies brief.")
+    );
+    const systems = [draft, customDraft].map(
+      (skill) =>
+        buildHomeDraftPrompt({
+          draft: skill,
+          mandatoryPolicies: [],
+          routedSkills: [],
+          clock,
+          you: { name: "Lena" },
+          followUpTools: [],
+          isExternalRecipient: true,
+          card: {},
+          calendarFreeSlots: [],
+          lookups: [],
+          companyKnowledge: [],
+          ownMails: [],
+          data: {},
+        }).system
+    );
+
+    expect(systems).toStrictEqual([
+      expect.stringContaining(knowledgeRules),
+      expect.stringContaining(knowledgeRules),
+    ]);
   });
 
   it("escape every angle bracket of the material", () => {

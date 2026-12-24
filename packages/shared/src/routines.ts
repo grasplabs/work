@@ -68,7 +68,7 @@ export const routineInputs = {
   remove: z.strictObject({ id: idSchema }),
 };
 
-/** What a Soul can ask its person's yes for, in a chat with them. */
+/** What a person's yes can be asked for, in a chat of theirs. */
 export const routineActs = [
   "make",
   "change",
@@ -81,12 +81,14 @@ export const routineActs = [
 const keptSchema = routineSchema.strip();
 
 /**
- * What a Soul asks its person's yes for (core's chat-routines.ts): the
+ * What a person's yes is asked for (core's chat-routines.ts): the
  * routine as it is once they say yes, or, for one to delete, as it was.
  */
 export const routineAskSchema = z.strictObject({
   id: idSchema,
   act: z.enum(routineActs),
+  /** The Soul's name, asked for anywhere but in the chat with it. */
+  soul: z.string().optional(),
   /** As it is now, of one to change: its card shows what differs. */
   was: keptSchema.nullable(),
   routine: keptSchema.extend({
@@ -130,7 +132,10 @@ export const nextRoutineTime = (
   );
 };
 
-/** What a person's Home says of a routine: its answer waits unread, or it couldn't ask. */
+/** How a chat with a Soul stands for its person's Home: its answer waits unread, it stopped short of one, or it asks them something. */
+export type ChatOutcome = "done" | "stopped" | "asks";
+
+/** What a person's Home says of a routine: how its chat stands, or that it couldn't ask. */
 export interface RoutineNews {
   routineId: string;
   teammateId: Public["teammateId"];
@@ -138,7 +143,7 @@ export interface RoutineNews {
   /** When it answered, or was due (ISO 8601). */
   at: string;
   outcome:
-    | { state: "done" | "stopped"; chatId: ChatId }
+    | { state: ChatOutcome; chatId: ChatId }
     /** `off`: it switched itself off. `code`: why it couldn't ask. */
     | { state: "refused"; code: string; off: boolean };
 }

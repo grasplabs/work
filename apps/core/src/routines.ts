@@ -10,6 +10,7 @@ import {
   saysTheSame,
 } from "@grasp-os/shared/routines";
 import type {
+  ChatOutcome,
   Routine,
   RoutineInput,
   RoutineNews,
@@ -106,9 +107,7 @@ interface Own {
   outbox: (entry: AuditEntry) => void;
   deliver: () => void;
   /** How the chat stands for its person's Home; null once it is gone. */
-  chat: (
-    id: ChatId
-  ) => { at: string; unread: boolean; stopped: boolean } | null;
+  chat: (id: ChatId) => { at: string; state: ChatOutcome | null } | null;
   startChat: Workspace["startChat"];
   send: Workspace["send"];
 }
@@ -138,8 +137,9 @@ const typedInTask = (
   if (asked === undefined && was?.typed === was?.task) {
     return task;
   }
-  const theirs = typedKeysOf(`${asked?.said ?? ""} ${was?.typed ?? ""}`);
-  return [...typedKeysOf(task)].filter((key) => theirs.has(key)).join(" ");
+  const theirs = typedKeysOf(`${asked?.said ?? ""}\n${was?.typed ?? ""}`);
+  // One a line so a word starting with `>` doesn't mark the rest as a quote.
+  return [...typedKeysOf(task)].filter((key) => theirs.has(key)).join("\n");
 };
 
 export class Routines {
@@ -173,25 +173,38 @@ export class Routines {
     });
   }
 
-  list(teammateId: RoutineInput["teammateId"]): Routine[] {
+  /** Those with Soul `soulId`, or with none given all. */
+  list(soulId?: RoutineInput["teammateId"]): Routine[] {
     return this.#db
       .select()
       .from(routines)
-      .where(eq(routines.teammateId, teammateId))
+      .where(soulId === undefined ? soulId : eq(routines.teammateId, soulId))
       .orderBy(asc(routines.time), asc(routines.name), asc(routines.id))
       .all()
-      .map(({ id, name, task, days, time, timeZone, nextAt, chatId }) => ({
-        id,
-        teammateId,
-        name,
-        task,
-        days,
-        time,
-        timeZone,
-        on: nextAt !== null,
-        lastChatId:
-          chatId !== null && this.#own.chat(chatId) !== null ? chatId : null,
-      }));
+      .map(
+        ({
+          id,
+          teammateId,
+          name,
+          task,
+          days,
+          time,
+          timeZone,
+          nextAt,
+          chatId,
+        }) => ({
+          id,
+          teammateId,
+          name,
+          task,
+          days,
+          time,
+          timeZone,
+          on: nextAt !== null,
+          lastChatId:
+            chatId !== null && this.#own.chat(chatId) !== null ? chatId : null,
+        })
+      );
   }
 
   /** Refuses one more switched on than one person has. */
@@ -326,13 +339,14 @@ export class Routines {
             ];
           }
           const chat = chatId === null ? null : this.#own.chat(chatId);
-          return chatId === null || chat?.unread !== true
+          const state = chat?.state ?? null;
+          return chatId === null || chat === null || state === null
             ? []
             : [
                 {
                   ...routine,
                   at: chat.at,
-                  outcome: { state: chat.stopped ? "stopped" : "done", chatId },
+                  outcome: { state, chatId },
                 },
               ];
         }

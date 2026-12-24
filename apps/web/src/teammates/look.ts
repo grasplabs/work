@@ -1,4 +1,7 @@
 import type { Hue, Shape } from "@grasp-os/shared/teammates";
+import type { Look } from "@grasp-os/souls/design";
+
+import { hashOf } from "../hash.ts";
 
 export type { Hue as Colour, Shape } from "@grasp-os/shared/teammates";
 
@@ -29,6 +32,19 @@ export const colours: readonly Hue[] = [
   "rose",
   "slate",
 ];
+
+/**
+ * The look a Soul gets that nobody picked one for: one of them all, by
+ * `seed` (the ID of the chat it is made in), so the same in every tab and
+ * after a reload.
+ */
+export const lookFrom = (seed: string): Look => {
+  const hash = hashOf(seed);
+  return {
+    shape: shapes[Math.floor(hash / colours.length) % shapes.length] ?? "orb",
+    hue: colours[hash % colours.length] ?? "leaf",
+  };
+};
 
 export type { Look } from "@grasp-os/souls/design";
 export type { Mood } from "../souls/soul-head.tsx";

@@ -26,6 +26,7 @@ import {
   briefMeeting,
   briefReply,
   cardOf,
+  chatOfAda,
   heldAction,
   heldWrite,
   person,
@@ -822,55 +823,61 @@ describe("Home", () => {
     });
   });
 
-  it("shows what a Soul answered a routine as its chat does, and keeps it while core can't be reached", async () => {
-    const strike = {
-      id: "w1",
-      title: "Strike on Friday",
-      url: "https://trains.example.com/strike",
-      host: "trains.example.com",
-    };
-    const chatMessages: Record<string, ChatMessage[] | Error> = {
-      Inbox: [
-        askedByRoutine,
-        replied(2, "Let me look.", { searches: true }),
-        {
-          id: 3,
-          role: "result",
-          callId: "a",
-          text: "{}",
-          failed: false,
-          at,
-          webSources: [strike],
-        },
-        replied(4, "**Two** need you. No trains [1](w1)."),
-      ],
-    };
-    await openHome({ items: [routineAnswered("Inbox")], chatMessages });
-    const answered = await pickRow("routine:Inbox");
-    const shown = () => ({
-      words: answered.querySelector("strong")?.textContent,
-      between: answered.textContent.includes("Let me look."),
-      source: answered
-        .querySelector('[aria-label="Source 1: Strike on Friday"]')
-        ?.getAttribute("href"),
-      done: buttonIn(answered, "Mark done") !== undefined,
-    });
-    const whole = {
-      words: "Two",
-      between: false,
-      source: strike.url,
-      done: true,
-    };
+  it.each([
+    { where: "a routine", item: routineAnswered("Inbox") },
+    { where: "a chat its person left", item: chatOfAda("Inbox") },
+  ])(
+    "shows what a Soul answered in $where as its chat does, and keeps it while core can't be reached",
+    async ({ item }) => {
+      const strike = {
+        id: "w1",
+        title: "Strike on Friday",
+        url: "https://trains.example.com/strike",
+        host: "trains.example.com",
+      };
+      const chatMessages: Record<string, ChatMessage[] | Error> = {
+        Inbox: [
+          askedByRoutine,
+          replied(2, "Let me look.", { searches: true }),
+          {
+            id: 3,
+            role: "result",
+            callId: "a",
+            text: "{}",
+            failed: false,
+            at,
+            webSources: [strike],
+          },
+          replied(4, "**Two** need you. No trains [1](w1)."),
+        ],
+      };
+      await openHome({ items: [item], chatMessages });
+      const answered = await pickRow(item.id);
+      const shown = () => ({
+        words: answered.querySelector("strong")?.textContent,
+        between: answered.textContent.includes("Let me look."),
+        source: answered
+          .querySelector('[aria-label="Source 1: Strike on Friday"]')
+          ?.getAttribute("href"),
+        done: buttonIn(answered, "Mark done") !== undefined,
+      });
+      const whole = {
+        words: "Two",
+        between: false,
+        source: strike.url,
+        done: true,
+      };
 
-    await vi.waitFor(() => {
+      await vi.waitFor(() => {
+        expect(shown()).toStrictEqual(whole);
+      });
+      chatMessages.Inbox = new Error("The connection was lost");
+      await act(async () => {
+        await tellDesks();
+      });
       expect(shown()).toStrictEqual(whole);
-    });
-    chatMessages.Inbox = new Error("The connection was lost");
-    await act(async () => {
-      await tellDesks();
-    });
-    expect(shown()).toStrictEqual(whole);
-  });
+    }
+  );
 
   it("follows a Soul's reply that is on its way out, though nobody looks at its card", async () => {
     vi.useFakeTimers({ toFake: [...faked] });
@@ -1629,25 +1636,33 @@ describe("Home", () => {
     }).toStrictEqual({ byMouse: false, byKeys: true });
   });
 
-  it("asks about a card in the chat's empty box, its title quoted whole", async () => {
-    await openHome({ items: [appMessage("note-2", "Invoices overdue?")] });
+  it("asks about a card in the chat's empty box, its title whole in the quote over it: others' words, never the person's", async () => {
+    const title =
+      "Reply to Booking.com about https:1572395042 in forecast.xlsx, by 9.30?";
+    await openHome({ items: [appMessage("note-2", title)] });
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
 
-    expect(chatBox()).toBe(
-      "What is this about, and what should I do next? “Invoices overdue?”"
-    );
+    const asked = "What is this about, and what should I do next?";
+    expect({
+      box: chatBox(),
+      quoted: document.querySelector('[data-slot="quoted"]')?.textContent,
+      kept: draftHas(newChat, `> ${title}\n\n${asked}`),
+    }).toStrictEqual({
+      box: asked,
+      quoted: `About: ${title}`,
+      kept: true,
+    });
   });
 
-  it("offers a card's question by its title above a draft of the person's, said in full, and Add to draft puts it after their words", async () => {
-    saveDraft(newChat, "My own question");
+  it("offers a card's question by its title above a draft of the person's, said in its own words, and Add to draft puts it after their words, what each quotes before both", async () => {
+    saveDraft(newChat, "> Paid on Monday\n\nMy own question");
     await openHome({ items: [appMessage("note-2", "Invoices overdue")] });
-    const asked =
-      "What is this about, and what should I do next? “Invoices overdue”";
+    const asked = "What is this about, and what should I do next?";
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
     const offered = {
       box: chatBox(),
       line: offerShown("Invoices overdue"),
-      said: statusSays(asked),
+      said: statusSays(`Kept out of your draft, to add to it: ${asked}`),
     };
     await press(
       buttonIn(offerLine() ?? document.body, "Add to draft: Invoices overdue")
@@ -1658,7 +1673,10 @@ describe("Home", () => {
 
     expect({
       offered,
-      added: draftHas(newChat, `My own question\n\n${asked}`),
+      added: draftHas(
+        newChat,
+        `> Paid on Monday\n>\n> Invoices overdue\n\nMy own question\n\n${asked}`
+      ),
       line: offerLine(),
     }).toStrictEqual({
       offered: {

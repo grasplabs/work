@@ -1,9 +1,11 @@
-// Words of an answer the person asks about, picked in the thread
-// (quote-selection.tsx). They go with the question in its own text, at its
-// start, as a Markdown quote and a blank line, so the draft that keeps the
-// question keeps them, core stores them with it and the model reads what
-// "this" is. The box and the person's bubble show them apart from the
-// words, as one quiet line (quoted.tsx), never as marks.
+// Words the person asks about that aren't their own: of an answer, picked in
+// the thread (quote-selection.tsx), or of a card on Home. They go with the
+// question in its own text, at its start, as a Markdown quote and a blank
+// line, so the draft that keeps the question keeps them, core stores them
+// with it and the model reads what "this" is. The box and the person's bubble
+// show them apart from the words, as one quiet line (quoted.tsx), never as
+// marks. Nothing in such a line counts as typed by the person (core's
+// chat-addresses.ts).
 
 /** The quote a text starts with: lines of `>`, then a blank line. */
 const leading = /^(?:>[^\n]*\n)+\n/u;
@@ -25,15 +27,20 @@ export const quoteOf = (
       };
 };
 
-/** `words` under `quote`, as a question carries them; the words alone without one. */
-export const withQuote = (words: string, quote: string | undefined): string =>
-  quote === undefined || quote.trim() === ""
+/** `words` under `quotes`, as a question carries them, all in one; the words alone without any. */
+export const withQuote = (
+  words: string,
+  ...quotes: (string | undefined)[]
+): string => {
+  const quote = quotes.filter((each) => each !== undefined).join("\n\n");
+  return quote.trim() === ""
     ? words
     : `${quote
         .trim()
         .split("\n")
         .map((line) => `> ${line}`.trimEnd())
         .join("\n")}\n\n${words}`;
+};
 
 /** How much of a message a reply quotes: its first lines, and no more of them than this. */
 const linesQuoted = 3;
