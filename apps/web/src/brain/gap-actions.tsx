@@ -1,23 +1,12 @@
 import type { Gap } from "@grasp-os/shared/brain";
 import { isAdmin } from "@grasp-os/shared/roles";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@grasp-os/ui/components/alert-dialog";
-import { Button } from "@grasp-os/ui/components/button";
 import { useLingui } from "@lingui/react/macro";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 
 import { ErrorText } from "../error-text.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useBrainData } from "./brain-data.ts";
+import { Confirmed } from "./confirmed.tsx";
 
 // What the company's admins do with one of the brain's questions on its
 // note, beyond answering and asking (chat/brain-questions.tsx): close an
@@ -25,43 +14,6 @@ import { useBrainData } from "./brain-data.ts";
 // and who gave it, keeping the question closed (`brain.redactGapAnswer`).
 // Each is asked first, as neither can be undone. Core decides who may;
 // the page offers them only to the company's admins, as core does.
-
-/** A change that can't be undone, asked first. */
-const Confirmed = ({
-  label,
-  title,
-  description,
-  confirm,
-  busy,
-  onConfirm,
-}: {
-  label: string;
-  title: string;
-  description: string;
-  confirm: string;
-  busy: boolean;
-  onConfirm: () => void;
-}) => (
-  <AlertDialog>
-    <AlertDialogTrigger asChild>
-      <Button disabled={busy} size="sm" variant="outline">
-        {label}
-      </Button>
-    </AlertDialogTrigger>
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription>{description}</AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel />
-        <AlertDialogAction onClick={onConfirm} variant="destructive">
-          {confirm}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
-);
 
 const CloseGap = ({
   busy,
@@ -79,6 +31,7 @@ const CloseGap = ({
       label={t`Close without an answer`}
       onConfirm={onConfirm}
       title={t`Close this question without an answer?`}
+      variant="outline"
     />
   );
 };
@@ -99,6 +52,7 @@ const RedactAnswer = ({
       label={t`Redact the answer`}
       onConfirm={onConfirm}
       title={t`Redact this answer?`}
+      variant="outline"
     />
   );
 };

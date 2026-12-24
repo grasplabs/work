@@ -5,7 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
-import { escapeMarkdown } from "./brain-markdown.ts";
+import { escapeMarkdown } from "../markdown-text.ts";
 import { brainSections, findFolder, shownCount } from "./brain-sections.ts";
 import { folderTree, groupLabel } from "./brain.ts";
 import type { Brain, Group } from "./brain.ts";

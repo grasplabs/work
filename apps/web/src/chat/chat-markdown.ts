@@ -8,6 +8,7 @@ import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import { withoutTitleLine } from "../export/export-file.tsx";
+import { escapeMarkdown } from "../markdown-text.ts";
 import { bubbleText } from "./chat-files.tsx";
 import { documentsIn } from "./document-card.tsx";
 import { answerFailureMessage } from "./failure.ts";
@@ -21,21 +22,12 @@ import type { FoundPages } from "./web-citations.ts";
 // the agent's code returned stays out, as it does in the thread unless
 // opened: the answers say what came of it.
 
-/** Characters Markdown would read as syntax in what someone typed. */
-const markdownSyntax = /[\\`*_[\]#|<>~]/gu;
-
-/** A list marker or a numbered one at the start of a line. */
-const lineMarker = /^(?<indent>\s*)(?<marker>[-+]|\d+\.)(?<space>\s)/gmu;
-
 /**
  * A question as its asker typed it: plain text, its line breaks kept, as
  * the thread shows it, never read as Markdown.
  */
 export const plainText = (text: string): string =>
-  text
-    .replaceAll(markdownSyntax, String.raw`\$&`)
-    .replaceAll(lineMarker, String.raw`$<indent>\$<marker>$<space>`)
-    .replaceAll("\n", "\\\n");
+  escapeMarkdown(text).replaceAll("\n", "\\\n");
 
 /** How an answer ended, as the thread says it, if it says anything. */
 const endNote = (

@@ -10,7 +10,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { copyText } from "../copy.ts";
 import { exportAs } from "../export/export-file.tsx";
 import type { ExportFormat } from "../export/export-file.tsx";
-import { noteFileName, noteMarkdown } from "./brain-markdown.ts";
+import { fileSlug } from "../export/file-slug.ts";
+import { noteMarkdown } from "./brain-markdown.ts";
 import type { Note } from "./brain.ts";
 import { useCanForget, useForget } from "./forget.tsx";
 import { GapActions } from "./gap-actions.tsx";
@@ -44,7 +45,7 @@ export const NoteActions = ({
     try {
       await exportAs(
         {
-          name: noteFileName(note),
+          name: fileSlug(note.title, note.id),
           title,
           markdown: () =>
             noteMarkdown(note, {

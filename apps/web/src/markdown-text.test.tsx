@@ -1,0 +1,90 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { describe, expect, it } from "vite-plus/test";
+
+import { escapedLine, escapeMarkdown } from "./markdown-text.ts";
+
+// Someone's words as Markdown, read back by a GFM reader: they stand as
+// they were typed.
+
+const read = (markdown: string): string =>
+  renderToStaticMarkup(
+    <Markdown remarkPlugins={[remarkGfm]}>{markdown}</Markdown>
+  );
+
+describe(escapeMarkdown, () => {
+  it("leaves record text without an image, a disguised link, a heading or markup once a GFM reader parses it", () => {
+    const crafted = [
+      "![](https://tracker.example/pixel.png) [click](https://evil.example)",
+      "Mail ada@example.com, see https://a.example or www.c.example",
+      "<img src=x> `code` **bold**",
+      "Title",
+      "===",
+    ].join("\n");
+    const html = renderToStaticMarkup(
+      <Markdown remarkPlugins={[remarkGfm]}>{escapeMarkdown(crafted)}</Markdown>
+    );
+    // A GFM reader links a bare address by itself, whatever is escaped:
+    // such a link shows where it goes. A label naming another address is
+    // the risk, and none may survive.
+    const disguised = [
+      ...html.matchAll(/<a href="(?<to>[^"]*)">(?<text>[^<]*)<\/a>/gu),
+    ]
+      .filter(({ groups }) => !(groups?.to ?? "").endsWith(groups?.text ?? ""))
+      .map(({ groups }) => groups?.text);
+    expect({
+      links: disguised,
+      images: html.includes("<img"),
+      headings: /<h\d/u.test(html),
+      markup: /<(?:code|strong)>/u.test(html),
+      kept: [
+        "ada@example.com",
+        "https://a.example",
+        "www.c.example",
+        "[click](",
+      ].every((text) => html.includes(text)),
+    }).toStrictEqual({
+      links: [],
+      images: false,
+      headings: false,
+      markup: false,
+      kept: true,
+    });
+  });
+
+  it("starts no block a line looks like: a heading, its underline, a quote or a list", () => {
+    const typed =
+      "Title\n===\n---\n> quote\n- item\n2. step\n3) step\n# more #";
+    expect(read(escapeMarkdown(typed))).toBe(
+      `<p>${typed.replace(">", "&gt;")}</p>`
+    );
+  });
+
+  it("keeps a bare address whole, whatever it holds", () => {
+    const address = "https://x.example/a_b/~ada?of=a_b";
+    expect(read(escapeMarkdown(`See ${address}, or _this_.`))).toBe(
+      `<p>See <a href="${address}">${address}</a>, or _this_.</p>`
+    );
+  });
+
+  it("opens no link within an address", () => {
+    expect(
+      read(escapeMarkdown("https://x.example/[bank](https://evil.example)"))
+    ).not.toContain(">bank<");
+  });
+
+  it("shows an entity as it was typed", () => {
+    expect(read(escapeMarkdown("R&amp;D & more"))).toBe(
+      "<p>R&amp;amp;D &amp; more</p>"
+    );
+  });
+});
+
+describe(escapedLine, () => {
+  it("keeps a heading's words on its line, a closing # with them", () => {
+    expect(read(`# ${escapedLine(" Pays in\n# 30 days #")}`)).toBe(
+      "<h1>Pays in # 30 days #</h1>"
+    );
+  });
+});

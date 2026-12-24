@@ -10,7 +10,7 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { LeavingLink } from "../chat/answer-words.tsx";
-import { escapeMarkdown } from "./brain-markdown.ts";
+import { escapeMarkdown } from "../markdown-text.ts";
 import {
   isTeamClaim,
   mentionParts,

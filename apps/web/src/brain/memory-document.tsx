@@ -53,6 +53,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ErrorText } from "../error-text.tsx";
+import { fileSlug } from "../export/file-slug.ts";
 import { formatDate } from "../format.ts";
 import { downloadText } from "../frame/artifact-viewer/format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -62,7 +63,7 @@ import { conflictItemId, isConflictFor } from "../inbox/conflicts.ts";
 import { useAsk, usePaged } from "./memories-asks.ts";
 import { ShowMore } from "./memories-show-more.tsx";
 import { memoryLineMarker } from "./memory-line.stylex.ts";
-import { memoryFileOf, memoryMarkdownOf } from "./memory-markdown.ts";
+import { memoryMarkdownOf } from "./memory-markdown.ts";
 import {
   isShareable,
   sayChanged,
@@ -1217,7 +1218,7 @@ export const MemoryDocument = ({
       ? undefined
       : () => {
           downloadText(
-            memoryFileOf(name),
+            `${fileSlug(name, "memories")}.md`,
             memoryMarkdownOf(name, kind, current, history, {
               history: historyWord,
             })
