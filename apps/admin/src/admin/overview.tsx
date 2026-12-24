@@ -453,7 +453,7 @@ const LiveFigures = ({
   const used = useUse(organization.admin.client.id);
   const connectors = connectorCounts(organization);
   const connectorsChange =
-    connectors === null ? "Not reported" : connectorTrouble(connectors);
+    connectors === null ? "Couldn’t be read" : connectorTrouble(connectors);
   const connectorsStat = (
     <Stat
       change={connectorsChange}
@@ -1040,7 +1040,7 @@ const setupLine = (organization: AnsweredOrganization): string => {
 const connectorsLine = (organization: AnsweredOrganization): string => {
   const counts = connectorCounts(organization);
   if (counts === null) {
-    return "Not reported";
+    return "Couldn’t be read";
   }
   if (counts.all === 0) {
     return "No connectors yet";

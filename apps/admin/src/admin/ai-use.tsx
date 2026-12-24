@@ -752,7 +752,7 @@ const Spend = ({
         description={
           usage.counted
             ? `${basis} Earlier usage is inferred from activity.`
-            : "Sample prices estimate costs for interviews, participants and workflow runs. These cover different activities from the USD budget."
+            : "Sample prices estimate costs for the first conversation, research and interviews. These cover different activities from the USD budget."
         }
         id="spend"
         title="Estimated usage cost (EUR)"
