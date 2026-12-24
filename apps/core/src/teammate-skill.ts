@@ -50,27 +50,7 @@ const guidanceAs = async (
  */
 const fits = (score: number) => score !== 1 && score >= (1 + 0.42) / 2;
 
-/**
- * The company's skill that fits `question` best, or none. One that needs an
- * app isn't for a reply, which calls none.
- */
-export const skillFor = async (
-  env: Env,
-  personId: string,
-  question: string
-): Promise<Guidance | null> => {
-  const found = await listSkillsAs(env, personId, new Set(), {
-    reach: "company",
-    search: {
-      task: asQuestion(question),
-      held: async () => await Promise.resolve(heldNothing),
-    },
-  });
-  const best = found.find(({ score = 0 }) => fits(score));
-  return best ? await guidanceAs(env, personId, best) : null;
-};
-
-/** What a draft's skill says, for whoever checks it: one that can't be read now is left out. */
+/** What a draft's skill says, for whoever checks it or has it redrafted: one that can't be read now is left out. */
 export const skillShown = async (
   env: Env,
   personId: string,
@@ -83,4 +63,28 @@ export const skillShown = async (
     log.warn("teammate.skill_unread", errorFields(error));
     return null;
   });
+};
+
+/**
+ * The company's skill that fits `question` best, else the one the draft was
+ * written by before, which a redraft's instruction can hide from the
+ * search, or none. One that needs an app isn't for a reply, which calls none.
+ */
+export const skillFor = async (
+  env: Env,
+  personId: string,
+  question: string,
+  before?: SkillPin
+): Promise<Guidance | null> => {
+  const found = await listSkillsAs(env, personId, new Set(), {
+    reach: "company",
+    search: {
+      task: asQuestion(question),
+      held: async () => await Promise.resolve(heldNothing),
+    },
+  });
+  const best = found.find(({ score = 0 }) => fits(score));
+  return best
+    ? await guidanceAs(env, personId, best)
+    : await skillShown(env, personId, before);
 };

@@ -468,7 +468,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const [found, skill, { availability, offered, actor, stillCovered }] =
     await allInOrder([
       readCompanyEvidence(env, reader, question),
-      skillFor(env, reader, question),
+      skillFor(env, reader, question, work.previous?.skill),
       suggestions(env, work, zone),
     ]);
   // A redraft can repeat any fact the previous answer was given, cited or

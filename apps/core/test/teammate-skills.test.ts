@@ -37,9 +37,10 @@ const approved = async (
 };
 
 /** A teammate of `owner`, and what it writes on a task once the model answers. */
-const teammateOf = async ({ api }: Owner) => {
+const teammateOf = async ({ api }: Owner, backupId?: string) => {
   const { teammateId, generation } = await api.teammates.create({
     ...setup,
+    ...(backupId !== undefined && { backupId }),
     key: crypto.randomUUID(),
   });
   const key = { teammateId, generation };
@@ -192,6 +193,59 @@ describe("a reply by the company's skill", () => {
       given: [null],
       sources: [],
       reasons: ["missing", "outside"],
+    });
+  });
+
+  it("keeps its skill through a redraft whose instruction hides what the mail is about, and shows it to a backup", async () => {
+    const [owner, backup, admin] = [
+      await signedInApi(idp, "user"),
+      await signedInApi(idp, "user"),
+      await signedInApi(idp, "admin"),
+    ];
+    const steps = "Send a new battery first.";
+    await approved(
+      owner,
+      admin,
+      "clock-repairs",
+      skill(
+        "clock-repairs",
+        "How we answer a customer whose clock stopped ticking.",
+        steps
+      )
+    );
+    const write = await teammateOf(owner, backup.userId);
+    const provider = await fakeProvider(
+      answerFor("We send you a battery, and you change it.", "en", {
+        cited: [1],
+      }),
+      answerFor("We send you a battery.", "en", { cited: [1] })
+    );
+    const first = await write("My clock", "The clock stopped ticking.");
+    const key = {
+      teammateId: first.teammateId,
+      generation: first.generation,
+      draftId: first.draftId,
+    };
+    await owner.api.teammates.redraft({
+      ...key,
+      revision: first.revision,
+      // Longer than a search counts words.
+      instruction: Array.from(
+        { length: 90 },
+        (_, at) => `brevity${String(at)}`
+      ).join(" "),
+    });
+    const { body } = await reviewed(owner.api.teammates, key);
+    const { sources } = await backup.api.teammates.draft(key);
+
+    expect({
+      given: skillsGiven(provider).map((given) => given?.text),
+      body,
+      sources: sources.map(({ kind, excerpt }) => [kind, excerpt]),
+    }).toStrictEqual({
+      given: [steps, steps],
+      body: "We send you a battery.",
+      sources: [["skill", steps]],
     });
   });
 
