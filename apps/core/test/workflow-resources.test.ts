@@ -826,6 +826,16 @@ const changesOf = async (id: string) => {
     .map(({ detail }) => detail);
 };
 
+/** The title and process stored for workflow `id`, deleted or not. */
+const keptOf = async (id: string) =>
+  await env.DB.prepare(
+    `SELECT title, (SELECT process FROM workflow_resource_processes
+      WHERE workflow_resource_id = id) AS process
+      FROM workflow_resources WHERE id = ?`
+  )
+    .bind(id)
+    .first();
+
 describe("a workflow's title and business process", () => {
   it("are audited with what they replace, though someone else changed it meanwhile", async () => {
     const ada = await person("builder");
@@ -843,12 +853,18 @@ describe("a workflow's title and business process", () => {
       "r2r"
     );
 
-    await expect(changesOf(id)).resolves.toStrictEqual([
-      { title: "First", previousTitle: null },
-      { title: "Second", previousTitle: "First" },
-      { process: "p2p", previousProcess: null },
-      { process: "r2r", previousProcess: "p2p" },
-    ]);
+    expect({
+      kept: await keptOf(id),
+      audited: await changesOf(id),
+    }).toStrictEqual({
+      kept: { title: "Second", process: "r2r" },
+      audited: [
+        { title: "First", previousTitle: null },
+        { title: "Second", previousTitle: "First" },
+        { process: "p2p", previousProcess: null },
+        { process: "r2r", previousProcess: "p2p" },
+      ],
+    });
   });
 
   it("change and record nothing on a workflow deleted meanwhile", async () => {
@@ -874,6 +890,9 @@ describe("a workflow's title and business process", () => {
       cleared: await outcome(
         setWorkflowProcess(deleting(cleared.id), ada, cleared.id, null)
       ),
+      kept: await Promise.all(
+        [titled, served, cleared].map(async ({ id }) => await keptOf(id))
+      ),
       audited: [
         await changesOf(titled.id),
         await changesOf(served.id),
@@ -883,6 +902,11 @@ describe("a workflow's title and business process", () => {
       titled: "workflow.resource_unavailable",
       served: "workflow.resource_unavailable",
       cleared: "workflow.resource_unavailable",
+      kept: [
+        { title: null, process: null },
+        { title: null, process: null },
+        { title: null, process: "p2p" },
+      ],
       audited: [[], [], [{ process: "p2p", previousProcess: null }]],
     });
   });
