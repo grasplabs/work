@@ -331,7 +331,7 @@
   },
   {
     "path": "src/components/questionnaire.tsx",
-    "reason": "Questionnaire takes `bare`, to ask inside a Bubble with no card of its own, and `sendsOnChoice`, so one press answers a last question with one choice.",
+    "reason": "Questionnaire takes `bare`, to ask inside a Bubble with no card of its own, and `sendsOnChoice`, so one press answers a last question with one choice. While an answer is being sent, its RadioGroup and checkboxes are read-only and key picks and choice presses do nothing, so focus stays on the chosen choice instead of being lost if sending fails.",
     "since": "2026-12-24"
   },
   {

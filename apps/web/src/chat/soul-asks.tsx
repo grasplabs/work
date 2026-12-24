@@ -39,8 +39,8 @@ export interface SoulAsking {
   /** The Soul that asks, once it is known. */
   name: string | undefined;
   canSend: boolean;
-  /** Sends the answers; calls `onSent` once core took them, before the choices go. */
-  onSend: (text: string, onSent: () => void) => Promise<boolean>;
+  /** Sends the answers: true once core took them, false when it did not. */
+  onSend: (text: string, bubble: HTMLElement | null) => Promise<boolean>;
 }
 
 /**
@@ -88,6 +88,11 @@ const Part = ({
     }
     return () => {
       left.current = says?.offsetHeight;
+      // The form goes with its answer (or one from another tab): keep focus on
+      // the Soul's words when it was inside the form, never lost to the page.
+      if (part?.contains(document.activeElement) === true) {
+        says?.focus({ preventScroll: true });
+      }
     };
   }, [left]);
   return (
@@ -153,11 +158,7 @@ export const SoulSays = ({
                 inBubble
                 name={name === undefined ? t`Grasp asks` : t`${name} asks`}
                 onSend={async (answers) =>
-                  await asking.onSend(answers, () => {
-                    // The choices go with their answer: the cursor is not lost
-                    // with them, where it doesn't go on to the box.
-                    says.current?.focus({ preventScroll: true });
-                  })
+                  await asking.onSend(answers, says.current)
                 }
                 told={asked.questions.length === 1 && untold.length === 0}
               />

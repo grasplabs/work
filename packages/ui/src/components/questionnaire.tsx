@@ -1152,6 +1152,7 @@ export const Questionnaire = ({
       stop(wrong);
       return;
     }
+    setMoving(null);
     busy.current = true;
     setSending(true);
     setFailed(false);
@@ -1259,6 +1260,9 @@ export const Questionnaire = ({
   // A choice picked by its key: chosen (or, among checkboxes, chosen or let go), and focus with
   // it, so the arrows go on from there.
   const pick = (event: KeyboardEvent<HTMLDivElement>, shown: string) => {
+    if (sending || busy.current) {
+      return;
+    }
     const keys =
       shortcuts === "letters" ? "abcdefghijklmnopqrstuvwxyz" : "123456789";
     const index =
@@ -1363,7 +1367,9 @@ export const Questionnaire = ({
     }
     // Space presses the radio itself, which chooses it.
     if (sendsOnChoice && role === "radio" && event.key === " ") {
-      setMoving(active);
+      if (!sending && !busy.current) {
+        setMoving(active);
+      }
       return;
     }
     arrow(event, active);
@@ -1434,7 +1440,11 @@ export const Questionnaire = ({
     },
     requiredOf,
     went,
-    moveOn: setMoving,
+    moveOn: (name) => {
+      if (!busy.current) {
+        setMoving(name);
+      }
+    },
     previous,
     forward,
     skip,
@@ -1580,7 +1590,7 @@ export const QuestionnaireChoices = ({
   children,
   columns = 1,
 }: QuestionnaireChoicesProps) => {
-  const { answerOf, answer, sent, bare } = useQuestionnaire(
+  const { answerOf, answer, sending, sent, bare } = useQuestionnaire(
     "QuestionnaireChoices"
   );
   const { name, multiple, titleId, setHasChoices, own } = useItem(
@@ -1614,6 +1624,7 @@ export const QuestionnaireChoices = ({
       {multiple ? (
         <CheckboxGroup
           aria-labelledby={titleId}
+          readOnly={sending}
           value={values}
           onValueChange={(next: string[]) => {
             answer(name, { values: next, skipped: false });
@@ -1624,6 +1635,7 @@ export const QuestionnaireChoices = ({
       ) : (
         <RadioGroup
           aria-labelledby={titleId}
+          readOnly={sending}
           value={values[0] ?? null}
           onValueChange={(next: string | null) => {
             answer(name, {
@@ -1672,6 +1684,7 @@ export const QuestionnaireChoice = ({
     listenChoice,
     moveOn,
     bare,
+    sending,
   } = useQuestionnaire("QuestionnaireChoice");
   const { name, multiple } = useItem("QuestionnaireChoice");
   const words = useI18n().questionnaire;
@@ -1725,7 +1738,7 @@ export const QuestionnaireChoice = ({
       data-slot="questionnaire-choice"
       onClick={(event) => {
         // A pointer's press alone: the arrows choose as they pass.
-        if (!multiple && !disabled && event.detail > 0) {
+        if (!multiple && !disabled && !sending && event.detail > 0) {
           moveOn(name);
         }
       }}
@@ -1746,7 +1759,12 @@ export const QuestionnaireChoice = ({
         >
           <span {...stylex.props(styles.unseen)}>
             {multiple ? (
-              <Checkbox value={value} disabled={disabled} {...wiring} />
+              <Checkbox
+                value={value}
+                disabled={disabled}
+                readOnly={sending}
+                {...wiring}
+              />
             ) : (
               <RadioGroupItem value={value} disabled={disabled} {...wiring} />
             )}

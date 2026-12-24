@@ -3680,11 +3680,13 @@ const talk = async (
     models?: readonly string[];
     soul?: () => Promise<Soul>;
   }
-) =>
-  await opened(
+) => {
+  let push: ((update: ChatUpdate) => void) | undefined;
+  const result = await opened(
     id,
     undefined,
     async (_id, _after, onUpdate) => {
+      push = onUpdate;
       onUpdate({
         ...answering([]),
         partial: null,
@@ -3701,6 +3703,13 @@ const talk = async (
     undefined,
     core
   );
+  return {
+    ...result,
+    push: (update: ChatUpdate) => {
+      push?.(update);
+    },
+  };
+};
 
 const twoTurns = [
   message(1, "user"),
@@ -3883,7 +3892,8 @@ describe("a chat with a Soul", () => {
       }
     );
     await picks("North");
-    const south = threadLog().querySelector<HTMLElement>('[role="checkbox"]');
+    const south =
+      threadLog().querySelector<HTMLButtonElement>('[role="checkbox"]');
     await press(south ?? undefined);
     await typesOther("Dock 4");
     const submit = [...threadLog().querySelectorAll("button")].find(
@@ -3897,9 +3907,19 @@ describe("a chat with a Soul", () => {
     const questionnaire = threadLog().querySelector(
       '[data-slot="questionnaire"]'
     );
+    // While sending, choices stay enabled (read-only) and presses change nothing.
+    await act(async () => {
+      south?.click();
+      south?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "1", bubbles: true })
+      );
+      await Promise.resolve();
+    });
     const whileSending = {
       stillShown: wordsOf(threadLog()).includes("Which site?"),
       busy: questionnaire?.getAttribute("aria-busy"),
+      checkboxDisabled: south?.disabled,
+      checkboxChecked: south?.getAttribute("aria-checked"),
       submitDisabled: submit?.getAttribute("aria-disabled"),
       submitBusy: submit?.getAttribute("aria-busy"),
       inBox: document.activeElement === box(),
@@ -3937,6 +3957,8 @@ describe("a chat with a Soul", () => {
       whileSending: {
         stillShown: true,
         busy: "true",
+        checkboxDisabled: false,
+        checkboxChecked: "true",
         submitDisabled: "true",
         submitBusy: "true",
         inBox: false,
@@ -3952,6 +3974,88 @@ describe("a chat with a Soul", () => {
         "send fails 1. Which supplier? — North\n2. Which site? — South and Dock 4",
         "send fails 1. Which supplier? — North\n2. Which site? — South and Dock 4",
       ],
+      choicesAfter: [],
+      inBoxAfter: true,
+    });
+  });
+
+  it("keeps a single choice enabled and read-only while sending, and retries with Enter after a failure", async () => {
+    let inFlight = Promise.withResolvers<boolean>();
+    const { asked } = await talk(
+      "single-fails",
+      askingBack("Sure.", [which]),
+      {},
+      {
+        taking: async () => {
+          await inFlight.promise;
+        },
+      }
+    );
+    const radios = [
+      ...threadLog().querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+    ];
+    const [northRadio, harborRadio] = radios;
+    harborRadio?.focus();
+    await picks("Harbor");
+    const disabledWhileSending = radios.map((radio) => radio.disabled);
+    // Another press by mouse, key or Space changes nothing while sending.
+    await picks("North");
+    await withChoiceHold(() => {
+      harborRadio?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "1", bubbles: true })
+      );
+      northRadio?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true })
+      );
+    });
+    const whileSending = {
+      disabled: disabledWhileSending,
+      checked: radios.map((radio) => radio.getAttribute("aria-checked")),
+      onRadio: document.activeElement === harborRadio,
+      asked: [...asked],
+    };
+    // Core refuses: focus stays on the choice, and Enter sends it again.
+    await act(async () => {
+      inFlight.reject(internalErrors.create("internal.unexpected"));
+      await Promise.resolve();
+    });
+    await settled();
+    const afterFailure = {
+      disabled: radios.map((radio) => radio.disabled),
+      onRadio: document.activeElement === harborRadio,
+      checked: harborRadio?.getAttribute("aria-checked"),
+      error: threadLog().querySelector('[role="alert"]')?.textContent,
+    };
+    inFlight = Promise.withResolvers<boolean>();
+    inFlight.resolve(true);
+    await act(async () => {
+      harborRadio?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      whileSending,
+      afterFailure,
+      asked,
+      choicesAfter: choices(),
+      inBoxAfter: document.activeElement === box(),
+    }).toStrictEqual({
+      whileSending: {
+        disabled: [false, false],
+        checked: ["false", "true"],
+        onRadio: true,
+        asked: ["send single-fails Harbor"],
+      },
+      afterFailure: {
+        disabled: [false, false],
+        onRadio: true,
+        checked: "true",
+        error: "Could not send the answer",
+      },
+      asked: ["send single-fails Harbor", "send single-fails Harbor"],
       choicesAfter: [],
       inBoxAfter: true,
     });
@@ -4109,32 +4213,40 @@ describe("a chat with a Soul", () => {
 
   it("leaves the cursor on the Soul's bubble instead of the box on a touch screen, and only once core took the answer", async () => {
     onTouchScreen();
-    let takes = false;
+    let inFlight = Promise.withResolvers<boolean>();
     const { asked } = await talk(
       "touch-asks",
       askingBack("Sure.", [which]),
       {},
       {
         taking: async () => {
-          await Promise.resolve();
-          if (!takes) {
-            throw internalErrors.create("internal.unexpected");
-          }
+          await inFlight.promise;
         },
       }
     );
     const [answer] = threadLog().querySelectorAll('[data-slot="soul-says"]');
-    const [, harborRadio] =
-      threadLog().querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    const radios = [
+      ...threadLog().querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+    ];
+    const [, harborRadio] = radios;
     harborRadio?.focus();
     await picks("Harbor");
+    const disabledWhileSending = radios.map((radio) => radio.disabled);
+    await act(async () => {
+      inFlight.reject(internalErrors.create("internal.unexpected"));
+      await Promise.resolve();
+    });
+    await settled();
     const afterFailure = {
+      disabledWhileSending,
+      disabled: radios.map((radio) => radio.disabled),
       onRadio: document.activeElement === harborRadio,
       onSays: document.activeElement === answer,
       inBox: document.activeElement === box(),
       error: threadLog().querySelector('[role="alert"]')?.textContent,
     };
-    takes = true;
+    inFlight = Promise.withResolvers<boolean>();
+    inFlight.resolve(true);
     await picks("Harbor");
 
     expect({
@@ -4145,6 +4257,8 @@ describe("a chat with a Soul", () => {
       choicesAfter: choices(),
     }).toStrictEqual({
       afterFailure: {
+        disabledWhileSending: [false, false],
+        disabled: [false, false],
         onRadio: true,
         onSays: false,
         inBox: false,
@@ -4154,6 +4268,96 @@ describe("a chat with a Soul", () => {
       onSaysAfter: true,
       inBoxAfter: false,
       choicesAfter: [],
+    });
+  });
+
+  it("keeps focus where the person moved it while sending, and puts it on the Soul's words when another tab answers", async () => {
+    // Desktop: moving focus outside the Soul's bubble while sending keeps it there.
+    let inFlight = Promise.withResolvers<boolean>();
+    await talk(
+      "moved-desktop",
+      askingBack("Sure.", [which]),
+      {},
+      {
+        taking: async () => {
+          await inFlight.promise;
+        },
+      }
+    );
+    await picks("Harbor");
+    const more = lastNamed("More");
+    more?.focus();
+    await act(async () => {
+      inFlight.resolve(true);
+      await Promise.resolve();
+    });
+    await settled();
+    const desktopKept = document.activeElement === more;
+    await leaves();
+
+    // Touch screen: moving focus to the box while sending keeps it in the box.
+    onTouchScreen();
+    inFlight = Promise.withResolvers<boolean>();
+    await talk(
+      "moved-touch",
+      askingBack("Sure.", [which]),
+      {},
+      {
+        taking: async () => {
+          await inFlight.promise;
+        },
+      }
+    );
+    await picks("Harbor");
+    box()?.focus();
+    await act(async () => {
+      inFlight.resolve(true);
+      await Promise.resolve();
+    });
+    await settled();
+    const touchKept = document.activeElement === box();
+    await leaves();
+
+    // Another tab answers while focus is on a choice: focus lands on the Soul's words.
+    const initial = askingBack("Sure.", [which]);
+    const { push } = await talk("other-tab", initial);
+    const [answer] = threadLog().querySelectorAll('[data-slot="soul-says"]');
+    const [, harborRadio] =
+      threadLog().querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    harborRadio?.focus();
+    await act(async () => {
+      push({
+        ...answering([]),
+        partial: null,
+        running: false,
+        binding: withAda,
+        waits: { at: 2, waiting: [], more: {}, refused: [] },
+        messages: [
+          ...initial,
+          {
+            id: 3,
+            role: "user",
+            text: "North",
+            at: "2026-11-01T08:02:00.000Z",
+          },
+        ],
+      });
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      desktopKept,
+      touchKept,
+      otherTabChoices: choices(),
+      otherTabOnSays: document.activeElement === answer,
+      otherTabInBox: document.activeElement === box(),
+    }).toStrictEqual({
+      desktopKept: true,
+      touchKept: true,
+      otherTabChoices: [],
+      otherTabOnSays: true,
+      otherTabInBox: false,
     });
   });
 
