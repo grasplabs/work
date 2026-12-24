@@ -46,7 +46,7 @@ import { usePeople } from "../teammates/person-select.tsx";
 import { Profile } from "../teammates/profile.tsx";
 import { SearchField } from "../teammates/search-field.tsx";
 import { usePageInStep } from "../teammates/sync.ts";
-import { useMediaQuery } from "../use-media-query.ts";
+import { useNarrow } from "../use-narrow.ts";
 
 interface Search {
   view?: "directory" | "company" | "new";
@@ -431,7 +431,7 @@ const Views = ({
   const { t } = useLingui();
   const navigate = useNavigate();
   const [sought, setSought] = useState("");
-  const phone = useMediaQuery("(width < 40rem)");
+  const phone = useNarrow();
   const search = (
     <SearchField
       label={t`Search your Souls`}
@@ -509,36 +509,53 @@ const Views = ({
   );
 };
 
+/** A page with a bar of its own, which stays as what is under it scrolls. */
+const UnderBar = ({ children }: { children: ReactNode }) => (
+  <div data-app-shell-self-clip="" {...stylex.props(pageStyles.root)}>
+    {children}
+  </div>
+);
+
 const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   const search = Route.useSearch();
   const { userId: you, role } = Route.useRouteContext().identity;
   const admin = role === "admin";
   if (search.invalid === true) {
-    return <Nowhere />;
+    return (
+      <UnderBar>
+        <Nowhere />
+      </UnderBar>
+    );
   }
   if (open.view === "one") {
     return (
-      <OpenOne
-        admin={admin}
-        draft={search.draft}
-        key={open.teammate.teammateId}
-        open={open}
-        you={you}
-      />
+      <UnderBar>
+        <OpenOne
+          admin={admin}
+          draft={search.draft}
+          key={open.teammate.teammateId}
+          open={open}
+          you={you}
+        />
+      </UnderBar>
     );
   }
   if (open.view === "new") {
     const whose = search.for !== undefined && search.for !== you;
-    return canCreate && !(whose && open.owner === undefined) ? (
-      <Creator
-        admin={admin}
-        from={search.from}
-        owner={whose ? open.owner : undefined}
-        people={open.people}
-        you={you}
-      />
-    ) : (
-      <Nowhere />
+    return (
+      <UnderBar>
+        {canCreate && !(whose && open.owner === undefined) ? (
+          <Creator
+            admin={admin}
+            from={search.from}
+            owner={whose ? open.owner : undefined}
+            people={open.people}
+            you={you}
+          />
+        ) : (
+          <Nowhere />
+        )}
+      </UnderBar>
     );
   }
   return <Views admin={admin} canCreate={canCreate} open={open} you={you} />;
@@ -563,19 +580,15 @@ const Teammates = () => {
   usePageInStep(work.some(({ state }) => state === "writing"));
   if (page.state === "missing") {
     return (
-      <div {...stylex.props(pageStyles.root)}>
+      <UnderBar>
         <Nowhere />
-      </div>
+      </UnderBar>
     );
   }
   if (page.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: t`Souls` }]} page={page} />;
   }
-  return (
-    <div data-app-shell-self-clip="" {...stylex.props(pageStyles.root)}>
-      <Pages data={page.data} />
-    </div>
-  );
+  return <Pages data={page.data} />;
 };
 
 export const Route = createFileRoute("/_shell/teammates")({

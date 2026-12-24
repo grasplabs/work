@@ -26,7 +26,7 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
 
   // Nobody yet but Stephen, and one still to be made beside him.
   await page.goto("/teammates");
-  const line = main.getByRole("region", { name: "My Souls" }).first();
+  const line = main.getByRole("list", { name: "My Souls" });
   await line.getByRole("link", { name: "New Soul", exact: true }).click();
   await main.getByRole("link", { name: "Ada" }).click();
   await expect(
@@ -132,6 +132,11 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   await expect(
     line.getByRole("link", { name: "Ada, Answer Writer" })
   ).toBeVisible();
+  // Where the window is too low for the whole page, it scrolls.
+  await page.setViewportSize({ width: 390, height: 400 });
+  const hers = main.getByRole("heading", { name: "Ada", exact: true });
+  await hers.scrollIntoViewIfNeeded();
+  await expect(hers).toBeInViewport({ ratio: 1 });
 
   // The customer's data goes: a link to their reply says so, and shows no one else's.
   await page.setViewportSize({ width: 1280, height: 720 });

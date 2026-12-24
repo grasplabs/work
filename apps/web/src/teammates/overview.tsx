@@ -220,6 +220,7 @@ export const Overview = ({
     <QuietRows>
       {teammates.map((teammate) => (
         <QuietRow
+          about={aboutOf(teammate)}
           action={<GiveWork teammate={teammate} />}
           key={teammate.teammateId}
           meta={doing(teammate) ?? teammate.role}
@@ -227,7 +228,6 @@ export const Overview = ({
           name={teammate.name}
           soul={teammate}
           to={{ to: "/teammates", search: { item: teammate.teammateId } }}
-          words={aboutOf(teammate)}
         />
       ))}
     </QuietRows>
@@ -347,6 +347,7 @@ export const Overview = ({
             <QuietRows>
               {theirs.slice(0, SOME).map((teammate) => (
                 <QuietRow
+                  about={aboutOf(teammate) ?? teammate.role}
                   action={<GiveWork teammate={teammate} />}
                   key={teammate.teammateId}
                   meta={whose(teammate)}
@@ -357,7 +358,6 @@ export const Overview = ({
                     to: "/teammates",
                     search: { item: teammate.teammateId },
                   }}
-                  words={aboutOf(teammate) ?? teammate.role}
                 />
               ))}
             </QuietRows>

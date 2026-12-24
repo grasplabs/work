@@ -24,7 +24,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { SoulFigure } from "../souls/soul-figure.tsx";
 import type { InLine } from "../souls/soul-figure.tsx";
 import { SoulRing } from "../souls/soul-ring.tsx";
-import { useMediaQuery } from "../use-media-query.ts";
+import { useNarrow } from "../use-narrow.ts";
 import { look } from "./look-styles.ts";
 import type { Leads } from "./quiet-rows.tsx";
 
@@ -153,8 +153,12 @@ const styles = stylex.create({
     letterSpacing: font.trackingUiTitle,
   }),
   // The whole of what it says from half the room on, and under that the short of it.
-  whole: { maxHeight: `clamp(0px, (var(--room) - ${ROOM / 2}px) * 99, 20px)` },
-  short: { maxHeight: `clamp(0px, (${ROOM / 2}px - var(--room)) * 99, 20px)` },
+  whole: {
+    maxHeight: `clamp(0px, (var(--room) - ${ROOM / 2}px) * 9999, 20px)`,
+  },
+  short: {
+    maxHeight: `clamp(0px, (${ROOM / 2}px - var(--room)) * 9999, 20px)`,
+  },
 });
 
 /** Which way, and how far, one looks at another so many places along. */
@@ -277,7 +281,7 @@ export const LineUp = ({
   /** Nearest Stephen first. */
   souls: readonly Standing[];
 }) => {
-  const phone = useMediaQuery("(width < 40rem)");
+  const phone = useNarrow();
   const [pointed, setPointed] = useState<string>();
   const [middle, setMiddle] = useState<string>();
   const scroller = useRef<HTMLElement>(null);
@@ -289,7 +293,8 @@ export const LineUp = ({
   });
   const line = roundStephen(stephen, souls);
   const middleAt = line.indexOf(stephen);
-  const chosen = phone ? middle : pointed;
+  // Narrow, it is the middle one, unless the keyboard or a mouse is on another.
+  const chosen = pointed ?? (phone ? middle : undefined);
   const at = line.findIndex(({ id }) => id === chosen);
   const turn = !phone && at !== -1 && souls.length <= FEW;
 
@@ -306,8 +311,7 @@ export const LineUp = ({
   const wide = (soul: Standing) => (soul === stephen ? WIDER : 1);
   const places = souls.length + WIDER;
   return (
-    <section
-      aria-label={label}
+    <div
       ref={(element) => {
         scroller.current = element;
         return edges(element);
@@ -315,6 +319,7 @@ export const LineUp = ({
       {...stylex.props(styles.scroller, scrollbarHidden, edgeFade)}
     >
       <ul
+        aria-label={label}
         // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
         role="list"
         {...stylex.props(
@@ -346,6 +351,6 @@ export const LineUp = ({
           />
         ))}
       </ul>
-    </section>
+    </div>
   );
 };

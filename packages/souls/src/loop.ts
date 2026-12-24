@@ -140,8 +140,9 @@ export const onStage = (
   }
   const actor: Actor = { step, rests, owed: 0 };
   let here = false;
-  const watch = new IntersectionObserver(([entry]) => {
-    here = entry?.isIntersecting === true;
+  const watch = new IntersectionObserver((seen) => {
+    // Several at once on a busy page: the last is how it stands now.
+    here = seen.at(-1)?.isIntersecting === true;
     if (here) {
       enter(actor);
     } else {

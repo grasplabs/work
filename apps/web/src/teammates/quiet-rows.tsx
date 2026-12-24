@@ -23,7 +23,7 @@ import type { Look, Mood } from "./look.ts";
 // Rows on the page itself, no box or line, two beside each other where there
 // is room: a head, a name, one grey line, two lines of words, and at its end
 // what to do with it. On a phone a slim list: the head, the name and the
-// line, the whole row a press.
+// line, with what must be known of a piece of work, the whole row a press.
 
 /** Where a press leads. */
 export type Leads = Pick<LinkProps, "search" | "to">;
@@ -79,6 +79,8 @@ const styles = stylex.create({
     paddingBlock: { default: INSET, [media.maxSm]: space["2"] },
     borderRadius: radius["2xl"],
     cornerShape: radius.shape,
+  },
+  leads: {
     backgroundColor: {
       default: "transparent",
       ":hover": { default: null, [media.hover]: colors.accent },
@@ -109,16 +111,17 @@ const styles = stylex.create({
   meta: { margin: 0 },
   words: {
     margin: 0,
-    display: { default: "-webkit-box", [media.maxSm]: "none" },
+    display: "-webkit-box",
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: 2,
     overflow: "hidden",
     maxWidth: "58ch",
-    paddingBlockStart: space["2"],
-    fontSize: font.textBase,
-    lineHeight: font.textBaseLine,
+    paddingBlockStart: { default: space["2"], [media.maxSm]: 0 },
+    fontSize: { default: font.textBase, [media.maxSm]: font.textSm },
+    lineHeight: { default: font.textBaseLine, [media.maxSm]: font.textSmLine },
     textWrap: "balance",
   },
+  about: { display: { default: "-webkit-box", [media.maxSm]: "none" } },
   // Over the name's link, so it is pressed on its own.
   action: {
     position: "relative",
@@ -189,6 +192,7 @@ export const QuietRow = ({
   name,
   meta,
   words,
+  about,
   to,
   action,
 }: {
@@ -196,11 +200,17 @@ export const QuietRow = ({
   mood: Mood;
   name: string;
   meta: string;
+  /** What must be known of it. */
   words?: string | undefined;
+  /** What it does: left out on a phone. */
+  about?: string | undefined;
   to?: Leads | undefined;
   action?: ReactNode;
 }) => (
-  <li data-soul-row="" {...stylex.props(styles.row)}>
+  <li
+    data-soul-row={to === undefined ? undefined : ""}
+    {...stylex.props(styles.row, to !== undefined && styles.leads)}
+  >
     <SoulHead look={soul} mood={mood} size="row" />
     <div {...stylex.props(look.stack)}>
       <h3 {...stylex.props(look.medium, styles.title)}>
@@ -215,6 +225,9 @@ export const QuietRow = ({
       <p {...stylex.props(look.small, look.muted, styles.meta)}>{meta}</p>
       {words === undefined || words === "" ? null : (
         <p {...stylex.props(look.muted, styles.words)}>{words}</p>
+      )}
+      {about === undefined ? null : (
+        <p {...stylex.props(look.muted, styles.words, styles.about)}>{about}</p>
       )}
     </div>
     {action === undefined ? null : (

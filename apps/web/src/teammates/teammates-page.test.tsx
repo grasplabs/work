@@ -962,6 +962,8 @@ describe("teammates", () => {
       expect(pageText()).toContain("Finn");
     });
     expect(pageText()).toContain("This couldn’t be read just now.");
+    // Here core doesn't say what waits either: that is told, not taken for nothing.
+    expect(pageText()).toContain("What waits couldn’t be read just now.");
 
     core.failing.delete("requests");
     await press("Try again");

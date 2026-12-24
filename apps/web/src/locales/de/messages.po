@@ -649,7 +649,7 @@ msgstr "{count, plural, one {# Frage} other {# Fragen}}"
 
 #: src/teammates/overview.tsx
 msgid "{count, plural, one {# ready for you} other {# ready for you}}"
-msgstr "{count, plural, one {# bereit für Sie} other {# bereit für Sie}}"
+msgstr "{count, plural, one {# bereit für dich} other {# bereit für dich}}"
 
 #: src/teammates/overview.tsx
 msgid "{count, plural, one {# ready} other {# ready}}"
@@ -11973,7 +11973,7 @@ msgstr "Aus Ihrem {suite}, Ihren Dokumenten und dem, was Leute angefragt haben."
 
 #: src/teammates/overview.tsx
 msgid "From your company"
-msgstr "Aus Ihrem Unternehmen"
+msgstr "Aus deinem Unternehmen"
 
 #: src/connections/recommended-apps.tsx
 msgid "From your documents and what people asked for."
@@ -21166,7 +21166,7 @@ msgstr "Bereit"
 
 #: src/teammates/overview.tsx
 msgid "Ready for you"
-msgstr "Bereit für Sie"
+msgstr "Bereit für dich"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Ready right away, nothing to configure."
@@ -23363,7 +23363,7 @@ msgstr "Ihre Apps erneut durchsuchen"
 
 #: src/routes/_shell.teammates.tsx
 msgid "Search your Souls"
-msgstr "Ihre Souls durchsuchen"
+msgstr "Deine Souls durchsuchen"
 
 #: src/connections/descriptions.ts
 msgid "Search, create, and update pages of the team's wiki"
@@ -33662,7 +33662,7 @@ msgstr "Deine Chats nutzen Workspace-KI. Das Brain, Apps, Workflows und Hintergr
 
 #: src/teammates/overview.tsx
 msgid "Your Chief of Staff"
-msgstr "Ihr Chief of Staff"
+msgstr "Dein Chief of Staff"
 
 #: src/home/home-card.tsx
 msgctxt "a mail that needs a decision"
