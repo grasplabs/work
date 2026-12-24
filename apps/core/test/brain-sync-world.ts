@@ -356,11 +356,14 @@ export const later = (ms: number): void => {
   at = Math.max(at, Date.now()) + ms;
 };
 
-/** Runs the sync as the clock does, at the fake clock's time, on `given`. */
-export const syncOn = async (given: Env): Promise<void> => {
+/**
+ * Runs the sync as the clock does, at the fake clock's time, on `given`.
+ * Answers how many owed erasures failed.
+ */
+export const syncOn = async (given: Env): Promise<number> => {
   vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
   try {
-    await runSync(given);
+    return await runSync(given);
   } finally {
     vi.useRealTimers();
   }

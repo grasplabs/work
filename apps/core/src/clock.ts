@@ -126,10 +126,10 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   {
     name: "teammates.erasures",
     period: "minute",
-    run: async (env, at) => {
+    run: eachOwed(async (env, at) => {
       const { cleanupTeammates } = await import("./teammate-cleanup.ts");
-      await cleanupTeammates(env, at);
-    },
+      return await cleanupTeammates(env, at);
+    }),
   },
   { name: "members.erasures", period: "minute", run: eachOwed(retryErasures) },
   // Shared uploads their uploaders removed, whose removal from the Brain,
@@ -159,9 +159,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   {
     name: "brain.sync",
     period: "minute",
-    run: async (env) => {
-      await runSync(env);
-    },
+    run: eachOwed(async (env) => await runSync(env)),
   },
   // Debounced background Home brief refreshes queued by `brain.sync`
   // (src/home-auto-refresh.ts): runs on its own clock lease so model calls never hold
