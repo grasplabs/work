@@ -395,9 +395,11 @@ describe("a card on Home", () => {
       await press(buttonIn(card, "Show more"));
       const shownMore = confirmHeld(card);
       await openDetails(card);
+      const inDetails = confirmHeld(card);
       await press(buttonIn(card, "Show exactly what will be sent"));
 
-      expect([before, shownMore, confirmHeld(card)]).toStrictEqual([
+      expect([before, shownMore, inDetails, confirmHeld(card)]).toStrictEqual([
+        true,
         true,
         true,
         false,
@@ -438,32 +440,31 @@ describe("a card on Home", () => {
       joinUrl,
     };
 
+    it("offers to join one still to come today", async () => {
+      const card = await cardFor(briefMeeting("1", "Roadmap", today));
+
+      expect(card.querySelector(`a[href="${joinUrl}"]`)?.textContent).toBe(
+        "Join"
+      );
+    });
+
     it.each([
-      { when: "is still to come today", times: {}, joins: "Join" },
       {
         when: "ended earlier today",
-        times: {
-          start: "2026-11-17T07:00:00.000Z",
-          end: "2026-11-17T08:00:00.000Z",
-        },
-        joins: undefined,
+        start: "2026-11-17T07:00:00.000Z",
+        end: "2026-11-17T08:00:00.000Z",
       },
       {
         when: "is tomorrow",
-        times: {
-          start: "2026-11-18T10:30:00.000Z",
-          end: "2026-11-18T11:15:00.000Z",
-        },
-        joins: undefined,
+        start: "2026-11-18T10:30:00.000Z",
+        end: "2026-11-18T11:15:00.000Z",
       },
-    ])("that $when offers to join: $joins", async ({ times, joins }) => {
+    ])("offers no way to join one that $when", async ({ start, end }) => {
       const card = await cardFor(
-        briefMeeting("1", "Roadmap", { ...today, ...times })
+        briefMeeting("1", "Roadmap", { start, end, joinUrl })
       );
 
-      expect(card.querySelector(`a[href="${joinUrl}"]`)?.textContent).toBe(
-        joins
-      );
+      expect(card.querySelector(`a[href="${joinUrl}"]`)).toBeNull();
     });
 
     it("links to it in the calendar", async () => {
