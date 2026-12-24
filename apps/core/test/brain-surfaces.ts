@@ -2910,10 +2910,6 @@ export const coreProbes = {
       const reader = await coreBrain.ownSyncedReaderAs(env, personId);
       return await reader.version(wanted);
     };
-    const holdsOf = async (connectionId: string) => {
-      const reader = await coreBrain.ownSyncedReaderAs(env, personId);
-      return await reader.holds(connectionId);
-    };
     const list = async (
       name: string,
       connectionId: string,
@@ -2933,8 +2929,8 @@ export const coreProbes = {
           })
       );
     // The connections the hidden versions were synced from: what the
-    // reader may read of each by what it is about, whether it holds
-    // anything, and the hidden versions themselves: nothing of those.
+    // reader may read of each by what it is about, and the hidden versions
+    // themselves: nothing of those.
     const connections = [
       ...new Set(
         hiddenVersions.flatMap(({ source }) =>
@@ -2970,13 +2966,6 @@ export const coreProbes = {
           asked.push(answered);
         }
       }
-      asked.push(
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        await answer(
-          `whether ${index} holds anything`,
-          async () => await holdsOf(connectionId)
-        )
-      );
     }
     for (const [at, { source, version }] of hiddenVersions.entries()) {
       asked.push(

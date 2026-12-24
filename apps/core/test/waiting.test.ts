@@ -1030,10 +1030,8 @@ describe("what waits", slow, () => {
     const meetingKey = `event:${connId}/ev-1`;
     const mailKey = `mail:${connId}/${await sha256Hex("thread-1")}`;
     const sharedKey = `event:${sharedId}/ev-shared`;
-    const nowIso = "2027-03-27T08:00:00.000Z";
     const [meetingId = "", mailId = ""] = await keepBriefFor(alice, {
       format: homeBriefFormat,
-      madeAt: nowIso,
       entries: [
         {
           kind: "meeting",
@@ -1164,7 +1162,6 @@ describe("what waits", slow, () => {
       .run();
     const refreshedIds = await keepBriefFor(alice, {
       format: homeBriefFormat,
-      madeAt: "2027-03-28T07:00:00.000Z",
       entries: [
         {
           kind: "meeting",
@@ -1332,7 +1329,6 @@ describe("what waits", slow, () => {
     const keptMailKey = `mail:${myId}/${await sha256Hex("thread-keep")}`;
     await keepBriefFor(person, {
       format: homeBriefFormat,
-      madeAt: "2027-03-27T08:00:00.000Z",
       entries: [
         {
           kind: "meeting",
@@ -1530,7 +1526,6 @@ describe("what waits", slow, () => {
     const mailKey = `mail:${connId}/${await sha256Hex("t-mute")}`;
     const [meetingId = "", itemId = ""] = await keepBriefFor(person, {
       format: homeBriefFormat,
-      madeAt: "2027-03-27T08:00:00.000Z",
       entries: [
         {
           kind: "meeting",

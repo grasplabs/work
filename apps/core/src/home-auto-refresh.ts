@@ -12,7 +12,6 @@ import {
   homeCardRetryMs,
 } from "./home-brief-cache.ts";
 import { daysAround, expired, standing } from "./home-brief.ts";
-import { homeConnectionsOf } from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
 import { withDueFollowUps } from "./home-follow-ups.ts";
 import { withStandingDrafts } from "./home-knowledge.ts";
@@ -133,13 +132,11 @@ export const autoRefreshHomeBrief = async (
     if (claimed.status === "busy" || claimed.status === "cooldown") {
       return { status: "reschedule", retryAt: claimed.retryAt };
     }
-    const ended = await refreshHomeBrief(
-      env,
-      resolved.identity,
-      claim,
-      homeConnectionsOf(env, resolved.identity),
-      { now, modelId, caller: "background" }
-    );
+    const ended = await refreshHomeBrief(env, resolved.identity, claim, {
+      now,
+      modelId,
+      caller: "background",
+    });
     if (ended !== "kept") {
       return { status: "failed" };
     }

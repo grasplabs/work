@@ -964,7 +964,6 @@ const parts: Parts = {
       brief: {
         making: keptBrief.making,
         canMake: settings.models.length > 0,
-        madeAt: keptBrief.brief?.madeAt ?? null,
         muteRuleCount: keptPrefs.preferences.muteRules.length,
         syncIssues,
       },

@@ -304,8 +304,6 @@ export interface OwnSyncedReader {
     source: SourceRef;
     version: number;
   }) => Promise<(SourceVersion & { about: SyncAbout; body: string }) | null>;
-  /** Whether `connectionId` has any readable mail or event facts yet. */
-  holds: (connectionId: string) => Promise<boolean>;
 }
 
 /** The start of the keys of what the syncs of `connectionId` kept. */
@@ -388,15 +386,6 @@ export const ownSyncedReaderAs = async (
         return null;
       }
       return { source, version, text, addedAt, about, body };
-    },
-    holds: async (connectionId) => {
-      const { sources } = await own.listSources({
-        reader,
-        prefixes: [syncPrefixOf(connectionId)],
-        withAbout: true,
-        limit: 1,
-      });
-      return sources.length > 0;
     },
   };
 };

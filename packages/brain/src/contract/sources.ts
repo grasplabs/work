@@ -464,8 +464,6 @@ export const openingMaxLength = 200;
 export const sourceListRequestSchema = z.strictObject({
   reader: readerSchema,
   savedOnly: z.literal(true).optional(),
-  /** Only messages and events with current personal sync facts. */
-  withAbout: z.literal(true).optional(),
   prefixes: z
     .array(wellFormedString().min(1).max(sourceIdMaxLength))
     .min(1)

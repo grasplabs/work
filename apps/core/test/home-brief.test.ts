@@ -935,10 +935,14 @@ describe("a person's Home brief", slow, () => {
       ]);
       expect({
         entries: snapshot.brief?.entries,
+        sources: snapshot.brief?.sources.map(
+          ({ connectionId }) => connectionId
+        ),
         making: snapshot.making,
         decisions,
       }).toStrictEqual({
         entries: [],
+        sources: erasure === "message" ? [id] : [],
         making: false,
         decisions: [],
       });
@@ -2194,9 +2198,9 @@ describe("a person's Home brief", slow, () => {
     expect(published.status).toBe("kept");
     const feed = await me.api.waiting.list();
     expect({
-      madeAt: feed.brief?.madeAt,
+      unread: feed.unread,
       entries: feed.items.filter((item) => item.kind === "brief"),
-    }).toStrictEqual({ madeAt: first.brief.madeAt, entries: [] });
+    }).toStrictEqual({ unread: [], entries: [] });
   });
 
   it("shares the scan and shortlist across three mailboxes and drains protected work beyond the first page", async () => {
@@ -3469,11 +3473,15 @@ describe("a person's Home brief", slow, () => {
       "DELETE FROM org_settings WHERE kind = 'ai_models'"
     ).run();
 
-    const view = await keptOf(me);
+    const { brief: said } = await me.api.waiting.list();
     const pressed = await outcome(me.api.home.makeBrief());
 
-    expect({ view, pressed, after: await keptOf(me) }).toStrictEqual({
-      view: { brief: null, making: false },
+    expect({
+      canMake: said?.canMake,
+      pressed,
+      after: await keptOf(me),
+    }).toStrictEqual({
+      canMake: false,
       pressed: "model.no_provider",
       after: { brief: null, making: false },
     });
@@ -5036,7 +5044,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("pulls live delta mail on Look again, and when that fails keeps the brief, as old as it was and saying which connection couldn't be read", async () => {
+  it("pulls live delta mail on Look again, and when that fails keeps the brief, saying which connection couldn't be read", async () => {
     const me = await signedInApi(idp, "user");
     const mine = "ruben@acme.test";
     const gmail = await gmailConnection(me.userId, mine);
@@ -5174,13 +5182,11 @@ describe("a person's Home brief", slow, () => {
 
     expect({
       unread: [unreadOf(liveMade), unreadOf(fallbackMade)],
-      sameAge: fallbackMade.brief?.madeAt === liveMade.brief?.madeAt,
       deltaCalls,
       liveTitles: liveMade.brief?.entries.map(({ text }) => text),
       fallbackTitles: fallbackMade.brief?.entries.map(({ text }) => text),
     }).toStrictEqual({
       unread: [[false], [true]],
-      sameAge: true,
       deltaCalls: 1,
       liveTitles: ["Answer Dan on launch"],
       fallbackTitles: ["Answer Dan on launch"],

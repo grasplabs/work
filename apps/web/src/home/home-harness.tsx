@@ -338,7 +338,6 @@ export const openHome = async ({
           brief: {
             making: false,
             canMake: true,
-            madeAt: at,
             muteRuleCount: kept.preferences.muteRules.length,
             syncIssues: [],
             ...brief,

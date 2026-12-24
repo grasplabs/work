@@ -6,6 +6,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
 import { erasedSql, makeHomeBrief, pruneBriefStates } from "./home-brief.ts";
+import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeChoices } from "./home-choices.ts";
 import type { HomeCaller } from "./home-spend.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
@@ -65,22 +66,23 @@ export const keepHomeLanguage = async (
 };
 
 /**
- * Makes `person`'s brief under `claim`, which the caller took, from what
- * their Home may use (`home`), and keeps it: `lapsed` when another run took
- * the claim over, whose brief is then the one kept, and `changed` when they
- * saved their choices meanwhile, so the last brief stays. Whatever fails, the
- * claim goes and the last brief stays.
+ * Makes `person`'s brief under `claim`, which the caller took, and keeps it:
+ * `lapsed` when another run took the claim over, whose brief is then the one
+ * kept, and `changed` when they saved their choices meanwhile, so the last
+ * brief stays. Whatever fails, the claim goes and the last brief stays.
  */
 export const refreshHomeBrief = async (
   env: Env,
   person: Identity,
   claim: string,
-  home: HomeChoices | Promise<HomeChoices>,
   {
     now,
+    home,
     ...asked
   }: {
     now: Date;
+    /** What their Home may use, where the caller read it already. */
+    home?: HomeChoices;
     modelId?: string;
     caller?: HomeCaller;
     unread?: ReadonlySet<string>;
@@ -99,7 +101,7 @@ export const refreshHomeBrief = async (
     const own = ownOf(env, userId);
     const [{ choices, version, usable }, { brief: previous }, cached] =
       await Promise.all([
-        home,
+        home ?? homeConnectionsOf(env, person),
         own.homeBrief(userId),
         own.homeBriefThreads(userId),
       ]);

@@ -251,8 +251,6 @@ const perConnection = {
  *   per 100 shared audiences at whose they are, under 10;
  * - whose each connection is, checked again after triage: 1 per 100;
  * - the model's settings and the organization's days: under 5;
- * - `ownConnections` own connections, each at most one read of whether it
- *   holds anything: 8;
  * - `eventPages` pages of events, `eventTexts` event texts, `mailPages`
  *   pages of mail and `candidatesMax` mail texts: 200 + 48 + 40 + 48 = 336;
  * - at most 12 mails of their own, each with the two before it: 36;
@@ -266,7 +264,7 @@ const perConnection = {
  * (48 pages, 96 synced texts, 6 other reads) and 6 Connect calls, with a
  * single triage. These counts exclude D1 and Workspace. Page attempts
  * consume budget before the call, including a failed read that aborts it.
- * Under 468 for the brief, and under 518 with what home-rpc.ts reads and
+ * Under 460 for the brief, and under 510 with what home-rpc.ts reads and
  * writes around it (the person, their connections, their object):
  * well under 1,000.
  */
@@ -1135,7 +1133,7 @@ const meetingsOf = async (
   atCompany: (address: string) => boolean,
   calendar: Set<string>,
   budget: Budget
-): Promise<{ entries: MeetingBriefEntry[]; events: number }> => {
+): Promise<MeetingBriefEntry[]> => {
   const listed = await listEvents(reader, connection, day, budget);
   const upcoming: (AboutSource & { about: EventFacts })[] = [];
   // Past and all-day events can establish contacts without spending a
@@ -1216,7 +1214,7 @@ const meetingsOf = async (
       });
     }
   }
-  return { entries: entries.slice(0, meetingsMax), events: listed.length };
+  return entries.slice(0, meetingsMax);
 };
 
 /**
@@ -1235,7 +1233,6 @@ interface MailRead {
   sent: SentMail[];
   /** When the last word in each thread came, by the thread's ID (`noteLast`). */
   lastWords: ReadonlyMap<string, number>;
-  messages: number;
   /** Whether mail was left unlisted. */
   more: boolean;
 }
@@ -1511,7 +1508,6 @@ const threadsOf = async (
     answered,
     sent: [...sent.values()],
     lastWords,
-    messages: page.length,
     more,
   };
 };
@@ -3400,18 +3396,14 @@ export const makeHomeBrief = async (
     await threadFingerprintOf(thread, contextHash, context);
   const since = new Date(now.getTime() - homeBriefMailWindowMs);
   const budget: Budget = { ...briefReads };
-  const nothing = {
-    meetings: { entries: [], events: 0 },
-    mail: {
-      sources: new Map<string, string[]>(),
-      threads: [],
-      seen: new Set<string>(),
-      answered: new Set<string>(),
-      sent: [],
-      lastWords: new Map<string, number>(),
-      messages: 0,
-      more: true,
-    },
+  const unlisted: MailRead = {
+    sources: new Map(),
+    threads: [],
+    seen: new Set(),
+    answered: new Set(),
+    sent: [],
+    lastWords: new Map(),
+    more: true,
   };
   // The last brief already records the order. Rotate beyond the eight
   // connections read on the last turn.
@@ -3448,24 +3440,15 @@ export const makeHomeBrief = async (
   for (const address of context.own) {
     contacts.calendar.delete(address);
   }
-  const byConnection = new Map(
-    chosen.map(({ id }, index) => [id, calendars[index]])
-  );
   const reads = await inTurns(ordered, async (connection) => {
     const page = pages.get(connection.id);
-    const meetings = byConnection.get(connection.id) ?? nothing.meetings;
-    if (page === undefined) {
-      return {
-        connection,
-        meetings,
-        mail: nothing.mail,
-        synced: true,
-      };
-    }
-    const mail = await threadsOf(connection, page, contacts, fingerprintOf);
-    const found = meetings.events + mail.messages > 0;
-    const synced = found || (await reader.holds(connection.id));
-    return { connection, meetings, mail, synced };
+    return {
+      connection,
+      mail:
+        page === undefined
+          ? unlisted
+          : await threadsOf(connection, page, contacts, fingerprintOf),
+    };
   });
   contacts.colleagues = await colleaguesAmong(env, [
     ...reads.flatMap(({ mail }) =>
@@ -3479,8 +3462,8 @@ export const makeHomeBrief = async (
     ...contacts.written.flatMap(({ to }) => to),
   ]);
   // The meetings of all, earliest first, in a room of their own.
-  const meetings = reads
-    .flatMap(({ meetings: { entries } }) => entries)
+  const meetings = calendars
+    .flat()
     .toSorted(
       (a, b) =>
         Number(a.pending) - Number(b.pending) ||
@@ -3525,19 +3508,9 @@ export const makeHomeBrief = async (
       aside: await setAsideOf(env, person, cachedThreads, now, threads),
     }
   );
-  // With nothing new fetched from any of them, this is still what was known
-  // when the last one was made, and says so.
-  const old =
-    unread.size > 0 &&
-    !reads.some(
-      ({ connection, synced }) => synced && !unread.has(connection.id)
-    )
-      ? previous
-      : null;
   return {
     brief: {
       format: homeBriefFormat,
-      madeAt: old?.madeAt ?? now.toISOString(),
       entries: [...meetings, ...replies],
       sources: reads.map(({ connection }) => ({
         connectionId: connection.id,

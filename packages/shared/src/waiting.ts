@@ -462,8 +462,6 @@ export interface WaitingBriefMeta {
   making: boolean;
   /** Whether the organization has an AI provider to make a brief. */
   canMake: boolean;
-  /** When the last brief was made (ISO 8601), or null before the first. */
-  madeAt: string | null;
   /** How many "Don't show me" topics the person currently keeps (0..20). */
   muteRuleCount: number;
   /** Personal enabled connections whose mail or calendar sync is stale or failing. */

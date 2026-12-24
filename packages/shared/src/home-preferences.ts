@@ -424,8 +424,6 @@ export type HomeBriefEntry = z.output<typeof briefEntrySchema>;
 /** A person's Home brief. */
 export const homeBriefSchema = z.strictObject({
   format: z.literal(homeBriefFormat),
-  /** When it was made, ISO 8601. */
-  madeAt: z.iso.datetime(),
   /** Most important first. */
   entries: z.array(briefEntrySchema).max(homeBriefLimits.maxEntries),
   /** Each chosen connection it read, in the order they were chosen. */

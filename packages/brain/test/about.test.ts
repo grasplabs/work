@@ -111,25 +111,17 @@ describe("private facts on the current source", () => {
     const read = async () => {
       const current = await own.readVersion(request);
       const { sources: listed } = await own.listAbout(window);
-      const held = await own.listSources({
-        reader,
-        prefixes: window.prefixes,
-        withAbout: true,
-        limit: 1,
-      });
       return {
         version:
           current === null
             ? null
             : { text: current.text, about: current.about },
         listed,
-        held: held.sources.map((row) => row.source),
       };
     };
     await expect(read()).resolves.toStrictEqual({
       version: null,
       listed: [],
-      held: [],
     });
     await expect(
       own.addSource({ ...input, change: "relisted" })
@@ -137,7 +129,6 @@ describe("private facts on the current source", () => {
     await expect(read()).resolves.toStrictEqual({
       version: { text: input.text, about },
       listed: [{ source, version: 1, about }],
-      held: [source],
     });
     await own.addSource({ ...input, change: "moved", text: "Review tomorrow" });
     await expect(own.readVersion(request)).resolves.toBeNull();

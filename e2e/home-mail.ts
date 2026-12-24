@@ -159,7 +159,6 @@ export const mailFor = async (
   const at = now.toISOString();
   const brief: HomeBrief = homeBriefSchema.parse({
     format: homeBriefFormat,
-    madeAt: at,
     entries: mails.map(({ about, key }, index) => ({
       kind: "reply",
       key,

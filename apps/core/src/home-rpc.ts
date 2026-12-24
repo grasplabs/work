@@ -211,43 +211,8 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         actorOf(person),
         shownUnsaved(usable)
       );
-      // The object can't read D1, so what is left between the read above
-      // and its write is closed here. Someone removed meanwhile keeps a
-      // row nobody reads, as they can't sign in, which their erasure
-      // wipes with their object. An erasure is recorded before it empties
-      // their object (person-erasure.ts): a save that landed before that
-      // goes with the wipe, one that landed during it was refused
-      // (`#erasing`). After it, only a first save writes (version 1, an
-      // insert): a later one updates the row at the version it names,
-      // which an emptied object doesn't hold, or a row a first save
-      // inserted after the wipe, whose own check here deletes the row.
-      // So only a first save is checked, and deleted if the person is
-      // erased or that can't be read. A check before the write can't
-      // take its place: the erasure may be recorded, and their object
-      // emptied, between it and the write. What can go is this call's own
-      // save and, as the row goes whole, a save another window made on
-      // top of it during the check, which that window finds gone when it
-      // opens them again; never choices kept before this one. Undone,
-      // they are back to never saved, which Home reads as every
-      // connection they may use, whatever this save chose: so the call
-      // fails in words that say nothing was kept
-      // (`home.preferences_not_kept`), and the dialog, which keeps what
-      // they chose on a refused save, lets them save it again. Its audit
-      // event, if it changed what Home reads, stays: the save did happen,
-      // by them.
-      if (saved.version !== 1) {
-        return saved;
-      }
-      try {
-        await unlessErased(this.#env, person.userId, async (fresh) => {
-          await fresh.forgetHome(person.userId, ["preferences"]);
-        });
-      } catch (error) {
-        if (isExpectedError(error)) {
-          throw error;
-        }
-        log.warn("home.preferences_check_failed", errorFields(error));
-        throw homePreferencesErrors.create("home.preferences_not_kept");
+      if (saved.version === 1) {
+        await this.#checkFirstSave(person);
       }
       return saved;
     });
@@ -280,8 +245,9 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       }
       let ended;
       try {
-        ended = await refreshHomeBrief(this.#env, person, claim, home, {
+        ended = await refreshHomeBrief(this.#env, person, claim, {
           now: new Date(),
+          home,
           unread,
         });
       } catch (error) {
@@ -336,17 +302,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         shownUnsaved(usable)
       );
       if (muted.added && muted.version === 1) {
-        try {
-          await unlessErased(this.#env, person.userId, async (fresh) => {
-            await fresh.forgetHome(person.userId, ["preferences"]);
-          });
-        } catch (error) {
-          if (isExpectedError(error)) {
-            throw error;
-          }
-          log.warn("home.preferences_check_failed", errorFields(error));
-          throw homePreferencesErrors.create("home.preferences_not_kept");
-        }
+        await this.#checkFirstSave(person);
       }
       const now = new Date();
       if (!(await this.#finish(person, parsed.data.itemId, now, "dismissed"))) {
@@ -518,6 +474,45 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       await this.#requireStanding(person);
       await runFollowUp(this.#env, person, data);
     });
+  }
+
+  /**
+   * Deletes the choices `userId` just saved for the first time if they are
+   * erased, or if that can't be read.
+   *
+   * Their object can't read D1, so what is left between the last read of
+   * whether they stand and its write is closed here. Someone removed
+   * meanwhile keeps a row nobody reads, as they can't sign in, which their
+   * erasure wipes with their object. An erasure is recorded before it
+   * empties their object (person-erasure.ts): a save that landed before that
+   * goes with the wipe, one that landed during it was refused (`#erasing`).
+   * After it, only a first save writes (version 1, an insert): a later one
+   * updates the row at the version it names, which an emptied object doesn't
+   * hold, or a row a first save inserted after the wipe, whose own check
+   * here deletes the row. A check before the write can't take its place: the
+   * erasure may be recorded, and their object emptied, between it and the
+   * write. What can go is this call's own save and, as the row goes whole, a
+   * save another window made on top of it during the check, which that window
+   * finds gone when it opens them again; never choices kept before this one.
+   * Undone, they are back to never saved, which Home reads as every
+   * connection they may use, whatever this save chose: so the call fails in
+   * words that say nothing was kept (`home.preferences_not_kept`), and the
+   * dialog, which keeps what they chose on a refused save, lets them save it
+   * again. Its audit event, if it changed what Home reads, stays: the save
+   * did happen, by them.
+   */
+  async #checkFirstSave({ userId }: Identity): Promise<void> {
+    try {
+      await unlessErased(this.#env, userId, async (own) => {
+        await own.forgetHome(userId, ["preferences"]);
+      });
+    } catch (error) {
+      if (isExpectedError(error)) {
+        throw error;
+      }
+      log.warn("home.preferences_check_failed", errorFields(error));
+      throw homePreferencesErrors.create("home.preferences_not_kept");
+    }
   }
 
   /** Refuses someone removed or erased since the session was read. */
