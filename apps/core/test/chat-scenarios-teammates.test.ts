@@ -22,6 +22,11 @@ import {
 import { monthSpend, spendMonth } from "../src/model-spend.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
+import {
+  soulsAsConsole,
+  soulsRead,
+  soulsSince,
+} from "./admin-snapshot-read.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   activeTurnIn,
@@ -87,7 +92,8 @@ import { testBinding } from "./test-env.ts";
 // checked them reads one after they no longer may; a file's text comes with one;
 // asked how its work went, it counts what a list left out as nothing, a
 // changed draft as one used as it was written, or one that was erased, or
-// says it did nothing once an owner's leaving took what it wrote.
+// says it did nothing once an owner's leaving took what it wrote;
+// Grasp's staff count other work than its owner does.
 
 const idp = mockIdp();
 guardNetwork();
@@ -665,10 +671,11 @@ describe("a chat with a teammate", slow, () => {
     });
   });
 
-  it("tells who checks it what became of its drafts, however few of them it lists: none of a customer who was erased, and that nobody can tell any more of what else was", async () => {
+  it("tells who checks it and Grasp's staff what became of its drafts, however few of them it lists: none of a customer who was erased, and that nobody can tell any more of what else was", async () => {
     const [ann, ben] = [await member(idp), await member(idp)];
     const finn = await finnOf(ann, { backup: ben });
     const { teammates } = ann.api;
+    const others = await soulsAsConsole();
     /** One `by` copied and is done with, changed first where `edited`. */
     const used = async (
       edited: boolean,
@@ -712,11 +719,11 @@ describe("a chat with a teammate", slow, () => {
       ...key,
       key: crypto.randomUUID(),
     });
-    await teammates.dismissDraft(
-      decision(
-        await reviewed(teammates, { ...key, draftId: never.draftId ?? "" })
-      )
+    const stuck = decision(
+      await reviewed(teammates, { ...key, draftId: never.draftId ?? "" })
     );
+    const whileStuck = soulsSince(others, await soulsAsConsole());
+    await teammates.dismissDraft(stuck);
     await finn.draft("Still to be checked.");
     /** What Finn reads of its closed ones, the latest two of them. */
     const asked = async (person: Person, days?: number) => {
@@ -770,11 +777,14 @@ describe("a chat with a teammate", slow, () => {
       owner: await asked(ann),
       backup: await asked(ben),
       month: await asked(ann, 30),
+      staff: soulsSince(others, await soulsAsConsole()),
     };
     await finn.eraseContact(left);
     const duringContactErasure = await asked(ann);
+    const staffDuringErasure = await soulsRead();
     await cleanupTeammates(env, new Date());
     const withoutCustomer = await counted(ann);
+    const staffWithoutCustomer = soulsSince(others, await soulsAsConsole());
     await removeMember(ben);
     const duringRemoval = await counted(ann);
     await cleanupTeammates(env, new Date());
@@ -815,31 +825,49 @@ describe("a chat with a teammate", slow, () => {
     });
 
     const latest = ["unwritten", "noAnswer"];
+    const staff = {
+      days: 7,
+      daysBefore: 28,
+      lately: { asWritten: 2, changed: 2, unused: 1, noAnswer: 1, unknown: 0 },
+      before: { asWritten: 1, changed: 0, unused: 0, noAnswer: 0, unknown: 0 },
+      waiting: 1,
+      unwritten: 1,
+    };
     expect({
+      whileStuck,
       told,
       during: {
         contact: duringContactErasure,
+        staff: staffDuringErasure,
         removal: duringRemoval,
         beforeHandoff,
         person: duringPersonErasure,
         ownerLeaving: duringOwnerLeaving,
       },
       withoutCustomer,
+      staffWithoutCustomer,
       afterRemoval,
     }).toStrictEqual({
+      whileStuck: { ...staff, waiting: 0 },
       told: {
+        staff,
         owner: { latest, tally: week },
         backup: { latest, tally: week },
         month: { latest, tally: { ...week, days: 30, asWritten: 3 } },
       },
       during: {
         contact: { latest, tally: undefined },
+        staff: null,
         removal: undefined,
         beforeHandoff: undefined,
         person: undefined,
         ownerLeaving: undefined,
       },
       withoutCustomer: { ...week, asWritten: 1 },
+      staffWithoutCustomer: {
+        ...staff,
+        lately: { ...staff.lately, asWritten: 1 },
+      },
       afterRemoval: { ...week, asWritten: 1 },
     });
   });

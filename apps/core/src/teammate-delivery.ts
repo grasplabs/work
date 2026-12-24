@@ -14,6 +14,7 @@ export type Receipt = Pick<Mailbox, "provider" | "connectionId"> & {
  * erasing it leaves `edited`, and never frees a reply that may have gone out.
  * `copied`: `edit` is what someone copied, not what they approved. That
  * outlives being finished too; erasing it leaves `copied` without `edit`.
+ * `since` is when it first couldn't be asked whether it may go, or whether it went.
  */
 type EditedMessage = Pick<NonNullable<Card["edit"]>, "subject" | "text">;
 export type Mail = {
@@ -27,8 +28,14 @@ export type Mail = {
       generation: number;
       revision: number;
       mailbox: Mailbox | null;
+      since?: number;
     }
-  | { state: "sending"; generation: number; receipt: Receipt | null }
+  | {
+      state: "sending";
+      generation: number;
+      receipt: Receipt | null;
+      since?: number;
+    }
   | { state: "unknown"; receipt: Receipt | null }
   | Exclude<Outcome, { state: "unknown" }>
 );
