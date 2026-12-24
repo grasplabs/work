@@ -730,7 +730,8 @@ export const evaluateInterview = async (
           },
         },
       }),
-    }
+    },
+    { timeoutMs: rubric.timeout }
   );
   const answer = answerSchema.safeParse(body);
   if (!answer.success) {

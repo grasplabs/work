@@ -743,6 +743,13 @@ describe("lab providers", () => {
       "reserved"
     );
 
+  it("gives a role review a minute and a half to answer", async () => {
+    gradeRole({});
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    await evaluateRole();
+    expect(timeout.mock.calls).toStrictEqual([[90_000]]);
+  });
+
   it("reviews distinct interviewer statements independently of approved discovery and role fit", async () => {
     const request = gradeRole({});
     const result = await evaluateRole();
