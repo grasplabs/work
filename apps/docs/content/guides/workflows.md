@@ -389,7 +389,7 @@ A workflow that answers incoming mail asks for a draft for every mail that start
 
 A Soul can answer "Where is my order?" with what your app says at that moment. The company's skill for such a request names a workflow in its frontmatter, by its ID and version.
 
-```yaml
+```text
 name: order-status
 description: How we answer where an order is.
 lookup:
