@@ -408,22 +408,6 @@ export class Routines {
     await this.arm();
   }
 
-  /** Its person asked something in chat `chatId`: it is theirs, so no routine goes on with it. */
-  taken(chatId: ChatId): void {
-    this.#db
-      .update(routines)
-      .set({
-        claim: { at: Date.now(), chatId, tries: triesMost, goesOn: true },
-      })
-      .where(
-        and(
-          eq(routines.chatId, chatId),
-          or(isNull(routines.claim), sql`${routines.claim} ->> 'goesOn'`)
-        )
-      )
-      .run();
-  }
-
   /** Has the object wake for whatever is due first. */
   async arm(): Promise<void> {
     const times = this.#db

@@ -1,3 +1,4 @@
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { routinesOnMax } from "@grasp-os/shared/routines";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Key as TeammateKey } from "@grasp-os/shared/teammates";
@@ -638,7 +639,7 @@ describe("a routine", slow, () => {
       const provider = await fakeProvider(
         says("Two new orders."),
         down,
-        says("Never said.")
+        says("None then.")
       );
       const { id, chats } = await routineOf(ann);
       await own(ann).askRoutines(Date.now() + 2 * day);
@@ -661,10 +662,35 @@ describe("a routine", slow, () => {
         },
         { timeout: 20_000, interval: 50 }
       );
+      // Read, and told of once more by its chat, it is still theirs.
+      await ann.api.chats.markRead(chat?.id ?? "");
+      await runInDurableObject(own(ann), (instance) => {
+        instance.chatChanged(
+          {
+            workspaceId: personalWorkspaceId(ann.userId),
+            chatId: chatIdSchema.parse(chat?.id),
+          },
+          null,
+          [],
+          { running: false, cutOff: true, passes: true }
+        );
+      });
       await own(ann).askRoutines(Date.now() + 2 * minute);
       await own(ann).askRoutines(Date.now() + 15 * minute);
 
-      expect(provider.requests).toHaveLength(2);
+      // Their next question is the next thing the chat asks.
+      await ann.api.chats.send(chat?.id ?? "", {
+        key: crypto.randomUUID(),
+        text: "And on Monday?",
+        model,
+      });
+      await vi.waitFor(
+        () => {
+          expect(sentText(provider.requests)).toContain("And on Monday?");
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      expect(provider.requests).toHaveLength(3);
     });
   });
 

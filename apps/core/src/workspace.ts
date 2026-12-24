@@ -400,6 +400,12 @@ const askedByKeyPrefix = "askedBy:";
 /** What a chat asked others for in its latest turn that asked any, as `asksOf:<chat>` (`asksOfSchema`). */
 const asksOfKeyPrefix = "asksOf:";
 
+/**
+ * A chat with a teammate its person asked something in themselves, as
+ * `taken:<chat>`: it is theirs from then on, so no routine goes on with it.
+ */
+const takenKeyPrefix = "taken:";
+
 /** What is kept of each chat beside its row, gone with it. */
 const chatKeyPrefixes = [
   runningKeyPrefix,
@@ -410,6 +416,7 @@ const chatKeyPrefixes = [
   awaitedKeyPrefix,
   askedByKeyPrefix,
   asksOfKeyPrefix,
+  takenKeyPrefix,
 ] as const;
 
 /**
@@ -1445,11 +1452,14 @@ export class Workspace extends CoreObject {
     );
   }
 
-  /** Has its person's Home tell how `chat` ends, where it is with a teammate (`awaitedKeyPrefix`). */
+  /**
+   * Has its person's Home tell how `chat` ends, where it is with a teammate
+   * (`awaitedKeyPrefix`), and keeps that they asked in it (`takenKeyPrefix`).
+   */
   #awaitedByPerson({ id, subjectKind }: Chat): void {
     if (subjectKind === "teammate") {
       this.ctx.storage.kv.put(`${awaitedKeyPrefix}${id}`, true);
-      this.#routines.taken(id);
+      this.ctx.storage.kv.put(`${takenKeyPrefix}${id}`, true);
     }
   }
 
@@ -2765,16 +2775,14 @@ export class Workspace extends CoreObject {
 
   /**
    * Whether chat `id` stands cut off by what passes by itself, its person
-   * neither having asked in it since they last looked nor archived it.
+   * neither having asked in it (`takenKeyPrefix`) nor archived it.
    */
   #cutOffAlone(id: ChatId): boolean {
     const chat = this.#standing(id);
     return (
       chat !== undefined &&
       this.#marked(passesKeyPrefix, id) &&
-      // Whose last question it was goes by this too: a routine that is
-      // switched off and on forgets what it was tried for (`Routines.taken`).
-      !this.#marked(awaitedKeyPrefix, id) &&
+      !this.#marked(takenKeyPrefix, id) &&
       !this.#isRunning(id) &&
       !this.#summaryOf(chat).archived
     );
