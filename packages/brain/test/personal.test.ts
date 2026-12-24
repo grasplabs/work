@@ -1396,6 +1396,13 @@ describe("a person's own store", () => {
     });
     const reader = me();
     const { source } = kept;
+    const repeated = async () => {
+      using copies = await own().repeatedSources({
+        reader: { person, groups: [] },
+        prefix: "test:",
+      });
+      return await copies.next();
+    };
     const reading = Promise.all([
       own().readVersion({ ...kept, reader }),
       own().listVersions({ source, reader }),
@@ -1409,6 +1416,7 @@ describe("a person's own store", () => {
         overrides: [],
         held: [],
       }),
+      repeated(),
     ]);
     await reached.promise;
     await eraseWhole();
@@ -1420,6 +1428,7 @@ describe("a person's own store", () => {
       [],
       { sources: [], more: false },
       { skills: [], overrides: [] },
+      [],
     ]);
   });
 
