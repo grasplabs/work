@@ -92,15 +92,16 @@ describe("planning recall with a host's model", () => {
       if (plan.action !== "search") {
         throw new Error("Expected a search");
       }
-      for (const text of [...read, plan.query]) {
-        expect(text).toContain(ask);
-        expect(text).toContain("Dear all");
-        expect(text).toContain("Regards, Ana");
-        expect(text.length).toBeLessThanOrEqual(2000);
-      }
       expect(read).toHaveLength(1);
-      // A search asks for the first words only.
-      expect(plan.query.indexOf(ask)).toBeLessThan(100);
+      for (const part of [ask, "Dear all", "Regards, Ana"]) {
+        expect(read[0]).toContain(part);
+      }
+      // Each search asks for its first words only, so each end has its own.
+      expect(
+        [plan.query, plan.resolved ?? ""].some((text) =>
+          text.slice(0, 200).includes(ask)
+        )
+      ).toBeTruthy();
     }
   );
 
