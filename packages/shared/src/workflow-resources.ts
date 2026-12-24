@@ -804,7 +804,7 @@ export interface WorkflowVersionBinding {
   kind: CatalogBindingKind;
   /** The contract key the definition named. */
   contractId: string;
-  /** The target version's contract hash. */
+  /** The catalog contract's fingerprint. */
   fingerprint: string;
 }
 
