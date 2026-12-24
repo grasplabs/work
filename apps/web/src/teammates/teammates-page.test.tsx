@@ -2231,15 +2231,19 @@ describe("teammates", () => {
     await open(core, "?view=new");
     const answer = async (asked: string, words: string) => {
       const box = () =>
-        document.querySelector<HTMLTextAreaElement>(
-          `textarea[aria-label="${asked}"]:not([readonly])`
-        );
+        document.querySelector(`[role="textbox"][aria-label="${asked}"]`);
       await until(() => {
         expect(box()).not.toBeNull();
       });
-      await writeIn(box(), words);
       await act(async () => {
-        box()?.form?.requestSubmit();
+        const into = box();
+        if (into !== null) {
+          typeInPrompt(into, words);
+        }
+        await Promise.resolve();
+      });
+      await act(async () => {
+        box()?.closest("form")?.requestSubmit();
         await Promise.resolve();
       });
     };

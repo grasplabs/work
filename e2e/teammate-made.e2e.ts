@@ -87,14 +87,18 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await press("Answers customer questions");
   await press("Short and friendly");
   const last = field("One last thing. When should Ada ask you first?");
-  await expect(last).toBeEditable();
+  await expect(last).toBeVisible();
   await last.fill("When a date is asked for");
   await last.press("Enter");
   await expect(
     main.getByText("Hi, I’m Ada. I answer customer questions.").first()
   ).toBeVisible({ timeout: 30_000 });
   await page.emulateMedia({ reducedMotion: null });
-  await main.getByRole("link", { name: "See what Ada can do" }).click();
+  // It goes on in Ada's own chat, with all that was said.
+  await expect(page).toHaveURL(/chats\//u, { timeout: 30_000 });
+  await expect(field("Message Ada…")).toBeVisible();
+  await expect(main.getByText("Short and friendly")).toBeVisible();
+  await main.getByRole("link", { name: "Back to Ada" }).click();
   await expect(page).toHaveURL(/teammates\?item=tm_/u);
   await expect(main.getByText("When a date is asked for")).toBeVisible();
   await main.getByRole("link", { name: "Give Ada one" }).click();

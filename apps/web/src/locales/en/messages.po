@@ -6817,7 +6817,6 @@ msgstr "Chat box"
 msgid "Chat name"
 msgstr "Chat name"
 
-#: src/teammates/creator.tsx
 #: src/teammates/overview.tsx
 #: src/teammates/soul-page.tsx
 msgid "Chat with {name}"
@@ -16439,6 +16438,7 @@ msgid "Message"
 msgstr "Message"
 
 #: src/chat/chat-body.tsx
+#: src/teammates/creator.tsx
 msgid "Message {name}…"
 msgstr "Message {name}…"
 
@@ -23998,7 +23998,6 @@ msgstr "Selected teams only, no actions"
 #: src/brain/interview-links.tsx
 #: src/chat/approval-parts.tsx
 #: src/interview/rating.tsx
-#: src/teammates/creator.tsx
 msgid "Send"
 msgstr "Send"
 
@@ -25399,7 +25398,6 @@ msgstr "Soul"
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.settings.workspace.tsx
 #: src/routes/_shell.teammates.tsx
-#: src/teammates/creator.tsx
 #: src/teammates/soul-page.tsx
 msgid "Souls"
 msgstr "Souls"
@@ -32033,7 +32031,6 @@ msgstr "What {alias} reaches"
 msgid "What {asker} asked"
 msgstr "What {asker} asked"
 
-#: src/teammates/creator.tsx
 #: src/teammates/soul-page.tsx
 msgid "What {name} already knows"
 msgstr "What {name} already knows"
