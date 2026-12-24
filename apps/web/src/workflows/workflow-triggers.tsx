@@ -535,9 +535,11 @@ interface Read {
   inbox: string | null;
   /** What a run asks for, for a builder: by the live version, or by the draft before the first, as last read: what is half filled in for it is kept while it can't be read again; undefined when it never could be. */
   form: WorkflowStartForm | undefined;
-  /** Whether it couldn't be read the last time. */
+  /** Whether it, or `draft`, couldn't be read the last time. */
   formUnread: boolean;
-  /** What the draft of a live workflow asks for; undefined when it couldn't be read, and before one is live. */
+  /** Which asking for it to be read this answers. */
+  generation: number;
+  /** What the draft of a live workflow asks for, as last read; undefined when it never could be, and before one is live. */
   draft: WorkflowStartForm | undefined;
   connections: ListedConnection[];
   /** The workspace's webhook sources, for a builder to add a trigger on. */
@@ -716,8 +718,11 @@ export const WorkflowTriggers = ({
             inbox: organization.inbox,
             sources,
             form: form ?? before?.form,
-            formUnread: builder && form === undefined,
-            draft,
+            formUnread:
+              builder &&
+              (form === undefined || (of === "live" && draft === undefined)),
+            draft: of === "live" ? (draft ?? before?.draft) : undefined,
+            generation,
             ...accounts,
           }));
         }
@@ -766,7 +771,7 @@ export const WorkflowTriggers = ({
     }
   });
   useEffect(() => {
-    if (builder && prefill !== undefined && read !== undefined) {
+    if (builder && prefill !== undefined && read?.form !== undefined) {
       fillIn(prefill, read);
     }
   }, [builder, prefill, read]);
@@ -887,7 +892,7 @@ export const WorkflowTriggers = ({
     }
     const shared = {
       told,
-      stale: failure !== undefined,
+      stale: failure !== undefined || read.generation !== generation,
       // The fields stand under the list, for the draft's own to change.
       onEditFields:
         of === "draft" && onSettingUp !== undefined

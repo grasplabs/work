@@ -1180,7 +1180,7 @@ export const TriggerForm = ({
   editing?: { trigger: WorkflowTrigger; what: string };
   making: ReturnType<typeof useTriggerDraft>;
   told: FormOf;
-  /** Whether what starts the workflow couldn't be read the last time: nothing is saved then. */
+  /** Whether what starts the workflow is still to be read again, after a change or a read that failed: nothing is saved then. */
   stale: boolean;
   /** Once core answered, `saved` when it made the change. */
   onSaved: (saved: boolean) => void;
@@ -1202,7 +1202,7 @@ export const TriggerForm = ({
 
   const given = givenOf(kind, form, making, editing?.trigger);
   // A webhook's event is its run's starting information as it is.
-  // Read again first: a save whose answer was lost is never made twice.
+  // After a save that failed it is read again first: it may have been made.
   const unread = stale || (kind !== "webhook" && formUnread);
   // One being changed keeps its connection, whatever there is to choose.
   const lacking =

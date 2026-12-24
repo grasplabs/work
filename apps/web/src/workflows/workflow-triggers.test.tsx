@@ -231,6 +231,8 @@ let setsUp: boolean[] = [];
 
 /** Whether the list of what starts the workflow can't be read. */
 let listUnread = false;
+/** What a read of the triggers waits for before it answers. */
+let listHeld: Promise<unknown> = Promise.resolve();
 
 /** How often whom a person's field may name is read, and whether that fails. */
 let peopleReads = 0;
@@ -273,6 +275,7 @@ const shown = async (
   const triggers = {
     list: async () => {
       listReads += 1;
+      await listHeld;
       if (listUnread) {
         throw new Error("Core isn't answering.");
       }
@@ -1959,7 +1962,14 @@ describe("when a workflow runs, in its Settings", () => {
     await fill("Name (optional)", "Invoices");
     // Saving fails, and so does the read after it.
     listUnread = true;
+    const held = Promise.withResolvers<boolean>();
+    listHeld = held.promise;
     await submit();
+    await submit();
+    await act(async () => {
+      held.resolve(true);
+      await settled();
+    });
     // Not again before it is read: the first may have been made.
     await submit();
     const unread = {
@@ -2169,6 +2179,10 @@ describe("when a workflow runs, in its Settings", () => {
     };
     draftArgs = more;
     await shown(true, false, false, [mapped]);
+    // Still said while neither can be read again.
+    startArgs = undefined;
+    draftArgs = undefined;
+    await chooseFor("Invoices", "Turn off");
     const before = document.body.textContent;
     act(() => {
       root?.unmount();
@@ -2210,7 +2224,12 @@ describe("when a workflow runs, in its Settings", () => {
       name: "Invoices",
       fields: { topic: "/text" },
     };
+    // Not before what it fills in is known.
+    const args = startArgs;
+    startArgs = undefined;
     const asked = await shown(true);
+    startArgs = args;
+    await press("Try again");
     const filled = {
       told: document.body.textContent.includes(
         "This was filled in for you. Check it before you set it up."
