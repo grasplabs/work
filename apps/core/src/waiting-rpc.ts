@@ -157,6 +157,10 @@ interface Reader {
 /** How long ago a personal mail/calendar sync may last have been read to its end before Home flags it stale: a quiet one is read every quarter of an hour. */
 export const homeBriefSyncStaleMs = 60 * 60 * 1000;
 
+/** Whether a sync last read at `readAt` has stood still too long by `now`. */
+const isLongAgo = (readAt: number, now: number): boolean =>
+  now - readAt > homeBriefSyncStaleMs;
+
 /** What one part came to: its items, and for notifications/brief, what the page says besides. */
 interface PartRead {
   teammateDrafts?: WaitingFeed["teammateDrafts"];
@@ -394,7 +398,7 @@ const connectionItems = async (
 
 /** Where the mail and calendar syncs of one connection stand together. */
 interface ConnectionSyncState {
-  /** One of them can't be read, or what was read can't be kept. */
+  /** One of them can't be read any more, or what was read can't be kept. */
   failing: boolean;
   /** When each was last read to its end (ms since the epoch), null for never. */
   readAt: (number | null)[];
@@ -404,13 +408,16 @@ interface ConnectionSyncState {
  * Where the mail and calendar syncs of `connectionIds` stand, by connection:
  * connect reads them and says when it last could, and core keeps what it
  * read, and says when that failed (`brain_sync_sources`: `personId`'s own
- * rows alone, never a shared connection's or another person's). When
+ * rows alone, never a shared connection's or another person's). A read
+ * that fails counts once the last whole one is long ago: connect tries
+ * again in a minute, and one Outlook folder's hiccup is no news. When
  * connect didn't answer (`answered`), only core's part is known.
  */
 const syncStatesOf = async (
   env: Env,
   personId: string,
-  connectionIds: readonly string[]
+  connectionIds: readonly string[],
+  now: number
 ): Promise<{
   answered: boolean;
   states: Map<string, ConnectionSyncState>;
@@ -440,7 +447,8 @@ const syncStatesOf = async (
   for (const { connectionId, feed, failedAt, readAt } of read ?? []) {
     if (homeFeeds.includes(feed)) {
       const state = stateOf(connectionId);
-      state.failing ||= failedAt !== null;
+      state.failing ||=
+        failedAt !== null && (readAt === null || isLongAgo(readAt, now));
       state.readAt.push(readAt);
     }
   }
@@ -494,7 +502,12 @@ const syncIssuesOf = async (
   if (enabledIds.length === 0) {
     return [];
   }
-  const { answered, states } = await syncStatesOf(env, personId, enabledIds);
+  const { answered, states } = await syncStatesOf(
+    env,
+    personId,
+    enabledIds,
+    now
+  );
   const nameCounts = new Map<string, number>();
   for (const connectionId of enabledIds) {
     const connection = ownActive.get(connectionId);
@@ -512,9 +525,7 @@ const syncIssuesOf = async (
     if (state === undefined || connection === undefined) {
       continue;
     }
-    const stale = state.readAt.some(
-      (at) => at !== null && now - at > homeBriefSyncStaleMs
-    );
+    const stale = state.readAt.some((at) => at !== null && isLongAgo(at, now));
     const failing = isFailing(
       state,
       answered ? unreadAt.get(connectionId) : undefined

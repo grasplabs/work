@@ -1412,7 +1412,12 @@ describe("what waits", slow, () => {
       type: "google-workspace/calendar",
       readAt: now + 1,
     });
-    await seedReadAtConnect({ connectionId: caughtUpId, readAt: now + 1 });
+    // The last read of its mail failed, just after one that didn't.
+    await seedReadAtConnect({
+      connectionId: caughtUpId,
+      readAt: now + 1,
+      failures: 1,
+    });
 
     // Not read for over an hour: an Outlook folder, and a Gmail whose
     // calendar is read as ever. The last read of the drive failed, and
