@@ -251,8 +251,7 @@ export const pendingWrite = sqliteTable(
  * started to make, and its subject never changed after: an App, a
  * workflow, or the teammate the chat is with, of whom it keeps the ID
  * alone. Both null for a chat about nothing in particular, for good. No row: not decided yet (no
- * question, or a chat started to make something not made yet), or a chat
- * from before chats were bound, which stays about nothing. The one record
+ * question, or a chat started to make something not made yet). The one record
  * of what the chat's agent may change: its person's list only has a copy
  * (`Workspace.chatChanged`).
  */

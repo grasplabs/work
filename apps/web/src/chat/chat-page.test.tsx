@@ -2598,11 +2598,13 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("reviews a new App's plan on the New app page, beside the same chat, and one without its Markdown in a sheet here", async () => {
+  it("reviews a new App's plan on the New app page, beside the same chat, and a workflow's alone in a sheet here", async () => {
     let send: ((update: ChatUpdate) => void) | undefined;
     const planned = {
       callId: "call-plan",
-      parts: [{ kind: "app" as const, name: "Desk", does: "Open questions." }],
+      parts: [
+        { kind: "workflow" as const, name: "Digest", does: "Open questions." },
+      ],
       who: "Just me",
     };
     const { router } = await opened(
@@ -2619,7 +2621,7 @@ describe("a chat's own page", () => {
       expect(buttonNamed("Review")).toBeDefined();
     });
     await press(buttonNamed("Review"));
-    const without = {
+    const workflow = {
       sheet: document
         .querySelector('[role="dialog"]')
         ?.textContent.includes("Just me"),
@@ -2632,6 +2634,7 @@ describe("a chat's own page", () => {
         holding(2, {
           ...planned,
           callId: "call-again",
+          parts: [{ kind: "app", name: "Desk", does: "Open questions." }],
           markdown: "A desk of questions.",
         })
       );
@@ -2641,12 +2644,12 @@ describe("a chat's own page", () => {
     await settled();
 
     expect({
-      without,
+      workflow,
       at: router.state.location.href,
       beside: activeChat(newAppSlot),
       chat: chatLaidOut(),
     }).toStrictEqual({
-      without: { sheet: true, at: "/chats/chat-a" },
+      workflow: { sheet: true, at: "/chats/chat-a" },
       at: "/apps/new?chat=chat-a",
       beside: "chat-a",
       chat: { open: true, expanded: false },
