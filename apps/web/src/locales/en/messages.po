@@ -19381,6 +19381,10 @@ msgstr "Opened Grasp to the whole company"
 msgid "Opening {provider}"
 msgstr "Opening {provider}"
 
+#: src/home/home-notice-body.tsx
+msgid "Opening the answer…"
+msgstr "Opening the answer…"
+
 #: src/home/home-mail-parts.tsx
 msgid "Opening the email…"
 msgstr "Opening the email…"
@@ -24330,6 +24334,7 @@ msgstr "Show key"
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-answer.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
 #: src/home/home-meeting-body.tsx
@@ -24349,6 +24354,7 @@ msgstr "Show me"
 #: src/chat/approval-parts.tsx
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-answer.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-meeting-body.tsx
 #: src/onboarding/place-picker.tsx

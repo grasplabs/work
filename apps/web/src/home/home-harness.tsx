@@ -1,6 +1,8 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { bindingErrors } from "@grasp-os/shared/binding-approvals";
 import type { BindingSubject } from "@grasp-os/shared/binding-approvals";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
+import type { ChatHistoryPage } from "@grasp-os/shared/chat";
 import {
   homePreferencesErrors,
   homePreferencesSchema,
@@ -130,6 +132,7 @@ export const openHome = async ({
   setAside = {},
   unread = [],
   models,
+  chatAnswers,
   preferences = noHomePreferences,
   unreadableAt,
   holdSaves = false,
@@ -191,6 +194,8 @@ export const openHome = async ({
   holdRefresh?: boolean;
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
   models?: readonly string[];
+  /** The last answer in each chat, by its ID; another chat can't be read. */
+  chatAnswers?: Record<string, string>;
   /**
    * The person's connections, as core lists them: to Google Workspace
    * unless `provider` names another app, by `source` (native unless given).
@@ -700,10 +705,27 @@ export const openHome = async ({
       teams: async () => await Promise.resolve([]),
     },
     workflows: { overview: async () => await Promise.resolve([]) },
-    ...(models === undefined
-      ? {}
-      : {
-          chats: {
+    chats: {
+      history: async (chatId: string): Promise<ChatHistoryPage> => {
+        await Promise.resolve();
+        const text = chatAnswers?.[chatId];
+        if (text === undefined) {
+          throw agentErrors.create("agent.chat_not_found");
+        }
+        const reply = { code: [], tools: [], end: "done" as const, at };
+        return {
+          messages: [
+            { id: 1, role: "user", text: "What needs me today?", at },
+            { id: 2, role: "assistant", text, ...reply },
+            // It ended without words: the answer is the one before it.
+            { id: 3, role: "assistant", text: "", ...reply },
+          ],
+          older: false,
+        };
+      },
+      ...(models === undefined
+        ? {}
+        : {
             offered: async () =>
               await Promise.resolve({ models: [...offering], efforts: {} }),
             // A question sent from the box: its words, taken.
@@ -713,8 +735,8 @@ export const openHome = async ({
             },
             // The chat a question made: it never ends, and sends nothing.
             watch: async () => await Promise.withResolvers<never>().promise,
-          },
-        }),
+          }),
+    },
   });
   const top = createRootRoute({ component: Outlet });
   const shell = createRoute({

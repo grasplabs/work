@@ -24,6 +24,7 @@ import {
   heldWrite,
   person,
   preparedReply,
+  routineAnswered,
 } from "./home-fixtures.ts";
 import {
   buttonIn,
@@ -879,6 +880,36 @@ describe("Home", () => {
         "Invoices overdue",
         "Who signs off on travel?",
       ],
+    });
+  });
+
+  it("shows what a Soul answered a routine, the rest of a long one a press away, and the way to its chat where it can't be read", async () => {
+    const rest = Array.from({ length: 20 }, (_, line) => `- Mail ${line}`);
+    await openHome({
+      items: ["Inbox", "Report"].map(routineAnswered),
+      chatAnswers: { Inbox: ["**Two** need you.", "", ...rest].join("\n") },
+    });
+    const answered = await pickRow(`routine:Inbox:${at}`);
+    await vi.waitFor(() => {
+      expect(answered.querySelector("strong")?.textContent).toBe("Two");
+    });
+    const short = answered.textContent;
+    await press(buttonIn(answered, "Show more"));
+    const whole = answered.textContent;
+    const unread = await pickRow(`routine:Report:${at}`);
+
+    expect({
+      first: short.includes("Mail 0"),
+      cut: !short.includes("Mail 19"),
+      whole: whole.includes("Mail 19"),
+      done: buttonIn(answered, "Mark done") !== undefined,
+      unread: unread.textContent.includes("Open"),
+    }).toStrictEqual({
+      first: true,
+      cut: true,
+      whole: true,
+      done: true,
+      unread: true,
     });
   });
 

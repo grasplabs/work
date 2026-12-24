@@ -296,17 +296,21 @@ export const summaryOf = (
 };
 
 /**
- * A text as a row first shows it: its start, at most `cutLines` lines and
- * `cutCharacters` characters, and whether that cuts it short, measured on
+ * A text as a row first shows it: its start, at most `lines` lines and
+ * `characters` characters, and whether that cuts it short, measured on
  * the text as shown (its escapes count). A cut start ends with a whole
  * word, so the "…" after it follows the words, never half of one.
  */
-export const cutOf = (text: string): { start: string; cut: boolean } => {
+export const cutOf = (
+  text: string,
+  lines = cutLines,
+  characters = cutCharacters
+): { start: string; cut: boolean } => {
   const start = text
     .split("\n")
-    .slice(0, cutLines)
+    .slice(0, lines)
     .join("\n")
-    .slice(0, cutCharacters);
+    .slice(0, characters);
   if (start.length === text.length) {
     return { start, cut: false };
   }

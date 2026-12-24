@@ -19381,6 +19381,10 @@ msgstr "Grasp voor het hele bedrijf geopend"
 msgid "Opening {provider}"
 msgstr "{provider} wordt geopend"
 
+#: src/home/home-notice-body.tsx
+msgid "Opening the answer…"
+msgstr "Antwoord openen…"
+
 #: src/home/home-mail-parts.tsx
 msgid "Opening the email…"
 msgstr "E-mail openen…"
@@ -24330,6 +24334,7 @@ msgstr "Sleutel tonen"
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-answer.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
 #: src/home/home-meeting-body.tsx
@@ -24349,6 +24354,7 @@ msgstr "Tonen"
 #: src/chat/approval-parts.tsx
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-answer.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-meeting-body.tsx
 #: src/onboarding/place-picker.tsx

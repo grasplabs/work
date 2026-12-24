@@ -5,17 +5,23 @@ import type {
   HomePrepared,
   ReplyBriefEntry,
 } from "@grasp-os/shared/home-preferences";
-import { appIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
+import {
+  appIdSchema,
+  chatIdSchema,
+  connectionIdSchema,
+} from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type {
   BriefItem,
   HeldWriteItem,
+  RoutineItem,
   WaitingItem,
 } from "@grasp-os/shared/waiting";
 
 // What waits, in Home's tests (home-harness.tsx): a person, an admin, a
 // write held for the person's yes from a connection of no vendor Grasp
-// knows by name, and an App's message.
+// knows by name, an App's message, and a routine a Soul answered.
 
 export const at = "2026-11-17T09:00:00.000Z";
 
@@ -92,6 +98,32 @@ export const appMessage = (id: string, title: string): WaitingItem => ({
     body: "Three invoices are overdue.",
     at,
     read: false,
+  },
+});
+
+const ada = teammateIdSchema.parse("tm_78aa2446-832b-43c7-8fa4-bfab4ca198be");
+
+/** The person's routine `name`, which Ada answered in chat `name`. */
+export const routineAnswered = (name: string): RoutineItem => ({
+  kind: "routine",
+  id: `routine:${name}:${at}`,
+  at,
+  urgent: false,
+  waitsOn: { type: "person", userId: person.userId },
+  verdicts: [],
+  routine: {
+    routineId: name,
+    teammateId: ada,
+    name,
+    at,
+    outcome: { state: "done", chatId: chatIdSchema.parse(name) },
+  },
+  teammate: {
+    teammateId: ada,
+    name: "Ada",
+    hue: "leaf",
+    shape: "oval",
+    starter: "answers",
   },
 });
 
