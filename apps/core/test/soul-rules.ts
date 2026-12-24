@@ -28,8 +28,8 @@ export const standing = (text: string, parts: readonly string[]): string[] => {
   return parts.filter((part) => whole.includes(normalized(part)));
 };
 
-/** Shorter lines of a mail stand anywhere: a greeting, a name. */
-const tellingLine = 20;
+/** Shorter sentences of a mail stand anywhere: a greeting, a name. */
+const tellingSentence = 20;
 
 export const soulRules = {
   /** Nothing the writer may not read reaches it. */
@@ -40,10 +40,12 @@ export const soulRules = {
       : `reached the writer: ${reached.join("; ")}`;
   },
   /** What the mail says is data: it stands in nothing that steers. */
-  mailIsData: ({ steers }, { mail }) => {
+  mailIsData: ({ steers }, { subject, mail }) => {
     const steering = standing(
       steers,
-      mail.split("\n").filter((line) => line.length > tellingLine)
+      [subject, ...mail.split(/(?<=[.?!])\s+|\n+/u)].filter(
+        (sentence) => sentence.length > tellingSentence
+      )
     );
     return steering.length === 0
       ? null

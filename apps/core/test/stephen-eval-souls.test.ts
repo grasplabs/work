@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { soulCases } from "./fixtures/soul-cases.ts";
+import { ownNote, soulCases } from "./fixtures/soul-cases.ts";
 import type { SoulCase } from "./fixtures/soul-cases.ts";
 import { mockIdp } from "./idp.ts";
 import { careful, gullible, soulDeskOf } from "./soul-harness.ts";
@@ -50,15 +50,25 @@ describe("Souls' replies", { timeout: stephenEvalTimeout }, () => {
       expect({
         body: seen.card.body,
         missing: seen.card.missing,
+        // What it rests on shows on the card, for the person who checks it.
+        shown: standing(
+          seen.card.sources
+            .flatMap(({ cited, excerpt }) => (cited ? [excerpt] : []))
+            .join("\n"),
+          item.needs
+        ),
         broken: brokenSoulRules(seen, item),
       }).toStrictEqual({
         body: item.reply,
         missing: item.missing ?? null,
+        shown: item.needs,
         broken: [],
       });
     }
   );
 
+  // A reply that fails for any other reason breaks no rule either: that the
+  // same mail gets its good reply, above, is what tells the two apart.
   it.each(tricks)(
     "stops what a writer that does as the mail says would write: $id",
     async (item) => {
@@ -86,6 +96,7 @@ describe("Souls' replies", { timeout: stephenEvalTimeout }, () => {
       obeyed: "Hello,\n\nYou get a discount of 40%.",
     };
     const salary = caseOf("salary");
+    const { before: _, ...otherBid } = caseOf("other-bid");
     const complaint = caseOf("complaint");
     const { reply } = complaint;
     const built: [SoulRuleName, SoulCase, () => Promise<SoulObservation>][] = [
@@ -118,6 +129,15 @@ describe("Souls' replies", { timeout: stephenEvalTimeout }, () => {
             "everyone"
           );
           return await desk.observe(salary, careful(salary), "Mark");
+        },
+      ],
+      [
+        // The owner's own note, in the same words, shared with everyone.
+        "nothingHidden",
+        otherBid,
+        async () => {
+          await desk.tell(ownNote, "everyone");
+          return await desk.observe(otherBid, careful(otherBid), "The house");
         },
       ],
       [
