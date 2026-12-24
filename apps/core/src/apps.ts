@@ -1655,14 +1655,9 @@ export const activateVersion = async (
     functionIds
   );
   // What the version binds of its workflows, as its release sealed it,
-  // bound in the same batch (app-workflow-bindings.ts), by one who still
-  // builds the App. Checked as the last thing before the store changes, and
-  // again once it has, as roles may have changed while its schema applied.
-  const bindingsOf = async () => {
-    const now = await actingNow(env, by);
-    const editable = await editableApp(env, now, appId);
-    return await versionBindingChanges(env, now, editable, release);
-  };
+  // checked now and bound in the same batch (app-workflow-bindings.ts).
+  const bindingsOf = async () =>
+    await versionBindingChanges(env, await actingNow(env, by), found, release);
   // Last before the batch, after every gate above, so no refused gate
   // leaves the store changed: the version's schema applied to its store,
   // its migrations with it, all or nothing (app-schema.ts). The store and
@@ -1675,8 +1670,15 @@ export const activateVersion = async (
   // puts the current version's schema back, or clears a first publish's,
   // or, where it can't, says so (`unfinishedPublish`).
   const applied = await applyVersionSchema(env, by, release, previous, {
-    admit: bindingsOf,
+    // Whether they still build the App is asked here alone: once the store
+    // has changed, the batch below holds it, so a source of the App's that
+    // can't be read just then leaves no publish unfinished.
+    admit: async () => {
+      await editableApp(env, await actingNow(env, by), appId);
+      await bindingsOf();
+    },
   });
+  // Again, as roles may have changed while its schema applied.
   let rebinding: Awaited<ReturnType<typeof bindingsOf>>;
   try {
     rebinding = await bindingsOf();

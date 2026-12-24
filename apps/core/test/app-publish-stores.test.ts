@@ -47,7 +47,9 @@ import { storeOfNewApp } from "./app-stores.ts";
 import { commitDefined, failingDb, racingDb, setRole } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { makeLive, restoredAndPublished } from "./live-version.ts";
+import { appConnection } from "./mail-connection.ts";
 import { failure, person, sweptAway } from "./sealed-apps.ts";
+import { storedGrant } from "./stored-grants.ts";
 
 // Publishing a version of spec 8's layout seals it on the App's one
 // default store, which the host creates the first time a version needs
@@ -1508,6 +1510,62 @@ describe(
         current: 1,
         rows: [{ title: "Launch", category: "news" }],
         audited: { current: undefined, changes: [] },
+      });
+    });
+
+    it("goes live with its records migrated when connect can't be reached once they are", async () => {
+      const first = evolvingFiles({ category: "v.string()" });
+      const { owner, app } = await appWith(first);
+      await makeLive(env, owner, app, 1);
+      await valueOf(owner, app, "notes.create", {
+        title: "Launch",
+        category: "news",
+      });
+      // A source of the App's, so who reads it is asked of connect.
+      const mail = await appConnection([], ["mail.search"], {
+        audience: "everyone",
+      });
+      await storedGrant(
+        { type: "app", id: app },
+        { type: "connection", id: mail.id },
+        ["mail.search"],
+        "MAIL"
+      );
+      const second = await nextVersion(
+        owner,
+        app,
+        await migratedFiles(first, "row.category.length")
+      );
+      let applying = false;
+      const CONNECT = new Proxy(env.CONNECT, {
+        get: (target, name): unknown =>
+          applying && name === "connectionAccess"
+            ? async () => {
+                await Promise.resolve();
+                throw new Error("Connect unavailable");
+              }
+            : Reflect.get(target, name),
+      });
+
+      await makeLive(
+        {
+          ...storesWhere("applySchema", async () => {
+            await Promise.resolve();
+            applying = true;
+          }),
+          CONNECT,
+        },
+        owner,
+        app,
+        second
+      );
+
+      expect({
+        current: await currentOf(app),
+        rows: await valueOf(owner, app, "notes.rows"),
+      }).toStrictEqual({
+        current: second,
+        rows: [{ title: "Launch", category: 4 }],
       });
     });
 
