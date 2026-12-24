@@ -223,7 +223,12 @@ export const adminSummaryOf = async (
   const shared = await staffAccessOn(env);
   const [snapshot, activity] = await Promise.all([
     // Read as the admin reads it: what the admin's view is worked out from.
-    (async () => adminSnapshotSchema.parse(await snapshotOf(env, now)))(),
+    // How its Souls fare has no part in it, and would wake each of them.
+    (async () =>
+      adminSnapshotSchema.parse({
+        ...(await snapshotOf(env, now)),
+        souls: null,
+      }))(),
     shared
       ? (async () => {
           const [running, activePeople] = await Promise.all([
