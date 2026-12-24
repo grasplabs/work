@@ -332,13 +332,52 @@ const lastRecallIn = (body: unknown) => {
   return part === undefined ? undefined : recallPart.exec(part)?.groups;
 };
 
+/** A recall that found something, as far as its passages go. */
+const passagesSchema = z.looseObject({
+  returned: z.looseObject({
+    evidence: z.array(z.looseObject({ text: z.string().optional() })),
+  }),
+});
+
+/** Where a passage of a recall stands: an `above` one is at the same place. */
+const placeOf = ({ source, version, place }: Record<string, unknown>): string =>
+  JSON.stringify([source, version, place]);
+
 /**
  * What the recall before the question handed the model, as `body` (a
  * request to the provider) carried it: the text in its tag, the same in
- * every chat for the same pack.
+ * every chat for the same pack. A passage it only names (`above`) reads as
+ * the earlier recalls of `body` hold it, and stays bare if none does.
  */
-const recallIn = (body: unknown): string | undefined =>
-  lastRecallIn(body)?.text;
+const recallIn = (body: unknown): string | undefined => {
+  const recalls = stringsIn(body).flatMap(
+    (text) => recallPart.exec(text)?.groups?.text ?? []
+  );
+  const last = recalls.pop();
+  if (last?.includes('"above":true') !== true) {
+    return last;
+  }
+  const told = recalls.flatMap((text) =>
+    text.startsWith("{")
+      ? (passagesSchema.safeParse(JSON.parse(text)).data?.returned.evidence ??
+        [])
+      : []
+  );
+  const { returned, ...rest } = passagesSchema.parse(JSON.parse(last));
+  return JSON.stringify({
+    ...rest,
+    returned: {
+      ...returned,
+      evidence: returned.evidence.flatMap((passage) => {
+        const held = told.filter(
+          (earlier) =>
+            earlier.text !== undefined && placeOf(earlier) === placeOf(passage)
+        );
+        return passage.above === true && held.length > 0 ? held : [passage];
+      }),
+    },
+  });
+};
 
 /** The run of the recall `body` (a request to the provider) carried. */
 const recallRunIn = (body: unknown): string | undefined =>
@@ -1201,7 +1240,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       chat.provider.analysisReplies.push(analysed(null));
       await withRecallClock(async () => await chat.ask(question));
       const body = chat.provider.requests.at(-1)?.body;
-      const recall = recallIn(body) ?? "";
+      const recall = lastRecallIn(body)?.text ?? "";
       const { evidence } = z
         .object({
           evidence: z.array(
