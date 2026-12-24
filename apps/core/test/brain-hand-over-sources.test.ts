@@ -748,6 +748,24 @@ describe("what core hands over to the new Brain", () => {
   });
 });
 
+/** What core logs of hand-overs failing while `run` runs. */
+const failuresLogged = async (run: () => Promise<unknown>) => {
+  const warned = vi.spyOn(console, "warn").mockReturnValue();
+  try {
+    await run();
+    return warned.mock.calls
+      .map(([fields]: unknown[]) => fields)
+      .filter(
+        (fields) =>
+          typeof fields === "object" &&
+          fields !== null &&
+          Reflect.get(fields, "event") === "brain.hand_over.failed"
+      );
+  } finally {
+    warned.mockRestore();
+  }
+};
+
 describe("how a hand-over fails closed", () => {
   it("keeps unrelated run results when connection ownership cannot be checked", async () => {
     const runner = await builder();
@@ -887,17 +905,20 @@ describe("how a hand-over fails closed", () => {
     await relayNow();
     // As above; the close of its key fails once, so the item is tried
     // again and closes it then, its refusal recorded once.
-    await tick(
-      {
-        ...env,
-        DB: racing(env.DB, auditWrite, async () => {
-          await erasureRecorded(runner.userId);
-        }),
-        BRAIN_STORE: eraseFailsOnce(env.BRAIN_STORE),
-      },
-      later()
-    );
+    const logged = await failuresLogged(async () => {
+      await tick(
+        {
+          ...env,
+          DB: racing(env.DB, auditWrite, async () => {
+            await erasureRecorded(runner.userId);
+          }),
+          BRAIN_STORE: eraseFailsOnce(env.BRAIN_STORE),
+        },
+        later()
+      );
+    });
     const afterFailure = {
+      logged,
       outcomes: await outcomesFor(id),
       landed: await readSourceVersionAs(env, runner.userId, {
         source,
@@ -909,6 +930,7 @@ describe("how a hand-over fails closed", () => {
 
     expect({
       afterFailure: {
+        logged: afterFailure.logged,
         outcomes: afterFailure.outcomes,
         landed: afterFailure.landed?.text.includes(said),
       },
@@ -917,6 +939,14 @@ describe("how a hand-over fails closed", () => {
       queued: await queuedFor(source),
     }).toStrictEqual({
       afterFailure: {
+        logged: [
+          {
+            event: "brain.hand_over.failed",
+            step: "close",
+            producer: "run",
+            errorName: "Error",
+          },
+        ],
         outcomes: [
           "brain.source.handover_started",
           "brain.source.handover_refused",
@@ -2022,14 +2052,23 @@ describe("a page of hand-overs", () => {
     await store().handOver({
       items: [{ source: unnamed, priority: "conversation" }],
     });
-    await tick(env, later());
+    const logged = await failuresLogged(async () => {
+      await tick(env, later());
+    });
     const { waiting } = await store().workOverview();
 
     expect({
+      logged,
       handed: await standing([id]),
       unnamedWaits: waiting.some(
         ({ kind, count }) => kind === "source.handover" && count > 0
       ),
-    }).toStrictEqual({ handed: [handedOnce], unnamedWaits: true });
+    }).toStrictEqual({
+      logged: [
+        { event: "brain.hand_over.failed", step: "key", errorName: "Error" },
+      ],
+      handed: [handedOnce],
+      unnamedWaits: true,
+    });
   });
 });
