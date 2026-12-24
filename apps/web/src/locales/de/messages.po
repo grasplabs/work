@@ -1406,6 +1406,10 @@ msgstr "{name} hat diese Anfrage schon. Sende sie noch einmal, um eine weitere z
 msgid "{name} approved it. Ask them to look in their sent mail."
 msgstr "{name} hat das freigegeben. Bitte {name}, bei den gesendeten E-Mails nachzusehen."
 
+#: src/chat/soul-asks.tsx
+msgid "{name} asks"
+msgstr "{name} fragt"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} came in time"
 msgstr "{name} kam rechtzeitig an"
@@ -12533,6 +12537,7 @@ msgid "Grasp already has a connector for this website."
 msgstr "Grasp hat bereits einen Konnektor für diese Website."
 
 #: src/chat/asked-questions-card.tsx
+#: src/chat/soul-asks.tsx
 msgid "Grasp asks"
 msgstr "Grasp fragt"
 

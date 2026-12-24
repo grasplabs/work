@@ -2,6 +2,7 @@
 
 import { agentErrors } from "@grasp-os/shared/agent";
 import type {
+  ChatAsked,
   ChatBuild,
   ChatHeldStep,
   ChatQuestion,
@@ -83,6 +84,8 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // test runs, so none of the time one is given goes to it, however busy the
 // machine is.
 await import("./thread.tsx");
+// The form of a Soul's questions, for the same reason.
+await import("./asked-questions-card.tsx");
 
 let root: Root | undefined;
 
@@ -3684,8 +3687,118 @@ const twoTurns = [
   message(4, "assistant"),
 ];
 
+const which: ChatAsked["questions"][number] = {
+  kind: "choice",
+  question: "Which supplier?",
+  options: [{ label: "North" }, { label: "Harbor" }],
+};
+
+/** A question of the person's, and Ada's answer, which asks `questions` back. */
+const askingBack = (
+  text: string,
+  questions: ChatAsked["questions"]
+): ChatMessage[] => [
+  message(1, "user"),
+  {
+    id: 2,
+    role: "assistant",
+    text,
+    code: [],
+    tools: [],
+    end: "done",
+    at: "2026-11-01T08:01:00.000Z",
+    asked: { callId: "asks", questions },
+  },
+];
+
+/** The choices to press in the thread, by their words. */
+const choices = () =>
+  [
+    ...threadLog().querySelectorAll<HTMLElement>(
+      '[data-slot="bubble"] [data-slot="questionnaire-choice"]'
+    ),
+  ].map((choice) => ({ choice, words: wordsOf(choice) }));
+
+/** A pointer's press on choice `words`, until what follows it has come. */
+const picks = async (words: string, follows: () => void) => {
+  const at = choices().find((each) => each.words === words)?.choice;
+  await act(async () => {
+    at?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    await Promise.resolve();
+  });
+  await vi.waitFor(async () => {
+    await settled();
+    follows();
+  });
+};
+
 describe("a chat with a Soul", () => {
   afterEach(leaves);
+
+  it("asks in the Soul's own bubble, the box under it, and sends the choice that is pressed", async () => {
+    const { asked } = await talk("asks", askingBack("Sure.", [which]));
+    const shown = {
+      choices: choices().map(({ words }) => words),
+      group: threadLog()
+        .querySelector('[data-slot="questionnaire"]')
+        ?.getAttribute("aria-label"),
+      box: box() !== null,
+      send: lastNamed("Send answer"),
+    };
+    await picks("Harbor", () => {
+      expect(asked).toStrictEqual(["send asks Harbor"]);
+    });
+    const [, answer] = threadLog().querySelectorAll('[data-slot="soul-says"]');
+
+    expect(shown).toStrictEqual({
+      choices: ["North", "Harbor"],
+      group: "Ada asks",
+      box: true,
+      send: undefined,
+    });
+    expect({
+      choices: choices(),
+      says: wordsOf(answer ?? threadLog()).split("Which supplier?").length,
+      cursor: document.activeElement === box(),
+    }).toStrictEqual({ choices: [], says: 2, cursor: true });
+  });
+
+  it("asks several questions one after the other, never says one twice, and takes typed words for an answer", async () => {
+    const { asked } = await talk(
+      "several",
+      askingBack("Which supplier? And one more thing.", [
+        which,
+        {
+          kind: "choice",
+          question: "Which site?",
+          options: [{ label: "South" }],
+        },
+      ])
+    );
+    await picks("North", () => {
+      expect(choices().map(({ words }) => words)).toContain("South");
+    });
+    const { activeElement } = document;
+    await typed("The cheapest, at the south site");
+    await sent();
+
+    expect(activeElement?.textContent).toContain("Which site?");
+    expect(asked).toStrictEqual([
+      "send several The cheapest, at the south site",
+    ]);
+    expect(wordsOf(threadLog()).split("Which supplier?")).toHaveLength(2);
+    expect(choices()).toStrictEqual([]);
+  });
+
+  it("leaves a question for the person's own words to the box", async () => {
+    await talk(
+      "open",
+      askingBack("Sure.", [{ kind: "text", id: "ref", label: "Which number?" }])
+    );
+    expect(wordsOf(threadLog())).toContain("Which number?");
+    expect(threadLog().querySelector("input, textarea")).toBeNull();
+    expect(box()).not.toBeNull();
+  });
 
   it("has the actions of each message beside it, Ask again only on the last answer", async () => {
     const { asked } = await talk("beside", twoTurns);

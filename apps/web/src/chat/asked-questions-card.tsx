@@ -28,6 +28,7 @@ import {
 } from "@grasp-os/ui/components/select";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { Textarea } from "@grasp-os/ui/components/textarea";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -205,10 +206,108 @@ const answerOf = ({ values, text }: QuestionnaireAnswer): AskAnswer => ({
 });
 
 /**
- * The questions the agent asked, in the box's place, on Damsko's
- * Questionnaire: one at a time, each its choices (the recommended one
- * marked, several where it takes several) and words of the person's own,
- * Next and Back between them, and Send on the last; Type instead, or
+ * The questions the agent asked, on Damsko's Questionnaire: one at a time,
+ * each its choices (the recommended one marked, several where it takes
+ * several) and words of the person's own, Next and Back between them, and
+ * Send on the last. In a bubble of the Soul that asks (`inBubble`), the
+ * chat's box stands under them for other words: one question alone has none
+ * of its own, and where it takes one choice, pressing that sends it.
+ */
+export const AskedQuestions = ({
+  asked,
+  name,
+  canSend,
+  inBubble = false,
+  told = false,
+  children,
+  onSend,
+}: {
+  asked: ChatAsked;
+  /** What they are called, for a screen reader. */
+  name: string;
+  canSend: boolean;
+  inBubble?: boolean;
+  /** Its one question already stands in the words over it. */
+  told?: boolean;
+  /** What stands before their Back and Next. */
+  children?: ReactNode;
+  /** Sends the answers: true once core took them, false when it did not. */
+  onSend: (text: string, given: readonly AskAnswer[]) => Promise<boolean>;
+}) => {
+  const [only] = asked.questions;
+  const alone = inBubble && asked.questions.length === 1;
+  const oncePressed =
+    alone && only?.kind === "choice" && only.multiple !== true;
+  return (
+    <Questionnaire
+      aria-label={name}
+      bare={inBubble}
+      // Sent only once core took the answers: until then the choices and
+      // actions stay, to send again or type instead.
+      onSubmit={async (sent) => {
+        const given = asked.questions.map((_, index) => {
+          const answer = sent[String(index)];
+          return answer === undefined ? unanswered : answerOf(answer);
+        });
+        if (!(canSend && (await onSend(answersText(asked, given), given)))) {
+          throw new Error("The answers were not sent.");
+        }
+      }}
+      sendsOnChoice={oncePressed}
+    >
+      {asked.questions.length > 1 ? <QuestionnaireProgress /> : null}
+      {asked.questions.map((item, index) =>
+        item.kind === "choice" ? (
+          <QuestionnaireItem
+            key={item.question}
+            multiple={item.multiple === true}
+            name={String(index)}
+            required
+          >
+            <div {...stylex.props(told && visuallyHidden)}>
+              <QuestionnaireTitle>{item.question}</QuestionnaireTitle>
+            </div>
+            {/* No choices: the person's own words alone, on lines of their own. */}
+            {item.options.length === 0 ? null : (
+              <QuestionnaireChoices>
+                {item.options.map((option, at) => (
+                  <QuestionnaireChoice
+                    key={option.label}
+                    recommended={item.recommended === at}
+                    value={String(at)}
+                  >
+                    {option.label}
+                    {option.description === undefined ? null : (
+                      <QuestionnaireChoiceDescription>
+                        {option.description}
+                      </QuestionnaireChoiceDescription>
+                    )}
+                  </QuestionnaireChoice>
+                ))}
+              </QuestionnaireChoices>
+            )}
+            {alone ? null : <QuestionnaireInput />}
+            <QuestionnaireError />
+          </QuestionnaireItem>
+        ) : (
+          <StructuredQuestion key={item.id} item={item} index={index} />
+        )
+      )}
+      {oncePressed ? null : (
+        <QuestionnaireActions>
+          {children}
+          <QuestionnairePrevious />
+          <QuestionnaireSkip />
+          <QuestionnaireNext />
+          <QuestionnaireSubmit disabled={!canSend} />
+        </QuestionnaireActions>
+      )}
+    </Questionnaire>
+  );
+};
+
+/**
+ * The questions the agent asked, in the box's place: Type instead, or
  * Escape, goes back to the box. Hidden while the person types instead,
  * so what they answered stays for when they come back.
  */
@@ -267,74 +366,24 @@ export const AskedQuestionsCard = ({
       ref={place}
       {...stylex.props(styles.asked, hidden && styles.away)}
     >
-      <Questionnaire
-        aria-label={t`Grasp asks`}
-        // Sent only once core took the answers: until then the choices and
-        // actions stay, to send again or type instead.
-        onSubmit={async (sent) => {
-          const given = asked.questions.map((_, index) => {
-            const answer = sent[String(index)];
-            return answer === undefined ? unanswered : answerOf(answer);
-          });
-          if (!(await onSend(answersText(asked, given), given))) {
-            throw new Error("The answers were not sent.");
-          }
-        }}
+      <AskedQuestions
+        asked={asked}
+        canSend={canSend}
+        name={t`Grasp asks`}
+        onSend={onSend}
       >
-        {asked.questions.length > 1 ? <QuestionnaireProgress /> : null}
-        {asked.questions.map((item, index) =>
-          item.kind === "choice" ? (
-            <QuestionnaireItem
-              key={item.question}
-              multiple={item.multiple === true}
-              name={String(index)}
-              required
-            >
-              <QuestionnaireTitle>{item.question}</QuestionnaireTitle>
-              {/* No choices: the person's own words alone, on lines of their own. */}
-              {item.options.length === 0 ? null : (
-                <QuestionnaireChoices>
-                  {item.options.map((option, at) => (
-                    <QuestionnaireChoice
-                      key={option.label}
-                      recommended={item.recommended === at}
-                      value={String(at)}
-                    >
-                      {option.label}
-                      {option.description === undefined ? null : (
-                        <QuestionnaireChoiceDescription>
-                          {option.description}
-                        </QuestionnaireChoiceDescription>
-                      )}
-                    </QuestionnaireChoice>
-                  ))}
-                </QuestionnaireChoices>
-              )}
-              <QuestionnaireInput />
-              <QuestionnaireError />
-            </QuestionnaireItem>
-          ) : (
-            <StructuredQuestion key={item.id} item={item} index={index} />
-          )
+        {onType === undefined ? null : (
+          <Button
+            onClick={onType}
+            size="sm"
+            style={styles.typeInstead}
+            variant="ghost"
+          >
+            <Trans>Type instead</Trans>
+          </Button>
         )}
-        <QuestionnaireActions>
-          {onType === undefined ? null : (
-            <Button
-              onClick={onType}
-              size="sm"
-              style={styles.typeInstead}
-              variant="ghost"
-            >
-              <Trans>Type instead</Trans>
-            </Button>
-          )}
-          {children}
-          <QuestionnairePrevious />
-          <QuestionnaireSkip />
-          <QuestionnaireNext />
-          <QuestionnaireSubmit disabled={!canSend} />
-        </QuestionnaireActions>
-      </Questionnaire>
+        {children}
+      </AskedQuestions>
       <NoModelNotice model={model} models={models} />
       <FailureLine>{failure}</FailureLine>
     </div>

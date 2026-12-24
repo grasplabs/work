@@ -41,6 +41,7 @@ import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import { useMediaQuery } from "../use-media-query.ts";
 import { setActiveChat, showPageChat } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import type { ThreadAppPlan } from "./app-plan-card.tsx";
@@ -52,7 +53,7 @@ import { useChatScope } from "./chat-scope.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useFollowedChat, useOlder } from "./chat-watch.ts";
-import { boxOff, showsThinking } from "./composer.tsx";
+import { boxOff, lacksModel, showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
@@ -63,6 +64,7 @@ import { isUnsent, taken, useQuestions } from "./pending-question.ts";
 import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
 import { reading, readingStyles } from "./reading.stylex.ts";
+import type { SoulAsking } from "./soul-asks.tsx";
 import { ChatSources } from "./sources.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import { BoundBadge, useSubjectBar } from "./subject-bar.tsx";
@@ -577,6 +579,32 @@ const greeterOver = (
     ? soul?.name
     : undefined;
 
+/**
+ * What the Soul the chat is with waits for: asked in its bubble, not in the
+ * box's place, which stays for other words, and has the cursor once they are
+ * sent. Not on a touch screen, where it would bring up the keyboard.
+ */
+const useSoulAsking = (
+  { asking, ask, composer, soul, soulId }: GlobalChat,
+  pending: PendingQuestion | undefined,
+  focusBox: () => void
+): SoulAsking | undefined => {
+  const touch = useMediaQuery("(pointer: coarse)");
+  return asking === undefined || soulId === undefined || pending !== undefined
+    ? undefined
+    : {
+        asked: asking,
+        name: soul?.name,
+        canSend: !composer.busy && !lacksModel(composer.model),
+        onSend: async (text) => {
+          if (!touch) {
+            focusBox();
+          }
+          return await ask(text);
+        },
+      };
+};
+
 /** A chat nothing is asked in yet. */
 const NothingAsked = ({
   chat,
@@ -636,6 +664,7 @@ export const ChatConversation = ({
   // Its earlier messages, read as the person scrolls back to them.
   const older = useOlder(chatId);
   const { pending, notSent, asked } = useOwnAsked(chat, focusBox);
+  const asking = useSoulAsking(chat, pending, focusBox);
   // What waits for the person: its state here, whichever row of the thread
   // draws it (its last answer, or after it), so a move keeps every press.
   const forYou = useForYou(chat);
@@ -722,6 +751,7 @@ export const ChatConversation = ({
         openedUnread={opening.unread}
         unreadOpen={opening.unreadOpen}
         older={older}
+        asking={asking}
         pending={pending}
         notSent={notSent}
         {...actions}
@@ -936,7 +966,8 @@ const ActiveFooter = ({
         {...(unavailable === undefined ? {} : { unavailable })}
         onRetry={retry}
         {...(bar === undefined ? {} : { subject: bar })}
-        asking={asking}
+        // A Soul asks in its bubble (`useSoulAsking`).
+        asking={chat.soulId === undefined ? asking : undefined}
         dictates={listening}
         style={styles.box}
         label={label}

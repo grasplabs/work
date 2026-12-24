@@ -128,6 +128,8 @@ import { SecretRequestCard } from "./secret-request-card.tsx";
 import { useSendFlight } from "./send-flight.ts";
 import { readingFileOf, signOf } from "./sign.ts";
 import type { WorkState } from "./sign.ts";
+import { SoulSays } from "./soul-asks.tsx";
+import type { SoulAsking } from "./soul-asks.tsx";
 import { SoulLine, SoulLineRoom } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
@@ -1508,6 +1510,8 @@ interface AnswerContext extends StepContext {
   appPlan: ThreadAppPlan | undefined;
   /** What the chat read, under its words: the last answer's alone, once it is done. */
   sources: ReactNode;
+  /** What the Soul's last answer asks the person, while it waits for them. */
+  asking: SoulAsking | undefined;
 }
 
 /** What the thread gives an answer's row, which adds what is the row's own. */
@@ -1645,15 +1649,26 @@ const AnswerBody = ({
   const words = (
     <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
   );
+  const { asking } = context;
+  const asked = turn.live ? undefined : replies.at(-1)?.asked;
+  let says = text === "" ? null : words;
+  if (
+    (actions !== undefined || asking !== undefined) &&
+    (says !== null || asked !== undefined)
+  ) {
+    says = (
+      <SoulSays asked={asked} asking={asking} text={cited.words} words={says} />
+    );
+  }
   return (
     <div {...stylex.props(styles.stack)}>
       {context.card}
       {/* One response carries the stopped announcement, even before any words. */}
       {text === "" && status === "stopped" ? words : null}
-      {text === "" || actions === undefined ? null : (
-        <TalkBubble actions={actions}>{words}</TalkBubble>
+      {says === null || actions === undefined ? null : (
+        <TalkBubble actions={actions}>{says}</TalkBubble>
       )}
-      {text === "" || actions !== undefined ? null : words}
+      {actions === undefined ? says : null}
       {/* What comes with it, each once the last word is out. */}
       {ending.cutOff || ending.providerMissing ? (
         <MessageAfter>
@@ -1880,7 +1895,8 @@ const useWorkOf = (): ((
       ...replies.map((reply) => ({
         text: reply.text,
         thought: reply.reasoning?.text ?? "",
-        asked: reply.asked,
+        // A Soul's stand in its bubble.
+        asked: context.soul === undefined ? reply.asked : undefined,
       })),
       ...(partial === null
         ? []
@@ -2836,6 +2852,7 @@ export const ChatThread = ({
   build,
   appPlan,
   sources,
+  asking,
   pending,
   notSent,
   sourceNames,
@@ -2908,6 +2925,8 @@ export const ChatThread = ({
    * under the last answer's words once it is done (sources.tsx).
    */
   sources?: ReactNode;
+  /** The questions that wait for the person in the last answer, in a chat with a Soul. */
+  asking?: SoulAsking | undefined;
   /** The question on its way, drawn as the person's own until core's copy comes. */
   pending?: PendingQuestion | undefined;
   /** The questions core didn't take, under it. */
@@ -3006,6 +3025,7 @@ export const ChatThread = ({
     build: undefined,
     appPlan: undefined,
     sources: undefined,
+    asking: undefined,
   };
   const ownOf = (turn: AnswerTurn): Partial<RowContext> | undefined => {
     const isLast = turn.id === lastAnswerRow?.id;
@@ -3033,6 +3053,7 @@ export const ChatThread = ({
       build,
       appPlan,
       sources: isLast && !turn.live ? sources : undefined,
+      asking: isLast ? asking : undefined,
     };
   };
   const logId = useId();
