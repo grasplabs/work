@@ -736,6 +736,35 @@ const withStop = (ids: readonly string[]): WorkflowDraft => {
   };
 };
 
+/** The actions of an app that sends mail, one core describes as `prepared` settles. */
+const mailActions = (prepared?: Promise<unknown>): ActionSource => ({
+  seen: () => null,
+  soulsSeen: () => null,
+  souls: async () => await Promise.resolve([]),
+  list: async () =>
+    await Promise.resolve({
+      actions: [
+        {
+          source: "native",
+          connector: "microsoft-365",
+          app: "Microsoft 365",
+          action: "users.sendMail",
+          description: "Sends a message from a mailbox, keeping a copy.",
+          readOnly: false,
+          connections: ["connection-1"],
+          status: "available",
+        },
+      ],
+      apps: [],
+    }),
+  functions: async () => await Promise.resolve([]),
+  prepare: async () => {
+    await prepared;
+    return { contract: "action/microsoft-365/abc", title: "Microsoft 365" };
+  },
+  input: async () => await Promise.reject(new Error("Not asked here")),
+});
+
 /** The order of the steps of each draft saved as `run` changes a Flow of `start`. */
 const inFlow = async (
   start: WorkflowDraft,
@@ -1894,37 +1923,41 @@ describe("a workflow's Flow", () => {
     ).toStrictEqual([[4, ["greet", "finished", "wait"]]]);
   });
 
+  it("adds an app's action beside the steps it was picked between, though the draft changes while core describes it", async () => {
+    const gate = Promise.withResolvers<null>();
+    const start = draftOf(4, ["greet", "finished"]);
+    const later = draftOf(5, ["new1", "new2", "greet", "finished"]);
+    const { saved, store } = storeOf(later);
+    const actions = mailActions(gate.promise);
+    const flow = (now: WorkflowDraft) => (
+      <WorkflowFlow
+        actions={actions}
+        catalog={new Map()}
+        draft={now}
+        store={store}
+        trigger={null}
+      />
+    );
+    await shown(flow(start));
+    await pressNamed("Add a step after Finished");
+    await pick("Microsoft 365");
+    await pick("Sends a message");
+    await act$(() => {
+      root?.render(<I18nProvider i18n={i18n}>{flow(later)}</I18nProvider>);
+    });
+    await act$(() => {
+      gate.resolve(null);
+    });
+
+    expect(
+      saved.map(({ source }) => [...stepIdsOf(documentOf(source))])
+    ).toStrictEqual([["new1", "new2", "greet", "finished", "sendMail"]]);
+  });
+
   it("adds an app's action to a blank workflow, its binding and its step as one revision", async () => {
     const draft = draftOf(4, []);
     const { saved, store } = storeOf(draft);
-    const actions: ActionSource = {
-      seen: () => null,
-      soulsSeen: () => null,
-      souls: async () => await Promise.resolve([]),
-      list: async () =>
-        await Promise.resolve({
-          actions: [
-            {
-              source: "native",
-              connector: "microsoft-365",
-              app: "Microsoft 365",
-              action: "users.sendMail",
-              description: "Sends a message from a mailbox, keeping a copy.",
-              readOnly: false,
-              connections: ["connection-1"],
-              status: "available",
-            },
-          ],
-          apps: [],
-        }),
-      functions: async () => await Promise.resolve([]),
-      prepare: async () =>
-        await Promise.resolve({
-          contract: "action/microsoft-365/abc",
-          title: "Microsoft 365",
-        }),
-      input: async () => await Promise.reject(new Error("Not asked here")),
-    };
+    const actions = mailActions();
     await shown(
       <WorkflowFlow
         actions={actions}

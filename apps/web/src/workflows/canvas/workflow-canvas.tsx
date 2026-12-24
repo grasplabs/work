@@ -4000,6 +4000,9 @@ const useStoppedView = (
  * `editing` for the cards, which stays the same while what they show of it
  * does: what it does is asked of the latest, so a page that draws again, as a
  * step opens, draws no card again for new functions of the same meaning.
+ * `onInsert` stays the one the cards were drawn with: an app's action is
+ * described by core before it is added, and its place is one of that drawing,
+ * not of a later draft's.
  */
 const useSteadyEditing = (
   editing: CanvasEditing | undefined
@@ -4008,11 +4011,11 @@ const useSteadyEditing = (
   useLayoutEffect(() => {
     latest.current = editing;
   });
-  const { locked = false, members, lackOf, trace } = editing ?? {};
+  const { locked = false, members, lackOf, onInsert, trace } = editing ?? {};
   const moves = editing?.onMove !== undefined;
   const addsPaths = editing?.onAddPath !== undefined;
   const movesPaths = editing?.onMovePath !== undefined;
-  if (members === undefined || lackOf === undefined) {
+  if (members === undefined || lackOf === undefined || onInsert === undefined) {
     return undefined;
   }
   return {
@@ -4020,9 +4023,7 @@ const useSteadyEditing = (
     members,
     lackOf,
     ...(trace === undefined ? {} : { trace }),
-    onInsert: (at, choice) => {
-      latest.current?.onInsert(at, choice);
-    },
+    onInsert,
     onDuplicate: (task) => {
       latest.current?.onDuplicate(task);
     },
