@@ -459,8 +459,8 @@ const recordRemoval = async (
 
 /**
  * Records that connect completed disconnecting `userIds`, so the clock
- * trigger stops retrying them once a flow can no longer finish
- * (`retryDisconnects`).
+ * trigger stops retrying them once the time it leaves for a connection
+ * that lands late is over (`retryDisconnects`).
  */
 const markDisconnected = async (
   env: Env,

@@ -1141,7 +1141,7 @@ export type Disconnect = z.input<typeof disconnectSchema>;
 /**
  * How long a person has to finish an OAuth flow at the provider. Core also
  * keeps retrying a removed person's disconnect this long after the
- * removal, for a flow that was already finishing when it ran.
+ * removal, for a connection being made with a key when it ran.
  */
 export const oauthFlowLifetimeMs = 10 * 60 * 1000;
 

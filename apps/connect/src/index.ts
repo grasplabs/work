@@ -392,9 +392,11 @@ export { SyncIndex } from "./sync-index.ts";
  * public address. Even so a call of a connector's tool, a model or a web
  * search isn't trusted for that: it carries a capability or grant core
  * signed for exactly that call, checked first; a web source's icon is
- * served only by an address core signed. The rest (connecting, disconnecting,
- * keys, admins' settings) takes core's word for who asks, and for their
- * role where connect checks it; who may change the organization's AI keys
+ * served only by an address core signed. The rest (connecting,
+ * disconnecting, keys, admins' settings, and what core itself reads or
+ * sends: the directory, HR, documents, syncs, chat platforms, webhooks)
+ * takes core's word that it may, for who asks where someone does, and for
+ * their role where connect checks it; who may change the organization's AI keys
  * is core's check alone. Every tool call goes into the audit log, a refused
  * one too.
  */
