@@ -20,15 +20,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
-  callIdHeader,
-  cpuHeader,
-  deadlineHeader,
-  nativeWorkerd,
-  ownerHeader,
-  parentHeader,
-  startSandboxSupervisor,
-  waitHeader,
-} from "./workerd-sandbox.ts";
+  sandboxCallIdHeader,
+  sandboxCpuHeader,
+  sandboxDeadlineHeader,
+  sandboxOwnerHeader,
+  sandboxParentHeader,
+  sandboxWaitHeader,
+} from "../apps/core/src/sandbox-headers.ts";
+import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { outcomeSchema, runIn } from "./workerd-session-cases.ts";
 import { serveStandIn } from "./workerd-stand-in.ts";
@@ -74,12 +73,12 @@ describe("a session on the on-prem sandbox", () => {
         upgrade: "websocket",
         "sec-websocket-version": "13",
         "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
-        [deadlineHeader]: "10000",
-        [cpuHeader]: "5000",
-        [waitHeader]: "3000",
-        [callIdHeader]: id,
-        [ownerHeader]: owner,
-        ...(parent === undefined ? {} : { [parentHeader]: parent }),
+        [sandboxDeadlineHeader]: "10000",
+        [sandboxCpuHeader]: "5000",
+        [sandboxWaitHeader]: "3000",
+        [sandboxCallIdHeader]: id,
+        [sandboxOwnerHeader]: owner,
+        ...(parent === undefined ? {} : { [sandboxParentHeader]: parent }),
       },
     });
     upgrade.end();
