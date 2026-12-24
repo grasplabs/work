@@ -100,6 +100,34 @@ export const runReadsSchema = z
   .array(z.string().min(1).max(runReadMaxLength))
   .max(auditProvenanceMaxItems);
 
+/**
+ * What a chat's words rest on, as it hands them to another chat of its
+ * person's (chat-ask-soul.ts): what the chat read from (`sources`), what
+ * its runs' results rest on (`reads`), the connections whose words they were
+ * told (`told`), and whether it read anything from outside, an attachment
+ * or something only its person may read.
+ */
+export const restsSchema = z.strictObject({
+  sources: z.array(identifierSchema),
+  reads: z.array(z.string().min(1).max(runReadMaxLength)),
+  told: z.array(
+    z.union([
+      z.strictObject({
+        connectionId: z.string(),
+        told: z.enum(["tools", "account"]),
+      }),
+      z.strictObject({
+        connectionId: z.string().nullable(),
+        told: z.literal("app"),
+      }),
+    ])
+  ),
+  outside: z.boolean(),
+  attachment: z.boolean(),
+  private: z.boolean(),
+});
+export type Rests = z.infer<typeof restsSchema>;
+
 /** Where the chat keeps what it read that its writes are traced to (`keepRead`). */
 const traceKey = "trace";
 
@@ -816,6 +844,58 @@ export class ChatCodeRuns {
     if (!this.readAttachment()) {
       this.#storage.kv.put(attachmentReadKey, true);
     }
+  }
+
+  /**
+   * What the chat's words rest on: what the model reads now (`activeSources`),
+   * or `everything` it ever read, for words it may have written before some of
+   * that was withheld.
+   */
+  restsOn(of?: "everything"): Omit<Rests, "private"> {
+    const withheld =
+      of === "everything" ? new Set<string>() : this.contextWithheld();
+    const told = new Map<string, OutsideTextNote>();
+    for (const { id, outsideText } of this.#db
+      .select({ id: codeRuns.id, outsideText: codeRuns.outsideText })
+      .from(codeRuns)
+      .where(isNotNull(codeRuns.outsideText))
+      .all()) {
+      for (const note of withheld.has(id) ? [] : (outsideText ?? [])) {
+        told.set(`${note.connectionId}/${note.told}`, note);
+      }
+    }
+    return {
+      sources: this.sources(),
+      reads:
+        of === "everything" ? [...this.heldSources()] : this.activeSources(),
+      told: [...told.values()],
+      outside: this.readOutside(),
+      attachment: this.readAttachment(),
+    };
+  }
+
+  /**
+   * Keeps with run `runId`, which hands over another chat's words, what
+   * those rest on (`rests`), as if this chat had read it all itself. The
+   * caller admits the run first, with no await between.
+   */
+  takeOver(runId: string, rests: Omit<Rests, "private">): void {
+    this.#storage.transactionSync(() => {
+      this.#keepSources(rests.sources);
+      for (let at = 0; at < rests.reads.length; at += auditProvenanceMaxItems) {
+        this.recordRunReads(
+          runId,
+          rests.reads.slice(at, at + auditProvenanceMaxItems)
+        );
+      }
+      this.noteOutsideText(runId, rests.told);
+      if (rests.outside) {
+        this.#markOutside();
+      }
+      if (rests.attachment) {
+        this.noteAttachmentRead();
+      }
+    });
   }
 
   #markOutside(): void {

@@ -1,10 +1,15 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { connectionNames } from "../connections/integrations.ts";
+import {
+  connectionNames,
+  integrationsOf,
+} from "../connections/integrations.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { withTimeout } from "../core.ts";
 import type { Session } from "../core.ts";
+import type { FrameRead } from "../frame/frame-read.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
@@ -15,10 +20,12 @@ import type { SourceName } from "./sources.tsx";
 // the open chat's summary, for its title and its menu, and where answers
 // came from, for its sources.
 
-/** Where answers came from, by ID. */
+/** Where answers came from, by ID, and which apps the person's chats can use now. */
 export interface ChatNames {
   /** The connections' names, by ID, for provenance. */
   sourceNames: ReadonlyMap<string, SourceName>;
+  /** Apps a chat with this person can really reach: active, offered, and theirs or in their audience. */
+  chatApps: readonly SourceName[];
 }
 
 /**
@@ -43,14 +50,15 @@ const catalogEntries = async (session: Session) => {
 
 /**
  * The names of the connections the person can see, by ID, as the
- * Connectors page names them: a list refused only leaves those IDs
- * unnamed, a catalog refused or slow names each by what the list says
- * alone.
+ * Connectors page names them, and the apps their chats can actually reach
+ * now: active, offered (neither hidden nor sync-only), and either theirs or
+ * shared with an audience that holds them. A list refused leaves both empty;
+ * a catalog refused or slow names provenance from the list alone and leaves
+ * chat apps empty rather than listing hidden or sync-only connections.
  */
-const readSourceNames = async (
-  session: Session
-): Promise<ReadonlyMap<string, SourceName>> => {
-  const names = new Map<string, SourceName>();
+const readSourceNames = async (session: Session): Promise<ChatNames> => {
+  const sourceNames = new Map<string, SourceName>();
+  const chatApps: SourceName[] = [];
   try {
     const [listed, entries] = await Promise.all([
       session.connections.list(),
@@ -61,22 +69,45 @@ const readSourceNames = async (
       const name = named.get(id);
       if (name !== undefined) {
         const logo = entries.find((entry) => entry.id === provider)?.logo;
-        names.set(id, { name, provider, logo: logo ?? null });
+        sourceNames.set(id, { name, provider, logo: logo ?? null });
+      }
+    }
+    for (const integration of integrationsOf(entries, listed)) {
+      if (
+        !integration.offered ||
+        urlConnectorIdSchema.safeParse(integration.name).success
+      ) {
+        continue;
+      }
+      if (
+        integration.connections.some(
+          ({ status, scope, inAudience }) =>
+            status === "active" && (scope === "personal" || inAudience === true)
+        )
+      ) {
+        chatApps.push({
+          name: integration.name,
+          provider: integration.id,
+          logo: integration.logo,
+        });
       }
     }
   } catch {
     // Refused: the IDs stay unnamed.
   }
-  return names;
+  return { sourceNames, chatApps };
 };
 
-/** The chat's names, as core says them (a frame read, `useFrameRead`). */
 export const readChatNames = async (
   core: CoreConnection
 ): Promise<Loaded<ChatNames>> =>
-  await loadFromCore(core, async (session) => ({
-    sourceNames: await readSourceNames(session),
-  }));
+  await loadFromCore(core, async (session) => await readSourceNames(session));
+
+/** The chat's names, as core says them (a frame read, `useFrameRead`). */
+export const chatNames: FrameRead<Loaded<ChatNames>> = {
+  name: "chat-names",
+  read: readChatNames,
+};
 
 /**
  * The open chat's summary, read as it opens, again once a turn ends (its
