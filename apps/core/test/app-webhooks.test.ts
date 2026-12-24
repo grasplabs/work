@@ -890,6 +890,35 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     ]);
   });
 
+  it("sends a hundred deliveries at most in one drain, over every webhook, and the rest in the next", async () => {
+    const builder = await personApi("builder");
+    const { app } = await notesApp(builder);
+    const webhooks: string[] = [];
+    for (let index = 0; index < 2; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      const { webhook } = await builder.api.apps.webhooks.add(app, {
+        url: receiver(),
+        events: ["published"],
+      });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await queueFor(app, webhook.id, { count: 75 });
+      webhooks.push(webhook.id);
+    }
+    const settled = async (): Promise<number> => {
+      const deliveries = await Promise.all(webhooks.map(deliveriesOf));
+      return deliveries.flat().filter((one) => one.settled === 1).length;
+    };
+
+    // Turns are what it counts, and one that finds nothing is a turn too.
+    await drainWebhookDeliveries(env, { budgetMs: 60_000 });
+    const first = await settled();
+    await drainWebhookDeliveries(env, { budgetMs: 60_000 });
+
+    expect(first).toBeGreaterThanOrEqual(99);
+    expect(first).toBeLessThanOrEqual(100);
+    await expect(settled()).resolves.toBe(150);
+  });
+
   it("finds what waits without reading what was sent before", async () => {
     const builder = await personApi("builder");
     const { app } = await notesApp(builder);
