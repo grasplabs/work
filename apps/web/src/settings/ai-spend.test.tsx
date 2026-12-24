@@ -36,6 +36,8 @@ const quietMonth: ModelMonthSpend = {
   chat: 0,
   workflows: [],
   more: false,
+  souls: [],
+  moreSouls: false,
 };
 
 /** The card's words, on `spend` and `settings`. */
@@ -138,6 +140,10 @@ describe("Settings › Organization AI › Spend", () => {
             },
           ],
           more: false,
+          souls: [
+            { teammateId: "finn", name: "Finn", amount: 8, replies: 5.5 },
+          ],
+          moreSouls: false,
         },
       },
       {
@@ -172,8 +178,9 @@ describe("Settings › Organization AI › Spend", () => {
       ["1", "Weekly digest", "$90.00", "45.0%"],
       ["2", "Chat", "$60.00", "30.0%"],
       ["3", "Invoices", "$40.00", "20.0%"],
-      ["4", "Other", "$9.98", "5.0%"],
-      ["5", "Sync in CRM", "$0.02", "<0.1%"],
+      ["4", "FinnReplies $5.50, chats and routines $2.50", "$8.00", "4.0%"],
+      ["5", "Other", "$1.98", "1.0%"],
+      ["6", "Sync in CRM", "$0.02", "<0.1%"],
     ]);
   });
 

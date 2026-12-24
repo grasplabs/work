@@ -1,3 +1,4 @@
+import { addDays } from "@grasp-os/shared/admin/org-record";
 import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
 import type { CatalogSource } from "@grasp-os/shared/connect";
 import type { Plan } from "@grasp-os/shared/onboarding";
@@ -7,7 +8,6 @@ import { setupSteps } from "@grasp-os/shared/onboarding-flow";
 import type { SetupPlace } from "@grasp-os/shared/onboarding-flow";
 
 import { lengthOf, readingTiming } from "../voice/timing.ts";
-import { addDays } from "./send-plan.ts";
 
 // The setup a company's admin goes through until Grasp opens
 // (routes/setup.tsx): the steps, and where the admin is on them, read from

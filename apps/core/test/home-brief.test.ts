@@ -250,6 +250,7 @@ const answering = ({
     thread: number;
     title: string;
     summary: string;
+    priority?: number;
     mergeIntoCardId?: string;
     relatedThreads?: string[];
     dismissLabel?: string;
@@ -2284,6 +2285,87 @@ describe("a person's Home brief", slow, () => {
       unique: 67,
       count: 67,
       settled: 67,
+    });
+  });
+
+  it("keeps a mail that has waited three working days when cutting to the brief's limit over newer ones", async () => {
+    const me = await signedInApi(idp, "user");
+    const actor = await me.api.whoami();
+    await worksIn("Europe/Amsterdam");
+    const { id: gmail } = await connectorConnection([], me.userId);
+    const now = new Date("2027-03-16T12:00:00Z");
+    const fiveDaysAgo = new Date("2027-03-11T10:00:00Z");
+    const add = async (subject: string, thread: string, at: Date) => {
+      await synced(
+        me.userId,
+        gmail,
+        `Please answer ${subject}.`,
+        message({
+          from: "client@customer.test",
+          to: ["me@acme.test"],
+          sent: false,
+          subject,
+          thread,
+          at,
+        })
+      );
+    };
+    await Promise.all([
+      add("Waiting customer", "waiting", fiveDaysAgo),
+      add("Optional old", "optional", fiveDaysAgo),
+      ...Array.from({ length: 48 }, async (_, index) => {
+        await add(
+          `Newer ${index}`,
+          `newer-${index}`,
+          new Date(now.getTime() - (index + 1) * 60_000)
+        );
+      }),
+    ]);
+    const priorities: Record<string, number> = {
+      "Waiting customer": 4,
+      "Optional old": 5,
+    };
+    await briefing((requests) =>
+      answering({
+        threads: dataOf(requests.at(-1)).threads.map(({ subject }, index) => ({
+          thread: index + 1,
+          title: subject,
+          summary: "Waiting for a reply.",
+          priority: priorities[subject] ?? 2,
+        })),
+      })
+    );
+    const cache = new Map<string, HomeBriefThreadDecision>();
+    let kept: string[] = [];
+    for (let turn = 0; turn < 5; turn += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- pass the last refresh's decisions to the next
+      const result = await makeHomeBrief(
+        env,
+        actor,
+        reading([gmail]),
+        usableAs([{ id: gmail, account: "me@acme.test" }]),
+        now,
+        null,
+        cache
+      );
+      for (const decision of result.threadDecisions) {
+        cache.set(decision.threadKey, decision);
+      }
+      kept = result.brief.entries.map(({ text }) => text);
+    }
+
+    expect({
+      count: kept.length,
+      first: kept[0],
+      hasOptional: kept.includes("Optional old"),
+      hasOldestNewer: kept.includes("Newer 47"),
+      hasNewest: kept.includes("Newer 0"),
+    }).toStrictEqual({
+      count: 48,
+      first: "Waiting customer",
+      hasOptional: false,
+      hasOldestNewer: false,
+      hasNewest: true,
     });
   });
 

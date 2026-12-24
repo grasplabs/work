@@ -76,7 +76,7 @@ import type { Speech } from "@grasp-os/shared/voice";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { chatAuthority, chatContext } from "./agent-scope.ts";
+import { chatWork } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import {
   aiRoutesOf,
@@ -135,7 +135,10 @@ import {
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
-import { withSharedPrefixCached } from "./prompt-cache.ts";
+import {
+  withQuestionUncached,
+  withSharedPrefixCached,
+} from "./prompt-cache.ts";
 import {
   charactersOf,
   conversationCostOf,
@@ -489,6 +492,8 @@ const sessionShape = {
       z.strictObject({
         authority: authoritySchema,
         context: workContextSchema,
+        /** The Soul the chat is with: only what its spend counts as. */
+        teammate: z.string().optional(),
       }),
       /**
        * Core's own onboarding (onboarding/): reading the kickoff, Stephen's
@@ -922,6 +927,8 @@ interface Request extends Route {
   waitsUntil: number;
   system: string | undefined;
   messages: Message[];
+  /** Whether the call asks one thing once (`input`), so its question isn't cached. */
+  asksOnce: boolean;
 }
 
 /**
@@ -1303,6 +1310,7 @@ const open = async (
     onBytes,
     cache,
     loop = false,
+    asksOnce,
   }: {
     signal: AbortSignal;
     endsAt: number;
@@ -1311,6 +1319,8 @@ const open = async (
     cache?: RequestCache;
     /** Whether an agent loop asks: a chat's turn, a builder (`loopAnswerCap`). */
     loop?: boolean;
+    /** Whether the call asks one thing once, so its question isn't cached. */
+    asksOnce: boolean;
   }
 ) => {
   const { endpoint, call } = route;
@@ -1468,7 +1478,7 @@ const open = async (
   const countedBy = usageCounter(route.ref);
   let basePayload: ((payload: unknown) => unknown) | undefined;
   if (model.api === "anthropic-messages") {
-    basePayload = withSharedPrefixCached;
+    basePayload = asksOnce ? withQuestionUncached : withSharedPrefixCached;
   } else if (cap === "none") {
     basePayload = withoutAnswerCap;
   }
@@ -1482,7 +1492,10 @@ const open = async (
   const streamSimple = await adapterFor(model.api);
   const events = streamSimple(model, context, {
     ...endpoint.auth,
-    ...cache,
+    // OpenAI's own way to write nothing (pi: `prompt_cache_options`).
+    ...(asksOnce && model.api === "openai-responses"
+      ? { cacheRetention: "none" as const }
+      : cache),
     fetch: measured,
     signal,
     maxTokens: cap === "none" ? undefined : cap,
@@ -2085,11 +2098,11 @@ const dispatchError = async (
 
 /** Sends one request through the gateway and waits for the whole answer. */
 const send = async (request: Request): Promise<Sent> => {
-  const { system, messages, signal, endsAt, waitsUntil } = request;
+  const { system, messages, signal, endsAt, waitsUntil, asksOnce } = request;
   const { events, response } = await open(
     request,
     normalizeContext({ systemPrompt: system, messages }),
-    { signal, endsAt, waitsUntil }
+    { signal, endsAt, waitsUntil, asksOnce }
   );
   const answer = await events.result();
   if (response.dispatchRefusal !== undefined) {
@@ -3034,6 +3047,7 @@ const callModel = async <Output>(
             ? call.system
             : structuredSystem(call.system, schema),
         messages: toMessages(call, route.endpoint.model),
+        asksOnce: call.input !== undefined,
       },
       schema,
       limit,
@@ -3404,6 +3418,7 @@ const relay = async (
           onBytes: limit.touch,
           cache,
           loop: true,
+          asksOnce: false,
         }),
         out,
         limit
@@ -4802,7 +4817,7 @@ export const models = (env: Env) => ({
     provenance: string[],
     by: { staff: boolean } | { key: ModelCredential }
   ): Promise<AdmittedSession> => {
-    const authority = chatAuthority(scope);
+    const work = chatWork(scope);
     const own =
       isPrivateWebChat(scope) &&
       ("staff" in by ? !by.staff : by.key.credential === "personal");
@@ -4815,9 +4830,9 @@ export const models = (env: Env) => ({
         ...(model === undefined ? {} : { model }),
         effort,
         purpose: chatTurnPurpose,
-        trigger: delegateActorOf(authority, scope.via),
+        trigger: delegateActorOf(work.authority, scope.via),
         provenance,
-        work: { authority, context: chatContext(scope) },
+        work,
       },
       {
         kind: "chosen",
