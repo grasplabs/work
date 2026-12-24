@@ -102,8 +102,7 @@ describe("A playbook in parts", () => {
       shared: playbookToShare(playbook),
       filled: playbookFilledIn(playbook),
     }).toStrictEqual({
-      shared: without(/never ship|### Orders/u)
-        .replace(" a shop", "")
+      shared: without(/never ship|#1 customer|### Orders/u)
         .replace(" by mail", "")
         .replace(" oak chairs: garden and dining", "")
         .replace(" https://example.com/a", ""),
@@ -152,8 +151,7 @@ describe("A playbook in parts", () => {
         notes: true,
         skills: false,
       },
-      shared:
-        "## Good to know\n#Use when asked:\n- Contact:\n## Tone\nFriendly.",
+      shared: "## Good to know\n- Contact:\n## Tone\nFriendly.",
       filled: text,
     });
   });
@@ -162,9 +160,17 @@ describe("A playbook in parts", () => {
     ["without a space after its marks", "##Good to know"],
     ["far in", "      ## Good to know"],
     ["at the end of a Windows line", "## Good to know\r"],
+    ["with a full stop", "## Good to know."],
+    ["with a picture and a bold name", "## 📌 **Good to know**!"],
+    ["with a sign behind it", "## Good to know 💡"],
+    ["in a quote", "> ## Good to know"],
+    ["in a list", "- ## Good to know"],
+    ["in a numbered list", "1. ## Good to know"],
+    ["in a numbered list in a quote", "> 1. ## Good to know"],
     ["below a fence nobody closed", "```\nDear customer\n## Good to know"],
     ["in a fence", "~~~\n## Good to know\n~~~"],
     ["in a fence within the notes", "## Good to know\n```\n## Good to know"],
+    ["above a fence in a list", "## Good to know\n- ```\n  # Prices"],
   ])("shares no note where their heading stands %s", (_where, heading) => {
     const text = `## Use when it is late\nSay so.\n${heading}\n## Good to know\n- Painite: pays late`;
     const alone = `## Use when it is late\nSay so.\n${heading}\n- Painite: pays late`;
@@ -177,6 +183,14 @@ describe("A playbook in parts", () => {
       { shared: false, guides: false },
       { shared: false, guides: false },
     ]);
+  });
+
+  it("shares what a note is about only from a line that starts one", () => {
+    expect(
+      playbookToShare(
+        '## Good to know\n- Who buys from us: shops,\n  and Painite calls first: before ten\n- Painite pays late. Mind: be kind.\n- **Painite pays late.** Mind: be kind.\n- "Painite pays late…" Mind: be kind.\n- Who sells (shops etc.): Painite\nPainite pays late. Mind: be kind.\n1. Painite gets 30% off: always'
+      )
+    ).toBe("## Good to know\n- Who buys from us:\n- Who sells (shops etc.):");
   });
 
   it("goes on after notes below a fence nobody closed, and lets no fence within them end them", () => {

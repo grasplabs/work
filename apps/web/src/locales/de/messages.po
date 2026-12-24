@@ -9730,6 +9730,10 @@ msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Ausführen"
 
+#: src/teammates/soul-page.tsx
+msgid "Do its job"
+msgstr "Die eigene Aufgabe erledigen"
+
 #: src/chat/approvals.tsx
 msgid "Do something outside Grasp"
 msgstr "Etwas außerhalb von Grasp tun"
@@ -12359,6 +12363,10 @@ msgstr "Geben Sie einen Namen mit höchstens 80 Zeichen an."
 #: src/teammates/routines.tsx
 msgid "Give it a name, a task and a time."
 msgstr "Gib ihr einen Namen, eine Aufgabe und eine Uhrzeit."
+
+#: src/teammates/soul-page.tsx
+msgid "Give it a task. It does the work and leaves the result for you to check."
+msgstr "Gib eine Aufgabe. Du bekommst das Ergebnis zum Prüfen."
 
 #: src/connections/connector-prompts.ts
 msgid "Give me three different takes on our product's one-line pitch"
@@ -33893,7 +33901,6 @@ msgstr "Gestern {time}"
 #: src/connections/app-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/teammates/creator.tsx
-#: src/teammates/soul-page.tsx
 #: src/workflows/runs.tsx
 msgid "You"
 msgstr "Sie"
@@ -33918,6 +33925,11 @@ msgstr "Sie"
 msgctxt "who wrote a message"
 msgid "You"
 msgstr "Sie"
+
+#: src/teammates/soul-page.tsx
+msgctxt "whom a Soul works for"
+msgid "You"
+msgstr "Dich"
 
 #: src/interview/research.tsx
 msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
@@ -34464,9 +34476,13 @@ msgid "your company"
 msgstr "deinem Unternehmen"
 
 #: src/routes/setup.tsx
-#: src/teammates/soul-page.tsx
 msgid "Your company"
 msgstr "Ihr Unternehmen"
+
+#: src/teammates/soul-page.tsx
+msgctxt "on a Soul's page"
+msgid "Your company"
+msgstr "Deine Firma"
 
 #: src/interview/start.tsx
 msgctxt "the person interviewed"
