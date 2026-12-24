@@ -577,10 +577,19 @@ describe("a line a correction teaches", () => {
             generation: now.generation,
             state: "active",
           });
-    await copy(next.api.teammates, { ...draft, generation }, shorter);
-    await asked(next.api.teammates, { teammateId, generation });
+    const mine = { teammateId, generation };
+    const old = await outcome(
+      copy(next.api.teammates, { ...draft, generation }, shorter)
+    );
+    // The next owner's own reply is changed as the one that went out was.
+    const own = await asks(next.api.teammates, mine, { to: "own@example.org" });
+    await copy(next.api.teammates, own, shorter);
+    await asked(next.api.teammates, mine);
 
-    expect(looks()).toHaveLength(0);
+    expect({ old, looks: looks().length }).toStrictEqual({
+      old: "teammate.conflict",
+      looks: 0,
+    });
   });
 
   it.each(["colleague", "customer"] as const)(
