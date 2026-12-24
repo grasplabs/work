@@ -14,6 +14,7 @@ import {
   clientWorkers,
 } from "../src/db/schema.ts";
 import { deployContext, deploySecrets } from "../src/deploy/context.ts";
+import { rotateClientSecrets } from "../src/deploy/rotation.ts";
 import {
   runClientProvision,
   startClientRelease,
@@ -428,7 +429,7 @@ describe("applying a client's settings", () => {
     }
   });
 
-  it("reads a client's drift live: in sync once its operation is done, off its pin, and drifted once changed outside the admin", async () => {
+  it("reads a client's drift live: in sync once its operation is done and while a rotation waits for a deploy, off its pin, and drifted once changed outside the admin", async () => {
     const before = await placedRelease("feat(core): before");
     const client = await live(before);
     // As the admin reads it: through core's health, which names each version.
@@ -437,6 +438,14 @@ describe("applying a client's settings", () => {
       secrets: await deploySecrets(env),
     };
     const synced = await driftOf(db, client.clientId, health);
+    // A rotation reaches core only with its next deploy.
+    const rotated = await rotateClientSecrets(
+      db,
+      staff,
+      client.clientId,
+      new Date()
+    );
+    const awaiting = await driftOf(db, client.clientId, health);
     const other = await placedRelease("feat(core): pinned to");
     await pinTo(client.clientId, other);
     const pinned = await driftOf(db, client.clientId, health);
@@ -448,11 +457,15 @@ describe("applying a client's settings", () => {
 
     expect({
       synced: synced?.state,
+      rotated,
+      awaiting: awaiting?.state,
       pinned: pinned?.state,
       changed: changed?.state,
       nobody: await driftOf(db, "nobody", health),
     }).toStrictEqual({
       synced: "in_sync",
+      rotated: true,
+      awaiting: "in_sync",
       pinned: "off_pin",
       changed: "drifted",
       nobody: null,
