@@ -324,9 +324,9 @@ export interface ErasureCount {
 
 /**
  * The erasures the store applied, of sources, writers and people, as
- * counts only: written to the ledger or not yet, and by reason. Never which, when, or the SHA-256 the
- * ledger names one by: an unsalted hash of an id confirms to anyone
- * holding the id that it was erased.
+ * counts only: written to the ledger or not yet, and by reason. Never
+ * which, when, or the SHA-256 the ledger names one by: an unsalted hash
+ * of an id confirms to anyone holding the id that it was erased.
  */
 export interface ErasuresOverview {
   source: ErasureCount;

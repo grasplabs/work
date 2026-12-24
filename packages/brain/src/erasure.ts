@@ -1178,9 +1178,9 @@ export const sourcesWithoutCurrent = (sql: SqlStorage): number =>
 
 /**
  * The erasures of sources, writers and people the store applied, as its
- * record of the ledger keeps them: counts only, by kind, written to the ledger or
- * not yet, and by reason; never which, when, or the SHA-256 the ledger
- * names one by. One pass over the record, a row an erasure.
+ * record of the ledger keeps them: counts only, by kind, written to the
+ * ledger or not yet, and by reason; never which, when, or the SHA-256 the
+ * ledger names one by. One pass over the record, a row an erasure.
  */
 export const erasuresOverview = (sql: SqlStorage): ErasuresOverview => {
   const overview: ErasuresOverview = {
