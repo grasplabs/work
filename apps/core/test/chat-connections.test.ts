@@ -722,11 +722,20 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       granted: await statusOf(id),
       kept: await statusOf(kept),
     }).toStrictEqual({ granted: "revoked", kept: "active" });
+    // Recorded as its grant was, but for what a private request may say.
     const events = await permissionEvents(id, 3);
-    expect(events.at(-1)).toMatchObject({
+    const [granted, revoked] = events.slice(-2);
+    expect(revoked).toMatchObject({
       action: "permission.revoked",
       actor: { type: "person", userId: person.userId },
-      detail: { chat: chat.id, why: "chat_deleted" },
+      detail: {
+        connectionId: mine.id,
+        actions: granted?.detail.actions,
+        binding: null,
+        workspace: personalWorkspaceId(person.userId),
+        chat: chat.id,
+        why: "chat_deleted",
+      },
     });
   });
 

@@ -17,7 +17,6 @@ import {
 import type { Permission } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -45,7 +44,7 @@ import {
   changeEntry,
   findRow,
   noBindingClash,
-  permissionEntry,
+  revokedWhere,
   requireNoBindingClash,
   tellChat,
   toPermission,
@@ -629,40 +628,30 @@ export const decideInChat = async (
  * Revokes every chat's own permission `of` selects (chat `of.chat`'s, as
  * it is deleted, or all of person `of.requestedBy`'s chats', as they are
  * removed), waiting or granted, each audited with `why`, by `by`: none
- * outlives its chat or its person. How many it revoked.
+ * outlives its chat or its person, one that landed just before included.
  */
 export const revokeChatPermissions = async (
   env: Env,
   of: { chat: ChatRef } | { requestedBy: string },
   by: { userId: string | null; actor: AuditActor },
   why: "chat_deleted" | "person_removed"
-): Promise<number> => {
+): Promise<void> => {
   const db = drizzle(env.DB);
-  const live = inArray(permissions.status, ["requested", "active"]);
-  const selected: SQL | undefined =
+  const selected =
     "chat" in of
       ? ofChat(permissions, of.chat)
       : and(
           eq(permissions.requestedBy, of.requestedBy),
           isNotNull(permissions.chatId)
         );
-  const rows = await db.select().from(permissions).where(and(selected, live));
-  const now = new Date();
-  const [first, ...rest] = rows.flatMap((row) => [
-    db
-      .update(permissions)
-      .set({ status: "revoked", revokedBy: by.userId, revokedAt: now })
-      .where(and(eq(permissions.id, row.id), live)),
-    outboxedIfChanged(
+  await auditedBatch(
+    env,
+    db,
+    revokedWhere(
       db,
-      permissionEntry(by.actor, "permission.revoked", toPermission(row), {
-        why,
-      })
-    ),
-  ]);
-  if (first === undefined) {
-    return 0;
-  }
-  await auditedBatch(env, db, [first, ...rest]);
-  return rows.length;
+      by,
+      and(selected, inArray(permissions.status, ["requested", "active"])),
+      why
+    )
+  );
 };
