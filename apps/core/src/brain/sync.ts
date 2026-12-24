@@ -83,6 +83,7 @@ import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hiddenAmong } from "../hidden-connectors.ts";
 import { hasMailHistory, mailBodyMax } from "../home-mail-text.ts";
 import { nativeBrainSyncs } from "../native-tool-classes.gen.ts";
+import { logErasureOwed } from "../owed-erasures.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { brainCallsPerTick } from "../shared-reads.ts";
 import {
@@ -2825,11 +2826,14 @@ const completeSyncErasures = async (
   const db = drizzle(env.DB);
   spend(budget, 1);
   const owed = await db
-    .select({ connectionId: brainSyncDisconnects.connectionId })
+    .select({
+      connectionId: brainSyncDisconnects.connectionId,
+      requestedAt: brainSyncDisconnects.requestedAt,
+    })
     .from(brainSyncDisconnects)
     .where(eq(brainSyncDisconnects.erasing, true))
     .orderBy(asc(brainSyncDisconnects.requestedAt));
-  for (const { connectionId } of owed) {
+  for (const { connectionId, requestedAt } of owed) {
     // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
     const write = await takeErasure(db, budget, connectionId, leaseId);
     if (write === undefined) {
@@ -2849,7 +2853,7 @@ const completeSyncErasures = async (
       if (stoppedFor(error, "budget")) {
         throw error;
       }
-      log.warn("brain.sync.erasure_owed", {
+      logErasureOwed("brain.sync.erasure_owed", requestedAt, {
         connectionId,
         errorName: errorName(error),
       });

@@ -69,6 +69,7 @@ import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
+import { loggedNowAndLater } from "./owed-erasures.ts";
 import { seal } from "./sealed-apps.ts";
 import { files, requestsApp } from "./sealed-workflow-starts-harness.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -928,14 +929,23 @@ describe("a person's run results once they lose the workflow", () => {
       row: await rowOf(user.userId, id),
       removals: await removalsOf(id),
     };
+    const logged = await loggedNowAndLater(
+      "brain.run_sources.removal_owed",
+      { workflowId: id },
+      async () => {
+        await removeLostRunSources({ ...env, BRAIN_STORE: removalsFailing() });
+      }
+    );
     await removeLostRunSources(env);
 
     expect({
       whileOut,
+      logged,
       recalls: await recalls(user.userId, secret, runId),
       row: await rowOf(user.userId, id),
       removals: await removedOf(id),
     }).toStrictEqual({
+      logged: { now: ["warn"], later: ["error"] },
       whileOut: { row: { inUse: 0, owed: 1, runs: 1 }, removals: [] },
       recalls: false,
       row: { inUse: 0, owed: 0, runs: 1 },

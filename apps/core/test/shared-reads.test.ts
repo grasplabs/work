@@ -35,6 +35,7 @@ import { afterFirstRead, refusingWrites } from "./d1-after-first-read.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { noProducers } from "./no-producers.ts";
+import { loggedNowAndLater } from "./owed-erasures.ts";
 import {
   auditedDuring,
   outcome,
@@ -500,6 +501,13 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
         })
       ),
       claimed: await kept(connectionId, "other", `Other ${marker}`),
+      logged: await loggedNowAndLater(
+        "brain.shared_reads.erasure_owed",
+        { connectionId },
+        async () => {
+          await completeOwedErasures(failing);
+        }
+      ),
     };
     const later = await auditedDuring(async () => {
       await erasuresEnded();
@@ -519,6 +527,7 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
         ended: [],
         audience: "connection.brain_erasing",
         claimed: "not claimed",
+        logged: { now: ["warn"], later: ["error"] },
       },
       key: "erased",
       ended: [

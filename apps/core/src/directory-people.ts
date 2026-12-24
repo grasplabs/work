@@ -728,11 +728,28 @@ const readKind = async (
  * every quarter hour, it reads each once a day. A read that failed before
  * its batch was applied left the last applied one as it was, so the next
  * quarter hour reads again; once applied, nothing of it is owed later.
+ * Every directory is read, whatever failed for another; the first failure
+ * is thrown then, for the clock to report, and any other logged.
  */
 export const readDirectories = async (env: Env, at: Date): Promise<void> => {
+  let first: { error: unknown } | undefined;
   for (const kind of directoryKinds) {
-    // oxlint-disable-next-line no-await-in-loop -- one provider at a time
-    await readKind(env, kind, at, true);
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one provider at a time
+      await readKind(env, kind, at, true);
+    } catch (error) {
+      if (first === undefined) {
+        first = { error };
+      } else {
+        log.error("directory.read_failed_too", {
+          provider: kind.provider,
+          ...errorFields(error),
+        });
+      }
+    }
+  }
+  if (first !== undefined) {
+    throw first.error;
   }
 };
 
