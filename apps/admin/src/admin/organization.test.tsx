@@ -864,7 +864,7 @@ describe("an organization's details", () => {
       await settle();
     };
     const all = shown();
-    await find("Admin");
+    await find("Ádmin");
     const byRole = { shown: shown(), says: main().includes("Showing 1 of 3.") };
     await find("bram@");
     const byEmail = shown();
