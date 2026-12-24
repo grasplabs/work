@@ -13,7 +13,7 @@ import {
   chatAskLimits,
   chatAskSchema,
   chatMakeLimits,
-  chatProposedPlanSchema,
+  chatPlanSchema,
   fileReference,
   isChatPictureType,
 } from "@grasp-os/shared/chat";
@@ -281,9 +281,9 @@ export const questionsLeft = (
     : Math.max(0, chatMakeLimits.questions - asked);
 };
 
-/** `chatProposedPlanSchema` as JSON Schema: what the model is told is what core checks. */
+/** `chatPlanSchema` as JSON Schema: what the model is told is what core checks. */
 const planParameters = lazy(() =>
-  unsafe<ChatPlan>(jsonSchemaOf(chatProposedPlanSchema))
+  unsafe<ChatPlan>(jsonSchemaOf(chatPlanSchema))
 );
 
 /**
@@ -300,8 +300,7 @@ export const proposePlan = defineTool({
   outputLimits: resultLimits,
   description: `Proposes what to make, shown to the person as a plan with Build it, in plain words without jargon: \`parts\`, a page the team opens (\`kind: "app"\`), something that runs on its own (\`kind: "workflow"\`), or one of each, each with a short \`name\`, one short sentence of 5–7 words saying what it \`does\` (no extra clauses or trigger instructions), every connection it \`needs\` to do that, one the person hasn't got included (\`source\` and \`provider\` as \`tools.connectionsAvailable\` lists them, \`native\` for a native provider, \`connector\` for any other, and the \`name\` the person knows it by, "Outlook"), and for an App the \`blueprint\` it starts from (an \`id\` of \`tools.buildBlueprints\`) when one fits; \`who\` gets it, as the person would say it ("Finance team"); and, whenever it makes an App, the whole plan in Markdown (\`markdown\`, at most ${chatAppPlanLimits.markdownLength} characters), which the person reads full size and comments on; never for a workflow alone. Build it waits until every connection a part needs is there. It makes nothing: Grasp makes what it lists only once the person says Build it. Call it on its own, as the last thing in your response.`,
   parameters: planParameters(),
-  prepareArguments: (args) =>
-    taken("proposePlan", chatProposedPlanSchema, args),
+  prepareArguments: (args) => taken("proposePlan", chatPlanSchema, args),
   execute: async () =>
     await Promise.resolve({
       output: [

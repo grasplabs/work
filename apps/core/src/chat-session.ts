@@ -959,9 +959,8 @@ export class ChatSession extends ConversationObject {
    * `about`, else nothing in particular. One that came to make something
    * (`listed.make`) and has no subject is settled as Build it makes it
    * (`AgentConversation.partMade`); but for a Soul, which its chat is
-   * never about: it makes one, and doesn't become it. A chat with questions from before
-   * chats were bound is about nothing: what it wrote says nothing of what
-   * it is about. A question about something else is refused
+   * never about: it makes one, and doesn't become it. One that has made
+   * something, with nothing settled, is about nothing. A question about something else is refused
    * (`agent.chat_about_other`).
    */
   async #bind(

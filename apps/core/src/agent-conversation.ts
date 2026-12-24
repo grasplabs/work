@@ -1764,7 +1764,7 @@ export class AgentConversation {
    */
   async holdReadable(personId: string, release: string): Promise<boolean> {
     await this.ownedBy(personId);
-    const sources = await this.runs.sourcesFor(release);
+    const sources = this.runs.sourcesFor(release);
     if (sources === null) {
       return false;
     }
@@ -1793,10 +1793,10 @@ export class AgentConversation {
       return null;
     }
     if (boundary && "heldAppCallId" in boundary) {
-      return await this.runs.sourcesFor(`app:${boundary.heldAppCallId}`);
+      return this.runs.sourcesFor(`app:${boundary.heldAppCallId}`);
     }
     if (boundary && "release" in boundary) {
-      return await this.runs.sourcesFor(`workflow:${boundary.release}`);
+      return this.runs.sourcesFor(`workflow:${boundary.release}`);
     }
     if (boundary) {
       const sources = this.runs.activeSources();

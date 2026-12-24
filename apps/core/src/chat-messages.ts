@@ -15,7 +15,6 @@ import {
   chatStepsSchema,
   shownVisibly,
   chatPlanSchema,
-  chatProposedPlanSchema,
   chatToolPreviewChars,
   scriptDescription,
   webSourceSchema,
@@ -265,17 +264,9 @@ export const planNameOf = ({ parts }: ChatPlan): string | undefined =>
 
 /** The plan a response proposed (`proposePlan`): its first call the tool took. */
 export const proposedOf = (
-  message: AssistantMessage,
-  schema: typeof chatPlanSchema = chatProposedPlanSchema
-): ChatPlanned | undefined => takenOf(message, "proposePlan", schema)[0];
-
-/**
- * The plan a response shows: the one it proposed, else an App's without
- * its Markdown, which a chat from before plans had it holds. One the tool
- * refused for that says so in its result.
- */
-const plannedOf = (message: AssistantMessage): ChatPlanned | undefined =>
-  proposedOf(message) ?? proposedOf(message, chatPlanSchema);
+  message: AssistantMessage
+): ChatPlanned | undefined =>
+  takenOf(message, "proposePlan", chatPlanSchema)[0];
 
 /**
  * The Soul a response proposed (`proposeSoul`): its last call the tool took,
@@ -362,7 +353,7 @@ const cardsOf = (
   const secretRequest =
     cards === undefined ? undefined : secretCardOf(id, message, cards);
   const [asked] = takenOf(message, "askQuestions", chatAskSchema);
-  const planned = plannedOf(message);
+  const planned = proposedOf(message);
   // Written again, the last is the plan.
   const appPlan = takenOf(message, writeAppPlanName, chatAppPlanSchema).at(-1);
   // One of a call that never ran, or was refused, has a failed result.
