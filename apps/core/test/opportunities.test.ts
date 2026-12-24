@@ -1248,6 +1248,53 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
+  it("size no routine when nobody's own count fits a working week, by their own time or the others'", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    await agree(ids.sam, [fact("s1", "step", "Answers the phone.")]);
+    const reply = fiveToldReply(ids);
+    if (!("text" in reply)) {
+      throw new Error("A drawing is a text reply.");
+    }
+    const drawn = z
+      .object({ numbers: z.array(z.record(z.string(), z.unknown())) })
+      .loose()
+      .parse(JSON.parse(reply.text));
+    // Max said no time of his own; at Mia's 30 minutes his count is no one's week either.
+    const numbers = [
+      { person: ids.max, minutes: [] },
+      { person: ids.mia, minutes: [20, 30, 40] },
+    ].map((given) => ({
+      of: "me",
+      per: "week",
+      quiet: 300,
+      busy: 400,
+      wrong: -1,
+      ...given,
+    }));
+    await answering(
+      [{ ...reply, text: JSON.stringify({ ...drawn, numbers }) }],
+      async () => await onboardingStore(env).drawNext()
+    );
+    await intake(ids, [zendeskClaim]);
+    const own = await onboardingStore(env).ownCountsOfWorkflows();
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    expect({
+      own: own[tickets?.routine ?? ""],
+      casesPerWeek: tickets?.casesPerWeek,
+      hoursPerWeek: tickets?.hoursPerWeek,
+    }).toStrictEqual({
+      own: [
+        { weekly: 350, minutes: null },
+        { weekly: 350, minutes: 30 },
+      ],
+      casesPerWeek: null,
+      hoursPerWeek: null,
+    });
+  });
+
   it("size no routine from own counts the interviews don't back", async () => {
     const ids = await team(seven);
     await mapped(ids);

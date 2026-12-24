@@ -150,8 +150,8 @@ const weekly = (value: number, per: "week" | "month") =>
  * count for the whole team first. Without one, each person's own count: the middle of them times
  * how many do it (`doers`, never fewer than gave a count), the range from the quietest person to
  * the busiest, hours from each person's count times their own time. Anyone whose own figure comes
- * to more than a working week is left out. One person's count is enough, said as such
- * (`countFrom`). None when nobody gave a count.
+ * to more than a working week is left out, and without anyone's left there is no size. One
+ * person's count is enough, said as such (`countFrom`). None when nobody gave a count.
  */
 const sizedOf = (
   { volumes }: WorkflowVersionRecord,
@@ -169,15 +169,10 @@ const sizedOf = (
       countFrom: null,
     };
   }
-  const fits = own.filter(
-    (count) =>
-      (count.weekly * (count.minutes ?? minutes ?? 0)) / minutesPerHour <=
-      weekHoursMost
-  );
-  const mine = volumes.find(({ of }) => of === "me");
-  if (fits.length === 0) {
-    // Counts drawn before they were kept per person: the drawing's own middle of them, its
-    // middle quiet and middle busy week.
+  if (own.length === 0) {
+    // No counts per person, as after the work was drawn anew: the drawing's own middle of
+    // them, its middle quiet and middle busy week.
+    const mine = volumes.find(({ of }) => of === "me");
     if (mine === undefined || doers === null) {
       return null;
     }
@@ -192,6 +187,14 @@ const sizedOf = (
       hours: minutes === null ? null : (cases * minutes) / minutesPerHour,
       countFrom: null,
     };
+  }
+  const fits = own.filter(
+    (count) =>
+      (count.weekly * (count.minutes ?? minutes ?? 0)) / minutesPerHour <=
+      weekHoursMost
+  );
+  if (fits.length === 0) {
+    return null;
   }
   const many = Math.max(doers ?? 0, fits.length);
   const counts = fits.map(({ weekly: count }) => count);
