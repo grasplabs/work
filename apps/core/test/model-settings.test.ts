@@ -240,7 +240,7 @@ describe("model settings", { timeout: 60_000 }, () => {
     });
   });
 
-  it("give every role the organization's default model, and none until it chose one", async () => {
+  it("have the organization's default first, and none until it chose one", async () => {
     await choose(anthropic, euModel);
     const coreEnv = envWith();
     const { session } = await signedInWithRole(idp, "user");

@@ -415,7 +415,7 @@ export const Route = createFileRoute("/writer")({ component: Writer });
     ).toStrictEqual(["src/routes/writer.tsx:6 TS7006"]);
   });
 
-  it("checks a typical page quickly once the checker's isolate is warm", async () => {
+  it("finds nothing wrong with a typical page, each of its parts checked on its own", async () => {
     // Its pages and its declaration files, each a part (the compiler's
     // check-parts.ts), checked one after another as core checks them.
     const { requests } = z
@@ -428,17 +428,14 @@ export const Route = createFileRoute("/writer")({ component: Writer });
         )
       ).typeCheck;
     const checker = startTypeChecker(quietLoader(env.LOADER), env.ASSETS);
-    const checkAll = async () => {
-      const found: unknown[] = [];
-      for (const request of requests) {
-        // oxlint-disable-next-line no-await-in-loop -- one part at a time, as core checks them
-        found.push(await callStub(checker, "check", [request]));
-      }
-      return found;
-    };
-    await expect(checkAll()).resolves.toMatchObject(
-      requests.map(() => ({ diagnostics: [] }))
-    );
+    const found: unknown[] = [];
+    for (const request of requests) {
+      // oxlint-disable-next-line no-await-in-loop -- one part at a time, as core checks them
+      found.push(await callStub(checker, "check", [request]));
+    }
+
+    expect(found.length).toBeGreaterThan(0);
+    expect(found).toMatchObject(requests.map(() => ({ diagnostics: [] })));
   });
 });
 

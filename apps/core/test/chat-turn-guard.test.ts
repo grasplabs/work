@@ -7,11 +7,9 @@ import { chatOf, testRunOpening } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
-// What a chat's turn may send, and which writes of a chat app it may hold,
-// decided in the chat's own object (chat-session.ts `turnGuard`,
-// `heldWriteRefusal`): the behaviour its Workspace's checks have
-// (chat-history.test.ts, agent.test.ts, chat-app-writes.test.ts),
-// asserted again where they now live.
+// What a chat's turn may send, and whether it may act at all, decided in
+// the chat's own object (chat-session.ts `turnGuard`). What it withholds
+// of a run no check can confirm is chat-history.test.ts's.
 
 const idp = mockIdp();
 

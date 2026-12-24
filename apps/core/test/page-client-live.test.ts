@@ -155,7 +155,11 @@ describe("live queries", { timeout: 120_000 }, () => {
 
     // A read whose answer is held back while the note moves on.
     const open = counted.hold();
+    const before = counted.answers();
     const late = client.query(api.get, { id });
+    await eventually(() => {
+      expect(counted.answers()).toBe(before + 1);
+    });
     const other = clientFor(opened.frame).client;
     await other.mutation(api.update, {
       id,

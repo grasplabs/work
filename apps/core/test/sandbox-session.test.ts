@@ -2,7 +2,7 @@ import { whenAborted } from "@grasp-os/shared/deadline";
 import { rpcArgumentDepth } from "@grasp-os/shared/pages";
 import { heldPool } from "@grasp-os/shared/rpc-accounting";
 import { RpcSession, RpcTarget, WebSocketTransport } from "capnweb";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { sandboxCpuHeader } from "../src/sandbox-headers.ts";
 import {
@@ -501,14 +501,22 @@ describe("a call that fails while its session looks open", () => {
   });
 
   it("ends at once when its caller gives up while it waits for a verdict", async () => {
-    const { host } = hostFailing({ state: "stalled" });
+    const { host, asked } = hostFailing({ state: "stalled" });
+    // The wait's own limit never comes: only the caller can end it.
+    const limit = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(new AbortController().signal);
+    onTestFinished(() => {
+      limit.mockRestore();
+    });
     const caller = new AbortController();
-    setTimeout(() => {
-      caller.abort(new Error("The caller gave up."));
-    }, 200);
-    const failed = await failedOn(host, caller.signal);
+    const failing = failedOn(host, caller.signal);
+    await vi.waitFor(() => {
+      expect(asked()).toBe(1);
+    });
+    caller.abort(new Error("The caller gave up."));
 
-    expect(failed).toStrictEqual({
+    await expect(failing).resolves.toStrictEqual({
       message: "The caller gave up.",
       verdict: null,
     });
