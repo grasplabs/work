@@ -156,16 +156,74 @@ describe("the first playbook of a Soul made from a few answers", () => {
     const { api } = await signedInApi(idp, "user");
     const late = [
       "## Use when a repair takes longer than 14 days",
-      "1. Offer a rental bike.",
+      "### Escalation",
+      "1. Offer a free rental bike.",
+      "  ## Use when a bike costs over 500 euros",
+      "1. Give a free lock.",
     ].join("\n");
     await answeringProvider(() =>
-      writes(whole().replace("## Good to know", `${late}\n## Good to know`))
+      writes(
+        whole({
+          rule: "#1 priority: answer in 2 hours.\n- Always greet politely.",
+        }).replace("## Good to know", `${late}\n## Good to know`)
+      )
     );
 
     const made = await api.teammates.create(asked());
 
     await expect(playbookOf(api.teammates, made)).resolves.toStrictEqual([
+      { version: 1, body: whole({ rule: "- Always greet politely." }) },
+    ]);
+  });
+
+  it("drops lines that multiply a given price into a new one, and falls back on a cross-line IBAN", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const withParts = `${said}\nParts: 91, 0417, 1643, 00`;
+    await fakeProvider(
+      writes(
+        whole({
+          rule: "- Charge 300 euros (two times 150 euros) for a full overhaul.",
+        })
+      ),
+      writes(
+        whole({
+          note: "- Pay to NL91 ABNA\n0417\n1643 00",
+        })
+      ),
+      writes(
+        [
+          "I answer questions about bike repairs.",
+          "- Write friendly and short.",
+          "## Use when a repair takes over 14 days",
+          "1. Offer a free bike.",
+          "## Good to know (2026)",
+          "- Open daily.",
+        ].join("\n")
+      )
+    );
+
+    const doubled = await api.teammates.create(asked());
+    const splitIban = await api.teammates.create({
+      ...asked(),
+      playbook: withParts,
+    });
+    const noHeadings = await api.teammates.create(asked());
+
+    await expect(playbookOf(api.teammates, doubled)).resolves.toStrictEqual([
       { version: 1, body: whole() },
+    ]);
+    await expect(playbookOf(api.teammates, splitIban)).resolves.toStrictEqual([
+      { version: 1, body: withParts },
+    ]);
+    await expect(playbookOf(api.teammates, noHeadings)).resolves.toStrictEqual([
+      {
+        version: 1,
+        body: [
+          "I answer questions about bike repairs.",
+          "- Write friendly and short.",
+          "Ask me first: when it costs more than 150 euros",
+        ].join("\n"),
+      },
     ]);
   });
 

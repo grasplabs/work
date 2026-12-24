@@ -70,30 +70,53 @@ company is what their company knows that may bear on this work, and skill is how
 
 /** The figures, links and accounts in `text` that stand nowhere in `given`. */
 const nowhereIn = (text: string, given: string): string[] =>
-  unfoundedIn(text, { ours: [given], mail: [], outside: [] }).flatMap(
-    ({ why, shown }) => (why === "nowhere" ? [shown] : [])
-  );
+  unfoundedIn(text, {
+    ours: [given],
+    mail: [],
+    outside: [],
+    exact: true,
+  }).flatMap(({ why, shown }) => (why === "nowhere" ? [shown] : []));
+
+/** Markdown ATX heading depth (`#1 ...` is not a heading), 0 for other lines. */
+const headingDepth = (line: string): number => {
+  const match = /^\s{0,3}(?<marks>#{1,6})(?:\s|$)/u.exec(line);
+  return match?.groups?.marks?.length ?? 0;
+};
 
 /**
  * `playbook` without the lines that state what stands nowhere in `said`, and
  * with those of `said` that it lost, before its first part. A heading that
- * goes takes its steps with it: they would count for the part before it.
+ * goes takes its steps and subheadings with it: they would count for the part
+ * before it.
  */
 const onlySaid = (playbook: string, said: string): string => {
-  let gone = false;
+  let skipped = 0;
   const lines = playbook.split("\n").filter((line) => {
-    const stands = nowhereIn(line, said).length === 0;
-    if (line.startsWith("#")) {
-      gone = !stands;
+    const depth = headingDepth(line);
+    if (depth > 0 && (skipped === 0 || depth <= skipped)) {
+      skipped = 0;
     }
-    return stands && !gone;
+    if (skipped > 0) {
+      return false;
+    }
+    const stands = nowhereIn(line, said).length === 0;
+    if (!stands && depth > 0) {
+      skipped = depth;
+    }
+    return stands;
   });
   const kept = lines.join("\n");
+  // Catch facts formed across line breaks (such as a split IBAN).
+  if (nowhereIn(kept, said).length > 0) {
+    throw teammateErrors.create("teammate.changed");
+  }
   const lost = said
     .split("\n")
     .filter((line) => nowhereIn(line, kept).length > 0);
-  const parts = lines.findIndex((line) => line.startsWith("#"));
-  return lines.toSpliced(parts, 0, ...lost).join("\n");
+  const parts = lines.findIndex((line) => headingDepth(line) > 0);
+  return lines
+    .toSpliced(parts === -1 ? lines.length : parts, 0, ...lost)
+    .join("\n");
 };
 
 /** What it is made of. The playbook comes last, as the model writes in this order and what it writes follows from the kind of work. */
