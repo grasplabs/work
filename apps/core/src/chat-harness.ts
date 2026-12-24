@@ -2945,8 +2945,8 @@ export class ChatHarness {
       compacted: false,
       queued: 0,
     };
-    // The turn's newest entry so far, until the next says whether it was
-    // cut off: a long turn's entries, its tools' output among them, are
+    // The turn's newest entry of `turnKinds` so far, until the next says
+    // whether it was cut off: a long turn's entries, its tools' output among them, are
     // never all held at once.
     let last: EntryRecord | undefined;
     const count = (entry: EntryRecord) => {
