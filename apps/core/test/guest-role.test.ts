@@ -15,7 +15,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { recallAs } from "../src/brain/index.ts";
 import { newTeam } from "./admin-teams.ts";
-import { invited, signedInGuest } from "./guests.ts";
+import { signedInGuest } from "./guests.ts";
 import { mockIdp } from "./idp.ts";
 import { interviewOf, openedFor } from "./interview-link.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
@@ -331,7 +331,7 @@ describe("a guest", { timeout: 60_000 }, () => {
   });
 
   it("stays a guest through a sign-in at the company's IdP with the address they were invited by, which gives them no session", async () => {
-    const guest = await invited(idp);
+    const guest = await signedInGuest(idp);
 
     const atIdp = await signIn(
       idp,

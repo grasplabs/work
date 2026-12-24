@@ -1,8 +1,8 @@
 import { defaultBackdrop } from "@grasp-os/shared/backdrop";
-import { guestRole } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { signedInGuest } from "./guests.ts";
 import { mockIdp } from "./idp.ts";
 import {
   openRpc,
@@ -124,10 +124,7 @@ describe("a person's own chat background", { timeout: 60_000 }, () => {
   it("is refused to a member removed since their session was read, and to a guest", async () => {
     const me = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
-    const guest = await signedInApi(idp, "user");
-    await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
-      .bind(guestRole, guest.userId)
-      .run();
+    const guest = await signedInGuest(idp);
     const { core: guestCore } = await openRpc(guest.session);
     const guestApi = guestCore.authenticate();
 

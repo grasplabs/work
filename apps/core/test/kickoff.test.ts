@@ -1,22 +1,16 @@
 import type { KickoffInput } from "@grasp-os/shared/kickoff";
 import { modelErrors } from "@grasp-os/shared/models";
-import { guestRole } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { defaultModelOf } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
+import { signedInGuest } from "./guests.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProviderFor, testModel } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedInApi,
-  signedInWithRole,
-} from "./sign-in.ts";
+import { auditedDuring, openRpc, outcome, signedInApi } from "./sign-in.ts";
 
 // The kickoff (GRA-318): staff bring in Grasp's first conversation with
 // the sponsor, it is read through the model gateway for what Stephen needs,
@@ -371,10 +365,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     const staff = adminKickoff();
     const { api: admin } = await signedInApi(idp, "admin");
     const { api: member } = await signedInApi(idp, "user");
-    const guest = await signedInWithRole(idp, "user");
-    await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
-      .bind(guestRole, guest.userId)
-      .run();
+    const guest = await signedInGuest(idp);
     const { core: guestCore } = await openRpc(guest.session);
     await answering(
       [
