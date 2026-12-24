@@ -76,17 +76,13 @@ export const homeSourceUses = (
       add(connectionId, "cursor", [`sync:${mailAfter.id}`]);
     }
   }
-  for (const decision of decisions) {
-    const { threadKey, entry } = decision;
+  for (const { threadKey, entry } of decisions) {
     const keys = entry
       ? entrySources(entry)
       : new Set(
           listed.get(threadKey)?.sources ??
             cached.get(threadKey)?.map(({ source }) => source)
         );
-    if (decision.verdict === "filtered") {
-      keys.add(`sync:${decision.filter.sourceId}`);
-    }
     add(threadKey, "decision", keys);
   }
   return uses;

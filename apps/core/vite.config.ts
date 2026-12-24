@@ -1,4 +1,3 @@
-import { generateKeyPairSync } from "node:crypto";
 import { builtinModules } from "node:module";
 
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
@@ -373,7 +372,7 @@ export const coreProject = (
           serviceBindings: {
             ...services,
             CONNECT_PROVIDERS: "connect-providers",
-            DECISION_CONNECT: "decision-connect",
+            SEARCH_CONNECT: "search-connect",
             ...(sandboxSocket === undefined
               ? {}
               : {
@@ -472,9 +471,9 @@ export const coreProject = (
               outboundService: "connect-providers",
             },
             {
-              // A separately approved deployment. The ordinary connect
-              // Worker above stays on its default (disabled) profile.
-              name: "decision-connect",
+              // A deployment with web search on. The ordinary connect Worker
+              // above has none.
+              name: "search-connect",
               modulesRoot: connectBundle,
               modules: connectModules(connectBundle),
               compatibilityDate: "2026-09-15",
@@ -488,16 +487,6 @@ export const coreProject = (
                 LINKUP_API_KEY: "test-search-key",
                 WEB_SEARCH_DAILY_MILLIDOLLARS: "100",
                 LINKUP_PROCESSING_POLICY: "standard",
-                VERTEX_DECISION_APPROVED: "true",
-                VERTEX_DECISION_PROJECT: "approved-project",
-                VERTEX_DECISION_SERVICE_ACCOUNT: JSON.stringify({
-                  type: "service_account",
-                  project_id: "approved-project",
-                  client_email: "service@example.test",
-                  private_key: generateKeyPairSync("rsa", {
-                    modulusLength: 2048,
-                  }).privateKey.export({ format: "pem", type: "pkcs8" }),
-                }),
                 CAPABILITY_SIGNING_KEY: capabilitySigningKey,
                 OPENAI_API_KEY: platformOpenAiKey,
                 TOKEN_ENCRYPTION_KEY: btoa("test-token-key-of-exactly-32-b!!"),

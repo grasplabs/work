@@ -8,7 +8,6 @@ import {
 } from "@grasp-os/shared/home-preferences";
 import type {
   HomeApi,
-  FilteredMail,
   HomePrepared,
   HomePreferences,
   OriginalEmail,
@@ -120,7 +119,6 @@ const Frame = ({ who }: { who: Identity }) => {
  */
 export const openHome = async ({
   items,
-  filtered,
   accounts = [],
   apps = [],
   requests = [],
@@ -157,7 +155,6 @@ export const openHome = async ({
 }: {
   items: WaitingItem[];
   discovery?: () => Promise<OpportunityDiscovery>;
-  filtered?: FilteredMail[];
   /** What core waits for before it marks an item done, by its ID. */
   beforeDismiss?: (itemId: string) => Promise<null>;
   beforeSnooze?: Promise<null>;
@@ -223,7 +220,6 @@ export const openHome = async ({
   setAside?: Record<string, HomeItemStateEntry>;
   who?: Identity;
   refuse?:
-    | "restoreFiltered"
     | "settle"
     | "reopen"
     | "approveBinding"
@@ -295,9 +291,7 @@ export const openHome = async ({
   // The reads of Home's choices still to fail, and the reads held after them.
   let failing = failReads;
   let heldReads = Promise.withResolvers<null>();
-  const restores: string[] = [];
   const asked = {
-    restores,
     starts,
     saves,
     muted,
@@ -521,18 +515,6 @@ export const openHome = async ({
       },
     },
     home: {
-      filtered: async () =>
-        await Promise.resolve(
-          (filtered ?? []).filter((message) => !restores.includes(message.id))
-        ),
-      restoreFiltered: async (id: string) => {
-        await Promise.resolve();
-        if (refusing === "restoreFiltered") {
-          refusing = undefined;
-          throw homePreferencesErrors.create("home.filtered_unavailable");
-        }
-        restores.push(id);
-      },
       preferences: async () => {
         await Promise.resolve();
         if (failReads > 0) {
@@ -951,18 +933,6 @@ export const rareAction = async (
   await untilShown('[role="menuitem"]');
   return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
     (item) => item.textContent.trim() === name
-  );
-};
-
-export const homeMenu = async (name: string) => {
-  const trigger = buttonIn(document, "Home menu");
-  trigger?.focus();
-  await press(trigger);
-  await untilShown('[role="menuitem"]');
-  await press(
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent.trim() === name
-    )
   );
 };
 

@@ -2159,10 +2159,6 @@ msgstr "{steps, plural, one {# paso observado} other {# pasos observados}}"
 msgid "{stuck, plural, one {# trigger can’t start it} other {# triggers can’t start it}}"
 msgstr "{stuck, plural, one {# disparador no puede iniciarlo} other {# disparadores no pueden iniciarlo}}"
 
-#: src/home/home-filtered.tsx
-msgid "{subject} is back on Home."
-msgstr "{subject} vuelve a aparecer en Inicio."
-
 #: src/activity/pending.tsx
 msgid "{subject}: {actions} on {object}"
 msgstr "{subject}: {actions} sobre {object}"
@@ -8317,10 +8313,6 @@ msgstr "No se pudo borrar"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "No se pudo borrar un archivo subido del Brain"
 
-#: src/home/home-filtered.tsx
-msgid "Couldn’t load filtered mail. Close this window and try again."
-msgstr "No se pudieron cargar los correos filtrados. Cierra esta ventana y vuelve a intentarlo."
-
 #: src/chat/more-chats.tsx
 msgid "Couldn't load more. Try again"
 msgstr "No se pudieron cargar más. Vuelve a intentarlo"
@@ -11421,11 +11413,6 @@ msgstr "Filtrar flujos de trabajo"
 msgid "Filter: {filtered}"
 msgstr "Filtro: {filtered}"
 
-#: src/home/home-corner.tsx
-#: src/home/home-filtered.tsx
-msgid "Filtered by Grasp"
-msgstr "Filtrado por Grasp"
-
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Finance and accounting"
@@ -13444,10 +13431,6 @@ msgstr "Inicio no pudo preparar tu resumen esta vez. Inténtalo de nuevo en un m
 #: src/error-words.ts
 msgid "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
 msgstr "Inicio ya no usa esta app. Actívala en las preferencias de Inicio o hazlo en la propia app."
-
-#: src/home/home-corner.tsx
-msgid "Home menu"
-msgstr "Menú de Inicio"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
@@ -15537,7 +15520,6 @@ msgstr "Cargando tus skills…"
 #: src/drafts/publish-popover.tsx
 #: src/frame/page-states.tsx
 #: src/frame/ui-words.tsx
-#: src/home/home-filtered.tsx
 #: src/home/home-pending.tsx
 #: src/settings/erasures.tsx
 #: src/settings/stephen-card.tsx
@@ -15780,10 +15762,6 @@ msgstr "Explorando {topic}"
 #: src/chat/working-words.tsx
 msgid "Looking up {topic}"
 msgstr "Buscando {topic}"
-
-#: src/home/home-filtered.tsx
-msgid "Looks routine, with no action needed."
-msgstr "Parece un mensaje rutinario que no requiere ninguna acción."
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/step-inspector.tsx
@@ -16235,10 +16213,6 @@ msgctxt "a conversation's messages"
 msgid "Messages"
 msgstr "Mensajes"
 
-#: src/home/home-filtered.tsx
-msgid "Messages from the last 14 days. Your mailbox stays unchanged."
-msgstr "Mensajes de los últimos 14 días. Tu buzón no cambia."
-
 #: ../research/client/info.tsx
 #: ../research/client/site.tsx
 msgid "Methodology"
@@ -16571,10 +16545,6 @@ msgctxt "puts someone on an email's To, Cc or Bcc line"
 msgid "Move to {name}"
 msgstr "Mover a «{name}»"
 
-#: src/home/home-filtered.tsx
-msgid "Move to Home"
-msgstr "Mover a Inicio"
-
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Move up"
 msgstr "Subir"
@@ -16842,10 +16812,6 @@ msgstr "Te necesita"
 #: src/workflows/rule-editor.tsx
 msgid "Never"
 msgstr "Nunca"
-
-#: src/home/home-filtered.tsx
-msgid "Never filter this sender"
-msgstr "No filtrar nunca a este remitente"
 
 #: src/workflows/canvas/step-summaries.ts
 msgid "Never runs after “{stop}”"
@@ -17321,10 +17287,6 @@ msgstr "Sin coincidencias"
 #: src/apps/app-code.tsx
 msgid "No matching files"
 msgstr "No hay archivos que coincidan"
-
-#: src/home/home-filtered.tsx
-msgid "No messages were filtered."
-msgstr "No se ha filtrado ningún mensaje."
 
 #: src/chat/dictation.ts
 msgid "No microphone was found."
@@ -19206,10 +19168,6 @@ msgstr "Abrir enlace"
 #: src/pages/call-failed.tsx
 msgid "Open Live"
 msgstr "Abrir En vivo"
-
-#: src/home/home-filtered.tsx
-msgid "Open original"
-msgstr "Abrir original"
 
 #: src/drafts/share-with-team.tsx
 msgid "Open Publish to see what’s holding it up."

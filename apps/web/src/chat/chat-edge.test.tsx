@@ -251,11 +251,7 @@ const renderFrame = async ({
             {withTune ? (
               <HomeCorner
                 canLook={undefined}
-                canReview={false}
                 looking={false}
-                onFiltered={() => {
-                  // No-op in test.
-                }}
                 onLookAgain={() => {
                   // No-op in test.
                 }}

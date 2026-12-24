@@ -337,7 +337,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "home.invalid_recipients": msg`Check who your reply goes to: at least one in To, each a full address, each once.`,
   "home.recipient_not_allowed": msg`Your reply can only go to people in this conversation. Remove anyone else, or write to them from your mailbox.`,
   "home.sender_required": msg`A reply with files also goes to whoever wrote to you. Add them to To, or remove the files.`,
-  "home.filtered_unavailable": msg`This message is no longer available. Check your mailbox.`,
+  "home.mail_gone": msg`This message is no longer available. Check your mailbox.`,
   "home.thread_moved": msg`This conversation changed since the reply was written. Look again before you answer.`,
   "home.slot_taken": msg`A time in your reply is no longer free in your calendar. Change it, or send it anyway.`,
   "home.calendar_unread": msg`Your calendar couldn't be checked for the times in your reply. Try again, or send it anyway.`,

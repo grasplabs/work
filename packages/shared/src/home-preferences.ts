@@ -80,8 +80,7 @@ export const homePreferencesErrors = defineErrorFamily({
   // Microsoft addresses a reply with files to the original sender anyway.
   "home.sender_required":
     "A reply with files also goes to whoever wrote to you. Add them to To, or remove the files.",
-  "home.filtered_unavailable":
-    "This message is no longer available. Check your mailbox.",
+  "home.mail_gone": "This message is no longer available. Check your mailbox.",
   // What the person saw on the card is no longer so: a newer message came,
   // it was answered elsewhere, or a reply would go to other people.
   "home.thread_moved":
@@ -228,8 +227,7 @@ export const homeBriefLimits = {
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
-// Rebuild cached cards using the Brain's structured mail and calendar facts.
-export const homeBriefFormat = 11;
+export const homeBriefFormat = 12;
 
 /** An invitation answer on a meeting card (null on an attendee when unreported). */
 export const briefResponseSchema = z.enum(syncResponses);
@@ -698,20 +696,8 @@ export interface HomeMutedSimilar {
   updatedAt: string;
 }
 
-/** Read on demand. The opaque receipt names just one filtered source version. */
-export interface FilteredMail {
-  id: string;
-  sender: string;
-  subject: string;
-  at: string;
-  reason: "routine";
-}
-
 /** The signed-in person's Home. */
 export interface HomeApi {
-  filtered: () => Promise<FilteredMail[]>;
-  openFiltered: (id: string) => Promise<string>;
-  restoreFiltered: (id: string) => Promise<void>;
   rewriteDraft: (
     input: z.input<typeof rewriteDraftSchema>
   ) => Promise<z.output<typeof rewriteResultSchema>>;
@@ -776,7 +762,7 @@ export interface HomeApi {
    * The mail a card answers, read when the person opens it: refused once
    * the card is of another state (`home.thread_moved`), Home no longer uses
    * its mailbox (`home.app_off`) or the mail can't be read as the card
-   * weighed it (`home.filtered_unavailable`).
+   * weighed it (`home.mail_gone`).
    */
   originalEmail: (
     input: z.input<typeof originalEmailSchema>

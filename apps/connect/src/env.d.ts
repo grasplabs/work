@@ -7,11 +7,6 @@ interface __BaseEnv_Env {
   LINKUP_PROCESSING_POLICY?: string;
   /** Per organization, a positive UTC daily budget opts in to web search. */
   WEB_SEARCH_DAILY_MILLIDOLLARS?: string;
-  /** Per organization, absent until explicitly approved for US Decisions. */
-  VERTEX_DECISION_APPROVED?: string;
-  VERTEX_DECISION_PROJECT?: string;
-  /** Service account JSON, held only by connect. */
-  VERTEX_DECISION_SERVICE_ACCOUNT?: string;
   /** Only while rotating: the capability key core signed with before. */
   CAPABILITY_SIGNING_KEY_PREVIOUS?: string;
   /**

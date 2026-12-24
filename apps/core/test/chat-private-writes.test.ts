@@ -328,7 +328,7 @@ describe("App writes held in one chat", () => {
       await chooseOwnAi();
       const restore = await setObjectEnv(object, {
         RUNTIME_PROFILE: "cloudflare",
-        CONNECT: testBinding("DECISION_CONNECT"),
+        CONNECT: testBinding("SEARCH_CONNECT"),
       });
       try {
         await notes.ask("Amsterdam weather");

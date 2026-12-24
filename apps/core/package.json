@@ -37,7 +37,6 @@
     "db:generate": "drizzle-kit generate --config src/db/core/drizzle.config.ts && drizzle-kit generate --config src/db/workspace/drizzle.config.ts && drizzle-kit generate --config src/db/chat/drizzle.config.ts && drizzle-kit generate --config src/db/audit-log/drizzle.config.ts && drizzle-kit generate --config src/db/onboarding/drizzle.config.ts && drizzle-kit generate --config src/db/data-store/drizzle.config.ts && drizzle-kit generate --config src/db/draft-store/drizzle.config.ts && drizzle-kit generate --config src/db/teammate/drizzle.config.ts"
   },
   "dependencies": {
-    "@ai-sdk/google": "catalog:",
     "@better-auth/sso": "catalog:",
     "@chat-adapter/slack": "catalog:",
     "@chat-adapter/teams": "catalog:",
@@ -58,7 +57,6 @@
     "@jridgewell/trace-mapping": "catalog:",
     "@modelcontextprotocol/sdk": "catalog:",
     "@orama/orama": "catalog:",
-    "ai": "catalog:",
     "better-auth": "catalog:",
     "capnweb": "catalog:",
     "chat": "catalog:",

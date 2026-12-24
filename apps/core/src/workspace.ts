@@ -23,8 +23,6 @@ import { authErrors, internalErrors } from "@grasp-os/shared/errors";
 import {
   hasDraft,
   homeBriefSchema,
-  homeBriefLimits,
-  replyBriefEntrySchema,
   homePreferencesErrors,
   homePreferencesLimits,
   homePreferencesSchema,
@@ -58,7 +56,6 @@ import {
   eq,
   gt,
   inArray,
-  like,
   lt,
   lte,
   isNotNull,
@@ -120,7 +117,6 @@ import {
   homeBriefAutoMinIntervalMs,
   homeBriefMailWindowMs,
   homeBriefThreadDecisionSchema,
-  restoredPrefix,
   homeCardClaimMs,
   homeCardStateOf,
 } from "./home-brief-cache.ts";
@@ -2642,8 +2638,6 @@ export class Workspace extends CoreObject {
    * `home_item_state` stores only the keyed digest.
    */
   async homeBriefForFeed(personId: string): Promise<{
-    hasFilteredMail?: boolean;
-    restored?: string[];
     brief: HomeBrief | null;
     making: boolean;
     entries: {
@@ -2677,11 +2671,7 @@ export class Workspace extends CoreObject {
         };
       })
     );
-    const hasFilteredMail = this.#filteredMail(personId).some(
-      ({ filter }) =>
-        Date.parse(filter.at) >= Date.now() - homeBriefMailWindowMs
-    );
-    return { ...kept, entries, hasFilteredMail };
+    return { ...kept, entries };
   }
 
   async expireHomeAttachments(now: number): Promise<void> {
@@ -2808,7 +2798,7 @@ export class Workspace extends CoreObject {
   ): Promise<HomeCard[]> {
     this.#ownPersonal(personId);
     const wanted = new Set(itemIds);
-    const { brief, restored } = await this.homeBrief(personId);
+    const { brief } = await this.homeBrief(personId);
     const cards = await Promise.all(
       (brief?.entries ?? []).map(async (entry): Promise<HomeCard[]> => {
         const itemId = await this.#briefItemId(entry.key);
@@ -2817,15 +2807,7 @@ export class Workspace extends CoreObject {
         }
         const state = await homeCardStateOf(entry);
         return [
-          {
-            itemId,
-            entry,
-            state,
-            ...this.#preparedFor(entry.key, state),
-            ...(restored?.includes(entry.key) === true
-              ? { restored: true }
-              : {}),
-          },
+          { itemId, entry, state, ...this.#preparedFor(entry.key, state) },
         ];
       })
     );
@@ -3007,45 +2989,33 @@ export class Workspace extends CoreObject {
     personId: string,
     day: string,
     microDollars: number,
-    limit: number | null,
-    decision = 0
-  ): false | { decision: number } {
+    limit: number | null
+  ): boolean {
     this.#ownPersonal(personId);
-    const triage = z.int().min(0).parse(microDollars);
-    const optional = z.int().min(0).parse(decision);
-    return this.ctx.storage.transactionSync(
-      (): false | { decision: number } => {
-        if (
-          this.#db.select({ id: homeBriefs.id }).from(homeBriefs).get() ===
-          undefined
-        ) {
-          return limit === null ? { decision: 0 } : false;
-        }
-        const spent = this.homeSpendOn(personId, day);
-        // A model with no list price reserves nothing, and stops there too.
-        if (limit !== null && (spent >= limit || spent + triage > limit)) {
-          return false;
-        }
-        // Leave the entire ordinary call covered even if every decision fails.
-        const admitted =
-          limit !== null && spent + triage + optional <= limit ? optional : 0;
-        const reserved = triage + admitted;
-        // An observation uses YYYY-MM-DD:shadow. Only ordinary reservations
-        // advance the day, clearing both lanes for earlier dates together.
-        if (!day.endsWith(":shadow")) {
-          this.#db.delete(homeSpend).where(lt(homeSpend.day, day)).run();
-        }
-        this.#db
-          .insert(homeSpend)
-          .values({ day, microDollars: reserved })
-          .onConflictDoUpdate({
-            target: homeSpend.day,
-            set: { microDollars: sql`${homeSpend.microDollars} + ${reserved}` },
-          })
-          .run();
-        return { decision: admitted };
+    const reserved = z.int().min(0).parse(microDollars);
+    return this.ctx.storage.transactionSync((): boolean => {
+      if (
+        this.#db.select({ id: homeBriefs.id }).from(homeBriefs).get() ===
+        undefined
+      ) {
+        return limit === null;
       }
-    );
+      const spent = this.homeSpendOn(personId, day);
+      // A model with no list price reserves nothing, and stops there too.
+      if (limit !== null && (spent >= limit || spent + reserved > limit)) {
+        return false;
+      }
+      this.#db.delete(homeSpend).where(lt(homeSpend.day, day)).run();
+      this.#db
+        .insert(homeSpend)
+        .values({ day, microDollars: reserved })
+        .onConflictDoUpdate({
+          target: homeSpend.day,
+          set: { microDollars: sql`${homeSpend.microDollars} + ${reserved}` },
+        })
+        .run();
+      return true;
+    });
   }
 
   /**
@@ -3236,7 +3206,6 @@ export class Workspace extends CoreObject {
   #keptBrief(personId: string): {
     brief: HomeBrief | null;
     making: boolean;
-    restored?: string[];
   } {
     this.#ownPersonal(personId);
     const row = this.#db
@@ -3256,28 +3225,7 @@ export class Workspace extends CoreObject {
     try {
       const parsed = homeBriefSchema.safeParse(JSON.parse(row.brief));
       if (parsed.success) {
-        // Internal only. A source-backed restoration must be checked on
-        // every read, including while the next brief is still running.
-        const restored = this.#db
-          .select({ key: homeBriefThreads.threadKey })
-          .from(homeBriefThreads)
-          .where(
-            and(
-              eq(homeBriefThreads.verdict, "reply"),
-              inArray(
-                homeBriefThreads.threadKey,
-                parsed.data.entries.map((entry) => entry.key)
-              ),
-              like(homeBriefThreads.fingerprint, `${restoredPrefix}%`)
-            )
-          )
-          .all()
-          .map(({ key }) => key);
-        return {
-          brief: parsed.data,
-          making,
-          ...(restored.length ? { restored } : {}),
-        };
+        return { brief: parsed.data, making };
       }
     } catch {
       // Read as none below.
@@ -3295,26 +3243,12 @@ export class Workspace extends CoreObject {
    */
   async homeBriefThreads(personId: string): Promise<HomeBriefThreadDecision[]> {
     await this.#reconcileHome(personId);
-    return this.#threadDecisions(personId, false);
-  }
-
-  #threadDecisions(
-    personId: string,
-    filteredOnly: boolean
-  ): HomeBriefThreadDecision[] {
     this.#ownPersonal(personId);
     const cutoff = new Date(Date.now() - homeBriefMailWindowMs);
     const rows = this.#db
       .select()
       .from(homeBriefThreads)
-      .where(
-        and(
-          gt(homeBriefThreads.updatedAt, cutoff),
-          filteredOnly
-            ? like(homeBriefThreads.fingerprint, "filtered:%")
-            : undefined
-        )
-      )
+      .where(gt(homeBriefThreads.updatedAt, cutoff))
       .all();
     const cached: HomeBriefThreadDecision[] = [];
     for (const row of rows) {
@@ -3323,21 +3257,12 @@ export class Workspace extends CoreObject {
           row.verdict === "reply" && row.entryJson !== null
             ? JSON.parse(row.entryJson)
             : null;
-        const candidate =
-          entry !== null && typeof entry === "object" && "filter" in entry
-            ? {
-                threadKey: row.threadKey,
-                fingerprint: row.fingerprint,
-                verdict: "filtered",
-                filter: entry.filter,
-                entry: null,
-              }
-            : {
-                threadKey: row.threadKey,
-                fingerprint: row.fingerprint,
-                verdict: row.verdict,
-                entry,
-              };
+        const candidate = {
+          threadKey: row.threadKey,
+          fingerprint: row.fingerprint,
+          verdict: row.verdict,
+          entry,
+        };
         const parsed = homeBriefThreadDecisionSchema.safeParse(candidate);
         if (parsed.success) {
           cached.push(parsed.data);
@@ -3347,75 +3272,6 @@ export class Workspace extends CoreObject {
       }
     }
     return cached;
-  }
-
-  /** A successful read also confirms this Workspace understands recovery. */
-  async filteredHomeMail(personId: string) {
-    await this.#reconcileHome(personId);
-    return this.#filteredMail(personId);
-  }
-
-  #filteredMail(personId: string) {
-    return this.#threadDecisions(personId, true).filter(
-      (item) => item.verdict === "filtered"
-    );
-  }
-
-  /** A restore consumes one receipt and fences every earlier refresh, even
-   * one already waiting to publish. Neither the brief nor its cache can
-   * change between the receipt check and the write. */
-  async restoreHomeMail(
-    personId: string,
-    id: string,
-    value: unknown,
-    choices: number
-  ): Promise<void> {
-    await this.#reconcileHome(personId);
-    const entry = replyBriefEntrySchema.parse(value);
-    this.ctx.storage.transactionSync(() => {
-      const current = this.#filteredMail(personId).find(
-        (item) => item.filter.id === id
-      );
-      const { brief } = this.#keptBrief(personId);
-      if (
-        !brief ||
-        !current ||
-        current.threadKey !== entry.key ||
-        current.filter.connectionId !== entry.cites[0]?.connectionId ||
-        Date.parse(current.filter.at) !== Date.parse(entry.latestAt) ||
-        current.filter.version !== entry.version ||
-        entry.cites[0]?.key !== `sync:${current.filter.sourceId}` ||
-        this.#keptHomePreferences().version !== choices
-      ) {
-        throw homePreferencesErrors.create("home.filtered_unavailable");
-      }
-      const entries = [
-        entry,
-        ...brief.entries.filter((other) => other.key !== entry.key),
-      ].slice(0, homeBriefLimits.maxEntries);
-      this.#db.run(sql`INSERT OR IGNORE INTO home_sources (source, item, kind)
-        SELECT source, item, 'entry' FROM home_sources WHERE item = ${entry.key} AND kind = 'decision'`);
-      this.#db
-        .update(homeBriefs)
-        .set({
-          claim: null,
-          claimedAt: null,
-          madeBy: id,
-          brief: JSON.stringify({ ...brief, entries }),
-        })
-        .where(eq(homeBriefs.id, 1))
-        .run();
-      this.#db
-        .update(homeBriefThreads)
-        .set({
-          verdict: "reply",
-          fingerprint: restoredPrefix + id,
-          entryJson: JSON.stringify(entry),
-          updatedAt: new Date(),
-        })
-        .where(eq(homeBriefThreads.threadKey, entry.key))
-        .run();
-    });
   }
 
   /**
@@ -3621,20 +3477,12 @@ export class Workspace extends CoreObject {
           return "lapsed";
         }
         const updatedAt = new Date();
-        for (const decision of decisions) {
-          const { threadKey, fingerprint } = decision;
-          const payload =
-            decision.verdict === "filtered"
-              ? { filter: decision.filter }
-              : decision.entry;
+        for (const { threadKey, fingerprint, verdict, entry } of decisions) {
           const values = {
             fingerprint,
+            verdict,
+            entryJson: entry === null ? null : JSON.stringify(entry),
             updatedAt,
-            verdict:
-              decision.verdict === "filtered"
-                ? ("reply" as const)
-                : decision.verdict,
-            entryJson: payload === null ? null : JSON.stringify(payload),
           };
           this.#db
             .insert(homeBriefThreads)

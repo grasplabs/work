@@ -12,7 +12,6 @@ import { workspace } from "./durable-objects.ts";
 import type { HomeCard } from "./home-brief-cache.ts";
 import { messageAsWeighed } from "./home-brief.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
-import { visibleCards } from "./home-drafts.ts";
 import { mailBodyMax } from "./home-mail-text.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
@@ -29,14 +28,13 @@ export const ownCard = async (
   person: Identity,
   itemId: string
 ): Promise<HomeCard> => {
-  const [stored, { enabled }] = await Promise.all([
+  const [[card], { enabled }] = await Promise.all([
     workspace(env, personalWorkspaceId(person.userId)).homeCards(
       person.userId,
       [itemId]
     ),
     homeConnectionsOf(env, person),
   ]);
-  const [card] = await visibleCards(env, person, stored);
   if (card === undefined) {
     throw homePreferencesErrors.create("home.thread_moved");
   }
@@ -69,7 +67,7 @@ export const originalEmailOf = async (
   });
   const weighed = read === null ? null : await messageAsWeighed(entry, read);
   if (read === null || weighed === null) {
-    throw homePreferencesErrors.create("home.filtered_unavailable");
+    throw homePreferencesErrors.create("home.mail_gone");
   }
   return { text: weighed.text, truncated: read.body.length > mailBodyMax };
 };

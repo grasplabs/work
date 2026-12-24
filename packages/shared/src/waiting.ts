@@ -449,8 +449,6 @@ export interface WaitingBriefMeta {
   madeAt: string | null;
   /** How many "Don't show me" topics the person currently keeps (0..20). */
   muteRuleCount: number;
-  /** The pilot is enabled or the person still has receipts to review. */
-  canReviewFiltered?: boolean;
   /** Personal enabled connections whose mail or calendar sync is stale or failing. */
   syncIssues: BriefSyncIssue[];
 }

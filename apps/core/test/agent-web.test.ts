@@ -61,7 +61,7 @@ const enableWebSearch = async (
   await chooseOwnAi();
   return await setObjectEnv(object, {
     RUNTIME_PROFILE: "cloudflare",
-    CONNECT: testBinding("DECISION_CONNECT"),
+    CONNECT: testBinding("SEARCH_CONNECT"),
     ...overrides,
   });
 };
@@ -883,7 +883,7 @@ describe("web search in a personal chat", () => {
           ? (shown.webSources ?? []).map((source) => source.icon ?? "")
           : [];
       });
-      const connect = testBinding("DECISION_CONNECT");
+      const connect = testBinding("SEARCH_CONNECT");
       if (!isConnect(connect)) {
         throw new Error("Missing test Connect");
       }

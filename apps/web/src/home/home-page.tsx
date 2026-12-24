@@ -29,7 +29,6 @@ import { HomeCorner } from "./home-corner.tsx";
 import { useDeparted } from "./home-departed.ts";
 import { HomeDoneShutter } from "./home-done-shutter.tsx";
 import type { ShutterMode } from "./home-done-shutter.tsx";
-import { FilteredDialog } from "./home-filtered.tsx";
 import { HomeGone, useGone } from "./home-gone.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
 import { countOpenHomeItems } from "./home-items.ts";
@@ -238,7 +237,6 @@ export const HomePage = ({
   const column = useRef<HTMLDivElement>(null);
   const after = useRef<HTMLDivElement>(null);
   const cardsBox = useRef<HTMLDivElement>(null);
-  const [filtered, setFiltered] = useState(false);
   const [dialog, setDialog] = useState({ open: false, round: 0 });
   const tune = () => {
     setDialog(({ round }) => ({ open: true, round: round + 1 }));
@@ -667,24 +665,10 @@ export const HomePage = ({
       <HomeCorner
         canLook={read.feed.brief?.canMake}
         looking={look.looking}
-        canReview={read.feed.brief?.canReviewFiltered === true}
-        onFiltered={() => {
-          setFiltered(true);
-        }}
         onLookAgain={() => {
           look.lookAgain();
         }}
         onTune={tune}
-      />
-      <FilteredDialog
-        key={identity.userId}
-        open={filtered}
-        onClose={() => {
-          setFiltered(false);
-        }}
-        onChange={() => {
-          void router.invalidate();
-        }}
       />
       {/* What was done with a card or Home's preferences, for a screen
           reader: the card says it too. Each saying is a new node, so the
