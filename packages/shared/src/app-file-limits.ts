@@ -172,8 +172,13 @@ const unpadded = (name: string): string =>
  * page (`activeExtensions`) ends in `.txt` as well.
  */
 export const madeFileNameOf = (name: string): string => {
+  // The page's own text, of any length: cut before it is cleaned, as
+  // `unpadded` takes ever longer over a long one.
   const cleaned = unpadded(
-    name.toWellFormed().replaceAll(allNotInFileName, "")
+    name
+      .slice(0, 5 * fileLimits.nameLength)
+      .toWellFormed()
+      .replaceAll(allNotInFileName, "")
   );
   // Cut to length first, and unpadded again: what is left is the
   // extension saved.
