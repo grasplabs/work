@@ -2173,10 +2173,9 @@ export class Onboarding extends CoreObject {
 
   /**
    * Writes who works where, in the caller's transaction. Whoever left the
-   * list keeps nothing, and a team taken off no moment of its own in the
-   * plan (`#lateTeams`), where a team new on it starts as late only once
-   * the list is confirmed (`#confirmed`);
-   * whoever moved, or is new, in a team with a map is asked about its work
+   * list keeps nothing, and a team taken off it loses its own moment in the
+   * plan (`#lateTeams`): a new team starts as a late one only once the list
+   * is confirmed (`#confirmed`). Whoever moved, or is new, in a team with a map is asked about its work
    * (`#askNewcomers`). Returns how many left, and whose interviews it
    * erased (`#erase`), for `#afterForget`. An address kept out goes on
    * no entry, and an entry newly given one is erased as its person was
