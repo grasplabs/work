@@ -16,6 +16,8 @@ interface Fact {
   kind: "link" | "account" | "money" | "percent" | "other";
   /** The same however it is laid out: "1.250,00", "1,250.00" and "1250". */
   key: string;
+  /** The time a bare dot number ("9.00", "16.30") can also mean. */
+  asTime?: string;
   /** As it stands in the text. */
   shown: string;
   /** What it comes to, for what can be reckoned with. */
@@ -53,6 +55,18 @@ const numberKey = (figures: string): string => {
   return digits.length > 15 ? digits : String(valueOf(figures));
 };
 const timeKey = (hour: number, minute = "00") => `${hour}:${minute}`;
+const dotTime = new RegExp(
+  String.raw`^(?<at>${clock})\.(?<sharp>[0-5]\d)$`,
+  "u"
+);
+const asDotTime = (figures: string): string | undefined => {
+  const { at, sharp } = dotTime.exec(figures)?.groups ?? {};
+  return at === undefined ? undefined : timeKey(Number(at), sharp);
+};
+const inKnown = (
+  { key, asTime }: Pick<Fact, "key" | "asTime">,
+  known: ReadonlySet<string>
+) => known.has(key) || (asTime !== undefined && known.has(asTime));
 
 /** An IBAN, often written in fours, in letters of one case: a word after it is no part of it. */
 const iban = (letter: string) =>
@@ -144,7 +158,7 @@ const patterns: [RegExp, Read][] = [
     /(?<!\d)(?:(?<year>\d{4})[-/.]\d{1,2}[-/.](?<day>\d{1,2})|(?<first>\d{1,2})[-/.]\d{1,2}[-/.](?<last>\d{4}|\d{2}))(?!\d)/gu,
     (_, { year, day, first, last = "" }) => [
       { kind: "other", key: numberKey(day ?? first ?? "") },
-      { kind: "other", key: year ?? `20${last.slice(-2)}` },
+      { kind: "other", key: year ?? (last.length === 4 ? last : `20${last}`) },
     ],
   ],
   [
@@ -182,7 +196,7 @@ const patterns: [RegExp, Read][] = [
       [
         String.raw`(?<!\d)(?<half>${clock})(?:[:.](?<past>[0-5]\d))?\s?(?<noon>[ap])(?:m(?!\p{L})|\.m\.)`,
         String.raw`(?<!\d)(?<hour>${clock})(?:[:.](?<minute>[0-5]\d))?\s?(?:uur|uhr|h)(?!\p{L})(?:\s?(?<french>[0-5]\d)(?!\d))?`,
-        String.raw`(?<!\d)(?<at>${clock})[:.](?<sharp>[0-5]\d)(?![.,]?\d)`,
+        String.raw`(?<!\d)(?<at>${clock}):(?<sharp>[0-5]\d)(?![.,]?\d)`,
       ].join("|"),
       "giu"
     ),
@@ -202,14 +216,18 @@ const patterns: [RegExp, Read][] = [
   // Shown with what it counts or numbers: "5 working", "R-17".
   [
     /(?<=(?<name>\p{L}{1,9}-)?)(?<figures>(?<!\d)\d{1,3}(?: \d{3})+(?!\d)|\d+(?:[.,'’]\d+)*)(?=(?<unit>[ -]\p{L}+)?)/gu,
-    (_, { name = "", figures = "", unit = "" }) => [
-      {
-        kind: "other",
-        key: numberKey(figures),
-        shown: `${name}${figures}${unit}`,
-        value: valueOf(figures),
-      },
-    ],
+    (_, { name = "", figures = "", unit = "" }) => {
+      const asTime = name === "" ? asDotTime(figures) : undefined;
+      return [
+        {
+          kind: "other",
+          key: numberKey(figures),
+          ...(asTime === undefined ? {} : { asTime }),
+          shown: `${name}${figures}${unit}`,
+          value: valueOf(figures),
+        },
+      ];
+    },
   ],
 ];
 
@@ -273,13 +291,16 @@ const writtenIn = (text: string): number[] =>
 const knownIn = (texts: readonly string[]): Set<string> => {
   const known = new Set<string>();
   for (const text of texts) {
-    for (const { kind, key, value } of factsOf(text)) {
+    for (const { kind, key, asTime, value } of factsOf(text)) {
       known.add(key);
+      if (asTime !== undefined) {
+        known.add(asTime);
+      }
       if (kind === "link" && !key.includes("@")) {
         known.add(key.replace(/[/?#].*$/su, ""));
       }
       // The first hour of "10-18 h" is a number alone.
-      if (value !== undefined && value <= 24) {
+      if (value !== undefined && Number.isInteger(value) && value <= 24) {
         known.add(timeKey(value));
       }
     }
@@ -386,19 +407,20 @@ export const unfoundedIn = (
       ]),
     ].filter((count) => Number.isInteger(count) && count > 1 && count <= 100),
   };
-  const whyNot = ({ kind, key, value }: Fact): Note["why"] | null => {
+  const whyNot = (fact: Fact): Note["why"] | null => {
+    const { kind, value } = fact;
     if (
-      own.has(key) ||
+      inKnown(fact, own) ||
       // The day of the month is no price.
-      (kind !== "money" && nameable.has(key)) ||
+      (kind !== "money" && inKnown(fact, nameable)) ||
       (kind === "money" && value !== undefined && addsUp(value, parts))
     ) {
       return null;
     }
-    if (theirs.has(key)) {
+    if (inKnown(fact, theirs)) {
       return theirsAlone.has(kind) ? "outsider" : null;
     }
-    return others.has(key) ? "outsider" : "nowhere";
+    return inKnown(fact, others) ? "outsider" : "nowhere";
   };
   const found = facts.flatMap((fact): Note[] => {
     const why = whyNot(fact);
@@ -411,7 +433,7 @@ export const unfoundedIn = (
     .filter(
       (sentence) =>
         saysDone.test(sentence) &&
-        !factsOf(sentence).some(({ key }) => own.has(key))
+        !factsOf(sentence).some((fact) => inKnown(fact, own))
     )
     .map((sentence): Note => ({
       why: "done",
