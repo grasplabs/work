@@ -14,7 +14,8 @@ import { z } from "zod";
 import { checkCompanyEvidence } from "./company-evidence.ts";
 import type { Pin } from "./company-evidence.ts";
 import { tellsOf } from "./home-drafts.ts";
-import { wordsIn } from "./teammate-writing.ts";
+import type { Found } from "./teammate-lookup.ts";
+import { linesOf, wordsIn } from "./teammate-writing.ts";
 import type { Reference } from "./teammate-writing.ts";
 
 // What a reviewer's correction teaches: one line of the playbook, worked out
@@ -336,6 +337,7 @@ export interface Corrected {
   subject: string;
   task: string;
   files: Pick<Reference, "text">[];
+  found: Found | undefined;
   pins: Pin[];
   typed: string[];
   written: string;
@@ -345,7 +347,17 @@ export interface Corrected {
 const heard = async (
   env: Env,
   owner: string,
-  { contact, subject, task, files, pins, typed, written, sent }: Corrected
+  {
+    contact,
+    subject,
+    task,
+    files,
+    found,
+    pins,
+    typed,
+    written,
+    sent,
+  }: Corrected
 ) => {
   const { state, evidence } = await checkCompanyEvidence(env, owner, pins);
   if (state !== "current") {
@@ -355,6 +367,7 @@ const heard = async (
     subject,
     task,
     ...[...files, ...evidence].map(({ text }) => text),
+    ...(found === undefined ? [] : [linesOf(found)]),
   ].join("\n");
   const foreign = foreignTo(theirs);
   const correction = correctionOf({ typed, written, sent, foreign });
