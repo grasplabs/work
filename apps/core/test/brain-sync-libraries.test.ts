@@ -39,6 +39,7 @@ import {
   claimStatement,
   clockAt,
   connectSharedLibraries,
+  deleteItemsStatement,
   finds,
   idp,
   markerOf,
@@ -710,6 +711,44 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
         before: { plan: true, notes: true },
         erased: { plan: false, notes: false, changed: false },
         readAgain: { plan: true, notes: false, changed: true },
+      });
+    }
+  );
+
+  it(
+    "counts each file an admin's erase takes out once, though a run stopped part-way",
+    setUpTime,
+    async () => {
+      const { admin, connectionId } = await pickedLibrary();
+      await settle(connectionId);
+      await admin.api.connections.eraseBrainReads(connectionId);
+      let stopped = false;
+      await runOnce(
+        connectionId,
+        interleaving(
+          { pattern: deleteItemsStatement, bound: connectionId },
+          async () => {
+            stopped = true;
+            await Promise.reject(new Error("Stopped by the test"));
+          }
+        )
+      );
+      const left = await heldOf(connectionId);
+      await settle(connectionId);
+      await completeOwedErasures(env);
+
+      expect({
+        stopped,
+        left: left.length,
+        erasure: await env.DB.prepare(
+          "SELECT erasing, erased FROM connection_brain_erasures WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .first(),
+      }).toStrictEqual({
+        stopped: true,
+        left: 2,
+        erasure: { erasing: 0, erased: 2 },
       });
     }
   );

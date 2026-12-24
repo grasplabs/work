@@ -180,6 +180,46 @@ describe("erasing a person's OneDrive sync", () => {
   );
 
   it(
+    "applies other people's changes in a run that a large disconnected drive's erase would fill",
+    setUpTime,
+    async () => {
+      const [owner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const large = await oneDrivePages(owner);
+      large.offer(
+        Array.from({ length: 200 }, (_, index) =>
+          fileOf(`file-${index}`, `Plan ${markerOf()}`, tenant)
+        )
+      );
+      await run(large.box);
+      const theirs = await oneDrivePages(colleague);
+      const marker = markerOf();
+      theirs.offer([fileOf("shared", `Shared ${marker}`)]);
+      await run(theirs.box);
+      await owner.api.connections.disconnect(large.connectionId);
+      await drainAuditOutboxes(env);
+      theirs.offer([], ["shared"]);
+
+      later(pollMs);
+      vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
+      await runSync(theirs.box.given, { left: 200 });
+      vi.useRealTimers();
+      const left = await env.DB.prepare(
+        "SELECT count(*) AS count FROM brain_sync_items WHERE connection_id = ?"
+      )
+        .bind(large.connectionId)
+        .first<number>("count");
+
+      expect({
+        found: await finds(colleague.userId, marker),
+        erasing: Number(left) > 0,
+      }).toStrictEqual({ found: false, erasing: true });
+    }
+  );
+
+  it(
     "erases everything a connection synced once it is disconnected, its own and the shared store's",
     setUpTime,
     async () => {
