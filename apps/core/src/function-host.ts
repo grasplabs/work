@@ -1678,6 +1678,10 @@ const stagingFor = (
   };
   let refused: Error | undefined;
   const stage = async (request: unknown): Promise<unknown> => {
+    // One refused already fails the mutation: no more is validated or staged.
+    if (refused !== undefined) {
+      throw refused;
+    }
     const write = functionErrors.parse(
       "contract.invalid_write",
       writeRequestSchema,
@@ -2139,6 +2143,17 @@ const requireNotCancelled = (run: Run): void => {
 };
 
 /**
+ * Refuses, once `run`'s call is cancelled or past its deadline, what an
+ * action is about to send: asked again after the gate, which takes a while.
+ */
+const requireGoing = (run: Run): void => {
+  requireNotCancelled(run);
+  if (Date.now() >= run.invocation.deadline) {
+    throw hostError(functionErrors.create("function.deadline_exceeded"));
+  }
+};
+
+/**
  * Why `invocation` refuses what core bound nothing for: a permission
  * someone has to give (`permission.unavailable`), or, in an App's preview
  * of its draft, the preview's own limit (`limit`), which no setting lifts:
@@ -2169,7 +2184,9 @@ const resourceCall = async (
   run: Run,
   fn: FunctionManifest,
   request: { alias: unknown; method: unknown; args: unknown },
-  key: readonly string[]
+  key: readonly string[],
+  /** Runs the request itself as an effect under way (`runAction`). */
+  sending: <Answer>(work: () => Promise<Answer>) => Promise<Answer>
 ): Promise<Json> => {
   const { alias, method } = request;
   // Only an action reaches outside the App (its channel alone routes here,
@@ -2233,18 +2250,18 @@ const resourceCall = async (
   ) {
     throw unboundRefusal(run.invocation, "app.preview_no_sample");
   }
-  // Cancelled meanwhile: nothing is sent.
-  requireNotCancelled(run);
-  let answered: unknown;
-  try {
-    answered = await bound.call(method, args, {
-      requestId: run.invocation.requestId,
-      deadline: run.invocation.deadline,
-      idempotencyKey: key.join(":"),
-    });
-  } catch (error) {
-    throw providerFailure(error, run.invocation.requestId);
-  }
+  requireGoing(run);
+  const answered = await sending(async () => {
+    try {
+      return await bound.call(method, args, {
+        requestId: run.invocation.requestId,
+        deadline: run.invocation.deadline,
+        idempotencyKey: key.join(":"),
+      });
+    } catch (error) {
+      throw providerFailure(error, run.invocation.requestId);
+    }
+  });
   const result = jsonOf(answered);
   if (result === undefined || bytesOf(result) > resourceResultMaxBytes) {
     throw functionErrors.create("contract.invalid_permission_result");
@@ -2391,19 +2408,15 @@ const startCall = async (
   if (starts === undefined) {
     throw unboundRefusal(run.invocation);
   }
-  // Cancelled, or past its deadline, as the gate was read: nothing is
-  // started, and the start asks again just before it is admitted.
-  const requireGoing = (): void => {
-    requireNotCancelled(run);
-    if (Date.now() >= run.invocation.deadline) {
-      throw hostError(functionErrors.create("function.deadline_exceeded"));
-    }
-  };
-  requireGoing();
+  requireGoing(run);
   let handle: RunHandle;
   try {
     handle = await sending(
-      async () => await starts.start(alias, input, key.join(":"), requireGoing)
+      async () =>
+        // Asked again just before it is admitted.
+        await starts.start(alias, input, key.join(":"), () => {
+          requireGoing(run);
+        })
     );
   } catch (error) {
     throw startFailure(error, run.invocation.requestId);
@@ -2453,10 +2466,7 @@ const notifyPeopleCall = async (
   if (people === undefined) {
     throw unboundRefusal(run.invocation);
   }
-  requireNotCancelled(run);
-  if (Date.now() >= run.invocation.deadline) {
-    throw hostError(functionErrors.create("function.deadline_exceeded"));
-  }
+  requireGoing(run);
   const receipt = await sending(
     async () => await people.send(to, notification, key.join(":"))
   );
@@ -4053,14 +4063,12 @@ const runAction = async (
       }
       requests += 1;
       const resourceKey = await derived("resource", requests);
-      return await effect(
-        async () =>
-          await resourceCall(
-            run,
-            fn,
-            { alias, method, args: callArgs },
-            resourceKey
-          )
+      return await resourceCall(
+        run,
+        fn,
+        { alias, method, args: callArgs },
+        resourceKey,
+        effect
       );
     },
     effectsInFlight: () => inFlight > 0,
