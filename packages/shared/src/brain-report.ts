@@ -429,7 +429,7 @@ export const brainReportSchema = z.object({
     oldestWaitingAt: isoTime.nullable(),
     /** Items parked in their queues. */
     parked: count,
-    /** Stores whose last tick failed a step, whose queue is paused, or whose ledger isn't read through. */
+    /** Stores whose last tick failed, or failed a step, whose queue is paused, or whose ledger isn't read through. */
     failing: count,
     /** Stores whose rebuild for the shipped model isn't done. */
     notRebuilt: count,

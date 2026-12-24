@@ -5758,7 +5758,7 @@ export const brainOwnStores = sqliteTable("brain_own_stores", {
   oldestWaitingAt: timestamp("oldest_waiting_at"),
   /** Items parked in its queue. */
   parked: integer().notNull(),
-  /** Whether a step of its tick last failed, its queue is paused, or its ledger isn't read through. */
+  /** Whether its last tick failed, or failed a step, its queue is paused, or its ledger isn't read through. */
   failing: integer({ mode: "boolean" }).notNull(),
   /** Whether its rebuild for the model core runs isn't done yet. */
   notRebuilt: integer("not_rebuilt", { mode: "boolean" }).notNull(),

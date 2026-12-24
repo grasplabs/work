@@ -168,6 +168,33 @@ describe("a person's own store at work on its own alarm", () => {
     });
   });
 
+  it("counts as failing for staff while its tick fails, and no longer once one ends", async () => {
+    const person = await personWithSource();
+    await workedOut(person);
+    const before = await totals();
+    await enqueueOwn(person, `refused-${crypto.randomUUID()}`);
+    await runInDurableObject(ownStore(person), (_store, state) => {
+      state.storage.sql.exec(
+        `CREATE TRIGGER refuse_runs BEFORE UPDATE OF running ON work_items
+        BEGIN SELECT RAISE(ABORT, 'Refused by the test'); END`
+      );
+    });
+
+    await ownAlarmRun(ownStore(person));
+    const failed = await totals();
+    await runInDurableObject(ownStore(person), (_store, state) => {
+      state.storage.sql.exec("DROP TRIGGER refuse_runs");
+    });
+    await workedOut(person);
+    const after = await totals();
+
+    expect({
+      failed: failed.failing - before.failing,
+      waiting: failed.waiting - before.waiting,
+      after: after.failing - before.failing,
+    }).toStrictEqual({ failed: 1, waiting: 1, after: 0 });
+  });
+
   it("finishes an item a kill cut off mid-tick, once the store starts again, and runs nothing twice on a tick delivered twice", async () => {
     const person = await personWithSource();
     // Its source embedded first, so this item is all the store has to do:
