@@ -1610,6 +1610,7 @@ describe("Desk review", () => {
       answerFor("Second."),
       paused.reply,
       answerFor("Fourth."),
+      says("invalid"),
       says("invalid")
     );
     const receipt = await api.assign({
