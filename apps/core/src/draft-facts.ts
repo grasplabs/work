@@ -18,6 +18,8 @@ interface Fact {
   key: string;
   /** The time a bare dot number ("9.00", "16.30") can also mean. */
   asTime?: string;
+  /** That it is the day of a date in figures ("2026-12-09"). */
+  isDay?: true;
   /** As it stands in the text. */
   shown: string;
   /** What it comes to, for what can be reckoned with. */
@@ -178,7 +180,7 @@ const patterns: [RegExp, Read][] = [
   [
     /(?<!\d)(?:(?<year>\d{4})[-/.]\d{1,2}[-/.](?<day>\d{1,2})|(?<first>\d{1,2})(?<mark>[-/.])\d{1,2}\k<mark>(?<last>\d{4}|\d{2}))(?!\d)/gu,
     (_, { year, day, first, last = "" }) => [
-      { kind: "other", key: numberKey(day ?? first ?? "") },
+      { kind: "other", key: numberKey(day ?? first ?? ""), isDay: true },
       { kind: "other", key: year ?? (last.length === 4 ? last : `20${last}`) },
     ],
   ],
@@ -460,16 +462,16 @@ export const unfoundedIn = (
     return why === null ? [] : [{ why, shown: fact.shown }];
   });
   // A sentence that names a day or a number of the company's tells what the
-  // evidence says ("We sent it on 9 December"). Of an app's, only a day does,
-  // and none the mail names too: an order's number and price stand in its
-  // record whatever was done.
+  // evidence says ("We sent it on 9 December"). Of an app's, only the day of a
+  // date does, and none the mail names too: an order's number, price and
+  // counts stand in its record whatever was done.
   const asked = knownIn([...mail, ...files]);
+  const days = new Set(
+    app.flatMap(factsOf).flatMap(({ key, isDay }) => (isDay ? [key] : []))
+  );
   const proves = (fact: Fact) =>
     inKnown(fact, company) ||
-    (fact.kind === "other" &&
-      Number(fact.key) <= 31 &&
-      isOwn(fact) &&
-      !inKnown(fact, asked));
+    (fact.kind === "other" && days.has(fact.key) && !inKnown(fact, asked));
   const claims = seen(draft)
     .split(/(?<=[.!?])\s+|\n+/u)
     .filter(

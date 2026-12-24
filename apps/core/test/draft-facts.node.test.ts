@@ -506,6 +506,21 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual([{ why: "done", shown: "We have cancelled order 10234" }]);
   });
 
+  it("takes no count in what an app says for a day", () => {
+    const given: Given = {
+      ours: [],
+      mail: ["Please cancel my last order."],
+      outside: [],
+      app: ["number: 10234, status: open, items: 2, sent: 2026-12-09"],
+    };
+    expect(unfoundedIn("We have cancelled the 2 desks.", given)).toStrictEqual([
+      { why: "done", shown: "We have cancelled the 2 desks" },
+    ]);
+    expect(
+      unfoundedIn("We sent the 2 desks on 9 December.", given)
+    ).toStrictEqual([]);
+  });
+
   it("reads a text made to be slow as fast as any other", () => {
     // A pattern that goes back over what it read takes longer than a test may.
     const hostile = [
