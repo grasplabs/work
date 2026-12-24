@@ -201,13 +201,13 @@ const noted = async (
  * How many notes one drain tries alone, at most (`handOverNotes`): a tenth
  * of the queries D1 runs for one invocation, which every task of the
  * clock's shares, so a drain's tries alone leave nine tenths to the rest.
- * Beside them a drain makes three queries a batch (take, note, settle):
- * at the clock's 50 batches, 250 at the very most for core's outbox. The
- * same clock drain (`drainAuditOutboxes`) drains connect's over its
- * binding, and asks D1 two queries a batch for its calls' teams (events.ts
- * `recordEvents`), and more only for what its events change. A tenth is also one
- * batch's notings (`auditOutboxTakeMax`), so a drain can try each of a
- * full batch alone.
+ * Beside them a drain makes three queries a batch (take, note, settle): at
+ * the clock's 50 batches, 250 at the very most for core's outbox. The same
+ * clock drain (`drainAuditOutboxes`) drains connect's over its binding, and
+ * asks D1 two queries a batch for its calls' teams (events.ts
+ * `recordEvents`), and more only for what its events change. A tenth is
+ * also one batch's notings (`auditOutboxTakeMax`), so a drain can try each
+ * of a full batch alone.
  */
 export const loneNotesPerDrain = queriesPerInvocationMax / 10;
 
