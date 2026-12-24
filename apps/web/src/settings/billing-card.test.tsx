@@ -224,6 +224,9 @@ describe("Settings › Billing", () => {
 
     await press("Edit billing information");
     changedElsewhere({ email: "finance@acme.test", emailReceipts: true });
+    // Typed and put back: not a change.
+    await fill("Billing email", "a");
+    await fill("Billing email", "");
     await company("Acme BV");
     await press("Save");
 

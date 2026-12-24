@@ -85,16 +85,23 @@ const EditBilling = ({
     },
     value: typed[detail] ?? billing[detail] ?? "",
   });
+  /** A detail as typed, none where it is as it was. */
+  const changed = (
+    detail: keyof TypedDetails
+  ): Partial<Record<keyof TypedDetails, string | null>> => {
+    const value = typed[detail];
+    return value === undefined || keptAs(value) === billing[detail]
+      ? {}
+      : { [detail]: keptAs(value) };
+  };
   const save = async (): Promise<void> => {
     setFailure(undefined);
     const done = await saveChange(
       {
-        ...(typed.email !== undefined && { email: keptAs(typed.email) }),
-        ...(typed.company !== undefined && { company: keptAs(typed.company) }),
-        ...(typed.address !== undefined && { address: keptAs(typed.address) }),
-        ...(typed.vatNumber !== undefined && {
-          vatNumber: keptAs(typed.vatNumber),
-        }),
+        ...changed("email"),
+        ...changed("company"),
+        ...changed("address"),
+        ...changed("vatNumber"),
       },
       setFailure
     );

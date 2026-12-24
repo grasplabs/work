@@ -153,10 +153,11 @@ const requireStillAdmin = async (env: Env, by: Identity): Promise<void> => {
 
 /**
  * Changes the fields of a setting that `input` names, checked with the
- * others as they stand, while `by` is an admin (Grasp's staff access: one of the organization's own): in one
- * batch, the write (only over the very setting the change was made to, and
- * while they still are an admin) and its audit event, recorded only when it
- * wrote. Another change that came first is read, and this one made over it.
+ * others as they stand, while `by` is an admin (Grasp's staff access: one
+ * of the organization's own): in one batch, the write (only over the very
+ * setting the change was made to, and while they still are an admin) and
+ * its audit event, recorded only when it wrote. Another change that came
+ * first is read, and this one made over it.
  */
 const saveSetting = async <T extends object>(
   env: Env,
