@@ -2915,9 +2915,8 @@ interface DueSource {
 /**
  * The sources due on active connections, in the order they fell due, but
  * one to prime counts as due `primeMaxWaitMs` earlier: what arrives before
- * its position is taken is never told, so it goes first, yet never holds a
- * read back for longer than that, however often it fails. None of
- * `skipped`. Nor a sync's source with a page core hasn't taken
+ * its position is taken is never told, so it goes ahead of the reads due up to
+ * that long before it, and of no others. None of `skipped`. Nor a sync's source with a page core hasn't taken
  * yet: its pages reach core one at a time, in order (declared-syncs.ts);
  * one whose triggers core started (`triggered_at`) is taken, its routing
  * to waiting runs put off.
