@@ -800,11 +800,12 @@ const WaitsOnYou = ({ run }: { run: LaneRun }) => {
 /** The run chosen: whose it is, how it stands, and what it asks of the reader. */
 const ChosenRun = ({
   run,
-  day,
+  name,
   onClose,
 }: {
   run: LaneRun;
-  day: LaneDay;
+  /** The name of the workflow it is a run of. */
+  name: string;
   onClose: () => void;
 }) => (
   <div {...stylex.props(fadeIn)}>
@@ -812,7 +813,7 @@ const ChosenRun = ({
       <div {...stylex.props(styles.card)}>
         <div {...stylex.props(styles.cardHead)}>
           <Heading level={3} size="2xs">
-            {day.lanes.find(({ key }) => key === run.lane)?.name}
+            {name}
           </Heading>
           <Button onClick={onClose} size="sm" variant="ghost">
             <Trans context="put away the card of one run">Close</Trans>
@@ -904,6 +905,21 @@ export const TodayLanes = ({
   };
   const all = day.lanes.flatMap((lane) => lane.runs);
   const run = all.find(({ id }) => id === chosen);
+  const nameOfLane = (key: string): string =>
+    day.lanes.find((lane) => lane.key === key)?.name ?? "";
+  /** Shows a run's card under the lanes: focus stays on its dot, so whose it is and what it asks is said. */
+  const choose = (next: string | null) => {
+    setChosen(next);
+    const shown = all.find(({ id }) => id === next);
+    if (shown !== undefined) {
+      const asks = shown.run.waits?.asks;
+      announce(
+        [nameOfLane(shown.lane), ...(asks === undefined ? [] : [asks])].join(
+          " · "
+        )
+      );
+    }
+  };
   const { cutOff, unseen } = day;
   const headingId = useId();
   // Over the runs, as the prototype has it: nothing at all on a day no
@@ -924,7 +940,7 @@ export const TodayLanes = ({
             <Lanes
               chosen={run?.id ?? null}
               day={day}
-              onChoose={setChosen}
+              onChoose={choose}
               processes={processes}
             />
           </div>
@@ -934,7 +950,7 @@ export const TodayLanes = ({
                 chosen={chosen}
                 key={lane.key}
                 lane={lane}
-                onChoose={setChosen}
+                onChoose={choose}
                 processes={processes}
               />
             ))}
@@ -959,7 +975,7 @@ export const TodayLanes = ({
       ) : null}
       {run === undefined ? null : (
         <ChosenRun
-          day={day}
+          name={nameOfLane(run.lane)}
           // Another run starts afresh, an answer held on the last one given.
           key={run.id}
           onClose={() => {

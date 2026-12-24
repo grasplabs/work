@@ -15,7 +15,14 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { TodayLanes } from "./today-lanes.tsx";
 import type { LaneNames } from "./today-lanes.tsx";
@@ -177,8 +184,29 @@ const seen = () => {
   };
 };
 
+/** What the page's live regions say: UI SDK's pair, which Damsko's `announce` speaks through. */
+const said = (): string[] =>
+  [...document.querySelectorAll("[data-ui-sdk-announcer]")].map((region) =>
+    region.textContent.trim()
+  );
+
 describe("a run of Today that waits on the reader", () => {
-  afterEach(() => {
+  beforeEach(() => {
+    // The page's clock: a confirmation's delay, and the time each message is
+    // given to be said.
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "performance",
+      ],
+    });
+  });
+
+  afterEach(async () => {
+    // What is still to be said is, so nothing waits for the next test.
+    await passed(5000);
     act(() => {
       root?.unmount();
     });
@@ -193,6 +221,7 @@ describe("a run of Today that waits on the reader", () => {
       {},
       new Map([["wr-1", "Invoice approval"]])
     );
+    await passed(100);
 
     expect({
       lanes: new Set(
@@ -201,9 +230,12 @@ describe("a run of Today that waits on the reader", () => {
         )
       ),
       run: document.querySelector("h3")?.textContent.trim(),
+      // Focus stays on the dot, so what its card holds is said.
+      said: said(),
     }).toStrictEqual({
       lanes: new Set(["Invoice approval"]),
       run: "Invoice approval",
+      said: [`Invoice approval · ${prompt}`, ""],
     });
   });
 
@@ -284,8 +316,6 @@ describe("a run of Today that waits on the reader", () => {
   });
 
   it("takes focus to Undo once an approval is confirmed, where Approve was, and says once how long it can be undone", async () => {
-    // The confirmation's delay, on the test's own clock.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const view = {
       id: "decision-1",
       workflowResource: { id: "wr-1", name: "invoices" },
@@ -310,9 +340,7 @@ describe("a run of Today that waits on the reader", () => {
 
     expect({
       focused,
-      said: [...document.querySelectorAll("[aria-live]")].map((region) =>
-        region.textContent.trim()
-      ),
+      said: said(),
       // The seconds pass for the eye alone.
       counts: [...document.querySelectorAll('[aria-hidden="true"]')].some(
         (each) => each.textContent === "Approved in 4 s"
@@ -326,8 +354,6 @@ describe("a run of Today that waits on the reader", () => {
     await press("Undo");
     await passed(1000);
 
-    expect(document.querySelector("[aria-live]")?.textContent.trim()).toBe(
-      "Undone"
-    );
+    expect(said()).toStrictEqual(["Undone", ""]);
   });
 });
