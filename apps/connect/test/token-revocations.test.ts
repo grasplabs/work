@@ -100,6 +100,14 @@ const retryAtOf = async (id: string): Promise<number | undefined> => {
   return row?.at;
 };
 
+/** Connection `id`'s revokes an admin is told to make by hand. */
+const listedFor = async (id: string) => {
+  const all = await exports.default.revocationsByHand({
+    person: someone("admin"),
+  });
+  return all.filter(({ connectionId }) => connectionId === id);
+};
+
 /** Time passes: connection `id`'s owed revoke is due. */
 const due = async (id: string): Promise<void> => {
   await env.DB.prepare(
@@ -183,9 +191,9 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
     });
   });
 
-  it("gives up at once, for an admin to make by hand, the revoke of a connection whose tokens don't open", async () => {
+  it("gives up at once, for an admin to make by hand, the revoke of a connection whose tokens don't open, until its account is connected again", async () => {
     const person = someone();
-    const { connectionId } = await connected(person);
+    const { account, connectionId } = await connected(person);
     await env.DB.prepare(
       "UPDATE connection_tokens SET sealed = 'changed at rest' WHERE connection_id = ?"
     )
@@ -194,20 +202,23 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
     const logged = vi.spyOn(console, "error").mockReturnValue();
     await exports.default.disconnect({ person, connectionId });
     logged.mockRestore();
-    const listed = await exports.default.revocationsByHand({
-      person: someone("admin"),
-    });
+    const before = await listedFor(connectionId);
+    const again = await connectApp(apps, person, account);
 
     expect({
       kept: await keptOf(connectionId),
       said: await recorded("connection.disconnect"),
-      listed: listed.filter((each) => each.connectionId === connectionId),
+      before,
+      another: again !== connectionId,
+      after: await listedFor(connectionId),
     }).toMatchObject({
       kept: { status: "disconnected", tokens: 0, owed: false },
       said: [{ detail: { revoked: false, revokeGivenUp: "unreadable" } }],
-      listed: [
+      before: [
         { state: "given_up", reason: "unreadable", owedFor: "disconnected" },
       ],
+      another: true,
+      after: [],
     });
   });
 
@@ -226,17 +237,16 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
       TOKEN_ENCRYPTION_KEY: btoa("a-new-token-key-of-exactly-32-b!"),
     });
     logged.mockRestore();
-    const listed = async () => {
-      const all = await exports.default.revocationsByHand({
-        person: someone("admin"),
-      });
-      return all.filter((each) => each.connectionId === connectionId);
-    };
     const kept = await keptOf(connectionId);
-    const before = await listed();
+    const before = await listedFor(connectionId);
     const again = await connectApp(apps, person, account);
 
-    expect({ kept, before, again, after: await listed() }).toMatchObject({
+    expect({
+      kept,
+      before,
+      again,
+      after: await listedFor(connectionId),
+    }).toMatchObject({
       kept: { status: "needs_reauth", tokens: 0, owed: false },
       before: [
         { state: "given_up", reason: "unreadable", owedFor: "needs_reauth" },
@@ -247,7 +257,11 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
   });
 
   it("stops a removed person's other connections though one fails, and fails the call so it is tried again", async () => {
-    const [one, other] = [someone(), someone()];
+    // In the order their connections are read, the one that fails first.
+    const [one = someone(), other = someone()] = [
+      someone(),
+      someone(),
+    ].toSorted((a, b) => (a.userId < b.userId ? -1 : 1));
     const failing = await connected(one);
     const { connectionId } = await connected(other);
     await env.DB.prepare(

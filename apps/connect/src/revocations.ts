@@ -341,17 +341,16 @@ const signInOpen = async (
 };
 
 /**
- * Whether an active connection holds `refreshToken` now: the same
+ * The active connections that may hold the grant `connection` had: the same
  * connection connected again in place, or another of the same account at
  * the same provider (by its ID, or its email where an ID is missing).
  */
-const heldWithToken = async (
+export const connectedAgain = async (
   env: Env,
-  connection: ConnectionRow,
-  refreshToken: string
-): Promise<boolean> => {
+  connection: ConnectionRow
+): Promise<{ id: string }[]> => {
   const { accountId, accountEmail } = connection;
-  const live = await drizzle(env.DB)
+  return await drizzle(env.DB)
     .select({ id: connections.id })
     .from(connections)
     .where(
@@ -373,6 +372,15 @@ const heldWithToken = async (
         )
       )
     );
+};
+
+/** Whether one of those (`connectedAgain`) holds `refreshToken` now. */
+const heldWithToken = async (
+  env: Env,
+  connection: ConnectionRow,
+  refreshToken: string
+): Promise<boolean> => {
+  const live = await connectedAgain(env, connection);
   for (const { id } of live) {
     // oxlint-disable-next-line no-await-in-loop -- one or two connections
     const current = await revocableToken(env, id);
