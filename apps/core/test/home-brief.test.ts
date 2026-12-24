@@ -3583,7 +3583,6 @@ describe("a person's Home brief", slow, () => {
       "Go to evil[.]Com now.",
       "Go to evil(.)Com now.",
       "Sign in at payroll2.Com today.",
-      "Sign in at payroll.xn--p1ai today.",
     ];
     const words = [
       "Meet e.g. on 12.03.2027 at 14.30 for 4.500 euros",

@@ -13391,12 +13391,12 @@ msgid "Help Grasp improve Stephen"
 msgstr "Aidez Grasp à améliorer Stephen"
 
 #: src/home/home-mail-body.tsx
-msgid "Help me adjust my reply to {who} about “{about}”."
-msgstr "Aidez-moi à ajuster ma réponse à {who} au sujet de « {about} »."
+msgid "Help me adjust my reply."
+msgstr "Aidez-moi à ajuster ma réponse."
 
 #: src/home/home-mail-body.tsx
-msgid "Help me answer {who} about “{about}”."
-msgstr "Aidez-moi à répondre à {who} au sujet de « {about} »."
+msgid "Help me answer this mail."
+msgstr "Aidez-moi à répondre à ce mail."
 
 #: src/chat/home-starters.ts
 msgid "Help me draft an email. Ask me who it is for and what it should say."
@@ -31988,8 +31988,8 @@ msgid "What is shared with this team stops being shared with its members through
 msgstr "Ce qui est partagé avec cette équipe cesse de l’être avec ses membres par son biais, et les workflows qu’elle possède n’ont plus d’équipe. Ses membres restent dans l’organisation."
 
 #: src/home/home-card-tools.tsx
-msgid "What is this about, and what should I do next? “{title}”"
-msgstr "De quoi s'agit-il, et que dois-je faire ensuite ? « {title} »"
+msgid "What is this about, and what should I do next?"
+msgstr "De quoi s'agit-il, et que dois-je faire ensuite ?"
 
 #: src/workflows/step-inspector.tsx
 msgid "What it answers"

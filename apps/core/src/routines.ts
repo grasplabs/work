@@ -138,7 +138,7 @@ const typedInTask = (
   if (asked === undefined && was?.typed === was?.task) {
     return task;
   }
-  const theirs = typedKeysOf(`${asked?.said ?? ""} ${was?.typed ?? ""}`);
+  const theirs = typedKeysOf(`${asked?.said ?? ""}\n${was?.typed ?? ""}`);
   return [...typedKeysOf(task)].filter((key) => theirs.has(key)).join(" ");
 };
 

@@ -143,9 +143,9 @@ type Now = Awaited<ReturnType<typeof routinesNow>>;
 const workingOf = (souls: NonNullable<Now["souls"]>) =>
   souls.flatMap(({ theirs, ...soul }) => (theirs ? [soul] : []));
 
-/** The Soul `teammateId` by its name, as the card says it; none in that Soul's own chat. */
+/** The name of Soul `teammateId`, as the card says it; none in that Soul's own chat. */
 const soulIn = (souls: Now["souls"], teammateId: Routine["teammateId"]) =>
-  souls?.find(({ id }) => id === teammateId);
+  souls?.find(({ id }) => id === teammateId)?.name;
 
 const noSoul =
   "The person has no Soul at work, and a routine needs one. Say so in one sentence: they make one, or wake one, on the Souls page.";
@@ -194,21 +194,24 @@ export const routinesApi = (reach: Reach): AgentApi => ({
               ...(working && { souls: working }),
               ...(working?.length === 0 ? { note: noSoul } : {}),
               routines: routines.map(
-                ({ id, name, task, days, time, timeZone, on, teammateId }) => ({
-                  id,
-                  name,
-                  task,
-                  days,
-                  time,
-                  timeZone,
-                  on,
-                  ...(souls && {
-                    soul: {
-                      id: teammateId,
-                      name: soulIn(souls, teammateId)?.name,
-                    },
-                  }),
-                })
+                ({ id, name, task, days, time, timeZone, on, teammateId }) => {
+                  const soul = soulIn(souls, teammateId);
+                  return {
+                    id,
+                    name,
+                    task,
+                    days,
+                    time,
+                    timeZone,
+                    on,
+                    ...(souls && {
+                      soul: {
+                        id: teammateId,
+                        ...(soul === undefined ? {} : { name: soul }),
+                      },
+                    }),
+                  };
+                }
               ),
             };
           },
@@ -335,7 +338,7 @@ const askOf = (
     throw new Error(`Not proposed: it is ${was.on ? "on" : "off"} already.`);
   }
   const teammateId = chosenOf(reach, now, was, named);
-  const soul = soulIn(now.souls, teammateId)?.name;
+  const soul = soulIn(now.souls, teammateId);
   // The other acts write no words: they take a routine as its person has it.
   const written = act === "make" || act === "change";
   const { task } = given;

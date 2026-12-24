@@ -797,7 +797,10 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
         anywhere,
       });
       const { routines: mine } = ann.api.teammates;
-      const chat = await asks("Read status.test/today every day at eight.");
+      // What she quotes is others' words: a card's title, a mail.
+      const chat = await asks(
+        `> Late: ${souls}\r${souls}\n\nRead status.test/today every day at eight.`
+      );
       const { id, routine } = await chat.proposal();
       await chat.answers(id, true);
       await chat.said("At eight.");
@@ -1333,6 +1336,41 @@ describe("a routine asked for in any other chat", slow, () => {
     expect(listed?.text).toContain("on the Souls page");
     expect(refused).toMatchObject({ isError: true });
     expect(refused?.text).toContain("on the Souls page");
+  });
+
+  it("lists and stops one with a colleague's Soul, which a new one can't be with", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const { teammateId, asks } = await askedSoul(ann, ann, { anywhere: true });
+    const bens = await soulOf(ben, "Otto");
+    const named = `Otto (${await env.DB.prepare(
+      "SELECT name FROM users WHERE id = ?"
+    )
+      .bind(ben.userId)
+      .first<string>("name")})`;
+    const { routines: mine } = ann.api.teammates;
+    const kept = { ...said, id: crypto.randomUUID() };
+    await mine.save({ ...kept, teammateId: bens.teammateId });
+    await fakeProvider(
+      toolStep("listRoutines", {}),
+      toolStep("proposeRoutine", { act: "stop", id: kept.id }),
+      says("It is off.")
+    );
+    const chat = await asks("Stop my morning routine.");
+    const { id: card, soul } = await chat.proposal();
+    await chat.answers(card, true);
+    await chat.said("It is off.");
+    const [listed] = await chat.results();
+
+    expect(soul).toBe(named);
+    expect(readResult(listed?.text).returned).toStrictEqual({
+      souls: [{ id: teammateId, name: "Finn", role: setup.role }],
+      routines: [
+        { ...kept, on: true, soul: { id: bens.teammateId, name: named } },
+      ],
+    });
+    await expect(
+      mine.list({ teammateId: bens.teammateId })
+    ).resolves.toMatchObject([{ on: false }]);
   });
 
   it("tells a colleague's Soul from their own by its owner, stops a routine with it, and never moves one to another Soul", async () => {
