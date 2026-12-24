@@ -372,10 +372,9 @@ test("a person goes through Home by its rows and by scrolling, all mail in one c
   await expect(toggle("Invoice")).toBeInViewport({ ratio: 1 });
 
   // With the chat docked beside Home the cards still stand beside the
-  // rows. Once Home is too narrow for that they come straight after the
-  // rows, before the offer of more apps. A row brings its card up in both.
+  // rows. Once Home is too narrow for that they come after the rows. A row
+  // brings its card up in both.
   const [held = ""] = writes;
-  const offer = page.getByRole("heading", { name: "Connect more apps" });
   const bringsUp = async () => {
     await page.getByRole("link", { name: /4 emails for you/u }).click();
     await expect(mail.getByRole("heading").first()).toBeInViewport();
@@ -383,38 +382,23 @@ test("a person goes through Home by its rows and by scrolling, all mail in one c
     await row(held).click();
     await expect(write(held)).toBeInViewport({ ratio: 0.9 });
   };
-  const places = async () => {
-    const [list, card, more] = await Promise.all([
+  const stands = async () => {
+    const [list, card] = await Promise.all([
       rows.first().boundingBox(),
       page.locator("[data-home-slot]").last().boundingBox(),
-      offer.boundingBox(),
     ]);
-    if (list === null || card === null || more === null) {
+    if (list === null || card === null) {
       return null;
     }
-    return {
-      beside: card.x >= list.x + list.width,
-      offerLast: more.y >= card.y + card.height,
-    };
+    return card.x >= list.x + list.width ? "beside" : "under";
   };
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSideChat(page);
-  await expect.poll(places).toStrictEqual({ beside: true, offerLast: false });
+  await expect.poll(stands).toBe("beside");
   await bringsUp();
   await page.setViewportSize({ width: 1100, height: 900 });
-  await expect.poll(places).toStrictEqual({ beside: false, offerLast: true });
+  await expect.poll(stands).toBe("under");
   await bringsUp();
-  // Read and tabbed through in the order it is seen.
-  await page
-    .locator("[data-home-slot]")
-    .last()
-    .getByRole("button")
-    .last()
-    .focus();
-  await page.keyboard.press("Tab");
-  await expect(
-    page.getByRole("button", { name: "Dismiss" }).filter({ hasText: "Dismiss" })
-  ).toBeFocused();
 });
 
 // What a hurried person presses next. A card that left closes at once, so

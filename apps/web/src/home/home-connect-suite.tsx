@@ -36,25 +36,15 @@ import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { keptWord } from "../chat/kept-word.ts";
 import { ConnectDialog } from "../connections/connect-dialog.tsx";
 import { aboutOf } from "../connections/integration-facts.ts";
-import { knownOf } from "../connections/integrations-data.ts";
-import {
-  beyond,
-  find,
-  integrationsOf,
-  plain,
-} from "../connections/integrations.ts";
+import { integrationsOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import { recommendedOf } from "../connections/recommended.ts";
-import type { Known } from "../connections/recommended.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 import { arrival } from "./collapsible-section.tsx";
 
-// Once the person's work account is connected: a few more apps they can
-// connect, each with its Connect, until they dismiss the card. Never more
+// Until the person's work account is connected: the work suites they can
+// connect, each with its Connect, unless they dismiss the card. Never more
 // than an offer: it shows nothing while it reads, when a read fails, or
-// when nothing is left to connect.
+// when there is no suite to connect. Every other app is on Connectors.
 
 const styles = stylex.create({
   // A row stays on one line each: the words give way, cut with an ellipsis.
@@ -68,71 +58,34 @@ const styles = stylex.create({
   },
 });
 
-/** Most apps shown: the rest are one link away, on Connectors. */
-const shownAtMost = 4;
-
 // Whether the person dismissed the card. It stays when the session ends,
 // unlike what names someone's Apps: it says only that, and a dismissed card
-// must not come back with the next sign-in.
+// must not come back with the next sign-in, nor one dismissed while it
+// still offered more apps, which its name is from.
 const card = keptWord("grasp.home.connect-more", "shown");
 
 /**
- * The apps to offer: those this person can connect and the company hasn't,
- * first any unconnected work suite when the person has none yet, then the
- * ones recommended to them, then the best known. Never an app an active
- * suite already covers, and each app once by its name in catalog order.
+ * The work suites this person can connect; none once they have an account of
+ * their own at one the company offers. One whose access ran out has a card
+ * of its own: sign in again.
  */
-const moreOf = (
+const suitesOf = (
   entries: OfferedCatalog["entries"],
   connections: readonly ListedConnection[],
-  known: Known,
   identity: Identity
 ): Integration[] => {
-  const setUp = connections.some(
-    ({ suite, scope, status }) =>
-      suite === true && scope === "personal" && status === "active"
+  const suites = integrationsOf(entries, connections).filter(
+    ({ suite, offered }) => suite === true && offered
   );
-  const integrations = integrationsOf(entries, connections);
-  const covered = new Set(
-    integrations.flatMap(({ suite, products = [] }) =>
-      suite === true ? products.map(plain) : []
-    )
-  );
-  const connectableSuites = setUp
+  return suites.some(({ connections: theirs }) =>
+    theirs.some(({ scope }) => scope === "personal")
+  )
     ? []
-    : integrations.filter(
-        (integration) =>
-          integration.suite === true &&
-          integration.offered &&
-          integration.supersededBy === undefined &&
-          !integration.connections.some(
-            ({ scope, status }) => scope === "personal" && status === "active"
-          ) &&
-          canConnect(integration, identity)
-      );
-  const open = beyond(integrations).filter(
-    (integration) =>
-      integration.suite !== true &&
-      !covered.has(plain(integration.name)) &&
-      canConnect(integration, identity)
-  );
-  const names = new Set<string>();
-  const apps = open.filter((integration) => {
-    const name = plain(integration.name);
-    const isFirst = !names.has(name);
-    names.add(name);
-    return isFirst;
-  });
-  const recommended = recommendedOf(apps, known).map(
-    ({ integration }) => integration
-  );
-  return [
-    ...new Set([...connectableSuites, ...recommended, ...find(apps)]),
-  ].slice(0, shownAtMost);
+    : suites.filter((suite) => canConnect(suite, identity));
 };
 
-/** An app's row: its mark, its name, what it is for, and Connect. */
-const AppRow = ({
+/** A suite's row: its mark, its name, what it is for, and Connect. */
+const SuiteRow = ({
   integration,
   onConnect,
 }: {
@@ -192,7 +145,7 @@ const AppRow = ({
   );
 };
 
-const ConnectMore = ({
+const ConnectSuite = ({
   identity,
   column,
   onDismiss,
@@ -202,39 +155,30 @@ const ConnectMore = ({
   onDismiss: () => void;
 }) => {
   const { t } = useLingui();
-  const core = useCore();
   const { loaded, again } = useHeldCoreRead(
-    `home-connect-more/${identity.userId}/${identity.role}`,
+    `home-connect-suite/${identity.userId}/${identity.role}`,
     async (session) => {
-      const [{ entries }, connections, known] = await Promise.all([
+      const [{ entries }, connections] = await Promise.all([
         session.connections.catalog(),
         session.connections.list(),
-        knownOf(
-          core,
-          identity,
-          loadFromCore(
-            core,
-            async (asked) => await asked.connections.appRequests()
-          )
-        ),
       ]);
-      return moreOf(entries, connections, known, identity);
+      return suitesOf(entries, connections, identity);
     }
   );
-  // The app chosen last and its button, kept while its dialog closes.
+  // The suite chosen last and its button, kept while its dialog closes.
   const [chosen, setChosen] = useState<{
     integration: Integration;
     button: HTMLElement;
   } | null>(null);
   const [connecting, setConnecting] = useState(false);
-  const apps = loaded?.state === "ready" ? loaded.data : [];
-  const title = t`Connect more apps`;
-  // Once connected, the app's row goes, and its button with the focus it got
+  const suites = loaded?.state === "ready" ? loaded.data : [];
+  const title = t`Connect your email and calendar`;
+  // Once connected, the card goes, and its button with the focus it got
   // back from the dialog: on to the column, unless the person moved on.
   const left =
     chosen !== null &&
     !connecting &&
-    !apps.some(({ key }) => key === chosen.integration.key);
+    !suites.some(({ key }) => key === chosen.integration.key);
   useEffect(() => {
     if (left && document.activeElement === document.body) {
       column.current?.focus({ preventScroll: true });
@@ -242,7 +186,7 @@ const ConnectMore = ({
   }, [left, column]);
   return (
     <>
-      {apps.length === 0 ? null : (
+      {suites.length === 0 ? null : (
         <Card asChild size="sm">
           <section {...stylex.props(arrival.fade)}>
             <CardHeader>
@@ -255,8 +199,8 @@ const ConnectMore = ({
             </CardHeader>
             <CardContent flush>
               <ItemGroup aria-label={title} separated>
-                {apps.map((integration) => (
-                  <AppRow
+                {suites.map((integration) => (
+                  <SuiteRow
                     key={integration.key}
                     integration={integration}
                     onConnect={(button) => {
@@ -290,7 +234,7 @@ const ConnectMore = ({
           }
           onOpenChange={(open) => {
             setConnecting(open);
-            // An app that takes a key is connected without leaving the page.
+            // It may have been connected in another tab meanwhile.
             if (!open) {
               again();
             }
@@ -302,7 +246,7 @@ const ConnectMore = ({
 };
 
 /** One person's card: drawn afresh for another (its key, in home-page.tsx). */
-export const HomeConnectMore = ({
+export const HomeConnectSuite = ({
   identity,
   column,
 }: {
@@ -316,7 +260,7 @@ export const HomeConnectMore = ({
     return null;
   }
   return (
-    <ConnectMore
+    <ConnectSuite
       identity={identity}
       column={column}
       onDismiss={() => {
