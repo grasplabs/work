@@ -93,8 +93,13 @@ export const AudienceControl = ({
   onSave: (chosen: Chosen) => Promise<void>;
 }) => {
   const { t, i18n } = useLingui();
-  // What was chosen and isn't saved yet; then what core holds.
+  // What was chosen and isn't saved yet; dropped once core holds another.
   const [choosing, setChoosing] = useState<Who>();
+  const [held, setHeld] = useState(value.who);
+  if (held !== value.who) {
+    setHeld(value.who);
+    setChoosing(undefined);
+  }
   const who = choosing ?? value.who;
   const save = async (chosen: Chosen): Promise<void> => {
     await onSave(

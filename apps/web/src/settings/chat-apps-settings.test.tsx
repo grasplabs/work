@@ -462,6 +462,33 @@ describe("Settings › Chat apps", () => {
     });
   });
 
+  it("drops teams nobody ticked as the switch above turns the place off, and doesn't bring them back as it turns on", async () => {
+    const { connections, asked } = fakeConnections();
+    await shown(connections);
+    await press(button("Manage Microsoft Teams"));
+    const who = "Who can talk to Stephen here";
+    const stands = () => ({
+      who: wordsOf(choice(who)),
+      teams:
+        document.querySelector(`ul[aria-label="Teams for ${who}"]`) !== null,
+    });
+    await choose(choice(who), "Selected teams");
+    const choosing = stands();
+    await press(toggle("Answer in Microsoft Teams"));
+    const off = stands();
+    await press(toggle("Answer in Microsoft Teams"));
+
+    expect({ choosing, off, on: stands(), asked }).toStrictEqual({
+      choosing: { who: "Selected teams", teams: true },
+      off: { who: "Nobody", teams: false },
+      on: { who: "Same as all chat apps", teams: false },
+      asked: [
+        ["place", "teams", { who: "nobody" }, undefined],
+        ["place", "teams", { who: "asStephen" }, undefined],
+      ],
+    });
+  });
+
   it("lets an admin say who can talk to him, pause him after asking, and narrow who can and whether he acts in Teams, each saved alone", async () => {
     const { connections, asked } = fakeConnections();
     await shown(connections);
