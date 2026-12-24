@@ -1071,43 +1071,6 @@ describe("teammates", () => {
       expect(pageText()).toContain("Ada is writing…");
     });
 
-    // Begun on a colleague's, their words may be in it, also once it is put back and written on.
-    const { revision: now } = core.cardOf(idOf(2));
-    core.change(idOf(2), {
-      state: "review",
-      revision: now + 1,
-      copied: { by: olga, at, edited: true },
-      edit: { subject: "Liv’s question", text: "Hi Liv", copied: true },
-    });
-    await readAgain();
-    await until(() => {
-      expect(field()?.value).toBe("Hi Liv");
-    });
-    await write("Hi Liv, bye");
-    await press("Redraft");
-    await press("Write it again");
-    await until(() => {
-      expect(pageText()).toContain("Ada is writing…");
-    });
-    core.change(idOf(2), {
-      state: "review",
-      revision: now + 3,
-      body: "Hello Liv",
-      copied: null,
-      edit: undefined,
-    });
-    await readAgain();
-    await until(() => {
-      expect(field()?.value).toBe("Hello Liv");
-    });
-    await press("Put my text back");
-    await write("Hi Liv, bye now");
-    await press("Redraft");
-    await press("Write it again");
-    await until(() => {
-      expect(pageText()).toContain("Ada is writing…");
-    });
-
     expect({
       reloaded,
       edited,
@@ -1125,8 +1088,8 @@ describe("teammates", () => {
       putBackValue: "Dear Jess",
       colleague: { said: true, behind: false, order: ["Done", "Copy"] },
       putBack: 0,
-      // Their own text goes along, and never a colleague's.
-      sent: ["Dear Jess", undefined, undefined, undefined, undefined],
+      // Their own text goes along, and not a colleague's as it stands.
+      sent: ["Dear Jess", undefined, undefined],
     });
   });
 

@@ -66,8 +66,11 @@ import {
   copiedMail,
   copyIn,
   deliveryOf,
+  editBy,
+  editedByOthers,
   editOf,
   editorOf,
+  editorsIn,
   isLocked,
   mailOf,
   messageOf,
@@ -293,24 +296,20 @@ const withoutText = ({
 });
 /**
  * What `user` made of `draft` themselves, where they did. Not once a file it
- * was written from goes. Nor where a colleague's edit stood in the field:
- * their words may be in it, and have to go when they do.
+ * was written from goes. Nor once a colleague edited any version of it: their
+ * words may be in it, and have to go when they do.
  */
 const rewritingOf = (
   draft: Draft,
   user: string,
   { body, removeFiles = [] }: Input<"redraft">
-) => {
-  const mail = mailOf(draft);
-  const isTheirs =
-    mail?.edit === undefined ? mail?.copied === true : editorOf(draft) !== user;
-  return isTheirs ||
-    removeFiles.length > 0 ||
-    draft.body === null ||
-    body === draft.body
+) =>
+  editedByOthers(mailOf(draft), user) ||
+  removeFiles.length > 0 ||
+  draft.body === null ||
+  body === draft.body
     ? undefined
     : body;
-};
 /**
  * What of `draft` the next version is written on. What was written with the
  * access of someone erased is no text to go on with, and no word of theirs is
@@ -1969,9 +1968,10 @@ export class Teammate extends CoreObject {
           }
           // Only its text is copied, so a subject somebody approved isn't in it.
           const { subject } = liveDraft;
+          const before = mailOf(liveDraft);
           const mail = copiedMail(
-            mailOf(liveDraft),
-            edited ? { subject, text } : undefined
+            before,
+            edited ? editBy(before, by.userId, { subject, text }) : undefined
           );
           // The timestamp also identifies this receipt, even for two
           // confirmations in the same millisecond.
@@ -2182,7 +2182,9 @@ export class Teammate extends CoreObject {
             );
           }
           // What was copied is what its reader got, until it is written again.
-          const mail = redraft ? null : copyIn(mailOf(this.#draft(draft.id)));
+          const mail = (redraft ? editorsIn : copyIn)(
+            mailOf(this.#draft(draft.id))
+          );
           const { rowsWritten } = this.#sql.exec(
             "update drafts set mail=?,lease_until=null,state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
             mail && JSON.stringify(mail),
@@ -2224,13 +2226,14 @@ export class Teammate extends CoreObject {
     decidedBy: string | null
   ) {
     const now = Date.now();
-    const { edited, edit } = mailOf(draft) ?? {};
+    const { edited, edit, editors } = mailOf(draft) ?? {};
     // An approval says itself what was edited; what follows only keeps it.
     const mail: Mail =
       next.state === "queued"
-        ? next
+        ? { ...(editors ? { editors } : {}), ...next }
         : {
             ...next,
+            ...(editors ? { editors } : {}),
             ...(edited ? { edited } : {}),
             ...(edit ? { edit } : {}),
           };
@@ -2340,7 +2343,9 @@ export class Teammate extends CoreObject {
           generation: key.generation,
           revision: draft.revision + 1,
           mailbox,
-          ...(edited ? { edited, edit: { subject, text } } : {}),
+          ...(edited
+            ? { edited, ...editBy(mailOf(draft), userId, { subject, text }) }
+            : {}),
         },
         eventFor(actorOf(by), key, "mail.approved", {
           draftId: draft.id,
@@ -2937,7 +2942,7 @@ export class Teammate extends CoreObject {
               job_by: string | null;
               audience: Draft["audience"];
             }>(
-              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') reader,exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1 and json_extract(value,'$.added') is not null) rewrote,json_extract(d.job,'$.by') job_by,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
+              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') reader,exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1 and json_extract(value,'$.added') is not null) rewrote,json_extract(d.job,'$.by') job_by,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.mail,'$.editors') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
               lookup
             )
             .toArray();
@@ -2962,7 +2967,6 @@ export class Teammate extends CoreObject {
                 // What they approved and still waits is refused as it is due, by nobody; what may have gone out stays locked.
                 // What was copied are the words of whoever copied it.
                 `update drafts set decided_by=null,mail=iif(json_extract(mail,'$.copied'),mail,case json_extract(mail,'$.state')
-                 when 'draft' then null
                  when 'queued' then json_set(json_remove(mail,'$.edit'),'$.mailbox',null)
                  when 'sending' then json_set(json_remove(mail,'$.edit'),'$.receipt',null)
                  when 'unknown' then json_set(json_remove(mail,'$.edit'),'$.receipt',null)
@@ -2975,6 +2979,12 @@ export class Teammate extends CoreObject {
                 "update drafts set copied_by=null,copied_at=null,copied_edited=null,mail=iif(json_extract(mail,'$.copied'),json_remove(mail,'$.edit'),mail) where id=? and copied_by=?",
                 item.id,
                 lookup
+              );
+              // That somebody else edited it stays, for whoever may still have their words.
+              this.#sql.exec(
+                "update drafts set mail=json_set(mail,'$.editors',json((select json_group_array(iif(value=?1,null,value)) from json_each(mail,'$.editors')))) where id=?2 and exists(select 1 from json_each(mail,'$.editors') where value=?1)",
+                lookup,
+                item.id
               );
               // That a change was asked for stays, and counts; the words were theirs.
               this.#sql.exec(

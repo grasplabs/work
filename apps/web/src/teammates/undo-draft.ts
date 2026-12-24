@@ -12,8 +12,6 @@ export interface Words {
   text: string;
   revision: number;
   to: string | null;
-  /** Begun on a colleague's, whose words may still be in it. */
-  shared?: boolean;
 }
 
 type Which = Pick<Card, "draftId" | "teammateId">;

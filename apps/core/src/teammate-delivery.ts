@@ -14,12 +14,16 @@ export type Receipt = Pick<Mailbox, "provider" | "connectionId"> & {
  * erasing it leaves `edited`, and never frees a reply that may have gone out.
  * `copied`: `edit` is what someone copied, not what they approved. That
  * outlives being finished too; erasing it leaves `copied` without `edit`.
+ * `editors` are all who ever copied or approved an edit of it, null once
+ * erased. It outlives every edit: whoever saw one may write on from it, on a
+ * page that keeps their words, long after it is gone here.
  * `since` is when it first couldn't be asked whether it may go, or whether it went.
  */
 type EditedMessage = Pick<NonNullable<Card["edit"]>, "subject" | "text">;
 export type Mail = {
   edited?: true;
   edit?: EditedMessage;
+  editors?: (string | null)[];
   copied?: true;
 } & (
   | { state: "draft" }
@@ -70,6 +74,23 @@ export const messageOf = ({
   subject,
   text: [body, block].filter(Boolean).join("\n\n"),
 });
+/** `edit`, which `user` copied or approved, for the `mail` of its draft. */
+export const editBy = (
+  mail: Mail | null,
+  user: string,
+  edit: EditedMessage
+): Pick<Mail, "edit" | "editors"> => ({
+  edit,
+  editors: [...new Set([...(mail?.editors ?? []), user])],
+});
+/** Whether anybody but `user` ever edited the draft of `mail`: their words may be in what `user` writes. */
+export const editedByOthers = (mail: Mail | null, user: string): boolean =>
+  mail?.editors?.some((editor) => editor !== user) === true;
+/** What is left of `mail` once its draft is written again: who edited it. */
+export const editorsIn = (mail: Mail | null): Mail | null =>
+  mail?.editors === undefined
+    ? null
+    : { state: "draft", editors: mail.editors };
 /**
  * `mail` once a copy of its draft reached the clipboard: with `edit`, the
  * words it was changed to, or without those of the copy before it. Words
@@ -77,26 +98,27 @@ export const messageOf = ({
  */
 export const copiedMail = (
   mail: Mail | null,
-  edit: Mail["edit"]
+  edit: Pick<Mail, "edit" | "editors"> | undefined
 ): Mail | null => {
   if (edit !== undefined) {
-    return { ...(mail ?? { state: "draft" }), edit, copied: true };
+    return { ...(mail ?? { state: "draft" }), ...edit, copied: true };
   }
   if (mail?.copied !== true) {
     return mail;
   }
   const { edit: _, copied: __, ...rest } = mail;
-  return rest.state === "draft" ? null : rest;
+  return rest.state === "draft" ? editorsIn(rest) : rest;
 };
-/** What is left of `mail` once its draft is finished, dismissed or brought back: what was copied, as its reader has it. */
+/** What is left of `mail` once its draft is finished, dismissed or brought back: who edited it, and what was copied, as its reader has it. */
 export const copyIn = (mail: Mail | null): Mail | null =>
   mail?.copied === true
     ? {
+        ...editorsIn(mail),
         state: "draft",
         copied: true,
         ...(mail.edit === undefined ? {} : { edit: mail.edit }),
       }
-    : null;
+    : editorsIn(mail);
 /** What a draft's own row says of what went out of it. */
 export interface OutRow extends Pick<MailRow, "mail"> {
   state: Card["state"];

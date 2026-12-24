@@ -2240,6 +2240,126 @@ describe("Desk review", () => {
     }
   );
 
+  it.each([
+    ["nobody else edited it", true],
+    ["they copied the same words", false],
+    ["they copied it as it was written", false],
+    ["they dismissed it and brought it back", false],
+    ["it was written again", false],
+    ["the colleague was erased", false],
+    ["it was made from the colleague's text, and erased with them", false],
+  ] as const)(
+    "goes on from what a reviewer wrote only where no colleague's words may be in it: %s",
+    async (since, goesOn) => {
+      const admin = await signedInApi(idp, "admin");
+      const owner = await signedInApi(idp, "user");
+      const backup = await signedInApi(idp, "user");
+      const api = owner.api.teammates;
+      const profile = await api.create({
+        ...setup,
+        backupId: backup.userId,
+        key: crypto.randomUUID(),
+      });
+      const { teammateId } = profile;
+      const provider = await answeringProvider(() => answerFor("First."));
+      const { draftId } = await api.assign({
+        teammateId,
+        generation: profile.generation,
+        ...work,
+        key: crypto.randomUUID(),
+      });
+      const draft = {
+        teammateId,
+        generation: profile.generation,
+        draftId: draftId ?? "",
+      };
+      const copy = async (reviewer: typeof api, text: string) => {
+        const { revision, copied } = await reviewed(reviewer, draft);
+        const key = { ...draft, revision };
+        const { seenCopy } = await reviewer.copyDraft({
+          ...key,
+          seenCopy: copied?.at ?? null,
+          body: text,
+        });
+        await reviewer.confirmCopy({ ...key, seenCopy, text });
+      };
+      const theirs = "Hey you, no rush at all, you get 35% off.";
+      const isMade =
+        since === "it was made from the colleague's text, and erased with them";
+      if (!goesOn) {
+        await copy(backup.api.teammates, theirs);
+      }
+      if (isMade) {
+        const { revision } = await api.draft(draft);
+        await backup.api.teammates.redraft({
+          ...draft,
+          revision,
+          body: theirs,
+        });
+      }
+      await copy(
+        api,
+        since === "they copied it as it was written" ? "First." : theirs
+      );
+      const { revision } = await api.draft(draft);
+      if (goesOn || since === "they dismissed it and brought it back") {
+        const dismissed = await api.dismissDraft({ ...draft, revision });
+        await api.undoDraft({ ...draft, revision: dismissed.revision });
+      } else if (since === "it was written again") {
+        await api.redraft({ ...draft, revision });
+      } else if (isMade || since === "the colleague was erased") {
+        const moved = await api.update({
+          teammateId,
+          generation: draft.generation,
+          backupId: null,
+        });
+        draft.generation = moved.generation;
+        await admin.api.members.remove(backup.userId);
+        await admin.api.members.erase(
+          backup.userId,
+          String(backup.person.name)
+        );
+        await cleanUp();
+      }
+      if (isMade) {
+        const { revision: emptied } = await api.draft(draft);
+        await api.redraft({ ...draft, revision: emptied });
+      }
+      const now = await reviewed(api, draft);
+      const from = provider.requests.length;
+      await api.redraft({
+        ...draft,
+        revision: now.revision,
+        instruction: "Shorter.",
+        body: `${theirs} Bye.`,
+      });
+      await reviewed(api, draft);
+      const [stored, mail] = await runInDurableObject(
+        teammateObject(env, teammateId),
+        (_desk, { storage }) => {
+          const row = storage.sql
+            .exec<{ proof: string; mail: string }>(
+              "select proof,mail from drafts"
+            )
+            .one();
+          return [row.proof, row.mail];
+        }
+      );
+
+      expect({
+        told: provider.requests
+          .slice(from)
+          .some((request) => JSON.stringify(request.body).includes(theirs)),
+        given: stored?.includes("35%"),
+        named: mail?.includes(backup.userId),
+      }).toStrictEqual({
+        told: goesOn,
+        given: goesOn,
+        named: !goesOn && !isMade && since !== "the colleague was erased",
+      });
+    }
+  );
+
   it("keeps a draft shown to a colleague when it is copied as it stands", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");

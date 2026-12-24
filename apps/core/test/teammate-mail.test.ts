@@ -455,6 +455,74 @@ describe("Approving a teammate's reply to be sent", () => {
     ]);
   });
 
+  it.each([
+    "taken back",
+    "approved by the other as well, and taken back",
+    "dismissed and brought back",
+    "erased with whoever approved it",
+  ] as const)(
+    "goes on from no words a colleague approved: %s",
+    async (since) => {
+      const { api, backup, key, draft, input } = await fixture();
+      const second = backup.api.teammates;
+      await ownGmail(backup);
+      const [box] = await second.mailboxes(key);
+      if (!box) {
+        throw new Error("Missing backup mailbox");
+      }
+      const theirs = "Hey you, no rush at all, you get 35% off.";
+      const queued = await second.approveSend({
+        ...input,
+        from: box.from,
+        connectionId: box.connectionId,
+        text: theirs,
+      });
+      await second.undoSend(decision(queued));
+      let now = await api.draft(draft);
+      expect(now.edit).toStrictEqual({ subject: work.subject, text: theirs });
+      if (since === "approved by the other as well, and taken back") {
+        const again = await api.approveSend({
+          ...input,
+          revision: now.revision,
+          text: theirs,
+        });
+        now = await api.undoSend(decision(again));
+      } else if (since === "dismissed and brought back") {
+        now = await api.undoDraft(
+          decision(await api.dismissDraft(decision(now)))
+        );
+      } else if (since === "erased with whoever approved it") {
+        const { generation } = await api.update({ ...key, backupId: null });
+        const admin = await signedInApi(idp, "admin");
+        await admin.api.members.remove(backup.userId);
+        await admin.api.members.erase(
+          backup.userId,
+          String(backup.person.name)
+        );
+        await cleanupTeammates(env, new Date());
+        await cleanupTeammates(env, new Date());
+        now = await api.draft({ ...draft, generation });
+      }
+      const provider = await fakeProvider(answerFor("Shorter."));
+      await api.redraft({
+        ...decision(now),
+        instruction: "Shorter.",
+        body: theirs,
+      });
+      const made = await reviewed(api, {
+        ...draft,
+        generation: now.generation,
+      });
+
+      expect({
+        body: made.body,
+        told: provider.requests.map((request) =>
+          JSON.stringify(request.body).includes(theirs)
+        ),
+      }).toStrictEqual({ body: "Shorter.", told: [false] });
+    }
+  );
+
   it("sends a new plain Gmail message after restart and closes the same Home item", async () => {
     const { api, gmail, owner, input, stub, alarm, draft, key } =
       await fixture();
