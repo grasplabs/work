@@ -39,7 +39,8 @@ export interface SoulAsking {
   /** The Soul that asks, once it is known. */
   name: string | undefined;
   canSend: boolean;
-  onSend: (text: string) => Promise<boolean>;
+  /** Sends the answers; calls `onSent` once core took them, before the choices go. */
+  onSend: (text: string, onSent: () => void) => Promise<boolean>;
 }
 
 /**
@@ -151,12 +152,13 @@ export const SoulSays = ({
                 canSend={asking.canSend}
                 inBubble
                 name={name === undefined ? t`Grasp asks` : t`${name} asks`}
-                onSend={async (answers) => {
-                  // The choices go with their answer: the cursor is not lost
-                  // with them, where it doesn't go on to the box.
-                  says.current?.focus({ preventScroll: true });
-                  return await asking.onSend(answers);
-                }}
+                onSend={async (answers) =>
+                  await asking.onSend(answers, () => {
+                    // The choices go with their answer: the cursor is not lost
+                    // with them, where it doesn't go on to the box.
+                    says.current?.focus({ preventScroll: true });
+                  })
+                }
                 told={asked.questions.length === 1 && untold.length === 0}
               />
             </Part>

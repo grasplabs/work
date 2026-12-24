@@ -27,8 +27,10 @@ import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { toast, Toaster } from "@grasp-os/ui/components/toast";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
+import * as stylex from "@stylexjs/stylex";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -233,7 +235,12 @@ const opened = async (
    */
   attaches: (Error | undefined)[] = [],
   suggestedSkill = async (_id: string): Promise<string | null> =>
-    await Promise.resolve(null)
+    await Promise.resolve(null),
+  /** Overrides for the models offered and reading the Soul the chat is with. */
+  more?: {
+    models?: readonly string[];
+    soul?: () => Promise<Soul>;
+  }
 ) => {
   const asked: string[] = [];
   /** The key each attaching of a file went with, in turn. */
@@ -253,7 +260,7 @@ const opened = async (
     rename,
     offered: async () =>
       await Promise.resolve({
-        models: ["openai/gpt-5", "openai/gpt-5-mini"],
+        models: more?.models ?? ["openai/gpt-5", "openai/gpt-5-mini"],
         efforts: {},
       }),
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
@@ -345,7 +352,9 @@ const opened = async (
     withSession: withSessionOn({
       chats,
       skills: { suggestedSkill },
-      teammates: { get: async () => await Promise.resolve(ada) },
+      teammates: {
+        get: more?.soul ?? (async () => await Promise.resolve(ada)),
+      },
     }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
@@ -3665,20 +3674,33 @@ const chooses = async (words: string) => {
 const talk = async (
   id: string,
   messages: ChatMessage[],
-  more: Partial<ChatUpdate> = {}
+  more: Partial<ChatUpdate> = {},
+  core?: {
+    taking?: () => Promise<void>;
+    models?: readonly string[];
+    soul?: () => Promise<Soul>;
+  }
 ) =>
-  await opened(id, undefined, async (_id, _after, onUpdate) => {
-    onUpdate({
-      ...answering([]),
-      partial: null,
-      running: false,
-      binding: withAda,
-      waits: { at: 1, waiting: [], more: {}, refused: [] },
-      messages,
-      ...more,
-    });
-    return await Promise.withResolvers<never>().promise;
-  });
+  await opened(
+    id,
+    undefined,
+    async (_id, _after, onUpdate) => {
+      onUpdate({
+        ...answering([]),
+        partial: null,
+        running: false,
+        binding: withAda,
+        waits: { at: 1, waiting: [], more: {}, refused: [] },
+        messages,
+        ...more,
+      });
+      return await Promise.withResolvers<never>().promise;
+    },
+    core?.taking,
+    undefined,
+    undefined,
+    core
+  );
 
 const twoTurns = [
   message(1, "user"),
@@ -3711,24 +3733,72 @@ const askingBack = (
   },
 ];
 
-/** The choices to press in the thread, by their words. */
+/** The visible choices to press in the thread, by their words. */
 const choices = () =>
   [
     ...threadLog().querySelectorAll<HTMLElement>(
       '[data-slot="bubble"] [data-slot="questionnaire-choice"]'
     ),
-  ].map((choice) => ({ choice, words: wordsOf(choice) }));
+  ]
+    .filter((choice) => choice.closest("[hidden]") === null)
+    .map((choice) => ({ choice, words: wordsOf(choice) }));
 
-/** A pointer's press on choice `words`, until what follows it has come. */
-const picks = async (words: string, follows: () => void) => {
+/** Runs `run` under fake timers and advances past the 240 ms choice hold. */
+const withChoiceHold = async (run: () => void) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => {
+      run();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(240);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
+/** A pointer's press on choice `words`, past the 240 ms hold. */
+const picks = async (words: string) => {
   const at = choices().find((each) => each.words === words)?.choice;
-  await act(async () => {
+  await withChoiceHold(() => {
     at?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
-    await Promise.resolve();
   });
-  await vi.waitFor(async () => {
-    await settled();
-    follows();
+  await settled();
+};
+
+/** Pretends the page runs on a touch screen. */
+const onTouchScreen = () => {
+  vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+    Object.assign(new EventTarget(), {
+      matches: query === "(pointer: coarse)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn<() => void>(),
+      removeListener: vi.fn<() => void>(),
+    })
+  );
+};
+
+/** Types `value` into the questionnaire's own-words input. */
+const typesOther = async (value: string) => {
+  const field = [
+    ...threadLog().querySelectorAll<HTMLInputElement>(
+      'input[aria-label="Other"]'
+    ),
+  ].find((each) => each.closest("[hidden]") === null);
+  if (field === undefined) {
+    throw new Error("Missing Other field");
+  }
+  await act(async () => {
+    field.focus();
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
   });
 };
 
@@ -3745,9 +3815,7 @@ describe("a chat with a Soul", () => {
       box: box() !== null,
       send: lastNamed("Send answer"),
     };
-    await picks("Harbor", () => {
-      expect(asked).toStrictEqual(["send asks Harbor"]);
-    });
+    await picks("Harbor");
     const [, answer] = threadLog().querySelectorAll('[data-slot="soul-says"]');
 
     expect(shown).toStrictEqual({
@@ -3757,10 +3825,16 @@ describe("a chat with a Soul", () => {
       send: undefined,
     });
     expect({
+      asked,
       choices: choices(),
       says: wordsOf(answer ?? threadLog()).split("Which supplier?").length,
       cursor: document.activeElement === box(),
-    }).toStrictEqual({ choices: [], says: 2, cursor: true });
+    }).toStrictEqual({
+      asked: ["send asks Harbor"],
+      choices: [],
+      says: 2,
+      cursor: true,
+    });
   });
 
   it("asks several questions one after the other, never says one twice, and takes typed words for an answer", async () => {
@@ -3775,9 +3849,7 @@ describe("a chat with a Soul", () => {
         },
       ])
     );
-    await picks("North", () => {
-      expect(choices().map(({ words }) => words)).toContain("South");
-    });
+    await picks("North");
     const { activeElement } = document;
     await typed("The cheapest, at the south site");
     await sent();
@@ -3788,6 +3860,421 @@ describe("a chat with a Soul", () => {
     ]);
     expect(wordsOf(threadLog()).split("Which supplier?")).toHaveLength(2);
     expect(choices()).toStrictEqual([]);
+  });
+
+  it("keeps the questions, choices, words and cursor while sending and when sending fails", async () => {
+    let inFlight = Promise.withResolvers<boolean>();
+    const { asked } = await talk(
+      "fails",
+      askingBack("Sure.", [
+        which,
+        {
+          kind: "choice",
+          question: "Which site?",
+          options: [{ label: "South" }],
+          multiple: true,
+        },
+      ]),
+      {},
+      {
+        taking: async () => {
+          await inFlight.promise;
+        },
+      }
+    );
+    await picks("North");
+    const south = threadLog().querySelector<HTMLElement>('[role="checkbox"]');
+    await press(south ?? undefined);
+    await typesOther("Dock 4");
+    const submit = [...threadLog().querySelectorAll("button")].find(
+      (each) => wordsOf(each) === "Send answer"
+    );
+    // Start sending without resolving core yet.
+    await act(async () => {
+      submit?.click();
+      await Promise.resolve();
+    });
+    const questionnaire = threadLog().querySelector(
+      '[data-slot="questionnaire"]'
+    );
+    const whileSending = {
+      stillShown: wordsOf(threadLog()).includes("Which site?"),
+      busy: questionnaire?.getAttribute("aria-busy"),
+      submitDisabled: submit?.getAttribute("aria-disabled"),
+      submitBusy: submit?.getAttribute("aria-busy"),
+      inBox: document.activeElement === box(),
+    };
+    // Core refuses the send: the question, choice, words and focus stay, with the error.
+    await act(async () => {
+      inFlight.reject(internalErrors.create("internal.unexpected"));
+      await Promise.resolve();
+    });
+    await settled();
+    const visibleOther = [
+      ...threadLog().querySelectorAll<HTMLInputElement>(
+        'input[aria-label="Other"]'
+      ),
+    ].find((each) => each.closest("[hidden]") === null);
+    const afterFailure = {
+      stillShown: wordsOf(threadLog()).includes("Which site?"),
+      checked: south?.getAttribute("aria-checked"),
+      other: visibleOther?.value,
+      error: threadLog().querySelector('[role="alert"]')?.textContent,
+      inBox: document.activeElement === box(),
+    };
+    // Sending again once core takes it moves the cursor to the box.
+    inFlight = Promise.withResolvers<boolean>();
+    inFlight.resolve(true);
+    await press(submit);
+
+    expect({
+      whileSending,
+      afterFailure,
+      asked,
+      choicesAfter: choices(),
+      inBoxAfter: document.activeElement === box(),
+    }).toStrictEqual({
+      whileSending: {
+        stillShown: true,
+        busy: "true",
+        submitDisabled: "true",
+        submitBusy: "true",
+        inBox: false,
+      },
+      afterFailure: {
+        stillShown: true,
+        checked: "true",
+        other: "Dock 4",
+        error: "Could not send the answer",
+        inBox: false,
+      },
+      asked: [
+        "send fails 1. Which supplier? — North\n2. Which site? — South and Dock 4",
+        "send fails 1. Which supplier? — North\n2. Which site? — South and Dock 4",
+      ],
+      choicesAfter: [],
+      inBoxAfter: true,
+    });
+  });
+
+  it("prevents answering the questions twice while a typed message is on its way", async () => {
+    const inFlight = Promise.withResolvers<boolean>();
+    const { asked } = await talk(
+      "typed-in-flight",
+      askingBack("Sure.", [which]),
+      {},
+      {
+        taking: async () => {
+          await inFlight.promise;
+        },
+      }
+    );
+    await typed("Either works");
+    await act(async () => {
+      box()?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    const radios = [
+      ...threadLog().querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+    ];
+    const disabledWhileSending = radios.map((radio) => radio.disabled);
+    await picks("Harbor");
+    const askedWhileSending = [...asked];
+    await act(async () => {
+      inFlight.resolve(true);
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      disabledWhileSending,
+      askedWhileSending,
+      askedAfter: asked,
+      choicesAfter: choices(),
+    }).toStrictEqual({
+      disabledWhileSending: [true, true],
+      askedWhileSending: ["send typed-in-flight Either works"],
+      askedAfter: ["send typed-in-flight Either works"],
+      choicesAfter: [],
+    });
+  });
+
+  it("holds single-choice questions off while there is no model, by mouse, touch and keys", async () => {
+    const { asked } = await talk(
+      "no-model",
+      askingBack("Sure.", [which]),
+      {},
+      { models: [] }
+    );
+    const fieldset = threadLog().querySelector<HTMLElement>(
+      '[data-slot="questionnaire-item"]'
+    );
+    const radios = [
+      ...threadLog().querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+    ];
+    // Mouse click.
+    await picks("Harbor");
+    // Touch screen tap.
+    onTouchScreen();
+    await picks("North");
+    // Disabled radios cannot take focus; keys 1, Space and Enter send nothing.
+    radios[0]?.focus();
+    const radioFocused = document.activeElement === radios[0];
+    await withChoiceHold(() => {
+      fieldset?.focus();
+      fieldset?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "1", bubbles: true })
+      );
+      radios[0]?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true })
+      );
+      fieldset?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+    });
+    await settled();
+
+    expect({
+      disabled: radios.map((radio) => radio.disabled),
+      radioFocused,
+      checked: radios.map((radio) => radio.getAttribute("aria-checked")),
+      asked,
+      alert: threadLog().querySelector('[role="alert"]')?.textContent ?? null,
+    }).toStrictEqual({
+      disabled: [true, true],
+      radioFocused: false,
+      checked: ["false", "false"],
+      asked: [],
+      alert: null,
+    });
+  });
+
+  it("answers a single-choice question with keys 1, Space and Enter", async () => {
+    // Key 1 picks the first choice and sends after the 240 ms hold.
+    const one = await talk("key-1", askingBack("Sure.", [which]));
+    const firstRadio =
+      threadLog().querySelector<HTMLButtonElement>('[role="radio"]');
+    await withChoiceHold(() => {
+      firstRadio?.focus();
+      firstRadio?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "1", bubbles: true })
+      );
+    });
+    await settled();
+    const sentOne = [...one.asked];
+    await leaves();
+
+    // Space on a focused radio chooses and sends after the 240 ms hold.
+    const space = await talk("key-space", askingBack("Sure.", [which]));
+    const [, harborRadio] =
+      threadLog().querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    await withChoiceHold(() => {
+      harborRadio?.focus();
+      harborRadio?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true })
+      );
+      harborRadio?.click();
+    });
+    await settled();
+    const sentSpace = [...space.asked];
+    await leaves();
+
+    // Enter sends the chosen radio at once.
+    const enter = await talk("key-enter", askingBack("Sure.", [which]));
+    const [northRadio] =
+      threadLog().querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    await act(async () => {
+      northRadio?.focus();
+      northRadio?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      northRadio?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      sentOne,
+      sentSpace,
+      sentEnter: enter.asked,
+    }).toStrictEqual({
+      sentOne: ["send key-1 North"],
+      sentSpace: ["send key-space Harbor"],
+      sentEnter: ["send key-enter North"],
+    });
+  });
+
+  it("leaves the cursor on the Soul's bubble instead of the box on a touch screen, and only once core took the answer", async () => {
+    onTouchScreen();
+    let takes = false;
+    const { asked } = await talk(
+      "touch-asks",
+      askingBack("Sure.", [which]),
+      {},
+      {
+        taking: async () => {
+          await Promise.resolve();
+          if (!takes) {
+            throw internalErrors.create("internal.unexpected");
+          }
+        },
+      }
+    );
+    const [answer] = threadLog().querySelectorAll('[data-slot="soul-says"]');
+    const [, harborRadio] =
+      threadLog().querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    harborRadio?.focus();
+    await picks("Harbor");
+    const afterFailure = {
+      onRadio: document.activeElement === harborRadio,
+      onSays: document.activeElement === answer,
+      inBox: document.activeElement === box(),
+      error: threadLog().querySelector('[role="alert"]')?.textContent,
+    };
+    takes = true;
+    await picks("Harbor");
+
+    expect({
+      afterFailure,
+      asked,
+      onSaysAfter: document.activeElement === answer,
+      inBoxAfter: document.activeElement === box(),
+      choicesAfter: choices(),
+    }).toStrictEqual({
+      afterFailure: {
+        onRadio: true,
+        onSays: false,
+        inBox: false,
+        error: "Could not send the answer",
+      },
+      asked: ["send touch-asks Harbor", "send touch-asks Harbor"],
+      onSaysAfter: true,
+      inBoxAfter: false,
+      choicesAfter: [],
+    });
+  });
+
+  it("keeps a Soul's questions in its bubble and keeps choices made while the Soul is read, or when it can't be read", async () => {
+    const loading = Promise.withResolvers<Soul>();
+    await talk(
+      "late-soul",
+      askingBack("Sure.", [
+        which,
+        {
+          kind: "choice",
+          question: "Which site?",
+          options: [{ label: "South" }],
+          multiple: true,
+        },
+      ]),
+      {},
+      { soul: async () => await loading.promise }
+    );
+    const beforeLoaded = {
+      choices: choices().map(({ words }) => words),
+      workSummary: wordsOf(threadLog()).includes("Worked"),
+    };
+    await picks("North");
+    const south = threadLog().querySelector<HTMLElement>('[role="checkbox"]');
+    await press(south ?? undefined);
+    const formBefore = threadLog().querySelector('[data-slot="questionnaire"]');
+    await act(async () => {
+      loading.resolve(ada);
+      await Promise.resolve();
+    });
+    await settled();
+    const afterLoaded = {
+      sameForm:
+        threadLog().querySelector('[data-slot="questionnaire"]') === formBefore,
+      stillInBubble: formBefore?.closest('[data-slot="bubble"]') !== null,
+      checked: south?.getAttribute("aria-checked"),
+      group: formBefore?.getAttribute("aria-label"),
+    };
+    await leaves();
+
+    const unreadable = await talk(
+      "unreadable-soul",
+      askingBack("Sure.", [which]),
+      {},
+      {
+        soul: async () => {
+          await Promise.resolve();
+          throw teammateErrors.create("teammate.not_found");
+        },
+      }
+    );
+    const whenUnreadable = {
+      choices: choices().map(({ words }) => words),
+      workSummary: wordsOf(threadLog()).includes("Worked"),
+    };
+    await picks("Harbor");
+
+    expect({
+      beforeLoaded,
+      afterLoaded,
+      whenUnreadable,
+      sentUnreadable: unreadable.asked,
+    }).toStrictEqual({
+      beforeLoaded: {
+        choices: ["North", "Harbor"],
+        workSummary: false,
+      },
+      afterLoaded: {
+        sameForm: true,
+        stillInBubble: true,
+        checked: "true",
+        group: "Ada asks",
+      },
+      whenUnreadable: {
+        choices: ["North", "Harbor"],
+        workSummary: false,
+      },
+      sentUnreadable: ["send unreadable-soul Harbor"],
+    });
+  });
+
+  it("hides a single structured question's title from sight when the Soul's words already ask it", async () => {
+    const hiddenClass = stylex.props(visuallyHidden).className;
+    await talk(
+      "structured-told",
+      askingBack("How many seats do you need?", [
+        { kind: "number", id: "seats", label: "How many seats do you need?" },
+      ])
+    );
+    const toldTitle = threadLog().querySelector(
+      '[data-slot="questionnaire-title"]'
+    );
+    const toldFieldset = threadLog().querySelector(
+      '[data-slot="questionnaire-item"]'
+    );
+    const told = {
+      hidden: toldTitle?.parentElement?.className === hiddenClass,
+      labelled: toldFieldset?.getAttribute("aria-labelledby") === toldTitle?.id,
+    };
+    await leaves();
+
+    await talk(
+      "structured-untold",
+      askingBack("Sure.", [
+        { kind: "number", id: "seats", label: "How many seats do you need?" },
+      ])
+    );
+    const untoldTitle = threadLog().querySelector(
+      '[data-slot="questionnaire-title"]'
+    );
+
+    expect({
+      hiddenClassDefined: hiddenClass !== "",
+      told,
+      untoldHidden: untoldTitle?.parentElement?.className === hiddenClass,
+    }).toStrictEqual({
+      hiddenClassDefined: true,
+      told: { hidden: true, labelled: true },
+      untoldHidden: false,
+    });
   });
 
   it("leaves a question for the person's own words to the box", async () => {

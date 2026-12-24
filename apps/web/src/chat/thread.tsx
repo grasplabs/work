@@ -1471,6 +1471,8 @@ interface AnswerContext extends StepContext {
   chatId: string;
   /** The Soul that answers; none where Grasp does. */
   soul: ThreadSoul | undefined;
+  /** Whether the chat is with a Soul, known from its ID before the Soul is read. */
+  withSoul: boolean;
   /** Hears what the Soul does now, for its own line (soul-line.tsx). */
   onWorks: (words?: string) => void;
   /** Only pure thought rotates through placeholder words. */
@@ -1652,10 +1654,7 @@ const AnswerBody = ({
   const { asking } = context;
   const asked = turn.live ? undefined : replies.at(-1)?.asked;
   let says = text === "" ? null : words;
-  if (
-    (actions !== undefined || asking !== undefined) &&
-    (says !== null || asked !== undefined)
-  ) {
+  if (actions !== undefined && (says !== null || asked !== undefined)) {
     says = (
       <SoulSays asked={asked} asking={asking} text={cited.words} words={says} />
     );
@@ -1896,7 +1895,7 @@ const useWorkOf = (): ((
         text: reply.text,
         thought: reply.reasoning?.text ?? "",
         // A Soul's stand in its bubble.
-        asked: context.soul === undefined ? reply.asked : undefined,
+        asked: context.withSoul ? undefined : reply.asked,
       })),
       ...(partial === null
         ? []
@@ -2830,10 +2829,16 @@ const scrollerKeyFor = (
   unreadOpen = 0
 ) => (position === "last-anchor" ? `${position}-${unreadOpen}` : position);
 
+const isWithSoul = (
+  soulId: string | undefined,
+  soul: ThreadSoul | undefined
+): boolean => soulId !== undefined || soul !== undefined;
+
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
   chatId,
   soul,
+  soulId,
   loaded,
   messages,
   partial,
@@ -2870,6 +2875,8 @@ export const ChatThread = ({
   chatId: string;
   /** The Soul the chat is with: it answers, and works on a line of its own. */
   soul?: ThreadSoul | undefined;
+  /** The ID of the Soul the chat is with, known before `soul` is read. */
+  soulId?: string | undefined;
   /** Whether core has sent the chat yet: until then, it is loading. */
   loaded: boolean;
   messages: readonly ChatMessage[];
@@ -2999,12 +3006,14 @@ export const ChatThread = ({
       : thinkingStep;
   // The plan that waits for the person, if one does.
   const waiting = pendingCard(messages, running)?.callId;
+  const withSoul = isWithSoul(soulId, soul);
   // What every answer is drawn from, and all that one at rest is. It goes to
   // the rows as it is: spread in `ownOf`, the React Compiler would make it
   // anew for each word, and with it every row.
   const rest: RowContext = {
     chatId,
     soul,
+    withSoul,
     onWorks: setWorks,
     sourceNames,
     recovered,
@@ -3057,7 +3066,7 @@ export const ChatThread = ({
     };
   };
   const logId = useId();
-  const talk = useTalk(soul !== undefined, onQuote);
+  const talk = useTalk(withSoul, onQuote);
   // The question just sent flies from the box to its place in the thread.
   useSendFlight(logId, flyingRowId(pending));
   const waitingRows = queuedRowsOf(queued, {

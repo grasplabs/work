@@ -581,8 +581,8 @@ const greeterOver = (
 
 /**
  * What the Soul the chat is with waits for: asked in its bubble, not in the
- * box's place, which stays for other words, and has the cursor once they are
- * sent. Not on a touch screen, where it would bring up the keyboard.
+ * box's place, which stays for other words, and has the cursor once core took
+ * them. Not on a touch screen, where it would bring up the keyboard.
  */
 const useSoulAsking = (
   { asking, ask, composer, soul, soulId }: GlobalChat,
@@ -590,17 +590,26 @@ const useSoulAsking = (
   focusBox: () => void
 ): SoulAsking | undefined => {
   const touch = useMediaQuery("(pointer: coarse)");
-  return asking === undefined || soulId === undefined || pending !== undefined
+  return asking === undefined ||
+    soulId === undefined ||
+    pending?.state === "sent"
     ? undefined
     : {
         asked: asking,
         name: soul?.name,
-        canSend: !composer.busy && !lacksModel(composer.model),
-        onSend: async (text) => {
-          if (!touch) {
-            focusBox();
+        canSend:
+          !composer.busy &&
+          pending === undefined &&
+          !lacksModel(composer.model),
+        onSend: async (text, onSent) => {
+          const sent = await ask(text);
+          if (sent) {
+            onSent();
+            if (!touch) {
+              focusBox();
+            }
           }
-          return await ask(text);
+          return sent;
         },
       };
 };
@@ -659,6 +668,7 @@ export const ChatConversation = ({
     composer,
     sourceNames,
     soul,
+    soulId,
   } = chat;
   const opening = useMarkRead(chatId, view, seen);
   // Its earlier messages, read as the person scrolls back to them.
@@ -745,6 +755,7 @@ export const ChatConversation = ({
       <Thread
         chatId={chatId}
         soul={soul}
+        soulId={soulId}
         compact={compact}
         loaded={view.loaded || failure !== undefined || asked !== undefined}
         messages={view.messages}

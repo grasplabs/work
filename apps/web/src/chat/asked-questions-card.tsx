@@ -73,9 +73,11 @@ type Structured = Exclude<ChatAskItem, { kind: "choice" }>;
 const StructuredQuestion = ({
   item,
   index,
+  told = false,
 }: {
   item: Structured;
   index: number;
+  told?: boolean;
 }) => {
   const { t } = useLingui();
   const [value, setValue] = useState(
@@ -175,7 +177,9 @@ const StructuredQuestion = ({
       name={String(index)}
       required={item.kind === "boolean" || item.required === true}
     >
-      <QuestionnaireTitle>{item.label}</QuestionnaireTitle>
+      <div {...stylex.props(told && visuallyHidden)}>
+        <QuestionnaireTitle>{item.label}</QuestionnaireTitle>
+      </div>
       <Field>
         {control()}
         {item.kind === "text" ? (
@@ -253,7 +257,7 @@ export const AskedQuestions = ({
           throw new Error("The answers were not sent.");
         }
       }}
-      sendsOnChoice={oncePressed}
+      sendsOnChoice={oncePressed && canSend}
     >
       {asked.questions.length > 1 ? <QuestionnaireProgress /> : null}
       {asked.questions.map((item, index) =>
@@ -272,6 +276,7 @@ export const AskedQuestions = ({
               <QuestionnaireChoices>
                 {item.options.map((option, at) => (
                   <QuestionnaireChoice
+                    disabled={oncePressed && !canSend}
                     key={option.label}
                     recommended={item.recommended === at}
                     value={String(at)}
@@ -290,7 +295,12 @@ export const AskedQuestions = ({
             <QuestionnaireError />
           </QuestionnaireItem>
         ) : (
-          <StructuredQuestion key={item.id} item={item} index={index} />
+          <StructuredQuestion
+            index={index}
+            item={item}
+            key={item.id}
+            told={told}
+          />
         )
       )}
       {oncePressed ? null : (
