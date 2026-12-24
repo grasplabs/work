@@ -25,11 +25,17 @@ const read = (): ReadonlySet<string> | undefined => {
 };
 
 let closed: ReadonlySet<string> | undefined;
+/** Whether the browser refused the last write: `closed` then knows more than it. */
+let unkept = false;
 
 const current = (): ReadonlySet<string> => {
   closed ??= read() ?? new Set();
   return closed;
 };
+
+/** Read anew before a change, as another tab may have closed one meanwhile. */
+const latest = (): ReadonlySet<string> =>
+  unkept ? current() : (read() ?? current());
 
 const listeners = new Set<() => void>();
 
@@ -37,7 +43,9 @@ const keep = (next: ReadonlySet<string>): void => {
   closed = next;
   try {
     localStorage.setItem(storageKey, JSON.stringify([...next]));
+    unkept = false;
   } catch {
+    unkept = true;
     // See `read`: it lasts until the page reloads.
   }
   for (const listener of listeners) {
@@ -54,14 +62,13 @@ const subscribe = (listener: () => void): (() => void) => {
 
 /** Keeps the banner of `cause` closed for this person, in this browser. */
 export const closeBanner = (cause: string): void => {
-  // Read anew: another tab may have closed one meanwhile.
-  keep(new Set([...(read() ?? current()), cause]));
+  keep(new Set([...latest(), cause]));
 };
 
 /** Forgets that the banner of `cause` was closed: its cause is gone, so its next occurrence shows. */
 export const forgetClosedBanner = (cause: string): void => {
   if (current().has(cause)) {
-    keep(new Set([...(read() ?? current())].filter((each) => each !== cause)));
+    keep(new Set([...latest()].filter((each) => each !== cause)));
   }
 };
 
