@@ -89,6 +89,7 @@ const ada: Soul = {
   role: "Answer Writer",
   hue: "leaf",
   shape: "oval",
+  variant: null,
 };
 
 const opened = async (more: Partial<ActionSource> = {}) => {

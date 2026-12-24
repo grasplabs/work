@@ -5,7 +5,12 @@ import type {
 } from "@grasp-os/shared/home-preferences";
 import type { HomeTriageCard } from "@grasp-os/shared/home-skills";
 
-import { companyDayOf, dayStart, workingDayAfter } from "./company-day.ts";
+import {
+  companyDayOf,
+  dayInWords,
+  dayStart,
+  workingDayAfter,
+} from "./company-day.ts";
 import { homeThreadPrefix } from "./home-brief-cache.ts";
 import type { HomeBriefThreadDecision } from "./home-brief-cache.ts";
 import type {
@@ -385,10 +390,7 @@ export const shownSent = (
     id,
     sentAt: at,
     // What "Friday" in it is reckoned from.
-    sentOn: new Intl.DateTimeFormat("en-GB", {
-      timeZone,
-      dateStyle: "full",
-    }).format(new Date(at)),
+    sentOn: dayInWords(new Date(at), timeZone),
     to: people.slice(0, recipientsMax).map((address) => ({
       name: nameOf(address, contacts),
       colleague: contacts.colleagues.has(address),

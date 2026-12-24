@@ -11,9 +11,12 @@ export interface ChatOpening {
   unreadOpen: number;
 }
 
+/** Below every answer's ID, and below the 0 of a chat with none. */
+const noAnswer = -1;
+
 /**
  * Core clears the sidebar dot on every device. Mark through the newest
- * message shown on opening and when an answer ends, never past what this
+ * message shown on opening and when a turn ends, never past what this
  * tab has received. A hidden tab or a closed dock counts as a new opening
  * when the person comes back. Only mounting the conversation or opening
  * the dock again chooses a new scroll position.
@@ -32,7 +35,7 @@ export const useMarkRead = (
   const upTo = view.messages.at(-1)?.id;
   const answer = view.running
     ? undefined
-    : view.messages.findLast(({ role }) => role === "assistant")?.id;
+    : (view.messages.findLast(({ role }) => role === "assistant")?.id ?? 0);
   // The watch outlives the page and the open dock. Decide once with the
   // full opening snapshot, before the effect advances the read position.
   const [opening, setOpening] = useState<{
@@ -62,9 +65,9 @@ export const useMarkRead = (
       unreadOpen: unread ? opening.unreadOpen + 1 : opening.unreadOpen,
     });
   }
-  const marked = useRef<{ chatId: string; answer: number } | undefined>(
-    undefined
-  );
+  const marked = useRef<
+    { chatId: string; answer: number; upTo: number } | undefined
+  >(undefined);
 
   useEffect(() => {
     if (!looking || !current || chatId === undefined || upTo === undefined) {
@@ -73,13 +76,18 @@ export const useMarkRead = (
     }
     if (
       marked.current?.chatId === chatId &&
-      (answer === undefined || answer <= marked.current.answer)
+      (answer === undefined ||
+        (answer <= marked.current.answer && upTo <= marked.current.upTo))
     ) {
+      if (answer === undefined) {
+        // Its turn's end is news with no new answer too: it stopped short.
+        marked.current.answer = noAnswer;
+      }
       return;
     }
     // A stored reply can still be part of a running turn. Mark it again
     // when the turn ends and core updates the sidebar.
-    marked.current = { chatId, answer: answer ?? 0 };
+    marked.current = { chatId, answer: answer ?? noAnswer, upTo };
     void (async () => {
       try {
         const previous = await core.withSession(

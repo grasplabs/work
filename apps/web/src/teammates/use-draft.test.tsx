@@ -21,7 +21,7 @@ import {
 } from "vite-plus/test";
 
 import { tabOn } from "../test-core.ts";
-import { tellDesks, useReadAgain, writingMs } from "./sync.ts";
+import { tellDesks, useReadAgain, waitingMs, writingMs } from "./sync.ts";
 import { useDraft } from "./use-draft.ts";
 import type { DraftRead } from "./use-draft.ts";
 
@@ -49,6 +49,7 @@ let state: Card["state"] = "review";
 /** Which its Soul is at: the page goes on saying the first. */
 let generation = 1;
 let delivery: Card["delivery"];
+let failureCode: Card["failureCode"] = null;
 let failure: Error | undefined;
 let read: DraftRead | undefined;
 let reads = 0;
@@ -90,7 +91,13 @@ describe(useDraft, () => {
           if (failure !== undefined) {
             throw failure;
           }
-          return await Promise.resolve({ ...key, generation, state, delivery });
+          return await Promise.resolve({
+            ...key,
+            generation,
+            state,
+            delivery,
+            failureCode,
+          });
         },
         get: async () => await Promise.resolve({ generation }),
       },
@@ -134,6 +141,7 @@ describe(useDraft, () => {
     root = createRoot(document.createElement("div"));
     state = "review";
     delivery = undefined;
+    failureCode = null;
     failure = undefined;
     read = undefined;
     generation = 1;
@@ -169,6 +177,27 @@ describe(useDraft, () => {
     expect(reads).toBe(4);
   });
 
+  it("looks at one that says what it waits for every minute instead, and at once when the person comes back or acts", async () => {
+    state = "writing";
+    failureCode = "model.provider_unavailable";
+    await open();
+    expect(reads).toBe(1);
+    await pass(waitingMs - 1);
+    expect(reads).toBe(1);
+    await pass(1);
+    expect(reads).toBe(2);
+
+    await pass(aWhile);
+    await expect(readsOver(comeBack)).resolves.toBe(1);
+    await expect(
+      readsOver(async () => {
+        await act(async () => {
+          await tellDesks();
+        });
+      })
+    ).resolves.toBe(1);
+  });
+
   it("follows one on its way out every second, whatever the clock here says, until it is over", async () => {
     // Long past by this clock, which may be wrong: core says when it is over.
     delivery = { state: "queued", sendAt: "2020-01-01T00:00:00.000Z" };
@@ -187,6 +216,45 @@ describe(useDraft, () => {
     expect({ settled, told, after: reads - over }).toStrictEqual({
       settled: ["done"],
       told: 2,
+      after: 0,
+    });
+  });
+
+  it("slows a reply that keeps going after Undo's seconds, and still reads on return", async () => {
+    delivery = { state: "queued", sendAt: "2020-01-01T00:00:00.000Z" };
+    await open();
+    const fast = await readsOver(async () => {
+      await pass(9000);
+    });
+    await pass(1000);
+    const slow = await readsOver(async () => {
+      await pass(60_000);
+    });
+    const hidden = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    let whileAway = 0;
+    let onReturn = 0;
+    try {
+      whileAway = await readsOver(async () => {
+        await pass(aWhile);
+      });
+      hidden.mockReturnValue("visible");
+      onReturn = await readsOver(comeBack);
+    } finally {
+      hidden.mockRestore();
+    }
+    state = "done";
+    delivery = { state: "sent" };
+    await pass(aWhile);
+    const after = await readsOver(async () => {
+      await pass(10 * aWhile);
+    });
+    expect({ fast, slow, whileAway, onReturn, after }).toStrictEqual({
+      fast: 9,
+      slow: 4,
+      whileAway: 0,
+      onReturn: 1,
       after: 0,
     });
   });

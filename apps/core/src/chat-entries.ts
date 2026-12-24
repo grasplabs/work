@@ -28,6 +28,17 @@ export const routineKeyPrefix = "routine:";
 export const isRoutineKey = (key: string | undefined) =>
   key?.startsWith(routineKeyPrefix) === true;
 
+/** What the key of a part of the work another chat of the person's asks for starts with (chat-ask-soul.ts), before the ID of its turn. */
+export const askedKeyPrefix = "asked:";
+export const isAskedKey = (key: string | undefined) =>
+  key?.startsWith(askedKeyPrefix) === true;
+
+/** The turn a question core asks by itself has, by its key: always the same one, so it is asked once. None for a question the person sent. */
+export const ownTurnOf = (key: string | undefined): string | undefined =>
+  isRoutineKey(key) || isAskedKey(key)
+    ? key?.slice(key.indexOf(":") + 1)
+    : undefined;
+
 /**
  * The last entry the chat shows (chat-harness.ts `#sync`): its transcript
  * is pi's entries up to it (`shown`), each judged once it is known whether

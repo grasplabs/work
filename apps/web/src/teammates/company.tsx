@@ -5,18 +5,20 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { folded } from "../folded.ts";
+import { PillTabs } from "../frame/pill-tabs.tsx";
 import { GetSoul } from "./get-soul.tsx";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
 import { NotAll } from "./parts.tsx";
-import { QuietRow, QuietRows, QuietSection } from "./quiet-rows.tsx";
-import { CARDS, SoulCards, toMeet } from "./soul-cards.tsx";
+import { QuietRow, QuietRows, QuietSection, SeeAll } from "./quiet-rows.tsx";
+import { FEW, SoulCards, toMeet } from "./soul-cards.tsx";
 
-// The company's Souls: a few to meet, then every one, or those a search
-// finds. Each leads to its page, and one its owner shared can be got.
+// The company's Souls: a few to meet, then some of each team's, or all of one
+// team's, or those a search finds. Each leads to its page, and one its owner
+// shared can be got.
 
 const styles = stylex.create({
-  parts: { gap: "2.75rem" },
+  parts: { gap: "2.75rem", paddingBlockStart: "0.5rem" },
 });
 
 /** Why there is nobody in the list. */
@@ -34,6 +36,35 @@ const NoneFound = ({ sought, whole }: { sought: boolean; whole: boolean }) => {
 /** What it does, in its owner's words where it is shared. */
 const aboutOf = ({ shared, role }: Teammate): string =>
   shared?.description ?? role;
+
+/** The teams each person is in, by their ID. */
+export type Teams = ReadonlyMap<string, readonly string[]>;
+
+const EVERY = "every";
+/** So many of a team's are shown beside the other teams'. */
+const SOME = 4;
+
+/**
+ * The teams whose people have a Soul, the most Souls first, each with how
+ * many; none where they would tell nothing apart.
+ */
+const teamsWith = (
+  souls: readonly Teammate[],
+  teamsOf: (soul: Teammate) => readonly string[]
+) => {
+  const counts = new Map<string, number>();
+  for (const soul of souls) {
+    for (const team of new Set(teamsOf(soul))) {
+      counts.set(team, (counts.get(team) ?? 0) + 1);
+    }
+  }
+  const teams = [...counts].map(([name, count]) => ({ name, count }));
+  return teams.some(({ count }) => count < souls.length)
+    ? teams.toSorted(
+        (a, b) => b.count - a.count || a.name.localeCompare(b.name)
+      )
+    : [];
+};
 
 /** One of them: it leads to its page, and can be got where it is shared. */
 export const CompanySoul = ({
@@ -74,6 +105,10 @@ export const Company = ({
   sought,
   you,
   moodOf,
+  teams,
+  team,
+  onTeam,
+  field,
 }: {
   teammates: readonly Teammate[];
   /** They are all of them: only then are they counted, and does finding none mean there is none. */
@@ -85,20 +120,21 @@ export const Company = ({
   sought: string;
   you: string;
   moodOf: (teammate: Teammate) => Mood;
+  teams: Teams;
+  /** Only the Souls of this team's people are listed. */
+  team: string | undefined;
+  onTeam: (team: string | undefined) => void;
+  /** Where one is looked for. */
+  field: ReactNode;
 }) => {
   const { t } = useLingui();
   const words = folded(sought.trim());
   const whose = ({ ownerName }: Teammate) => ownerName ?? t`No owner`;
-  const found = teammates.filter((teammate) =>
-    folded(
-      [teammate.name, teammate.role, aboutOf(teammate), whose(teammate)].join(
-        " "
-      )
-    ).includes(words)
-  );
-  const rows = (
+  const teamsOf = ({ ownerId }: Teammate) =>
+    ownerId === null ? [] : (teams.get(ownerId) ?? []);
+  const rowsOf = (souls: readonly Teammate[]) => (
     <QuietRows>
-      {found.map((teammate) => (
+      {souls.map((teammate) => (
         <CompanySoul
           canGet={canGet && teammate.ownerId !== you}
           key={teammate.teammateId}
@@ -114,62 +150,141 @@ export const Company = ({
       ))}
     </QuietRows>
   );
-  if (found.length === 0) {
-    return (
-      <>
-        {whole || teammates.length > 0 ? (
-          <Text as="p" color="muted" size="sm">
-            <NoneFound sought={words !== ""} whole={whole} />
-          </Text>
-        ) : null}
-        {more}
-      </>
-    );
-  }
-  if (words !== "") {
-    return (
-      <>
-        {rows}
-        {whole ? null : <NotAll count={teammates.length} />}
-        {more}
-      </>
-    );
-  }
   const met = toMeet(teammates, you);
-  return (
-    <div {...stylex.props(look.stack, styles.parts)}>
-      {met.length === CARDS && teammates.length > CARDS ? (
-        <SoulCards canGet={canGet} teammates={met} />
-      ) : null}
-      <QuietSection
-        count={whole ? teammates.length : undefined}
-        name={t`All Souls`}
-      >
-        {rows}
-        {more}
+  const filters = teamsWith(teammates, teamsOf);
+  // One that has no Soul here any more filters nothing.
+  const chosen = filters.find(({ name }) => name === team)?.name;
+  const of = (name: string) =>
+    teammates.filter((each) => teamsOf(each).includes(name));
+  const pool = chosen === undefined ? teammates : of(chosen);
+  const found = pool.filter((teammate) =>
+    folded(
+      [teammate.name, teammate.role, aboutOf(teammate), whose(teammate)].join(
+        " "
+      )
+    ).includes(words)
+  );
+  const rest = teammates.filter((each) => teamsOf(each).length === 0);
+  const counted = (souls: readonly Teammate[]) =>
+    whole ? souls.length : undefined;
+  let shown: ReactNode;
+  if (found.length === 0) {
+    shown =
+      whole || teammates.length > 0 ? (
+        <Text as="p" color="muted" size="sm">
+          <NoneFound sought={words !== ""} whole={whole} />
+        </Text>
+      ) : null;
+  } else if (words !== "") {
+    shown = (
+      <>
+        {rowsOf(found)}
+        {whole ? null : <NotAll count={teammates.length} />}
+      </>
+    );
+  } else if (chosen === undefined) {
+    shown = (
+      <>
+        {met.length >= FEW ? (
+          <SoulCards canGet={canGet} teammates={met} />
+        ) : null}
+        {filters.length === 0 ? (
+          <QuietSection count={counted(teammates)} name={t`All Souls`}>
+            {rowsOf(teammates)}
+          </QuietSection>
+        ) : (
+          filters.map(({ name, count }) => (
+            <QuietSection
+              count={counted(of(name))}
+              end={
+                count > SOME ? (
+                  <SeeAll
+                    of={name}
+                    to={{
+                      to: "/teammates",
+                      search: { view: "company", team: name },
+                    }}
+                  />
+                ) : undefined
+              }
+              key={name}
+              name={name}
+            >
+              {rowsOf(of(name).slice(0, SOME))}
+            </QuietSection>
+          ))
+        )}
+        {filters.length > 0 && rest.length > 0 ? (
+          <QuietSection count={counted(rest)} name={t`Without a team`}>
+            {rowsOf(rest)}
+          </QuietSection>
+        ) : null}
+      </>
+    );
+  } else {
+    shown = (
+      <QuietSection count={counted(of(chosen))} name={chosen}>
+        {rowsOf(of(chosen))}
       </QuietSection>
+    );
+  }
+  const parts = (
+    <div {...stylex.props(look.stack, styles.parts)}>
+      {shown}
+      {more}
     </div>
+  );
+  return filters.length === 0 ? (
+    <>
+      {field}
+      {parts}
+    </>
+  ) : (
+    <PillTabs
+      label={t`Teams`}
+      onChange={(value) => {
+        onTeam(filters.find(({ name }) => `team ${name}` === value)?.name);
+      }}
+      tabs={[
+        {
+          value: EVERY,
+          label: t({ message: "All", context: "every team's Souls" }),
+        },
+        ...filters.map(({ name }) => ({ value: `team ${name}`, label: name })),
+      ]}
+      trailing={field}
+      value={chosen === undefined ? EVERY : `team ${chosen}`}
+    >
+      {parts}
+    </PillTabs>
   );
 };
 
-/** What else a Soul's owner shares, under it while there is nothing of the person's own there. */
-export const MoreFrom = ({
-  owner,
+/** Others to look at, under a Soul's own page. */
+export const MoreSouls = ({
+  name,
   souls,
+  whose,
   canGet,
 }: {
-  owner: string;
+  name: string;
   souls: readonly Teammate[];
+  /** They are several people's, so each says whose it is. */
+  whose: boolean;
   canGet: boolean;
 }) => {
   const { t } = useLingui();
   return (
-    <QuietSection name={t`More from ${owner}`}>
+    <QuietSection
+      end={<SeeAll to={{ to: "/teammates", search: { view: "company" } }} />}
+      name={name}
+    >
       <QuietRows>
         {souls.map((teammate) => (
           <CompanySoul
             canGet={canGet}
             key={teammate.teammateId}
+            {...(whose ? { meta: teammate.ownerName ?? t`No owner` } : {})}
             mood="watching"
             teammate={teammate}
           />

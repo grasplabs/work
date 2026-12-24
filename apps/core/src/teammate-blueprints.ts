@@ -3,6 +3,7 @@ import { soulSchemaUrl } from "@grasp-os/shared/definition-formats";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { blueprintIdSchema } from "@grasp-os/shared/ids";
 import { canonicalText } from "@grasp-os/shared/json";
+import { playbookToShare } from "@grasp-os/shared/playbook-parts";
 import { holdsKnownCredential } from "@grasp-os/shared/redact";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { teammateInputs } from "@grasp-os/shared/teammates";
@@ -41,7 +42,7 @@ const markBlueprint = async (
   by: Identity,
   input: Input<"markBlueprint">
 ) => {
-  const { teammateId, name, role, hue, shape, starter } = publicOf(
+  const { teammateId, name, role, hue, shape, variant, starter } = publicOf(
     await live(env, by.userId, input, "owner", true)
   );
   if (!name || !role) {
@@ -53,11 +54,14 @@ const markBlueprint = async (
     role,
     hue,
     shape,
+    variant,
     starter,
     description: input.description,
-    playbook: input.playbook,
+    // Reviewed or not, what the owner noted is about them.
+    playbook: playbookToShare(input.playbook),
   };
-  if (Object.values(soul).some(holdsKnownCredential)) {
+  const texts = [name, role, input.description, input.playbook];
+  if (texts.some(holdsKnownCredential)) {
     return refuse("credential_found");
   }
   const definition = canonicalText(soul);

@@ -63,7 +63,13 @@ describe("a session on the on-prem sandbox", () => {
       owner = "app-raw",
       parent,
       socket,
-    }: { owner?: string; parent?: string; socket?: string } = {}
+      deadlineMs = 10_000,
+    }: {
+      owner?: string;
+      parent?: string;
+      socket?: string;
+      deadlineMs?: number;
+    } = {}
   ): Promise<{ status: number; socket?: Socket }> => {
     const upgrade = httpRequest({
       socketPath: socket ?? supervisor.socket,
@@ -73,7 +79,7 @@ describe("a session on the on-prem sandbox", () => {
         upgrade: "websocket",
         "sec-websocket-version": "13",
         "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
-        [sandboxDeadlineHeader]: "10000",
+        [sandboxDeadlineHeader]: `${deadlineMs}`,
         [sandboxCpuHeader]: "5000",
         [sandboxWaitHeader]: "3000",
         [sandboxCallIdHeader]: id,
@@ -207,13 +213,16 @@ describe("a session on the on-prem sandbox", () => {
         const opened = await rawOpen(parent, {
           owner: "run-parent",
           socket: small.socket,
+          // Longer than its child takes to crash on a slow machine: ended
+          // before it, the parent would end the child, no crash of its own.
+          deadlineMs: 60_000,
         });
         const crashing = run("crashes", "app-crash", url, parent);
         await expect
           .poll(() => small.stats().children, { timeout: 3000, interval: 20 })
           .toBe(1);
         await expect
-          .poll(() => small.stats().children, { timeout: 15_000, interval: 20 })
+          .poll(() => small.stats().children, { timeout: 30_000, interval: 20 })
           .toBe(0);
         // Its places came back while its verdict (V8 ended it at its heap
         // limit: its memory) still waits on its exit.

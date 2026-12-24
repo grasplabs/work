@@ -104,6 +104,7 @@ import {
   readConnectionAudiences,
   recheckConnectionSources,
   setConnectionAudience,
+  sharedFor,
 } from "./connection-audiences.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
@@ -663,26 +664,28 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     const ids = [
       ...new Set(listed.flatMap(({ connectedBy }) => connectedBy ?? [])),
     ];
-    const people =
+    const sharedIds = listed.flatMap(({ id, ownerUserId }) =>
+      ownerUserId === null ? [id] : []
+    );
+    const [people, holdingShared, inAudience] = await Promise.all([
       ids.length === 0
         ? []
-        : await drizzle(this.#env.DB)
+        : drizzle(this.#env.DB)
             .select({ id: users.id, name: users.name })
             .from(users)
-            .where(inList(users.id, ids));
+            .where(inList(users.id, ids)),
+      // A shared connection the Brain may hold reads of (shared-reads.ts):
+      // its disconnect erases them, so the page says so, as for a person's
+      // own (`mayHoldCapturesOf`). Said to admins alone, who disconnect and
+      // erase it: a member outside its audience learns nothing of it.
+      isAdmin(person.role)
+        ? mayHoldReadsOf(this.#env, sharedIds)
+        : new Set<string>(),
+      sharedIds.length === 0
+        ? new Set<string>()
+        : sharedFor(this.#env, person.userId),
+    ]);
     const names = new Map(people.map(({ id, name }) => [id, name]));
-    // A shared connection the Brain may hold reads of (shared-reads.ts):
-    // its disconnect erases them, so the page says so, as for a person's
-    // own (`mayHoldCapturesOf`). Said to admins alone, who disconnect and
-    // erase it: a member outside its audience learns nothing of it.
-    const holdingShared = isAdmin(person.role)
-      ? await mayHoldReadsOf(
-          this.#env,
-          listed.flatMap(({ id, ownerUserId }) =>
-            ownerUserId === null ? [id] : []
-          )
-        )
-      : new Set<string>();
     return listed.map((connection) => ({
       ...connection,
       connectedByName:
@@ -692,6 +695,9 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       ...(mayHoldCapturesOf(connection, person.userId) ||
       holdingShared.has(connection.id)
         ? { keepsReads: true as const }
+        : {}),
+      ...(connection.ownerUserId === null && inAudience.has(connection.id)
+        ? { inAudience: true as const }
         : {}),
     }));
   }

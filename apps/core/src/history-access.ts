@@ -40,17 +40,14 @@ import type {
 import { recordAccess } from "./brain/record-access.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import type { OutsideRead } from "./code-mode.ts";
+import { sharedFor } from "./connection-audiences.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { personErasures, teammates } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { refusedOr } from "./refused.ts";
 import { connectionOfSource } from "./source-connections.ts";
 import { live, standing } from "./teammate-access.ts";
-import {
-  readsWithoutGrant,
-  sharedFor,
-  ungrantedReadOf,
-} from "./ungranted-reads.ts";
+import { readsWithoutGrant, ungrantedReadOf } from "./ungranted-reads.ts";
 
 // What a chat's earlier code results may still send to the model (GRA-690).
 // A result rests on what its run read, each recorded with the run: each
