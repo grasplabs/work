@@ -312,3 +312,71 @@ describe("the first playbook of a Soul made from a few answers", () => {
     expect(sentText(provider.requests)).not.toContain("the north workshop");
   });
 });
+
+const suggests = (...suggestions: string[]) =>
+  says(JSON.stringify({ suggestions }));
+
+describe("what is suggested while a Soul is being made", () => {
+  const what =
+    "Offertes maken voor kozijnen, met 10% korting voor vaste klanten";
+
+  it("follows from what they typed, first for how it is done and then for when it asks", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const ways = ["Altijd de leverweek noemen", "Vraag eerst naar de maten"];
+    const moments = ["Als iemand meer dan 10% korting vraagt"];
+    const provider = await fakeProvider(
+      suggests(...ways),
+      suggests(...moments)
+    );
+
+    const how = await api.teammates.suggest({ name: "Pip", what });
+    const when = await api.teammates.suggest({
+      name: "Pip",
+      what,
+      way: "Altijd de leverweek noemen",
+    });
+
+    expect({ how, when }).toStrictEqual({ how: ways, when: moments });
+    const [one, two] = provider.requests.map((request) => sentText([request]));
+    expect(one).toContain("Offertes maken voor kozijnen");
+    expect(one).not.toContain("Altijd de leverweek noemen");
+    expect(two).toContain("Altijd de leverweek noemen");
+  });
+
+  it("is at most three, short, each once, and names no figure they didn't", async () => {
+    const { api } = await signedInApi(idp, "user");
+    await fakeProvider(
+      suggests(
+        "Altijd binnen 24 uur antwoorden",
+        "Vraag altijd eerst naar alle maten van elk kozijn dat ze willen",
+        "Noem de leverweek",
+        "Noem de leverweek",
+        " ",
+        "Vraag naar de maten",
+        "Noem de 10% korting",
+        "Zeg wie er komt inmeten"
+      )
+    );
+
+    await expect(
+      api.teammates.suggest({ name: "Pip", what })
+    ).resolves.toStrictEqual([
+      "Noem de leverweek",
+      "Vraag naar de maten",
+      "Noem de 10% korting",
+    ]);
+  });
+
+  it("is nothing where no model answers, or not in time", async () => {
+    const { api } = await signedInApi(idp, "user");
+    await fakeProvider({ status: 400, errorType: "invalid_request_error" });
+    const refused = await api.teammates.suggest({ name: "Pip", what });
+    const late = Promise.withResolvers<ReturnType<typeof suggests>>();
+    await answeringProvider(async () => await late.promise);
+
+    const waited = await api.teammates.suggest({ name: "Pip", what });
+    late.resolve(suggests("Noem de leverweek"));
+
+    expect({ refused, waited }).toStrictEqual({ refused: [], waited: [] });
+  });
+});
