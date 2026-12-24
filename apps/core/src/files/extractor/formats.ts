@@ -116,7 +116,7 @@ const tags = (text: string, name: string): string[] =>
   text
     .split(`<${name}`)
     .slice(1)
-    .filter((tag) => tag.startsWith(" ") || tag.startsWith("/"))
+    .filter((tag) => /^[ />]/u.test(tag))
     .map((tag) => ` ${tag}`);
 
 /** The value of `name` in the first tag of `element`, if it has one. */
@@ -135,9 +135,10 @@ const attribute = (element: string, name: string): string | undefined => {
 const styleName = /<w:name\s[^<>]*w:val="(?<name>[^"<>]*)"/u;
 const headingName = /^heading (?<level>[1-6])$/iu;
 const outlineLevel = /<w:outlineLvl\s[^<>]*w:val="(?<level>\d)"/u;
-const paragraphStyle = /<w:pStyle\s[^<>]*w:val="(?<id>[^"<>]*)"/u;
-const runContent =
-  /<w:t(?:\s[^<>]*)?>(?<text>[^<]*)<\/w:t>|<w:(?<mark>tab|br)(?:\s[^<>]*)?\/>/gu;
+
+/** What a document's paragraphs are read from: their texts and these tags. */
+const documentPieces =
+  /<w:t(?:\s[^<>]*)?>(?<text>[^<]*)<\/w:t>|<(?<closing>\/)?(?<name>w:(?:p|tab|br|pStyle|outlineLvl)|mc:Fallback)(?<rest>\s[^<>]*|\/)?>/gu;
 
 /** A heading's level from an outline level, 0 for the top. */
 const levelOfOutline = (element: string): number | undefined => {
@@ -166,19 +167,62 @@ const headingStyles = (styles: string): Map<string, number> => {
   return levels;
 };
 
-/** A paragraph's text, with its tabs and line breaks. */
-const paragraphText = (paragraph: string): string =>
-  Array.from(paragraph.matchAll(runContent), ({ groups }) => {
-    if (groups?.mark === "tab") {
-      return "\t";
+/** A paragraph of a Word document, as its tags are read. */
+interface Paragraph {
+  text: string;
+  /** The ID of its style, if it names one. */
+  style: string | undefined;
+  /** The heading level it gives itself, if it does. */
+  level: number | undefined;
+}
+
+/**
+ * A document's paragraphs in the order they start, each with its own text
+ * only: a text box is paragraphs inside the one it hangs from. The
+ * paragraphs a box holds again for a Word too old to show it
+ * (`mc:Fallback`) are left out; other text there, an emoji's, is said
+ * nowhere else.
+ */
+const paragraphsOf = (document: string): Paragraph[] => {
+  const paragraphs: Paragraph[] = [];
+  const open: Paragraph[] = [];
+  let fallbacks = 0;
+  for (const { 0: tag, groups } of document.matchAll(documentPieces)) {
+    const { text, closing, name, rest = "" } = groups ?? {};
+    const closes = closing !== undefined;
+    const within = open.at(-1);
+    if (name === "mc:Fallback") {
+      if (closes) {
+        fallbacks -= 1;
+      } else if (!rest.endsWith("/")) {
+        fallbacks += 1;
+      }
+    } else if (name === "w:p") {
+      if (closes) {
+        open.pop();
+      } else if (!rest.endsWith("/")) {
+        const paragraph = { text: "", style: undefined, level: undefined };
+        open.push(paragraph);
+        if (fallbacks === 0) {
+          paragraphs.push(paragraph);
+        }
+      }
+    } else if (within !== undefined && !closes) {
+      if (name === "w:pStyle") {
+        within.style ??= attribute(tag, "w:val");
+      } else if (name === "w:outlineLvl") {
+        within.level ??= levelOfOutline(tag);
+      } else if (name === "w:tab") {
+        within.text += "\t";
+      } else if (name === "w:br") {
+        within.text += "\n";
+      } else {
+        within.text += xmlText(text ?? "");
+      }
     }
-    if (groups?.mark === "br") {
-      return "\n";
-    }
-    return xmlText(groups?.text ?? "");
-  })
-    .join("")
-    .trim();
+  }
+  return paragraphs;
+};
 
 const docxParts = new Set(["word/document.xml", "word/styles.xml"]);
 
@@ -194,15 +238,13 @@ const docxMarkdown = (bytes: Uint8Array): string => {
   }
   const headings = headingStyles(parts.get("word/styles.xml") ?? "");
   const markdown = new Markdown();
-  for (const paragraph of elements(document, "<w:p", "</w:p>")) {
-    const text = paragraphText(paragraph);
+  for (const { text: written, style, level: own } of paragraphsOf(document)) {
+    const text = written.trim();
     if (text === "") {
       continue;
     }
-    const style = paragraphStyle.exec(paragraph)?.groups?.id;
     const level =
-      levelOfOutline(paragraph) ??
-      (style === undefined ? undefined : headings.get(style));
+      own ?? (style === undefined ? undefined : headings.get(style));
     if (markdown.toString() !== "") {
       markdown.append("\n\n");
     }
@@ -271,10 +313,143 @@ const columnOf = (reference: string | undefined): number | undefined => {
   return column - 1;
 };
 
-/** A cell as its text: a shared or inline string, a boolean, a number as written. */
+/** How a number format shows a number as a date, a time of day or a duration, if it does. */
+interface DateFormat {
+  readonly date: boolean;
+  readonly time: boolean;
+  /** Down to the second. */
+  readonly seconds: boolean;
+  /** Counts on past a day: `[h]:mm`. */
+  readonly elapsed: boolean;
+}
+
+/** What a workbook's cells are read with. */
+interface CellReading {
+  shared: string[];
+  /** The date format of each cell style, by its index; undefined for others. */
+  formats: (DateFormat | undefined)[];
+  /** The days Excel counts from 1 January 1904 rather than 1900. */
+  from1904: boolean;
+}
+
+// The date and time formats Excel knows by number alone, not written in
+// the file. Those only its Chinese, Japanese and Korean versions know
+// (27 to 36, 50 to 58) mean different things in each, so they stay numbers.
+const builtInFormats: Readonly<Record<string, string>> = {
+  14: "m/d/yyyy",
+  15: "d-mmm-yy",
+  16: "d-mmm",
+  17: "mmm-yy",
+  18: "h:mm",
+  19: "h:mm:ss",
+  20: "h:mm",
+  21: "h:mm:ss",
+  22: "m/d/yyyy h:mm",
+  45: "mm:ss",
+  46: "[h]:mm:ss",
+  47: "mm:ss",
+};
+
+/** Text a number format shows as it is, and its colours and conditions. */
+const formatLiterals = /"[^"]*"|\\.|[_*].|\[(?!h+\]|m+\]|s+\])[^[\]]*\]/giu;
+
+/** What a number format code shows a number as, if a date or a time. */
+const dateFormatOf = (code: string): DateFormat | undefined => {
+  const [shown = ""] = code.replaceAll(formatLiterals, "").split(";");
+  const time = /[hs]|\[m/iu.test(shown);
+  // `General` has neither; an `m` beside no hour or second is a month.
+  const date = /[yd]/iu.test(shown) || (!time && /m/iu.test(shown));
+  return date || time
+    ? {
+        date,
+        time,
+        seconds: /s/iu.test(shown),
+        elapsed: /\[[hms]/iu.test(shown),
+      }
+    : undefined;
+};
+
+/** The date format of each cell style in `xl/styles.xml`, by its index. */
+const cellFormats = (styles: string): (DateFormat | undefined)[] => {
+  const prefix = prefixOf(styles, "styleSheet");
+  const dates = new Map(
+    Object.entries(builtInFormats).map(([id, code]) => [id, dateFormatOf(code)])
+  );
+  const section = (name: string): string => {
+    const [found = ""] = elements(
+      styles,
+      `<${prefix}${name}`,
+      `</${prefix}${name}>`
+    );
+    return found;
+  };
+  for (const tag of tags(section("numFmts"), `${prefix}numFmt`)) {
+    dates.set(
+      attribute(tag, "numFmtId") ?? "",
+      dateFormatOf(attribute(tag, "formatCode") ?? "")
+    );
+  }
+  return tags(section("cellXfs"), `${prefix}xf`).map((tag) =>
+    dates.get(attribute(tag, "numFmtId") ?? "")
+  );
+};
+
+const secondsPerDay = 86_400;
+/** 31 December 9999, the last day Excel shows, by each epoch. */
+const lastSerials = { from1900: 2_958_465, from1904: 2_957_003 };
+/** Excel counts a 29 February 1900 that never was, as day 60. */
+const leapDayOf1900 = 60;
+
+/** Seconds as a clock shows them, from hours that may pass a day. */
+const clockText = (seconds: number, withSeconds: boolean): string =>
+  [seconds / 3600, (seconds / 60) % 60, ...(withSeconds ? [seconds % 60] : [])]
+    .map((part) => String(Math.floor(part)).padStart(2, "0"))
+    .join(":");
+
+/**
+ * The number `value` of a cell shown by `format` as a date or a time in
+ * ISO 8601, which Excel keeps as days since its epoch; as written where
+ * it is no such day.
+ */
+const dateText = (
+  value: string,
+  format: DateFormat,
+  from1904: boolean
+): string => {
+  const serial = Number(value);
+  const first = format.date && !from1904 ? 1 : 0;
+  const last = from1904 ? lastSerials.from1904 : lastSerials.from1900;
+  if (value === "" || !(serial >= first && serial < last + 1)) {
+    return value;
+  }
+  // A moment is kept as a fraction, so a whole second may fall just short.
+  const seconds = Math.min(
+    Math.round(serial * secondsPerDay),
+    (last + 1) * secondsPerDay - 1
+  );
+  if (format.elapsed) {
+    return clockText(seconds, format.seconds);
+  }
+  const clock = clockText(seconds % secondsPerDay, format.seconds);
+  if (!format.date) {
+    return clock;
+  }
+  const epoch = from1904
+    ? Date.UTC(1904, 0, 1)
+    : Date.UTC(1899, 11, serial < leapDayOf1900 ? 31 : 30);
+  const days = format.time
+    ? Math.floor(seconds / secondsPerDay)
+    : Math.floor(serial);
+  const day = new Date(epoch + days * secondsPerDay * 1000)
+    .toISOString()
+    .slice(0, "yyyy-mm-dd".length);
+  return format.time ? `${day}T${clock}` : day;
+};
+
+/** A cell as its text: a shared or inline string, a boolean, a date, a number as written. */
 const cellText = (
   cell: string,
-  shared: string[],
+  { shared, formats: dates, from1904 }: CellReading,
   patterns: CellPatterns
 ): string => {
   const type = attribute(cell, "t");
@@ -288,7 +463,11 @@ const cellText = (
   if (type === "b") {
     return value === "1" ? "TRUE" : "FALSE";
   }
-  return value;
+  const format =
+    type === undefined || type === "n"
+      ? dates[Number(attribute(cell, "s") ?? 0)]
+      : undefined;
+  return format === undefined ? value : dateText(value, format, from1904);
 };
 
 const tableSeparator = /[|\\]/gu;
@@ -350,8 +529,12 @@ const markdownTable = (
   return markdown.toString();
 };
 
-/** A sheet's cells at their columns, with the strings they share. */
-const sheetTable = (sheet: string, shared: string[], limit: number): string => {
+/** A sheet's cells at their columns. */
+const sheetTable = (
+  sheet: string,
+  reading: CellReading,
+  limit: number
+): string => {
   const prefix = prefixOf(sheet, "worksheet");
   const patterns = patternsFor(prefix);
   return markdownTable((append) => {
@@ -361,7 +544,7 @@ const sheetTable = (sheet: string, shared: string[], limit: number): string => {
       const cells: string[] = [];
       for (const cell of elements(row, `<${prefix}c`, `</${prefix}c>`)) {
         const column = columnOf(attribute(cell, "r")) ?? cells.length;
-        cells[column] = cellText(cell, shared, patterns);
+        cells[column] = cellText(cell, reading, patterns);
       }
       append(cells);
     }
@@ -404,6 +587,7 @@ const workbookParts = new Set([
   "xl/workbook.xml",
   "xl/_rels/workbook.xml.rels",
   "xl/sharedStrings.xml",
+  "xl/styles.xml",
 ]);
 
 /**
@@ -425,10 +609,14 @@ const xlsxMarkdown = (bytes: Uint8Array): string => {
     elements(strings, `<${stringsPrefix}si`, `</${stringsPrefix}si>`),
     (item) => texts(item, stringsPatterns)
   );
-  const sheets = tags(
-    workbook,
-    `${prefixOf(workbook, "workbook")}sheet`
-  ).flatMap((tag) => {
+  const prefix = prefixOf(workbook, "workbook");
+  const [properties = ""] = tags(workbook, `${prefix}workbookPr`);
+  const reading: CellReading = {
+    shared,
+    formats: cellFormats(parts.get("xl/styles.xml") ?? ""),
+    from1904: ["1", "true"].includes(attribute(properties, "date1904") ?? ""),
+  };
+  const sheets = tags(workbook, `${prefix}sheet`).flatMap((tag) => {
     const name = attribute(tag, "name");
     const target = targets.get(attribute(tag, "r:id") ?? "");
     return name === undefined || target === undefined
@@ -454,7 +642,7 @@ const xlsxMarkdown = (bytes: Uint8Array): string => {
       const sheet = Object.hasOwn(worksheets, path)
         ? worksheets[path]
         : undefined;
-      table = sheetTable(decoder.decode(sheet), shared, markdown.remaining);
+      table = sheetTable(decoder.decode(sheet), reading, markdown.remaining);
       tables.set(path, table);
     }
     markdown.append(table);

@@ -23,6 +23,14 @@ const workbook = (sheet: string, shared: string) =>
     "xl/worksheets/2.xml": strToU8(`<x:worksheet>${sheet}</x:worksheet>`),
   });
 
+/** A sheet of one row, each cell of a style and a value. */
+const styledRow = (values: readonly (readonly [number, string])[]): string =>
+  `<worksheet><row>${values.map(([style, value]) => `<c s="${style}"><v>${value}</v></c>`).join("")}</row></worksheet>`;
+
+/** A Word paragraph of `text`. */
+const wordParagraph = (text: string): string =>
+  `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+
 describe("document extraction", () => {
   it("pads to the widest row and keeps quoted delimiters, breaks and escapes in their cells", () => {
     expect(
@@ -63,6 +71,119 @@ describe("document extraction", () => {
       '<x:row><x:c r="C2" t="b"><x:v>1</x:v></x:c><x:c r="A2" t="inlineStr"><x:is><x:t>Ada</x:t></x:is></x:c></x:row>';
     expect(xlsx(workbook(sheet, "Lead &amp; team"))).toBe(
       "## Team\n\n| Lead & team |  |  |\n| --- | --- | --- |\n| Ada |  | TRUE |\n\n## Empty\n\n|  |\n| --- |"
+    );
+  });
+
+  it("writes a cell as a date or a time where its format shows one", () => {
+    // What each cell's style is, by its index in `cellXfs`.
+    const styled = [
+      ["General", "0"],
+      ["m/d/yyyy", "14"],
+      ["[$-409]d mmm yyyy;@", "164"],
+      ["yyyy-mm-dd hh:mm", "165"],
+      ["h:mm AM/PM", "18"],
+      ["[h]:mm", "166"],
+      ['#,##0.00 "days"', "167"],
+      ["mmm", "168"],
+      ["mm:ss", "45"],
+      ["[mm]", "169"],
+    ] as const;
+    const styles = `<styleSheet><numFmts>${styled
+      .filter(([, id]) => Number(id) >= 164)
+      .map(
+        ([code, id]) =>
+          `<numFmt numFmtId="${id}" formatCode="${code.replaceAll('"', "&quot;")}"/>`
+      )
+      .join(
+        ""
+      )}</numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs>${styled
+      .map(([, id]) => `<xf numFmtId="${id}"/>`)
+      .join(
+        ""
+      )}</cellXfs><dxfs><dxf><numFmt numFmtId="14" formatCode="0.00%"/></dxf></dxfs></styleSheet>`;
+    const dated = (sheet: string, properties = ""): string =>
+      xlsx(
+        zipSync({
+          "xl/workbook.xml": strToU8(
+            `<workbook>${properties}<sheets><sheet name="Plan" r:id="1"/></sheets></workbook>`
+          ),
+          "xl/_rels/workbook.xml.rels": strToU8(
+            '<Relationships><Relationship Id="1" Target="sheet.xml"/></Relationships>'
+          ),
+          "xl/styles.xml": strToU8(styles),
+          "xl/sheet.xml": strToU8(sheet),
+        })
+      ).split("\n")[2] ?? "";
+
+    expect(
+      dated(
+        styledRow([
+          [0, "45292"],
+          [1, "45292"],
+          [2, "45350"],
+          [3, "45292.395833333336"],
+          [4, "0.75"],
+          [5, "1.5"],
+          [6, "45292"],
+          [7, "45292"],
+          [8, "0.003472222222222222"],
+          [9, "0.5"],
+          // The end of a day is that day still.
+          [1, "45292.999999"],
+        ])
+      )
+    ).toBe(
+      "| 45292 | 2024-01-01 | 2024-02-28 | 2024-01-01T09:30 | 18:00 | 36:00 | 45292 | 2024-01-01 | 00:05:00 | 12:00 | 2024-01-01 |"
+    );
+    // Its first days, before the 29 February 1900 Excel counts; and no date.
+    expect(
+      dated(
+        styledRow([
+          [1, "1"],
+          [1, "59"],
+          [1, "61"],
+          [1, "0"],
+          [1, "-3"],
+          [1, "2958466"],
+        ])
+      )
+    ).toBe("| 1900-01-01 | 1900-02-28 | 1900-03-01 | 0 | -3 | 2958466 |");
+    expect(
+      dated(
+        styledRow([
+          [1, "43830"],
+          [1, "2957004"],
+        ]),
+        '<workbookPr date1904="1"/>'
+      )
+    ).toBe("| 2024-01-01 | 2957004 |");
+  });
+
+  it("reads number formats made to be slow in one pass", () => {
+    const styles = `<styleSheet><numFmts><numFmt numFmtId="164" formatCode="${"[".repeat(1_000_000)}"/></numFmts><cellXfs>${'<xf numFmtId="164"/>'.repeat(10_000)}</cellXfs></styleSheet>`;
+    // Read again from every bracket, or for every style, this takes minutes.
+    expect(
+      xlsx(
+        zipSync({
+          "xl/workbook.xml": strToU8("<workbook/>"),
+          "xl/styles.xml": strToU8(styles),
+        })
+      )
+    ).toBe("");
+  });
+
+  it("reads a Word paragraph and the text box that hangs from it, each once", () => {
+    const box = `<w:txbxContent><w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>Call us</w:t></w:r></w:p>${wordParagraph("Any time")}</w:txbxContent>`;
+    const word = zipSync({
+      "word/document.xml": strToU8(
+        `<w:document><w:body><w:p w:rsidR="1"><w:r><w:t xml:space="preserve">Before </w:t></w:r><w:r><mc:AlternateContent><mc:Choice Requires="wps">${box}</mc:Choice><mc:Fallback>${box}</mc:Fallback></mc:AlternateContent></w:r><w:r><w:tab/><w:t>after</w:t></w:r></w:p><w:p/><w:p><w:r><w:t>Thanks </w:t></w:r><w:r><mc:AlternateContent><mc:Choice Requires="w16se"><w16se:symEx w16se:char="1F60A"/></mc:Choice><mc:Fallback><w:t>😊</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>${wordParagraph("Next")}</w:body></w:document>`
+      ),
+      "word/styles.xml": strToU8(
+        '<w:styles><w:style w:styleId="Title"><w:name w:val="heading 2"/></w:style></w:styles>'
+      ),
+    });
+    expect(formats[uploadTypes.docx](word)).toBe(
+      "Before \tafter\n\n## Call us\n\nAny time\n\nThanks 😊\n\nNext"
     );
   });
 
