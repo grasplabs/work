@@ -11,7 +11,7 @@ import { GuestCodeSignIn } from "./guest-sign-in.tsx";
 
 // A guest's sign-in with an emailed code, against core faked at the
 // network: core sends the code at once and answers the code itself when
-// the test says. Accepted, it takes the guest into the app, also when
+// the test says. Accepted, it takes the guest to the App they came for, also when
 // they went Back meanwhile: signed in, the ways in are no longer theirs.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -78,6 +78,7 @@ const codeSent = async () => {
     root.render(
       <I18nProvider i18n={i18n}>
         <GuestCodeSignIn
+          returnTo="/apps/tasks/full"
           onBack={() => {
             // The way back is the page's.
           }}
@@ -103,18 +104,18 @@ describe("a guest's sign-in with a code", () => {
     document.body.replaceChildren();
   });
 
-  it("takes the guest into the app once core accepts the code", async () => {
+  it("takes the guest to the App they came for once core accepts the code", async () => {
     const core = coreAnswersTheCodeLater();
     const { root, went } = await codeSent();
     core.accept();
     await settled();
-    expect(went).toHaveBeenCalledWith("/");
+    expect(went).toHaveBeenCalledWith("/apps/tasks/full");
     act(() => {
       root.unmount();
     });
   });
 
-  it("takes the guest into the app when core accepts the code after they went Back", async () => {
+  it("takes the guest to the App they came for when core accepts the code after they went Back", async () => {
     const core = coreAnswersTheCodeLater();
     const { root, went } = await codeSent();
     act(() => {
@@ -122,6 +123,6 @@ describe("a guest's sign-in with a code", () => {
     });
     core.accept();
     await settled();
-    expect(went).toHaveBeenCalledWith("/");
+    expect(went).toHaveBeenCalledWith("/apps/tasks/full");
   });
 });

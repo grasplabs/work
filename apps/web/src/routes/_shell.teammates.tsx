@@ -50,31 +50,32 @@ interface Search {
   item?: string;
   /** The piece of `item`'s work that is open. */
   draft?: string;
-  invalid?: boolean;
 }
 const idOf = (prefix: string) =>
-  z
-    .string()
-    .regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"))
-    .optional();
-const searchSchema = z.strictObject({
-  view: z.enum(["company", "new"]).optional(),
-  from: z.enum(["answers", "quotes", "demos"]).optional(),
-  for: z.string().min(1).optional(),
-  item: idOf("tm"),
-  draft: idOf("tmdraft"),
-});
-const validateSearch = (value: Record<string, unknown>): Search => {
-  const { success, data } = searchSchema.safeParse(value);
-  if (
-    !success ||
-    (data.view !== undefined && data.item !== undefined) ||
-    (data.draft !== undefined && data.item === undefined) ||
-    (data.view !== "new" && (data.from !== undefined || data.for !== undefined))
-  ) {
-    return { invalid: true };
+  z.string().regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"));
+const views = z.enum(["company", "new"]);
+const starts = z.enum(["answers", "quotes", "demos"]);
+/**
+ * What the address asks for: a value it doesn't know is left out, as every
+ * other page's address does, and so is one of another of these pages.
+ */
+const validateSearch = (search: Record<string, unknown>): Search => {
+  const item = idOf("tm").safeParse(search.item).data;
+  if (item !== undefined) {
+    const draft = idOf("tmdraft").safeParse(search.draft).data;
+    return { item, ...(draft === undefined ? {} : { draft }) };
   }
-  return data;
+  const view = views.safeParse(search.view).data;
+  if (view !== "new") {
+    return view === undefined ? {} : { view };
+  }
+  const from = starts.safeParse(search.from).data;
+  const whose = z.string().min(1).safeParse(search.for).data;
+  return {
+    view,
+    ...(from === undefined ? {} : { from }),
+    ...(whose === undefined ? {} : { for: whose }),
+  };
 };
 
 /** With more Souls of their own than this a person looks for one, on a phone too. */
@@ -507,9 +508,6 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   const search = Route.useSearch();
   const { userId: you, role } = Route.useRouteContext().identity;
   const admin = role === "admin";
-  if (search.invalid === true) {
-    return <Nowhere />;
-  }
   if (open.view === "one") {
     return (
       <UnderBar>

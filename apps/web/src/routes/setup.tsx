@@ -73,7 +73,7 @@ import { StepVoice } from "../onboarding/step-voice.tsx";
 import { unsavedIn } from "../onboarding/unsaved.ts";
 import { draftsChanged } from "../onboarding/visit.ts";
 import { WaitingForGo } from "../onboarding/waiting-for-go.tsx";
-import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
+import { returnPathFrom, signInErrorSearch } from "../sign-in-errors.ts";
 import { useCore } from "../use-core.ts";
 
 /** The suites whose directory the company step offers, in order. */
@@ -512,7 +512,7 @@ export const Route = createFileRoute("/setup")({
         to: "/sign-in",
         search: {
           // The step too (`?step=`), not only the setup: back on the one they opened.
-          returnTo: returnPathOf(location.pathname, location.searchStr),
+          returnTo: returnPathFrom(location.pathname, location.searchStr),
           ...signInErrorSearch(location.search),
         },
       });

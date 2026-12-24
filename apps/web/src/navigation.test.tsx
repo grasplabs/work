@@ -167,6 +167,7 @@ const shown = async ({
     "notifications.markRead": () => null,
     "onboarding.behind": () => true,
     "workflows.activity": () => null,
+    "connections.start": () => ({ url: "https://microsoft.test/sign-in" }),
   };
   // Who is signed in, and each call of a page, noted; one the test
   // doesn't answer is refused.
@@ -487,6 +488,33 @@ describe("going from page to page", () => {
     });
     expect(asked).toContain("waiting.list");
   });
+
+  it.each([
+    { stays: true, went: [["https://microsoft.test/sign-in"]] },
+    { stays: false, went: [] },
+  ])(
+    "leaves for Microsoft in the page's place, only for someone still there (stays: $stays)",
+    async ({ stays, went }) => {
+      const replaced = vi
+        .spyOn(window.location, "replace")
+        .mockImplementation(() => {
+          // Never leaves the test's page.
+        });
+      const { asked, letGo } = await shown({ held: ["connections.start"] });
+      await open("Connect Microsoft 365");
+      await vi.waitFor(() => {
+        expect(asked).toContain("connections.start");
+      });
+      if (!stays) {
+        await openApps();
+      }
+      act(() => {
+        letGo("connections.start");
+      });
+      await settled();
+      expect(replaced.mock.calls).toStrictEqual(went);
+    }
+  );
 
   it("forgets no chat and asks nothing as a link is pointed at once the session ran out", async () => {
     const asks = vi.spyOn(globalThis, "fetch");

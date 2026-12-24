@@ -2095,6 +2095,17 @@ describe("teammates", () => {
     });
   });
 
+  it("opens the Soul a link names whatever else the link carries", async () => {
+    await open(
+      fakeCore(),
+      `?item=${teammateId}&view=company&draft=gone&utm_source=mail`
+    );
+    await until(() => {
+      expect(pageText()).toContain("Liv");
+    });
+    expect(pageText()).not.toContain("Not found");
+  });
+
   it("leads from a teammate with a reply to check straight to that reply", async () => {
     const { go } = await open(fakeCore(), "", waitingOn(2, "Liv"));
     const theirs = 'a[aria-label="Ada, 1 ready for you"]';

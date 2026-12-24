@@ -1,6 +1,5 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
-import { Heading } from "@grasp-os/ui/components/heading";
 import { Input } from "@grasp-os/ui/components/input";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -11,16 +10,14 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { z } from "zod";
 
-import type { CoreConnection } from "./core-connection.ts";
-import { signOut } from "./core-connection.ts";
 import { ErrorText } from "./error-text.tsx";
 import { useGone } from "./use-gone.ts";
 
 // A guest's way in (core's auth/guest-codes.ts): someone outside the
 // company, invited by address, asks for a code by email and signs in with
 // it. Core answers asking alike for every address, so the page says the
-// same whoever asks. Once in, a guest sees only that nothing is shared
-// with them yet, until something is.
+// same whoever asks. Once in, a guest goes to the App they came for, or to
+// what is shared with them (routes/guest.tsx).
 
 /** What core and Better Auth answer when they refuse. */
 const refusalSchema = z.object({ code: z.string() }).loose();
@@ -46,14 +43,6 @@ const styles = stylex.create({
     width: "100%",
     textAlign: "start",
   },
-  page: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: space[4],
-    width: "100%",
-  },
-  words: { display: "flex", flexDirection: "column", gap: space[2] },
 });
 
 /** Posts `body` to core's sign-in route `path`: null when it went, else why not. */
@@ -77,10 +66,17 @@ const post = async (path: string, body: unknown): Promise<string | null> => {
 };
 
 /**
- * Asking for a code by email, then signing in with it; `onBack` goes back
- * to the company's own ways of signing in.
+ * Asking for a code by email, then signing in with it, to `returnTo`, the
+ * page they came for; `onBack` goes back to the company's own ways of
+ * signing in.
  */
-export const GuestCodeSignIn = ({ onBack }: { onBack: () => void }) => {
+export const GuestCodeSignIn = ({
+  returnTo,
+  onBack,
+}: {
+  returnTo: string;
+  onBack: () => void;
+}) => {
   const { i18n, t } = useLingui();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -113,10 +109,11 @@ export const GuestCodeSignIn = ({ onBack }: { onBack: () => void }) => {
       otp: code.replaceAll(/\s/gu, ""),
     });
     if (refusal === null) {
-      // Loaded again, signed in: the start page sends a guest here, to
-      // what is shared with them. Also after they went Back meanwhile:
-      // signed in, the ways in are no longer theirs.
-      window.location.assign("/");
+      // Loaded again, signed in, at the App whose link they opened; any
+      // page that isn't a guest's sends them to what is shared with them.
+      // Also after they went Back meanwhile: signed in, the ways in are no
+      // longer theirs.
+      window.location.assign(returnTo);
       return;
     }
     // Refused after the person moved on: they stay where they went.
@@ -188,48 +185,5 @@ export const GuestCodeSignIn = ({ onBack }: { onBack: () => void }) => {
         {sent ? t`Ask for a new code` : t`Back`}
       </Button>
     </form>
-  );
-};
-
-/** A guest, signed in, with nothing shared with them yet. */
-export const NothingShared = ({
-  core,
-  email,
-}: {
-  core: CoreConnection;
-  email: string;
-}) => {
-  const { t } = useLingui();
-  const [failure, setFailure] = useState<string | undefined>();
-  const leave = async (): Promise<void> => {
-    try {
-      await signOut(core);
-    } catch {
-      setFailure(t`Grasp couldn't sign you out. Try again.`);
-    }
-  };
-  return (
-    <div {...stylex.props(styles.page)}>
-      <div {...stylex.props(styles.words)}>
-        <Heading level={1}>
-          <Trans>Nothing is shared with you yet</Trans>
-        </Heading>
-        <Text color="muted">
-          <Trans>
-            You’re signed in as a guest with {email}. What someone shares with
-            you shows here.
-          </Trans>
-        </Text>
-      </div>
-      <ErrorText>{failure}</ErrorText>
-      <Button
-        onClick={() => {
-          void leave();
-        }}
-        variant="outline"
-      >
-        <Trans>Sign out</Trans>
-      </Button>
-    </div>
   );
 };
