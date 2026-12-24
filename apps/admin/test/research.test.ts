@@ -231,9 +231,14 @@ describe("Research", () => {
     };
     const first = await personas();
     const before = new Set(first.map(({ id }) => id));
-    await expect(
-      callServerFn(manageInterview, { action: "savePersona", persona })
-    ).resolves.toStrictEqual({ type: "done" });
+    const create: LabCommand = {
+      action: "savePersona",
+      id: crypto.randomUUID(),
+      persona,
+    };
+    await expect(callServerFn(manageInterview, create)).resolves.toStrictEqual({
+      type: "done",
+    });
     const saved = await personas();
     const created = saved.find(({ id }) => !before.has(id));
     if (created === undefined) {

@@ -74,7 +74,7 @@ export class ResearchCatalogStore {
         .get();
       if (inserted !== undefined) {
         for (const input of seedPersonas) {
-          this.#write(input, undefined, now);
+          this.#write(input, crypto.randomUUID(), undefined, now);
         }
       }
     });
@@ -263,17 +263,14 @@ export class ResearchCatalogStore {
     now: number
   ): LabResult {
     return this.#db.transaction((): LabResult => {
-      const previous =
-        command.id === undefined
-          ? undefined
-          : this.#db
-              .select()
-              .from(personas)
-              .where(eq(personas.id, command.id))
-              .get();
+      const previous = this.#db
+        .select()
+        .from(personas)
+        .where(eq(personas.id, command.id))
+        .get();
+      // A persona created twice is refused too: it has a version by then.
       if (
-        (command.id !== undefined &&
-          (previous === undefined || previous.archivedAt !== null)) ||
+        (previous !== undefined && previous.archivedAt !== null) ||
         previous?.version !== command.version
       ) {
         return conflict;
@@ -285,20 +282,20 @@ export class ResearchCatalogStore {
           .where(eq(personas.id, command.id))
           .run();
       } else {
-        this.#write(command.persona, previous, now);
+        this.#write(command.persona, command.id, command.version, now);
       }
       return { type: "done" };
     });
   }
 
-  /** Writes `input` as `previous`'s next revision, or a new persona's first. */
+  /** Writes `input` as persona `id`'s next revision after `previous`, or its first. */
   #write(
     input: PersonaInput,
-    previous: { id: string; version: number } | undefined,
+    id: string,
+    previous: number | undefined,
     now: number
   ) {
-    const id = previous?.id ?? crypto.randomUUID();
-    const version = (previous?.version ?? 0) + 1;
+    const version = (previous ?? 0) + 1;
     this.#db
       .insert(personas)
       .values({ id, version, archivedAt: null })
