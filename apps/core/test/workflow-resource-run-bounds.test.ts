@@ -213,7 +213,9 @@ describe("the bounds on runs of JSON workflows", () => {
     const workflow = await waitingWorkflow(ada);
     const { runId } = await start(ada, workflow.id);
     await running(runId);
-    const stopped = await outcome(
+    // Whether the call itself fails isn't fixed: the engine may have told
+    // core of the end before core's own write of it.
+    await outcome(
       terminateResourceRun(
         beforeEachBatch(async () => {
           if ((await engineStatus(runId)) === "terminated") {
@@ -228,12 +230,10 @@ describe("the bounds on runs of JSON workflows", () => {
     // Its end reaches core all the same, as the engine tells it.
     const run = await ended(ada, workflow.id, runId);
     expect({
-      stopped,
       status: run.status,
       asked: await actorsOf(runId, "workflow.run.stop_requested"),
       cancelled: await actorsOf(runId, "workflow.run.cancelled"),
     }).toStrictEqual({
-      stopped: "Error: The database is unavailable",
       status: "cancelled",
       asked: [{ type: "person", userId: ada.userId }],
       cancelled: [{ type: "system" }],
