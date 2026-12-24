@@ -31,12 +31,15 @@ import type {
   ChatReasoning,
   ChatReplyEnd,
   ChatReplyUsage,
+  ChatSoul,
   ChatToolCall,
 } from "@grasp-os/shared/chat";
 import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
 import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
+import { soulProposalSchema } from "@grasp-os/shared/teammates";
+import type { SoulMade } from "@grasp-os/shared/teammates";
 import { thinkingStepSchema } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import { z } from "zod";
@@ -46,6 +49,7 @@ import {
   proposeAddMcpName,
   proposeConnectAppName,
   proposeRoutineName,
+  proposeSoulName,
   rememberName,
   showThinkingName,
   writeAppPlanName,
@@ -295,10 +299,39 @@ const appPlannedOf = (
   return written;
 };
 
-export interface SecretCards {
+/**
+ * The Soul a response proposed (`proposeSoul`), as the tool took it: its
+ * last call the tool took, read as the yes reads it (`soulProposalSchema`),
+ * so the card shows exactly what gets made; and what was made of it, once
+ * it was.
+ */
+const soulOf = (
+  id: number,
+  message: AssistantMessage,
+  made: CardStates["soulMade"] | undefined
+): ChatSoul | undefined => {
+  const proposed = message.content.flatMap((part) => {
+    if (part.type !== "toolCall" || part.name !== proposeSoulName) {
+      return [];
+    }
+    const soul = soulProposalSchema.safeParse(part.arguments);
+    return soul.success ? [{ callId: part.id, ...soul.data }] : [];
+  });
+  const last = proposed.at(-1);
+  const soul = made?.(id);
+  return last === undefined || soul === undefined
+    ? last
+    : { ...last, made: soul };
+};
+
+/** What became of the cards a chat's answers show, which their messages don't say. */
+export interface CardStates {
+  /** The message whose accepted call asks for a credential, by that call. */
   accepted: (callId: string) => number | undefined;
   readOutside: boolean;
   answer: (id: string) => Record<string, string> | null | undefined;
+  /** The Soul its person had made of the one message `id` proposed. */
+  soulMade: (id: number) => SoulMade | undefined;
 }
 
 // A proposed call alone is never permission to show a credential form.
@@ -306,7 +339,7 @@ export interface SecretCards {
 const secretCardOf = (
   id: number,
   message: AssistantMessage,
-  { accepted, readOutside, answer }: SecretCards
+  { accepted, readOutside, answer }: CardStates
 ): ChatSecretRequest | undefined => {
   for (const part of message.content) {
     if (part.type !== "toolCall" || part.name !== "requestSecret") {
@@ -351,21 +384,23 @@ const secretCardOf = (
 const cardsOf = (
   id: number,
   message: AssistantMessage,
-  secrets?: SecretCards
+  cards?: CardStates
 ): Pick<
   Extract<ChatMessage, { role: "assistant" }>,
-  "asked" | "planned" | "appPlan" | "secretRequest"
+  "asked" | "planned" | "appPlan" | "secretRequest" | "soul"
 > => {
   const secretRequest =
-    secrets === undefined ? undefined : secretCardOf(id, message, secrets);
+    cards === undefined ? undefined : secretCardOf(id, message, cards);
   const asked = askedOf(message);
   const planned = plannedOf(message);
   const appPlan = appPlannedOf(message);
+  const soul = soulOf(id, message, cards?.soulMade);
   return {
     ...(secretRequest === undefined ? {} : { secretRequest }),
     ...(asked === undefined ? {} : { asked }),
     ...(planned === undefined ? {} : { planned }),
     ...(appPlan === undefined ? {} : { appPlan }),
+    ...(soul === undefined ? {} : { soul }),
   };
 };
 
@@ -499,7 +534,7 @@ export const chatMessageOf = (
   built?: ShownBuilt,
   key?: string,
   plan?: true,
-  secrets?: SecretCards
+  cards?: CardStates
 ): ChatMessage | undefined => {
   const at = createdAt.toISOString();
   if (message.role === "unanswered") {
@@ -533,7 +568,7 @@ export const chatMessageOf = (
       code: codeOf(message),
       tools: toolsOf(message),
       ...(reasoning === undefined ? {} : { reasoning }),
-      ...(asking ? cardsOf(id, message, secrets) : {}),
+      ...(asking ? cardsOf(id, message, cards) : {}),
       ...endOf(message),
       ...(usage === undefined ? {} : { usage }),
       ...(message.durationMs === undefined

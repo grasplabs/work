@@ -2290,6 +2290,8 @@ const pageShown = async (
         chat: 1.25,
         workflows: [],
         more: false,
+        souls: [],
+        moreSouls: false,
       }),
     settings: async (): Promise<ModelSettings> =>
       await Promise.resolve({
