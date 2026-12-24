@@ -600,7 +600,8 @@ const withRunPartsNoted = (
  * reads so as well: its summarizer read them as written. Only as each
  * request sends them: the chat keeps and shows each question as written.
  * Never a part of a run (`runPart`: a recall, a decided write's answer),
- * which its run showed so already; the first part is the person's words
+ * which its run showed so already, but for a task another chat's model wrote
+ * (`<handed>`); the first part is the person's words
  * (`questionContent`), however they look, so words written as such a tag
  * are shown too. The host's own notes and notices are its own words, or
  * text alone, and stay as they are.
@@ -611,11 +612,12 @@ const questionsShown = (messages: readonly Message[]): Message[] =>
       ? message
       : {
           ...message,
-          content: message.content.map((part, index) =>
-            part.type !== "text" || partRunOf(part, index) !== undefined
+          content: message.content.map((part, index) => {
+            const tag = runPartOf(part, index)?.tag;
+            return part.type !== "text" || tag === "recall" || tag === "decided"
               ? part
-              : { ...part, text: unseenShown(part.text) }
-          ),
+              : { ...part, text: unseenShown(part.text) };
+          }),
         }
   );
 

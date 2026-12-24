@@ -167,7 +167,8 @@ describe("a part of the work another Soul does", slow, () => {
       [
         together(
           asks("Finn", "Count the parcels"),
-          asks("mia", "Name the day")
+          // Ends with a character nobody sees.
+          asks("mia", "Name the day\u{E0041}")
         ),
         says("Seven, on Monday."),
       ],
@@ -212,12 +213,14 @@ describe("a part of the work another Soul does", slow, () => {
       unread: toFinn.unread,
       itsOwn: sentText(parts).includes(finn.playbook),
       others: sentText(lead).includes("Playbook-"),
+      hidden: sentText(parts).includes(String.raw`Name the day\\u{E0041}`),
     }).toStrictEqual({
       offered: true,
       asksOn: false,
       unread: false,
       itsOwn: true,
       others: false,
+      hidden: true,
     });
   });
 
@@ -290,7 +293,11 @@ describe("a part of the work another Soul does", slow, () => {
     ];
     await working(lead, {
       "And the letters?": [says("Two letters.")],
-      "Count the parcels": [says("Seven parcels.")],
+      // Past the 5 dollars a turn nobody is there for may cost: the next one
+      // in that chat counts from its own start.
+      "Count the parcels": [
+        { ...says("Seven parcels."), outputTokens: 1_000_000 },
+      ],
     });
     const { chats } = ann.api;
     const chatId = await startChat(chats, "How many?");
@@ -572,12 +579,19 @@ describe("a part of the work another Soul does", slow, () => {
     }).toStrictEqual({ told: 2, held: 2 });
 
     await ann.api.connections.disconnect(mail.id);
+    const before = provider.requests.length;
+    await expect(outcome(chats.askAgain(id, { model }))).resolves.toBe(
+      "agent.history_revoked"
+    );
     lead.push(says("Nothing more."));
     await ask(chats, id, "And now?");
     await answered(there, "And now?");
+    const since = sentText(provider.requests.slice(before));
 
-    expect(bodyOf(provider.requests.at(-1))).toContain("And now?");
-    expect(bodyOf(provider.requests.at(-1))).not.toContain(task);
+    expect({
+      asked: since.includes("And now?"),
+      task: since.includes(task),
+    }).toStrictEqual({ asked: true, task: false });
   });
 
   it("asks one thing at a time in a chat, so a stop finds it", async () => {
