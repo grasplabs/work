@@ -779,6 +779,13 @@ const useSummaries = (
   return edits ? summariesOf(draft, called, i18n) : undefined;
 };
 
+/** Who decides each step of `source`, in the reader's language: the same while both are, as `useSummaries` is. */
+const useDeciders = (source: string): ReadonlyMap<string, string> => {
+  "use memo";
+  const { i18n } = useLingui();
+  return stepDeciders(source, i18n);
+};
+
 /** The test's trace while the draft is still the one it tested. */
 const traceOf = (
   trace: WorkflowCandidateTrace | undefined,
@@ -1433,9 +1440,9 @@ export const WorkflowFlow = ({
       { what: "/args", inPanel: true }
     );
   const says = useSummaries(draft, called, edits);
+  const deciders = useDeciders(draft.source);
   const members = callableMembers(draft.source);
   const lackOf = (choice: ActionChoice) => lackFor(draft.source, choice);
-  const deciders = stepDeciders(draft.source);
   /** The panel of what `id` names: a step, what starts it or its End. */
   const panelOf = (id: string | null, onClose: () => void): ReactNode => {
     const task = tasks.find((each) => id !== null && each.id === stepIdIn(id));

@@ -27,6 +27,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { CoreDroppedError } from "../core-dropped-error.ts";
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { PagePanel, PageWithPanel } from "../frame/page-panel.tsx";
+import { messages as dutch } from "../locales/nl/messages.po";
 import { catalogOf } from "./canvas/step-app.tsx";
 import type { CanvasAsk } from "./page-search.ts";
 import type { DraftStore } from "./use-workflow-editing.ts";
@@ -959,6 +960,72 @@ describe("a workflow's Flow", () => {
     document.body.replaceChildren();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("says what a step still needs, and who decides it, in the language now chosen, the draft unchanged", async () => {
+    const start = draftOf(3, ["greet"]);
+    const draft: WorkflowDraft = {
+      ...start,
+      source: JSON.stringify({
+        steps: [
+          { id: "greet", type: "wait", for: "1 minute" },
+          {
+            id: "approve",
+            type: "decide",
+            prompt: "May this invoice be paid to the supplier this week?",
+            recipients: ["role:admin"],
+            timeout: "1 day",
+          },
+        ],
+      }),
+      diagram: {
+        tasks: [
+          { ...task("greet", 0), kind: "wait", detail: null },
+          { ...task("approve", 1), kind: "decide", detail: null },
+        ],
+      },
+      problems: [
+        {
+          code: "call.missing_input",
+          message: "It lacks a time.",
+          pointer: "/steps/0/args",
+          remedy: "Give it one.",
+        },
+      ],
+    };
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draft}
+        store={storeOf(draft).store}
+        trigger={null}
+      />
+    );
+    const before = [card("Greet"), card("Approve")].map(
+      (each) => each?.textContent
+    );
+    const { locale } = i18n;
+    await act$(() => {
+      i18n.load("nl", dutch);
+      i18n.activate("nl");
+    });
+    const after = [card("Greet"), card("Approve")].map(
+      (each) => each?.textContent
+    );
+    await act$(() => {
+      i18n.activate(locale);
+    });
+
+    expect({ before, after }).toStrictEqual({
+      before: [
+        "GreetFill in its details",
+        "ApproveMay this invoice be paid to the supplier this week?Admins · 1 day",
+      ],
+      after: [
+        "GreetVul de gegevens in",
+        "ApproveMay this invoice be paid to the supplier this week?Beheerders · 1 dag",
+      ],
+    });
   });
 
   it("draws no step again but the one it leaves and the one it opens, as its builder goes from one to another", async () => {

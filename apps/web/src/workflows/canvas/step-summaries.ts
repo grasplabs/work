@@ -6,7 +6,7 @@ import type {
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
 import { i18n } from "@lingui/core";
-import type { MessageDescriptor } from "@lingui/core";
+import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 
 import { formatList } from "../../format.ts";
@@ -226,7 +226,7 @@ const roleWords = {
 } as const satisfies Record<Role, MessageDescriptor>;
 
 /** Whom `recipients` ask, where that is roles alone: anyone else's name, or a formula, the draft doesn't say. */
-const rolesIn = (recipients: unknown): string | undefined => {
+const rolesIn = (recipients: unknown, words: I18n): string | undefined => {
   if (!Array.isArray(recipients) || recipients.length === 0) {
     return undefined;
   }
@@ -242,7 +242,7 @@ const rolesIn = (recipients: unknown): string | undefined => {
     : formatList(
         roleSchema.options
           .filter((role) => roles.has(role))
-          .map((role) => i18n._(roleWords[role]))
+          .map((role) => words._(roleWords[role]))
       );
 };
 
@@ -250,9 +250,12 @@ const rolesIn = (recipients: unknown): string | undefined => {
  * Who decides each step of `source` that asks for approval, and for how long
  * it waits for them ("Admins · 1 day"), by its ID: a card's second line,
  * under its question. None where the draft alone doesn't name them, or where
- * the step never runs, which its card says instead.
+ * the step never runs, which its card says instead. In the language of `words`.
  */
-export const stepDeciders = (source: string): ReadonlyMap<string, string> => {
+export const stepDeciders = (
+  source: string,
+  words: I18n
+): ReadonlyMap<string, string> => {
   let document: ReturnType<typeof documentOf>;
   try {
     document = documentOf(source);
@@ -261,7 +264,7 @@ export const stepDeciders = (source: string): ReadonlyMap<string, string> => {
   }
   const deciders = new Map(
     stepRecordsOf(document).flatMap(({ id, type, recipients, timeout }) => {
-      const who = type === "decide" ? rolesIn(recipients) : undefined;
+      const who = type === "decide" ? rolesIn(recipients, words) : undefined;
       if (who === undefined) {
         return [];
       }
