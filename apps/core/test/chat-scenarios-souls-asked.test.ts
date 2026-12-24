@@ -39,7 +39,7 @@ import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
-import { outcome } from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
 
 // One chat of a person's has their Souls do parts of its work
@@ -115,6 +115,36 @@ const offered = (request: { body: unknown } | undefined): string[] =>
     .object({ tools: z.array(z.object({ name: z.string() })) })
     .parse(request?.body)
     .tools.map(({ name }) => name);
+
+/**
+ * What a request to a model that takes system messages on the way tells it:
+ * its start, its messages without the marks for the cache, and the tools
+ * those add.
+ */
+const toldIn = (body: unknown) => {
+  const { tools, system, messages } = z
+    .object({
+      tools: z.array(z.unknown()),
+      system: z.unknown(),
+      messages: z.array(z.object({ role: z.string(), content: z.unknown() })),
+    })
+    .parse(
+      JSON.parse(
+        JSON.stringify(body, (key, value: unknown) =>
+          key === "cache_control" ? undefined : value
+        )
+      )
+    );
+  return {
+    start: { tools, system },
+    messages,
+    added: [
+      ...JSON.stringify(messages).matchAll(
+        /"tool_definition","definition":\{"name":"(?<name>\w+)"/gu
+      ),
+    ].map(({ groups }) => groups?.name),
+  };
+};
 
 /** The chats `person` has with Soul `id`. */
 const chatsWith = async (person: Person, id: TeammateKey["teammateId"]) =>
@@ -205,6 +235,13 @@ describe("a part of the work another Soul does", slow, () => {
       "Count the parcels",
       "Seven parcels.",
     ]);
+    // The task is none of the person's words, which its page can tell.
+    expect(
+      [tab, there].map((each) => {
+        const [first] = each.messages();
+        return first?.role === "user" && first.fromChat === true;
+      })
+    ).toStrictEqual([false, true]);
     // Each Soul reads how it works itself; who asks reads none of it.
     const helped = new Set(parts.flatMap(offered));
     expect({
@@ -282,6 +319,100 @@ describe("a part of the work another Soul does", slow, () => {
 
     expect(provider.requests.flatMap(offered)).not.toContain("askSoul");
     expect(sentText(provider.requests)).not.toContain("<souls>");
+  });
+
+  it("is offered in a chat under way once there is a Soul, with all it was told before as it was", async () => {
+    const ann = await member(idp);
+    const { chats } = ann.api;
+    // One that takes what is new where it comes, as the newer models do.
+    const newer = "anthropic/claude-sonnet-5-5";
+    const provider = await answeringProvider(() => says("Noted."), {
+      models: [newer],
+    });
+    const chatId = await startChat(chats, "Zero?", { model: newer });
+    const tab = await openTab(chats, chatId);
+    await answered(tab, "Zero?");
+    for (const [name, question] of [
+      ["Ada", "One?"],
+      ["Bo", "Two?"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await soulOf(ann, name);
+      // oxlint-disable-next-line no-await-in-loop
+      await ask(chats, chatId, question, { model: newer });
+      // oxlint-disable-next-line no-await-in-loop
+      await answered(tab, question);
+    }
+
+    const [none, one, two] = provider.requests.map(({ body }) => toldIn(body));
+
+    expect(one?.start).toStrictEqual(none?.start);
+    expect(two?.start).toStrictEqual(none?.start);
+    expect(two?.messages.slice(0, one?.messages.length)).toStrictEqual(
+      one?.messages
+    );
+    expect(two?.added).toStrictEqual(["askSoul"]);
+    expect(JSON.stringify(two?.messages.slice(one?.messages.length))).toContain(
+      "Does what Bo does"
+    );
+  });
+
+  it("tells a chat under way no more of a Soul that is gone, paused, or whose owner was erased", async () => {
+    const [ann, ben, admin] = [
+      await member(idp),
+      await member(idp),
+      await signedInApi(idp, "admin"),
+    ];
+    const { chats, teammates } = ann.api;
+    const newer = "anthropic/claude-sonnet-5-5";
+    const provider = await answeringProvider(() => says("Noted."), {
+      models: [newer],
+    });
+    const { playbook: _ada, ...ada } = await soulOf(ann, "Ada");
+    const { playbook: _bo, ...bo } = await soulOf(ann, "Bo");
+    const { playbook: _cy, ...cy } = await soulOf(ann, "Cy");
+    await soulOf(ben, "Dora", ann);
+    const chatId = await startChat(chats, "Zero?", { model: newer });
+    const tab = await openTab(chats, chatId);
+    await answered(tab, "Zero?");
+    const told: string[][] = [];
+    const look = () => {
+      const body = bodyOf(provider.requests.at(-1));
+      told.push(
+        ["Ada", "Bo", "Cy", "Dora"].filter((name) =>
+          body.includes(`Does what ${name} does`)
+        )
+      );
+    };
+    look();
+    for (const [question, change] of [
+      ["One?", async () => await teammates.erase(ada)],
+      ["Two?", async () => await teammates.update({ ...bo, state: "paused" })],
+      [
+        "Three?",
+        async () => {
+          await admin.api.members.remove(ben.userId);
+          await admin.api.members.erase(ben.userId, String(ben.person.name));
+        },
+      ],
+      ["Four?", async () => await teammates.erase(cy)],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await change();
+      // oxlint-disable-next-line no-await-in-loop
+      await ask(chats, chatId, question, { model: newer });
+      // oxlint-disable-next-line no-await-in-loop
+      await answered(tab, question);
+      look();
+    }
+
+    expect(told).toStrictEqual([
+      ["Ada", "Bo", "Cy", "Dora"],
+      ["Bo", "Cy", "Dora"],
+      ["Cy", "Dora"],
+      ["Cy"],
+      [],
+    ]);
   });
 
   it("goes on in the chat it had, and only in one it asked itself", async () => {
@@ -497,6 +628,40 @@ describe("a part of the work another Soul does", slow, () => {
     expect(provider.requests.length).toBeLessThanOrEqual(4);
   });
 
+  it("hears that the other's AI was down for a moment, and has it go on where it was", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await soulOf(ann, "Finn");
+    const lead: ProviderReply[] = [
+      asks("Finn", "Count the parcels"),
+      says("Not yet."),
+    ];
+    await working(lead, {
+      "Count the parcels": [
+        { status: 529, errorType: "overloaded_error" },
+        says("Seven parcels."),
+      ],
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "How many?");
+    const tab = await openTab(chats, chatId);
+    await answered(tab, "How many?");
+    const { id } = await chatWith(ann, teammateId);
+    const missed = {
+      soul: "Finn",
+      chat: id,
+      note: "It stopped without an answer. Its AI was down for a moment: ask it to go on, with this `chat`.",
+    };
+    await expect(askedIn(ann, chatId)).resolves.toStrictEqual([missed]);
+    lead.push(asks("Finn", "Go on", { chat: id }), says("Seven."));
+    await ask(chats, chatId, "And now?");
+    await answered(tab, "And now?");
+
+    await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
+      missed,
+      { soul: "Finn", chat: id, answer: "Seven parcels." },
+    ]);
+  });
+
   it("stops with the chat that asked, and the chat goes on after", async () => {
     const ann = await member(idp);
     const { teammateId } = await soulOf(ann, "Finn");
@@ -582,6 +747,50 @@ describe("a part of the work another Soul does", slow, () => {
     await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
       { soul: "Finn", chat: id, answer: "Seven red parcels." },
     ]);
+  });
+
+  it("says why it stopped short: at 5 dollars, or as its person stopped it there", async () => {
+    const ann = await member(idp);
+    const [finn, mia] = [await soulOf(ann, "Finn"), await soulOf(ann, "Mia")];
+    // Past 5 dollars at the model's list price.
+    const dear = { ...codeStep("return 1;"), outputTokens: 1_000_000 };
+    const slowly = pausedReply(says("Never said."), 3);
+    await working(
+      [
+        together(asks("Finn", "Count all"), asks("Mia", "Name the day")),
+        says("Neither is done."),
+      ],
+      {
+        "Count all": [dear, says("Never asked.")],
+        "Name the day": [slowly.reply],
+      }
+    );
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "How many, and when?");
+    const tab = await openTab(chats, chatId);
+    await slowly.reached;
+    const [toFinn, toMia] = [
+      await chatWith(ann, finn.teammateId),
+      await chatWith(ann, mia.teammateId),
+    ];
+    await chats.cancel(toMia.id);
+    await answered(tab, "How many, and when?");
+    slowly.release();
+
+    await expect(askedIn(ann, chatId).then(asSet)).resolves.toStrictEqual(
+      asSet([
+        {
+          soul: "Finn",
+          chat: toFinn.id,
+          note: "It stopped without an answer. This ran by itself and cost $5 so far, so it was stopped.",
+        },
+        {
+          soul: "Mia",
+          chat: toMia.id,
+          note: "It stopped without an answer. The person stopped it there.",
+        },
+      ])
+    );
   });
 
   it("is core's alone to ask for: a page can't say what its words rest on", async () => {
@@ -763,7 +972,7 @@ describe("a part of the work another Soul does", slow, () => {
     await expect(askedIn(ann, chatId)).resolves.toMatchObject([
       {
         soul: "Finn",
-        note: "It stopped before it was done. It got this far.",
+        note: "It stopped before it was done. It got this far. This isn’t here any more. Go back to Souls.",
         answer: "Looking",
       },
     ]);
