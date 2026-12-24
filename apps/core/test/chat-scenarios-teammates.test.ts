@@ -742,13 +742,20 @@ describe("a chat with a teammate", slow, () => {
   it.each<{
     what: string;
     reader?: "ben";
+    written?: string;
     draft?: (all: {
       cara: Person;
       source: SourceRef;
     }) => Asked | Promise<Asked>;
-    before?: (people: { cara: Person }) => Promise<void>;
+    before?: (all: {
+      ben: Person;
+      cara: Person;
+      body: string;
+      draft: Awaited<ReturnType<Awaited<ReturnType<typeof finnOf>>["draft"]>>;
+    }) => Promise<void>;
     change: (all: {
       finn: Awaited<ReturnType<typeof finnOf>>;
+      ben: Person;
       cara: Person;
       source: SourceRef;
     }) => Promise<void>;
@@ -820,6 +827,27 @@ describe("a chat with a teammate", slow, () => {
       listed: true,
     },
     {
+      what: "whoever copied an edited reply is erased",
+      written: "Refunds take a while.",
+      before: async ({ ben, body, draft: card }) => {
+        const key = {
+          teammateId: card.teammateId,
+          generation: card.generation,
+          draftId: card.draftId,
+          revision: card.revision,
+          seenCopy: null,
+        };
+        const { text } = await ben.api.teammates.copyDraft({ ...key, body });
+        await ben.api.teammates.confirmCopy({ ...key, text });
+      },
+      change: async ({ ben }) => {
+        await removeMember(ben);
+        await eraseMember(ben);
+      },
+      erased: true,
+      listed: true,
+    },
+    {
       what: "the teammate is erased",
       change: async ({ finn }) => {
         await finn.erase();
@@ -829,18 +857,28 @@ describe("a chat with a teammate", slow, () => {
     },
   ])(
     "withholds what it read of a draft once $what",
-    async ({ reader, draft, before, change, asks = "ok", erased, listed }) => {
+    async ({
+      reader,
+      written: initial,
+      draft,
+      before,
+      change,
+      asks = "ok",
+      erased,
+      listed,
+    }) => {
       const [ann, ben] = [await member(idp), await member(idp)];
       const cara = await member(idp);
       const source = newSource();
       const finn = await finnOf(ann, { backup: ben });
       const words = [`Terms ${unique()}`, `Refunds take ${unique()} days.`];
       const [subject = "", body = ""] = words;
-      const { draftId } = await finn.draft(body, {
+      const made = await finn.draft(initial ?? body, {
         ...(await draft?.({ cara, source })),
         subject,
       });
-      await before?.({ cara });
+      const { draftId } = made;
+      await before?.({ ben, cara, body, draft: made });
       const provider = await answeringProvider(readsDesk(draftId));
       const person = reader === "ben" ? ben : ann;
       const { chats } = person.api;
@@ -854,7 +892,7 @@ describe("a chat with a teammate", slow, () => {
         shown: saidIn(tab.received(), words),
       };
       const asked = provider.requests.length;
-      await change({ finn, cara, source });
+      await change({ finn, ben, cara, source });
       const again = await outcome(ask(chats, chatId, "And now?"));
       if (again === "ok") {
         await answered(tab, "And now?");

@@ -82,7 +82,9 @@ const draftId = id("tmdraft_");
 const name = teammateText(60);
 const role = teammateText(120);
 const subject = teammateText(255);
-const playbook = teammateText(20_000, true);
+/** The longest body a reviewer may copy or send, in code points. */
+export const replyTextMax = 20_000;
+const playbook = teammateText(replyTextMax, true);
 // An ordinary long mail, whole.
 const task = teammateText(16_000, true);
 const email = z.email().max(254).toLowerCase();
@@ -351,8 +353,8 @@ export type Delivery = { edited?: true } & (
     }
 );
 export type Card = Decision & {
-  /** The whole message as its reviewer last approved or copied it, in place of `body` and `block`, which stay as they were written. */
-  edit?: { subject: string; text: string };
+  /** The whole message as its reviewer last approved or copied it, in place of `body` and `block`, which stay as they were written. `copied`: it was copied, not approved. */
+  edit?: { subject: string; text: string; copied?: true };
   delivery?: Delivery;
   approvedBy?: Person | null;
   requester: Person | null;
@@ -363,6 +365,8 @@ export type Card = Decision & {
   workflow?: { id: string; name: string } | null;
   requestedAt: string;
   copied: { by: Person; at: string; edited: boolean } | null;
+  /** An edited copy was made, though its wording isn't kept any more. */
+  copiedEdited?: true;
   settled: { by: Person | null; at: string } | null;
   /** What each words of the request were priced as, and the row of which file (as in removeFiles) gave the price. */
   lines: {

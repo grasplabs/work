@@ -4299,6 +4299,11 @@ msgstr "Een eerdere publicatie is niet afgerond. Publiceer je wijzigingen opnieu
 msgid "An earlier state, read-only"
 msgstr "Een eerdere stand, alleen-lezen"
 
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+msgid "An edited version was copied. Its wording isn’t kept."
+msgstr "Er is een aangepaste versie gekopieerd. De tekst daarvan wordt niet bewaard."
+
 #: src/teammates/draft-body.tsx
 msgid "An edited version was sent. Its wording isn’t kept."
 msgstr "Er is een aangepaste versie verstuurd. De tekst daarvan wordt niet bewaard."

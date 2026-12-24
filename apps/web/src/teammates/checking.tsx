@@ -363,7 +363,8 @@ const useChecking = ({
   const { subject, text } = kept?.revision === revision ? kept : written;
   /** What the person made of it: written here just now, or approved before and not sent. */
   const own =
-    kept?.revision === revision || card.edit !== undefined
+    kept?.revision === revision ||
+    (card.edit !== undefined && card.edit.copied !== true)
       ? { subject, text, revision, to }
       : undefined;
   const held = useHeld(card, text, writer);
@@ -623,12 +624,20 @@ type Doing = ReturnType<typeof useChecking>;
 const isUsed = (
   card: DraftCard,
   you: string,
-  { wasCopied, text, held }: Pick<Doing, "held" | "text" | "wasCopied">
+  {
+    wasCopied,
+    text,
+    fixed,
+    held,
+  }: Pick<Doing, "fixed" | "held" | "text" | "wasCopied">
 ): boolean => {
-  const { copied, reasons, body } = card;
+  const { copied, reasons, body, block, edit } = card;
   const same =
     (wasCopied && !copiedByOther(card, you)) ||
-    (copied?.edited === false && text === body);
+    (copied?.edited === false && text === body && fixed === block) ||
+    (copied?.edited === true &&
+      edit?.copied === true &&
+      text === messageIn(card).text);
   return (
     copied !== null &&
     same &&
@@ -675,6 +684,8 @@ const Notes = ({
   let who = copiedBy(card, you, now);
   if (wasCopied && !copiedByOther(card, you)) {
     who = onClipboard ? undefined : t`You copied this earlier.`;
+  } else if (who === undefined && card.copiedEdited === true) {
+    who = t`An edited version was copied. Its wording isn’t kept.`;
   }
   return notes.length === 0 &&
     who === undefined &&

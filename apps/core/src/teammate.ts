@@ -5,7 +5,11 @@ import { teammateActorSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { cleanTeammateText, teammateErrors } from "@grasp-os/shared/teammates";
+import {
+  cleanTeammateText,
+  replyTextMax,
+  teammateErrors,
+} from "@grasp-os/shared/teammates";
 import type {
   Card,
   Decision,
@@ -56,6 +60,7 @@ import {
   copiedMail,
   copyIn,
   deliveryOf,
+  editOf,
   isLocked,
   mailOf,
   messageOf,
@@ -1288,7 +1293,6 @@ export class Teammate extends CoreObject {
   ): Card {
     const proof = draft.proof === null ? null : around.proof;
     const copied = copyOf(draft, people);
-    const edit = draft.body === null ? undefined : mailOf(draft)?.edit;
     const usable =
       around.fresh && draft.body !== null && proof?.noReplyReason === null;
     const reasons = stored<Reason[]>(draft.reasons, "array");
@@ -1307,7 +1311,7 @@ export class Teammate extends CoreObject {
       subject: draft.subject,
       task: draft.task,
       body: draft.body,
-      ...(edit === undefined ? {} : { edit }),
+      ...editOf(draft),
       ...deliveryOf(draft, people),
       ...Teammate.#written(proof),
       reasons,
@@ -1405,10 +1409,30 @@ export class Teammate extends CoreObject {
       const draft = this.#draft(key.draftId);
       await this.#allowed(key, draft, by.userId);
       const row = await live(this.env, by.userId, key, "review");
-      const around = await this.#around(key, row, draft, by.userId);
+      const current = this.#inReview(key);
+      // Somebody never shown this revision has their evidence checked as
+      // `copyDraft` does; one that can't be checked now is still noted, as
+      // it reached the clipboard.
+      const shownKey = `${by.userId} ${draft.id}`;
+      let verified = false;
+      if (this.#shown.get(shownKey) !== key.revision) {
+        const { state } = await this.#evidenceOf(by.userId, current, false);
+        if (state === "withdrawn" || state === "erased") {
+          return refuse("conflict");
+        }
+        verified = state !== "unavailable";
+      }
       const { text } = key;
-      const block = proofOf(draft)?.block ?? "";
-      const edited = text !== messageOf({ ...draft, block }).text;
+      const block = proofOf(current)?.block ?? "";
+      const under = block === "" ? "" : `\n\n${block}`;
+      if (
+        Array.from(text, (point) => point).length >
+        replyTextMax + Array.from(under, (point) => point).length
+      ) {
+        return refuse("invalid");
+      }
+      const around = await this.#around(key, row, current, by.userId);
+      const edited = text !== messageOf({ ...current, block }).text;
       this.#commit(
         eventFor(actorOf(by), key, "draft.copy_confirmed", {
           draftId: key.draftId,
@@ -1418,15 +1442,15 @@ export class Teammate extends CoreObject {
         () => {
           // The clipboard's completion must still match the receipt at
           // authorization, even across your tabs.
-          const current = this.#inReview(key);
-          const seen = copyOf(current, around.people);
+          const liveDraft = this.#inReview(key);
+          const seen = copyOf(liveDraft, around.people);
           if (key.seenCopy !== (seen?.at ?? null)) {
             refuse("copied_by_other");
           }
           // Only its text is copied, so a subject somebody approved isn't in it.
-          const { subject } = current;
+          const { subject } = liveDraft;
           const mail = copiedMail(
-            mailOf(current),
+            mailOf(liveDraft),
             edited ? { subject, text } : undefined
           );
           // The timestamp also identifies this receipt, even for two
@@ -1441,7 +1465,10 @@ export class Teammate extends CoreObject {
           );
         }
       );
-      return this.#answered(by.userId, row, draft, around);
+      if (verified) {
+        this.#shown.set(shownKey, key.revision);
+      }
+      return this.#answered(by.userId, row, current, around);
     });
   }
   /** Keeps what `by` asked to have changed beside what was written, also where writing it again fails. */
@@ -2263,11 +2290,9 @@ export class Teammate extends CoreObject {
                 item.id,
                 lookup
               );
+              // Their words and name go; `copied` stays so the page still knows an edited version was copied.
               this.#sql.exec(
-                `update drafts set copied_by=null,copied_at=null,copied_edited=null,mail=case
-                 when json_extract(mail,'$.copied') is null then mail
-                 when json_extract(mail,'$.state')='draft' then null
-                 else json_remove(mail,'$.edit','$.copied') end where id=? and copied_by=?`,
+                "update drafts set copied_by=null,copied_at=null,copied_edited=null,mail=iif(json_extract(mail,'$.copied'),json_remove(mail,'$.edit'),mail) where id=? and copied_by=?",
                 item.id,
                 lookup
               );

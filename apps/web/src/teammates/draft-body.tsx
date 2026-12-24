@@ -151,7 +151,7 @@ const useKnown = (card: Checked["card"], you: string): string | undefined => {
   const { t } = useLingui();
   const now = useMinute();
   const copiedBy = useCopied();
-  const { copied, delivery, edit } = card;
+  const { copied, copiedEdited, delivery, edit } = card;
   if (delivery !== undefined) {
     return delivery.state === "sent" &&
       delivery.edited === true &&
@@ -159,13 +159,18 @@ const useKnown = (card: Checked["card"], you: string): string | undefined => {
       ? t`An edited version was sent. Its wording isn’t kept.`
       : copiedBy(card, you, now);
   }
-  if (copied?.edited !== true || edit !== undefined) {
+  if (edit !== undefined) {
     return copiedBy(card, you, now);
   }
-  const copier = copied.by.name;
-  return copied.by.userId === you
-    ? t`You copied an edited version. The final wording isn’t saved.`
-    : t`${copier} copied an edited version. The final wording isn’t saved.`;
+  if (copied?.edited === true) {
+    const copier = copied.by.name;
+    return copied.by.userId === you
+      ? t`You copied an edited version. The final wording isn’t saved.`
+      : t`${copier} copied an edited version. The final wording isn’t saved.`;
+  }
+  return copiedEdited === true
+    ? t`An edited version was copied. Its wording isn’t kept.`
+    : copiedBy(card, you, now);
 };
 
 /**
@@ -192,13 +197,13 @@ const Was = ({
   const mine = wordsSettled(card, [kept, settled]);
   // What they copied stands here as the reply already.
   const own = mine?.text === said.text ? undefined : mine;
-  const { body, copied, delivery, edit } = card;
+  const { body, copied, copiedEdited, delivery, edit } = card;
   const text = body === null ? "" : wholeOf(said);
   // Of what went out from here, only words that were erased aren't what stands here.
   const isTheirs =
     edit === undefined &&
     (delivery === undefined
-      ? copied?.edited === true || own !== undefined
+      ? copied?.edited === true || copiedEdited === true || own !== undefined
       : delivery.edited === true);
   return (
     <>

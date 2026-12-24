@@ -28,7 +28,7 @@ export const messageIn = ({
         text: edit.text.slice(0, -under.length),
         fixed: block,
       }
-    : { ...edit, fixed: "" };
+    : { subject: edit.subject, text: edit.text, fixed: "" };
 };
 
 /** All of it, as whoever gets it reads it. */

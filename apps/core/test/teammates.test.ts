@@ -1554,9 +1554,21 @@ describe("Desk review", () => {
       const { text } = await reviewer.copyDraft({ ...now, body: said });
       return await reviewer.confirmCopy({ ...now, text });
     };
-    // As long as a reply may be, with its prices under it.
+    // As long as a reply may be, with its prices under it; one character more is refused.
     const long = `${"Dear Jess, ".repeat(1818)}!`;
-    const own = { subject: work.subject, text: `${long}\n\n${written.block}` };
+    const own = {
+      subject: work.subject,
+      text: `${long}\n\n${written.block}`,
+      copied: true as const,
+    };
+    const tooLong = await outcome(
+      other.confirmCopy({
+        ...draft,
+        revision: written.revision,
+        seenCopy: null,
+        text: `${"a".repeat(20_001)}\n\n${written.block}`,
+      })
+    );
     const events = await auditedDuring(async () => await copy(other, long));
     const copied = await api.draft(draft);
     const done = await api.finishDraft({
@@ -1570,6 +1582,7 @@ describe("Desk review", () => {
     await api.redraft({ ...draft, revision: again.revision });
     const anew = await reviewed(api, draft);
 
+    expect(tooLong).toBe("teammate.invalid");
     expect(
       [copied, done, undone, asWritten, again, anew].map((card) => ({
         state: card.state,
@@ -1585,7 +1598,11 @@ describe("Desk review", () => {
       {
         state: "review",
         body,
-        edit: { subject: work.subject, text: `Dear Jess\n\n${written.block}` },
+        edit: {
+          subject: work.subject,
+          text: `Dear Jess\n\n${written.block}`,
+          copied: true,
+        },
         edited: true,
       },
       { state: "review", body, edit: undefined, edited: undefined },
@@ -1774,6 +1791,14 @@ describe("Desk review", () => {
         body,
       })
     );
+    const unconfirmed = await outcome(
+      api.confirmCopy({
+        ...draft,
+        revision: hidden.revision,
+        seenCopy: null,
+        text: "Changed.",
+      })
+    );
     // Nor does an answer to what is done with it give the text away.
     const dismissed = await api.dismissDraft({
       ...draft,
@@ -1788,6 +1813,36 @@ describe("Desk review", () => {
     // One changed, the other can't be told: the first never speaks for it.
     const mixed = await unread();
 
+    // Even after a restart, a copy whose evidence can't be checked now is still noted without leaking text,
+    // while a text longer than a body without anything under it is refused.
+    const tooLong = await outcome(
+      api.confirmCopy({
+        ...draft,
+        revision: undone.revision,
+        seenCopy: null,
+        text: "a".repeat(20_001),
+      })
+    );
+    await restartObject(teammateObject(env, teammateId));
+    const blind = await setObjectEnv(teammateObject(env, teammateId), {
+      BRAIN_STORE: namespaceFailing(
+        env.BRAIN_STORE,
+        "currentVersionRefs",
+        () => true
+      ),
+    });
+    let notedWhileDown: Card;
+    try {
+      notedWhileDown = await api.confirmCopy({
+        ...draft,
+        revision: undone.revision,
+        seenCopy: null,
+        text: "Ships in green cartons.",
+      });
+    } finally {
+      await blind();
+    }
+
     await eraseSource(env, { source, readers: everyone, reason: "deleted" });
     const gone = await api.draft(draft);
     await api.redraft({ ...draft, revision: gone.revision });
@@ -1800,6 +1855,13 @@ describe("Desk review", () => {
       after,
       hidden: shown(hidden),
       uncopied,
+      unconfirmed,
+      tooLong,
+      notedWhileDown: {
+        body: notedWhileDown.body,
+        edit: notedWhileDown.edit,
+        edited: notedWhileDown.copied?.edited,
+      },
       answers: [dismissed.body, undone.body],
       changed,
       mixed,
@@ -1811,6 +1873,9 @@ describe("Desk review", () => {
       after: whole,
       hidden: { text: null, reason: "withdrawn", copies: false },
       uncopied: "teammate.conflict",
+      unconfirmed: "teammate.conflict",
+      tooLong: "teammate.invalid",
+      notedWhileDown: { body: null, edit: undefined, edited: true },
       answers: [null, null],
       changed: { text: body, reason: "changed", copies: false },
       mixed: ["teammate.unavailable", "teammate.conflict"],

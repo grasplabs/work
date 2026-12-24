@@ -825,11 +825,11 @@ describe("Approving a teammate's reply to be sent", () => {
       });
     const waiting = await out();
     const copied = await copy(second, "What Julia copied.");
-    const changed = await out();
+    const changed = [copied.edit, await out()];
     const queued = await send(copied, "What Bas approved.");
     const onItsWay = await out();
     const undone = await api.undoSend(decision(queued));
-    const takenBack = [undone.edit?.text, await out()];
+    const takenBack = [undone.edit, await out()];
     await copy(second, body);
     const asWritten = await out();
     const again = await copy(second, "What Julia copied.");
@@ -844,7 +844,14 @@ describe("Approving a teammate's reply to be sent", () => {
     await cleanupTeammates(env, new Date());
     await cleanupTeammates(env, new Date());
     const left = await api.draft(await now());
-    const erased = [left.state, left.body, left.edit, await out()];
+    const erased = [
+      left.state,
+      left.body,
+      left.edit,
+      left.copied,
+      left.copiedEdited,
+      await out(),
+    ];
     const back = await api.undoDraft(decision(left));
     const sending = await send(back, body);
     advance(sending);
@@ -857,18 +864,70 @@ describe("Approving a teammate's reply to be sent", () => {
       onItsWay,
       takenBack,
       asWritten,
-      finished: [done.state, done.edit?.subject, finished],
+      finished: [done.state, done.edit, finished],
       erased,
+      undoneEdited: [back.copiedEdited, sending.copiedEdited],
       sent: await out(),
     }).toStrictEqual({
       waiting: undefined,
-      changed: "What Julia copied.",
+      changed: [
+        { subject: work.subject, text: "What Julia copied.", copied: true },
+        "What Julia copied.",
+      ],
       onItsWay: undefined,
-      takenBack: ["What Bas approved.", undefined],
+      takenBack: [
+        { subject: "What Bas calls it", text: "What Bas approved." },
+        undefined,
+      ],
       asWritten: body,
-      finished: ["done", work.subject, "What Julia copied."],
-      erased: ["done", body, undefined, undefined],
+      finished: [
+        "done",
+        { subject: work.subject, text: "What Julia copied.", copied: true },
+        "What Julia copied.",
+      ],
+      erased: ["done", body, undefined, null, true, undefined],
+      undoneEdited: [true, undefined],
       sent: body,
+    });
+  });
+
+  it("keeps a copier's edited words when whoever finished the draft is erased", async () => {
+    const { owner, api, backup, key, draft, stub } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    const second = backup.api.teammates;
+    const card = await api.draft(draft);
+    const seen = { ...decision(card), seenCopy: null };
+    const said = "What Bas copied.";
+    const { text } = await api.copyDraft({ ...seen, body: said });
+    const copied = await api.confirmCopy({ ...seen, text });
+    await second.finishDraft({
+      ...decision(copied),
+      seenCopy: copied.copied?.at ?? null,
+    });
+    await admin.api.members.remove(backup.userId);
+    await admin.api.members.erase(backup.userId, String(backup.person.name));
+    await cleanupTeammates(env, new Date());
+    await cleanupTeammates(env, new Date());
+    await cleanupTeammates(env, new Date());
+    const { generation } = await api.get({ teammateId: key.teammateId });
+    const now = { ...draft, generation };
+    const after = await api.draft(now);
+    const chat = await stub().draftForChat(owner.userId, now);
+
+    expect({
+      state: after.state,
+      settledBy: after.settled?.by,
+      copiedBy: after.copied?.by.userId,
+      edit: after.edit,
+      copiedEdited: after.copiedEdited,
+      out: chat.out?.text,
+    }).toStrictEqual({
+      state: "done",
+      settledBy: null,
+      copiedBy: owner.userId,
+      edit: { subject: work.subject, text: said, copied: true },
+      copiedEdited: undefined,
+      out: said,
     });
   });
 

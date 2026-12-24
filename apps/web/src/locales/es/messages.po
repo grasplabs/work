@@ -4299,6 +4299,11 @@ msgstr "Una publicación anterior no terminó. Vuelve a publicar tus cambios par
 msgid "An earlier state, read-only"
 msgstr "Un estado anterior, solo lectura"
 
+#: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
+msgid "An edited version was copied. Its wording isn’t kept."
+msgstr "Se copió una versión modificada. Su texto no se conserva."
+
 #: src/teammates/draft-body.tsx
 msgid "An edited version was sent. Its wording isn’t kept."
 msgstr "Se envió una versión modificada. Su texto no se conserva."
