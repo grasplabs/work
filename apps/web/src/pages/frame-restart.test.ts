@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { afterStart } from "./frame-restart.ts";
-import type { PageState } from "./page-host.ts";
+import type { PageState } from "./page-state.ts";
 
 // When a preview's frame starts afresh by itself: each step is the
 // frame's state and the draft's revision as the page sees them, folded
