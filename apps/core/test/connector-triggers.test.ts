@@ -1,6 +1,7 @@
 import { createAuditEvent } from "@grasp-os/shared/audit";
 /* oxlint-disable no-template-curly-in-string -- text that looks like an expression is written as ${ … } strings */
 import {
+  chatIdSchema,
   connectionIdSchema,
   triggerIdSchema,
   workflowResourceIdSchema,
@@ -14,9 +15,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { noticeSources } from "../src/connector-source-notices.ts";
 import { teammateObject } from "../src/durable-objects.ts";
+import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import {
   listNotifications,
   markNotificationsRead,
@@ -27,6 +30,7 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { createProfile } from "../src/teammate-access.ts";
 import { waitingDrafts } from "../src/teammate-lists.ts";
 import {
@@ -913,14 +917,25 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       expect(card.state).toBe("review");
       return card;
     });
-    /** What `who` finds of the draft: on the Soul's page, on Home, as they open it and as they dismiss it. */
+    const { about } = await desk.draftForChat(ann.userId, await now());
+    /** What `who` finds of the draft: on the Soul's page, on Home, as they open it, and in a chat that read it before. */
     const found = async (who: Identity) => {
       const { draftId, ...key } = await now();
       const { items } = await desk.threads(who.userId, key);
       const { drafts } = await waitingDrafts(env, who.userId);
+      const chat = {
+        personId: who.userId,
+        agentId: chatAgentId,
+        workspaceId: personalWorkspaceId(who.userId),
+        chatId: chatIdSchema.parse(crypto.randomUUID()),
+      };
+      const { readable } = await readableSources(env, chat, [
+        encodeBrainPin({ kind: "draft", teammateId: soul, draftId, ...about }),
+      ]);
       return {
         listed: [items.length, drafts.length],
         opened: await outcome(desk.draft(who.userId, { ...key, draftId })),
+        recalled: readable.size,
       };
     };
     /** Gives the Soul to `to`, who puts it back to work. */
@@ -947,13 +962,14 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       takenOver,
       onceTheWorkflowIsGone: await found(ann),
     }).toStrictEqual({
-      mine: { listed: [1, 1], opened: "ok" },
+      mine: { listed: [1, 1], opened: "ok", recalled: 1 },
       takenOver: {
         listed: [0, 0],
         opened: "teammate.not_found",
+        recalled: 0,
         dismissed: "teammate.not_found",
       },
-      onceTheWorkflowIsGone: { listed: [1, 1], opened: "ok" },
+      onceTheWorkflowIsGone: { listed: [1, 1], opened: "ok", recalled: 1 },
     });
   });
 

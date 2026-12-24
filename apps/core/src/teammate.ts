@@ -29,6 +29,7 @@ import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";
 import { CoreObject } from "./durable-objects.ts";
 import { normalizedEmail } from "./erased-people.ts";
+import type { DraftAbout } from "./history-access.ts";
 import { ObjectOutbox } from "./object-outbox.ts";
 import {
   checkAddresses,
@@ -187,15 +188,17 @@ const withheld = (draft: Draft, ...why: Reason[]): Draft => ({
  * Whom what a chat reads of a draft is about, `also` of whoever's access or
  * edit is in its text: erasing one of them takes it from the chat
  * (history-access.ts `erasedDrafts`). An address only as its keyed hash.
+ * With the workflow that asked for it, whose data its reader may read.
  */
 const aboutOf = (
-  draft: Parties,
+  draft: Parties & Pick<Draft, "workflow">,
   ...also: (string | null | undefined)[]
-): { people: string[]; address: string | null } => ({
+): DraftAbout => ({
   people: [...new Set([draft.author, draft.participant, ...also])].filter(
     (person) => typeof person === "string"
   ),
   address: draft.contact_hash,
+  ...(draft.workflow !== null && { workflow: draft.workflow }),
 });
 const isClosed = ({ state }: Draft) =>
   state === "done" || state === "dismissed";

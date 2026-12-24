@@ -18,6 +18,7 @@ import type { AgentApi } from "./agent-scope.ts";
 import { recordBrainReads } from "./brain/search.ts";
 import { teammateObject } from "./durable-objects.ts";
 import { companyEvidenceRead, encodeBrainPin } from "./history-access.ts";
+import type { DraftAbout } from "./history-access.ts";
 import { live } from "./teammate-access.ts";
 
 // What a chat with a teammate reads of its desk when asked: its threads and
@@ -37,8 +38,9 @@ import { live } from "./teammate-access.ts";
 // - What was read outlives the right to it: each draft is pinned with the
 //   run, by whom it is about, and so is what its text rests on. The run is
 //   withheld from the model once the person no longer checks the teammate's
-//   drafts or its evidence is out of reach, and from the chat itself once
-//   anything it rests on is erased (history-access.ts).
+//   drafts, may not read the data of the workflow that asked for one, or its
+//   evidence is out of reach, and from the chat itself once anything it
+//   rests on is erased (history-access.ts).
 // - A draft's words steer the model: they are told as data from outside,
 //   nothing here writes, and a web search in words the person didn't use
 //   then waits for them (agent-web.ts).
@@ -50,7 +52,7 @@ const draftPins = (
   teammateId: Key["teammateId"],
   draftId: string,
   requester: Card["requester"],
-  about: { people: string[]; address: string | null }
+  about: DraftAbout
 ): string[] => [
   encodeBrainPin({ kind: "draft", teammateId, draftId, ...about }),
   ...(requester === null
