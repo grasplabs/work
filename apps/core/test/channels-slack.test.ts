@@ -382,20 +382,30 @@ describe("who gets in from Slack", () => {
     ]);
   });
 
-  it("takes Slack's second delivery of a message it failed to check the first time", async () => {
+  it("takes Slack's second delivery of a message it failed to check the first time, and doesn't acknowledge one that comes during the check", async () => {
     const { userId, slackUser } = await linkedPerson(idp);
     const message = messageFrom(slackUser);
+    const checking = Promise.withResolvers<null>();
+    const resent = Promise.withResolvers<null>();
+    const failing = new Proxy(env.DB.prepare("SELECT 1"), {
+      get: (statement, member) =>
+        member === "bind"
+          ? () => failing
+          : async () => {
+              checking.resolve(null);
+              await resent.promise;
+              throw new Error("D1_ERROR: Network connection lost.");
+            },
+    });
     const doorEnv = {
       ...env,
-      DB: new Proxy(env.DB, {
-        get: () => () => {
-          throw new Error("D1_ERROR: Network connection lost.");
-        },
-      }),
+      DB: new Proxy(env.DB, { get: () => () => failing }),
     };
-    await expect(post(message, { doorEnv })).rejects.toThrow(
-      "Network connection lost"
-    );
+    const first = post(message, { doorEnv });
+    await checking.promise;
+    await expect(post(message)).rejects.toThrow("still being checked");
+    resent.resolve(null);
+    await expect(first).rejects.toThrow("Failed query");
     const again = await post(message);
     expect(again.handed.map((each) => each.userId)).toStrictEqual([userId]);
   });

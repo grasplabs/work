@@ -16,7 +16,7 @@
  *   taken once: the door keeps each message's id for a day, before
  *   anything else, so a resend sends no second line and costs no second
  *   token. Only one whose checks failed is forgotten, for its resend to be
- *   taken. The Chat SDK dedupes again for its handlers.
+ *   taken; a resend during them is refused, to be sent again. The Chat SDK dedupes again for its handlers.
  * - A flood from one person. Messages are limited per sender, by the id
  *   the platform verified, before anything is looked up; past the limit
  *   they are dropped, with one line a minute to say so.
@@ -172,28 +172,43 @@ const notHeldMs = 5 * 60 * 1000;
 /** How long the door remembers a message it took, to take a resend once. */
 const seenTtlMs = 24 * 60 * 60 * 1000;
 
+/**
+ * How long the mark of a message still being checked stays: past any
+ * check, so a resend is taken again soon after one that never ended (the
+ * isolate stopped).
+ */
+const checkingTtlMs = 60 * 1000;
+
 /** The longest taking a kept question holds its lock (`keptIn`). */
 const takingMs = 10_000;
 
 /**
  * What `take` makes of a delivery whose mark is `key`: undefined for one
  * taken before. One it fails on isn't taken: its mark goes, so the
- * platform's resend is.
+ * platform's resend is. A resend that comes while it is still at work
+ * throws, so the platform sends it once more: acknowledged, it would be
+ * the last, and lost if `take` then failed.
  */
 const takenOnce = async <T>(
   state: StateAdapter,
   key: string,
   take: () => Promise<T>
 ): Promise<T | undefined> => {
-  if (!(await state.setIfNotExists(key, true, seenTtlMs))) {
+  if (!(await state.setIfNotExists(key, "checking", checkingTtlMs))) {
+    if ((await state.get(key)) === "checking") {
+      throw new Error("This message is still being checked");
+    }
     return undefined;
   }
+  let taken: T;
   try {
-    return await take();
+    taken = await take();
   } catch (error) {
     await state.delete(key);
     throw error;
   }
+  await state.set(key, "taken", seenTtlMs);
+  return taken;
 };
 
 /**
@@ -1212,8 +1227,8 @@ export const channelResponse = async (
   // Each message is handled by its own request, as `userId`'s: queued
   // behind another in its thread, the Chat SDK would hand it to whoever's
   // request is being handled, and all but the newest that waits would be
-  // dropped. Turns wait for each other in the person's conversation
-  // (channel-conversation.ts), which takes one message at a time.
+  // dropped. One sent while a turn works joins it in the person's own
+  // conversation (channel-conversation.ts).
   const chat = new Chat({
     userName: "Stephen",
     adapters: { teams: adapter },

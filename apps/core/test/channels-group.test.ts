@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
+import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import type { ChannelHandoff } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
@@ -118,6 +119,31 @@ describe("in a group chat", setUpTime, () => {
       { userId: ann.userId, text: "Ann asks." },
       { userId: bo.userId, text: "Bo asks." },
     ]);
+  });
+
+  it("counts someone the directory made a second member for as who signed in", async () => {
+    const ann = await member(idp);
+    const bo = await memberAnsweredBy(idp, ann.provider);
+    await memberFromDirectory(env, bo.teams.aadObjectId, {
+      id: bo.teams.aadObjectId,
+      name: "Bo",
+      email: "",
+      department: "",
+      title: "",
+      manager: null,
+    });
+    const group = newGroup();
+    await onGroupRoster(group, [{ person: ann.teams }, { person: bo.teams }]);
+    const counted: string[] = [];
+
+    await handTo(mentionIn(ann.teams, group, "Hello."), async ({ place }) => {
+      counted.push(...(place.kind === "direct" ? [] : place.audience.members));
+      await Promise.resolve();
+    });
+
+    expect(counted.toSorted()).toStrictEqual(
+      [ann.userId, bo.userId].toSorted()
+    );
   });
 
   it("gives the agent no way to act or hold a write, only to read", async () => {
