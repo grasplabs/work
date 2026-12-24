@@ -174,7 +174,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
     });
   });
 
-  it("says a company Stripe has no invoice of has none yet, not that they are paid", async () => {
+  it("says there is no invoice to show of a company without one, not that they are paid", async () => {
     const { contract, invoices, overview } = await opened({
       state: "read",
       customerId,
@@ -183,7 +183,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
 
     expect(
       [contract, invoices, overview].map((part) =>
-        part?.includes("No invoices yet.")
+        part?.includes("No invoices to show.")
       )
     ).toStrictEqual([true, true, true]);
   });

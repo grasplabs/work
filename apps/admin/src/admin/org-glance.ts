@@ -53,7 +53,7 @@ export const moneyOf = (amounts: readonly Money[]): string =>
 
 /** Its invoices once none is open. */
 export const settledWords = (invoices: BillingAccount["invoices"]): string =>
-  invoices.length === 0 ? "No invoices yet." : "No open invoices.";
+  invoices.length === 0 ? "No invoices to show." : "No open invoices.";
 
 /** Its billing in a line: what is overdue or open, or why Stripe says nothing. */
 export const billingGlance = (billing: Billing): Glance => {
@@ -98,7 +98,7 @@ export const billingGlance = (billing: Billing): Glance => {
       const { invoices } = billing.account;
       const line = settledWords(invoices);
       return invoices.length === 0
-        ? { line, tone: "default", mark: "None yet" }
+        ? { line, tone: "default", mark: "None" }
         : { line, tone: "success", mark: "None open" };
     }
     default: {
