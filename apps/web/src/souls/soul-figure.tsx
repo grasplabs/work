@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 import { loadDrawing, useMotionless, usePlain } from "./drawing.ts";
 import { PlainHead } from "./plain-head.tsx";
-import { useSeed, useSide } from "./soul-head.tsx";
+import { useSeed } from "./soul-head.tsx";
 import { usePointed } from "./use-pointed.ts";
 
 // A Soul's whole figure, alive where it is what the page is about: it
@@ -63,7 +63,7 @@ export const SoulFigure = ({
   inLine?: InLine;
   /** How it comes in; undefined again, it stands there. */
   entrance?: Entrance;
-  /** It is drawn for the first time. */
+  /** It is drawn for the first time, where it moves. */
   onDrawn?: () => Promise<void> | void;
 }) => {
   const { soul, colours } = design;
@@ -74,9 +74,6 @@ export const SoulFigure = ({
   const pointed = usePointed(box);
   const plain = usePlain();
   const motionless = useMotionless();
-  const wide = useSide(box);
-  /** How wide it holds still, drawn anew at another size; one that moves fits its box as it goes. */
-  const stillAt = motionless ? wide : undefined;
   // Never 0, from which it would do the same thing for ever.
   const seed = 1 + (useSeed() % 11);
   const stands = still || inLine !== undefined;
@@ -105,7 +102,7 @@ export const SoulFigure = ({
   });
   /** Another figure, as its look changed, goes on where the one before it was. */
   const takeOver = useEffectEvent((figure: Figure) => {
-    if (entrance !== undefined && !motionless) {
+    if (entrance !== undefined) {
       figure.enter(entrance);
     }
   });
@@ -125,6 +122,24 @@ export const SoulFigure = ({
         { soul, colours },
         { seed, asleep }
       );
+      if (motionless) {
+        // One picture, and another only once its box asks for a canvas of another size.
+        let drawnIn = 0;
+        const watch = new ResizeObserver(() => {
+          const wide = around.clientWidth;
+          const next = drawing.canvasSize(wide);
+          if (wide > 0 && next !== drawnIn) {
+            drawnIn = next;
+            figure.step(0.001);
+          }
+        });
+        watch.observe(around);
+        stop = () => {
+          watch.disconnect();
+          figure.stop();
+        };
+        return;
+      }
       standing.current = figure;
       takeOver(figure);
       const toPointer = (pointer: { x: number; y: number }) => {
@@ -139,22 +154,6 @@ export const SoulFigure = ({
         );
       };
       let told = false;
-      const drawn = () => {
-        if (!told && figure.drawn) {
-          told = true;
-          tell();
-        }
-        return told;
-      };
-      let rests: (() => boolean) | undefined;
-      if (stillAt !== undefined) {
-        rests = drawn;
-      } else if (stands || asleep) {
-        rests = () =>
-          (asleep ||
-            (!now.current.pointed && now.current.toward === undefined)) &&
-          figure.settled;
-      }
       const staged = drawing.onStage(
         // Not its canvas: coming in, that is off the stage at times.
         around,
@@ -166,9 +165,17 @@ export const SoulFigure = ({
             figure.look(side ?? 0, 0, side === undefined ? 0 : 1);
           }
           figure.step(seconds);
-          drawn();
+          if (!told && figure.drawn) {
+            told = true;
+            tell();
+          }
         },
-        { rests, still: stillAt !== undefined }
+        stands || asleep
+          ? () =>
+              (asleep ||
+                (!now.current.pointed && now.current.toward === undefined)) &&
+              figure.settled
+          : undefined
       );
       place.current = staged;
       stop = () => {
@@ -186,7 +193,7 @@ export const SoulFigure = ({
       gone = true;
       stop?.();
     };
-  }, [soul, colours, seed, asleep, stands, stillAt, plain]);
+  }, [soul, colours, seed, asleep, stands, motionless, plain]);
 
   return (
     <span

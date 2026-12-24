@@ -105,6 +105,7 @@ describe(SoulFigure, () => {
     Reflect.set(HTMLCanvasElement.prototype, "getContext", () => card);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
     vi.stubGlobal("IntersectionObserver", Watcher);
+    vi.stubGlobal("ResizeObserver", Watcher);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const show = screen();
     const host = document.createElement("div");
@@ -127,12 +128,18 @@ describe(SoulFigure, () => {
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     const unseen = await show(50, 400);
     hidden.mockReturnValue(false);
-    // One whole span: a frame to start from, and 45 after it.
-    await show(46, 16);
+    // One slow span before a tab is hidden and one after it are not two in a row.
+    await show(9, 200);
+    hidden.mockReturnValue(true);
+    await show(1, 400);
+    hidden.mockReturnValue(false);
+    await show(9, 200);
+    // One whole span: 45 frames.
+    await show(45, 16);
     // The first long gap may be a pause; then come two spans of six.
     const slow = await show(12, 400);
     drawImage.mockClear();
-    // Its last frame while it moves, and the one that finds its still picture drawn.
+    // Its last frame while it moves, and with it its still picture.
     const last = await show(200, 400);
     const pictures = drawImage.mock.calls.length;
     await act(async () => {
@@ -156,93 +163,69 @@ describe(SoulFigure, () => {
       back: 200,
       unseen: 50,
       slow: 12,
-      last: 2,
+      last: 1,
       pictures: 2,
       later: 200,
     });
   });
 
-  it("is drawn whole, on a canvas as high as it is wide, whatever dots the screen has", async () => {
+  it("is drawn whole where it holds still, on a canvas as high as it is wide, and anew only where that takes another size", async () => {
     vi.stubGlobal("WebGL2RenderingContext", vi.fn());
     vi.stubGlobal("Path2D", vi.fn());
+    vi.stubGlobal("ResizeObserver", Watcher);
     Reflect.set(HTMLCanvasElement.prototype, "getContext", () => card);
     // Under reduced motion it is drawn as it stands, on screen or not.
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     vi.spyOn(motion, "matches", "get").mockReturnValue(true);
     vi.spyOn(window, "matchMedia").mockReturnValue(motion);
-    // It is made in the few milliseconds each frame has for it: on a clock that stands still, all at once.
-    vi.spyOn(performance, "now").mockReturnValue(0);
-    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
-    const drawnAt = async (side: number, dots: number) => {
-      width.mockReturnValue(side);
+    const show = screen();
+    const drawnAt = async (dots: number, ...widths: number[]) => {
+      drawImage.mockClear();
       vi.stubGlobal("devicePixelRatio", dots);
       const host = document.createElement("div");
       document.body.append(host);
       const root = createRoot(host);
-      const drawn = Promise.withResolvers<null>();
       act(() => {
-        root.render(
-          <SoulFigure
-            design={stephen}
-            onDrawn={() => {
-              drawn.resolve(null);
-            }}
-            size="fill"
-          />
-        );
+        root.render(<SoulFigure design={stephen} size="fill" />);
       });
-      await act(async () => await drawn.promise);
-      const canvas = host.querySelector("canvas");
-      act(() => {
-        root.unmount();
-      });
-      return [canvas?.width, canvas?.height];
-    };
-    // 300 is as wide as a new canvas is, which is only half as high.
-    await expect(drawnAt(75, 4)).resolves.toStrictEqual([300, 300]);
-    await expect(drawnAt(88, 1)).resolves.toStrictEqual([176, 176]);
-  });
-
-  it("is drawn anew where it holds still and its box changes size, and once each time", async () => {
-    vi.stubGlobal("WebGL2RenderingContext", vi.fn());
-    vi.stubGlobal("Path2D", vi.fn());
-    vi.stubGlobal("devicePixelRatio", 1);
-    vi.stubGlobal("ResizeObserver", Watcher);
-    Reflect.set(HTMLCanvasElement.prototype, "getContext", () => card);
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    vi.spyOn(motion, "matches", "get").mockReturnValue(true);
-    vi.spyOn(window, "matchMedia").mockReturnValue(motion);
-    const show = screen();
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    const shown = async () => {
       await act(async () => {
         await vi.dynamicImportSettled();
       });
-      await show(20, 16);
-      return [host.querySelector("canvas")?.width, drawImage.mock.calls.length];
-    };
-
-    sized(75);
-    act(() => {
-      root.render(<SoulFigure design={stephen} size="fill" />);
-    });
-    const first = await shown();
-    sized(100);
-    act(() => {
-      for (const tell of watching) {
-        tell();
+      const canvas = host.querySelector("canvas");
+      const seen = [];
+      for (const wide of widths) {
+        sized(wide);
+        act(() => {
+          for (const tell of watching) {
+            tell();
+          }
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one size after the other
+        await show(20, 16);
+        seen.push([canvas?.width, canvas?.height, drawImage.mock.calls.length]);
       }
-    });
-    const larger = await shown();
-    act(() => {
-      root.unmount();
-    });
+      act(() => {
+        root.unmount();
+      });
+      return seen;
+    };
+    sized(0);
 
-    expect({ first, larger }).toStrictEqual({
-      first: [150, 1],
-      larger: [200, 2],
-    });
+    // 300 is as wide as a new canvas is, which is only half as high.
+    await expect(drawnAt(4, 75)).resolves.toStrictEqual([[300, 300, 1]]);
+    sized(0);
+    await expect(
+      drawnAt(1, 0, 88, 88, 100, 200, 210, 300, 301)
+    ).resolves.toStrictEqual([
+      // Not laid out, there is nothing to draw.
+      [300, 150, 0],
+      [176, 176, 1],
+      [176, 176, 1],
+      [200, 200, 2],
+      [480, 480, 3],
+      [480, 480, 3],
+      [608, 608, 4],
+      [608, 608, 4],
+    ]);
   });
 });

@@ -110,23 +110,6 @@ const leave = (actor: Actor) => {
   }
 };
 
-/** A few small steps, for a Soul to be drawn in its first pose: until it `rests`. */
-const pose = (step: Step, rests: Actor["rests"]): (() => void) => {
-  let left = 12;
-  const settle = () => {
-    // What a step asks for is drawn right after it.
-    if (left > 0 && rests?.() !== true) {
-      left -= 1;
-      step(0.001, away);
-      requestAnimationFrame(settle);
-    }
-  };
-  settle();
-  return () => {
-    left = 0;
-  };
-};
-
 /** A Soul's place in the loop. */
 export interface Place {
   leave: () => void;
@@ -136,25 +119,13 @@ export interface Place {
 
 /**
  * Runs `step` while `element` is on screen and, where it says when it
- * `rests`, until then. `still`, it only takes its first pose, and `rests`
- * says when it has.
+ * `rests`, until then.
  */
 export const onStage = (
   element: Element,
   step: Step,
-  {
-    rests,
-    still = false,
-  }: { rests?: (() => boolean) | undefined; still?: boolean } = {}
+  rests?: () => boolean
 ): Place => {
-  if (still) {
-    return {
-      leave: pose(step, rests),
-      wake: () => {
-        // It stays in its pose.
-      },
-    };
-  }
   const actor: Actor = { step, rests, owed: 0 };
   let here = false;
   const watch = new IntersectionObserver((seen) => {

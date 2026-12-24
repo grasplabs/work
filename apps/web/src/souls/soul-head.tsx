@@ -100,7 +100,7 @@ const sizes = stylex.create({
 });
 
 /** The side of its box as laid out, read before it is first painted; 0 while it is hidden. */
-export const useSide = (box: RefObject<HTMLElement | null>): number => {
+const useSide = (box: RefObject<HTMLElement | null>): number => {
   const [side, setSide] = useState(0);
   useLayoutEffect(() => {
     const read = () => {

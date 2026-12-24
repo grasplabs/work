@@ -20,6 +20,22 @@ export const FOOT = 474 / 512;
 /** Narrower than this, in px, it is small. */
 const SMALL = 120;
 
+/**
+ * How many pixels it is drawn in each way, seen `wide` px wide: `most` at most. Always as sharp
+ * as for a 2x screen, whatever this one is: drawn smaller, the crisp edge ate the head.
+ */
+const pixelsOf = (wide: number, most: number): number =>
+  round(min(most, max(480, round((wide * 2) / 16) * 16)) * pace.quality);
+/** How many its canvas has each way, `wide` px wide on the page, drawn in `px`. */
+export const canvasSize = (
+  wide: number,
+  px: number = pixelsOf(wide, 760)
+): number =>
+  // Left to the browser, one drawn many times larger than it is shown gets a pattern of dots.
+  wide > 0 && wide < SMALL
+    ? min(px, round(wide * max(2, devicePixelRatio)))
+    : px;
+
 /** How it stands, for one frame. */
 export interface Pose {
   x: number;
@@ -306,8 +322,7 @@ export const mountFigure = (
       player?.drawFigure(aside.px, aside.box, feels.turned(), apart);
     },
   };
-  // Its turn on the sheet (sheet.ts). Always as sharp as for a 2x screen, whatever this one is: drawn
-  // smaller, the crisp edge ate the head.
+  // Its turn on the sheet (sheet.ts).
   const turn: Turn = {
     px: 0,
     box: [0, 0, 0, 0],
@@ -315,11 +330,10 @@ export const mountFigure = (
     raw: null,
     ready: () => player?.bodyReady() === true && entrance?.ready() !== false,
     measure: () => {
-      const [size, most] =
-        entrance === undefined ? [wide, 760] : [wide * entrance.near, 1536];
-      turn.px = round(
-        min(most, max(480, round((size * 2) / 16) * 16)) * pace.quality
-      );
+      turn.px =
+        entrance === undefined
+          ? pixelsOf(wide, 760)
+          : pixelsOf(wide * entrance.near, 1536);
       turn.box =
         player?.measureFigure(turn.px, limbs, feels.tones()) ?? turn.box;
       ({ px: aside.px, box: aside.box } = turn);
@@ -340,11 +354,7 @@ export const mountFigure = (
       if (paper === null) {
         return;
       }
-      // Left to the browser, one drawn many times larger than it is shown gets a pattern of dots.
-      const small = wide > 0 && wide < SMALL;
-      const shown = small
-        ? min(px, round(wide * max(2, devicePixelRatio)))
-        : px;
+      const shown = canvasSize(wide, px);
       const k = shown / px;
       if (canvas.width !== shown || canvas.height !== shown) {
         canvas.width = shown;

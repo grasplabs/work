@@ -80,6 +80,7 @@ export const frame = (now: number): void => {
     // Whatever frames come here say nothing of the computer.
     count();
     last = 0;
+    stuck = 0;
     return;
   }
   const gap = last === 0 ? 0 : now - last;
