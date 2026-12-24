@@ -5584,6 +5584,11 @@ msgstr "Be a little distracted, as on a busy day. Now and then lose your thread 
 msgid "Be open and talkative. Share details freely, say why things are the way they are, and bring up related things yourself."
 msgstr "Be open and talkative. Share details freely, say why things are the way they are, and bring up related things yourself."
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Bean"
+msgstr "Bean"
+
 #: src/frame/ui-words.tsx
 msgctxt "a change's old side"
 msgid "Before"
@@ -5634,6 +5639,11 @@ msgstr "Billing emails"
 #: src/settings/billing-card.tsx
 msgid "Billing information"
 msgstr "Billing information"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Block"
+msgstr "Block"
 
 #: src/connections/connection-tools.tsx
 msgid "Block tools"
@@ -7285,6 +7295,11 @@ msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "Closing the books and producing the numbers leadership looks at."
 
 #: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Cloud"
+msgstr "Cloud"
+
+#: src/teammates/look-picker.tsx
 msgctxt "a teammate's colour"
 msgid "Cobalt"
 msgstr "Cobalt"
@@ -8488,6 +8503,11 @@ msgstr "CSV file"
 #: src/activity/audit-log.tsx
 msgid "CSV, for a spreadsheet"
 msgstr "CSV, for a spreadsheet"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Curl"
+msgstr "Curl"
 
 #: src/workflows/resource-params.tsx
 #: src/workflows/sample-fields.tsx
@@ -11644,6 +11664,11 @@ msgstr "Fix with Grasp"
 #: src/pages/frame-status.tsx
 msgid "Fixing a problem…"
 msgstr "Fixing a problem…"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Flame"
+msgstr "Flame"
 
 #: src/frame/panels/head.tsx
 msgid "Float over the page"
@@ -19851,6 +19876,11 @@ msgstr "Pausing keeps your transcript and any recorded audio. Continue now or re
 msgid "PDF, Word, Excel, PowerPoint or text, up to {limit}"
 msgstr "PDF, Word, Excel, PowerPoint or text, up to {limit}"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Pebble"
+msgstr "Pebble"
+
 #: src/frame/ui-words.tsx
 msgctxt "a table row's state"
 msgid "pending"
@@ -25105,6 +25135,11 @@ msgstr "Spoken only, and recorded: taking part means Grasp records the conversat
 msgid "Spot buying signals across your accounts"
 msgstr "Spot buying signals across your accounts"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Sprout"
+msgstr "Sprout"
+
 #: src/frame/ui-words.tsx
 msgid "Stack frames"
 msgstr "Stack frames"
@@ -30066,6 +30101,11 @@ msgstr "Trying again"
 #: src/home/home-preferences-dialog.tsx
 msgid "Trying again…"
 msgstr "Trying again…"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Tuft"
+msgstr "Tuft"
 
 #: src/home/home-corner.tsx
 msgctxt "opens Home's preferences"

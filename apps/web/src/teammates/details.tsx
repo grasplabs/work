@@ -757,7 +757,7 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
         {...stylex.props(look.stack, styles.box)}
       >
         <span {...stylex.props(styles.face)}>
-          <SoulHead look={now} size="lg" />
+          <SoulHead look={now} size="lg" tried />
         </span>
         <LookPicker look={now} onLook={begin} />
         <Field>

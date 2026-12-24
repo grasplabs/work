@@ -5584,6 +5584,11 @@ msgstr "Soyez un peu distrait, comme lors d’une journée chargée. De temps en
 msgid "Be open and talkative. Share details freely, say why things are the way they are, and bring up related things yourself."
 msgstr "Soyez ouvert et bavard. Donnez volontiers des détails, expliquez pourquoi les choses sont ainsi et abordez de vous-même des sujets liés."
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Bean"
+msgstr "Haricot"
+
 #: src/frame/ui-words.tsx
 msgctxt "a change's old side"
 msgid "Before"
@@ -5634,6 +5639,11 @@ msgstr "E-mails de facturation"
 #: src/settings/billing-card.tsx
 msgid "Billing information"
 msgstr "Informations de facturation"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Block"
+msgstr "Bloc"
 
 #: src/connections/connection-tools.tsx
 msgid "Block tools"
@@ -7285,6 +7295,11 @@ msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "Clôturer les comptes et produire les chiffres que regarde la direction."
 
 #: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Cloud"
+msgstr "Nuage"
+
+#: src/teammates/look-picker.tsx
 msgctxt "a teammate's colour"
 msgid "Cobalt"
 msgstr "Cobalt"
@@ -8488,6 +8503,11 @@ msgstr "Fichier CSV"
 #: src/activity/audit-log.tsx
 msgid "CSV, for a spreadsheet"
 msgstr "CSV, pour un tableur"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Curl"
+msgstr "Boucle"
 
 #: src/workflows/resource-params.tsx
 #: src/workflows/sample-fields.tsx
@@ -11644,6 +11664,11 @@ msgstr "Corriger avec Grasp"
 #: src/pages/frame-status.tsx
 msgid "Fixing a problem…"
 msgstr "Correction d’un problème…"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Flame"
+msgstr "Flamme"
 
 #: src/frame/panels/head.tsx
 msgid "Float over the page"
@@ -19851,6 +19876,11 @@ msgstr "En cas de pause, la transcription et les éventuels enregistrements sont
 msgid "PDF, Word, Excel, PowerPoint or text, up to {limit}"
 msgstr "PDF, Word, Excel, PowerPoint ou texte, jusqu’à {limit}"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Pebble"
+msgstr "Galet"
+
 #: src/frame/ui-words.tsx
 msgctxt "a table row's state"
 msgid "pending"
@@ -25105,6 +25135,11 @@ msgstr "Uniquement à l’oral, et enregistré : participer signifie que Grasp e
 msgid "Spot buying signals across your accounts"
 msgstr "Repérer les signaux d'achat de vos comptes"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Sprout"
+msgstr "Pousse"
+
 #: src/frame/ui-words.tsx
 msgid "Stack frames"
 msgstr "Cadres de pile"
@@ -30066,6 +30101,11 @@ msgstr "Nouvel essai"
 #: src/home/home-preferences-dialog.tsx
 msgid "Trying again…"
 msgstr "Nouvel essai…"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Tuft"
+msgstr "Mèche"
 
 #: src/home/home-corner.tsx
 msgctxt "opens Home's preferences"

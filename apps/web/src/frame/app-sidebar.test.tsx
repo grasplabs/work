@@ -187,7 +187,7 @@ const slow = (
   });
 /**
  * The sidebar beside the app's pages, on `start`, as the shell has them:
- * a chat; Apps and Workflows, which read before they show until their
+ * a chat; Souls; Apps and Workflows, which read before they show until their
  * gate opens, each with its skeleton (`data-skeleton`); Home, whose read
  * fails; an old address that leads on to Workflows; the Brain, with
  * Sources and Opportunities (which reads first); Connectors, its kinds in
@@ -306,6 +306,7 @@ const sidebarOn = async (start: string) => {
         page(shell, "/", "Chat"),
         page(shell, "inbox", "Home"),
         page(shell, "chats/$chatId", "A chat"),
+        page(shell, "teammates", "Souls"),
         slow(shell, "apps", "Apps", gates.apps.promise),
         slow(shell, "workflows", "Workflows", gates.workflows.promise),
         createRoute({
@@ -641,6 +642,33 @@ describe("the sidebar's rows", () => {
       onSearch: { list: true, current: ["Apps"] },
       onSettings: { list: true, current: ["Apps"] },
     });
+  });
+
+  it("keep the main list on Souls, on a Soul's own page and its chat too, with the one Souls row the current one", async () => {
+    const { go } = await sidebarOn("/teammates");
+    const item = "tm_0b5d2bd2-7b07-402d-8000-000000000001";
+    const searches: Record<string, string>[] = [
+      {},
+      { view: "company" },
+      { item },
+      { item, ask: "true" },
+    ];
+    const seen = [];
+    for (const search of searches) {
+      // oxlint-disable-next-line no-await-in-loop -- one page after the other, as a person goes
+      await act(async () => {
+        await go("/teammates", search);
+      });
+      seen.push({
+        main: onMainList(),
+        rows: reachable('nav[aria-label="Main"] a[href^="/teammates"]').map(
+          heard
+        ),
+        current: currentRows(),
+      });
+    }
+    const there = { main: true, rows: ["Souls"], current: ["Souls"] };
+    expect(seen).toStrictEqual([there, there, there, there]);
   });
 
   it("keeps Workflows current across a builder’s studio views and a reader’s canvas", async () => {

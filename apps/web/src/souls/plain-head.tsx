@@ -2,6 +2,7 @@ import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
 import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { useId } from "react";
 
 // A Soul where its own drawing can't run: a round head in its colours, with
 // two eyes. In forced colours it is an outline.
@@ -27,7 +28,8 @@ export const PlainHead = ({
   asleep?: boolean;
 }) => {
   const [, light, middle] = designOf(look).colours;
-  const fill = `soul-${look.hue}`;
+  // Its own: one in a part of the page that is hidden fills no other.
+  const fill = useId();
   return (
     <svg
       viewBox="0 0 100 100"

@@ -27,9 +27,6 @@ import { usePointed } from "./use-pointed.ts";
 /** What a Soul is doing: paused it sleeps, working it moves by itself. */
 export type Mood = "paused" | "watching" | "working";
 
-/** One that only answers the pointer starts nothing of its own. */
-const NEVER_S = 1e6;
-
 const breathe = stylex.keyframes({
   from: { transform: "scale(1)" },
   to: { transform: "scale(1.012, 1.027)" },
@@ -158,12 +155,15 @@ const MovingHead = ({
 
   useEffect(() => {
     if (drawn) {
-      moving.current?.live(pointed || working);
-      if (pointed && moving.current?.act === null) {
-        moving.current.do("notice");
-      }
+      // One that only answers the pointer starts nothing of its own.
+      moving.current?.live(pointed || working, working);
     }
   }, [pointed, working, drawn]);
+  useEffect(() => {
+    if (drawn && pointed && moving.current?.act === null) {
+      moving.current.notice();
+    }
+  }, [pointed, drawn]);
 
   useEffect(() => {
     let gone = false;
@@ -185,7 +185,7 @@ const MovingHead = ({
         } else {
           // To where its still was drawn, so that the one becomes the other unseen.
           ready = settled(head);
-          head.quiet(working ? 0.6 + (seed % 10) * 0.42 : NEVER_S);
+          head.quiet(0.6 + (seed % 10) * 0.42);
         }
         head.draw(paper);
         if (!shown && paper.drawn) {
@@ -206,7 +206,7 @@ const MovingHead = ({
       gone = true;
       stop?.();
     };
-  }, [canvas, shape, hue, seed, size, working]);
+  }, [canvas, shape, hue, seed, size]);
 
   return (
     <canvas
@@ -238,14 +238,16 @@ const Still = ({
 const Sleeping = ({
   look,
   side,
+  stays,
   pointed,
 }: {
   look: Look;
   side: number;
+  stays: boolean;
   pointed: boolean;
 }) => {
-  const shut = useStill(look, "shut", side);
-  const half = useStill(look, "half", pointed ? side : 0);
+  const shut = useStill(look, "shut", side, stays);
+  const half = useStill(look, "half", pointed ? side : 0, stays);
   return (
     <>
       <Still picture={shut} style={styles.asleep} />
@@ -261,22 +263,25 @@ const Sleeping = ({
 const Awake = ({
   look,
   side,
+  stays,
   pointed,
   working,
 }: {
   look: Look;
   side: number;
+  stays: boolean;
   pointed: boolean;
   working: boolean;
 }) => {
-  const still = useStill(look, "open", side);
+  const still = useStill(look, "open", side, stays);
   const reduced = useReducedMotion();
   // Whether its still was there as it came; if not, it comes in softly.
   // oxlint-disable-next-line react/hook-use-state -- as it was when it came, never told anew
   const [first] = useState(still === undefined);
   // It goes on until it is back as it was, a moment after the pointer left.
   const [moving, setMoving] = useState(false);
-  const [drawn, setDrawn] = useState(false);
+  /** The side of the box it was last drawn moving in: another size starts anew from its still. */
+  const [drawnAt, setDrawnAt] = useState(0);
   if (!moving && !reduced && (pointed || working)) {
     setMoving(true);
   }
@@ -284,17 +289,18 @@ const Awake = ({
     <>
       <Still
         picture={still}
-        style={[first && styles.first, drawn && styles.hidden]}
+        style={[first && styles.first, drawnAt === side && styles.hidden]}
       />
       {moving && still !== undefined ? (
         <MovingHead
+          key={side}
           look={look}
           onDrawn={() => {
-            setDrawn(true);
+            setDrawnAt(side);
           }}
           onRest={() => {
             setMoving(false);
-            setDrawn(false);
+            setDrawnAt(0);
           }}
           pointed={pointed}
           side={side}
@@ -310,10 +316,13 @@ export const SoulHead = ({
   look,
   mood = "watching",
   size = "md",
+  tried = false,
 }: {
   look: Look;
   mood?: Mood;
   size?: keyof typeof sizes;
+  /** A look that is only tried on: its stills aren't kept past this page. */
+  tried?: boolean;
 }) => {
   const box = useRef<HTMLSpanElement>(null);
   const side = useSide(box);
@@ -326,7 +335,7 @@ export const SoulHead = ({
     head = <PlainHead asleep={asleep} look={look} />;
   } else if (side > 0) {
     head = asleep ? (
-      <Sleeping look={look} pointed={pointed} side={side} />
+      <Sleeping look={look} pointed={pointed} side={side} stays={!tried} />
     ) : (
       // Another look starts anew from its own still.
       <Awake
@@ -334,6 +343,7 @@ export const SoulHead = ({
         look={look}
         pointed={pointed}
         side={side}
+        stays={!tried}
         working={mood === "working"}
       />
     );

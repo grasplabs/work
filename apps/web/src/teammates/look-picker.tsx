@@ -18,7 +18,7 @@ import type { ReactNode } from "react";
 
 import { SoulHead } from "../souls/soul-head.tsx";
 import { colours, shapes } from "./look.ts";
-import type { Colour, Look } from "./look.ts";
+import type { Colour, Look, Shape } from "./look.ts";
 
 // What a teammate looks like, chosen by sight: a row of its colours and a
 // row of its shapes, each shape in the colour it has now. Two groups of
@@ -112,6 +112,18 @@ const styles = stylex.create({
     backgroundImage: `linear-gradient(${light}, ${middle} 55%, ${deep})`,
   }),
 });
+
+/** Each shape by what tells it from the others. */
+const shapeSays: Readonly<Record<Shape, MessageDescriptor>> = {
+  orb: msg({ message: "Curl", context: "a teammate's shape" }),
+  oval: msg({ message: "Tuft", context: "a teammate's shape" }),
+  squircle: msg({ message: "Block", context: "a teammate's shape" }),
+  pill: msg({ message: "Bean", context: "a teammate's shape" }),
+  triangle: msg({ message: "Flame", context: "a teammate's shape" }),
+  hex: msg({ message: "Pebble", context: "a teammate's shape" }),
+  cloud: msg({ message: "Cloud", context: "a teammate's shape" }),
+  drop: msg({ message: "Sprout", context: "a teammate's shape" }),
+};
 
 const colourSays: Readonly<Record<Colour, MessageDescriptor>> = {
   espresso: msg({ message: "Indigo", context: "a teammate's colour" }),
@@ -214,14 +226,14 @@ export const LookPicker = ({
           <Pick
             group={`${id}-shape`}
             key={shape}
-            name={designOf({ shape, hue: chosenHue }).soul}
+            name={i18n._(shapeSays[shape])}
             on={shape === chosenShape}
             onChoose={() => {
               onLook({ shape, hue: chosenHue });
             }}
             shape
           >
-            <SoulHead look={{ shape, hue: chosenHue }} size="pick" />
+            <SoulHead look={{ shape, hue: chosenHue }} size="pick" tried />
           </Pick>
         ))}
       </div>

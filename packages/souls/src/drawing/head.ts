@@ -1,7 +1,52 @@
 // A Soul's head and its fine coat, in one shader: walked towards along each
 // pixel until it is hit. Adapted from Visi 0.2.0 (MIT, see LICENSE-visi.txt).
-/** The numbers it takes, in one list: a name, how many numbers it is, and of how many it is a row. */
-const numbers = [
+import type { Four, Pair, Rgb } from "./numbers.ts";
+
+/** The numbers that say how a Soul stands and feels in one frame. */
+export interface Numbers {
+  /** Its head: half as wide, half as tall, where it turns, and how deep it is for its width. */
+  uHead: Four;
+  uTop: number;
+  /** Where its head turns to: across, up and round. */
+  uTurn: Rgb;
+  /** How open its left eye is, and its right. */
+  uOpen: Pair;
+  uGaze: Pair;
+  /** Where its eyes are, and half how wide and tall. */
+  uEye: Four;
+  uEyeSize: number;
+  uEyeForm: Four;
+  uLids: Four;
+  uFur: number;
+  uShow: number;
+  uRag: number;
+  uSpike: Pair;
+  uWaveA: Four;
+  uWaveB: Four;
+  uWide: Pair;
+  uChin: number;
+  uTall: number;
+  uFlowed: Rgb;
+  uFlow: Rgb;
+  /** Six colours, crown to chin. */
+  uRamp: readonly number[];
+  /** Ten soft patches on its body, and their colours. */
+  uPatch: readonly number[];
+  uPatchColor: readonly number[];
+  uGlow: number;
+  /** What the shader isn't told: how far its body leans, reaches, sags and breathes. */
+  uSway: number;
+  uReach: Pair;
+  uSag: number;
+  uBreath: number;
+}
+
+/** The numbers the shader takes, in one list: a name, how many numbers it is, and of how many it is a row. */
+const numbers: readonly (readonly [
+  name: string,
+  size: number,
+  many?: number,
+])[] = [
   ["uAt", 2],
   ["uRes", 2],
   ["uRange", 1],
@@ -42,13 +87,14 @@ let names = "";
 export const packed = numbers.map(([name, size, many = 1]) => {
   const at = slot;
   slot += many;
-  const part = [".x", ".xy", ".xyz", ""][size - 1];
+  const part = [".x", ".xy", ".xyz"][size - 1] ?? "";
   names +=
     many > 1
       ? `#define ${name}(i) U[${at}+(i)]${part}\n`
       : `#define ${name} U[${at}]${part}\n`;
-  return [name, at * 4, size, many];
+  return { name, at: at * 4, size, many };
 });
+/** How long the list is. */
 export const LIST = slot * 4;
 
 export const HEAD_VERTEX =
@@ -176,25 +222,20 @@ float crest(vec3 p) {
   vec3 q = unstretch(p) / vec3(uHead.x * uWide.x, uHead.y, uHead.x);
   float d = 5.0;
   if (uCrown < 1.5) {
-    q.x += 0.57;
-    q.y -= 0.79;
-    q.xy = mat2(0.82, 0.57, -0.57, 0.82) * q.xy;
-    d = bud(q, vec3(0.33, 0.148, 0.27));
-  } else if (uCrown < 2.5) {
     vec3 a = q - vec3(0.12, 1.04, 0.0);
     a.x += 0.96 * a.y * a.y + 0.29 * a.y;
     d = bud(a, vec3(0.136, 0.37, 0.17));
-  } else if (uCrown < 3.5) {
+  } else if (uCrown < 2.5) {
     q.x -= 0.57;
     q.y -= 0.79;
     q.xy = mat2(0.89, -0.45, 0.45, 0.89) * q.xy;
     d = bud(q, vec3(0.45, 0.143, 0.33));
-  } else if (uCrown < 4.5) {
+  } else if (uCrown < 3.5) {
     q.x = abs(q.x) - 0.345;
     q.y -= 1.136;
     q.xy = mat2(0.86, -0.51, 0.51, 0.86) * q.xy;
     d = bud(q, vec3(0.465, 0.163, 0.157));
-  } else if (uCrown < 5.5) {
+  } else if (uCrown < 4.5) {
     q.x = abs(q.x);
     d = bud(q - vec3(0.85, 0.23, 0.0), vec3(0.43, 0.42, 0.51));
     d = smin(d, bud(q - vec3(0.77, -0.37, 0.0), vec3(0.4, 0.42, 0.51)), 0.16);

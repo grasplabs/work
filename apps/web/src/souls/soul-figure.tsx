@@ -11,7 +11,7 @@ import { usePointed } from "./use-pointed.ts";
 
 // A Soul's whole figure, alive where it is what the page is about: it
 // breathes, looks to the pointer, and waves when it is pointed at. Under
-// reduced motion it stands still.
+// reduced motion it stands still, and paused it sleeps.
 
 const styles = stylex.create({
   box: {
@@ -41,7 +41,7 @@ export const SoulFigure = ({
   size,
 }: {
   look: Look;
-  /** Paused: it stands there in grey. */
+  /** Paused: it stands there in grey, its eyes shut. */
   asleep?: boolean;
   size: keyof typeof sizes;
 }) => {
@@ -51,11 +51,12 @@ export const SoulFigure = ({
   const standing = useRef<Figure>(null);
   const pointed = usePointed(box);
   const plain = usePlain();
-  const seed = useSeed() % 11;
+  // Never 0, from which it would do the same thing for ever.
+  const seed = 1 + (useSeed() % 11);
 
   useEffect(() => {
     if (pointed && standing.current?.act !== "wave") {
-      standing.current?.do("wave");
+      standing.current?.wave();
     }
   }, [pointed]);
 
@@ -71,6 +72,7 @@ export const SoulFigure = ({
       }
       const figure = drawing.mountFigure(at, designOf({ shape, hue }), {
         seed,
+        asleep,
       });
       standing.current = figure;
       const leave = drawing.onStage(at, (seconds, pointer) => {
@@ -91,12 +93,15 @@ export const SoulFigure = ({
         standing.current = null;
       };
     };
-    void start();
+    // Back from the plain head, its canvas is a new one.
+    if (!plain) {
+      void start();
+    }
     return () => {
       gone = true;
       stop?.();
     };
-  }, [shape, hue, seed]);
+  }, [shape, hue, seed, asleep, plain]);
 
   return (
     <span
@@ -107,7 +112,7 @@ export const SoulFigure = ({
     >
       {plain ? (
         <span {...stylex.props(styles.plain)}>
-          <PlainHead look={look} />
+          <PlainHead asleep={asleep} look={look} />
         </span>
       ) : (
         <canvas ref={canvas} {...stylex.props(styles.canvas)} />

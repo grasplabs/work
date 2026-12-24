@@ -1,8 +1,9 @@
-import { afresh, frame as paced, pace, spend } from "./drawing/draw.js";
+import { afresh, frame as paced, pace, spend } from "./drawing/pace.ts";
+import { onCard } from "./drawing/sheet.ts";
 
 // One loop for every Soul that moves on the page: only what is on screen is
 // stepped, nothing runs in a hidden tab (the browser holds the frames back)
-// and the loop ends with the last of them.
+// and the loop ends with the last of them, or while there is no graphics card.
 
 /** Steps one Soul; `pointer` is where the mouse is, far off the page where there is none. */
 type Step = (seconds: number, pointer: { x: number; y: number }) => void;
@@ -48,24 +49,41 @@ const tick = (now: number) => {
   frame = requestAnimationFrame(tick);
 };
 
-const enter = (actor: Actor) => {
-  seen.add(actor);
-  if (frame === 0) {
+let card = true;
+const run = () => {
+  if (card && seen.size > 0 && frame === 0) {
     window.addEventListener("pointermove", moved, { passive: true });
     document.addEventListener("pointerleave", gone);
     frame = requestAnimationFrame(tick);
   }
 };
-
-const leave = (actor: Actor) => {
-  seen.delete(actor);
-  if (seen.size === 0 && frame !== 0) {
+const end = () => {
+  if (frame !== 0) {
     cancelAnimationFrame(frame);
     frame = 0;
     last = 0;
     afresh();
     window.removeEventListener("pointermove", moved);
     document.removeEventListener("pointerleave", gone);
+  }
+};
+onCard((here) => {
+  card = here;
+  if (here) {
+    run();
+  } else {
+    end();
+  }
+});
+
+const enter = (actor: Actor) => {
+  seen.add(actor);
+  run();
+};
+const leave = (actor: Actor) => {
+  seen.delete(actor);
+  if (seen.size === 0) {
+    end();
   }
 };
 

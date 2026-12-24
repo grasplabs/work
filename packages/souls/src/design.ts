@@ -1,12 +1,10 @@
 import type { Hue, Shape } from "@grasp-os/shared/teammates";
 
-import type { SoulDesign, SoulName } from "./drawing/draw.js";
+import type { SoulName } from "./drawing/build.ts";
+import type { SoulDesign } from "./drawing/player.ts";
 
 // Which Soul a stored look is: its shape picks the figure, its hue the
-// colours. Cairn is Stephen's alone, so no shape leads to it; nor to Sol and
-// Dew, whose heads are too like Kite's and Veil's to choose between.
-
-export type { SoulDesign } from "./drawing/draw.js";
+// colours.
 
 export interface Look {
   shape: Shape;

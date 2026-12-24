@@ -1,20 +1,78 @@
-// The short acts of a head: up to one side, close to it, along a line, no, got it. The eyes go first,
-// the head follows, the weight arrives last. Each is [its seconds, what it does to the pose at `t`,
-// a feeling, how much of it, when]. Lengths are in heads: y -0.3 is up by a third of a head.
-import { bell, hold, rise } from "./ease.js";
+// The short acts of a head: up to one side, close to it, along a line, no, got
+// it. The eyes go first, the head follows, the weight arrives last. Lengths are
+// in heads: y -0.3 is up by a third of a head.
+import { bell, hold, rise } from "./ease.ts";
+import type { FeelingName } from "./feeling.ts";
 
 const { PI, abs, exp, max, sin } = Math;
-const ring = (t, f, d) =>
+
+export type ActName =
+  | "aha"
+  | "bend"
+  | "breathe"
+  | "doze"
+  | "flicker"
+  | "grow"
+  | "inspect"
+  | "lookout"
+  | "no"
+  | "notice"
+  | "ponder"
+  | "read"
+  | "rock"
+  | "sway"
+  | "swim"
+  | "whirl";
+
+/** How a head stands, for one frame. */
+export interface HeadPose {
+  x: number;
+  y: number;
+  sx: number;
+  sy: number;
+  rot: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  /** How open its left eye is, and its right. */
+  L: number;
+  R: number;
+  gx: number;
+  gy: number;
+  size: number;
+  uneven: number;
+  smile: number;
+}
+
+/** To which side it goes, and how fast and how high this Soul does such things. */
+export interface Ways {
+  side: number;
+  beat: number;
+  bounce: number;
+}
+
+/** Its seconds, what it does to the pose at `t`, a feeling, how much of it, when. */
+type Act = readonly [
+  seconds: number,
+  run: (pose: HeadPose, t: number, ways: Ways) => void,
+  feeling?: FeelingName,
+  amount?: number,
+  when?: number,
+];
+
+/** Rings out from 0, `f` fast, gone the sooner the larger `d`. */
+const ring = (t: number, f: number, d: number): number =>
   t <= 0 ? 0 : rise(0, 0.08, t) * exp(-d * t) * sin(f * t);
-const lids = (p, by) => {
+
+const lids = (p: HeadPose, by: number) => {
   p.L *= by;
   p.R *= by;
 };
-export const blink = (p, t, at, w = 0.06) => {
+export const blink = (p: HeadPose, t: number, at: number, w = 0.06): void => {
   lids(p, 1 - bell(t - at, w));
 };
 
-export const acts = {
+export const acts: Record<ActName, Act> = {
   // Up and to one side, a tilt, a blink, then slowly across: where did I see that?
   ponder: [
     2.7,
@@ -199,32 +257,6 @@ export const acts = {
       blink(p, t, 1.42);
     },
   ],
-  // Liquid all through.
-  wobble: [
-    2.4,
-    (p, t) => {
-      const c = hold(t, 0, 0.22, 0.26, 0.34);
-      const r = ring(t - 0.28, 17, 1.9);
-      p.sy *= 1 - 0.24 * c + 0.27 * r;
-      p.sx *= 1 + 0.17 * c - 0.2 * r;
-      p.y -= 0.12 * max(0, ring(t - 0.28, 8.5, 3));
-      p.size *= 1 + 0.12 * max(0, r);
-    },
-  ],
-  // A drop hangs, lets go, lands.
-  drip: [
-    2.4,
-    (p, t) => {
-      const h = hold(t, 0.1, 0.8, 0.86, 0.98);
-      const land = bell(t - 1.07, 0.07);
-      const r = ring(t - 1.12, 16, 3.2);
-      p.sy *= (1 + 0.26 * h) * (1 - 0.3 * land) * (1 + 0.15 * r);
-      p.sx *= (1 - 0.15 * h) * (1 + 0.22 * land) * (1 - 0.1 * r);
-      p.y -= 0.3 * hold(t, 0.1, 0.8, 0.86, 1.04);
-      p.pitch -= 0.3 * h;
-      blink(p, t, 1.08, 0.09);
-    },
-  ],
   // Fills itself, holds it, lets it go, and is a little further off for it.
   breathe: [
     3.4,
@@ -242,17 +274,6 @@ export const acts = {
     "proud",
     0.5,
     1.5,
-  ],
-  stare: [
-    2.4,
-    (p, t) => {
-      const a = hold(t, 0.1, 0.7, 1.6, 2.2);
-      p.sx *= 1 + 0.1 * a;
-      p.sy *= 1 + 0.1 * a;
-      p.size *= 1 + 0.12 * a;
-      blink(p, t, 0.95, 0.09);
-      blink(p, t, 1.3, 0.07);
-    },
   ],
   // Bends right over in the wind and springs back, longer than you would think.
   bend: [

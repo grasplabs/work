@@ -7,7 +7,7 @@
   "sideEffects": false,
   "exports": {
     "./design": "./src/design.ts",
-    "./draw": "./src/drawing/draw.js",
+    "./draw": "./src/drawing/draw.ts",
     "./loop": "./src/loop.ts"
   },
   "dependencies": {

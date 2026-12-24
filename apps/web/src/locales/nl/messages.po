@@ -5584,6 +5584,11 @@ msgstr "Wees een beetje afgeleid, zoals op een drukke dag. Raak af en toe de dra
 msgid "Be open and talkative. Share details freely, say why things are the way they are, and bring up related things yourself."
 msgstr "Wees open en spraakzaam. Deel gerust details, zeg waarom dingen zijn zoals ze zijn en begin zelf over dingen die ermee te maken hebben."
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Bean"
+msgstr "Boon"
+
 #: src/frame/ui-words.tsx
 msgctxt "a change's old side"
 msgid "Before"
@@ -5634,6 +5639,11 @@ msgstr "Factuur-e-mails"
 #: src/settings/billing-card.tsx
 msgid "Billing information"
 msgstr "Factuurgegevens"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Block"
+msgstr "Blok"
 
 #: src/connections/connection-tools.tsx
 msgid "Block tools"
@@ -7285,6 +7295,11 @@ msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "De boeken afsluiten en de cijfers maken waar de directie naar kijkt."
 
 #: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Cloud"
+msgstr "Wolk"
+
+#: src/teammates/look-picker.tsx
 msgctxt "a teammate's colour"
 msgid "Cobalt"
 msgstr "Kobalt"
@@ -8488,6 +8503,11 @@ msgstr "CSV-bestand"
 #: src/activity/audit-log.tsx
 msgid "CSV, for a spreadsheet"
 msgstr "CSV, voor een spreadsheet"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Curl"
+msgstr "Krul"
 
 #: src/workflows/resource-params.tsx
 #: src/workflows/sample-fields.tsx
@@ -11644,6 +11664,11 @@ msgstr "Oplossen met Grasp"
 #: src/pages/frame-status.tsx
 msgid "Fixing a problem…"
 msgstr "Een probleem wordt opgelost…"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Flame"
+msgstr "Vlam"
 
 #: src/frame/panels/head.tsx
 msgid "Float over the page"
@@ -19851,6 +19876,11 @@ msgstr "Als je pauzeert, bewaren we het transcript en eventuele opnames. Ga nu v
 msgid "PDF, Word, Excel, PowerPoint or text, up to {limit}"
 msgstr "PDF, Word, Excel, PowerPoint of tekst, tot {limit}"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Pebble"
+msgstr "Kiezel"
+
 #: src/frame/ui-words.tsx
 msgctxt "a table row's state"
 msgid "pending"
@@ -25105,6 +25135,11 @@ msgstr "Alleen gesproken, en opgenomen: als je meedoet, neemt Grasp het gesprek 
 msgid "Spot buying signals across your accounts"
 msgstr "Koopsignalen bij je accounts herkennen"
 
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Sprout"
+msgstr "Spruit"
+
 #: src/frame/ui-words.tsx
 msgid "Stack frames"
 msgstr "Stackframes"
@@ -30066,6 +30101,11 @@ msgstr "Opnieuw proberen"
 #: src/home/home-preferences-dialog.tsx
 msgid "Trying again…"
 msgstr "Opnieuw proberen…"
+
+#: src/teammates/look-picker.tsx
+msgctxt "a teammate's shape"
+msgid "Tuft"
+msgstr "Kuif"
 
 #: src/home/home-corner.tsx
 msgctxt "opens Home's preferences"

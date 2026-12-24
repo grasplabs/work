@@ -4,6 +4,7 @@ import type { Head } from "@grasp-os/souls/draw";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { loadDrawing } from "./drawing.ts";
+import { keepStill, keptStill } from "./kept-stills.ts";
 
 // The still a small head is at rest: one frame of the very head that moves
 // when it is pointed at, facing front. Each look is drawn once for each size
@@ -21,47 +22,13 @@ const SETTLING = 45;
 /** So many looks are drawn beside each other. */
 const ABREAST = 3;
 
-/** Every still's key begins with it; another number once heads are drawn otherwise. */
-const prefix = "grasp-soul-head-1:";
-const known = new Map<string, string>();
 const heard = new Set<() => void>();
 
 /** The screen's own pixels to one of the page's, as heads are drawn. */
 const sharpness = (): number => Math.min(3, window.devicePixelRatio);
 
-const keyOf = ({ shape, hue }: Look, lids: Lids, side: number): string =>
-  `${prefix}${shape}-${hue}-${lids}-${Math.round(side * sharpness())}`;
-
-const kept = (key: string): string | undefined => {
-  const here = known.get(key);
-  if (here !== undefined) {
-    return here;
-  }
-  try {
-    const stored = localStorage.getItem(key);
-    if (stored !== null) {
-      known.set(key, stored);
-      return stored;
-    }
-  } catch {
-    // No storage: drawn again each visit.
-  }
-  return undefined;
-};
-
-const keep = (key: string, picture: string) => {
-  known.set(key, picture);
-  try {
-    localStorage.setItem(key, picture);
-  } catch {
-    // Full, or none: what is kept of heads gives way.
-    for (const each of Object.keys(localStorage)) {
-      if (each.startsWith(prefix)) {
-        localStorage.removeItem(each);
-      }
-    }
-  }
-};
+const nameOf = ({ shape, hue }: Look, lids: Lids, side: number): string =>
+  `${shape}-${hue}-${lids}-${Math.round(side * sharpness())}`;
 
 /** Where a head's canvas goes in a box of `side` px, on whole pixels of the screen. */
 export const placeIn = (look: Look, side: number) => {
@@ -76,25 +43,17 @@ export const placeIn = (look: Look, side: number) => {
 
 /** Lets a head just made find its place. Whether it did: its player waits its turn on a full page. */
 export const settled = (head: Head): boolean => {
-  // No act of its own until it has: a still is of the head at rest.
-  head.quiet((2 * SETTLING) / 60);
   for (let step = 0; step < SETTLING; step += 1) {
     head.step(1 / 60);
   }
   return head.ready;
 };
 
-const nextFrame = async () => {
-  const frame = Promise.withResolvers<number>();
-  requestAnimationFrame(frame.resolve);
-  await frame.promise;
-};
-
 interface Wanted {
   look: Look;
   lids: Lids;
-  /** The boxes' sides, in the page's pixels. */
-  sides: Set<number>;
+  /** The boxes' sides, in the page's pixels, and whether each one's still stays in the browser. */
+  sides: Map<number, boolean>;
 }
 const waiting = new Map<string, Wanted>();
 let drawing = 0;
@@ -104,33 +63,40 @@ const drawOne = async ({ look, lids, sides }: Wanted) => {
   if (draw === null) {
     return;
   }
+  const nextFrame = async () => {
+    // None comes while the graphics card is gone.
+    await draw.there();
+    const frame = Promise.withResolvers<number>();
+    requestAnimationFrame(frame.resolve);
+    await frame.promise;
+  };
   const head = draw.mountHead(designOf(look), { lids: lidsOf[lids] });
-  // Frames, one after the other: heads are drawn on the page's one sheet, once its shaders are there.
-  /* oxlint-disable no-await-in-loop -- a try a frame, a size at a time */
-  while (!settled(head)) {
-    await nextFrame();
-  }
-  for (const side of sides) {
-    const { size, left, top } = placeIn(look, side);
-    const canvas = document.createElement("canvas");
-    // Read back, so it is kept where that is quick.
-    canvas.getContext("2d", { willReadFrequently: true });
-    const paper = { canvas, size, drawn: false };
-    while (!paper.drawn) {
-      head.draw(paper);
+  try {
+    // Frames, one after the other: heads are drawn on the page's one sheet, once its shaders are there.
+    /* oxlint-disable no-await-in-loop -- a try a frame, a size at a time */
+    while (!settled(head)) {
       await nextFrame();
     }
-    const sharp = sharpness();
-    const picture = document.createElement("canvas");
-    picture.width = Math.round(side * sharp);
-    picture.height = picture.width;
-    picture.getContext("2d")?.drawImage(canvas, left * sharp, top * sharp);
-    keep(keyOf(look, lids, side), picture.toDataURL());
-  }
-  /* oxlint-enable no-await-in-loop */
-  head.stop();
-  for (const tell of heard) {
-    tell();
+    for (const [side, stays] of sides) {
+      const { size, left, top } = placeIn(look, side);
+      const canvas = document.createElement("canvas");
+      // Read back, so it is kept where that is quick.
+      canvas.getContext("2d", { willReadFrequently: true });
+      const paper = { canvas, size, drawn: false };
+      while (!paper.drawn) {
+        head.draw(paper);
+        await nextFrame();
+      }
+      const sharp = sharpness();
+      const picture = document.createElement("canvas");
+      picture.width = Math.round(side * sharp);
+      picture.height = picture.width;
+      picture.getContext("2d")?.drawImage(canvas, left * sharp, top * sharp);
+      keepStill(nameOf(look, lids, side), picture.toDataURL(), stays);
+    }
+    /* oxlint-enable no-await-in-loop */
+  } finally {
+    head.stop();
   }
 };
 
@@ -144,15 +110,22 @@ const drawNext = async (): Promise<void> => {
   drawing += 1;
   // The others that may go beside it.
   void drawNext();
-  await drawOne(wanted);
-  drawing -= 1;
-  void drawNext();
+  try {
+    await drawOne(wanted);
+  } finally {
+    // However it went, the next has its turn.
+    drawing -= 1;
+    for (const tell of heard) {
+      tell();
+    }
+    void drawNext();
+  }
 };
 
-const ask = (look: Look, lids: Lids, side: number) => {
+const ask = (look: Look, lids: Lids, side: number, stays: boolean) => {
   const key = `${look.shape}-${look.hue}-${lids}`;
-  const wanted = waiting.get(key) ?? { look, lids, sides: new Set() };
-  wanted.sides.add(side);
+  const wanted = waiting.get(key) ?? { look, lids, sides: new Map() };
+  wanted.sides.set(side, stays || wanted.sides.get(side) === true);
   waiting.set(key, wanted);
   // Once all of this commit have asked: the sizes of one look are drawn together.
   queueMicrotask(() => {
@@ -160,29 +133,42 @@ const ask = (look: Look, lids: Lids, side: number) => {
   });
 };
 
+// Another sharpness, on another screen or zoomed, comes as a resize.
+const resized = () => {
+  for (const tell of heard) {
+    tell();
+  }
+};
 const hear = (tell: () => void) => {
+  if (heard.size === 0) {
+    window.addEventListener("resize", resized);
+  }
   heard.add(tell);
-  // Another sharpness, on another screen or zoomed, comes as a resize.
-  window.addEventListener("resize", tell);
   return () => {
     heard.delete(tell);
-    window.removeEventListener("resize", tell);
+    if (heard.size === 0) {
+      window.removeEventListener("resize", resized);
+    }
   };
 };
 
-/** A look's still for a box of `side` px, drawn if it isn't there yet; none before the side is known. */
+/**
+ * A look's still for a box of `side` px, drawn if it isn't there yet; none
+ * before the side is known. `stays`: it is kept in the browser for next time.
+ */
 export const useStill = (
   { shape, hue }: Look,
   lids: Lids,
-  side: number
+  side: number,
+  stays: boolean
 ): string | undefined => {
   const picture = useSyncExternalStore(hear, () =>
-    side === 0 ? undefined : kept(keyOf({ shape, hue }, lids, side))
+    side === 0 ? undefined : keptStill(nameOf({ shape, hue }, lids, side))
   );
   useEffect(() => {
     if (side > 0 && picture === undefined) {
-      ask({ shape, hue }, lids, side);
+      ask({ shape, hue }, lids, side, stays);
     }
-  }, [shape, hue, lids, side, picture]);
+  }, [shape, hue, lids, side, stays, picture]);
   return picture;
 };
