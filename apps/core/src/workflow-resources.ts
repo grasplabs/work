@@ -108,7 +108,7 @@ import {
   isOutdated,
   readContract,
   readWorkflowDefinition,
-  readWorkflowRow,
+  readWorkflowBuild,
   readWorkflowVersion,
 } from "./versions.ts";
 import type {
@@ -1671,8 +1671,15 @@ const steeringReview = async (
   return mergedWrites(tasks.flatMap(taskWrites));
 };
 
-/** A version's row as a listing reads it: all of it but its contract. */
-type ListedVersionRow = Omit<WorkflowVersionRow, "contract">;
+/** A version's row as a listing reads it: not its definition or contract. */
+type ListedVersionRow = Omit<WorkflowVersionRow, "contract" | "definition">;
+
+/** The columns of a `ListedVersionRow`. */
+const {
+  contract: _contract,
+  definition: _definition,
+  ...listedVersionColumns
+} = getTableColumns(workflowResourceVersions);
 
 /**
  * The tasks version `row`'s build seals, for its review (GRA-727): read
@@ -1720,10 +1727,24 @@ export const versionOutdated = async (
 };
 
 /**
- * A version's row, as the registry answers it, read (versions.ts,
- * `readWorkflowRow`): one an earlier Grasp stored is listed as refused
- * (`version.outdated`), with nothing of its build, where its run, start,
- * review and export are refused.
+ * Why a version that `error` ended the read of is listed as refused: an
+ * earlier Grasp stored it, or what it stores is damaged. Undefined for any
+ * other error.
+ */
+const refusalOf = (error: unknown): WorkflowResourceVersion["refused"] => {
+  const code = isOutdated(error)
+    ? "version.outdated"
+    : workflowResourceErrors.codeOf(error);
+  return code === "version.outdated" || code === "workflow.version_corrupt"
+    ? { code, message: messageOf(error) }
+    : undefined;
+};
+
+/**
+ * A version's row, as the registry answers it, its build read (versions.ts,
+ * `readWorkflowBuild`): one an earlier Grasp stored, or a damaged one, is
+ * listed as refused, with nothing of its build, where its run, start,
+ * review and export are refused. So one version never hides the others.
  */
 const versionOf = async (
   env: Env,
@@ -1744,27 +1765,22 @@ const versionOf = async (
     author: row.authorId,
     createdAt: row.createdAt.toISOString(),
   };
-  let read: WorkflowVersionRead<ListedVersionRow>;
   try {
-    read = await readWorkflowRow(row);
+    const build = await readWorkflowBuild(row);
+    const sealedBindings = sealedBindingsOf(row);
+    const modelSteeredWrites = await steeringReview(
+      lookup,
+      sealedBindings,
+      await versionTasksOf(env, row, sealedBindings)
+    );
+    return { ...listed, modelSteeredWrites, build: buildSummary(build) };
   } catch (error) {
-    if (!isOutdated(error)) {
+    const refused = refusalOf(error);
+    if (refused === undefined) {
       throw error;
     }
-    return {
-      ...listed,
-      modelSteeredWrites: [],
-      build: null,
-      refused: { code: "version.outdated", message: messageOf(error) },
-    };
+    return { ...listed, modelSteeredWrites: [], build: null, refused };
   }
-  const sealedBindings = sealedBindingsOf(row);
-  const modelSteeredWrites = await steeringReview(
-    lookup,
-    sealedBindings,
-    await versionTasksOf(env, row, sealedBindings)
-  );
-  return { ...listed, modelSteeredWrites, build: buildSummary(read.build) };
 };
 
 /** The bindings of the versions of `id` (only `versions`', if given), by version. */
@@ -2225,12 +2241,8 @@ export const workflowVersions = async (
           z.int().min(1),
           before
         );
-  // Every column but the contract, which no listing reads.
-  const { contract: _contract, ...listedColumns } = getTableColumns(
-    workflowResourceVersions
-  );
   const rows = await drizzle(env.DB)
-    .select(listedColumns)
+    .select(listedVersionColumns)
     .from(workflowResourceVersions)
     .where(
       and(
@@ -2268,7 +2280,7 @@ export const workflowVersion = async (
   const row =
     typeof version === "number" && Number.isSafeInteger(version)
       ? await drizzle(env.DB)
-          .select()
+          .select(listedVersionColumns)
           .from(workflowResourceVersions)
           .where(
             and(

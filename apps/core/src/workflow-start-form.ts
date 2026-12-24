@@ -1,7 +1,9 @@
+import { ValueDefinitionError } from "@grasp-os/runtime/app";
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { descriptorFromText, jsonSchemaOf } from "@grasp-os/runtime/host";
 import type { JsonSchema } from "@grasp-os/runtime/host";
 import { actorOf } from "@grasp-os/shared/audit";
+import { log } from "@grasp-os/shared/log";
 import {
   workflowInputOfSchema,
   workflowResourceErrors,
@@ -131,6 +133,27 @@ export const startSchemaOf = (descriptor: ValueDescriptor): JsonSchema => {
     : schema;
 };
 
+/**
+ * The input descriptor workflow `workflow`'s live version stores as `text`;
+ * null, and logged, for one this release can't read, which an earlier one
+ * may have stored: that workflow's form then asks for nothing, and no other
+ * workflow's is lost with it.
+ */
+const storedInput = (
+  workflow: string,
+  text: string
+): ValueDescriptor | null => {
+  try {
+    return descriptorFromText(text);
+  } catch (error) {
+    if (error instanceof ValueDefinitionError) {
+      log.error("workflow.input_unreadable", { workflow, code: error.code });
+      return null;
+    }
+    throw error;
+  }
+};
+
 const draftArgsSchema = z.object({ args: z.json().optional() });
 
 /**
@@ -209,7 +232,7 @@ const inputOf = async (
     descriptor:
       contract === undefined
         ? null
-        : descriptorFromText(JSON.stringify(contract.args)),
+        : storedInput(workflow.id, JSON.stringify(contract.args)),
   };
 };
 
@@ -259,7 +282,7 @@ export const liveInputsOf = async (
       .array(z.object({ workflow: z.string(), args: z.string().nullable() }))
       .parse(rows)
       .flatMap(({ workflow, args }): [string, JsonSchema][] => {
-        const descriptor = args === null ? null : descriptorFromText(args);
+        const descriptor = args === null ? null : storedInput(workflow, args);
         return descriptor === null
           ? []
           : [[workflow, startSchemaOf(descriptor)]];

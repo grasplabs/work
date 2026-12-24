@@ -289,23 +289,22 @@ const corrupt = (
   return workflowResourceErrors.create("workflow.version_corrupt");
 };
 
-/** What of a workflow's version its definition is read from. */
-type DefinitionRow = Pick<
+/** What of a workflow's version its manifest is read from. */
+type ManifestRow = Pick<
   WorkflowVersionRow,
-  | "workflowResourceId"
-  | "version"
-  | "definition"
-  | "definitionHash"
-  | "manifest"
-  | "manifestHash"
+  "workflowResourceId" | "version" | "manifest" | "manifestHash"
 >;
+
+/** What of a workflow's version its definition is read from. */
+type DefinitionRow = ManifestRow &
+  Pick<WorkflowVersionRow, "definition" | "definitionHash">;
 
 /**
  * `row`'s manifest as JSON, once checked against its hash
  * (`workflow.version_corrupt` otherwise) and of this Grasp's format
  * (`version.outdated` otherwise).
  */
-const currentManifest = async (row: DefinitionRow): Promise<unknown> => {
+const currentManifest = async (row: ManifestRow): Promise<unknown> => {
   if ((await sha256Hex(row.manifest)) !== row.manifestHash) {
     throw corrupt(row, "manifest");
   }
@@ -318,6 +317,20 @@ const currentManifest = async (row: DefinitionRow): Promise<unknown> => {
   }
   requireManifestFormat(read);
   return read;
+};
+
+/**
+ * The build `row`, a workflow's version, seals, by its manifest and seal
+ * alone, each checked as `readWorkflowRow` checks them: what a listing of
+ * many versions reads of each, whose definitions it neither shows nor
+ * runs. A definition this release can't read is refused where it is read.
+ */
+export const readWorkflowBuild = async (
+  row: ManifestRow & Pick<WorkflowVersionRow, "sealId">
+): Promise<SealedBuild> => {
+  await currentManifest(row);
+  requireSeal(row.sealId);
+  return buildOf(row.manifest);
 };
 
 /** The workflow definitions versions store, as checked (`keptByHash`). */

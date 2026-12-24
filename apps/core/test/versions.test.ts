@@ -18,9 +18,12 @@ import {
 import {
   createWorkflowResource,
   versionContract,
+  workflowVersions,
 } from "../src/workflow-resources.ts";
+import { liveInputsOf, workflowStartForm } from "../src/workflow-start-form.ts";
 import { definitionOf } from "./app-definitions.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
+import { recordedQueries } from "./query-plans.ts";
 import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import {
@@ -277,6 +280,66 @@ describe("reading a version", { timeout: 60_000 }, () => {
       another: "internal",
       after: { release: "internal", contract: "workflow.version_corrupt" },
     });
+  });
+
+  it("lists a workflow's versions without their definitions, one that is damaged beside the others, refused", async () => {
+    const owner = await person("builder");
+    const { id } = await createWorkflowResource(env, owner, `flow-${unique()}`);
+    await publishDefinition(env, owner, id, greetingOf(undefined, "v1"));
+    await publishDefinition(env, owner, id, greetingOf(undefined, "v2"));
+    await alteredVersion(id, "manifest_hash = ?", ["0".repeat(64)]);
+    let listed: Awaited<ReturnType<typeof workflowVersions>> = [];
+    const queries = await recordedQueries(async () => {
+      listed = await workflowVersions(env, owner, id);
+    });
+
+    expect({
+      listed: listed.map(({ version, refused, build }) => ({
+        version,
+        refused: refused?.code,
+        built: build !== null,
+      })),
+      definitionsRead: queries.filter(({ query }) =>
+        /"(?:definition|contract)"/u.test(query)
+      ),
+    }).toStrictEqual({
+      listed: [
+        { version: 2, refused: undefined, built: true },
+        { version: 1, refused: "workflow.version_corrupt", built: false },
+      ],
+      definitionsRead: [],
+    });
+  });
+
+  it("asks for nothing on the form of a workflow whose stored input this release can't read, and keeps the others'", async () => {
+    const owner = await person("builder");
+    const published = async (): Promise<string> => {
+      const { id } = await createWorkflowResource(
+        env,
+        owner,
+        `flow-${unique()}`
+      );
+      await publishDefinition(env, owner, id, greetingOf(undefined, "v1"));
+      return id;
+    };
+    const [read, unread] = await Promise.all([published(), published()]);
+    const contract = JSON.stringify({
+      ...(await versionContract(env, unread, 1)),
+      args: { descriptorVersion: 0 },
+    });
+    await alteredVersion(unread, "contract = ?, contract_hash = ?", [
+      contract,
+      await sha256Hex(contract),
+    ]);
+    const inputs = await liveInputsOf(env, [
+      { id: unread, currentVersion: 1 },
+      { id: read, currentVersion: 1 },
+    ]);
+
+    expect({
+      inputs: [...inputs.keys()],
+      form: await workflowStartForm(env, owner, unread),
+    }).toStrictEqual({ inputs: [read], form: { version: 1, args: null } });
   });
 
   it("keeps a cached workflow definition's collections frozen across reads", async () => {

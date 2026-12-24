@@ -880,11 +880,14 @@ export interface WorkflowResourceVersion {
   /**
    * Why the version is refused, when it is: an earlier platform release
    * published it, in a format this one doesn't read (`version.outdated`),
-   * and it is to be published again. It
-   * never runs, starts, is reviewed or exported, so nothing of its build
-   * is shown.
+   * and it is to be published again; or what it stores is damaged
+   * (`workflow.version_corrupt`). It never runs, starts, is reviewed or
+   * exported, so nothing of its build is shown.
    */
-  refused?: { code: "version.outdated"; message: string };
+  refused?: {
+    code: "version.outdated" | "workflow.version_corrupt";
+    message: string;
+  };
   author: string;
   createdAt: string;
 }

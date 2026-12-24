@@ -8711,6 +8711,10 @@ msgstr "Cortado"
 msgid "Daily at {time}"
 msgstr "A diario, {time}"
 
+#: src/workflows/workflow-settings.tsx
+msgid "Damaged: contact Grasp support"
+msgstr "Dañada: ponte en contacto con el soporte de Grasp"
+
 #: src/apps/app-settings.tsx
 msgid "Danger zone"
 msgstr "Zona de peligro"
