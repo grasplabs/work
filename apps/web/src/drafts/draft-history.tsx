@@ -65,7 +65,6 @@ import {
 } from "../apps/release-controls.tsx";
 import type { ReleaseAction } from "../apps/release-controls.tsx";
 import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
 import { readPeople } from "../directory.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatList, formatSince } from "../format.ts";
@@ -133,22 +132,22 @@ const parentOf = (version: Version): number | null => {
 
 // -- Changes only its builders see ----------------------------------------
 
-/** What changing the draft from here asks the person to confirm. */
-export type Asked =
+/**
+ * What changing the draft from here asks the person to confirm, over
+ * `revision`, the draft's as they were asked: one written while the question
+ * is open is never lost to the answer.
+ */
+export type Asked = { revision: number } & (
   | { kind: "restore"; number: number }
   | { kind: "version"; version: number }
-  | { kind: "discard" };
+  | { kind: "discard" }
+);
 
 /**
- * Restores checkpoint `number` of the draft, or discards the draft, over
- * `revision`, the one the person saw: `onChanged` once it did; the
- * refusal otherwise.
+ * Restores a checkpoint or a version as the draft, or discards the draft,
+ * as `Asked`: `onChanged` once it did; the refusal otherwise.
  */
-export const useDraftChange = (
-  subject: Subject,
-  revision: number,
-  onChanged: () => void
-) => {
+export const useDraftChange = (subject: Subject, onChanged: () => void) => {
   const { t } = useLingui();
   const core = useCore();
   const [busy, setBusy] = useState(false);
@@ -156,6 +155,7 @@ export const useDraftChange = (
   const change = async (asked: Asked): Promise<void> => {
     setBusy(true);
     setFailure(undefined);
+    const { revision } = asked;
     const done = await settled(core, async (session) => {
       if (asked.kind === "restore") {
         await session.drafts.restore(subject, asked.number, revision);
@@ -170,7 +170,7 @@ export const useDraftChange = (
       setFailure(
         isConflict(done.error)
           ? t`Someone changed it meanwhile. Look at its history again, then try again.`
-          : changeFailureText(done.error)
+          : publishFailureText(done.error)
       );
       return;
     }
@@ -526,11 +526,7 @@ const DraftCheckpoints = ({
     useCheckpoints(subject, draft.revision);
   const [shown, setShown] = useState(checkpointsShown);
   const [asked, setAsked] = useState<Asked>();
-  const { busy, failure, change } = useDraftChange(
-    subject,
-    draft.revision,
-    onChanged
-  );
+  const { busy, failure, change } = useDraftChange(subject, onChanged);
   const { listed: checkpoints, complete } =
     typeof read === "object"
       ? listedCheckpoints(read.checkpoints)
@@ -559,7 +555,7 @@ const DraftCheckpoints = ({
             <Button
               disabled={busy}
               onClick={() => {
-                setAsked({ kind: "discard" });
+                setAsked({ kind: "discard", revision: draft.revision });
               }}
               size="sm"
               variant="outline"
@@ -603,7 +599,11 @@ const DraftCheckpoints = ({
                   typeof read === "object" ? read.people : undefined
                 )}
                 onRestore={() => {
-                  setAsked({ kind: "restore", number: checkpoint.number });
+                  setAsked({
+                    kind: "restore",
+                    number: checkpoint.number,
+                    revision: draft.revision,
+                  });
                 }}
                 subject={subject}
               />
@@ -912,17 +912,18 @@ const VersionsView = ({
 }) => {
   const { t } = useLingui();
   const router = useRouter();
-  const core = useCore();
   const { busy: asking, failure: askFailure, run } = useCoreAction();
-  const [moving, setMoving] = useState(false);
-  const [moveFailure, setMoveFailure] = useState<string>();
+  const {
+    busy: moving,
+    failure: moveFailure,
+    change,
+  } = useDraftChange(subject, () => {
+    void router.invalidate({ sync: true });
+  });
   const busy = asking || moving;
   const failure = askFailure ?? moveFailure;
   /** A version to restore as the draft, over the draft's revision then. */
-  const [restoring, setRestoring] = useState<{
-    version: number;
-    revision: number;
-  }>();
+  const [restoring, setRestoring] = useState<Asked>();
   const [asked, setAsked] = useState<ReleaseAction | null>(null);
   const [showing, setShowing] = useState<Version>();
   // An App's admins revoke and hold its releases from the menu too.
@@ -930,33 +931,8 @@ const VersionsView = ({
   const askRestore = (version: number): void => {
     void run(async (session) => {
       const draft = await session.drafts.get(subject);
-      setRestoring({ version, revision: draft.revision });
+      setRestoring({ kind: "version", version, revision: draft.revision });
     });
-  };
-  const restore = async ({
-    version,
-    revision,
-  }: {
-    version: number;
-    revision: number;
-  }): Promise<void> => {
-    setRestoring(undefined);
-    setMoving(true);
-    setMoveFailure(undefined);
-    const restored = await settled(
-      core,
-      async (session) =>
-        await session.versions.restore(subject, version, revision)
-    );
-    setMoving(false);
-    await router.invalidate({ sync: true });
-    if (!restored.ok) {
-      setMoveFailure(
-        isConflict(restored.error)
-          ? t`Someone changed it meanwhile. Look at its history again, then try again.`
-          : publishFailureText(restored.error)
-      );
-    }
   };
   if (versions.length === 0) {
     return (
@@ -1015,18 +991,13 @@ const VersionsView = ({
         </Button>
       )}
       <ConfirmChange
-        asked={
-          restoring === undefined
-            ? undefined
-            : { kind: "version", version: restoring.version }
-        }
+        asked={restoring}
         onCancel={() => {
           setRestoring(undefined);
         }}
-        onConfirm={() => {
-          if (restoring !== undefined) {
-            void restore(restoring);
-          }
+        onConfirm={(confirmed) => {
+          setRestoring(undefined);
+          void change(confirmed);
         }}
       />
       {showing === undefined ? null : (

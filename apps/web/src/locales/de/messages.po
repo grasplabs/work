@@ -14410,6 +14410,10 @@ msgstr "Sie kann etwas, das sie braucht, nicht erreichen, zum Beispiel eine verb
 msgid "It can't run until you approve each of these for its live version."
 msgstr "Er kann erst laufen, wenn Sie alle diese Berechtigungen für seine Live-Version genehmigt haben."
 
+#: src/drafts/share-with-team.tsx
+msgid "It changes {changes}."
+msgstr "Sie ändert {changes}."
+
 #: src/apps/data-model-changes.tsx
 msgid "It changes no record the App holds."
 msgstr "Es ändert keinen Datensatz der App."
