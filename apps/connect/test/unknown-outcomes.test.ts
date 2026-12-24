@@ -909,7 +909,7 @@ describe("a person's many calls of unknown outcome", () => {
     });
   });
 
-  it("are listed, and kept inputs swept, by an index: never by reading every call ever made", async () => {
+  it("are listed, and kept answers and inputs swept, by an index: never by reading every call ever made", async () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-16:send"));
@@ -953,13 +953,18 @@ describe("a person's many calls of unknown outcome", () => {
       ),
       // No statement reads every call ever made.
       scans: all.filter((step) => step.startsWith("SCAN idempotent_calls")),
-      // The sweep reads only the calls that still keep an input.
+      // The sweeps read only the calls that still keep an answer, or an
+      // input.
+      sweptByKeptOutputs: all.some((step) =>
+        step.includes("idempotent_calls_kept_output_idx")
+      ),
       sweptByKeptInputs: all.some((step) =>
         step.includes("idempotent_calls_kept_input_idx")
       ),
     }).toStrictEqual({
       listedByPerson: true,
       scans: [],
+      sweptByKeptOutputs: true,
       sweptByKeptInputs: true,
     });
   });

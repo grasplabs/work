@@ -10,6 +10,7 @@ import { expireHeldActions } from "./pending.ts";
 import { pruneGivenUpRevocations } from "./revocations-by-hand.ts";
 import { resealOwedRevokes, retryRevocations } from "./revocations.ts";
 import { resealTokens } from "./tokens.ts";
+import { pruneWebSearchUsage } from "./web-search/index.ts";
 
 // The client's clock for connect (spec 43.5, @grasp-os/workerflow/clock):
 // connect's cleanup and rotation tasks, each run once a minute with its own
@@ -29,6 +30,8 @@ export const clockTasks: readonly ClockTask<Env>[] = [
   { name: "oauth.given_up", period: "minute", run: pruneGivenUpRevocations },
   // Held writes from a chat platform whose company's day is over.
   { name: "held.ended", period: "minute", run: expireHeldActions },
+  // Web searches of past days (src/web-search/index.ts).
+  { name: "web_search.usage", period: "minute", run: pruneWebSearchUsage },
   // What a rotated key sealed, sealed again.
   { name: "vault.tokens", period: "minute", run: resealTokens },
   { name: "vault.flows", period: "minute", run: resealFlows },

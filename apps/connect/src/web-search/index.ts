@@ -5,7 +5,7 @@ import {
 } from "@grasp-os/shared/capability";
 import type { WebSearchHit } from "@grasp-os/shared/connect";
 import { authoritySchema } from "@grasp-os/shared/permissions";
-import { eq, sql } from "drizzle-orm";
+import { eq, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { getDomain } from "tldts";
 
@@ -100,6 +100,18 @@ const configuration = (env: Env) => {
   return { budget, policy, adapter: linkup(key) };
 };
 const today = () => Math.floor(Date.now() / 86_400_000);
+
+/**
+ * Forgets the searches of days whose spend is no longer read. The day
+ * before today's is kept too: it still guards a request signed just before
+ * midnight against a replay.
+ */
+export const pruneWebSearchUsage = async (env: Env): Promise<void> => {
+  await drizzle(env.DB)
+    .delete(usage)
+    .where(lt(usage.day, today() - 1));
+};
+
 // Pending reservations are negative. They count against the budget until
 // settled with the audit event, even if the Worker dies after dispatch.
 const spent = (day: number) =>

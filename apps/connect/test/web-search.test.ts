@@ -14,6 +14,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { pruneWebSearchUsage } from "../src/web-search/index.ts";
 import { fromDateFor } from "../src/web-search/linkup.ts";
 import { auditEvents, connectWith } from "./connect.ts";
 
@@ -90,6 +91,23 @@ describe("web search", () => {
         LINKUP_PROCESSING_POLICY: "standard",
       }).webSearchPolicy()
     ).resolves.toBe("standard");
+  });
+
+  it("forgets the searches of days before yesterday, whose spend nothing reads", async () => {
+    const day = Math.floor(Date.now() / 86_400_000);
+    await env.DB.batch(
+      [day, day - 1, day - 2].map((at) =>
+        env.DB.prepare("INSERT INTO web_search_usage VALUES (?, ?, 5)").bind(
+          `search-${day - at}`,
+          at
+        )
+      )
+    );
+    await pruneWebSearchUsage(env);
+    const { results } = await env.DB.prepare(
+      "SELECT request_id AS id FROM web_search_usage ORDER BY id"
+    ).all();
+    expect(results).toStrictEqual([{ id: "search-0" }, { id: "search-1" }]);
   });
 
   it("rejects forged, stale, re-scoped and substituted calls before spending", async () => {
