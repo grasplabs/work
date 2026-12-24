@@ -228,7 +228,9 @@ const subscription = () => {
  */
 const watchedOver = (
   connected: Promise<boolean>,
-  watch: (onUpdate: (update: ChatUpdate) => void) => Promise<unknown>
+  watch: (
+    onUpdate: ((update: ChatUpdate) => void) & Disposable
+  ) => Promise<unknown>
 ) => ({
   withSession: async <T>(
     run: (session: {
@@ -236,7 +238,7 @@ const watchedOver = (
         watch: (
           chatId: string,
           after: number | null,
-          onUpdate: (update: ChatUpdate) => void
+          onUpdate: ((update: ChatUpdate) => void) & Disposable
         ) => Promise<unknown>;
       };
     }) => Promise<T>,
@@ -259,9 +261,14 @@ const delivered = async (): Promise<void> => {
   }
 };
 
-/** Following a chat whose first six watches fail with `failure`: how many it took, and what the page heard. */
+/**
+ * Following a chat whose first six watches fail with `failure`, the page's
+ * callback let go of each time, as Cap'n Web does: how many it took, what
+ * the page heard, and how many it still held once stopped.
+ */
 const triedThrough = async (failure: () => Error) => {
   const heard: ("failed" | "followed")[] = [];
+  let held = 0;
   let tries = 0;
   const stop = followChat(
     // SAFETY: a stand-in for the parts of the session following a chat uses.
@@ -269,10 +276,21 @@ const triedThrough = async (failure: () => Error) => {
     watchedOver(Promise.resolve(true), async (onUpdate) => {
       tries += 1;
       if (tries <= 6) {
+        onUpdate[Symbol.dispose]();
         throw failure();
       }
       onUpdate(update());
-      return await Promise.resolve(subscription().stub);
+      held += 1;
+      return await Promise.resolve({
+        release: async () => {
+          held -= 1;
+          await Promise.resolve();
+        },
+        endedBy: async () => await Promise.resolve(null),
+        [Symbol.dispose]: () => {
+          // Nothing more held.
+        },
+      });
     }) as never,
     "chat-1",
     () => {
@@ -285,7 +303,7 @@ const triedThrough = async (failure: () => Error) => {
   await vi.advanceTimersByTimeAsync(120_000);
   await delivered();
   stop();
-  return { tries, heard };
+  return { tries, heard, held };
 };
 
 describe("following a chat across a dropped connection", () => {
@@ -397,8 +415,12 @@ describe("following a chat across a dropped connection", () => {
       ),
     }).toStrictEqual({
       // Four tries before it says so, then one after each pause.
-      failing: { tries: 7, heard: ["failed", "failed", "failed", "followed"] },
-      refused: { tries: 1, heard: ["failed"] },
+      failing: {
+        tries: 7,
+        heard: ["failed", "failed", "failed", "followed"],
+        held: 0,
+      },
+      refused: { tries: 1, heard: ["failed"], held: 0 },
     });
   });
 });

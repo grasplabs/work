@@ -258,10 +258,10 @@ const steadyMs = 30_000;
 /** What a follow's hold is: how it is let go of, and why core let go of it. */
 type Hold = Pick<SubscriptionApi, "release" | "endedBy"> & Disposable;
 
-/** Why core let go of `hold`, if it says; nothing when it can't be asked. */
-const endedBy = async (hold: Hold | null): Promise<"displaced" | null> => {
+/** Why core let go of `hold`, if it says; null when it can't be asked. */
+const endedBy = async (hold: Hold): Promise<"displaced" | null> => {
   try {
-    return (await hold?.endedBy()) ?? null;
+    return await hold.endedBy();
   } catch {
     return null;
   }
@@ -336,32 +336,42 @@ export const follow = (
     /** The follow's hold, once it was made (none if it wasn't). */
     const held = Promise.withResolvers<Hold | null>();
     const startedAt = Date.now();
-    /** It ended by itself: followed again, once, as the header says. */
-    const ended = (): void => {
-      if (!current || closed) {
+    let tries = 0;
+    /**
+     * The follow try `mine` made ended by itself: followed again, once, as
+     * the header says. A try that failed ends as well, its callback let go
+     * of, which counts for nothing: what comes after it is this start's.
+     */
+    const ended = async (mine: number): Promise<void> => {
+      const hold = await held.promise;
+      if (hold === null || mine !== tries || !current || closed) {
         return;
       }
       current = false;
       onDropped?.();
       endedSoon = Date.now() - startedAt >= steadyMs ? 0 : endedSoon + 1;
-      void (async () => {
-        if ((await endedBy(await held.promise)) === "displaced") {
-          onceVisible(() => {
-            if (!closed) {
-              void start(true);
-            }
-          });
-          return;
-        }
-        await startAgain();
-      })();
+      if ((await endedBy(hold)) === "displaced") {
+        onceVisible(() => {
+          if (!closed) {
+            void start(true);
+          }
+        });
+        return;
+      }
+      await startAgain();
     };
     // Not marked safe twice: a follow is a subscription, and a dropped one
     // is followed again by this loop's own tries (`retrying`), after its
     // pause, from where the view got to, which a repeat would skip.
     const attempt = async () =>
       await core.withSession(
-        async (session) => await watch(session, ended),
+        async (session) => {
+          tries += 1;
+          const mine = tries;
+          return await watch(session, () => {
+            void ended(mine);
+          });
+        },
         again || untilSignedOut ? stopping.signal : undefined
       );
     try {
@@ -393,7 +403,9 @@ export const follow = (
       // the follow with a stub.
       const stub: unknown = followed;
       if (stub instanceof RpcStub) {
-        stub.onRpcBroken(ended);
+        stub.onRpcBroken(() => {
+          void ended(tries);
+        });
       }
     } catch (error) {
       held.resolve(null);
