@@ -33,6 +33,7 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionVectorMs } from "../src/embedder.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
+import { logsOf } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { meantAs } from "./meaning-vectors.ts";
 import { signedInWithRole } from "./sign-in.ts";
@@ -91,21 +92,12 @@ const recallCounts = async (): Promise<{
   };
 };
 
-/** What core logged as warnings while `run` ran, and its answer. */
-const warnedOf = async <T>(
+/** What core logged while `run` ran, by any method, and its answer. */
+const loggedOf = async <T>(
   run: () => Promise<T>
-): Promise<{ value: T; warned: unknown[] }> => {
-  const warned: unknown[] = [];
-  const spy = vi
-    .spyOn(console, "warn")
-    .mockImplementation((...args: unknown[]) => {
-      warned.push(...args);
-    });
-  try {
-    return { value: await run(), warned };
-  } finally {
-    spy.mockRestore();
-  }
+): Promise<{ value: T; logged: unknown[] }> => {
+  const { value, lines } = await logsOf(run);
+  return { value, logged: lines.flat() };
 };
 
 describe("recall by meaning, through core", () => {
@@ -183,7 +175,7 @@ describe("recall by meaning, through core", () => {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     }
     try {
-      const recall = warnedOf(
+      const recall = loggedOf(
         async () =>
           await recallAs(env, asker, {
             personal: true,
@@ -270,7 +262,7 @@ describe("recall by meaning, through core", () => {
 
   it("finds a passage that shares no word with the question by meaning, logs nothing, and counts the recall by meaning for staff", async () => {
     const before = await recallCounts();
-    const { value, warned } = await recalled(question);
+    const { value, logged } = await recalled(question);
     const after = await recallCounts();
     const byWords = await withoutMeaning(question);
 
@@ -280,14 +272,14 @@ describe("recall by meaning, through core", () => {
         .map(({ found }) => found),
       hiddenCited: value.items.filter(({ source }) => hidden.has(source.id)),
       byWords: byWords.items,
-      warned,
+      logged,
       meaning: after.meaning - before.meaning,
       without: after.without - before.without,
     }).toStrictEqual({
       english: ["meaning"],
       hiddenCited: [],
       byWords: [],
-      warned: [],
+      logged: [],
       meaning: 1,
       without: 0,
     });
@@ -309,19 +301,19 @@ describe("recall by meaning, through core", () => {
       await questions().breakAs(breakage);
 
       const before = await brainStaffReport(env);
-      const { value, warned } = await recalled(asked, {
+      const { value, logged } = await recalled(asked, {
         waitsOut: breakage === "held",
       });
       const after = await brainStaffReport(env);
       await questions().breakAs(null);
 
       const byWords = await withoutMeaning(asked);
-      const said = JSON.stringify(warned);
+      const said = JSON.stringify(logged);
       expect({
         pack: value,
         byWords: byWords.items.map(({ text, found }) => ({ text, found })),
         hiddenCited: value.items.filter(({ source }) => hidden.has(source.id)),
-        warned,
+        logged,
         tellsQuestion: said.includes("leverancier"),
         tellsPerson: said.includes(personId),
         counted: Object.fromEntries(
@@ -338,7 +330,7 @@ describe("recall by meaning, through core", () => {
         pack: byWords,
         byWords: [{ text: dutch, found: "words" }],
         hiddenCited: [],
-        warned: [{ event: "brain.recall.without_meaning", reason }],
+        logged: [{ event: "brain.recall.without_meaning", reason }],
         tellsQuestion: false,
         tellsPerson: false,
         counted: Object.fromEntries(
@@ -376,23 +368,23 @@ describe("recall by meaning, through core", () => {
       found: [first, second].map(({ value }) =>
         value.items.map(({ text, found }) => ({ text, found }))
       ),
-      warned: [first.warned, second.warned],
+      logged: [first.logged, second.logged],
       asked: [askedFirst - askedBefore, askedSecond - askedFirst],
       without: missing.without - before.without,
       back: back.value.items
         .filter(({ text }) => text === english)
         .map(({ found }) => found),
-      backWarned: back.warned,
+      backLogged: back.logged,
     }).toStrictEqual({
       found: [
         [{ text: dutch, found: "words" }],
         [{ text: dutch, found: "words" }],
       ],
-      warned: [[], []],
+      logged: [[], []],
       asked: [1, 0],
       without: 2,
       back: ["meaning"],
-      backWarned: [],
+      backLogged: [],
     });
   });
 
@@ -459,7 +451,7 @@ describe("recall by meaning, through core", () => {
       try {
         // The bucket that hangs never answers: the recall answers once the
         // question's limit is over from the look's start, not later.
-        const { value, warned } = await recalled(
+        const { value, logged } = await recalled(
           withWords,
           bucket === "hangs" ? { runsOut: lookedAt.promise } : {}
         );
@@ -469,13 +461,13 @@ describe("recall by meaning, through core", () => {
 
         expect({
           pack: value,
-          warned,
+          logged,
           asked: calls
             .slice(askedBefore)
             .filter(({ texts }) => texts.includes(withWords)).length,
         }).toStrictEqual({
           pack: byWords,
-          warned: [{ event: "brain.recall.without_meaning", reason }],
+          logged: [{ event: "brain.recall.without_meaning", reason }],
           asked,
         });
       } finally {
@@ -544,18 +536,18 @@ describe("recall by meaning, through core", () => {
   it("asks the question embedder nothing as of a moment, and logs nothing", async () => {
     const before = calls.length;
 
-    const { value, warned } = await recalled(withWords, { asOf: new Date() });
+    const { value, logged } = await recalled(withWords, { asOf: new Date() });
     const asked = calls
       .slice(before)
       .filter(({ texts }) => texts.includes(withWords)).length;
 
     expect({
       asked,
-      warned,
+      logged,
       found: value.items.map(({ text, found }) => ({ text, found })),
     }).toStrictEqual({
       asked: 0,
-      warned: [],
+      logged: [],
       found: [{ text: dutch, found: "words" }],
     });
   });

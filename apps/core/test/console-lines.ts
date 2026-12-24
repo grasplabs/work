@@ -21,7 +21,10 @@ const keepLines = (lines: unknown[]): (() => void) => {
     .filter(isConsoleMethod)
     .map((name) =>
       vi.spyOn(console, name).mockImplementation((...args: unknown[]) => {
-        lines.push(args.map(written));
+        // An assertion that holds writes nothing.
+        if (name !== "assert" || args[0] !== true) {
+          lines.push(args.map(written));
+        }
       })
     );
   return () => {
