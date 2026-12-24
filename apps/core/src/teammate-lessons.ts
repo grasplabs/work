@@ -56,15 +56,29 @@ const saidWords = 4;
 /** What leads out of the company, wherever it was read. */
 const outward = /https?:|[^\s@]@[^\s@]|[\p{L}\p{N}-]\.\p{L}{2}/iu;
 
+/** What is written without spaces between its words. */
+const unspaced =
+  /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}]+/gu;
+const segments = new Intl.Segmenter("und", { granularity: "word" });
+/** `text` with a space between all its words: else a whole sentence of Chinese counts as one, and is never told from a greeting. */
+const parted = (text: string) =>
+  text.replaceAll(
+    unspaced,
+    (run) =>
+      ` ${[...segments.segment(run)].map(({ segment }) => segment).join(" ")} `
+  );
+
 /** Tells whether a sentence holds something of `theirs`: the mail a reply answers, its files and the evidence. */
 export const foreignTo = (theirs: string) => {
-  const tells = tellsOf(theirs);
-  const told = spaced(wordsIn(theirs));
+  const mailed = parted(theirs);
+  const tells = tellsOf(mailed);
+  const told = spaced(wordsIn(mailed));
   return (sentence: string): boolean => {
-    const words = wordsIn(sentence);
+    const said = parted(sentence);
+    const words = wordsIn(said);
     return (
       outward.test(sentence) ||
-      [...tellsOf(sentence)].some((tell) => tells.has(tell)) ||
+      [...tellsOf(said)].some((tell) => tells.has(tell)) ||
       (words.length >= saidWords && told.includes(spaced(words)))
     );
   };
@@ -245,13 +259,21 @@ const guides = (playbook: string, old: string) =>
   playbookParts(playbook).guides.includes(old);
 const heads = (text: string) => /^#|[:：][*_\s]*$/u.test(text);
 const listed = (text: string) => text.search(marks) === 0;
-/** What `old` stands under: the nearest line that heads others, the nearest heading, and for an item of a list, however deep, the line that brings the list up, with a colon or without. */
+const depthOf = (text: string) => text.search(/[^#]|$/u);
+/** What `old` stands under: the nearest line that heads others, each heading above it, and for an item of a list, however deep, the line that brings the list up, with a colon or without. */
 const over = (playbook: string, old: string) => {
   const above = playbook.slice(0, playbook.indexOf(old)).split("\n");
   const item = listed(`${above.pop()}${old}`);
   return [
     above.findLast((text) => heads(text.trim())),
-    above.findLast((text) => headed.test(text.trim())),
+    // Each less deep than the next: one as deep has ended the part before it.
+    ...flat(above.join("\n"))
+      .flatMap(({ line: text, code }) =>
+        !code && headed.test(text) ? [text] : []
+      )
+      .filter((text, at, all) =>
+        all.slice(at + 1).every((below) => depthOf(below) > depthOf(text))
+      ),
     item
       ? above.findLast((text) => text.trim() !== "" && !listed(text))
       : undefined,
@@ -305,7 +327,7 @@ export const lineOf = (
     foreign: (sentence: string) => boolean;
   }
 ): Lesson | null => {
-  const parsed = line.safeParse(said?.replaceAll(marks, "") ?? "");
+  const parsed = line.safeParse(said?.trim().replaceAll(marks, "") ?? "");
   if (!parsed.success) {
     return null;
   }

@@ -677,9 +677,10 @@ export class Teammate extends CoreObject {
   }
   /**
    * The teammate for `owner`, who is asked about a line that rests on
-   * `replies`: refused once somebody whose words are in one of them is
-   * erased, also while `cleanup` still has to take them, of each reply and
-   * not only of the one it is kept with. Who may is the last thing asked.
+   * `replies`: refused once the text of one is gone with its evidence, or
+   * somebody whose words are in one is erased, also while `cleanup` still has
+   * to take them, of each reply and not only of the one it is kept with. Who
+   * may is the last thing asked.
    */
   async #restsOn(
     key: Pick<Key, "teammateId"> & Partial<Key>,
@@ -703,7 +704,31 @@ export class Teammate extends CoreObject {
         ];
       }),
     });
-    return row.gone.size > 0 ? refuse("not_found") : row;
+    return row.gone.size > 0 ||
+      replies.some(({ id }) => this.#corrected(this.#draft(id)) === undefined)
+      ? refuse("not_found")
+      : row;
+  }
+  /** The latest lines its owner refused, with the replies they rest on: none that `#restsOn` refuses. */
+  async #refused(key: Pick<Key, "teammateId">, owner: string) {
+    const lines = this.#sql
+      .exec<{ lesson: string }>(
+        "select lesson from drafts where lesson is not null and json_extract(lesson,'$.state')='refused' order by updated_at desc limit 20"
+      )
+      .toArray();
+    const read = await Promise.all(
+      lines.map(async ({ lesson }) => {
+        const { rule, from } = stored<Taught>(lesson, "object");
+        try {
+          const replies = from.map((each) => this.#draft(each));
+          await this.#restsOn(key, replies, owner, true);
+          return [{ rule, replies }];
+        } catch {
+          return [];
+        }
+      })
+    );
+    return read.flat();
   }
   /** Looks what the reply `id`, which just went out, teaches (`#lessonOf`). A look that a restart cuts off isn't made up for. */
   #learn(id: string, by: string | null) {
@@ -723,16 +748,25 @@ export class Teammate extends CoreObject {
       })()
     );
   }
-  /** Keeps the line that corrections of `id` and others like it teach, for the owner to be asked about. */
+  /**
+   * Keeps the line that corrections of `id` and others like it teach, for the
+   * owner to be asked about: one at a time, in the place of one they can't be
+   * shown any more, as a reply it rests on was written again.
+   */
   async #lessonOf(id: string, by: string) {
     const draft = this.#draft(id);
     const latest = this.#corrected(draft);
-    if (latest === undefined || draft.lesson !== null || this.#asks()) {
+    if (latest === undefined || draft.lesson !== null) {
       return;
     }
     const key = { teammateId: this.#id() };
     const { owner_id: owner } = await live(this.env, by, key, "review", true);
     if (owner === null) {
+      return;
+    }
+    const open = this.#asks()?.draftId;
+    const { lesson: asking } = await this.#asked(owner, key);
+    if (asking) {
       return;
     }
     const others = await this.#changedToo(draft, owner);
@@ -741,6 +775,7 @@ export class Teammate extends CoreObject {
       ...others.flatMap((other) => this.#corrected(other) ?? []),
     ] as const;
     const replies = [draft, ...others];
+    const refused = await this.#refused(key, owner);
     const check = async () => await this.#restsOn(key, replies, owner, true);
     const row = await check();
     const book = this.#book();
@@ -750,16 +785,17 @@ export class Teammate extends CoreObject {
       corrected,
       role: row.role,
       playbook: book.body,
-      refused: this.#sql
-        .exec<{ rule: string }>(
-          "select json_extract(lesson,'$.rule') rule from drafts where lesson is not null and json_extract(lesson,'$.state')='refused' order by updated_at desc limit 20"
-        )
-        .toArray()
-        .map(({ rule }) => rule),
+      refused: refused.map(({ rule }) => rule),
       trigger: actor(row),
       provenance: [key.teammateId, id],
       check: async () => {
         await check();
+        // Somebody may be erased since they were read.
+        await Promise.all(
+          refused.map(async (line) => {
+            await this.#restsOn(key, line.replies, owner, true);
+          })
+        );
       },
     });
     if (lesson === null) {
@@ -774,10 +810,11 @@ export class Teammate extends CoreObject {
         drafts.some((each) => each.lesson !== null) ||
         JSON.stringify(now) !== JSON.stringify(corrected) ||
         this.#book().version !== book.version ||
-        this.#asks()
+        this.#asks()?.draftId !== open
       ) {
         return;
       }
+      this.#unask();
       this.#sql.exec(
         "update drafts set lesson=? where id=? and lesson is null",
         JSON.stringify({
@@ -1571,7 +1608,7 @@ export class Teammate extends CoreObject {
     };
   }
   /** What stands beside the work: the line the teammate asks its owner about. */
-  async #asked(user: string, key: Input<"threads">) {
+  async #asked(user: string, key: Pick<Key, "teammateId">) {
     const asked = this.#asks();
     if (asked === undefined) {
       return {};
@@ -1665,6 +1702,10 @@ export class Teammate extends CoreObject {
     why: Reason,
     keepWriting = false
   ) {
+    // What it asks can rest on this one, and be kept with another.
+    if (this.#asks()?.from.includes(draft.id) === true) {
+      this.#unask();
+    }
     const now = Date.now();
     const reasons = JSON.stringify([
       why,
@@ -3129,6 +3170,11 @@ export class Teammate extends CoreObject {
             .toArray();
           more = affected.length === 50;
           for (const item of affected) {
+            // A no is told to the model with each next look: not one that rests on their words, also where it stands with a reply to another.
+            this.#sql.exec(
+              "update drafts set lesson=null where lesson is not null and json_extract(lesson,'$.state')='refused' and exists(select 1 from json_each(lesson,'$.from') where value=?)",
+              item.id
+            );
             if (!employee) {
               this.#sql.exec(
                 "insert or ignore into erasure_cleanup(kind,lookup,operation_id,floor) values('projection',?,?,?),('request',?,?,?)",
