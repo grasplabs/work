@@ -6,7 +6,7 @@ import type { SetUpPlatform } from "./set-up.ts";
 
 // Where a person reaches Stephen: each chat app the deployment set up, in
 // the order Settings shows them, and only where he answers them
-// (Settings › Stephen), so nobody is sent to an app that turns them away.
+// (Settings › Chat apps), so nobody is sent to an app that turns them away.
 // Each says only what the app shows anyone who looks for him there: the
 // Teams bot's app id. Never a secret.
 

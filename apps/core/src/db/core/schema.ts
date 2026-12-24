@@ -3322,7 +3322,7 @@ export const agentToolClasses = sqliteTable(
 );
 
 /**
- * Settings › Stephen, as a whole (stephen-reach.ts): one row, `stephen`,
+ * Settings › Chat apps, as a whole (stephen-reach.ts): one row, `stephen`,
  * once an admin changed it: whether he answers in chat apps at all, and
  * for whom (`who` and `teams`, as in `tool_class_settings`). No row: on,
  * for everyone.

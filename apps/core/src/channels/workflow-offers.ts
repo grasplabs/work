@@ -59,7 +59,7 @@ import type { ChannelLocale, LineName } from "./words.ts";
 //   theirs, admitted as any start of theirs is (workflow-starts.ts): their
 //   role in the workflow, read then, the live version's contract, its
 //   bindings.
-// - A chat app where Settings › Stephen has him only answer: nothing is
+// - A chat app where Settings › Chat apps has him only answer: nothing is
 //   offered there (`admitEffect`), no card is posted for an offer made just
 //   before (`postOffers`), and a press on a card from before is refused, as
 //   each start is decided (`requireActs`) and in the statement

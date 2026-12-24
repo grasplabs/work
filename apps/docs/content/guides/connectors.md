@@ -288,7 +288,7 @@ For an offset, `next` is the offset after the page: the offset asked for plus th
 
 ### Classification and safety rules
 
-`readOnly` and `reach` determine a tool's permission class, which admins enable per organization or team. `reach` values are `"own"` (caller alone), `"company"` (shared company data), `"others"` (external or other people, such as sending messages) and `"conversations"` (what other people said where the caller participated, such as chats or transcripts).
+`readOnly` and `reach` determine a tool's permission class, which admins turn on or off for the whole organization. `reach` values are `"own"` (caller alone), `"company"` (shared company data), `"others"` (external or other people, such as sending messages) and `"conversations"` (what other people said where the caller participated, such as chats or transcripts).
 
 | `readOnly` | `reach` | Class | Default state |
 | --- | --- | --- | --- |

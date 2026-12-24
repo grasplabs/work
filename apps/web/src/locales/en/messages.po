@@ -258,10 +258,6 @@ msgstr "{allLeads, plural, one {# lead} other {# leads}}"
 msgid "{allTaking, plural, one {# of {all} taking part} other {# of {all} taking part}}"
 msgstr "{allTaking, plural, one {# of {all} taking part} other {# of {all} taking part}}"
 
-#: src/settings/stephen-card.tsx
-msgid "{answered} of {questions} questions"
-msgstr "{answered} of {questions} questions"
-
 #: src/connections/connect-dialog.tsx
 msgid "{app} address"
 msgstr "{app} address"
@@ -310,18 +306,6 @@ msgstr "{app}'s tools"
 #: src/chat/chat-window.tsx
 msgid "{archivedCount, plural, one {# chat} other {# chats}}"
 msgstr "{archivedCount, plural, one {# chat} other {# chats}}"
-
-#: src/settings/stephen-card.tsx
-msgid "{asked} asked"
-msgstr "{asked} asked"
-
-#: src/settings/stephen-card.tsx
-msgid "{asked} asked · {role} knows"
-msgstr "{asked} asked · {role} knows"
-
-#: src/settings/stephen-card.tsx
-msgid "{asked} of {reach} asked him this week"
-msgstr "{asked} of {reach} asked him this week"
 
 #: src/connections/request-app-dialog.tsx
 msgid "{asker} already asked for it on {askedOn}."
@@ -923,10 +907,6 @@ msgstr "{deleted, plural, =0 {No conversations to delete.} one {# conversation d
 #: src/brain/memory-document.tsx
 msgid "{disagreements, plural, one {# disagreement} other {# disagreements}}"
 msgstr "{disagreements, plural, one {# disagreement} other {# disagreements}}"
-
-#: src/settings/stephen-settings.tsx
-msgid "{done} done · {failed} failed · 30 days"
-msgstr "{done} done · {failed} failed · 30 days"
 
 #: src/settings/erasures.tsx
 msgid "{done} of {total}"
@@ -1916,8 +1896,13 @@ msgstr "{people, plural, one {{name} was last read {readAt}, listing # person.} 
 msgid "{people, plural, one {{sector}, # person.} other {{sector}, # people.}}"
 msgstr "{people, plural, one {{sector}, # person.} other {{sector}, # people.}}"
 
+#: src/settings/stephen-card.tsx
+msgid "{people, plural, one {# person asked} other {# people asked}}"
+msgstr "{people, plural, one {# person asked} other {# people asked}}"
+
 #: src/brain/brain.ts
 #: src/onboarding/plan-story.tsx
+#: src/settings/stephen-card.tsx
 msgid "{people, plural, one {# person} other {# people}}"
 msgstr "{people, plural, one {# person} other {# people}}"
 
@@ -2082,10 +2067,6 @@ msgstr "{seconds, plural, one {Thought for # second} other {Thought for # second
 #: src/frame/ui-words.tsx
 msgid "{share} of {source}"
 msgstr "{share} of {source}"
-
-#: src/settings/stephen-card.tsx
-msgid "{share} of questions answered · 30 days"
-msgstr "{share} of questions answered · 30 days"
 
 #: src/routes/_shell.connectors.index.tsx
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
@@ -2542,6 +2523,10 @@ msgstr "5 minutes left"
 #: src/teammates/details.tsx
 msgid "A backup checks for you when you’re away."
 msgstr "A backup checks for you when you’re away."
+
+#: src/connections/suite-access.tsx
+msgid "A change here counts for {otherSuite} too."
+msgstr "A change here counts for {otherSuite} too."
 
 #: src/error-words.ts
 msgid "A change is waiting for your OK. Decide on it first, then send your message again."
@@ -3349,10 +3334,6 @@ msgstr "Add a path to {name}"
 msgid "Add a picture"
 msgstr "Add a picture"
 
-#: src/settings/stephen-settings.tsx
-msgid "Add a place"
-msgstr "Add a place"
-
 #: src/teammates/checking.tsx
 #: src/teammates/composer.tsx
 msgid "Add a price list"
@@ -3458,6 +3439,10 @@ msgstr "Add at least one recipient."
 #: src/connections/find-server.tsx
 msgid "Add by address"
 msgstr "Add by address"
+
+#: src/settings/chat-apps-settings.tsx
+msgid "Add chat app"
+msgstr "Add chat app"
 
 #: src/routes/_shell.connectors.index.tsx
 msgid "Add custom MCP"
@@ -4085,6 +4070,10 @@ msgstr "Allow {app} in this chat"
 msgid "Allow {name}"
 msgstr "Allow {name}"
 
+#: src/settings/chat-apps-settings.tsx
+msgid "Allow actions here"
+msgstr "Allow actions here"
+
 #: src/brain/upload-files-dialog.tsx
 msgid "Allow AI to read the selected files and save facts as memories."
 msgstr "Allow AI to read the selected files and save facts as memories."
@@ -4160,6 +4149,10 @@ msgstr "Also record my conversation (optional)"
 #: src/chat/subject-bar.tsx
 msgid "Also worked on"
 msgstr "Also worked on"
+
+#: src/settings/chat-apps-settings.tsx
+msgid "Always on for everyone with Grasp"
+msgstr "Always on for everyone with Grasp"
 
 #: src/workflows/step-inspector.tsx
 msgid "Always runs."
@@ -4516,9 +4509,17 @@ msgstr "Answer as {name} would, in your own words. You can read this again durin
 msgid "Answer directly. Check the policy and ask for missing details."
 msgstr "Answer directly. Check the policy and ask for missing details."
 
+#: src/settings/chat-apps-settings.tsx
+msgid "Answer in {name}"
+msgstr "Answer in {name}"
+
 #: src/home/home-mail-body.tsx
 msgid "Answer in chat"
 msgstr "Answer in chat"
+
+#: src/settings/stephen-card.tsx
+msgid "Answer in chat apps"
+msgstr "Answer in chat apps"
 
 #: src/frame/ui-words.tsx
 msgid "Answer ready"
@@ -4918,7 +4919,6 @@ msgstr "Approving it replaces the team {team}'s own skill {name} for its members
 #: src/routes/_shell.apps.$app.tsx
 #: src/routes/_shell.apps.index.tsx
 #: src/settings/ai-spend.tsx
-#: src/settings/stephen-settings.tsx
 msgid "Apps"
 msgstr "Apps"
 
@@ -5047,10 +5047,6 @@ msgstr "As"
 #: src/activity/audit-event.tsx
 msgid "As an export holds it"
 msgstr "As an export holds it"
-
-#: src/settings/stephen-settings.tsx
-msgid "As for Stephen"
-msgstr "As for Stephen"
 
 #: src/workflows/trigger-input-fields.tsx
 msgid "As the app names it. Put a dot before a value inside another."
@@ -5206,6 +5202,10 @@ msgstr "Ask the {role}"
 msgid "Ask the {role}: {question}"
 msgstr "Ask the {role}: {question}"
 
+#: src/settings/stephen-card.tsx
+msgid "Ask the {role}: {wording}"
+msgstr "Ask the {role}: {wording}"
+
 #: src/teammates/going.tsx
 msgid "Ask the person it went to whether it arrived."
 msgstr "Ask the person it went to whether it arrived."
@@ -5213,6 +5213,10 @@ msgstr "Ask the person it went to whether it arrived."
 #: src/chat/connect-ai-provider.tsx
 msgid "Ask your IT team to connect an AI provider."
 msgstr "Ask your IT team to connect an AI provider."
+
+#: src/settings/stephen-card.tsx
+msgid "Ask: {wording}"
+msgstr "Ask: {wording}"
 
 #: src/apps/app-access-requests.tsx
 #: src/brain/page-properties.tsx
@@ -5345,6 +5349,10 @@ msgstr "Asked people for a decision"
 #: src/activity/audit-words.ts
 msgid "Asked people to fill a gap in the Brain"
 msgstr "Asked people to fill a gap in the Brain"
+
+#: src/settings/stephen-card.tsx
+msgid "Asked Stephen this week"
+msgstr "Asked Stephen this week"
 
 #: src/activity/audit-words.ts
 msgid "Asked Stephen to hear more people about a piece of work"
@@ -6359,6 +6367,10 @@ msgstr "Change it"
 msgid "Change it later:"
 msgstr "Change it later:"
 
+#: src/connections/suite-access.tsx
+msgid "Change own mail, calendar and files"
+msgstr "Change own mail, calendar and files"
+
 #: src/teammates/details.tsx
 msgid "Change owner"
 msgstr "Change owner"
@@ -6371,6 +6383,10 @@ msgstr "Change picture"
 msgid "Change plan"
 msgstr "Change plan"
 
+#: src/connections/suite-access.tsx
+msgid "Change shared files, lists and tasks"
+msgstr "Change shared files, lists and tasks"
+
 #: src/interview/summary.tsx
 msgid "Change something"
 msgstr "Change something"
@@ -6378,10 +6394,6 @@ msgstr "Change something"
 #: src/chat/chat-body.tsx
 msgid "Change something about the plan"
 msgstr "Change something about the plan"
-
-#: src/settings/stephen-audience.tsx
-msgid "Change the company's"
-msgstr "Change the company's"
 
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
@@ -6399,10 +6411,6 @@ msgstr "Change the request"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Change the step “{name}” ({id}) so that "
 msgstr "Change the step “{name}” ({id}) so that "
-
-#: src/settings/stephen-audience.tsx
-msgid "Change their own"
-msgstr "Change their own"
 
 #: src/workflows/test-draft.tsx
 msgid "Change to the other path"
@@ -6659,16 +6667,16 @@ msgid "Changed who can create Souls"
 msgstr "Changed who can create Souls"
 
 #: src/activity/audit-words.ts
+msgid "Changed who can talk to Stephen in a chat app, or what he does there"
+msgstr "Changed who can talk to Stephen in a chat app, or what he does there"
+
+#: src/activity/audit-words.ts
 msgid "Changed who may ask for a workflow"
 msgstr "Changed who may ask for a workflow"
 
 #: src/activity/audit-words.ts
 msgid "Changed who may use a shared connection"
 msgstr "Changed who may use a shared connection"
-
-#: src/activity/audit-words.ts
-msgid "Changed who reaches Stephen in a place"
-msgstr "Changed who reaches Stephen in a place"
 
 #: src/frame/ui-words.tsx
 msgctxt "a list of changes"
@@ -6756,6 +6764,7 @@ msgstr "Chat app"
 
 #: src/routes/_shell.settings.security.tsx
 #: src/settings/chat-accounts.tsx
+#: src/settings/sections.ts
 msgid "Chat apps"
 msgstr "Chat apps"
 
@@ -7265,10 +7274,6 @@ msgstr "Chosen"
 #: src/connections/app/words.ts
 msgid "Chosen for each connection"
 msgstr "Chosen for each connection"
-
-#: src/settings/stephen-audience.tsx
-msgid "Chosen teams"
-msgstr "Chosen teams"
 
 #: src/brain/sources-page.tsx
 msgid "Clear"
@@ -9653,14 +9658,6 @@ msgstr "Does something that needs your yes"
 msgid "Does the steps inside once for every item."
 msgstr "Does the steps inside once for every item."
 
-#: src/settings/stephen-settings.tsx
-msgid "Does things for people here"
-msgstr "Does things for people here"
-
-#: src/settings/stephen-settings.tsx
-msgid "Does things for people in {name}"
-msgstr "Does things for people in {name}"
-
 #: src/workflows/rule-editor.tsx
 msgctxt "a rule about text"
 msgid "doesn't contain"
@@ -9996,10 +9993,6 @@ msgstr "Draft: “{title}”"
 msgid "Drafting for {topic}"
 msgstr "Drafting for {topic}"
 
-#: src/settings/stephen-settings.tsx
-msgid "Drafts, events and files of their own, after they press a card."
-msgstr "Drafts, events and files of their own, after they press a card."
-
 #: src/chat/chat-chart.tsx
 msgid "Drawing chart…"
 msgstr "Drawing chart…"
@@ -10135,10 +10128,6 @@ msgstr "Each invoice to your billing email"
 #: src/teammates/parts.tsx
 msgid "Each line of a price list has a product, its currency and its price, in that order. Such as: Oak desk, EUR, 450.00. In Excel, save it as CSV UTF-8."
 msgstr "Each line of a price list has a product, its currency and its price, in that order. Such as: Oak desk, EUR, 450.00. In Excel, save it as CSV UTF-8."
-
-#: src/settings/stephen-settings.tsx
-msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
-msgstr "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
 
 #: src/workflows/resource-runs.tsx
 msgid "Each run of the published workflow shows here. Tests use sample answers and show their results in Flow."
@@ -11318,10 +11307,6 @@ msgstr "Fetched from a connection"
 msgid "Fetched from a connection, version {version}"
 msgstr "Fetched from a connection, version {version}"
 
-#: src/settings/stephen-settings.tsx
-msgid "Fewer than {fewest} people used it in chat apps · 30 days"
-msgstr "Fewer than {fewest} people used it in chat apps · 30 days"
-
 #: src/apps/field-editor.tsx
 msgid "Fewest characters"
 msgstr "Fewest characters"
@@ -11883,10 +11868,6 @@ msgstr "For example: read new hires and prepare their first day"
 #: src/home/home-list.tsx
 msgid "For later"
 msgstr "For later"
-
-#: src/settings/stephen-settings.tsx
-msgid "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors."
-msgstr "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors."
 
 #: ../research/client/info.tsx
 msgid "For most fictional roles, an AI review estimates how closely the answers followed the role and its style, how each fact came up and whether Stephen’s notes match what was said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
@@ -12705,6 +12686,10 @@ msgstr "Grasp can't use this server's sign-in"
 msgid "Grasp can’t verify access to this App’s data. Try again or ask the owner for help. Owners and admins can open Settings from the Apps list."
 msgstr "Grasp can’t verify access to this App’s data. Try again or ask the owner for help. Owners and admins can open Settings from the Apps list."
 
+#: src/settings/chat-apps-settings.tsx
+msgid "Grasp chat"
+msgstr "Grasp chat"
+
 #: src/connections/requested-apps.tsx
 msgid "Grasp checks what it takes to connect each app."
 msgstr "Grasp checks what it takes to connect each app."
@@ -13207,10 +13192,6 @@ msgstr "Grasp support access"
 msgid "Grasp tries again every 15 minutes. If it keeps failing, contact Grasp support."
 msgstr "Grasp tries again every 15 minutes. If it keeps failing, contact Grasp support."
 
-#: src/settings/stephen-settings.tsx
-msgid "Grasp uses these in every chat and Teams."
-msgstr "Grasp uses these in every chat and Teams."
-
 #: src/error-words.ts
 msgid "Grasp was updated after this was asked, so it can't be done. Ask for it again."
 msgstr "Grasp was updated after this was asked, so it can't be done. Ask for it again."
@@ -13234,10 +13215,6 @@ msgstr "Grasp, in {name}'s chat"
 #: src/activity/audit-event.tsx
 msgid "Grasp's admin"
 msgstr "Grasp's admin"
-
-#: src/settings/stephen-settings.tsx
-msgid "Grasp's chat"
-msgstr "Grasp's chat"
 
 #: src/error-words.ts
 msgid "Grasp's own AI isn't available for your company. Connect your company's own AI provider, or contact Grasp support."
@@ -13384,10 +13361,6 @@ msgstr "Have a price list? Upload it!"
 #: src/onboarding/document-visitors.tsx
 msgid "Have an invoice we can look at?"
 msgstr "Have an invoice we can look at?"
-
-#: src/settings/stephen-card.tsx
-msgid "He stops answering everywhere outside Grasp, and says so once to whoever writes. Grasp’s chat keeps working."
-msgstr "He stops answering everywhere outside Grasp, and says so once to whoever writes. Grasp’s chat keeps working."
 
 #: src/connections/connector-form.tsx
 msgid "Header name"
@@ -16046,10 +16019,6 @@ msgctxt "a group of an app's tools"
 msgid "Mail"
 msgstr "Mail"
 
-#: src/settings/stephen-settings.tsx
-msgid "Mail and messages to other people, after they press a card with every recipient."
-msgstr "Mail and messages to other people, after they press a card with every recipient."
-
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Mail sent to the workflow's own address starts it."
 msgstr "Mail sent to the workflow's own address starts it."
@@ -16120,6 +16089,7 @@ msgstr "Makes a file later steps can send."
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
 #: src/settings/ai-provider-list.tsx
+#: src/settings/chat-apps-settings.tsx
 msgid "Manage"
 msgstr "Manage"
 
@@ -16135,6 +16105,10 @@ msgstr "Manage {app}"
 #: src/settings/ai-provider-list.tsx
 msgid "Manage {label}"
 msgstr "Manage {label}"
+
+#: src/settings/chat-apps-settings.tsx
+msgid "Manage {name}"
+msgstr "Manage {name}"
 
 #: src/connections/descriptions.ts
 msgid "Manage AI support agents and help desk tickets"
@@ -17028,6 +17002,10 @@ msgstr "Needs you"
 msgid "Never"
 msgstr "Never"
 
+#: src/settings/chat-apps-settings.tsx
+msgid "Never more people than in all chat apps."
+msgstr "Never more people than in all chat apps."
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "Never runs after “{stop}”"
 msgstr "Never runs after “{stop}”"
@@ -17259,6 +17237,10 @@ msgstr "No {many} yet."
 #: src/frame/ui-words.tsx
 msgid "No {unit}"
 msgstr "No {unit}"
+
+#: src/settings/chat-apps-settings.tsx
+msgid "No actions"
+msgstr "No actions"
 
 #: src/settings/apps-address.tsx
 msgid "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
@@ -17822,10 +17804,6 @@ msgstr "No webhooks yet."
 msgid "No workflow found."
 msgstr "No workflow found."
 
-#: src/settings/stephen-settings.tsx
-msgid "No workflow is open to asking yet."
-msgstr "No workflow is open to asking yet."
-
 #: src/brain/brain.ts
 msgid "No workflow yet"
 msgstr "No workflow yet"
@@ -17844,6 +17822,7 @@ msgstr "No: it was changed, or doesn't link to the event before it."
 
 #: src/apps/access-view.tsx
 #: src/connections/connection-audience.tsx
+#: src/settings/stephen-audience.tsx
 #: src/teammates/details.tsx
 msgid "Nobody"
 msgstr "Nobody"
@@ -17863,10 +17842,6 @@ msgstr "Nobody answered in time, so this decision has closed."
 #: src/workflows/example-workflow.ts
 msgid "Nobody answered in time. Review the reply before trying again."
 msgstr "Nobody answered in time. Review the reply before trying again."
-
-#: src/settings/stephen-card.tsx
-msgid "Nobody asked him anything yet."
-msgstr "Nobody asked him anything yet."
 
 #: src/brain/sources-page.tsx
 msgid "Nobody can find or read it from then on, you included, and it can't be brought back. The Brain keeps its history until an admin erases it."
@@ -17967,10 +17942,6 @@ msgstr "Nobody on the list yet, that’s fine. We’ll add them together later."
 #: src/apps/access-view.tsx
 msgid "Nobody sees the records in {table}, Sam included."
 msgstr "Nobody sees the records in {table}, Sam included."
-
-#: src/settings/stephen-audience.tsx
-msgid "Nobody yet"
-msgstr "Nobody yet"
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Nobody's agents use {title} from then on. Its versions stay as history, and a new approved share of its name brings it back."
@@ -18761,7 +18732,7 @@ msgstr "Number"
 msgid "OAuth (sign in with account)"
 msgstr "OAuth (sign in with account)"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/chat-apps-settings.tsx
 msgid "Off"
 msgstr "Off"
 
@@ -18790,14 +18761,6 @@ msgstr "Off until an AI provider is connected"
 #: src/chat/no-provider-box.tsx
 msgid "Off until an AI provider is connected. Go to AI providers."
 msgstr "Off until an AI provider is connected. Go to AI providers."
-
-#: src/settings/stephen-settings.tsx
-msgid "Off, he answers nobody here. A place only ever narrows who he reaches."
-msgstr "Off, he answers nobody here. A place only ever narrows who he reaches."
-
-#: src/settings/stephen-settings.tsx
-msgid "Off, he only answers here: he holds no change for people to confirm."
-msgstr "Off, he only answers here: he holds no change for people to confirm."
 
 #: src/teammates/jobs.ts
 msgid "Offer two verified times with the time zone. Never book."
@@ -18832,8 +18795,7 @@ msgstr "Older events were archived while exporting. Export again."
 msgid "Older versions"
 msgstr "Older versions"
 
-#: src/settings/stephen-card.tsx
-#: src/settings/stephen-settings.tsx
+#: src/settings/chat-apps-settings.tsx
 msgid "On"
 msgstr "On"
 
@@ -18841,10 +18803,6 @@ msgstr "On"
 msgctxt "a trigger that is turned on"
 msgid "On"
 msgstr "On"
-
-#: src/settings/stephen-settings.tsx
-msgid "On · for everyone with Grasp"
-msgstr "On · for everyone with Grasp"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "on {date} at {hour}"
@@ -18919,10 +18877,6 @@ msgstr "On each event"
 msgctxt "what starts a workflow"
 msgid "On each webhook call"
 msgstr "On each webhook call"
-
-#: src/settings/stephen-settings.tsx
-msgid "On in {name}"
-msgstr "On in {name}"
 
 #: src/workflows/run-status.ts
 msgctxt "what started a run"
@@ -19067,6 +19021,10 @@ msgstr "Only an admin can erase an upload shared with a team or everyone."
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 
+#: src/connections/suite-access.tsx
+msgid "Only chats and meetings the person was in."
+msgstr "Only chats and meetings the person was in."
+
 #: src/connections/connector-form.tsx
 msgid "Only for internal servers behind your company VPN or firewall with no public URL."
 msgstr "Only for internal servers behind your company VPN or firewall with no public URL."
@@ -19179,10 +19137,6 @@ msgstr "Only the steps this test reaches use theirs."
 #: src/workflows/step-inspector.tsx
 msgid "Only when an app is too busy"
 msgstr "Only when an app is too busy"
-
-#: src/settings/stephen-audience.tsx
-msgid "Only whoever made it"
-msgstr "Only whoever made it"
 
 #: src/connections/app/words.ts
 msgid "Only you"
@@ -19756,10 +19710,6 @@ msgstr "Output cleared"
 msgid "Output token limit"
 msgstr "Output token limit"
 
-#: src/settings/stephen-card.tsx
-msgid "Outside Grasp"
-msgstr "Outside Grasp"
-
 #: src/brain/interviews.tsx
 msgid "Over"
 msgstr "Over"
@@ -20009,8 +19959,8 @@ msgid "Pause it"
 msgstr "Pause it"
 
 #: src/settings/stephen-card.tsx
-msgid "Pause Stephen outside Grasp?"
-msgstr "Pause Stephen outside Grasp?"
+msgid "Pause Stephen in chat apps?"
+msgstr "Pause Stephen in chat apps?"
 
 #: src/interview/research.tsx
 msgid "Pause to keep your audio and transcript and return later using your private link in this browser. Deleting the interview removes both and leaves no statistics. To withdraw training permission, pause or finish the interview. See our <0>privacy page</0>."
@@ -20021,7 +19971,6 @@ msgid "Pause to stop the conversation and recording together. Your saved audio a
 msgstr "Pause to stop the conversation and recording together. Your saved audio and transcript stay with the interview. Open your private link in the same browser to continue. To remove both, delete the interview."
 
 #: src/interview/start.tsx
-#: src/settings/stephen-card.tsx
 #: src/teammates/company.tsx
 #: src/teammates/overview.tsx
 #: src/teammates/soul-stage.tsx
@@ -20043,6 +19992,10 @@ msgstr "Paused & drafts"
 #: src/activity/audit-words.ts
 msgid "Paused a workflow"
 msgstr "Paused a workflow"
+
+#: src/settings/stephen-card.tsx
+msgid "Paused in chat apps. Chat in Grasp stays on."
+msgstr "Paused in chat apps. Chat in Grasp stays on."
 
 #: src/activity/audit-words.ts
 msgid "Paused or resumed an agent"
@@ -20116,10 +20069,6 @@ msgstr "People"
 msgid "People & teams"
 msgstr "People & teams"
 
-#: src/settings/stephen-settings.tsx
-msgid "People can start these by asking him. A workflow's owner opens it to asking on its page."
-msgstr "People can start these by asking him. A workflow's owner opens it to asking on its page."
-
 #: src/settings/teams.tsx
 msgid "People in {name}"
 msgstr "People in {name}"
@@ -20175,6 +20124,11 @@ msgstr "Permissions"
 msgctxt "what Grasp may do with an app"
 msgid "Permissions"
 msgstr "Permissions"
+
+#: src/connections/suite-access.tsx
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Permissions Grasp asks for"
+msgstr "Permissions Grasp asks for"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Permissions of version {named}"
@@ -20965,6 +20919,10 @@ msgctxt "a group of notes in the brain: what is still unknown"
 msgid "Questions"
 msgstr "Questions"
 
+#: src/settings/stephen-card.tsx
+msgid "Questions Stephen couldn't answer"
+msgstr "Questions Stephen couldn't answer"
+
 #: src/chat/thread.tsx
 msgid "Queued"
 msgstr "Queued"
@@ -21017,10 +20975,6 @@ msgstr "Rather type? Press here."
 #: ../research/client/results.tsx
 msgid "Raw score"
 msgstr "Raw score"
-
-#: src/settings/stephen-audience.tsx
-msgid "Reach others"
-msgstr "Reach others"
 
 #: src/connections/app-page.tsx
 msgid "Reached through your company network at {address}."
@@ -21173,9 +21127,9 @@ msgstr "Read only"
 msgid "Read only · {count} off"
 msgstr "Read only · {count} off"
 
-#: src/settings/stephen-audience.tsx
-msgid "Read others' words"
-msgstr "Read others' words"
+#: src/connections/suite-access.tsx
+msgid "Read own mail, calendar and files"
+msgstr "Read own mail, calendar and files"
 
 #: src/connections/descriptions.ts
 msgid "Read privacy-friendly website statistics"
@@ -21189,6 +21143,10 @@ msgstr "Read product reviews and buyer intent"
 msgid "Read records of a sensitive table"
 msgstr "Read records of a sensitive table"
 
+#: src/connections/suite-access.tsx
+msgid "Read shared mail, calendars and files"
+msgstr "Read shared mail, calendars and files"
+
 #: src/activity/audit-words.ts
 msgid "Read skills from the Brain"
 msgstr "Read skills from the Brain"
@@ -21197,6 +21155,10 @@ msgstr "Read skills from the Brain"
 msgid "Read team boards and create diagrams and docs on them"
 msgstr "Read team boards and create diagrams and docs on them"
 
+#: src/connections/suite-access.tsx
+msgid "Read Teams chats and meetings"
+msgstr "Read Teams chats and meetings"
+
 #: src/workflows/binding-purposes.ts
 msgid "Read the Brain"
 msgstr "Read the Brain"
@@ -21204,10 +21166,6 @@ msgstr "Read the Brain"
 #: src/activity/audit-words.ts
 msgid "Read the Brain's report"
 msgstr "Read the Brain's report"
-
-#: src/settings/stephen-audience.tsx
-msgid "Read the company's"
-msgstr "Read the company's"
 
 #: src/workflows/example-workflow.ts
 msgid "Read the customer's message. Draft a short reply and flag urgent requests."
@@ -21244,10 +21202,6 @@ msgstr "Read the organization's people for a workflow's start form"
 #: src/activity/audit-words.ts
 msgid "Read the payload of a webhook event"
 msgstr "Read the payload of a webhook event"
-
-#: src/settings/stephen-audience.tsx
-msgid "Read their own"
-msgstr "Read their own"
 
 #: src/connections/descriptions.ts
 msgid "Read tracked time and team activity"
@@ -23054,6 +23008,10 @@ msgstr "Sam, like everyone who uses the App, can change any record in {table}."
 msgid "Sam, like everyone who uses the App, sees every record in {table}."
 msgstr "Sam, like everyone who uses the App, sees every record in {table}."
 
+#: src/settings/chat-apps-settings.tsx
+msgid "Same as all chat apps"
+msgstr "Same as all chat apps"
+
 #: src/workflows/sample-fields.tsx
 msgid "Sample {field}"
 msgstr "Sample {field}"
@@ -23860,6 +23818,18 @@ msgstr "Select {name}"
 msgid "Select every team a reminder can go to"
 msgstr "Select every team a reminder can go to"
 
+#: src/settings/stephen-audience.tsx
+msgid "Selected teams"
+msgstr "Selected teams"
+
+#: src/settings/chat-apps-settings.tsx
+msgid "Selected teams only"
+msgstr "Selected teams only"
+
+#: src/settings/chat-apps-settings.tsx
+msgid "Selected teams only, no actions"
+msgstr "Selected teams only, no actions"
+
 #: src/apps/app-plan-view.tsx
 #: src/brain/interview-links.tsx
 #: src/chat/approval-parts.tsx
@@ -23931,6 +23901,10 @@ msgstr "Send it when"
 #: src/brain/interview-teams.tsx
 msgid "Send links"
 msgstr "Send links"
+
+#: src/connections/suite-access.tsx
+msgid "Send mail and messages to others"
+msgstr "Send mail and messages to others"
 
 #: src/chat/approval-parts.tsx
 msgid "Send message"
@@ -24361,14 +24335,6 @@ msgstr "Shared in chats, Apps and workflows. You pick the teams and tools next."
 msgid "Shared in chats, Apps and workflows. You pick the teams and tools next. Everything done through it is done as your account at {app}."
 msgstr "Shared in chats, Apps and workflows. You pick the teams and tools next. Everything done through it is done as your account at {app}."
 
-#: src/settings/stephen-settings.tsx
-msgid "Shared mailboxes, colleagues' calendars and the company's files."
-msgstr "Shared mailboxes, colleagues' calendars and the company's files."
-
-#: src/settings/stephen-settings.tsx
-msgid "Shared mailboxes, registers and the company's records, after they press a card."
-msgstr "Shared mailboxes, registers and the company's records, after they press a card."
-
 #: src/brain/sources-page.tsx
 msgid "Shared uploads"
 msgstr "Shared uploads"
@@ -24656,6 +24622,10 @@ msgstr "Shown: Live"
 #: src/apps/fix-with-grasp.ts
 msgid "Shown: Live, version {at}"
 msgstr "Shown: Live, version {at}"
+
+#: src/connections/suite-access.tsx
+msgid "Shows every recipient before sending."
+msgstr "Shows every recipient before sending."
 
 #: src/frame/ui-words.tsx
 msgid "Sidebar"
@@ -24989,8 +24959,12 @@ msgid "Some replies couldn’t be loaded."
 msgstr "Some replies couldn’t be loaded."
 
 #: src/connections/connection-tools.tsx
-msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
-msgstr "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
+msgid "Some tools aren't available yet: your company hasn't turned on the permission they need."
+msgstr "Some tools aren't available yet: your company hasn't turned on the permission they need."
+
+#: src/connections/connection-tools.tsx
+msgid "Some tools aren't available yet. Turn on the permission they need below, under Permissions Grasp asks for."
+msgstr "Some tools aren't available yet. Turn on the permission they need below, under Permissions Grasp asks for."
 
 #: src/connections/connection-tools.tsx
 msgid "Some tools that only read aren't allowed yet."
@@ -25625,9 +25599,13 @@ msgstr "Step {step} of {total}"
 msgid "Step {step} of {total}: {label}"
 msgstr "Step {step} of {total}: {label}"
 
-#: src/settings/sections.ts
-msgid "Stephen"
-msgstr "Stephen"
+#: src/settings/chat-apps-settings.tsx
+msgid "Stephen answers nobody in any chat app now."
+msgstr "Stephen answers nobody in any chat app now."
+
+#: src/settings/stephen-card.tsx
+msgid "Stephen in chat apps"
+msgstr "Stephen in chat apps"
 
 #: src/chat/why-not-sent.ts
 msgid "Stephen is still answering one of your conversations."
@@ -25637,13 +25615,13 @@ msgstr "Stephen is still answering one of your conversations."
 msgid "Stephen is still answering one of your conversations. Try again in a moment."
 msgstr "Stephen is still answering one of your conversations. Try again in a moment."
 
-#: src/settings/stephen-card.tsx
-msgid "Stephen outside Grasp"
-msgstr "Stephen outside Grasp"
-
 #: src/interview/page.tsx
 msgid "Stephen stopped, because this conversation is meant for {name}. What you typed or said here was removed. Are you {name}? Then open the link again to carry on."
 msgstr "Stephen stopped, because this conversation is meant for {name}. What you typed or said here was removed. Are you {name}? Then open the link again to carry on."
+
+#: src/settings/stephen-card.tsx
+msgid "Stephen stops answering in Teams and other chat apps, and says so once to whoever writes. Chat in Grasp keeps working."
+msgstr "Stephen stops answering in Teams and other chat apps, and says so once to whoever writes. Chat in Grasp keeps working."
 
 #: ../research/client/enroll.tsx
 msgid "Stephen uses it to address you. A first name is enough."
@@ -26329,10 +26307,6 @@ msgstr "Teams"
 msgid "Teams and roles"
 msgstr "Teams and roles"
 
-#: src/settings/stephen-settings.tsx
-msgid "Teams chats and meetings they were in: what others wrote and said there, summarised for them alone."
-msgstr "Teams chats and meetings they were in: what others wrote and said there, summarised for them alone."
-
 #: src/settings/stephen-audience.tsx
 msgid "Teams for {label}"
 msgstr "Teams for {label}"
@@ -26340,6 +26314,10 @@ msgstr "Teams for {label}"
 #: src/brain/space-page.tsx
 msgid "Teams in this space"
 msgstr "Teams in this space"
+
+#: src/settings/stephen-card.tsx
+msgid "Teams, Slack and other chat apps. Chat in Grasp stays on."
+msgstr "Teams, Slack and other chat apps. Chat in Grasp stays on."
 
 #: src/binding-approvals.tsx
 #: src/pages/frame-failure.tsx
@@ -27709,10 +27687,6 @@ msgstr "The step did its work, then failed. What it already did stays done."
 msgid "The steps inside run once for each item, one after another."
 msgstr "The steps inside run once for each item, one after another."
 
-#: src/settings/stephen-settings.tsx
-msgid "The systems he acts in, with each person's own sign-in, and how his actions there went when he was asked in chat apps, not in Grasp's own chat."
-msgstr "The systems he acts in, with each person's own sign-in, and how his actions there went when he was asked in chat apps, not in Grasp's own chat."
-
 #: src/settings/teams.tsx
 msgid "The team couldn't be created. Try again."
 msgstr "The team couldn't be created. Try again."
@@ -27894,10 +27868,6 @@ msgstr "Their name, on what they did, so it stays traceable"
 #: src/drafts/sharing.tsx
 msgid "Their open pages of it stop within seconds, and they can no longer open it. You can share it with them again."
 msgstr "Their open pages of it stop within seconds, and they can no longer open it. You can share it with them again."
-
-#: src/settings/stephen-settings.tsx
-msgid "Their own mail, calendar and files. Runs at once."
-msgstr "Their own mail, calendar and files. Runs at once."
 
 #: src/interview/role.tsx
 msgid "Their own work"
@@ -30472,10 +30442,6 @@ msgstr "Turn off"
 msgid "Turn on"
 msgstr "Turn on"
 
-#: src/connections/connection-tools.tsx
-msgid "Turn on access"
-msgstr "Turn on access"
-
 #: src/workflows/workflow-triggers.tsx
 msgid "Turn on again"
 msgstr "Turn on again"
@@ -30497,8 +30463,8 @@ msgid "Turn this customer feedback into clear issues, each with a title, a descr
 msgstr "Turn this customer feedback into clear issues, each with a title, a description and a priority"
 
 #: src/activity/audit-words.ts
-msgid "Turned a kind of tool on or off, or changed for whom"
-msgstr "Turned a kind of tool on or off, or changed for whom"
+msgid "Turned a permission Grasp asks for on or off"
+msgstr "Turned a permission Grasp asks for on or off"
 
 #: src/activity/audit-words.ts
 msgid "Turned an agent on or off, or changed who may reach it"
@@ -30510,8 +30476,8 @@ msgid "Turned off"
 msgstr "Turned off"
 
 #: src/activity/audit-words.ts
-msgid "Turned Stephen on or off, or changed who may reach him"
-msgstr "Turned Stephen on or off, or changed who may reach him"
+msgid "Turned Stephen on or off in chat apps, or changed who can talk to him"
+msgstr "Turned Stephen on or off in chat apps, or changed who can talk to him"
 
 #: src/workflows/step-inspector.tsx
 msgid "Twice as long each time"
@@ -31974,14 +31940,6 @@ msgstr "What happens to your answers"
 msgid "What happens with what you share in an interview, and how to take it back."
 msgstr "What happens with what you share in an interview, and how to take it back."
 
-#: src/settings/stephen-card.tsx
-msgid "What he didn’t know"
-msgstr "What he didn’t know"
-
-#: src/settings/stephen-settings.tsx
-msgid "What he may do"
-msgstr "What he may do"
-
 #: src/workflows/calculation-field.tsx
 msgid "What is done with amount {number}"
 msgstr "What is done with amount {number}"
@@ -32520,6 +32478,10 @@ msgstr "When it runs"
 msgid "When it was added"
 msgstr "When it was added"
 
+#: src/settings/chat-apps-settings.tsx
+msgid "When off, Stephen only answers questions."
+msgstr "When off, Stephen only answers questions."
+
 #: src/onboarding/send-plan-form.tsx
 msgid "When the interview links go out"
 msgstr ""
@@ -32577,9 +32539,9 @@ msgstr "Where is it"
 msgid "Where it went this month"
 msgstr "Where it went this month"
 
-#: src/settings/stephen-settings.tsx
-msgid "Where people reach him"
-msgstr "Where people reach him"
+#: src/settings/chat-apps-settings.tsx
+msgid "Where people can reach Stephen"
+msgstr "Where people can reach Stephen"
 
 #: src/apps/app-integrations.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
@@ -32771,8 +32733,12 @@ msgid "Who can see records in {name}?"
 msgstr "Who can see records in {name}?"
 
 #: src/settings/stephen-card.tsx
-msgid "Who can talk to him"
-msgstr "Who can talk to him"
+msgid "Who can talk to Stephen"
+msgstr "Who can talk to Stephen"
+
+#: src/settings/chat-apps-settings.tsx
+msgid "Who can talk to Stephen here"
+msgstr "Who can talk to Stephen here"
 
 #: src/workflows/settings-sections.ts
 msgctxt "a workflow's settings row: its sharing"
@@ -32829,14 +32795,6 @@ msgstr "Who may use {label} was changed in the meantime. This is who may use it 
 #: src/connections/connection-audience.tsx
 msgid "Who may use this connection"
 msgstr "Who may use this connection"
-
-#: src/settings/stephen-settings.tsx
-msgid "Who reaches him here"
-msgstr "Who reaches him here"
-
-#: src/settings/stephen-settings.tsx
-msgid "Who reaches him in {name}"
-msgstr "Who reaches him in {name}"
 
 #: src/workflows/insert-data.tsx
 msgid "Who replied"
@@ -33171,7 +33129,6 @@ msgstr "Workflow runs"
 #: src/routes/_shell.workflows.runs.tsx
 #: src/routes/decisions.$decision.tsx
 #: src/settings/ai-spend.tsx
-#: src/settings/stephen-settings.tsx
 #: src/settings/webhooks-header.tsx
 #: src/workflows/run-page.tsx
 msgid "Workflows"
@@ -34118,12 +34075,12 @@ msgid "Your company hasn't turned on sending mail from Grasp."
 msgstr "Your company hasn't turned on sending mail from Grasp."
 
 #: src/error-words.ts
-msgid "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on in Settings › Stephen."
-msgstr "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on in Settings › Stephen."
+msgid "Your company hasn't turned on the permission this action needs, so it wasn't done. An admin can turn it on under Connectors, on Microsoft 365 or Google Workspace."
+msgstr "Your company hasn't turned on the permission this action needs, so it wasn't done. An admin can turn it on under Connectors, on Microsoft 365 or Google Workspace."
 
 #: src/error-words.ts
-msgid "Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on in Settings › Stephen."
-msgstr "Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on in Settings › Stephen."
+msgid "Your company hasn't turned on the permission this tool needs, so it can't be allowed yet. An admin can turn it on under Connectors, on Microsoft 365 or Google Workspace."
+msgstr "Your company hasn't turned on the permission this tool needs, so it can't be allowed yet. An admin can turn it on under Connectors, on Microsoft 365 or Google Workspace."
 
 #: src/error-words.ts
 msgid "Your company needs at least one admin. Make someone else an admin first."

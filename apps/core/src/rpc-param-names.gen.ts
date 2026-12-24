@@ -581,7 +581,6 @@ export const rpcParamNames: ParamNames = {
     "appBindings": ["app"],
     "appFunctions": ["app"],
     "askable": ["id"],
-    "askableWorkflows": [],
     "candidateRun": ["id","runId"],
     "candidateRunTrace": ["id","runId"],
     "catalog": [],

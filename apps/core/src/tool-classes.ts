@@ -425,7 +425,7 @@ const offeredClassOf = (
  * switch allows, so it can tell them.
  */
 const classOffForAgent =
-  "For the admin: it is turned on in Settings › Stephen, under What he may do. For Microsoft 365, Google Workspace and shared mailboxes, a change of the company's things is Change the company's, a message to other people is Reach others, and reading the company's mailboxes, calendars and files is Read the company's. A turn nobody was there for never sends a message to other people through them.";
+  "For the admin: it is turned on under Connectors, on Microsoft 365 or Google Workspace, under Permissions Grasp asks for. For Microsoft 365, Google Workspace and shared mailboxes, a change of the company's things is Change shared files, lists and tasks, a message to other people is Send mail and messages to others, and reading the company's mailboxes, calendars and files is Read shared mail, calendars and files. A turn nobody was there for never sends a message to other people through them.";
 
 /** `connect.class_off`, with what the agent reads of it (`classOffForAgent`). */
 export const classOff = (): Error => {

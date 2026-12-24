@@ -248,7 +248,7 @@ export const useChoicesOf = (
 
 /**
  * How many of a connection's tools that only read the chat may use now:
- * Read, not paid, not blocked, their kind of access on. A new connection to a suite
+ * Read, not paid, not blocked, their permission on. A new connection to a suite
  * or an app starts with them (connect's tool-choices.ts). Undefined while
  * they are read or none is asked, `null` where they couldn't be read.
  */

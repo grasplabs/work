@@ -22,9 +22,9 @@ test("Grasp's staff sign in as an admin while the company lets them, and are sig
     await expect(adminPage).toHaveURL((url) => url.pathname === "/");
     await expect(staffPage).toHaveURL((url) => url.pathname === "/");
 
-    await staffPage.goto("/settings/stephen");
+    await staffPage.goto("/settings/chat-apps");
     const outside = staffPage.getByRole("switch", {
-      name: "Stephen outside Grasp",
+      name: "Answer in chat apps",
     });
     await expect(outside).toHaveAttribute("aria-checked", "true");
     await outside.click();

@@ -63,7 +63,7 @@ const lines = {
     fr: "Vous n’avez plus accès à Grasp, je ne peux donc pas vous aider. Si vous pensez que c’est une erreur, contactez votre administrateur.",
     es: "Ya no tienes acceso a Grasp, así que no puedo ayudarte. Si crees que es un error, pregunta a tu administrador.",
   },
-  /** A member Settings › Stephen doesn't let use him. */
+  /** A member Settings › Chat apps doesn't let use him. */
   notTurnedOn: {
     en: "Your company hasn't turned me on for you yet. If you'd like to use me, ask your admin.",
     nl: "Je bedrijf heeft mij nog niet voor je aangezet. Wil je mij gebruiken, vraag het dan aan je beheerder.",
@@ -73,7 +73,7 @@ const lines = {
   },
   /**
    * Someone who asked for something to be done, or pressed a card for it,
-   * where Settings › Stephen lets him only answer.
+   * where Settings › Chat apps lets him only answer.
    */
   answersOnly: {
     en: "I only answer questions here, so ask me in a chat in Grasp if you want me to do something.",

@@ -42,12 +42,12 @@ import { Route as ShellSettingsAiProvidersRouteImport } from './routes/_shell.se
 import { Route as ShellSettingsAppearanceRouteImport } from './routes/_shell.settings.appearance'
 import { Route as ShellSettingsAuditRouteImport } from './routes/_shell.settings.audit'
 import { Route as ShellSettingsBillingRouteImport } from './routes/_shell.settings.billing'
+import { Route as ShellSettingsChatAppsRouteImport } from './routes/_shell.settings.chat-apps'
 import { Route as ShellSettingsInstructionsRouteImport } from './routes/_shell.settings.instructions'
 import { Route as ShellSettingsMembersRouteImport } from './routes/_shell.settings.members'
 import { Route as ShellSettingsPersonalAiRouteImport } from './routes/_shell.settings.personal-ai'
 import { Route as ShellSettingsProfileRouteImport } from './routes/_shell.settings.profile'
 import { Route as ShellSettingsSecurityRouteImport } from './routes/_shell.settings.security'
-import { Route as ShellSettingsStephenRouteImport } from './routes/_shell.settings.stephen'
 import { Route as ShellSettingsTeamsRouteImport } from './routes/_shell.settings.teams'
 import { Route as ShellSettingsWorkspaceRouteImport } from './routes/_shell.settings.workspace'
 import { Route as ShellWorkflowsIndexRouteImport } from './routes/_shell.workflows.index'
@@ -230,6 +230,11 @@ const ShellSettingsBillingRoute = ShellSettingsBillingRouteImport.update({
   path: '/billing',
   getParentRoute: () => ShellSettingsRoute,
 } as any)
+const ShellSettingsChatAppsRoute = ShellSettingsChatAppsRouteImport.update({
+  id: '/chat-apps',
+  path: '/chat-apps',
+  getParentRoute: () => ShellSettingsRoute,
+} as any)
 const ShellSettingsInstructionsRoute =
   ShellSettingsInstructionsRouteImport.update({
     id: '/instructions',
@@ -254,11 +259,6 @@ const ShellSettingsProfileRoute = ShellSettingsProfileRouteImport.update({
 const ShellSettingsSecurityRoute = ShellSettingsSecurityRouteImport.update({
   id: '/security',
   path: '/security',
-  getParentRoute: () => ShellSettingsRoute,
-} as any)
-const ShellSettingsStephenRoute = ShellSettingsStephenRouteImport.update({
-  id: '/stephen',
-  path: '/stephen',
   getParentRoute: () => ShellSettingsRoute,
 } as any)
 const ShellSettingsTeamsRoute = ShellSettingsTeamsRouteImport.update({
@@ -368,12 +368,12 @@ export interface FileRoutesByFullPath {
   '/settings/appearance': typeof ShellSettingsAppearanceRoute
   '/settings/audit': typeof ShellSettingsAuditRoute
   '/settings/billing': typeof ShellSettingsBillingRoute
+  '/settings/chat-apps': typeof ShellSettingsChatAppsRoute
   '/settings/instructions': typeof ShellSettingsInstructionsRoute
   '/settings/members': typeof ShellSettingsMembersRoute
   '/settings/personal-ai': typeof ShellSettingsPersonalAiRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
-  '/settings/stephen': typeof ShellSettingsStephenRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
@@ -421,12 +421,12 @@ export interface FileRoutesByTo {
   '/settings/appearance': typeof ShellSettingsAppearanceRoute
   '/settings/audit': typeof ShellSettingsAuditRoute
   '/settings/billing': typeof ShellSettingsBillingRoute
+  '/settings/chat-apps': typeof ShellSettingsChatAppsRoute
   '/settings/instructions': typeof ShellSettingsInstructionsRoute
   '/settings/members': typeof ShellSettingsMembersRoute
   '/settings/personal-ai': typeof ShellSettingsPersonalAiRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
-  '/settings/stephen': typeof ShellSettingsStephenRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
@@ -478,12 +478,12 @@ export interface FileRoutesById {
   '/_shell/settings/appearance': typeof ShellSettingsAppearanceRoute
   '/_shell/settings/audit': typeof ShellSettingsAuditRoute
   '/_shell/settings/billing': typeof ShellSettingsBillingRoute
+  '/_shell/settings/chat-apps': typeof ShellSettingsChatAppsRoute
   '/_shell/settings/instructions': typeof ShellSettingsInstructionsRoute
   '/_shell/settings/members': typeof ShellSettingsMembersRoute
   '/_shell/settings/personal-ai': typeof ShellSettingsPersonalAiRoute
   '/_shell/settings/profile': typeof ShellSettingsProfileRoute
   '/_shell/settings/security': typeof ShellSettingsSecurityRoute
-  '/_shell/settings/stephen': typeof ShellSettingsStephenRoute
   '/_shell/settings/teams': typeof ShellSettingsTeamsRoute
   '/_shell/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/_shell/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
@@ -535,12 +535,12 @@ export interface FileRouteTypes {
     | '/settings/appearance'
     | '/settings/audit'
     | '/settings/billing'
+    | '/settings/chat-apps'
     | '/settings/instructions'
     | '/settings/members'
     | '/settings/personal-ai'
     | '/settings/profile'
     | '/settings/security'
-    | '/settings/stephen'
     | '/settings/teams'
     | '/settings/workspace'
     | '/workflows/$workflow'
@@ -588,12 +588,12 @@ export interface FileRouteTypes {
     | '/settings/appearance'
     | '/settings/audit'
     | '/settings/billing'
+    | '/settings/chat-apps'
     | '/settings/instructions'
     | '/settings/members'
     | '/settings/personal-ai'
     | '/settings/profile'
     | '/settings/security'
-    | '/settings/stephen'
     | '/settings/teams'
     | '/settings/workspace'
     | '/workflows/$workflow'
@@ -644,12 +644,12 @@ export interface FileRouteTypes {
     | '/_shell/settings/appearance'
     | '/_shell/settings/audit'
     | '/_shell/settings/billing'
+    | '/_shell/settings/chat-apps'
     | '/_shell/settings/instructions'
     | '/_shell/settings/members'
     | '/_shell/settings/personal-ai'
     | '/_shell/settings/profile'
     | '/_shell/settings/security'
-    | '/_shell/settings/stephen'
     | '/_shell/settings/teams'
     | '/_shell/settings/workspace'
     | '/_shell/workflows/$workflow'
@@ -917,6 +917,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellSettingsBillingRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
+    '/_shell/settings/chat-apps': {
+      id: '/_shell/settings/chat-apps'
+      path: '/chat-apps'
+      fullPath: '/settings/chat-apps'
+      preLoaderRoute: typeof ShellSettingsChatAppsRouteImport
+      parentRoute: typeof ShellSettingsRoute
+    }
     '/_shell/settings/instructions': {
       id: '/_shell/settings/instructions'
       path: '/instructions'
@@ -950,13 +957,6 @@ declare module '@tanstack/react-router' {
       path: '/security'
       fullPath: '/settings/security'
       preLoaderRoute: typeof ShellSettingsSecurityRouteImport
-      parentRoute: typeof ShellSettingsRoute
-    }
-    '/_shell/settings/stephen': {
-      id: '/_shell/settings/stephen'
-      path: '/stephen'
-      fullPath: '/settings/stephen'
-      preLoaderRoute: typeof ShellSettingsStephenRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
     '/_shell/settings/teams': {
@@ -1098,12 +1098,12 @@ interface ShellSettingsRouteChildren {
   ShellSettingsAppearanceRoute: typeof ShellSettingsAppearanceRoute
   ShellSettingsAuditRoute: typeof ShellSettingsAuditRoute
   ShellSettingsBillingRoute: typeof ShellSettingsBillingRoute
+  ShellSettingsChatAppsRoute: typeof ShellSettingsChatAppsRoute
   ShellSettingsInstructionsRoute: typeof ShellSettingsInstructionsRoute
   ShellSettingsMembersRoute: typeof ShellSettingsMembersRoute
   ShellSettingsPersonalAiRoute: typeof ShellSettingsPersonalAiRoute
   ShellSettingsProfileRoute: typeof ShellSettingsProfileRoute
   ShellSettingsSecurityRoute: typeof ShellSettingsSecurityRoute
-  ShellSettingsStephenRoute: typeof ShellSettingsStephenRoute
   ShellSettingsTeamsRoute: typeof ShellSettingsTeamsRoute
   ShellSettingsWorkspaceRoute: typeof ShellSettingsWorkspaceRoute
   ShellSettingsIndexRoute: typeof ShellSettingsIndexRoute
@@ -1114,12 +1114,12 @@ const ShellSettingsRouteChildren: ShellSettingsRouteChildren = {
   ShellSettingsAppearanceRoute: ShellSettingsAppearanceRoute,
   ShellSettingsAuditRoute: ShellSettingsAuditRoute,
   ShellSettingsBillingRoute: ShellSettingsBillingRoute,
+  ShellSettingsChatAppsRoute: ShellSettingsChatAppsRoute,
   ShellSettingsInstructionsRoute: ShellSettingsInstructionsRoute,
   ShellSettingsMembersRoute: ShellSettingsMembersRoute,
   ShellSettingsPersonalAiRoute: ShellSettingsPersonalAiRoute,
   ShellSettingsProfileRoute: ShellSettingsProfileRoute,
   ShellSettingsSecurityRoute: ShellSettingsSecurityRoute,
-  ShellSettingsStephenRoute: ShellSettingsStephenRoute,
   ShellSettingsTeamsRoute: ShellSettingsTeamsRoute,
   ShellSettingsWorkspaceRoute: ShellSettingsWorkspaceRoute,
   ShellSettingsIndexRoute: ShellSettingsIndexRoute,

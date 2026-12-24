@@ -74,7 +74,7 @@ export const choosesTools = (
  * the app parts draw them. A personal connection's read is Read or Never
  * (connect's `connection.tool_only_reads`); a paid one, anywhere, is
  * Write, which asks first, or Never (`connection.tool_paid`); a blocked tool, or one whose
- * kind of access is off, can't be chosen and stays on Never.
+ * permission is off, can't be chosen and stays on Never.
  */
 export const chosenToolsOf = (
   tools: readonly ConnectionToolChoice[],

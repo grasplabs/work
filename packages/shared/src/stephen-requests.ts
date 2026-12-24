@@ -10,7 +10,7 @@
 // people asked it), the tools he called and how each ended, and the thumb
 // the person gave. Core keeps one record per request (core's
 // stephen-requests.ts) and builds Stephen's week from them with
-// `requestsReport`: a question is named only once five or more people
+// `unansweredIn`: a question is named only once five or more people
 // asked it, and never anyone one by one. Everything here is pure.
 
 /** What he did with a request, the first that applies, read from what he did and never from what was written. */
@@ -79,8 +79,8 @@ export const requestRatings = ["up", "down"] as const;
 export type RequestRating = (typeof requestRatings)[number];
 
 /**
- * One request as Stephen's week reads it: a day, who asked, how it ended,
- * the question it was and the tools he called. Labels only, never the
+ * One request as Stephen's week reads it: a day, who asked, how it ended
+ * and the question it was. Labels only, never the
  * words and never the time of day.
  */
 export interface StephenRequest {
@@ -92,33 +92,15 @@ export interface StephenRequest {
   topic: string | null;
   /** The question it was, by id, when it is one of those Grasp named. */
   question: string | null;
-  /** The tools he called for it, in order, each with whether it worked. */
-  tools: RequestToolCall[];
 }
 
-/** Groups of fewer people than this are left out or folded into one, so no group points at a few people. */
-export const fewestPeople = 5;
-
-/** The key of the group the small ones are folded into. */
-export const elsewhere = "elsewhere";
+/** Groups of fewer people than this are left out, so no group points at a few people. */
+const fewestPeople = 5;
 
 /** A span of days, both ends included. */
 export interface RequestSpan {
   from: string;
   to: string;
-}
-
-/** What Stephen's week reads of a span. A question asked by fewer than five people is left out. */
-export interface RequestsReport {
-  /** What five or more people asked that he did not know, most asked first. */
-  unanswered: {
-    topic: string;
-    question: string;
-    requests: number;
-    people: number;
-  }[];
-  /** How many people asked him something each week of the span, oldest first, every week however quiet. */
-  weeks: { week: string; people: number }[];
 }
 
 const dayMs = 86_400_000;
@@ -141,23 +123,8 @@ export const monthSpan = (today: string): RequestSpan => ({
   to: dayFrom(monthFrom(today, 1), -1),
 });
 
-/** The Monday of the week `day` is in. */
-export const weekOf = (day: string): string => {
-  const weekday = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
-  return dayFrom(day, -weekday);
-};
-
 const peopleIn = (requests: readonly StephenRequest[]): number =>
   new Set(requests.map(({ personId }) => personId)).size;
-
-/** The Mondays from the week `from` is in to the week `to` is in, oldest first. */
-const mondaysOf = (from: string, to: string): string[] => {
-  const mondays: string[] = [];
-  for (let at = weekOf(from); at <= to; at = dayFrom(at, 7)) {
-    mondays.push(at);
-  }
-  return mondays;
-};
 
 /** The unanswered requests by their topic and question, those without either left out. */
 const unansweredGroups = (
@@ -183,36 +150,32 @@ const unansweredGroups = (
   return groups;
 };
 
-/** The report of the requests in a span: the questions he didn't know, and the people a week. */
-export const requestsReport = (
+/** What five or more people asked in a span that he did not know, most asked first. */
+export const unansweredIn = (
   requests: readonly StephenRequest[],
   span: RequestSpan
-): RequestsReport => {
-  const shown = requests.filter(
-    ({ day }) => day >= span.from && day <= span.to
-  );
-  return {
-    unanswered: [...unansweredGroups(shown)]
-      .map(([key, group]) => {
-        const [topic = "", question = ""] = key.split("\u0000");
-        return {
-          topic,
-          question,
-          requests: group.length,
-          people: peopleIn(group),
-        };
-      })
-      .filter(({ people }) => people >= fewestPeople)
-      .toSorted((a, b) => b.people - a.people || b.requests - a.requests),
-    // Every week of the span, a quiet one as none, so no gap closes up.
-    weeks: mondaysOf(span.from, span.to).map((week) => ({
-      week,
-      people: peopleIn(
-        shown.filter(({ day }) => day >= week && day <= dayFrom(week, 6))
-      ),
-    })),
-  };
-};
+): {
+  topic: string;
+  question: string;
+  requests: number;
+  people: number;
+}[] =>
+  [
+    ...unansweredGroups(
+      requests.filter(({ day }) => day >= span.from && day <= span.to)
+    ),
+  ]
+    .map(([key, group]) => {
+      const [topic = "", question = ""] = key.split("\u0000");
+      return {
+        topic,
+        question,
+        requests: group.length,
+        people: peopleIn(group),
+      };
+    })
+    .filter(({ people }) => people >= fewestPeople)
+    .toSorted((a, b) => b.people - a.people || b.requests - a.requests);
 
 /* ── Over RPC ─────────────────────────────────────────────────────────── */
 
@@ -221,17 +184,10 @@ export interface MonthBilled {
   billed: number;
 }
 
-/** Stephen's week, for the card in Settings › Stephen. */
+/** Stephen's week, for the card in Settings › Chat apps. */
 export interface StephenWeek {
-  /** People who asked him something these seven days, and people who may reach him. */
+  /** People who asked him something these seven days. */
   asked: number;
-  reach: number;
-  /** People who asked him something each week, the last eight weeks, oldest first. */
-  weeks: { week: string; people: number }[];
-  /** The share of questions he answered over thirty days; null without any. */
-  answeredShare: number | null;
-  answered: number;
-  questions: number;
   /** What five or more people asked that he could not answer, with the role best placed to. */
   unanswered: {
     question: string;
@@ -239,13 +195,11 @@ export interface StephenWeek {
     people: number;
     role: string | null;
   }[];
-  /** Per app (pack): calls done and failed over thirty days. */
-  packs: { pack: string; done: number; failed: number }[];
 }
 
 /** Stephen's requests over `/rpc`, on `stephenRequests`: owners and admins only. */
 export interface StephenRequestsApi {
-  /** Stephen's week, for Settings › Stephen. */
+  /** Stephen's week, for Settings › Chat apps. */
   week: () => Promise<StephenWeek>;
   /** The requests billed this month, for Settings › Billing. */
   billed: () => Promise<MonthBilled>;

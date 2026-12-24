@@ -685,11 +685,11 @@ export const actionWordList: readonly ActionWords[] = [
   },
   {
     action: "stephen.place.changed",
-    text: msg`Changed who reaches Stephen in a place`,
+    text: msg`Changed who can talk to Stephen in a chat app, or what he does there`,
   },
   {
     action: "stephen.reach.changed",
-    text: msg`Turned Stephen on or off, or changed who may reach him`,
+    text: msg`Turned Stephen on or off in chat apps, or changed who can talk to him`,
   },
   { action: "store.created", text: msg`Created a data store` },
   { action: "store.deleted", text: msg`Deleted a data store` },
@@ -758,7 +758,7 @@ export const actionWordList: readonly ActionWords[] = [
   },
   {
     action: "connection.class.changed",
-    text: msg`Turned a kind of tool on or off, or changed for whom`,
+    text: msg`Turned a permission Grasp asks for on or off`,
   },
   {
     action: "connection.mailbox.pointed",

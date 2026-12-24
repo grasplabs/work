@@ -9,7 +9,7 @@ import {
   FileInvoiceIcon,
   LockIcon,
   KeyIcon,
-  SparklesIcon,
+  MessageCircleIcon,
   StickyNoteIcon,
   UsersIcon,
   WorkflowIcon,
@@ -30,7 +30,7 @@ type SettingsHref =
   | "/settings/workspace"
   | "/settings/members"
   | "/settings/teams"
-  | "/settings/stephen"
+  | "/settings/chat-apps"
   | "/settings/ai-providers"
   | "/settings/audit"
   | "/settings/billing"
@@ -144,11 +144,11 @@ const settingsSections: readonly SettingsSection[] = [
     audience: "admins",
   },
   {
-    id: "stephen",
-    label: msg`Stephen`,
-    href: "/settings/stephen",
+    id: "chat-apps",
+    label: msg`Chat apps`,
+    href: "/settings/chat-apps",
     group: "workspace",
-    icon: SparklesIcon,
+    icon: MessageCircleIcon,
     audience: "admins",
   },
   {

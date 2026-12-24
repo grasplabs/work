@@ -8,7 +8,7 @@ import { stephenFor } from "../src/stephen-reach.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
-// Settings › Stephen as core keeps it: who reaches the company's assistant
+// Settings › Chat apps as core keeps it: who reaches the company's assistant
 // in its chat apps, and whether he acts there, as the chat door asks on
 // every message (`stephenFor`). These start from the ways it can fail: a
 // place reaching people Stephen doesn't; someone outside the audience
@@ -46,7 +46,7 @@ const reachesActs = { reaches: true, acts: true };
 const reachesOnly = { reaches: true, acts: false };
 const nothing = { reaches: false, acts: false };
 
-describe("Settings › Stephen", setUpTime, () => {
+describe("Settings › Chat apps", setUpTime, () => {
   beforeEach(async () => {
     // Every test starts from the defaults.
     await env.DB.batch([
@@ -186,6 +186,9 @@ describe("Settings › Stephen", setUpTime, () => {
           teams: [crypto.randomUUID()],
         })
       ),
+      nothingGiven: await outcome(
+        admin.api.connections.setStephenReach(undefined, undefined)
+      ),
       notAPlace: await outcome(
         admin.api.connections.setStephenPlace("web", everyone, true)
       ),
@@ -210,6 +213,7 @@ describe("Settings › Stephen", setUpTime, () => {
       member: "role.forbidden",
       memberPlace: "role.forbidden",
       unknownTeam: "connection.invalid",
+      nothingGiven: "connection.invalid",
       notAPlace: "connection.invalid",
       classForSomeTeams: "connection.invalid",
       asClassForStephen: "connection.invalid",
@@ -218,12 +222,79 @@ describe("Settings › Stephen", setUpTime, () => {
     expect({
       changedBy: settings.changedBy,
       places: settings.places.map(({ changedBy }) => changedBy),
-      // The native connectors he acts in, with nothing narrowed per app.
-      apps: settings.apps,
     }).toStrictEqual({
       changedBy: null,
       places: [null],
-      apps: [{ app: "bouwmakers" }, { app: "google" }, { app: "microsoft" }],
+    });
+  });
+
+  it("sets only what a change gives, so one admin never puts back what another changed", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const team = await teamOf();
+    const { connections } = admin.api;
+
+    const events = await auditedDuring(async () => {
+      await connections.setStephenReach(false, undefined);
+      await connections.setStephenReach(undefined, {
+        who: "teams",
+        teams: [team],
+      });
+      await connections.setStephenPlace("teams", undefined, false);
+      await connections.setStephenPlace("teams", { who: "nobody" }, undefined);
+    });
+
+    const { on, audience, places } = await connections.stephenReach();
+    expect({
+      on,
+      audience,
+      places: places.map(({ audience: { who }, acts }) => ({ who, acts })),
+      audited: events
+        .filter(({ action }) => action.startsWith("stephen."))
+        .map(({ detail }) => detail),
+    }).toStrictEqual({
+      on: false,
+      audience: { who: "teams", teams: [team] },
+      places: [{ who: "nobody", acts: false }],
+      audited: [
+        { on: "false" },
+        { who: "teams", team1: team },
+        { place: "teams", acts: "false" },
+        { place: "teams", who: "nobody" },
+      ],
+    });
+  });
+
+  it("adds a place as it comes, and leaves one that is there as another admin set it", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { connections } = admin.api;
+    const slack = async () => {
+      const { places } = await connections.stephenReach();
+      const found = places.find(({ place }) => place === "slack");
+      return { audience: found?.audience, acts: found?.acts };
+    };
+
+    let added: Awaited<ReturnType<typeof slack>> | undefined;
+    const events = await auditedDuring(async () => {
+      await connections.setStephenPlace("slack", undefined, undefined);
+      added = await slack();
+      await connections.setStephenPlace("slack", { who: "nobody" }, false);
+      // From a page read before both.
+      await connections.setStephenPlace("slack", undefined, undefined);
+    });
+
+    expect({
+      added,
+      after: await slack(),
+      audited: events
+        .filter(({ action }) => action.startsWith("stephen."))
+        .map(({ detail }) => detail),
+    }).toStrictEqual({
+      added: { audience: { who: "asStephen" }, acts: true },
+      after: { audience: { who: "nobody" }, acts: false },
+      audited: [
+        { place: "slack" },
+        { place: "slack", who: "nobody", acts: "false" },
+      ],
     });
   });
 

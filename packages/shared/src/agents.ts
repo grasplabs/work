@@ -130,7 +130,7 @@ export interface AgentWake {
 export interface AgentDetails extends Agent {
   /**
    * Whom it reaches and for whom it has each class; null for the first
-   * agent, whose are Settings › Stephen's, and for a person's own, which
+   * agent, whose are Settings › Chat apps', and for a person's own, which
    * has none.
    */
   settings: AgentSettings | null;

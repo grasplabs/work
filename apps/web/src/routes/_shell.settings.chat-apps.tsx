@@ -5,43 +5,41 @@ import type { Session } from "../core.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
 import { loadFromCore, orNull } from "../load-from-core.tsx";
+import { ChatAppsSettings } from "../settings/chat-apps-settings.tsx";
 import { SettingsError } from "../settings/section.tsx";
-import { StephenSettings } from "../settings/stephen-settings.tsx";
 
-// Usage and workflows may each be unavailable without hiding the controls.
-const readFirstAccess = async (session: Session) => {
-  const [reach, classes, week, workflows] = await Promise.all([
+// Usage may be unavailable without hiding the controls.
+const readChatApps = async (session: Session) => {
+  const [reach, week] = await Promise.all([
     session.connections.stephenReach(),
-    session.connections.toolClasses(),
     orNull(async () => await session.stephenRequests.week()),
-    orNull(async () => await session.workflowResources.askableWorkflows()),
   ]);
-  return { reach, classes, week, workflows };
+  return { reach, week };
 };
 
-const Stephen = () => {
+const ChatApps = () => {
   const page = Route.useLoaderData();
   return page.state === "ready" ? (
-    <StephenSettings {...page.data} />
+    <ChatAppsSettings {...page.data} />
   ) : (
     <NotLoadedState heading="h2" page={page} />
   );
 };
 
-const StephenPending = () => (
-  <PageSkeletonSettings sections={[1, { rows: 2, variant: "items" }, 6]} />
+const ChatAppsPending = () => (
+  <PageSkeletonSettings sections={[2, { rows: 2, variant: "items" }]} />
 );
 
-export const Route = createFileRoute("/_shell/settings/stephen")({
+export const Route = createFileRoute("/_shell/settings/chat-apps")({
   beforeLoad: ({ context: { identity } }) => {
     if (!isAdmin(identity.role)) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: "/settings/profile", replace: true });
     }
   },
-  pendingComponent: StephenPending,
+  pendingComponent: ChatAppsPending,
   errorComponent: SettingsError,
-  component: Stephen,
+  component: ChatApps,
   loader: async ({ abortController, context: { core } }) =>
-    await loadFromCore(core, readFirstAccess, abortController.signal),
+    await loadFromCore(core, readChatApps, abortController.signal),
 });

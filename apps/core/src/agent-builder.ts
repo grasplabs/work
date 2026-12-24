@@ -87,7 +87,7 @@ const settingsOf = (
 /**
  * `agent` with its settings and wake-ups, from its rows: none for a
  * person's own, which has neither, and no settings for the first agent,
- * whose are Settings › Stephen's.
+ * whose are Settings › Chat apps'.
  */
 const detailsOf = (
   agent: Agent,
@@ -163,7 +163,7 @@ export const readAgentDetails = async (
     return detailsOf(agent, undefined, [], []);
   }
   const db = drizzle(env.DB);
-  // The first agent's settings are Settings › Stephen's: none to read here.
+  // The first agent's settings are Settings › Chat apps': none to read here.
   const settled = agent.id !== firstAgentId;
   const [reach, classes, wakes] = await Promise.all([
     settled

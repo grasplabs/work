@@ -121,7 +121,7 @@ const typeRules: readonly {
   { action: "connection.offer_changed", type: "config" },
   // An admin turning a class of tools on or off, and for whom, and
   // changing who reaches Stephen, in every chat app or one place
-  // (Settings › Stephen).
+  // (Settings › Chat apps).
   { action: "connection.class.changed", type: "config" },
   { action: "stephen.reach.changed", type: "config" },
   { action: "stephen.place.changed", type: "config" },

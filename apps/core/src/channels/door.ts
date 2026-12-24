@@ -28,7 +28,7 @@
  * - Talk in a group chat or channel that isn't for Stephen: only a message
  *   that @mentions the bot is taken; the rest is dropped unread, uncounted
  *   and unanswered.
- * - Someone Settings › Stephen doesn't let reach him, here or at all
+ * - Someone Settings › Chat apps doesn't let reach him, here or at all
  *   (`stephenFor`), is told so in one line, and nothing they wrote is read.
  *   Whether he does things for the others here, or only answers, isn't the
  *   door's to say: it is asked where each change begins (stephen-reach.ts
@@ -664,7 +664,7 @@ const gate = async (
       ) {
         return await notKnown(env, state, adapter, activity, oid);
       }
-      // Settings › Stephen: whether he answers them here at all, asked
+      // Settings › Chat apps: whether he answers them here at all, asked
       // before anything they wrote is read.
       const reach = await stephenFor(env, writer.userId, "teams");
       if (!reach.reaches) {
@@ -691,7 +691,7 @@ const gate = async (
       if (userId === null) {
         return { line: "removed" };
       }
-      // Settings › Stephen, as for any member.
+      // Settings › Chat apps, as for any member.
       const reach = await stephenFor(env, userId, "teams");
       if (!reach.reaches) {
         return { line: "notTurnedOn" };
@@ -1054,7 +1054,7 @@ const slackResponse = async (
   if (userId === undefined) {
     return new Response(null, { status: 200 });
   }
-  // Settings › Stephen, as for Teams: whether he answers them in Slack at
+  // Settings › Chat apps, as for Teams: whether he answers them in Slack at
   // all, asked before anything they wrote is read.
   const reach = await stephenFor(env, userId, "slack");
   if (!reach.reaches) {

@@ -4197,10 +4197,10 @@ export const connectionErrors = defineErrorFamily({
    * A Google Workspace or Microsoft 365 tool whose right belongs to a
    * class that is off for everyone: Grasp doesn't ask the provider for it.
    * Its details name the class (`toolClass`), whose switch is turned on
-   * in Settings › Stephen.
+   * under Connectors, on Microsoft 365 or Google Workspace.
    */
   "connection.tool_class_off":
-    "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on in Settings › Stephen.",
+    "Your company hasn't turned on the permission this tool needs, so it can't be allowed yet. An admin can turn it on under Connectors, on Microsoft 365 or Google Workspace.",
   /**
    * Its address must be an https URL with a name, not an IP address, that
    * leads only to public internet addresses.
@@ -4637,15 +4637,13 @@ export const connectErrors = defineErrorFamily({
   /**
    * The class of action is off: for a Microsoft 365 or Google Workspace
    * tool, off for everyone, so Grasp asks the suite for none of its
-   * rights. An admin turns it on in Settings › Stephen, under
-   * What he may do: a change of the company's
-   * things is Change the company's, a message to other people is Reach
-   * others, and reading the company's mailboxes, calendars and files is
-   * Read the company's; a turn nobody was there for never sends a message
-   * to other people through them.
+   * rights. An admin turns it on under Connectors, on Microsoft 365 or
+   * Google Workspace, under Permissions Grasp asks for (core's
+   * tool-classes.ts tells the agent which). A turn nobody was there for
+   * never sends a message to other people, whatever is on.
    */
   "connect.class_off":
-    "Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on in Settings › Stephen.",
+    "Your company hasn't turned on the permission this action needs, so it wasn't done. An admin can turn it on under Connectors, on Microsoft 365 or Google Workspace.",
   /**
    * A tool of an app its admin didn't allow, or set to Never (each tool's
    * Never, Read or Write, on the app's page under Connectors), or one

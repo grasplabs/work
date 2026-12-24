@@ -231,7 +231,9 @@ describe(
             plan: {
               ...sendFrom(mailbox, "GOOGLE_SEND"),
               // Answered so only once core's refusal reached the model.
-              evidence: () => ["hasn't turned on this kind of action"],
+              evidence: () => [
+                "hasn't turned on the permission this action needs",
+              ],
               answer: () => "Sending isn't turned on for you, so I didn't.",
             },
           },
