@@ -18,12 +18,12 @@ import {
 import {
   createWorkflowResource,
   versionContract,
+  workflowVersion,
   workflowVersions,
 } from "../src/workflow-resources.ts";
 import { liveInputsOf, workflowStartForm } from "../src/workflow-start-form.ts";
 import { definitionOf } from "./app-definitions.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
-import { recordedQueries } from "./query-plans.ts";
 import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import {
@@ -296,11 +296,14 @@ describe("reading a version", { timeout: 60_000 }, () => {
       }
       return id;
     };
-    const [damaged, earlier] = await Promise.all([
+    const [damaged, unread, earlier] = await Promise.all([
+      flow(["v1", "v2"]),
       flow(["v1", "v2"]),
       flow(["v1"]),
     ]);
     await alteredVersion(damaged, "manifest_hash = ?", ["0".repeat(64)]);
+    // An older version's definition, which the list doesn't read.
+    await alteredVersion(unread, "definition_hash = ?", ["0".repeat(64)]);
     await storedBefore(earlier);
     const listed = async (id: string) => {
       const all = await workflowVersions(env, owner, id);
@@ -310,23 +313,23 @@ describe("reading a version", { timeout: 60_000 }, () => {
         built: build !== null,
       }));
     };
-    let versions: Awaited<ReturnType<typeof listed>> = [];
-    const queries = await recordedQueries(async () => {
-      versions = await listed(damaged);
-    });
+    const opened = await workflowVersion(env, owner, unread, 1);
 
     expect({
-      versions,
-      definitionsRead: queries.filter(({ query }) =>
-        query.includes('"definition"')
-      ).length,
+      damaged: await listed(damaged),
+      unread: await listed(unread),
+      opened: opened.refused?.code,
       earlier: await listed(earlier),
     }).toStrictEqual({
-      versions: [
+      damaged: [
         { version: 2, refused: undefined, built: true },
         { version: 1, refused: "workflow.version_corrupt", built: false },
       ],
-      definitionsRead: 1,
+      unread: [
+        { version: 2, refused: undefined, built: true },
+        { version: 1, refused: undefined, built: true },
+      ],
+      opened: "workflow.version_corrupt",
       earlier: [{ version: 1, refused: "version.outdated", built: false }],
     });
   });
@@ -342,7 +345,11 @@ describe("reading a version", { timeout: 60_000 }, () => {
       await publishDefinition(env, owner, id, greetingOf(undefined, "v1"));
       return id;
     };
-    const [read, unread] = await Promise.all([published(), published()]);
+    const [read, unread, garbled] = await Promise.all([
+      published(),
+      published(),
+      published(),
+    ]);
     const contract = JSON.stringify({
       ...(await versionContract(env, unread, 1)),
       args: { descriptorVersion: 0 },
@@ -351,15 +358,23 @@ describe("reading a version", { timeout: 60_000 }, () => {
       contract,
       await sha256Hex(contract),
     ]);
+    await alteredVersion(garbled, "contract = ?, contract_hash = ?", [
+      "not JSON",
+      await sha256Hex("not JSON"),
+    ]);
     const inputs = await liveInputsOf(env, [
       { id: unread, currentVersion: 1 },
+      { id: garbled, currentVersion: 1 },
       { id: read, currentVersion: 1 },
     ]);
 
     const form = await endOf(
       async () => await workflowStartForm(env, owner, unread)
     );
-    const [listed] = await workflowVersions(env, owner, unread);
+    const [[listed], [garbledListed]] = await Promise.all([
+      workflowVersions(env, owner, unread),
+      workflowVersions(env, owner, garbled),
+    ]);
     // The draft unchanged: only an outdated version is published again.
     const again = await publishDefinition(
       env,
@@ -371,7 +386,7 @@ describe("reading a version", { timeout: 60_000 }, () => {
     expect({
       inputs: [...inputs.keys()],
       form,
-      listed: listed?.refused?.code,
+      listed: [listed?.refused?.code, garbledListed?.refused?.code],
       again: again.version,
       formAgain: await endOf(
         async () => await workflowStartForm(env, owner, unread)
@@ -379,7 +394,7 @@ describe("reading a version", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       inputs: [read],
       form: "version.outdated",
-      listed: "version.outdated",
+      listed: ["version.outdated", "version.outdated"],
       again: 2,
       formAgain: "read",
     });

@@ -413,9 +413,8 @@ const workflowContracts = keptByHash<StoredContract>();
 
 /**
  * The contract `row`, a workflow's version, stores, checked against its
- * hash (`workflow.version_corrupt` otherwise), its input one this release
- * reads (`storedInput`), and parsed once per isolate
- * (`workflowContracts`): what a start, a form and an App binding the
+ * hash (`workflow.version_corrupt` otherwise) and parsed once per isolate
+ * (`workflowContracts`), `version.outdated` for one of another shape: what a start, a form and an App binding the
  * workflow read of it (workflow-resources.ts `versionContract`).
  */
 export const readContract = async (
@@ -428,9 +427,11 @@ export const readContract = async (
     throw corrupt(row, "contract");
   }
   return workflowContracts(row.contractHash, () => {
-    const contract = storedContractSchema.parse(JSON.parse(row.contract));
-    storedInput(JSON.stringify(contract.args));
-    return contract;
+    try {
+      return storedContractSchema.parse(JSON.parse(row.contract));
+    } catch {
+      throw outdated();
+    }
   });
 };
 

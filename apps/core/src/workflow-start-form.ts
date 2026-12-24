@@ -262,11 +262,8 @@ export const liveInputsOf = async (
       .array(z.object({ workflow: z.string(), args: z.string().nullable() }))
       .parse(rows)
       .flatMap(({ workflow, args }): [string, JsonSchema][] => {
-        if (args === null) {
-          return [];
-        }
         try {
-          return [[workflow, startSchemaOf(storedInput(args))]];
+          return [[workflow, startSchemaOf(storedInput(args ?? ""))]];
         } catch (error) {
           // One workflow to publish again never hides the others.
           if (isOutdated(error)) {

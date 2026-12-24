@@ -107,6 +107,7 @@ import { triggersDeleted } from "./triggers-deleted.ts";
 import {
   isOutdated,
   readContract,
+  storedInput,
   readWorkflowDefinition,
   readWorkflowBuild,
   readWorkflowVersion,
@@ -1709,12 +1710,18 @@ export type VersionContract = StoredContract;
 
 /**
  * The contract of `read`, a version read (versions.ts), checked against
- * its hash (`workflow.version_corrupt` otherwise): versions.ts
- * `readContract`.
+ * its hash (`workflow.version_corrupt` otherwise; versions.ts
+ * `readContract`), its input one this release reads (`storedInput`): what
+ * a start, a form and a new version go by. A run under way took its input
+ * already, and reads its contract without this.
  */
 export const checkedContract = async ({
   row,
-}: WorkflowVersionRead): Promise<VersionContract> => await readContract(row);
+}: WorkflowVersionRead): Promise<VersionContract> => {
+  const contract = await readContract(row);
+  storedInput(JSON.stringify(contract.args));
+  return contract;
+};
 
 /**
  * The contract of version `version` of workflow `id`, read
