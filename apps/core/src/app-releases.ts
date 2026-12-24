@@ -49,6 +49,7 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText, deepFreeze } from "@grasp-os/shared/json";
 import { lazyPromise } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import {
   isPackageAssetType,
   packageFileOf,
@@ -123,7 +124,7 @@ import {
   storeArtifacts,
   verifiedArtifactBytes,
 } from "./sealed-artifacts.ts";
-import { packageFilesReader, readEachAtOnce } from "./server-packages.ts";
+import { packageFilesReader, readsAtOnce } from "./server-packages.ts";
 import type { PackageReader, ServerPackage } from "./server-packages.ts";
 import { liveStoreSql } from "./store-deletion.ts";
 import { readAppVersion, storedDefinition } from "./versions.ts";
@@ -619,7 +620,7 @@ const verifiedRelease = async (
   // path's text set later keeps its place.
   const texts = new Map(wanted.map(({ path }): [string, string] => [path, ""]));
   // As a package load reads its files: a failure stops the rest.
-  await readEachAtOnce(wanted, async (entry) => {
+  await mapConcurrently(wanted, readsAtOnce, async (entry) => {
     texts.set(entry.path, await artifactText(read, entry));
   });
   const contractsText = texts.get(generatedPaths.contracts);
