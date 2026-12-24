@@ -58,7 +58,7 @@ import { person } from "../home/home-fixtures.ts";
 import { Route as teammatesRoute } from "../routes/_shell.teammates.tsx";
 import { tabOn } from "../test-core.ts";
 import { forget } from "./kept.ts";
-import { tellDesks, writingMs } from "./sync.ts";
+import { tellDesks, waitingMs, writingMs } from "./sync.ts";
 
 // Teammates at its address, over the tab's connection to a fake core at its
 // RPC session, which keeps two drafts as core does: what a draft says of
@@ -3042,6 +3042,30 @@ describe("teammates", () => {
       await vi.advanceTimersByTimeAsync(writingMs);
     });
     expect(pageText()).toContain("1 reply is ready for you to check");
+  });
+
+  it("looks once a minute at work that only waits on a Soul's own page, and quickly again once it is written", async () => {
+    vi.useFakeTimers();
+    const core = fakeCore();
+    core.change(idOf(1), {
+      state: "writing",
+      failureCode: "model.provider_unavailable",
+    });
+    core.change(idOf(2), { state: "done" });
+    await open(core, `?item=${teammateId}`);
+    const looksIn = async (ms: number) => {
+      core.asked.length = 0;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+      return core.asked.filter((call) => call === "threads").length;
+    };
+    await looksIn(0);
+    const waits = await looksIn(waitingMs - 1);
+    core.change(idOf(1), { failureCode: null });
+    await looksIn(1);
+    const written = await looksIn(2 * writingMs);
+    expect({ waits, written }).toStrictEqual({ waits: 0, written: 2 });
   });
 
   it("keeps polling requests quietly after Show earlier requests", async () => {
