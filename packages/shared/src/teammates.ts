@@ -82,9 +82,10 @@ const draftId = id("tmdraft_");
 const name = teammateText(60);
 const role = teammateText(120);
 const subject = teammateText(255);
-/** The longest body a reviewer may copy or send, in code points. */
+const playbook = teammateText(20_000, true);
+/** The longest reply a reviewer may copy or send, without what stands under it, in code points. */
 export const replyTextMax = 20_000;
-const playbook = teammateText(replyTextMax, true);
+const reply = teammateText(replyTextMax, true);
 // An ordinary long mail, whole.
 const task = teammateText(16_000, true);
 const email = z.email().max(254).toLowerCase();
@@ -230,7 +231,7 @@ export const teammateInputs = {
     from: z.email().max(254),
     to: email,
     subject,
-    text: playbook,
+    text: reply,
   }),
   undoSend: decision,
   resolveSend: decision.extend({ outcome: z.enum(["sent", "not_sent"]) }),
@@ -250,7 +251,7 @@ export const teammateInputs = {
   // The whole text on the clipboard: `copyDraft`'s body with the prices or
   // times under it, so longer than one may be.
   confirmCopy: copy.extend({ text: teammateText(40_000, true) }),
-  copyDraft: copy.extend({ body: playbook }),
+  copyDraft: copy.extend({ body: reply }),
 };
 export type Input<K extends keyof typeof teammateInputs> = z.output<
   (typeof teammateInputs)[K]
