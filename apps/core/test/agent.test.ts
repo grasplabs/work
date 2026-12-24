@@ -576,6 +576,29 @@ describe("chat agent turns", () => {
     });
   });
 
+  it("leaves no copy of a chat with Anthropic: each request carries the chat itself", async () => {
+    const { ask, provider } = await newChat(says("Hi."), says("Hi again."));
+
+    await ask("Hi.");
+    await ask("Hi again.");
+
+    expect(
+      provider.requests.map(({ url, headers, body }) => ({
+        path: new URL(url).pathname,
+        thread: z.looseObject({}).parse(body).thread,
+        features: headers.get("anthropic-beta")?.includes("threads") ?? false,
+        first: JSON.stringify(body).includes('"Hi."'),
+      }))
+    ).toStrictEqual(
+      ["Hi.", "Hi again."].map(() => ({
+        path: "/v1/messages",
+        thread: undefined,
+        features: false,
+        first: true,
+      }))
+    );
+  });
+
   it("stops acting for a person who has left", async () => {
     const { personId, provider, ask } = await newChat(says("Hi."));
     await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
