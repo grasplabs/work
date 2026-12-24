@@ -753,7 +753,11 @@ describe("sharing a memory of a person's own", () => {
   });
 
   it("takes a shared memory back while connect can't be reached, for a person with an account of their own connected", async () => {
-    const anna = await signedInApi(idp, "user");
+    const [anna, ben] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    const sales = await teamOf(anna.userId, ben.userId);
     const name = nameOf("Umbrella");
     const { shown } = await ownMemory(
       anna.api,
@@ -761,7 +765,7 @@ describe("sharing a memory of a person's own", () => {
       renewal(name, "Umbrella renews")
     );
     const shared = await anna.api.brainMemories.publish(
-      shareOf(shown, name, "company")
+      shareOf(shown, name, { team: sales })
     );
     if (shared === null) {
       throw new Error("Shared nothing");
