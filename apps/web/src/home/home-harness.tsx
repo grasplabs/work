@@ -669,15 +669,16 @@ export const openHome = async ({
       },
       removeMuteRule: async ({ rule }: { rule: string }) => {
         await Promise.resolve();
-        kept = {
-          preferences: {
-            ...kept.preferences,
-            muteRules: kept.preferences.muteRules.filter(
-              (each) => each !== rule
-            ),
-          },
-          version: kept.version + 1,
-        };
+        const muteRules = kept.preferences.muteRules.filter(
+          (each) => each !== rule
+        );
+        // As core: a rule already gone changes nothing.
+        if (muteRules.length < kept.preferences.muteRules.length) {
+          kept = {
+            preferences: { ...kept.preferences, muteRules },
+            version: kept.version + 1,
+          };
+        }
       },
     },
     apps: { list: async () => await Promise.resolve([]) },
