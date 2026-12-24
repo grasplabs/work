@@ -1,12 +1,14 @@
 import { currentReadMax } from "@grasp-os/brain/contract";
 import type {
   Brain,
+  EntityId,
   MemoriesCursor,
   Memory,
   MemoryId,
   Reader,
 } from "@grasp-os/brain/contract";
 import { firstLineOf } from "@grasp-os/shared/brain-sources";
+import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorName, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -63,7 +65,10 @@ interface MemoryPin {
  * outcome is for core alone, as `erasedForGoodAs` is. */
 export type Pin = Passage | MemoryPin;
 export interface Evidence {
+  /** The first line of a passage's document. */
   title?: string;
+  /** Whom or what a memory is about, by a name this reader may see. */
+  about?: string;
   pin: Pin;
   text: string;
 }
@@ -207,6 +212,34 @@ const memoryResultsOf = async (
   );
   return results;
 };
+
+/** What each of `pins` is about, by a name `reader` may see: one that has none, or can't be read now, goes without. */
+const namesOf = async (
+  store: Brain,
+  reader: Reader,
+  pins: readonly MemoryPin[],
+  about: ReadonlyMap<string, EntityId> | undefined
+): Promise<ReadonlyMap<Candidate, string>> => {
+  const byEntity = Map.groupBy(pins, (pin) => about?.get(pin.memoryId));
+  const named = await Promise.all(
+    [...byEntity].map(async ([entity, group]) => {
+      const found =
+        entity === undefined
+          ? null
+          : await store.readEntity({ entity, reader }).catch(unavailable);
+      const name = found?.name ?? "";
+      return name === "" ? [] : group.map((pin) => [pin, name] as const);
+    })
+  );
+  return new Map(named.flat());
+};
+
+/**
+ * Text as whoever writes from it or checks it reads it. The characters
+ * nobody sees go: they could tell a model what its reviewer can't read. A
+ * pin's digest is of the text with them, as the store has it.
+ */
+const legible = (text: string) => stripIgnorables(text, "emoji");
 
 const pinAccessOf = async (
   env: Env,
@@ -446,19 +479,29 @@ export const companyEvidenceAs = async (
       );
     }
   }
-  const memories = await memoryResultsOf(
-    store,
-    reader,
-    eligible.filter((pin) => pin.kind === "memory"),
-    about
-  );
+  const memoryPins = eligible.filter((pin) => pin.kind === "memory");
+  const [memories, names] = await Promise.all([
+    memoryResultsOf(store, reader, memoryPins, about),
+    namesOf(store, reader, memoryPins, about),
+  ]);
   // Every pin's outcome is settled here, after all reads: a denial takes the
   // place of the text, and what is neither read nor denied is unavailable.
   const deniedNow = await settledAccessOf(env, readerId, reader, pins);
-  return pins.map(
-    (pin) =>
-      deniedNow(pin) ?? results.get(pin) ?? memories.get(pin) ?? "unavailable"
-  );
+  return pins.map((pin) => {
+    const result =
+      deniedNow(pin) ?? results.get(pin) ?? memories.get(pin) ?? "unavailable";
+    if (typeof result === "string") {
+      return result;
+    }
+    const { title, text } = result;
+    const name = names.get(pin);
+    return {
+      pin: result.pin,
+      text: legible(text),
+      ...(title !== undefined && { title: legible(title) }),
+      ...(name !== undefined && { about: legible(name) }),
+    };
+  });
 };
 
 /**

@@ -1595,10 +1595,10 @@ describe("a mail card on Home", slow, () => {
       draft: () => drafted("Hoi Bob,\n\nDe tweede is gratis.\n\nSam"),
     });
     await companyKnows("Hackmanite service plan: the second visit is free.");
-    // A document whose name says what the passage found in it doesn't, and
-    // two reports that say each other's opposite.
+    // A document whose passage doesn't say what its name does, and two
+    // reports that say each other's opposite.
     await companyKnows(
-      `Meerzicht board, private\n\n${"Nothing of note was said here. ".repeat(400)}\n\nA Hackmanite service plan visit takes two hours.`
+      `Zonzicht board, private\n\n${"Nothing of note was said here. ".repeat(400)}\n\nA Hackmanite service plan visit takes two hours.`
     );
     await disputed("Hackmanite service plan", ["Renewing", "Churned"]);
     const person = await signedInApi(idp, "user");
@@ -1652,9 +1652,20 @@ describe("a mail card on Home", slow, () => {
       text,
       earlier,
       ownMails: partOf(asked, "ownMails"),
-      known: JSON.stringify(partOf(asked, "companyKnowledge")).includes(
-        "the second visit is free"
-      ),
+      // Whose word it is and what it is about, for the rules on what may go out.
+      known: z
+        .array(
+          z.object({
+            about: z.string(),
+            outside: z.boolean(),
+            text: z.string(),
+          })
+        )
+        .parse(partOf(asked, "companyKnowledge"))
+        .map(({ text: says, ...told }) => ({
+          ...told,
+          says: says.split(/[.:] /u).at(-1),
+        })),
       // Neither that a colleague wrote, nor what the person's mail was about.
       kept: [
         "haggles",
@@ -1676,12 +1687,23 @@ describe("a mail card on Home", slow, () => {
         { yours: true, text: "The plan has two visits a year." },
       ],
       ownMails: [{ greeting: "Hoi", signOff: "Groetjes,", words: 16 }],
-      known: true,
+      known: [
+        {
+          about: "Hackmanite service plan: the second visit is free.",
+          outside: false,
+          says: "the second visit is free.",
+        },
+        {
+          about: "Zonzicht board, private",
+          outside: false,
+          says: "A Hackmanite service plan visit takes two hours.",
+        },
+      ],
       kept: [],
       reply: "Hoi Bob,\n\nDe tweede is gratis.\n\nSam",
       sources: [
         "Hackmanite service plan: the second visit is free.",
-        "Meerzicht board, private",
+        "Zonzicht board, private",
       ],
       pins: false,
     });

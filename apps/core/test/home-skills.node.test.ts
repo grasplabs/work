@@ -380,7 +380,7 @@ describe("Home's prompts", () => {
       card: { title: hostile },
       calendarFreeSlots: [],
       lookups: [],
-      companyKnowledge: [hostile],
+      companyKnowledge: [{ about: hostile, text: hostile }],
       ownMails: [],
       data: {},
     });
