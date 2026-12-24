@@ -228,6 +228,8 @@ export const teammateInputs = {
   get: key.pick({ teammateId: true }),
   create: setup.extend({
     key: z.uuidv4(),
+    /** Its playbook holds only what the person answered: core writes a whole one from it (core's soul-playbook.ts). */
+    fromAnswers: z.literal(true).optional(),
     ownerId: person.optional(),
     backupId: person.optional(),
   }),

@@ -405,6 +405,7 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
         t`Ask me first: ${when}`,
       ].join("\n"),
       outsideMail: "review" as const,
+      fromAnswers: true as const,
       key,
       ...(owner.userId === you ? {} : { ownerId: owner.userId }),
     };
