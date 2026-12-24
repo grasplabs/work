@@ -1137,10 +1137,9 @@ export const settle = async <T>(run: () => Promise<T>): Promise<Settled<T>> => {
  * settings, only when trying again may fix it (`isRetryable`: a rate
  * limit, a server that took nothing, a timeout); anything else is
  * non-retryable, and stops the run. The engine knows a non-retryable error
- * by its name, so it keeps that name; the step's own error is reported
- * from what the isolate sent (`do`). Either keeps the error's code, which
- * the engine journals with its attempt, so a run's history tells what
- * failed by the same code the run's report does.
+ * by its name, so it keeps that name. Either keeps the error's code, which
+ * the engine journals with its attempt, so a run's history tells by it
+ * what failed.
  */
 export const toStepError = (error: StepError): Error =>
   namedError(

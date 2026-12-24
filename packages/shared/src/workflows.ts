@@ -86,7 +86,7 @@ export const workflowErrors = defineErrorFamily({
   "workflow.idempotency_key_invalid":
     "A workflow's connection calls take their step's own idempotency key (the `idempotencyKey` a side-effect step gets), or none: the platform keeps side effects to once per step and run.",
   // What a step or run failed with when its error named no code of its
-  // own: the audit log and failure reports carry these instead.
+  // own: the audit log and the run's history carry these instead.
   "workflow.step_failed": "A step of this workflow failed.",
   "workflow.run_failed": "This run failed.",
 });

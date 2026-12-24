@@ -583,7 +583,7 @@ export const captureRunRead = async (
     personId: run.invoker.type === "trigger" ? undefined : run.principal,
     sensitive,
     where: { run: run.runId },
-    // As the run's call receipts name it (resource-calls.ts): the
+    // As the run's call receipts name it (call-receipts.ts): the
     // workflow, as a run, is the system's.
     actor: () => ({ type: "system" }),
     // Marked before the Brain is written, so a run whose read may be kept
