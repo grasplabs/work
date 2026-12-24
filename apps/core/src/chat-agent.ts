@@ -93,6 +93,7 @@ import { teammateApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
+import { noUsage } from "./models.ts";
 import { jsonOf } from "./request-body.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
@@ -483,13 +484,19 @@ export const changedConnections = (
   return connected;
 };
 
-/** What another chat of the person's asked in `message` (`questionContent`), if one did. */
-export const handedTextOf = (message: UserMessage): string | undefined =>
+/**
+ * What `questionContent` put in `message` under `tag`, if anything: what its
+ * recall found, or what another chat of the person's asked in it (`handed`).
+ */
+export const runTextOf = (
+  message: UserMessage,
+  tag: "recall" | "handed"
+): string | undefined =>
   typeof message.content === "string"
     ? undefined
     : message.content
         .map((part, index) => runPartOf(part, index))
-        .find((found) => found?.tag === "handed")?.text;
+        .find((found) => found?.tag === tag)?.text;
 
 /** The person's own words of a question, as `questionContent` put them first. */
 export const questionText = (message: UserMessage): string => {
@@ -498,16 +505,6 @@ export const questionText = (message: UserMessage): string => {
   }
   const [first] = message.content;
   return first?.type === "text" ? first.text : "";
-};
-
-/** What the recall `questionContent` put in `message` found, if it recalled. */
-export const recallTextOf = (message: UserMessage): string | undefined => {
-  if (typeof message.content === "string") {
-    return undefined;
-  }
-  return message.content
-    .map((part, index) => runPartOf(part, index))
-    .find((found) => found?.tag === "recall")?.text;
 };
 
 /** What a recall found, as far as `recalledOnce` reads it (brain/search.ts `forModel`). */
@@ -1171,14 +1168,7 @@ const failedResponse = (
   api: model.api,
   provider: model.provider,
   model: model.id,
-  usage: {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  },
+  usage: noUsage,
   stopReason,
   errorMessage,
   timestamp: Date.now(),

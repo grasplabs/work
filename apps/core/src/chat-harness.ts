@@ -110,11 +110,10 @@ import {
   changedConnections,
   questionContent,
   questionText,
-  handedTextOf,
-  recallTextOf,
   relayedStream,
   requestRefusal,
   runPart,
+  runTextOf,
   withhold,
 } from "./chat-agent.ts";
 import { askSoul, SoulAnswered, waitsForAsk } from "./chat-ask-soul.ts";
@@ -181,6 +180,7 @@ import {
   inputTokens,
   modelFailureOf,
   models,
+  noUsage,
 } from "./models.ts";
 import type { AdmittedSession, AgentModel } from "./models.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
@@ -1125,15 +1125,6 @@ export const questionDataOf = (
   };
 };
 
-const noUsage = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  totalTokens: 0,
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-};
-
 /**
  * A question's recall as the chat shows it: a search of the brain the
  * platform made before the first request, its call and its result, as the
@@ -1558,12 +1549,13 @@ const shownOf = (entry: EntryRecord, wentOn: boolean): ShownMessage[] => {
   }
   if (entry.kind === questionKind && message.role === "user") {
     const { recall, ...details } = questionDataOf(entry.data);
-    const recalled = recall === undefined ? undefined : recallTextOf(message);
+    const recalled =
+      recall === undefined ? undefined : runTextOf(message, "recall");
     return [
       {
         message: {
           ...message,
-          content: handedTextOf(message) ?? questionText(message),
+          content: runTextOf(message, "handed") ?? questionText(message),
         },
         ...details,
       },
