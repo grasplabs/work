@@ -5,8 +5,10 @@ import {
   functionArgsMaxBytes,
   functionResultMaxBytes,
   invocationMaxReads,
+  waitedCallWallMs,
 } from "@grasp-os/shared/function-limits";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { commitMaxWrites } from "@grasp-os/shared/stores";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -48,7 +50,9 @@ describe("the limits in the guides", () => {
     expect(limitsIn("server-functions.md")).toStrictEqual({
       "Arguments of one function, as JSON": kib(functionArgsMaxBytes),
       "Result of one function, as JSON": kib(functionResultMaxBytes),
-      "Time for one call, nested functions included": seconds(
+      "Time for one call from a Page or a chat, nested functions included":
+        seconds(waitedCallWallMs),
+      "Time for a streaming action, or for a call from a workflow": seconds(
         platformLimits.serverInvocationWallMs
       ),
       "CPU time of one function": seconds(platformLimits.serverInvocationCpuMs),
@@ -61,6 +65,7 @@ describe("the limits in the guides", () => {
       "Permission requests by one call, nested functions included": count(
         callMaxResourceRequests
       ),
+      "Writes staged by one mutation": count(commitMaxWrites),
     });
   });
 

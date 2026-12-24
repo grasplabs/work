@@ -4,7 +4,10 @@ import {
   isExpectedError,
   requestErrors,
 } from "@grasp-os/shared/errors";
-import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
+import {
+  functionRequestMaxBytes,
+  waitedCallWallMs,
+} from "@grasp-os/shared/function-limits";
 import { functionErrors } from "@grasp-os/shared/functions";
 import type { AppErrorPayload } from "@grasp-os/shared/functions";
 import { readAtMost } from "@grasp-os/shared/http";
@@ -138,9 +141,6 @@ import { routeMember } from "./staff-audit.ts";
 // progress (`streaming: false`), so a lost answer is recovered by its key:
 // the resend, on whichever connection, joins the run under way or answers
 // its receipt, never runs it again.
-
-/** How long a page waits for a function's answer. */
-const pageCallMs = 30_000;
 
 /** The status a refusal before the call answers with. */
 export const statusOf = (code: string): number => {
@@ -585,7 +585,7 @@ const admittedPageCall = async (
     // Checks delivery itself, before the run and again before its answer.
     return await keyedAnswer(env, admittedCall, keyed);
   }
-  const deadline = Date.now() + pageCallMs;
+  const deadline = Date.now() + waitedCallWallMs;
   if (run?.kind === "draft") {
     return await shownAnswer(
       withinFrame(

@@ -523,17 +523,19 @@ A function that works with sample data can reach these bounds with a company's r
 | --- | --- | --- |
 | Arguments of one function, as JSON | 128 KiB | `contract.input_too_large` |
 | Result of one function, as JSON | 256 KiB | `contract.result_too_large` |
-| Time for one call, nested functions included | 60 seconds | `function.deadline_exceeded` |
+| Time for one call from a Page or a chat, nested functions included | 30 seconds | `function.deadline_exceeded` |
+| Time for a streaming action, or for a call from a workflow | 60 seconds | `function.deadline_exceeded` |
 | CPU time of one function | 10 seconds | `function.cpu_exceeded` |
 | Reads, nested calls, and permission requests by one function | 100 | `function.call_limit` |
 | Reads by one call, nested functions included | 256 | `function.read_limit` |
 | Functions nested in one call, at any depth | 64 | `function.call_limit` |
 | Levels of functions nested in each other | 3 | `function.depth_exceeded` |
 | Permission requests by one call, nested functions included | 32 | `function.call_limit` |
+| Writes staged by one mutation | 100 | `data.invalid` |
 
-A permission request is one use of a binding, such as a connector action, a model call, or a Brain read. Staged writes don't count toward the 100.
+A permission request is one use of a binding, such as a connector action, a model call, or a Brain read. Staged writes have their own limit and don't count toward the 100 reads and calls.
 
 - **Read a list with one query.** Looping over 200 IDs with `ctx.db.get` fails after 100 reads. Read them through an index with `take(n)` or `paginate()`.
 - **Return pages.** A list that grows passes 256 KiB sooner or later. Return a page at a time and only the fields the Page shows.
-- **Split an import.** Send its rows in batches that stay under 128 KiB, each to its own mutation call.
-- **Move long work to a workflow.** Work that needs more than a minute, or a request for each of many records, belongs in a [workflow](/guides/workflows#limits).
+- **Split an import.** Send its rows in batches of at most 100 that stay under 128 KiB, each to its own mutation call.
+- **Move long work to a workflow.** Work that needs more than 30 seconds, or a request for each of many records, belongs in a [workflow](/guides/workflows#limits).
