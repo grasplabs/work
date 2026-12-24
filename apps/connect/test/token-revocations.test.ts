@@ -3,7 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { owedForMs } from "../src/revocations.ts";
-import { resealTokens } from "../src/tokens.ts";
+import { accessTokenFor, resealTokens } from "../src/tokens.ts";
 import { connectApp, fakeApps } from "./app-provider.ts";
 import {
   addConnection,
@@ -159,18 +159,23 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
     });
   });
 
-  it("owes the revoke of tokens a renewal stored while the old ones were revoked", async () => {
+  it("owes the revoke of tokens a renewal stored while the old ones were revoked, and revokes those", async () => {
     const person = someone();
     const { connectionId } = await connected(person);
+    let renewed = "";
     const through =
       vi.mocked(globalThis.fetch).getMockImplementation() ?? globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      if (new Request(input, init).url.startsWith(revokeAt)) {
+      if (renewed === "" && new Request(input, init).url.startsWith(revokeAt)) {
         await env.DB.prepare(
-          "UPDATE connection_tokens SET generation = generation + 1 WHERE connection_id = ?"
+          "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
         )
           .bind(connectionId)
           .run();
+        await accessTokenFor(env, connectionId);
+        renewed =
+          apps.issued.findLast((token) => token.startsWith("app-refresh-")) ??
+          "";
       }
       return await through(input, init);
     });
@@ -179,15 +184,25 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
       person,
       connectionId,
     });
+    const kept = await keptOf(connectionId);
+    const liveBefore = apps.holds(renewed);
+    await due(connectionId);
+    await runMaintenance();
 
     expect({
       disconnected,
-      kept: await keptOf(connectionId),
+      kept,
       said: await recorded("connection.disconnect"),
+      liveBefore,
+      liveAfter: apps.holds(renewed),
+      after: await keptOf(connectionId),
     }).toMatchObject({
       disconnected: { revoked: false },
       kept: { status: "disconnected", tokens: 0, owed: true },
       said: [{ detail: { revoked: false, revokePending: true } }],
+      liveBefore: true,
+      liveAfter: false,
+      after: { owed: false },
     });
   });
 
