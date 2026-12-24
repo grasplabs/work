@@ -6,7 +6,7 @@ import {
 import { skillErrors } from "@grasp-os/shared/skills";
 import type { Card } from "@grasp-os/shared/teammates";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -27,7 +27,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
-import { objectSchema } from "./json-workflow-apps.ts";
+import { objectSchema, settles } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { interruptedDb } from "./racing-db.ts";
@@ -293,6 +293,32 @@ const pressed = ({ teammateId, generation, draftId, revision }: Card) => ({
 const outcomeOf = async (...asked: Parameters<typeof shared>) => {
   const { came } = await shared(...asked);
   return came;
+};
+/**
+ * Has the approved reply `desk` holds be due, and says how trying to send it
+ * went. Its own alarm tries, one at a time: run by hand, that alarm would go
+ * off beside it, as it is set again for as long as a reply is due.
+ */
+const triedOnceDue = async (desk: ReturnType<typeof teammateObject>) => {
+  await runInDurableObject(desk, async (_obj, state) => {
+    state.storage.sql.exec(
+      "update drafts set mail_due=1 where mail_due is not null"
+    );
+    await state.storage.setAlarm(1);
+  });
+  return await vi.waitFor(async () => {
+    const { tried, went } = await runInDurableObject(desk, (_obj, state) =>
+      state.storage.sql
+        .exec<{ tried: number; went: string }>(
+          "select mail_due is not 1 and json_extract(mail,'$.state')!='sending' tried,concat_ws(' ',json_extract(mail,'$.state'),json_extract(mail,'$.code')) went from drafts"
+        )
+        .one()
+    );
+    if (tried === 0) {
+      throw new Error("Not tried yet");
+    }
+    return went;
+  }, settles);
 };
 
 /** Ends that `userId` is in the team, and gives it back. */
@@ -649,27 +675,14 @@ describe("a skill that looks things up", () => {
       text: card.body ?? "",
     });
     const desk = teammateObject(env, key.teammateId);
-    /** Tries to send it, as once its time has come; answers how that stands. */
-    const tried = async () => {
-      await runInDurableObject(desk, (_obj, state) => {
-        state.storage.sql.exec(
-          "update drafts set mail_due=0 where mail_due is not null"
-        );
-      });
-      await runDurableObjectAlarm(desk);
-      return await runInDurableObject(desk, (_obj, state) =>
-        state.storage.sql
-          .exec(
-            "select json_extract(mail,'$.state') state,json_extract(mail,'$.code') code from drafts"
-          )
-          .one()
-      );
-    };
-    const [silent, moved] = [await tried(), await tried()];
+    const [silent, moved] = [
+      await triedOnceDue(desk),
+      await triedOnceDue(desk),
+    ];
 
     expect({ silent, moved }).toStrictEqual({
-      silent: { state: "queued", code: null },
-      moved: { state: "refused", code: "teammate.changed" },
+      silent: "queued",
+      moved: "refused teammate.changed",
     });
     await expect(gmail.sent()).resolves.toStrictEqual([]);
   });
@@ -1274,20 +1287,7 @@ describe("a skill that looks things up", () => {
     await regain();
     const sending = await lostAtEach(
       "ask",
-      async () => {
-        await runInDurableObject(desk, (_obj, state) => {
-          state.storage.sql.exec("update drafts set mail_due=1");
-        });
-        await runDurableObjectAlarm(desk);
-        const { went } = await runInDurableObject(desk, (_obj, state) =>
-          state.storage.sql
-            .exec<{ went: string }>(
-              "select concat_ws(' ',json_extract(mail,'$.state'),json_extract(mail,'$.code')) went from drafts"
-            )
-            .one()
-        );
-        return went;
-      },
+      async () => await triedOnceDue(desk),
       async () => await approve(await api.draft(draft))
     );
     const sent = await gmail.sent();
