@@ -10,7 +10,7 @@ import type { CoreConnection } from "../core-connection.ts";
 /** A Soul as a list to choose from shows it. */
 export type Soul = Pick<
   Public,
-  "teammateId" | "name" | "role" | "hue" | "shape"
+  "teammateId" | "name" | "role" | "hue" | "shape" | "variant"
 >;
 
 /** Every Soul that takes work now: none for who has no place among them, as Grasp's staff. */

@@ -145,6 +145,8 @@ const foundBy = (
   return found;
 };
 
+const noPages: FoundPages = { pages: new Map(), ids: new Map() };
+
 /**
  * The pages the web searches of one answer found (`foundBy`), each once, and
  * their short IDs. An ID that two pages share names neither.
@@ -167,6 +169,9 @@ export const webPagesOf = (
     if (!pages.has(url) && url.startsWith("https://")) {
       pages.set(url, page);
     }
+  }
+  if (pages.size === 0) {
+    return noPages;
   }
   return {
     pages,

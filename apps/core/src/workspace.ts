@@ -5,7 +5,7 @@ import type {
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
-import { chatListPage, chatPlanKinds } from "@grasp-os/shared/chat";
+import { chatListPage, chatMakeKinds } from "@grasp-os/shared/chat";
 import type {
   ChatListOptions,
   ChatListUpdate,
@@ -46,12 +46,18 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type {
+  ChatOutcome,
   Routine,
   RoutineInput,
   RoutineNews,
 } from "@grasp-os/shared/routines";
 import type { ChatAbout } from "@grasp-os/shared/subject";
-import { briefItemIdPattern } from "@grasp-os/shared/waiting";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
+import {
+  briefItemIdPattern,
+  teammateChatNewsMs,
+} from "@grasp-os/shared/waiting";
+import type { TeammateChatNews } from "@grasp-os/shared/waiting";
 import {
   and,
   asc,
@@ -79,7 +85,10 @@ import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain/handover-notes.ts";
 import { erasedHomeSources, repeatedChatRequestsAs } from "./brain/index.ts";
 import { turnNotedEvent } from "./brain/origins.ts";
+import { askedBySchema, asksMost, asksOfSchema } from "./chat-ask-soul.ts";
+import type { AskedBy, SoulAsk } from "./chat-ask-soul.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
+import { askedKeyPrefix, ownTurnOf } from "./chat-entries.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
 import type { TurnCapture } from "./chat-harness.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
@@ -194,7 +203,7 @@ const makeOf = ({
   if (makeKind === "agent") {
     return { kind: "agent", toolClasses: makeToolClasses ?? [] };
   }
-  const kind = chatPlanKinds.find((each) => each === makeKind);
+  const kind = chatMakeKinds.find((each) => each === makeKind);
   return kind === undefined ? null : { kind };
 };
 
@@ -355,9 +364,61 @@ const waitingKeyPrefix = "waiting:";
 
 /**
  * A chat whose last turn ended cut off, as `cutOff:<chat>`: what its own
- * object last told (`chatChanged`), for what Home says of a routine's.
+ * object last told (`chatChanged`), for what Home says of it (`#outcomeOf`).
  */
 const cutOffKeyPrefix = "cutOff:";
+
+/**
+ * A chat whose last turn was cut off by what passes by itself, as
+ * `passes:<chat>`: what its own object last told, as `cutOffKeyPrefix`,
+ * for a routine to go on with it (`Routines.cutOff`).
+ */
+const passesKeyPrefix = "passes:";
+
+/**
+ * A chat whose last answer asks its person something, or whose turn waits
+ * on a word of theirs that nothing else lists (`TurnTold.asks`), as
+ * `asks:<chat>`: what its own object last told, as `cutOffKeyPrefix`.
+ */
+const asksKeyPrefix = "asks:";
+
+/**
+ * A chat with a teammate its person asked in, whose end they haven't seen,
+ * or which asks them something still, as `awaited:<chat>`: what their Home
+ * tells of (`teammateChatNews`). Never for a routine's question, whose
+ * routine tells of it, nor for another chat's (chat-ask-soul.ts), which has
+ * the answer.
+ */
+const awaitedKeyPrefix = "awaited:";
+
+/**
+ * A chat another of its person's chats asked for a part of its work
+ * (chat-ask-soul.ts), as `askedBy:<chat>`: which one, in which turn, and
+ * whether that one still waits for it (`AskedBy`).
+ */
+const askedByKeyPrefix = "askedBy:";
+
+/** What a chat asked others for in its latest turn that asked any, as `asksOf:<chat>` (`asksOfSchema`). */
+const asksOfKeyPrefix = "asksOf:";
+
+/**
+ * A chat with a teammate its person asked something in themselves, as
+ * `taken:<chat>`: it is theirs from then on, so no routine goes on with it.
+ */
+const takenKeyPrefix = "taken:";
+
+/** What is kept of each chat beside its row, gone with it. */
+const chatKeyPrefixes = [
+  runningKeyPrefix,
+  waitingKeyPrefix,
+  cutOffKeyPrefix,
+  passesKeyPrefix,
+  asksKeyPrefix,
+  awaitedKeyPrefix,
+  askedByKeyPrefix,
+  asksOfKeyPrefix,
+  takenKeyPrefix,
+] as const;
 
 /**
  * This person's own key for what core keeps of their personal
@@ -452,11 +513,15 @@ export class Workspace extends CoreObject {
       this.#deliverAudit();
     },
     chat: (id) => this.#routineChat(id),
+    cutOff: (id) => this.#cutOffAlone(id),
     startChat: (...started) => {
       this.startChat(...started);
     },
     send: async (...asked) => {
       await this.send(...asked);
+    },
+    goOn: async (chatId, personId, key) => {
+      await this.#goOn(this.#writableChat(chatId, personId), personId, {}, key);
     },
   });
 
@@ -1153,6 +1218,9 @@ export class Workspace extends CoreObject {
         this.#keepRequest("send", key, chat.id);
       }
       this.#settledAsk(chat.id, asked, true);
+      if (ownTurnOf(key) === undefined) {
+        this.#awaitedByPerson(chat);
+      }
     } catch (error) {
       this.#settledAsk(chat.id, asked, false);
       throw error;
@@ -1175,11 +1243,23 @@ export class Workspace extends CoreObject {
     model: Pick<Question, "model" | "effort" | "credential">
   ): Promise<void> {
     const chat = this.#writableChat(chatId, personId);
+    await this.#goOn(chat, personId, model);
+    this.#awaitedByPerson(chat);
+  }
+
+  /** Hands `chat`'s own object a continue, with a routine's `key` for one nobody is there for. */
+  async #goOn(
+    chat: Chat,
+    personId: string,
+    model: Pick<Question, "model" | "effort" | "credential">,
+    key?: string
+  ): Promise<void> {
     await this.#whileTaken(chat.id, async () => {
       await this.#session(chat.id).continueTurn(
         personId,
         listedOf(chat),
-        model
+        model,
+        key
       );
     });
   }
@@ -1198,6 +1278,190 @@ export class Workspace extends CoreObject {
     await this.#whileTaken(chat.id, async () => {
       await this.#session(chat.id).askAgain(personId, listedOf(chat), model);
     });
+    this.#awaitedByPerson(chat);
+  }
+
+  /**
+   * Has the Soul of `ask` do a part of the work of `personId`'s chat `from`,
+   * in a chat of its own (chat-ask-soul.ts), and resolves once it has the
+   * task; refused as `send` refuses one. Once, by its ID, however often it is
+   * asked. It goes on (`again`) only in a chat `from` asked before, and no
+   * longer waits for: a second ask there would hide the first from a stop.
+   * `full` where `from` asked as many as it may (`asksMost`).
+   */
+  async askSoul(
+    personId: string,
+    from: ChatId,
+    ask: SoulAsk
+  ): Promise<"asked" | "full"> {
+    this.#ownPersonal(personId);
+    const { title } = this.#writableChat(from, personId);
+    const { id, chatId, teammateId, turnId } = ask;
+    const about = { kind: "teammate", id: teammateId } as const;
+    const key = `${askedKeyPrefix}${id}`;
+    if (ask.again) {
+      const { subjectId } = this.#writableChat(chatId, personId);
+      const before = this.#askedBy(chatId);
+      if (before?.by !== from || subjectId !== teammateId) {
+        throw agentErrors.create("agent.chat_not_found");
+      }
+      if (!before.over && before.id !== id) {
+        throw agentErrors.create("agent.busy");
+      }
+    }
+    if (!this.#countAsk(from, turnId, id)) {
+      return "full";
+    }
+    if (!ask.again) {
+      const { by } = ask;
+      this.startChat(chatId, personId, { key, title, about, by });
+    }
+    const asked = { by: from, id, over: false };
+    this.#keepAskedBy(chatId, asked);
+    try {
+      await this.send(chatId, personId, { ...ask.question, about }, key);
+      return "asked";
+    } catch (error) {
+      this.#askOver(chatId, asked);
+      throw error;
+    }
+  }
+
+  /** Counts ask `id` of chat `from` in its turn `turnId`, once: false where it asked as many as it may. */
+  #countAsk(from: ChatId, turnId: string, id: string): boolean {
+    const key = `${asksOfKeyPrefix}${from}`;
+    const last = asksOfSchema.safeParse(this.ctx.storage.kv.get(key)).data;
+    const ids = last?.turnId === turnId ? last.ids : [];
+    if (ids.includes(id)) {
+      return true;
+    }
+    if (
+      ids.length >= asksMost.aTurn ||
+      // Of this turn alone: one before it that ended waits for nothing.
+      this.#waitedBy(from).filter((ask) => ids.includes(ask.id)).length >=
+        asksMost.atOnce
+    ) {
+      return false;
+    }
+    this.ctx.storage.kv.put(key, { turnId, ids: [...ids, id] });
+    return true;
+  }
+
+  /** What chat `id` asked other chats and still waits for. */
+  #waitedBy(id: ChatId): { id: string; chatId: ChatId }[] {
+    const kept = this.ctx.storage.kv.list({ prefix: askedByKeyPrefix });
+    return [...kept].flatMap(([key, value]) => {
+      const asked = askedBySchema.safeParse(value).data;
+      return asked?.by === id && !asked.over
+        ? [
+            {
+              id: asked.id,
+              chatId: chatIdSchema.parse(key.slice(askedByKeyPrefix.length)),
+            },
+          ]
+        : [];
+    });
+  }
+
+  /** `from` has the answer of the turn it asked, or waits for it no more: seen, as its person has it there. */
+  soulTaken(
+    personId: string,
+    from: ChatId,
+    { id, chatId }: { id: string; chatId: ChatId }
+  ): void {
+    this.#ownPersonal(personId);
+    if (this.#askOver(chatId, { by: from, id })) {
+      this.markChatRead(chatId, personId);
+    }
+  }
+
+  /** Stops the turn `from` asked and still waits for, as its own was stopped. */
+  async stopAsked(
+    personId: string,
+    from: ChatId,
+    { id, chatId }: { id: string; chatId: ChatId }
+  ): Promise<void> {
+    this.#ownPersonal(personId);
+    const asked = this.#askedBy(chatId);
+    if (asked?.by === from && asked.id === id && !asked.over) {
+      await this.#toSession(chatId, async (session) => {
+        await session.abort(id);
+      });
+      this.#askOver(chatId, asked);
+    }
+  }
+
+  /** Who asked chat `chatId` for a part of its work, if one did. */
+  #askedBy(chatId: ChatId): AskedBy | undefined {
+    return askedBySchema.safeParse(
+      this.ctx.storage.kv.get(`${askedByKeyPrefix}${chatId}`)
+    ).data;
+  }
+
+  #keepAskedBy(chatId: ChatId, asked: AskedBy): void {
+    this.ctx.storage.kv.put(`${askedByKeyPrefix}${chatId}`, asked);
+  }
+
+  /** Keeps that ask `id` of `by` in chat `chatId` is waited for no more: false where it wasn't. */
+  #askOver(chatId: ChatId, { by, id }: Pick<AskedBy, "by" | "id">): boolean {
+    const asked = this.#askedBy(chatId);
+    if (asked?.by !== by || asked.id !== id || asked.over) {
+      return false;
+    }
+    this.#keepAskedBy(chatId, { by, id, over: true });
+    return true;
+  }
+
+  /**
+   * Tells the chat that waits for ask `asked` to look at how it stands, in
+   * the background: it looks by itself too, should this get lost.
+   */
+  #tellAsker({ by, id, over }: AskedBy): void {
+    const personId = personOfWorkspace(this.ctx.id.name);
+    if (
+      over ||
+      personId === undefined ||
+      this.#heldChat(this.#refOf(by)) === undefined
+    ) {
+      return;
+    }
+    this.ctx.waitUntil(
+      (async () => {
+        try {
+          await this.#session(by).soulAnswered(personId, id);
+        } catch (error) {
+          log.warn("chat.asker_untold", { chatId: by, ...errorFields(error) });
+        }
+      })()
+    );
+  }
+
+  /** Stops what chat `id`, being deleted, asked other chats and still waits for. */
+  async #stopAskedBy(id: ChatId, personId: string): Promise<void> {
+    await Promise.all(
+      this.#waitedBy(id).map(async (ask) => {
+        try {
+          await this.stopAsked(personId, id, ask);
+        } catch (error) {
+          // It ends by itself: no reason to keep the other from its deletion.
+          log.warn("chat.soul_not_stopped", {
+            chatId: ask.chatId,
+            ...errorFields(error),
+          });
+        }
+      })
+    );
+  }
+
+  /**
+   * Has its person's Home tell how `chat` ends, where it is with a teammate
+   * (`awaitedKeyPrefix`), and keeps that they asked in it (`takenKeyPrefix`).
+   */
+  #awaitedByPerson({ id, subjectKind }: Chat): void {
+    if (subjectKind === "teammate") {
+      this.ctx.storage.kv.put(`${awaitedKeyPrefix}${id}`, true);
+      this.ctx.storage.kv.put(`${takenKeyPrefix}${id}`, true);
+    }
   }
 
   /**
@@ -1333,10 +1597,7 @@ export class Workspace extends CoreObject {
    * to a chat that waits (`#summaryOf`).
    */
   #isRunning(chatId: ChatId): boolean {
-    return (
-      this.#taking.has(chatId) ||
-      this.ctx.storage.kv.get(`${runningKeyPrefix}${chatId}`) !== undefined
-    );
+    return this.#taking.has(chatId) || this.#marked(runningKeyPrefix, chatId);
   }
 
   /** Whether any chat here shows its turn running (`#isRunning`). */
@@ -1348,17 +1609,18 @@ export class Workspace extends CoreObject {
   /**
    * The chat's `ChatSession` gave its turn up, as it couldn't open the
    * chat for a while (chat-session.ts `#giveUp`): its list shows it no
-   * longer running, nor waiting on its person; the chat shows why, with a
-   * Try again.
+   * longer running, nor waiting on its person, and their Home that it
+   * stopped short; the chat shows why, with a Try again.
    */
   turnLost(chatId: ChatId): void {
-    const kept = [runningKeyPrefix, waitingKeyPrefix]
-      .map((prefix) => `${prefix}${chatId}`)
-      .filter((key) => this.ctx.storage.kv.get(key) !== undefined);
-    for (const key of kept) {
-      this.ctx.storage.kv.delete(key);
+    const kept = [runningKeyPrefix, waitingKeyPrefix].filter((prefix) =>
+      this.#marked(prefix, chatId)
+    );
+    for (const prefix of kept) {
+      this.ctx.storage.kv.delete(`${prefix}${chatId}`);
     }
     if (kept.length > 0) {
+      this.ctx.storage.kv.put(`${cutOffKeyPrefix}${chatId}`, true);
       this.#listChanged(chatId);
     }
   }
@@ -1606,7 +1868,18 @@ export class Workspace extends CoreObject {
           .where(eq(chats.id, chat.id))
           .returning({ id: chats.id })
           .all().length > 0;
-      const turned = told !== undefined && this.#keepTurnTold(chat.id, told);
+      const turned =
+        told !== undefined &&
+        this.#keepTurnTold(chat.id, {
+          ...told,
+          // Told with its turn, or not at all, as when only a title is new.
+          // While the turn waits on a change (`told.waiting` without
+          // `told.asks`), the change's own card stands for it on Home.
+          asks:
+            told.asks === undefined
+              ? undefined
+              : told.asks || (told.waiting !== true && now?.asks === true),
+        });
       return { moved, turned };
     });
     // Its followers are told only of what changed: a message kept while
@@ -1624,6 +1897,17 @@ export class Workspace extends CoreObject {
         this.#leftOrdinary.add(chat.id);
       }
       this.#listChanged(chat.id);
+    }
+    const asked = this.#askedBy(chat.id);
+    if (
+      asked !== undefined &&
+      !this.#marked(runningKeyPrefix, chat.id) &&
+      !this.#marked(waitingKeyPrefix, chat.id)
+    ) {
+      this.#tellAsker(asked);
+    }
+    if (told?.passes === true) {
+      this.ctx.waitUntil(this.#routines.cutOff(chat.id));
     }
     // Room again for what waits to be indexed: read it soon.
     if (behind && !this.#full()) {
@@ -1817,7 +2101,7 @@ export class Workspace extends CoreObject {
    */
   #keepTurnTold(
     chatId: ChatId,
-    { title, running, waiting, cutOff, about, planMode }: TurnTold
+    { title, running, waiting, asks, cutOff, passes, about, planMode }: TurnTold
   ): boolean {
     const bound =
       about === undefined
@@ -1856,7 +2140,7 @@ export class Workspace extends CoreObject {
             .all();
     const kept = (prefix: string, now: boolean | undefined): boolean => {
       const key = `${prefix}${chatId}`;
-      const was = this.ctx.storage.kv.get(key) !== undefined;
+      const was = this.#marked(prefix, chatId);
       if (now === true) {
         this.ctx.storage.kv.put(key, true);
       } else if (now === false) {
@@ -1867,9 +2151,16 @@ export class Workspace extends CoreObject {
     const ran = kept(runningKeyPrefix, running);
     const waited = kept(waitingKeyPrefix, waiting);
     kept(cutOffKeyPrefix, cutOff);
+    kept(passesKeyPrefix, passes);
+    kept(asksKeyPrefix, asks);
     return (
       titled.length > 0 || bound.length > 0 || moded.length > 0 || ran || waited
     );
+  }
+
+  /** Whether what `prefix` says is kept of chat `chatId` (`chatKeyPrefixes`). */
+  #marked(prefix: string, chatId: ChatId): boolean {
+    return this.ctx.storage.kv.get(`${prefix}${chatId}`) !== undefined;
   }
 
   /**
@@ -1880,10 +2171,8 @@ export class Workspace extends CoreObject {
    * shows waiting.
    */
   #summaryOf(chat: Pick<Chat, keyof typeof summaryColumns>): ChatSummary {
-    const waits =
-      this.ctx.storage.kv.get(`${waitingKeyPrefix}${chat.id}`) !== undefined;
-    const told =
-      this.ctx.storage.kv.get(`${runningKeyPrefix}${chat.id}`) !== undefined;
+    const waits = this.#marked(waitingKeyPrefix, chat.id);
+    const told = this.#marked(runningKeyPrefix, chat.id);
     const running = told || (!waits && this.#taking.has(chat.id));
     const waiting = !running && waits;
     return {
@@ -1919,8 +2208,11 @@ export class Workspace extends CoreObject {
    * (`ChatsApi.markRead`), never back: a page that shows less, on another
    * device, leaves it where a newer one put it. The last message they had
    * seen before: 0 for none, null for a chat made before chats kept it,
-   * which counts as read. Only their own chat in Grasp
-   * (`#graspChat`): anyone else's is refused as if there were none.
+   * which counts as read. Once they have seen how it ended, their Home has
+   * no more to tell of it (`awaitedKeyPrefix`): not while its turn runs or
+   * waits, or it asks them something still, nor by a read of less than its
+   * last message. Only their own chat in Grasp (`#graspChat`): anyone else's
+   * is refused as if there were none.
    */
   markChatRead(
     chatId: unknown,
@@ -1941,6 +2233,17 @@ export class Workspace extends CoreObject {
         .where(eq(chats.id, chat.id))
         .run();
       this.#listChanged(chat.id);
+    }
+    const now = this.#chat(chat.id);
+    const { running, waiting, unread } = this.#summaryOf(now);
+    if (
+      !running &&
+      !waiting &&
+      !unread &&
+      this.#outcomeOf(now, false) === null &&
+      (upTo === undefined || latest === null || upTo >= latest)
+    ) {
+      this.ctx.storage.kv.delete(`${awaitedKeyPrefix}${chat.id}`);
     }
     return chat.readUpTo;
   }
@@ -2287,6 +2590,8 @@ export class Workspace extends CoreObject {
     await this.#toSession(id, async (session) => {
       await session.markDeleting();
     });
+    const asked = this.#askedBy(id);
+    await this.#stopAskedBy(id, person.userId);
     await deleteOutside(
       this.env,
       { ref: this.#refOf(id), person, by, producer: "chat" },
@@ -2324,14 +2629,17 @@ export class Workspace extends CoreObject {
       this.#db.delete(chats).where(eq(chats.id, id)).run();
       // Its ID stays taken here for good (`createChat`).
       this.#db.insert(deletedChats).values({ id }).onConflictDoNothing().run();
-      this.ctx.storage.kv.delete(`${runningKeyPrefix}${id}`);
-      this.ctx.storage.kv.delete(`${waitingKeyPrefix}${id}`);
-      this.ctx.storage.kv.delete(`${cutOffKeyPrefix}${id}`);
+      for (const prefix of chatKeyPrefixes) {
+        this.ctx.storage.kv.delete(`${prefix}${id}`);
+      }
       this.#outboxed(by, "chat.deleted", id, { declined: total });
       return true;
     });
     if (!finished) {
       return;
+    }
+    if (asked !== undefined) {
+      this.#tellAsker(asked);
     }
     this.#deliverAudit();
   }
@@ -2396,37 +2704,115 @@ export class Workspace extends CoreObject {
     return this.#routines.news();
   }
 
+  /**
+   * What `personId`'s Home says of their chats with a teammate, each by how
+   * it stands since they last asked in it (`awaitedKeyPrefix`), for
+   * {@link teammateChatNewsMs} after it was last active.
+   */
+  teammateChatNews(personId: string, now = Date.now()): TeammateChatNews[] {
+    this.#ownPersonal(personId);
+    const recent = this.#db
+      .select()
+      .from(chats)
+      .where(
+        and(
+          shownInGrasp(personId),
+          eq(chats.subjectKind, "teammate"),
+          gt(chats.lastAt, new Date(now - teammateChatNewsMs))
+        )
+      )
+      .all();
+    return recent.flatMap((chat) => {
+      if (!this.#marked(awaitedKeyPrefix, chat.id)) {
+        return [];
+      }
+      // One cut off may have shown nothing new since they looked.
+      const unseen =
+        answerUnseen(chat) || this.#marked(cutOffKeyPrefix, chat.id);
+      const state = this.#outcomeOf(chat, unseen);
+      return state === null
+        ? []
+        : [
+            {
+              chatId: chat.id,
+              teammateId: teammateIdSchema.parse(chat.subjectId),
+              title: chat.title,
+              at: chat.lastAt.toISOString(),
+              state,
+            },
+          ];
+    });
+  }
+
   /** Asks for the routines due at `now`: as the alarm goes, and as a test passes its clock. */
   async askRoutines(now: number): Promise<void> {
     await this.#routines.ask(now);
   }
 
-  /**
-   * How chat `id` of a routine stands for its person's Home: unread once
-   * its turn is over and they haven't seen how it ended, its question
-   * alone where nothing answered it.
-   */
-  #routineChat(
-    id: ChatId
-  ): { at: string; unread: boolean; stopped: boolean } | null {
-    const chat = this.#db
+  /** Chat `id`, unless it is gone or being deleted. */
+  #standing(id: ChatId): Chat | undefined {
+    return this.#db
       .select()
       .from(chats)
       .where(and(eq(chats.id, id), notDeleting))
       .get();
+  }
+
+  /**
+   * How chat `id` of a routine stands for its person's Home; nothing to
+   * tell once they asked in it themselves, which `teammateChatNews` tells.
+   */
+  #routineChat(id: ChatId): { at: string; state: ChatOutcome | null } | null {
+    const chat = this.#standing(id);
     if (chat === undefined) {
       return null;
     }
-    const { lastAt, running, waiting, archived } = this.#summaryOf(chat);
+    // Its question alone where nothing answered it.
     const last = chat.lastAnswerId ?? chat.lastMessageId ?? 0;
     return {
-      at: lastAt,
-      unread:
-        !running && !waiting && !archived && last > (chat.readUpTo ?? last),
-      stopped:
-        chat.lastAnswerId === null ||
-        this.ctx.storage.kv.get(`${cutOffKeyPrefix}${id}`) !== undefined,
+      at: chat.lastAt.toISOString(),
+      state: this.#marked(awaitedKeyPrefix, id)
+        ? null
+        : this.#outcomeOf(chat, last > (chat.readUpTo ?? last)),
     };
+  }
+
+  /**
+   * Whether chat `id` stands cut off by what passes by itself, its person
+   * neither having asked in it (`takenKeyPrefix`) nor archived it.
+   */
+  #cutOffAlone(id: ChatId): boolean {
+    const chat = this.#standing(id);
+    return (
+      chat !== undefined &&
+      this.#marked(passesKeyPrefix, id) &&
+      !this.#marked(takenKeyPrefix, id) &&
+      !this.#isRunning(id) &&
+      !this.#summaryOf(chat).archived
+    );
+  }
+
+  /**
+   * How `chat` stands for its person's Home: null while it runs, once they
+   * archived it or have seen how it ended (not `unseen`), and while it
+   * waits on a change of theirs to decide, which Home lists by itself. What
+   * else it asks them stays there until they answered, seen or not.
+   */
+  #outcomeOf(chat: Chat, unseen: boolean): ChatOutcome | null {
+    const { running, waiting, archived } = this.#summaryOf(chat);
+    if (running || archived) {
+      return null;
+    }
+    const stopped =
+      !waiting &&
+      (chat.lastAnswerId === null || this.#marked(cutOffKeyPrefix, chat.id));
+    if (!stopped && this.#marked(asksKeyPrefix, chat.id)) {
+      return "asks";
+    }
+    if (waiting || !unseen) {
+      return null;
+    }
+    return stopped ? "stopped" : "done";
   }
 
   /** A pending deletion already withdraws a private chat from learning. */

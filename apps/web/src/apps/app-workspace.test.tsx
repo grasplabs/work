@@ -130,11 +130,15 @@ const wrote = (times: number): ChatWork[] => [
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-// The chat's thread and the Code view, which each load on their own
-// (`lazy`) with their Markdown and highlighting: fetched while this file
+// The chat's thread, the Code view and the App's plan, which each load on
+// their own (`lazy`) with their Markdown and highlighting: fetched while this file
 // loads, before any hook or test runs, so none of the time one is given goes
 // to it, however busy the machine is.
-await Promise.all([import("../chat/thread.tsx"), loadAppCode()]);
+await Promise.all([
+  import("../chat/thread.tsx"),
+  import("./app-plan-view.tsx"),
+  loadAppCode(),
+]);
 
 /** The tab's slot for the App's chat, which Grasp's chat shows here. */
 const deskSlot = slotOf({ kind: "app", id: "invoice-desk" });

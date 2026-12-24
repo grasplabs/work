@@ -1,7 +1,9 @@
 import { teammateMailPrefix } from "@grasp-os/shared/connect";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
+import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { Card, Mailbox, Slot } from "@grasp-os/shared/teammates";
+import type { Mailbox, Slot } from "@grasp-os/shared/teammates";
 
 import { signedHomeCall } from "./bindings.ts";
 import {
@@ -11,7 +13,7 @@ import {
   sendActionOf,
 } from "./home-calls.ts";
 import { refuse } from "./teammate-access.ts";
-import type { Receipt } from "./teammate-delivery.ts";
+import type { Outcome, Receipt } from "./teammate-delivery.ts";
 
 /** A new message: Home's own action for Outlook only answers one. */
 const mailAction = (mailbox: Pick<Mailbox, "provider">) =>
@@ -62,16 +64,6 @@ export const mailboxOf = async (
     )?.mailbox ?? refuse("mailbox_unavailable")
   );
 };
-
-/** The message a card's reply is, as its reviewer reads it. */
-export const messageOf = ({
-  subject,
-  body,
-  block,
-}: Pick<Card, "subject" | "body" | "block">) => ({
-  subject,
-  text: [body, block].filter(Boolean).join("\n\n"),
-});
 
 /**
  * Of the times a reply offered, those `text` may still name: any figure in
@@ -146,24 +138,39 @@ export const sendMail = async (
 };
 
 /**
- * Whether connect kept a refusal of the very send `receipt` names. One that
- * is missing, expired or still under way is never evidence of a refusal.
+ * What connect kept of the very send `receipt` names; undefined while it is
+ * still under way or connect can't be asked. Only its own record says that
+ * it was sent, or refused: one that is missing or expired says neither.
  */
-export const wasRefused = async (
+export const outcomeOf = async (
   env: Env,
   personId: string | null,
   receipt: Receipt | null
-): Promise<boolean> => {
+): Promise<Outcome | undefined> => {
   if (personId === null || receipt === null) {
-    return false;
+    return { state: "unknown" };
   }
   const { connectionId, press: idempotencyKey } = receipt;
   const call = { connectionId, action: mailAction(receipt), idempotencyKey };
-  const { capability } = await signedHomeCall(
-    env,
-    { authority: homeAuthority(personId), connectionId, press: true },
-    call
-  );
-  const result = await env.CONNECT.heldOutcome({ ...call, capability });
-  return result.state === "failed" && result.reason === "connect.action_failed";
+  try {
+    const { capability } = await signedHomeCall(
+      env,
+      { authority: homeAuthority(personId), connectionId, press: true },
+      call
+    );
+    const result = await env.CONNECT.heldOutcome({ ...call, capability });
+    if (result.state === "sending") {
+      return undefined;
+    }
+    if (result.state === "done") {
+      return { state: "sent" };
+    }
+    return result.state === "failed" &&
+      result.reason === "connect.action_failed"
+      ? { state: "refused", code: "teammate.send_refused" }
+      : { state: "unknown" };
+  } catch (error) {
+    log.warn("teammate.send_unread", errorFields(error));
+    return isExpectedError(error) ? { state: "unknown" } : undefined;
+  }
 };

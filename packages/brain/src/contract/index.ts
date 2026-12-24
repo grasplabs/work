@@ -656,9 +656,10 @@ export interface Brain {
    * source's older version stays readable once a newer one is added.
    * With `about`, one about another entity now is left out too, and one
    * retired is answered only as history of that entity. Each with
-   * what it rests on and the entities it is about and
-   * relates to now (`ReadableMemory`). A pinned placement is returned
-   * in the requested ids only while both resolve to those cards.
+   * what it rests on, the entities it is about and
+   * relates to now, and the name it gave its subject (`ReadableMemory`).
+   * A pinned placement is returned in the requested ids only while both
+   * resolve to those cards.
    */
   readableMemories: (
     request: ReadableMemoriesRequest

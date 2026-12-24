@@ -3,11 +3,13 @@ import { Markdown } from "@grasp-os/ui/components/markdown";
 
 import { answerParts } from "../chat/answer-parts.ts";
 import { AnswerLinks } from "../chat/answer-words.tsx";
+import { DocumentCard, documentsIn } from "../chat/document-card.tsx";
 import { citedAnswer, webPagesOf } from "../chat/web-citations.ts";
 import { Citations } from "../chat/web-sources.tsx";
 
 // A Soul's answer read on a card, with the chat's own hands: its words
-// without what it said between its steps, the pages it cites and its links.
+// without what it said between its steps, the pages it cites, its links and
+// the documents it wrote.
 // In a file of its own, as Home loads the drawing of Markdown only with an
 // answer to show (home-notice-body.tsx).
 
@@ -25,18 +27,20 @@ export const HomeAnswer = ({
     [],
     new Map(results.map((result) => [result.callId, result]))
   );
-  const { text, citations } = citedAnswer(
-    body,
-    webPagesOf(replies, results),
-    false
-  );
+  const found = webPagesOf(replies, results);
+  const { text, citations } = citedAnswer(body, found, false);
   return (
-    <Citations value={citations}>
-      <AnswerLinks>
-        <Markdown headingLevel={3} live="off" size="sm">
-          {text}
-        </Markdown>
-      </AnswerLinks>
-    </Citations>
+    <>
+      <Citations value={citations}>
+        <AnswerLinks>
+          <Markdown headingLevel={3} live="off" size="sm">
+            {text}
+          </Markdown>
+        </AnswerLinks>
+      </Citations>
+      {documentsIn(replies, results).map((document) => (
+        <DocumentCard document={document} found={found} key={document.title} />
+      ))}
+    </>
   );
 };

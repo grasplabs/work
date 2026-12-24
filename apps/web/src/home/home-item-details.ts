@@ -46,6 +46,7 @@ export type DetailedItem = Extract<
       | "droppedEvents"
       | "appMessage"
       | "routine"
+      | "teammateChat"
       | "signInAgain"
       | "skillShare"
       | "bindingApproval";
@@ -266,6 +267,9 @@ export const itemDetails = (item: DetailedItem): ItemDetails => {
     }
     case "routine": {
       return routine(item);
+    }
+    case "teammateChat": {
+      return { paragraphs: [], facts: [] };
     }
     case "stoppedSchedule": {
       return {

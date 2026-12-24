@@ -36,6 +36,7 @@ const draftOf = (n: number): TeammateDraftItem["draft"] => ({
   name: "Ada",
   hue: "leaf",
   shape: "oval",
+  variant: null,
   starter: "answers",
   ownerId: "user-1",
   ownerName: null,
@@ -142,10 +143,12 @@ const wayTo = (n: number) => [
   `/teammates?item=${draftOf(n).teammateId}&draft=draft-${n}`,
 ];
 
-/** The Send button that can be pressed. */
+/** The Send button once it can be pressed: while the mailbox is read it is there, held as `aria-disabled` alone. */
 const send = () =>
   [...document.querySelectorAll("button")].find(
-    ({ textContent, disabled }) => textContent.trim() === "Send" && !disabled
+    (button) =>
+      button.textContent.trim() === "Send" &&
+      button.getAttribute("aria-disabled") !== "true"
   );
 
 describe(HomeDraftBody, () => {
