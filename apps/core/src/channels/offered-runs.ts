@@ -5,7 +5,6 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { chatWorkflowOffers } from "../db/core/schema.ts";
 import { inertInMessage } from "./inert.ts";
-import { countSignal } from "./signals.ts";
 import { channelLocales, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 
@@ -68,7 +67,7 @@ export const tellOfferedRunEnd = async (
     }
     // What posts brings the Chat SDK and Slack's client, which core loads
     // when first used, not with every run (GRA-1349).
-    const [{ postableLine }, { channelPoster }] = await Promise.all([
+    const [{ postableLine }, { channelPoster, postLine }] = await Promise.all([
       import("./cards.tsx"),
       import("./poster.ts"),
     ]);
@@ -82,14 +81,8 @@ export const tellOfferedRunEnd = async (
       // The workflow's name as the line shows it, inert (inert.ts).
       const workflow = inertInMessage(platform)(offer.workflowName);
       const said = say(line, localeOf(offer.locale), { workflow });
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        await poster.post(postableLine(platform, said));
-      } catch (error) {
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        await countSignal(env, platform, "send_failed");
-        throw error;
-      }
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await postLine(env, platform, poster, postableLine(platform, said));
     }
   } catch (error) {
     log.warn("channel.run_end_untold", {

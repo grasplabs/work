@@ -6,9 +6,8 @@ import { slackRefusalCode, slackUninstalled } from "./slack-refusals.ts";
 import { slackAdapter } from "./slack.ts";
 import { teamsAdapter } from "./teams.ts";
 
-// What Stephen says outside a request of the platform's own (an answer, a
-// run that ended, a question carried on with) is posted through here, to
-// any platform.
+// An answer, a run's end and a question carried on with are posted through
+// here, on the platform they belong to.
 
 /**
  * Where an answer goes: a conversation it can post and type in. A Chat
@@ -68,4 +67,22 @@ export const channelPoster = async (
       await adapter.startTyping(threadId);
     },
   };
+};
+
+/**
+ * Posts `line` in `conversation`, counted as not sent when `platform`
+ * refuses it. Throws what posting threw.
+ */
+export const postLine = async (
+  env: Env,
+  platform: ChatChannel,
+  conversation: Conversation,
+  line: string | PostableCard
+): Promise<void> => {
+  try {
+    await conversation.post(line);
+  } catch (error) {
+    await countSignal(env, platform, "send_failed");
+    throw error;
+  }
 };

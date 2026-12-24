@@ -20,7 +20,7 @@ import {
 } from "./connect-own.ts";
 import type { ChannelMessage } from "./door.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
-import { channelPoster } from "./poster.ts";
+import { channelPoster, postLine } from "./poster.ts";
 import type { Conversation } from "./poster.ts";
 import { sortRequest } from "./request-sorting.ts";
 import { countAnswered, countSignal } from "./signals.ts";
@@ -667,7 +667,7 @@ export const carryOnAfterConnecting = async (
   const { platform, threadId } = kept;
   try {
     const poster = await channelPoster(env, platform, threadId);
-    await poster.post(say("connectedOwn", kept.locale));
+    await postLine(env, platform, poster, say("connectedOwn", kept.locale));
     // Only ever kept from their direct message (`offerConnectOwn`).
     const ref = await channelThreadOf(env, {
       userId,

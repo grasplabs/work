@@ -27,6 +27,7 @@ import {
   onGroupRoster,
   post,
   reached,
+  uninstalledFor,
   watched,
 } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
@@ -98,6 +99,14 @@ const consented = (flow: URL, subject: string) => ({
 
 /** `who`'s object id, as their sign-in keeps it. */
 const oidOf = (who: Member): string => who.teams.aadObjectId;
+
+/** What Teams didn't take so far, as Stephen's counts have it. */
+const unsentInTeams = async () => {
+  const { results } = await env.DB.prepare(
+    "SELECT signal, sum(count) AS count FROM channel_signals WHERE platform = 'teams' AND signal IN ('send_failed', 'uninstalled') GROUP BY signal ORDER BY signal"
+  ).all();
+  return results;
+};
 
 describe("a member's own Microsoft 365, from a chat app", setUpTime, () => {
   it("is offered on one card a day when they have none, with a link that carries nothing of theirs", async () => {
@@ -190,6 +199,26 @@ describe("a member's own Microsoft 365, from a chat app", setUpTime, () => {
       },
       { timeout: 20_000 }
     );
+  });
+
+  it("counts the line that they connected as not sent, once the app was uninstalled", async () => {
+    const ann = await member(idp, says("I can't see your calendar yet."));
+    await post(messageFrom(ann.teams, { text: "What's on my calendar?" }));
+    await uninstalledFor(ann.teams);
+    const before = await unsentInTeams();
+
+    await backFromProvider(
+      ann.session,
+      consented(await started(ann), oidOf(ann))
+    );
+
+    expect({ before, after: await unsentInTeams() }).toStrictEqual({
+      before: [],
+      after: [
+        { signal: "send_failed", count: 1 },
+        { signal: "uninstalled", count: 1 },
+      ],
+    });
   });
 
   it("carries nothing on when someone else finishes the flow, or the account isn't theirs", async () => {
