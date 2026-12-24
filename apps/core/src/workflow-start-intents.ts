@@ -202,33 +202,36 @@ const startAsApp = async (
     authority,
     alias,
     { args: request.args, key: request.key },
-    notedOf(agent),
-    and(
-      agent === null
-        ? undefined
-        : agentAllowedSql(appId, authority.onBehalfOf, agent),
-      request.kind === "commit"
-        ? sql`CAST(unixepoch('subsec') * 1000 AS INTEGER) < ${request.endsAt}`
-        : undefined
-    ),
-    requireGoing,
-    agent,
-    // The App's files the person may read as the start is decided: for a
-    // commit's start, at its dispatch, never as it committed (GRA-976).
-    appVersion === undefined
-      ? undefined
-      : appStartFiles(
-          env,
-          authority.onBehalfOf,
-          appId,
-          async () => await loadRelease(env, appId, appVersion),
-          {
-            kind: request.kind,
-            agent: agent?.agentId ?? null,
-          }
-        ),
-    lastDecision,
-    request.kind === "commit" ? "intent" : "start"
+    {
+      agent,
+      noted: notedOf(agent),
+      requires: and(
+        agent === null
+          ? undefined
+          : agentAllowedSql(appId, authority.onBehalfOf, agent),
+        request.kind === "commit"
+          ? sql`CAST(unixepoch('subsec') * 1000 AS INTEGER) < ${request.endsAt}`
+          : undefined
+      ),
+      beforeAdmit: requireGoing,
+      // The App's files the person may read as the start is decided: for a
+      // commit's start, at its dispatch, never as it committed (GRA-976).
+      files:
+        appVersion === undefined
+          ? undefined
+          : appStartFiles(
+              env,
+              authority.onBehalfOf,
+              appId,
+              async () => await loadRelease(env, appId, appVersion),
+              {
+                kind: request.kind,
+                agent: agent?.agentId ?? null,
+              }
+            ),
+      lastDecision,
+      refusalAudit: request.kind === "commit" ? "intent" : "start",
+    }
   );
 };
 
