@@ -1543,6 +1543,10 @@ msgstr "{name} est de nouveau connecté. Grasp le lira lors de sa prochaine lect
 msgid "{name} is declined"
 msgstr "{name} est refusé"
 
+#: src/home/home-item-text.ts
+msgid "{name} is done"
+msgstr "{name} a terminé"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is empty"
 msgstr "Le champ {name} est vide"
@@ -1699,7 +1703,7 @@ msgstr "Il manque encore à {name} : {missing}"
 
 #: src/home/home-item-text.ts
 msgid "{name} stopped before it was done"
-msgstr "{name} s’est arrêtée avant la fin"
+msgstr "{name} n’a pas terminé"
 
 #: src/frame/ui-words.tsx
 msgid "{name} uploaded."
@@ -1716,6 +1720,10 @@ msgstr "{name} était en pause à ce moment-là."
 #: src/home/home-item-text.ts
 msgid "{name} was switched off"
 msgstr "{name} a été désactivée"
+
+#: src/teammates/draft-body.tsx
+msgid "{name} writes this as soon as that is resolved."
+msgstr "{name} l’écrira dès que ce sera réglé."
 
 #: src/teammates/draft-body.tsx
 msgid "{name}, {when}"
@@ -2742,6 +2750,10 @@ msgstr "Un nouveau fichier est créé dans un espace de stockage partagé"
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Un nouvel enregistrement commence par"
+
+#: src/chat/soul-card.tsx
+msgid "A new Soul: {name}"
+msgstr "Un nouveau Soul : {name}"
 
 #: src/onboarding/people-add.tsx
 msgid "A new team"
@@ -9553,6 +9565,7 @@ msgid "Dismiss"
 msgstr "Fermer"
 
 #: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
 msgctxt "a draft nobody will use"
 msgid "Dismiss"
 msgstr "Écarter"
@@ -13600,6 +13613,7 @@ msgstr "Heures pas encore connues"
 msgid "How {about} is compared"
 msgstr "Comment {about} est comparé"
 
+#: src/chat/soul-card.tsx
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "Comment {name} travaille"
@@ -16041,6 +16055,10 @@ msgstr "Principal"
 #: src/settings/ai-providers.tsx
 msgid "Main model"
 msgstr "Modèle principal"
+
+#: src/chat/soul-card.tsx
+msgid "Make {name}"
+msgstr "Créer {name}"
 
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
@@ -18936,6 +18954,10 @@ msgstr "Une fois que l’équipe de Grasp a planifié le jour avec vous"
 msgid "Once it has a version, it can be copied."
 msgstr "Dès qu'elle a une version, elle peut être copiée."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Once the whole company has this skill, a Soul may tell a customer the lines that start with > word for word. The rest it says in its own words."
+msgstr "Une fois que toute l’entreprise a ce skill, un Soul peut dire à un client les lignes qui commencent par > mot pour mot. Le reste, il le dit avec ses propres mots."
+
 #: src/brain/opportunity-assessments.tsx
 msgid "Once you publish an improved version, you can track its runs here apart from version {linked}."
 msgstr "Une fois une version améliorée publiée, vous pourrez suivre ses exécutions ici séparément de la version {linked}."
@@ -19229,6 +19251,7 @@ msgstr "Ouvrir {app}"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/picture-view.tsx
+#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19553,6 +19576,10 @@ msgstr "ou"
 msgctxt "between two rules"
 msgid "or"
 msgstr "ou"
+
+#: src/chat/soul-card.tsx
+msgid "Or say in the chat what should be different."
+msgstr "Ou dites dans le chat ce qui doit changer."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -24869,6 +24896,10 @@ msgctxt "a skill's miniature sheet"
 msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
 
+#: src/teammates/sources.tsx
+msgid "Skill: {name}"
+msgstr "Skill : {name}"
+
 #: src/brain/skills-page.tsx
 #: src/chat/mentions.tsx
 #: src/connections/app-page.tsx
@@ -25010,6 +25041,10 @@ msgstr "Quelqu’un l’a modifié entre-temps. Regardez à nouveau son historiq
 #: src/error-words.ts
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Quelqu’un a modifié ces données en même temps. Réessayez."
+
+#: src/chat/soul-card.tsx
+msgid "Someone checks each mail to people outside the company."
+msgstr "Quelqu’un vérifie chaque e-mail destiné à des personnes extérieures à l’entreprise."
 
 #: src/error-words.ts
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."
@@ -26774,6 +26809,10 @@ msgstr "Le modèle d’IA est occupé."
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "Le modèle d’IA est occupé. Réessayez dans quelques minutes."
+
+#: src/teammates/draft-body.tsx
+msgid "The AI model isn’t answering right now."
+msgstr "Le modèle d’IA ne répond pas pour le moment."
 
 #: src/error-words.ts
 msgid "The AI model isn't responding, probably because of an outage. Try again later."

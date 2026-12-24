@@ -86,11 +86,13 @@ describe("the definitions' published JSON Schemas", () => {
     expect(
       [
         soul,
+        { ...soul, shape: "mountain", variant: 7 },
+        { ...soul, variant: -1 },
         { ...soul, $schema: appSchemaUrl },
         { ...soul, ownerId: "u" },
         { ...soul, starter: "other" },
       ].map((value) => valid(soulSchemaUrl, value))
-    ).toStrictEqual([true, false, false, false]);
+    ).toStrictEqual([true, true, false, false, false, false]);
   });
 
   it("accept a definition of their kind", () => {

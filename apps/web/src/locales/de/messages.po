@@ -1543,6 +1543,10 @@ msgstr "{name} ist wieder verbunden. Grasp liest es bei seinem nächsten täglic
 msgid "{name} is declined"
 msgstr "{name} ist abgelehnt"
 
+#: src/home/home-item-text.ts
+msgid "{name} is done"
+msgstr "{name} ist fertig"
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} is empty"
 msgstr "{name} ist leer"
@@ -1716,6 +1720,10 @@ msgstr "{name} war zu diesem Zeitpunkt pausiert."
 #: src/home/home-item-text.ts
 msgid "{name} was switched off"
 msgstr "{name} wurde ausgeschaltet"
+
+#: src/teammates/draft-body.tsx
+msgid "{name} writes this as soon as that is resolved."
+msgstr "{name} schreibt das, sobald das behoben ist."
 
 #: src/teammates/draft-body.tsx
 msgid "{name}, {when}"
@@ -2742,6 +2750,10 @@ msgstr "Eine neue Datei wird in einem geteilten Laufwerk erstellt"
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Ein neuer Datensatz beginnt mit"
+
+#: src/chat/soul-card.tsx
+msgid "A new Soul: {name}"
+msgstr "Ein neuer Soul: {name}"
 
 #: src/onboarding/people-add.tsx
 msgid "A new team"
@@ -9553,6 +9565,7 @@ msgid "Dismiss"
 msgstr "Schließen"
 
 #: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
 msgctxt "a draft nobody will use"
 msgid "Dismiss"
 msgstr "Verwerfen"
@@ -13600,6 +13613,7 @@ msgstr "Stunden noch nicht bekannt"
 msgid "How {about} is compared"
 msgstr "Wie {about} verglichen wird"
 
+#: src/chat/soul-card.tsx
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "So arbeitet {name}"
@@ -16041,6 +16055,10 @@ msgstr "Hauptmenü"
 #: src/settings/ai-providers.tsx
 msgid "Main model"
 msgstr "Hauptmodell"
+
+#: src/chat/soul-card.tsx
+msgid "Make {name}"
+msgstr "{name} erstellen"
 
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
@@ -18936,6 +18954,10 @@ msgstr "Sobald das Grasp-Team den Tag mit Ihnen geplant hat,"
 msgid "Once it has a version, it can be copied."
 msgstr "Sobald sie eine Version hat, kann sie kopiert werden."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Once the whole company has this skill, a Soul may tell a customer the lines that start with > word for word. The rest it says in its own words."
+msgstr "Sobald das ganze Unternehmen diesen Skill hat, darf ein Soul die Zeilen, die mit > beginnen, einem Kunden Wort für Wort sagen. Den Rest sagt er in eigenen Worten."
+
 #: src/brain/opportunity-assessments.tsx
 msgid "Once you publish an improved version, you can track its runs here apart from version {linked}."
 msgstr "Sobald du eine verbesserte Version veröffentlichst, kannst du ihre Ausführungen hier getrennt von Version {linked} verfolgen."
@@ -19229,6 +19251,7 @@ msgstr "{app} öffnen"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/picture-view.tsx
+#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19553,6 +19576,10 @@ msgstr "oder"
 msgctxt "between two rules"
 msgid "or"
 msgstr "oder"
+
+#: src/chat/soul-card.tsx
+msgid "Or say in the chat what should be different."
+msgstr "Oder sagen Sie im Chat, was anders sein soll."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -24869,6 +24896,10 @@ msgctxt "a skill's miniature sheet"
 msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
 
+#: src/teammates/sources.tsx
+msgid "Skill: {name}"
+msgstr "Skill: {name}"
+
 #: src/brain/skills-page.tsx
 #: src/chat/mentions.tsx
 #: src/connections/app-page.tsx
@@ -25010,6 +25041,10 @@ msgstr "Jemand hat es inzwischen geändert. Sehen Sie sich den Verlauf noch einm
 #: src/error-words.ts
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Jemand hat diese Daten gleichzeitig geändert. Versuchen Sie es erneut."
+
+#: src/chat/soul-card.tsx
+msgid "Someone checks each mail to people outside the company."
+msgstr "Jede E-Mail an Personen außerhalb des Unternehmens wird von jemandem geprüft."
 
 #: src/error-words.ts
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."
@@ -26774,6 +26809,10 @@ msgstr "Das KI-Modell ist ausgelastet."
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "Das KI-Modell ist ausgelastet. Versuchen Sie es in ein paar Minuten noch einmal."
+
+#: src/teammates/draft-body.tsx
+msgid "The AI model isn’t answering right now."
+msgstr "Das KI-Modell antwortet gerade nicht."
 
 #: src/error-words.ts
 msgid "The AI model isn't responding, probably because of an outage. Try again later."

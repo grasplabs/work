@@ -128,6 +128,7 @@ import { SecretRequestCard } from "./secret-request-card.tsx";
 import { useSendFlight } from "./send-flight.ts";
 import { readingFileOf, signOf } from "./sign.ts";
 import type { WorkState } from "./sign.ts";
+import { pendingSoul, SoulCard, soulOf } from "./soul-card.tsx";
 import { SoulLine, SoulLineRoom } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
@@ -1009,9 +1010,10 @@ const answerRow = (
 });
 
 /**
- * `message` as the thread draws it: without the questions (`askedOf`) or
- * the plan (`plannedOf`) the tool refused, which asked and proposed
- * nothing. Any other is the message itself, which the rows find again by it.
+ * `message` as the thread draws it: without the questions (`askedOf`), the
+ * plan (`plannedOf`) or the Soul (`soulOf`) the tool refused, which asked
+ * and proposed nothing. Any other is the message itself, which the rows
+ * find again by it.
  */
 const withoutRefused = (
   message: Answer,
@@ -1019,14 +1021,20 @@ const withoutRefused = (
 ): Answer => {
   const asked = askedOf(message, messages);
   const planned = plannedOf(message, messages);
-  if (asked === message.asked && planned === message.planned) {
+  const soul = soulOf(message, messages);
+  if (
+    asked === message.asked &&
+    planned === message.planned &&
+    soul === message.soul
+  ) {
     return message;
   }
-  const { asked: _asked, planned: _planned, ...reply } = message;
+  const { asked: _asked, planned: _planned, soul: _soul, ...reply } = message;
   return {
     ...reply,
     ...(asked === undefined ? {} : { asked }),
     ...(planned === undefined ? {} : { planned }),
+    ...(soul === undefined ? {} : { soul }),
   };
 };
 
@@ -1502,6 +1510,8 @@ interface AnswerContext extends StepContext {
   build: ThreadBuild | undefined;
   /** The plan waiting for the person, by its call. */
   waiting: string | undefined;
+  /** The Soul waiting for the person's yes, by the message that proposed it. */
+  soulWaiting: number | undefined;
   /** What Build it made of each plan, by the call that proposed it. */
   built: ReadonlyMap<string, ChatBuilt>;
   /** What an App's plan cards do, in its chat; none elsewhere. */
@@ -1513,7 +1523,7 @@ interface AnswerContext extends StepContext {
 /** What the thread gives an answer's row, which adds what is the row's own. */
 type RowContext = Omit<AnswerContext, "card" | "results" | "running">;
 
-/** What follows a stored reply: the plan, App plan or connector cards it proposed. */
+/** What follows a stored reply: the plan, App plan, Soul or connector cards it proposed. */
 const AnswerAfter = ({
   reply,
   context,
@@ -1529,6 +1539,7 @@ const AnswerAfter = ({
   if (
     reply.secretRequest === undefined &&
     reply.planned === undefined &&
+    reply.soul === undefined &&
     appPlan === undefined &&
     proposals.length === 0
   ) {
@@ -1556,6 +1567,14 @@ const AnswerAfter = ({
           chatId={context.chatId}
           plan={reply.planned}
           waiting={context.waiting === reply.planned.callId}
+        />
+      )}
+      {reply.soul === undefined ? null : (
+        <SoulCard
+          chatId={context.chatId}
+          messageId={reply.id}
+          soul={reply.soul}
+          waiting={context.soulWaiting === reply.id}
         />
       )}
     </MessageAfter>
@@ -2980,6 +2999,7 @@ export const ChatThread = ({
       : thinkingStep;
   // The plan that waits for the person, if one does.
   const waiting = pendingCard(messages, running)?.callId;
+  const soulWaiting = pendingSoul(messages, running, readOnly);
   // What every answer is drawn from, and all that one at rest is. It goes to
   // the rows as it is: spread in `ownOf`, the React Compiler would make it
   // anew for each word, and with it every row.
@@ -2996,6 +3016,7 @@ export const ChatThread = ({
     readOnly,
     built,
     waiting,
+    soulWaiting,
     thinkingOnly: false,
     opening: false,
     workingLabel: "",

@@ -131,6 +131,7 @@ export interface Row {
   starter: Public["starter"];
   hue: Public["hue"];
   shape: Public["shape"];
+  variant: Public["variant"];
   owner_name: string | null;
   backup_name: string | null;
   calendar: number;
@@ -158,6 +159,7 @@ export const publicOf = (row: Row): Public => ({
   starter: row.starter,
   hue: row.hue,
   shape: row.shape,
+  variant: row.variant,
   ownerName: row.owner_name,
   offersTimes:
     row.starter === "demos" && row.state === "active" && !!row.calendar,
@@ -557,10 +559,16 @@ const setupFromBlueprint = async (env: Env, id: string): Promise<Setup> => {
   } = await readSoul(stored);
   return { ...setup, outsideMail: "off" };
 };
+/**
+ * Makes `by` the teammate `input` says, once by its key: asked again, the
+ * same one answers. Refused (`teammate.conflict`) for a key that made
+ * another before, unless that one `stands`, whatever this asks.
+ */
 export const createProfile = async (
   env: Env,
   by: Identity,
-  input: Input<"create"> | Input<"createFromBlueprint">
+  input: Input<"create"> | Input<"createFromBlueprint">,
+  stands = false
 ) => {
   const db = drizzle(env.DB);
   const request = await digest(env, ["create", by.userId, input.key]);
@@ -632,6 +640,7 @@ export const createProfile = async (
           role: setup.role,
           hue: setup.hue,
           shape: setup.shape,
+          variant: setup.variant,
           starter: setup.starter,
           outsideMail: setup.outsideMail,
           erasureFloor: 0,
@@ -650,7 +659,7 @@ export const createProfile = async (
       return refuse(present === undefined ? "not_found" : "forbidden");
     }
   }
-  if (row.create_hash !== hash) {
+  if (!stands && row.create_hash !== hash) {
     return refuse("conflict");
   }
   return profileOf(
@@ -695,18 +704,12 @@ const handoverAt = (transfer: boolean, state: Row["state"]) => {
   }
   return state === "active" ? null : undefined;
 };
-const interruptedBy = (row: Row, profile: Profile, outsideMail: string) => {
-  if (
-    row.owner_id !== profile.ownerId ||
-    profile.state === "paused" ||
-    row.role !== profile.role
-  ) {
-    return "all";
-  }
-  return outsideMail !== row.outside_mail && outsideMail === "off"
-    ? "outside"
-    : null;
-};
+/**
+ * Whether what is being written has to begin again. One that may no longer
+ * go outside finds that out by itself (`#write`, teammate.ts).
+ */
+const interruptedBy = (row: Row, { ownerId, role, state }: Profile) =>
+  row.owner_id !== ownerId || row.role !== role || row.state !== state;
 /**
  * The edges of whom a change names, and of the owner it puts to work again:
  * someone suspended since they were named never keeps the others from pausing
@@ -748,7 +751,7 @@ export const changeProfile = async (
   if (backupId !== null && backupId === ownerId) {
     return refuse("invalid");
   }
-  const { name, role, hue, shape, outsideMail } =
+  const { name, role, hue, shape, variant, outsideMail } =
     "profile" in input
       ? input.profile
       : { ...row, outsideMail: row.outside_mail };
@@ -759,13 +762,14 @@ export const changeProfile = async (
       role === row.role,
       hue === row.hue,
       shape === row.shape,
+      variant === row.variant,
       outsideMail === row.outside_mail,
       state === row.state,
       ownerId === row.owner_id,
       backupId === row.backup_id,
     ].every(Boolean)
   ) {
-    return { profile: profileOf(row, user), interrupt: null };
+    return { profile: profileOf(row, user), interrupt: false };
   }
   const edges = await newEdges(env, row, { ownerId, backupId, state });
   await checkAddresses(env, row.id, edges);
@@ -788,6 +792,7 @@ export const changeProfile = async (
         role,
         hue,
         shape,
+        variant,
         outsideMail,
         generation: input.generation + 1,
         updatedAt: Date.now(),
@@ -807,7 +812,7 @@ export const changeProfile = async (
     await live(env, user, { teammateId: row.id }),
     user
   );
-  return { profile, interrupt: interruptedBy(row, profile, outsideMail) };
+  return { profile, interrupt: interruptedBy(row, profile) };
 };
 export const eraseProfile = async (
   env: Env,
@@ -872,6 +877,7 @@ export const eraseProfile = async (
           name: null,
           hue: null,
           shape: null,
+          variant: null,
           role: null,
           starter: null,
           outsideMail: null,

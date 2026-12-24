@@ -13,6 +13,7 @@ import { defineErrorFamily } from "./errors.ts";
 import type { HeldStart } from "./held-starts.ts";
 import type { HomeBriefEntry, HomePrepared } from "./home-preferences.ts";
 import { identifierMaxLength, identifierSchema } from "./ids.ts";
+import type { ChatId } from "./ids.ts";
 import type {
   AppMessageNotification,
   EventsDroppedNotification,
@@ -25,7 +26,7 @@ import type {
 import type { PageLanguage } from "./page-limits.ts";
 import { grantReviewSchema } from "./permissions.ts";
 import type { Permission } from "./permissions.ts";
-import type { RoutineNews } from "./routines.ts";
+import type { ChatOutcome, RoutineNews } from "./routines.ts";
 import type { SkillShare } from "./skills.ts";
 import type { Card, Decision, Public } from "./teammates.ts";
 
@@ -263,7 +264,7 @@ export interface TeammateHandoverItem extends ItemBase {
   verdicts: [];
   teammate: Pick<
     Public,
-    "teammateId" | "name" | "hue" | "shape" | "starter" | "ownerId"
+    "teammateId" | "name" | "hue" | "shape" | "variant" | "starter" | "ownerId"
   > & {
     generation: number;
     /** Only the new owner sees the count, once pending erasures are complete. */
@@ -276,7 +277,7 @@ export interface TeammateDraftItem extends ItemBase {
   draft: Decision &
     Pick<
       Public,
-      "name" | "hue" | "starter" | "shape" | "ownerId" | "ownerName"
+      "name" | "hue" | "starter" | "shape" | "variant" | "ownerId" | "ownerName"
     > &
     Pick<
       Card,
@@ -288,20 +289,38 @@ export interface TeammateDraftItem extends ItemBase {
       failure: Card["failure"];
     };
 }
-/** A routine of the person's that answered, or couldn't ask: gone once they open its chat. */
+/** A Soul's face beside what it answered; null once it is gone. */
+type Face = Pick<
+  Public,
+  "teammateId" | "name" | "hue" | "shape" | "variant" | "starter"
+> | null;
+/** A routine of the person's that answered, asks something, or couldn't ask: gone once they open its chat. */
 export interface RoutineItem extends ItemBase {
   kind: "routine";
   verdicts: never[];
   routine: RoutineNews;
-  /** Its Soul's face; null once it is gone. */
-  teammate: Pick<
-    Public,
-    "teammateId" | "name" | "hue" | "shape" | "starter"
-  > | null;
+  teammate: Face;
+}
+/** How a chat the person asked a Soul in stands since they left it. */
+export interface TeammateChatNews {
+  chatId: ChatId;
+  teammateId: Public["teammateId"];
+  title: string;
+  /** When it was last active (ISO 8601). */
+  at: string;
+  state: ChatOutcome;
+}
+/** A chat of the person's with a Soul that ended, or asks something: gone once they open it. */
+export interface TeammateChatItem extends ItemBase {
+  kind: "teammateChat";
+  verdicts: never[];
+  chat: TeammateChatNews;
+  teammate: Face;
 }
 export type WaitingItem =
   | TeammateDraftItem
   | RoutineItem
+  | TeammateChatItem
   | TeammateHandoverItem
   | HeldWriteItem
   | UnknownOutcomeItem
@@ -379,6 +398,7 @@ const dismissibleKinds = [
   "appMessage",
   "brief",
   "routine",
+  "teammateChat",
 ] as const satisfies readonly WaitingKind[];
 export const dismissibleWaitingKinds: ReadonlySet<WaitingKind> = new Set(
   dismissibleKinds

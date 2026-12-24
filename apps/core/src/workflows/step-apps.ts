@@ -246,9 +246,14 @@ const teammatesOf = async (
   );
   return new Map(
     asked.flatMap(([alias, { teammate }]) =>
-      found.flatMap(({ teammateId, name, hue, shape }) =>
+      found.flatMap(({ teammateId, name, hue, shape, variant }) =>
         teammateId === teammate
-          ? [[alias, { kind: "teammate", teammateId, name, hue, shape }]]
+          ? [
+              [
+                alias,
+                { kind: "teammate", teammateId, name, hue, shape, variant },
+              ],
+            ]
           : []
       )
     )

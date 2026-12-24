@@ -187,6 +187,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           role: row.role,
           hue: row.hue,
           shape: row.shape,
+          variant: row.variant,
           outsideMail: row.outside_mail,
           starter: row.starter,
           playbook: book.body,
@@ -227,6 +228,8 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           bookVersion: 0,
           suggestTimes: setup.starter === "demos",
           check,
+          // Whoever asked waits for it: nothing stops it but its own time.
+          signal: new AbortController().signal,
         });
         if (!proof.body) {
           return refuse("unavailable");

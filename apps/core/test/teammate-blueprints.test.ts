@@ -79,6 +79,7 @@ describe("Company Soul blueprints", () => {
         role: setup.role,
         hue: setup.hue,
         shape: setup.shape,
+        variant: setup.variant,
         starter: setup.starter,
         ...shared,
       };
@@ -104,6 +105,8 @@ describe("Company Soul blueprints", () => {
       expect(copy).toMatchObject({
         teammateId: replay.teammateId,
         ownerId: colleague.userId,
+        shape: setup.shape,
+        variant: setup.variant,
         generation: 1,
         calendar: "none",
         management: {
@@ -279,6 +282,7 @@ describe("Company Soul blueprints", () => {
           role: setup.role,
           hue: setup.hue,
           shape: setup.shape,
+          variant: setup.variant,
           outsideMail: "review",
         },
       })
@@ -467,12 +471,13 @@ describe("Company Soul blueprints", () => {
     const provider = await fakeProvider(
       says(
         JSON.stringify({
+          asks: [],
           body: "Please share the details.",
           language: "en",
           cited: [],
           usedSlots: [],
           lines: [],
-          missing: null,
+          uncounted: [],
           noReplyReason: null,
         })
       )
@@ -502,6 +507,18 @@ describe("Company Soul blueprints", () => {
       description: "Writes short replies.",
       playbook: "Keep it short. 👩\u200D💻 ❤\uFE0F",
     });
+    // An edition shared before a Soul could have a made look says no number.
+    const before = await env.DB.prepare(
+      "UPDATE blueprints SET definition=json_remove(definition,'$.variant') WHERE id=? RETURNING definition"
+    )
+      .bind(id)
+      .first<string>("definition");
+    await env.DB.prepare("UPDATE blueprints SET definition_hash=? WHERE id=?")
+      .bind(await sha256Hex(before ?? ""), id)
+      .run();
+    await expect(
+      api.blueprints.create({ blueprint: id, key: crypto.randomUUID() })
+    ).resolves.toMatchObject({ shape: setup.shape, variant: null });
   });
 
   it("rejects known credentials, unlisted fields and outdated definitions", async () => {

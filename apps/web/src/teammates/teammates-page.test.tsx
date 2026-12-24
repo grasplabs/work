@@ -79,6 +79,7 @@ const ada: Public = {
   role: "Customer questions",
   hue: "leaf",
   shape: "oval",
+  variant: null,
   starter: "answers",
   ownerId: anna.userId,
   ownerName: anna.name,
@@ -231,6 +232,7 @@ const fakeCore = () => {
   /** The person's own mailboxes, off where none may send, and what they had core send. */
   let own: readonly Mailbox[] | "off" = boxes;
   const sends: Input<"approveSend">[] = [];
+  const updates: Input<"update">[] = [];
   const called = async (call: Call) => {
     asked.push(call);
     await held.get(call);
@@ -394,6 +396,14 @@ const fakeCore = () => {
       const { revision } = cardOf(draftId);
       return change(draftId, { state: "writing", revision: revision + 1 });
     },
+    dismissDraft: async ({ draftId }) => {
+      await called("dismissDraft");
+      return change(draftId, {
+        state: "dismissed",
+        settled: { by: anna, at },
+        actions: ["undoDraft"],
+      });
+    },
     undoDraft: async ({ draftId }) => {
       await called("undoDraft");
       return settle(draftId, null);
@@ -436,8 +446,9 @@ const fakeCore = () => {
         { state: "done", settled: { by: anna, at } }
       );
     },
-    update: async () => {
+    update: async (input) => {
       await called("update");
+      updates.push(input);
       return profile;
     },
   };
@@ -449,6 +460,7 @@ const fakeCore = () => {
     held,
     redrafts,
     sends,
+    updates,
     change,
     settle,
     move,
@@ -1316,6 +1328,30 @@ describe("teammates", () => {
     });
   });
 
+  it("says what a reply that isn't written yet waits for, and lets it be dismissed", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      state: "writing",
+      body: null,
+      actions: ["dismissDraft"],
+      failureCode: "model.provider_unavailable",
+    });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("The AI model isn’t answering right now.");
+    });
+    core.change(idOf(1), { failureCode: "teammate.paused" });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain("This Soul is paused.");
+    });
+    expect(pageText()).not.toContain("Ada is writing…");
+    await press("Dismiss");
+    await until(() => {
+      expect(namesOf("output")).toContain("Dismissed");
+    });
+  });
+
   it("lets no one finish a quote on a copy of what it said before", async () => {
     const core = fakeCore();
     const { readAgain } = await open(core, at1);
@@ -1578,6 +1614,36 @@ describe("teammates", () => {
     await until(() => {
       expect(buttonsNamed("Let Olga Park check")).toHaveLength(0);
     });
+  });
+
+  it("keeps the figure a Soul was made with as it is renamed, until another shape is chosen", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({ ...profile, variant: 7 });
+    await open(core, at1);
+    await openDetails();
+    await until(() => {
+      expect(inputOf("Name")?.value).toBe("Ada");
+    });
+    await writeIn(inputOf("Name"), "Mira");
+    await press("Save");
+    await until(() => {
+      expect(core.updates).toHaveLength(1);
+    });
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('input[type="radio"][aria-label="Cloud"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await press("Save");
+    await until(() => {
+      expect(core.updates).toHaveLength(2);
+    });
+    expect(core.updates).toMatchObject([
+      { profile: { name: "Mira", shape: "oval", variant: 7 } },
+      { profile: { shape: "cloud", variant: null } },
+    ]);
   });
 
   it("asks before leaving only while a name or look is changed", async () => {

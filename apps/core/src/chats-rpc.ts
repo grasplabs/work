@@ -48,6 +48,8 @@ import { routineSchema } from "@grasp-os/shared/routines";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { chatAboutSchema } from "@grasp-os/shared/subject";
 import type { ChatAbout } from "@grasp-os/shared/subject";
+import { soulYesSchema } from "@grasp-os/shared/teammates";
+import type { SoulMade, SoulYes } from "@grasp-os/shared/teammates";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
@@ -81,6 +83,7 @@ import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import type { Subscription } from "./subscription.ts";
+import { refuse, rightsOf } from "./teammate-access.ts";
 import {
   createWorkflowResource,
   requireWorkflowRole,
@@ -154,6 +157,14 @@ const refOf = (userId: string, chatId: ChatId): ChatRef => ({
  * waits on one write at a time, or a few on a card a page drew before.
  */
 const heldDecisionsMax = 8;
+
+/** Refuses `person` a Soul of their own, as `teammates.create` does (teammates-rpc.ts). */
+const requireSoulMaker = async (env: Env, person: Identity): Promise<void> => {
+  const { canCreate } = await rightsOf(env, person.userId);
+  if (person.staff || person.guest || !canCreate) {
+    refuse("forbidden");
+  }
+};
 
 /**
  * `person`'s `decision` on a write held for them in their chat `chat`,
@@ -458,8 +469,8 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   /**
    * Makes chat `chatId`, which `start` names, unless that start made it
-   * already: its builder role, and whether its person may chat with the
-   * teammate it is with, checked only for a new one, before it is made, so
+   * already: whether its person may make what it came to make, and chat
+   * with the teammate it is with, checked only for a new one, before it is made, so
    * a refused start leaves no chat behind. That teammate, where it was
    * checked here, so the question that starts the chat needn't again.
    */
@@ -475,7 +486,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     if (await chats.chatStartedWith(chatId, person.userId, start.key)) {
       return undefined;
     }
-    if (start.make !== undefined) {
+    if (start.make?.kind === "soul") {
+      await requireSoulMaker(this.#env, person);
+    } else if (start.make !== undefined) {
       requireBuilder(person);
     }
     const about =
@@ -1299,6 +1312,22 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         id,
         approve,
         timeZone
+      );
+    });
+  }
+
+  async makeSoul(chatId: string, yes: SoulYes): Promise<SoulMade> {
+    return await withPerson(this.#check, async (person) => {
+      const said = soulYesSchema.safeParse(yes);
+      if (!said.success) {
+        throw agentErrors.create("agent.invalid_request");
+      }
+      await requireSoulMaker(this.#env, person);
+      const chat = await this.#ownChat(person.userId, chatId);
+      // Safe to ask again: one message makes one Soul.
+      return await callObject(
+        async () =>
+          await chatSession(this.#env, chat).makeSoul(person, said.data)
       );
     });
   }

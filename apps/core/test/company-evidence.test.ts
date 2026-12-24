@@ -296,6 +296,47 @@ describe("company evidence", () => {
     });
   });
 
+  it("says whom a fact is about, by a name the company may know, and what a reader can see of it alone", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const unseen = "\u{E0070}\u{E0061}\u{E0079}\u200B";
+    await add(`Kunzite price${unseen} list\nKunzite costs${unseen} €30.`);
+    await saveStatus(`Kunzite${unseen}`, "Renewing", {
+      kind: "writer",
+      writer: "crm",
+    });
+    const known = [
+      {
+        title: "Kunzite price list",
+        text: "Kunzite price list Kunzite costs €30.",
+      },
+      { about: "Kunzite", text: "Kunzite is Renewing" },
+    ];
+    const evidence = await read(userId, "Kunzite");
+    const nameless = await readCompanyEvidence(
+      {
+        ...env,
+        BRAIN_STORE: namespaceFailing(
+          env.BRAIN_STORE,
+          "readEntity",
+          () => true
+        ),
+      },
+      userId,
+      "Kunzite"
+    );
+
+    expect(evidence).toMatchObject(known);
+    // Read again by its pin: the digest is of the text as it was added.
+    await expect(check(userId, evidence)).resolves.toStrictEqual({
+      state: "current",
+      evidence,
+    });
+    // A name that can't be read now takes no fact along.
+    expect(nameless.map(({ about, text }) => ({ about, text }))).toStrictEqual(
+      known.map(({ text }) => ({ about: undefined, text }))
+    );
+  });
+
   it("keeps a memory through an edit that still says its quote, and not one that drops it", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const { source, version } = await add("Halite is Renewing");
