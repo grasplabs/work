@@ -3,8 +3,8 @@ import type { LinkToSend } from "@grasp-os/shared/onboarding";
 import { toCsv } from "../csv.ts";
 
 // The links the company's admin sends themselves, from what core gives
-// (`onboarding.links()`): which are out, which are new since they last
-// took some, and the list they take. Pure.
+// (`onboarding.links()`): someone's whole link, and the links as a CSV
+// file. Pure.
 
 /** Someone's whole link, on this page's address. */
 export const fullLink = (path: string, origin: string): string =>

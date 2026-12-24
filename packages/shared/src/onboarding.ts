@@ -351,8 +351,8 @@ export interface OnboardingView {
    */
   mailSends: boolean;
   /**
-   * The domain Grasp's mail comes from (`MAIL_FROM`'s address), for the
-   * admin to let through their mail filter; null while no sender is set.
+   * The domain Grasp's mail comes from (`MAIL_FROM`'s address), as the
+   * admin is told it; null while no sender is set.
    */
   mailDomain: string | null;
   /** What holds Grasp's mail back now; null while nothing does. */

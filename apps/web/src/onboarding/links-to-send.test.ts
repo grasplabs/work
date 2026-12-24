@@ -4,18 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { linksCsv } from "./links-to-send.ts";
 
-const link = (
-  person: string,
-  out: boolean,
-  fresh: boolean,
-  name = person
-): LinkToSend => ({
+const link = (person: string, out: boolean, name = person): LinkToSend => ({
   person,
   name,
   team: "Sales",
   email: "",
   path: out ? interviewPagePath : null,
-  fresh,
+  fresh: false,
   mailFailed: false,
 });
 
@@ -23,7 +18,7 @@ describe("the links the admin takes", () => {
   it("go into a spreadsheet as text, never as a formula, and without links not out", () => {
     expect(
       linksCsv(
-        [link("a", true, true, "=HYPERLINK(1)"), link("b", false, false)],
+        [link("a", true, "=HYPERLINK(1)"), link("b", false)],
         "https://acme.test",
         ["Name", "Email", "Team", "Link"]
       )

@@ -38,13 +38,6 @@ interface Kept {
   version: number;
   progress: InterviewProgress;
   /**
-   * The interview as core is known to hold it: as it opened, then as each
-   * save core kept, once what was to be approved with it was approved too.
-   * What the page shows as done (where a line goes) is read from this,
-   * never from `progress`, which holds what was asked for (GRA-1987).
-   */
-  held: InterviewProgress;
-  /**
    * The stay whose save is on its way (`stay`), or null: one of an earlier
    * stay, still on its way, holds up no save of this one.
    */
@@ -151,7 +144,6 @@ const askedToTakePart = new Set([
 const heldForNotice = (mine: Kept, message: string): void => {
   mine.toRead = true;
   mine.progress = { ...mine.progress, told: false };
-  mine.held = { ...mine.held, told: false };
   setSaveState({ state: "refused", message });
 };
 
@@ -176,7 +168,6 @@ const nextSave = (mine: Kept): { id: string; save: number } => {
  */
 const takenOver = (mine: Kept, progress: InterviewProgress): void => {
   mine.progress = progress;
-  mine.held = progress;
   mine.completed ||= progress.person === "completed";
   mine.dirty = false;
   mine.again = false;
@@ -223,9 +214,6 @@ const saveOnce = async (mine: Kept): Promise<void> => {
   mine.version = answer.version;
   if (answer.saved) {
     mine.completed ||= sent.person === "completed";
-    if (!mine.approving) {
-      mine.held = sent;
-    }
     if (mine.dirty) {
       notify();
     } else {
@@ -252,7 +240,6 @@ const scheduleSave = (mine: Kept, ms: number): void => {
 
 /** Tells core they approve the facts read back, as kept now: each at its revision. */
 const approveOnce = async (mine: Kept): Promise<void> => {
-  const approving = mine.progress;
   const asked = mine.approvals;
   const { stay } = mine;
   /** This approval answered: settled, unless a later one was asked for meanwhile. */
@@ -297,7 +284,6 @@ const approveOnce = async (mine: Kept): Promise<void> => {
   settled();
   mine.failed = 0;
   if (answer.approved) {
-    mine.held = approving;
     setSaveState({ state: "saved" });
     return;
   }
@@ -539,7 +525,6 @@ export const holdInterview = ({
     kind,
     version,
     progress: progress ?? freshProgress,
-    held: progress ?? freshProgress,
     saving: null,
     sending: Promise.resolve(),
     completed: progress?.person === "completed",

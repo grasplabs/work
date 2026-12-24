@@ -284,8 +284,8 @@ const DayField = ({
     });
   });
   // The picker keeps typed text it can't take, marked, and the day before it; it says so only by its
-  // mark, until Damsko's DatePicker tells a page itself. Gone, as when the later teams are not
-  // planned after all, the field holds nothing up.
+  // mark, until Damsko's DatePicker tells a page itself. Gone, as when a day's
+  // tile is picked instead, the field holds nothing up.
   useEffect(() => {
     const at = box.current;
     const watch = new MutationObserver(() => {

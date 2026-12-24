@@ -76,9 +76,6 @@ import { useCore } from "../use-core.ts";
 /** The suites whose directory the company step offers, in order. */
 const directorySuites = directorySuiteSchema.options;
 
-/** Which list of steps a kept place counts in: core keeps the place by the screens' names, this browser only the message. */
-const keptSteps = 3;
-
 const readKept = (userId: string): Kept => {
   try {
     const raw: unknown = JSON.parse(
@@ -96,7 +93,7 @@ const readKept = (userId: string): Kept => {
 };
 
 const keepSetup = (userId: string, kept: Kept): void => {
-  writeKept(keptKey(userId), { ...kept, steps: keptSteps });
+  writeKept(keptKey(userId), kept);
 };
 
 /**
