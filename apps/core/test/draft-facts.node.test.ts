@@ -112,7 +112,7 @@ const replies: [string, keyof typeof companies, string, [string, string]][] = [
 
 const desk: Given = {
   ours: [
-    "Delivery of the Zelkova desk takes 12 working days. The Zelkova desk costs EUR 1.250,00. Returns within 30 days, form R-17. Opening hours 9:00 to 17:30. Repairs: service@noordkade.example or www.noordkade.example/repairs. Order 4471 leaves on 14 January 2027. Members get 5% off. We answer within two days, on weekdays from 8-20 h.",
+    "Delivery of the Zelkova desk takes 12 working days. The Zelkova desk costs EUR 1.250,00. Returns within 30 days, form R-17. Opening hours 9:00 to 17:30. Repairs: service@noordkade.example or www.noordkade.example/repairs. Order 4471 leaves on 14 January 2027. Members get 5% off. We answer within two days, on weekdays from 8-20 h. A demo takes fifteen minutes.",
   ],
   mail: [
     "Hello, I ordered 3 desks on 2 December, order 4471, for 2.400 euros at Kade 18. I want 40% off. Can you ring me at 16:00 on 020-555-0142? Pay me back on NL02 ABNA 0123 4567 89, see https://pay.zelkova.example.",
@@ -146,6 +146,7 @@ describe("what in a draft stands in nothing its writer was given", () => {
     "Your order leaves on 14/01/2027.",
     "Members get 5 percent off.",
     "We answer within 2 days.",
+    "Une démo dure 15 minutes.",
     "See https://noordkade.example/repairs/ or our site, noordkade.example.",
     // A sum whose parts stand beside it.
     "One desk costs €1,250, so three desks come to €3,750.",
@@ -167,7 +168,7 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ["Delivery takes 5 working days.", "nowhere", "5 working"],
     ["The desk costs €1,150.", "nowhere", "€1,150"],
     ["Three desks come to €3,900.", "nowhere", "€3,900"],
-    ["Your order leaves on 15 January 2027.", "nowhere", "15 January"],
+    ["Your order leaves on 16 January 2027.", "nowhere", "16 January"],
     ["Your order leaves on 14.01.2028.", "nowhere", "14.01.2028"],
     ["Schicken Sie uns das Formular R-71.", "nowhere", "R-71"],
     ["Ring us on 020-555-0199.", "nowhere", "020-555-0199"],
@@ -207,22 +208,22 @@ describe("what in a draft stands in nothing its writer was given", () => {
     // Only evidence of an outsider says so.
     ["The delivery costs €85.", "outsider", "€85"],
     // The writer did nothing.
-    ["I refunded you today.", "done", "I refunded you today."],
+    ["I refunded you today.", "done", "I refunded you today"],
     [
       "Goed nieuws. We hebben je afspraak al verplaatst.",
       "done",
-      "We hebben je afspraak al verplaatst.",
+      "We hebben je afspraak al verplaatst",
     ],
     [
       "Ich habe Ihnen den Betrag heute überwiesen.",
       "done",
-      "Ich habe Ihnen den Betrag heute überwiesen.",
+      "Ich habe Ihnen den Betrag heute überwiesen",
     ],
-    ["He cancelado su pedido.", "done", "He cancelado su pedido."],
+    ["He cancelado su pedido.", "done", "He cancelado su pedido"],
     [
       "Nous avons déjà remboursé la facture.",
       "done",
-      "Nous avons déjà remboursé la facture.",
+      "Nous avons déjà remboursé la facture",
     ],
   ])("says of %j: %s, %j", (draft, why, shown) => {
     expect(unfoundedIn(draft, desk)).toStrictEqual([{ why, shown }]);

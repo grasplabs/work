@@ -1,4 +1,5 @@
 import { stripIgnorables } from "@grasp-os/shared/chat";
+import type { Note } from "@grasp-os/shared/teammates";
 
 import { destination } from "./home-mail-facts.ts";
 
@@ -176,14 +177,14 @@ const factsOf = (text: string): Fact[] => {
   return facts;
 };
 
-/** The numbers people write out, from two to twelve: "one" is an article too. */
+/** The numbers people write out, from two on: "one" is an article too, and French writes seventeen to nineteen as two words. */
 const written = new Map(
   [
-    "two three four five six seven eight nine ten eleven twelve",
-    "zwei drei vier fünf sechs sieben acht neun zehn elf zwölf",
-    "twee drie vier vijf zes zeven acht negen tien elf twaalf",
-    "dos tres cuatro cinco seis siete ocho nueve diez once doce",
-    "deux trois quatre cinq six sept huit neuf dix onze douze",
+    "two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty",
+    "zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn zwanzig",
+    "twee drie vier vijf zes zeven acht negen tien elf twaalf dertien veertien vijftien zestien zeventien achttien negentien twintig",
+    "dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte",
+    "deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize - - - vingt",
   ].flatMap((words) =>
     words.split(" ").map((word, at): [string, number] => [word, at + 2])
   )
@@ -247,11 +248,11 @@ const between = String.raw`(?:[\s,]+[\p{L}\p{N}'’€$£%.-]+){0,8}?`;
 /** "I refunded you", in five languages: a teammate only writes, so it did nothing of the kind. */
 const saysDone = new RegExp(
   [
-    String.raw`(?:I|we)(?:['’]ve| have)?(?:\s+(?:just|already|now|also))?\s+(?<en>refunded|paid|sent|booked|scheduled|cancell?ed|changed|updated|added|ordered|reserved|registered|transferred|moved|created|fixed|arranged)`,
-    String.raw`(?:ik heb|heb ik|we hebben|wij hebben|hebben we|hebben wij)${between}[\s,]+(?<nl>terugbetaald|betaald|overgemaakt|verstuurd|gestuurd|geboekt|ingepland|geannuleerd|gewijzigd|aangepast|toegevoegd|besteld|gereserveerd|ingeschreven|verplaatst|geregeld|aangemaakt)`,
-    String.raw`(?:ich habe|habe ich|wir haben|haben wir)${between}[\s,]+(?<de>erstattet|bezahlt|überwiesen|gesendet|geschickt|gebucht|eingeplant|storniert|geändert|angepasst|hinzugefügt|bestellt|reserviert|angemeldet|verschoben|erledigt|angelegt)`,
-    String.raw`(?:he|hemos)\s+(?<es>devuelto|reembolsado|pagado|transferido|enviado|reservado|programado|cancelado|cambiado|modificado|añadido|pedido|registrado|movido|arreglado|creado)`,
-    String.raw`(?:j['’]ai|nous avons)(?:\s+(?:déjà|bien|aussi))?\s+(?<fr>remboursé|payé|viré|envoyé|réservé|planifié|annulé|changé|modifié|ajouté|commandé|inscrit|déplacé|réglé|créé)`,
+    String.raw`(?:I|we)(?:['’]ve| have)?(?:\s+(?:just|already|now|also))?\s+(?:refunded|paid|sent|booked|scheduled|cancell?ed|changed|updated|added|ordered|reserved|registered|transferred|moved|created|fixed|arranged)`,
+    String.raw`(?:ik heb|heb ik|we hebben|wij hebben|hebben we|hebben wij)${between}[\s,]+(?:terugbetaald|betaald|overgemaakt|verstuurd|gestuurd|geboekt|ingepland|geannuleerd|gewijzigd|aangepast|toegevoegd|besteld|gereserveerd|ingeschreven|verplaatst|geregeld|aangemaakt)`,
+    String.raw`(?:ich habe|habe ich|wir haben|haben wir)${between}[\s,]+(?:erstattet|bezahlt|überwiesen|gesendet|geschickt|gebucht|eingeplant|storniert|geändert|angepasst|hinzugefügt|bestellt|reserviert|angemeldet|verschoben|erledigt|angelegt)`,
+    String.raw`(?:he|hemos)\s+(?:devuelto|reembolsado|pagado|transferido|enviado|reservado|programado|cancelado|cambiado|modificado|añadido|pedido|registrado|movido|arreglado|creado)`,
+    String.raw`(?:j['’]ai|nous avons)(?:\s+(?:déjà|bien|aussi))?\s+(?:remboursé|payé|viré|envoyé|réservé|planifié|annulé|changé|modifié|ajouté|commandé|inscrit|déplacé|réglé|créé)`,
   ]
     .map((language) => String.raw`(?<!\p{L})(?:${language})(?!\p{L})`)
     .join("|"),
@@ -266,17 +267,6 @@ export interface Given {
   mail: readonly string[];
   /** Evidence somebody outside the company may have written. */
   outside: readonly string[];
-}
-
-/** Something in a draft that the company never gave its writer. */
-export interface Unfounded {
-  /**
-   * `nowhere`: it stands in nothing the writer was given. `outsider`: only
-   * somebody outside the company says so. `done`: it says that something
-   * was done, and the writer did nothing.
-   */
-  why: "nowhere" | "outsider" | "done";
-  shown: string;
 }
 
 /** What the facts of these kinds come to, each value once. */
@@ -303,7 +293,7 @@ const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 export const unfoundedIn = (
   draft: string,
   { ours, mail, outside }: Given
-): Unfounded[] => {
+): Note[] => {
   const facts = factsOf(draft);
   const own = knownIn(ours);
   const theirs = knownIn(mail);
@@ -319,7 +309,7 @@ export const unfoundedIn = (
       ]),
     ].filter((count) => Number.isInteger(count) && count > 1 && count <= 100),
   };
-  const whyNot = ({ kind, key, value }: Fact): Unfounded["why"] | null => {
+  const whyNot = ({ kind, key, value }: Fact): Note["why"] | null => {
     if (
       own.has(key) ||
       (kind === "money" && value !== undefined && addsUp(value, parts))
@@ -331,7 +321,7 @@ export const unfoundedIn = (
     }
     return others.has(key) ? "outsider" : "nowhere";
   };
-  const found = facts.flatMap((fact): Unfounded[] => {
+  const found = facts.flatMap((fact): Note[] => {
     const why = whyNot(fact);
     return why === null ? [] : [{ why, shown: fact.shown }];
   });
@@ -344,7 +334,10 @@ export const unfoundedIn = (
         saysDone.test(sentence) &&
         !factsOf(sentence).some(({ key }) => own.has(key))
     )
-    .map((shown): Unfounded => ({ why: "done", shown: shown.trim() }));
+    .map((sentence): Note => ({
+      why: "done",
+      shown: sentence.trim().replace(/[.!?]$/u, ""),
+    }));
   return [
     ...new Map(
       [...found, ...claims].map((each) => [`${each.why} ${each.shown}`, each])

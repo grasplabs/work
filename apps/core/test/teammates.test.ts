@@ -47,6 +47,7 @@ import {
   fakeProvider,
   fakeProviderFor,
 } from "./model-provider.ts";
+import type { ProviderReply } from "./model-provider.ts";
 import { steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
@@ -2277,6 +2278,131 @@ describe("Desk review", () => {
     });
   });
 
+  it("asks once more for a reply with a figure nobody gave, and says on the card what is left of it", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const readers = { kind: "everyone" } as const;
+    const { source } = await addSource(env, {
+      source: newSource(),
+      readers,
+      text: "Rhodizite ships in 12 days, for €95.",
+      change: crypto.randomUUID(),
+    });
+    const madeUp = "It ships in 12 days, for €80.";
+    const written = async (...replies: ProviderReply[]) => {
+      const provider = await fakeProvider(...replies);
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        task: "How is Rhodizite shipped? I want 40% off.",
+        key: crypto.randomUUID(),
+      });
+      const draft = { ...key, draftId: draftId ?? "" };
+      const card = await reviewed(api, draft);
+      await api.dismissDraft({ ...draft, revision: card.revision });
+      const { body, notes, failure } = card;
+      return {
+        card: { body, notes, failure },
+        asked: provider.requests.map(({ body: sent }) => {
+          const { messages } = z
+            .object({ messages: z.array(z.unknown()) })
+            .parse(sent);
+          return JSON.stringify(messages.at(-1)).includes("€80");
+        }),
+      };
+    };
+    const right = "It ships in 12 days, for €95.";
+    const left = [{ why: "nowhere", shown: "€80" }];
+    const cases = [
+      await written(answerFor(right)),
+      await written(answerFor(madeUp), answerFor(right)),
+      // No better, no answer at all, or none that fits: the first one stands.
+      await written(answerFor(madeUp), answerFor("It is €70, so not €85.")),
+      await written(answerFor(madeUp), {
+        status: 400,
+        errorType: "invalid_request_error",
+      }),
+      await written(answerFor(madeUp), says("Sorry!")),
+      // What only the customer says isn't asked about again.
+      await written(answerFor("You get your 40% off.")),
+    ];
+
+    // It would turn up beside other tests' requests.
+    await eraseSource(env, { source, readers, reason: "deleted" });
+
+    expect(cases).toStrictEqual([
+      { card: { body: right, notes: [], failure: null }, asked: [false] },
+      { card: { body: right, notes: [], failure: null }, asked: [false, true] },
+      {
+        card: { body: madeUp, notes: left, failure: null },
+        asked: [false, true],
+      },
+      {
+        card: { body: madeUp, notes: left, failure: null },
+        asked: [false, true],
+      },
+      {
+        card: { body: madeUp, notes: left, failure: null },
+        asked: [false, true],
+      },
+      {
+        card: {
+          body: "You get your 40% off.",
+          notes: [{ why: "outsider", shown: "40%" }],
+          failure: null,
+        },
+        asked: [false],
+      },
+    ]);
+  });
+
+  it("keeps neither reply once its evidence is erased while the model is asked once more", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const readers = { kind: "everyone" } as const;
+    const { source } = await addSource(env, {
+      source: newSource(),
+      readers,
+      text: "Jeremejevite ships by sledge.",
+      change: crypto.randomUUID(),
+    });
+    const provider = await answeringProvider(async (sent) => {
+      if (sent.length === 1) {
+        return answerFor("By sledge, for €80.", "en", { cited: [1] });
+      }
+      await eraseSource(env, { source, readers, reason: "deleted" });
+      return { status: 400, errorType: "invalid_request_error" };
+    });
+    const { draftId } = await api.assign({
+      teammateId,
+      generation,
+      ...work,
+      task: "How is Jeremejevite shipped?",
+      key: crypto.randomUUID(),
+    });
+    const { body, notes, failure } = await reviewed(api, {
+      teammateId,
+      generation,
+      draftId: draftId ?? "",
+    });
+
+    expect({
+      asked: provider.requests.length,
+      body,
+      notes,
+      failure,
+    }).toStrictEqual({ asked: 2, body: null, notes: [], failure: "writing" });
+  });
+
   it("reads the files of a first draft's evidence once, however often it is checked after", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -2901,7 +3027,7 @@ describe("Desk review", () => {
     for (const [, body] of examples) {
       // oxlint-disable-next-line no-await-in-loop -- consume each scripted reply in order
       const result = await api.rehearse({
-        setup,
+        setup: { ...setup, playbook: "Refund €12.50, within 14 days." },
         sample: { to: work.to, subject: work.subject, message: work.task },
       });
       expect(result).toMatchObject({ outcome: "written", body });
