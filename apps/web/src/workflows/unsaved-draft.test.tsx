@@ -27,6 +27,7 @@ import { ShareWithTeam } from "../drafts/share-with-team.tsx";
 import { noChatWork, useDraft } from "../drafts/use-draft.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
+import { settled } from "../test-dom.ts";
 import { useCore } from "../use-core.ts";
 import { useLeaveUnsaved } from "./use-leave-unsaved.ts";
 import { useCanvasDraft } from "./use-workflow-draft.ts";
@@ -46,8 +47,6 @@ import { DraftFlow } from "./workflow-flow.tsx";
 // out without a word; a change made while another is on its way goes with
 // its panel; the canvas shows an earlier draft than the one published; and
 // Publish stays shut once all of it is put right.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const subject = { kind: "workflow", id: "workflow-1" } as const;
 
@@ -114,15 +113,6 @@ let root: Root | undefined;
 /** Takes the page opened last down, its address with it. */
 let closed = (): void => {
   // None opened yet.
-};
-
-/** Lets every reply already on its way arrive. */
-const settled = async (): Promise<void> => {
-  const { promise, resolve } = Promise.withResolvers<boolean>();
-  setTimeout(() => {
-    resolve(true);
-  }, 10);
-  await promise;
 };
 
 const act$ = async (run: () => void): Promise<void> => {

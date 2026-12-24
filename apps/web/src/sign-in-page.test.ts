@@ -19,6 +19,7 @@ import { CoreConnection } from "./core-connection.ts";
 import { keptKey } from "./onboarding/kept.ts";
 import { Route } from "./routes/sign-in.tsx";
 import { coreStandIn } from "./test-core.ts";
+import { press, settled } from "./test-dom.ts";
 
 // The sign-in page (`/sign-in`) as its route loads, on the tab's real
 // connection to a stand-in core that says nobody is signed in, and core's
@@ -33,9 +34,7 @@ import { coreStandIn } from "./test-core.ts";
 // until the next sign-in. A press on a way in starts a sign-in that asks
 // the IdP for nothing more, and for its account picker once the page
 // shows why the last one was refused, so the person can choose another
-// account.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+// account; and it leaves nowhere once the person has moved on.
 
 // The page's own code, which its route's component brings in a file of its own
 // (the router plugin's code splitting): fetched while this file loads, before
@@ -107,25 +106,23 @@ const microsoftButton = (): HTMLButtonElement | undefined =>
   );
 
 /**
- * The sign-in page opened at `at`, Microsoft's way in pressed: what each
- * start asked the IdP for beyond the sign-in itself, once the page left
- * for the IdP core named.
+ * The sign-in page opened at `at`, Microsoft's way in pressed, core
+ * answering the start as `answer` does: where the page left for, and its
+ * taking down.
  */
-const askedOfIdpAt = async (at: string): Promise<unknown[]> => {
-  const asked: unknown[] = [];
+const pressedAt = async (
+  at: string,
+  answer: (asked: unknown) => Promise<Response>
+) => {
   vi.stubGlobal(
     "fetch",
     vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
-      async (input, init) => {
-        await Promise.resolve();
-        if (input !== "/api/auth/sign-in/sso") {
-          return Response.json(null);
-        }
-        const body: unknown =
-          typeof init?.body === "string" ? JSON.parse(init.body) : null;
-        asked.push(startSchema.parse(body).additionalParams);
-        return Response.json({ url: idp });
-      }
+      async (input, init) =>
+        input === "/api/auth/sign-in/sso"
+          ? await answer(
+              typeof init?.body === "string" ? JSON.parse(init.body) : null
+            )
+          : await Promise.resolve(Response.json(null))
     )
   );
   const left: string[] = [];
@@ -148,9 +145,7 @@ const askedOfIdpAt = async (at: string): Promise<unknown[]> => {
   });
   await vi.waitFor(
     async () => {
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await settled();
       if (microsoftButton() === undefined) {
         throw new Error(
           `Still waiting for the ways in: ${document.body.textContent}`
@@ -159,17 +154,29 @@ const askedOfIdpAt = async (at: string): Promise<unknown[]> => {
     },
     { timeout: 2000, interval: 5 }
   );
-  await act(async () => {
-    microsoftButton()?.click();
-    await Promise.resolve();
+  await press(microsoftButton());
+  return {
+    left,
+    takenDown: () => {
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+    },
+  };
+};
+
+/** What a start of a sign-in from the page at `at` asks the IdP for beyond the sign-in itself, once the page left for the IdP core named. */
+const askedOfIdpAt = async (at: string): Promise<unknown[]> => {
+  const asked: unknown[] = [];
+  const { left, takenDown } = await pressedAt(at, async (body) => {
+    asked.push(startSchema.parse(body).additionalParams);
+    return await Promise.resolve(Response.json({ url: idp }));
   });
   await vi.waitFor(() => {
     expect(left).toStrictEqual([idp]);
   });
-  act(() => {
-    root.unmount();
-  });
-  host.remove();
+  takenDown();
   return asked;
 };
 
@@ -236,6 +243,19 @@ describe("the sign-in page", () => {
       fresh: [undefined],
       again: [{ prompt: "select_account" }],
     });
+  });
+
+  it("stays put when the person has moved on before core answered", async () => {
+    const start = Promise.withResolvers<Response>();
+    const { left, takenDown } = await pressedAt(
+      "/sign-in",
+      async () => await start.promise
+    );
+    takenDown();
+    start.resolve(Response.json({ url: idp }));
+    await settled();
+
+    expect(left).toStrictEqual([]);
   });
 
   it("forgets no typed text with nobody signed in at all", async () => {

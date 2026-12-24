@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatMessage, ChatsApi, ChatUpdate } from "@grasp-os/shared/chat";
 import {
@@ -21,14 +19,13 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { settled } from "../test-dom.ts";
 import { starting, startTried } from "./chat-starts.ts";
 import { isLive, readOlder, readWhole, useFollowedChat } from "./chat-watch.ts";
 import type { ChatView } from "./follow-chat.ts";
 import { useMarkRead } from "./unread.ts";
 
 // The page and the dock follow one watch of a chat in the same tab.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
@@ -215,9 +212,7 @@ describe("a chat shown twice from one watch", () => {
     });
     await showViews([]);
     // Its watch stops a moment after; the tab keeps its view.
-    await act(async () => {
-      await sleep(10);
-    });
+    await settled();
     await showViews(["back"]);
     await vi.waitFor(() => {
       expect(markRead.mock.calls).toStrictEqual([
@@ -265,13 +260,9 @@ describe("a chat shown twice from one watch", () => {
       expect(markRead).toHaveBeenCalledOnce();
     });
     await showViews([]);
-    await act(async () => {
-      await sleep(10);
-    });
+    await settled();
     await showViews(["again"]);
-    await act(async () => {
-      await sleep(10);
-    });
+    await settled();
 
     expect({
       shown: document.body.textContent.includes("Answer 2"),
@@ -331,9 +322,7 @@ describe("a chat shown twice from one watch", () => {
     });
     // Left: its watch stops, and its last view is kept.
     await showViews([]);
-    await act(async () => {
-      await sleep(10);
-    });
+    await settled();
     await showViews(["back"]);
     await watched(3);
     const kept = await textAfter();
@@ -345,9 +334,7 @@ describe("a chat shown twice from one watch", () => {
     await textAfter(() => {
       watches[2]?.[Symbol.dispose]();
     });
-    await act(async () => {
-      await sleep(10);
-    });
+    await settled();
     const failed = await textAfter();
 
     expect({

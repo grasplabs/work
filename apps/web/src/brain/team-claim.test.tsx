@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -15,7 +13,14 @@ import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { MentionLinks } from "./brain-article/mention-links.tsx";
 import { NoteChip } from "./brain-chips.tsx";
@@ -29,8 +34,6 @@ import { testWorkspace } from "./test-workspace.ts";
 // plain words, never in quotation marks as one person's, and where it
 // stands on its own it says what it rests on. Anyone's own words stay
 // quoted.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
@@ -92,17 +95,22 @@ const hover = async (chip: Element): Promise<void> => {
     chip.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
     chip.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
     // Past the preview's opening delay.
-    await sleep(1000);
+    await vi.advanceTimersByTimeAsync(1000);
   });
 };
 
 describe("a team's claim, wherever the Brain names it", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("heads its page in plain words, and says it is how the team works, with no count of people", async () => {

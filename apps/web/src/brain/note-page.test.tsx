@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -16,14 +14,13 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { press, settled } from "../test-dom.ts";
 import { buildBrain } from "./brain.ts";
 import { NoteBrainPage, openQuestionsOf } from "./note-page.tsx";
 import { testWorkspace } from "./test-workspace.ts";
 
 // A Brain note's page as the person reads it: a link out of Grasp in its
 // text opens only once the person says so, as a link in an answer does.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 let opened: string[] = [];
@@ -59,9 +56,7 @@ const shown = async (text: string): Promise<void> => {
     await router.load();
   });
   // The editor draws its text after its first paint.
-  await act(async () => {
-    await sleep(50);
-  });
+  await settled();
 };
 
 describe("a Brain note's page", () => {
@@ -87,26 +82,14 @@ describe("a Brain note's page", () => {
     const link = [...document.querySelectorAll("a, button")].find(
       (each) => each.textContent === "the policy"
     );
-    await act(async () => {
-      link?.dispatchEvent(
-        new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })
-      );
-      await Promise.resolve();
-    });
+    await press(link);
     const before = [...opened];
     const asked = (
       document.querySelector("[role=alertdialog]")?.textContent ?? ""
     ).includes("https://policy.example/leave");
-    const open = [...document.querySelectorAll("button")].find(
-      (each) => each.textContent.trim() === "Open link"
-    );
-    await act(async () => {
-      open?.click();
-      await Promise.resolve();
-    });
+    await press("Open link");
 
-    expect({ found: link !== undefined, before, asked, opened }).toStrictEqual({
-      found: true,
+    expect({ before, asked, opened }).toStrictEqual({
       before: [],
       asked: true,
       opened: ["https://policy.example/leave"],
