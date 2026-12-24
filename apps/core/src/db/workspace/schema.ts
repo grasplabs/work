@@ -49,22 +49,18 @@ export const chats = sqliteTable(
      */
     personId: text("person_id").notNull(),
     /**
-     * What the chat was started to make (`ChatMake`): an App or a workflow,
+     * What the chat was started to make (`KeptChatMake`): an App or a workflow,
      * or an agent; null for any other chat. Kept for good, so a reload
      * offers what it came for. A kind no longer made from a chat is read as
      * none (`makeOf`).
      */
     makeKind: text("make_kind"),
-    /**
-     * For a chat started to make an agent: the classes of tools its person
-     * switched on for that agent before they started it, as a JSON array
-     * (`ChatMake`'s `toolClasses`). Null for any other chat.
-     */
+    /** Kept from chats that once set up an agent, no longer read: the classes of tools switched on for it. */
     makeToolClasses: text("make_tool_classes", {
       mode: "json",
     }).$type<CompanyToolClass[]>(),
     /**
-     * The agent a chat started to make one made (agent-setup.ts), whole, the
+     * The agent a chat started to make one made, whole, the
      * only one its tools change; null until it is made.
      */
     madeAgentId: text("made_agent_id"),
