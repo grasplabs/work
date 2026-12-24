@@ -310,6 +310,11 @@
     "since": "2026-12-22"
   },
   {
+    "path": "src/components/questionnaire.stylex.ts",
+    "reason": "A choice has a marker of its own: inside a Message, which has the default one too, one chosen choice filled the key of every other.",
+    "since": "2026-12-24"
+  },
+  {
     "path": "src/components/questionnaire.tsx",
     "reason": "A chosen answer has no second tick at its end: its tinted card and filled key say it. The key takes a firm edge (progress-bg) and, in forced colours, the system's Highlight, so the choice still never rests on a faint fill alone.",
     "since": "2026-12-15"
@@ -323,6 +328,16 @@
     "path": "src/components/questionnaire.tsx",
     "reason": "Show choices as round rows with a check mark and support stepping through questions in the chat.",
     "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/questionnaire.tsx",
+    "reason": "Questionnaire takes `bare`, to ask inside a Bubble with no card of its own, and `sendsOnChoice`, so one press answers a last question with one choice. While an answer is being sent, its RadioGroup and checkboxes are read-only and key picks and choice presses do nothing, so focus stays on the chosen choice instead of being lost if sending fails.",
+    "since": "2026-12-24"
+  },
+  {
+    "path": "src/components/questionnaire.tsx",
+    "reason": "The next question takes the focus in the moment it is drawn, not a frame after it was asked for: that frame could come first, and the focus was lost with the question that went.",
+    "since": "2026-12-24"
   },
   {
     "path": "src/components/section-header.tsx",
