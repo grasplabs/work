@@ -389,10 +389,11 @@ export { SyncIndex } from "./sync-index.ts";
  * knowledge indexer passes through here: scoped, approved, logged.
  *
  * Only core reaches it, over its service binding; it has no route and no
- * public address. Even so a call of a connector's tool, a model or a web
+ * public address. Even so a call of a connector's tool (reading how a held
+ * one ended and resolving one of unknown outcome too), a model or a web
  * search isn't trusted for that: it carries a capability or grant core
- * signed for exactly that call, checked first; a web source's icon is
- * served only by an address core signed. The rest (connecting,
+ * signed for exactly that, checked first; a web source's icon is served
+ * only by an address core signed. The rest (connecting,
  * disconnecting, keys, admins' settings, and what core itself reads or
  * sends: the directory, HR, documents, syncs, chat platforms, webhooks)
  * takes core's word that it may, for who asks where someone does, and for
