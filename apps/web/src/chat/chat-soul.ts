@@ -7,6 +7,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { connectionStore } from "../connection-store.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
 import { codeOf } from "../error-words.ts";
@@ -32,9 +33,27 @@ export interface Said {
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
-    chatWith?: { chatId: string; soul: Soul; said?: readonly Said[] };
+    chatWith?: { chatId: string; soul: Soul };
   }
 }
+
+/**
+ * What was said while the Soul of a chat was made, by that chat's ID: in this
+ * tab's memory alone, never along in the browser's history, which outlives a
+ * sign-out.
+ */
+const saidBefore = connectionStore<ReadonlyMap<string, readonly Said[]>>(
+  new Map()
+);
+
+/** Keeps what was `said` as its Soul was made for chat `chatId`, to stand there before its first question. */
+export const keepSaid = (
+  core: CoreConnection,
+  chatId: string,
+  said: readonly Said[]
+): void => {
+  saidBefore.change(core, (was) => new Map(was).set(chatId, said));
+};
 
 const styles = stylex.create({
   tint: (colour: string) => ({
@@ -115,10 +134,10 @@ export const useSentTo = (chatId: string | undefined): Soul | undefined => {
 /** What was said in chat `chatId` as its Soul was made, where somebody comes from there. */
 export const useSaidBefore = (
   chatId: string | undefined
-): readonly Said[] | undefined => {
-  const sent = useLocation({ select: ({ state }) => state.chatWith });
-  return sent?.chatId === chatId ? sent?.said : undefined;
-};
+): readonly Said[] | undefined =>
+  saidBefore.usePart((kept) =>
+    chatId === undefined ? undefined : kept.get(chatId)
+  );
 
 /** Soul `id`, whom chat `chatId` is with, as it is now; none for a chat with none, or one gone. */
 export const useChatSoul = (
