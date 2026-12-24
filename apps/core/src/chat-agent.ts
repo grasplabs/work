@@ -93,6 +93,7 @@ import { teammateApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
+import { noUsage } from "./models.ts";
 import { jsonOf } from "./request-body.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
@@ -1161,14 +1162,7 @@ const failedResponse = (
   api: model.api,
   provider: model.provider,
   model: model.id,
-  usage: {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  },
+  usage: noUsage,
   stopReason,
   errorMessage,
   timestamp: Date.now(),

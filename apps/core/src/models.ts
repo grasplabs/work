@@ -763,7 +763,7 @@ export const usableAnswerTokens = (model: string): number | undefined => {
   return ref === undefined ? undefined : promisedAnswer(ref.catalog);
 };
 
-const noUsage: Usage = {
+export const noUsage: Usage = {
   input: 0,
   output: 0,
   cacheRead: 0,
