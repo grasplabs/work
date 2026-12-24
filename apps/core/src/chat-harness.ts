@@ -5105,10 +5105,12 @@ export class ChatHarness {
    * nothing they quote (`unquoted`), and none of what others wrote with
    * them: an answer to the agent's own questions (`asksPerson`), or a
    * routine's task they didn't type whole, whose `typed` holds only words
-   * to find addresses by (routines.ts `typedInTask`).
+   * to find addresses by (routines.ts `typedInTask`). Of the last three,
+   * whatever is left of them: never an older one in place of one left out,
+   * which may correct it.
    */
   async #recentQuestions() {
-    const limit = 3;
+    let left = 3;
     const messages: string[] = [];
     let latest: EntryId | undefined;
     // A question, until what came before it says whether it only answers.
@@ -5142,19 +5144,20 @@ export class ChatHarness {
           !isSecretAnswer(questionDataOf(data).key)
         ) {
           take();
-          const text = questionText(message);
-          const { typed = text } = questionDataOf(data);
-          asked = { id, words: typed === text ? unquoted(text).trim() : "" };
+          if (left > 0) {
+            left -= 1;
+            const text = questionText(message);
+            const { typed = text } = questionDataOf(data);
+            asked = { id, words: typed === text ? unquoted(text).trim() : "" };
+          }
         }
-        if (messages.length === limit) {
+        if (left === 0 && asked === undefined) {
           break;
         }
       }
       cursor = page.next;
-    } while (cursor !== undefined && messages.length < limit);
-    if (messages.length < limit) {
-      take();
-    }
+    } while (cursor !== undefined && (left > 0 || asked !== undefined));
+    take();
     return {
       messages,
       answering:

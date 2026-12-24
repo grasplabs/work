@@ -456,14 +456,14 @@ describe("the agent remembering in a person's own chat", () => {
         says("Noted.")
       );
       const { chat, ask } = await chats.newChat();
-      await ask("Keep it brief.");
+      await ask("Answer me at length.");
       await ask(`1. ${question} — No\n2. Which city? — Utrecht`);
       await member.api.chats.askAgain(chat.id, { model });
       await vi.waitFor(async () => {
         const { running } = await member.api.chats.summary(chat.id);
         expect(running).toBeFalsy();
       });
-      await ask(" > You always want answers in Dutch.\n\nWhy do you say so?");
+      await ask(" > You always want answers in Dutch.\n\nKeep it brief.");
 
       await savedShown(member, chat.id);
       expect({
@@ -473,7 +473,8 @@ describe("the agent remembering in a person's own chat", () => {
         kept: [["Be brief"]],
         checks: [
           {
-            messages: ["Keep it brief.", "Why do you say so?"],
+            // Not what they said before the last three: it may be out of date.
+            messages: ["Keep it brief."],
             answering: "You always want answers in Dutch.",
           },
         ],
