@@ -150,6 +150,12 @@ export interface MessageScrollerContentProps {
    * comes after the last one is still the newest.
    */
   foot?: ReactNode;
+  /**
+   * The rows hang from the foot: few of them stand at the end of the view, not its top, and a sent
+   * turn joins them there, with no room kept under it.
+   * @default false
+   */
+  hangs?: boolean;
   /** The log is busy, as while a turn streams. */
   "aria-busy"?: boolean;
   /** Where it sits. */
@@ -339,6 +345,7 @@ const styles = stylex.create({
     minHeight: "100%",
     marginBlockEnd: "auto",
   },
+  hung: { justifyContent: "flex-end" },
   item: {
     boxSizing: "border-box",
     width: "100%",
@@ -896,6 +903,7 @@ export const MessageScrollerViewport = ({
 export const MessageScrollerContent = ({
   children,
   foot,
+  hangs = false,
   "aria-busy": ariaBusy = false,
   style,
 }: MessageScrollerContentProps) => {
@@ -1028,6 +1036,7 @@ export const MessageScrollerContent = ({
     const rowsBox = flow.current;
     const row = anchorRow.current;
     if (
+      hangs ||
       anchor === undefined ||
       viewport === null ||
       rowsBox === null ||
@@ -1052,7 +1061,7 @@ export const MessageScrollerContent = ({
     return () => {
       sizes.disconnect();
     };
-  }, [anchor, viewport]);
+  }, [anchor, viewport, hangs]);
 
   // When the person sends, the log glides to its end, which the kept room makes the place where
   // that turn stands at the top. Once for each sent turn, so reading back is never undone.
@@ -1073,6 +1082,7 @@ export const MessageScrollerContent = ({
       data-slot="message-scroller-content"
       {...stylex.props(
         styles.content,
+        hangs && styles.hung,
         room !== null && places.room(`${room}px`, offset),
         style
       )}

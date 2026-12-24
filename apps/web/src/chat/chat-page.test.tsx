@@ -23,6 +23,7 @@ import {
 import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
+import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { toast, Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
@@ -93,6 +94,28 @@ const identity: Identity = {
   teams: [],
   staff: false,
   expiresAt: "2026-11-01T09:00:00.000Z",
+};
+
+/** A Soul of the person's. */
+const ada: Soul = {
+  teammateId: teammateIdSchema.parse("tm_0b5d2bd2-7b07-402d-8000-000000000001"),
+  name: "Ada",
+  role: "Customer questions",
+  hue: "leaf",
+  shape: "oval",
+  starter: "answers",
+  ownerId: identity.userId,
+  ownerName: identity.name,
+  offersTimes: false,
+  state: "active",
+  shared: null,
+};
+
+/** What a chat with that Soul is bound to. */
+const withAda: ChatUpdate["binding"] = {
+  about: { kind: "teammate", id: ada.teammateId },
+  mode: "default",
+  plan: null,
 };
 
 const csvFile = (name: string) => new File(["a,b"], name);
@@ -316,7 +339,11 @@ const opened = async (
     summary,
   };
   const core = {
-    withSession: withSessionOn({ chats, skills: { suggestedSkill } }),
+    withSession: withSessionOn({
+      chats,
+      skills: { suggestedSkill },
+      teammates: { get: async () => await Promise.resolve(ada) },
+    }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const shell = createRoute({
@@ -956,29 +983,32 @@ const changeCards = () => [
   ...document.querySelectorAll('[aria-label="Change “Morning inbox”"]'),
 ];
 
-describe("a chat's own page", () => {
-  afterEach(async () => {
-    act(() => {
-      root?.unmount();
-      toast.dismiss();
-    });
-    // Its chat's watch stops a moment after.
-    await settled();
-    root = undefined;
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    document.body.replaceChildren();
-    localStorage.clear();
-    forgetDrafts();
-    forgetQuestions();
-    sessionStorage.clear();
-    // What the tab kept of chats is the person's: none for the next test.
-    forgetActiveChats();
-    setActiveChat(undefined, "chat");
-    seen.chat = undefined;
-    seen.ask = undefined;
+/** Closes what a test opened, and forgets what the tab kept of it. */
+const leaves = async () => {
+  act(() => {
+    root?.unmount();
+    toast.dismiss();
   });
+  // Its chat's watch stops a moment after.
+  await settled();
+  root = undefined;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+  localStorage.clear();
+  forgetDrafts();
+  forgetQuestions();
+  sessionStorage.clear();
+  // What the tab kept of chats is the person's: none for the next test.
+  forgetActiveChats();
+  setActiveChat(undefined, "chat");
+  seen.chat = undefined;
+  seen.ask = undefined;
+};
+
+describe("a chat's own page", () => {
+  afterEach(leaves);
 
   it("restores an unread suggestion on return, rechecks removed chats and remembers Hide", async () => {
     let key: string | null = "a".repeat(64);
@@ -2081,61 +2111,78 @@ describe("a chat's own page", () => {
     }).toStrictEqual({ box: true, named: true });
   });
 
-  it("leaves the answers before alone while the next one is written, word by word", async () => {
-    let read = 0;
-    const steps = [
-      {
-        callId: "call-1",
-        tool: "searchBrain",
-        codeBefore: 0,
-        get input() {
-          read += 1;
-          return { question: "order" };
+  it.each([
+    { chat: "Grasp", binding: undefined },
+    { chat: "a Soul", binding: withAda },
+  ])(
+    "leaves the answers before alone while the next one of $chat is written, word by word",
+    async ({ chat, binding }) => {
+      let read = 0;
+      const steps = [
+        {
+          callId: "call-1",
+          tool: "searchBrain",
+          codeBefore: 0,
+          get input() {
+            read += 1;
+            return { question: "order" };
+          },
         },
-      },
-    ];
-    const first = [message(1, "user"), message(2, "assistant")].map((each) =>
-      each.role === "assistant" ? { ...each, tools: steps } : each
-    );
-    const watching = Promise.withResolvers<(next: ChatUpdate) => void>();
-    const update = { ...answering([]), partial: null };
-    await opened("long", undefined, async (_id, _after, onUpdate) => {
-      watching.resolve(onUpdate);
-      onUpdate({ ...update, messages: [...first, message(3, "user")] });
-      return await Promise.withResolvers<never>().promise;
-    });
-    const push = await watching.promise;
-    const write = async (from: number, text: string) => {
+      ];
+      const first = [message(1, "user"), message(2, "assistant")].map((each) =>
+        each.role === "assistant" ? { ...each, tools: steps } : each
+      );
+      const watching = Promise.withResolvers<(next: ChatUpdate) => void>();
+      const update = {
+        ...answering([]),
+        partial: null,
+        ...(binding === undefined ? {} : { binding }),
+      };
+      await opened(`long-${chat}`, undefined, async (_id, _after, onUpdate) => {
+        watching.resolve(onUpdate);
+        onUpdate({ ...update, messages: [...first, message(3, "user")] });
+        return await Promise.withResolvers<never>().promise;
+      });
+      const push = await watching.promise;
+      const write = async (from: number, text: string) => {
+        await act(async () => {
+          push({
+            ...update,
+            messages: [],
+            partial: {
+              from,
+              text,
+              code: [],
+              tools: [],
+              reasoning: { from: 0, text: "" },
+            },
+          });
+          await Promise.resolve();
+        });
+      };
+      const before = read;
+      const row = rowOf("Answer 2");
+      await write(0, "It leaves");
+      await write(9, " on Monday");
+      await write(19, " and arrives soon.");
+      expect(before).toBeGreaterThan(0);
+      expect(read).toBe(before);
+      // Nor is it another element: the thread stands as it was first drawn.
+      expect(rowOf("Answer 2")).toBe(row);
       await act(async () => {
         push({
           ...update,
-          messages: [],
-          partial: {
-            from,
-            text,
-            code: [],
-            tools: [],
-            reasoning: { from: 0, text: "" },
-          },
+          messages: [message(4, "assistant")],
+          running: false,
         });
         await Promise.resolve();
       });
-    };
-    const before = read;
-    await write(0, "It leaves");
-    await write(9, " on Monday");
-    await write(19, " and arrives soon.");
-    expect(before).toBeGreaterThan(0);
-    expect(read).toBe(before);
-    await act(async () => {
-      push({ ...update, messages: [message(4, "assistant")], running: false });
-      await Promise.resolve();
-    });
-    await vi.waitFor(async () => {
-      await settled();
-      expect(threadLog().textContent).toContain("Answer 4");
-    });
-  });
+      await vi.waitFor(async () => {
+        await settled();
+        expect(threadLog().textContent).toContain("Answer 4");
+      });
+    }
+  );
 
   it("opens at the question when an answer finished on Apps and the person returns to the same chat", async () => {
     const chat = await followedThread("away", "running");
@@ -3563,5 +3610,265 @@ describe("a chat's own page", () => {
       seenNow: undefined,
       selected: [undefined, undefined, undefined, undefined, undefined],
     });
+  });
+});
+
+/** What can be done with each message, beside its bubble, in order. */
+const beside = () =>
+  [...document.querySelectorAll('fieldset[aria-label="Message actions"]')].map(
+    (group) =>
+      [...group.querySelectorAll("button")].map((each) =>
+        each.getAttribute("aria-label")
+      )
+  );
+
+/** The last button of the thread named `name`. */
+const lastNamed = (name: string) =>
+  [...threadLog().querySelectorAll("button")].findLast(
+    (each) => each.getAttribute("aria-label") === name
+  );
+
+/** What the menu that is open offers. */
+const menu = () =>
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+    (item) => ({ item, words: wordsOf(item) })
+  );
+
+const chooses = async (words: string) => {
+  await press(menu().find((each) => each.words === words)?.item);
+};
+
+/** Opens a chat of `messages` with Ada. */
+const talk = async (
+  id: string,
+  messages: ChatMessage[],
+  more: Partial<ChatUpdate> = {}
+) =>
+  await opened(id, undefined, async (_id, _after, onUpdate) => {
+    onUpdate({
+      ...answering([]),
+      partial: null,
+      running: false,
+      binding: withAda,
+      waits: { at: 1, waiting: [], more: {}, refused: [] },
+      messages,
+      ...more,
+    });
+    return await Promise.withResolvers<never>().promise;
+  });
+
+const twoTurns = [
+  message(1, "user"),
+  message(2, "assistant"),
+  message(3, "user"),
+  message(4, "assistant"),
+];
+
+describe("a chat with a Soul", () => {
+  afterEach(leaves);
+
+  it("has the actions of each message beside it, Ask again only on the last answer", async () => {
+    const { asked } = await talk("beside", twoTurns);
+    const shown = beside();
+    await press(lastNamed("More"));
+    const onLast = menu().map(({ words }) => words);
+    await chooses("Ask again");
+    const again = {
+      asked: [...asked],
+      focused: document.activeElement === box(),
+    };
+    await press(
+      [...threadLog().querySelectorAll("button")].filter(
+        (each) => each.getAttribute("aria-label") === "More"
+      )[1]
+    );
+
+    expect({
+      shown,
+      onLast,
+      again,
+      onFirst: menu().map(({ words }) => words),
+    }).toStrictEqual({
+      shown: [
+        ["Reply", "More"],
+        ["React", "Reply", "More"],
+        ["Reply", "More"],
+        ["React", "Reply", "More"],
+      ],
+      onLast: ["Copy", "Ask again"],
+      again: { asked: ["askAgain beside openai/gpt-5"], focused: true },
+      onFirst: ["Copy"],
+    });
+  });
+
+  it("lets nothing be done with an answer still written", async () => {
+    await talk("written", twoTurns.slice(0, 3), {
+      partial: {
+        from: 0,
+        text: "It leaves",
+        code: [],
+        tools: [],
+        reasoning: { from: 0, text: "" },
+      },
+      running: true,
+    });
+    expect(lastNamed("More")?.closest("[inert]")).not.toBeNull();
+    expect(threadLog().textContent).toContain("It");
+  });
+
+  it("answers a message with its first lines over the question, typed on in the box", async () => {
+    const text =
+      "I **compared** them.\n\n- North is late\n- [Harbor](https://harbor.example) is not\n- Delta is\n\nShall I write?";
+    const { questions } = await talk("reply", [
+      message(1, "user"),
+      { ...message(2, "assistant"), text },
+    ]);
+    await press(lastNamed("Reply"));
+    const focused = document.activeElement === box();
+    await typed("Yes please");
+    await sent();
+
+    expect({
+      focused,
+      asked: questions.map((each) => each.text),
+    }).toStrictEqual({
+      focused: true,
+      asked: [
+        "> I compared them.\n> North is late\n> Harbor is not…\n\nYes please",
+      ],
+    });
+  });
+
+  it("copies a message, the person's as they typed it, says so, and leaves the focus where it was", async () => {
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue();
+    await talk("copy", [
+      { ...message(1, "user"), text: "2 * 3 * 4?" },
+      { ...message(2, "assistant"), text: "**24**" },
+    ]);
+    await press(lastNamed("More"));
+    await chooses("Copy");
+    expect(document.activeElement).toBe(lastNamed("More"));
+    await press(buttonLabelled("More"));
+    writeText.mockRejectedValueOnce(new Error("refused"));
+    await chooses("Copy");
+    expect(writeText.mock.calls).toStrictEqual([["**24**"], ["2 * 3 * 4?"]]);
+    expect(document.body.textContent).toContain("Copied");
+    expect(document.body.textContent).toContain("Copying didn't work");
+  });
+
+  it("opens the same from a hold on the message where a finger presses", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+      Object.assign(new EventTarget(), {
+        matches: query === "(pointer: coarse)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn<() => void>(),
+        removeListener: vi.fn<() => void>(),
+      })
+    );
+    await talk("hold", twoTurns);
+    await act(async () => {
+      [...threadLog().querySelectorAll("p")]
+        .at(-1)
+        ?.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true })
+        );
+      await Promise.resolve();
+    });
+    await settled();
+    const held = menu().map(({ words }) => words);
+    await chooses("React");
+
+    expect({
+      held,
+      reacts: buttonLabelled("Like") !== undefined,
+    }).toStrictEqual({
+      held: ["React", "Reply", "Copy", "Ask again"],
+      reacts: true,
+    });
+  });
+
+  it("shows the web pages of an answer, and none under one that failed", async () => {
+    const { at } = message(1, "user");
+    const pagesUnder = async (id: string, failed: boolean) => {
+      await talk(id, [
+        message(1, "user"),
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [
+            { callId: "search", tool: "webSearch", input: {}, codeBefore: 0 },
+          ],
+          calls: true,
+          end: "done",
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "search",
+          text: "Found",
+          failed: false,
+          webSources: [
+            { title: "Dry", url: "https://dry.example/", host: "dry.example" },
+          ],
+          at,
+        },
+        {
+          id: 4,
+          role: "assistant",
+          text: "Dry on",
+          code: [],
+          tools: [],
+          ...(failed
+            ? { end: "failed", failure: "model.rate_limited" }
+            : { end: "done" }),
+          at,
+        },
+      ]);
+      const said = wordsOf(threadLog());
+      await leaves();
+      return said.includes("Source (1)");
+    };
+    const under = await pagesUnder("found", false);
+    const underFailed = await pagesUnder("fell", true);
+    expect({ under, underFailed }).toStrictEqual({
+      under: true,
+      underFailed: false,
+    });
+  });
+
+  it("says when each group of messages began: after a while, and on another day", async () => {
+    const times = [
+      "2026-11-01T10:00:00",
+      "2026-11-01T10:14:00",
+      "2026-11-01T10:29:00",
+      "2026-11-01T23:59:00",
+      "2026-11-02T00:01:00",
+      "2026-11-02T00:02:00",
+    ].map((time) => new Date(time).toISOString());
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-11-02T09:00:00"),
+    });
+    await talk(
+      "times",
+      times.map((time, index) => ({
+        ...message(index + 1, index % 2 === 0 ? "user" : "assistant"),
+        at: time,
+      }))
+    );
+    const shown = [...threadLog().querySelectorAll("time")];
+    expect(shown.map(({ dateTime }) => dateTime)).toStrictEqual([
+      times[0],
+      times[2],
+      times[3],
+      times[4],
+    ]);
+    expect(wordsOf(shown.at(-1) ?? document.body)).toBe("Today 12:01 AM");
   });
 });

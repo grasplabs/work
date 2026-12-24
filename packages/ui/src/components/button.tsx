@@ -169,6 +169,12 @@ interface ButtonBase extends Omit<
    * control with words too. Inside a Tooltip of your own it shows none.
    */
   tooltip?: ReactNode;
+  /**
+   * The side its tooltip opens on, where over it something must stay in view. It flips when there is
+   * no room.
+   * @default "top"
+   */
+  tooltipSide?: "top" | "bottom";
   /** Layout only: where it sits and how much room it takes. Its look belongs to `variant` and `size`. */
   style?: LayoutStyle;
 }
@@ -1244,6 +1250,7 @@ const Pressable = ({
   errorText,
   status: held,
   tooltip: _tooltip,
+  tooltipSide: _tooltipSide,
   onClick,
   style,
   truncate = false,
@@ -1349,6 +1356,7 @@ const Pressable = ({
 export const Button = (props: ButtonProps) => (
   <ControlTooltip
     tooltip={props.tooltip}
+    side={props.tooltipSide}
     iconOnly={isIconSize(props.size ?? "default")}
   >
     <Pressable {...props} />

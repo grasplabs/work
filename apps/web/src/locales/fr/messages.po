@@ -5114,6 +5114,7 @@ msgstr "Poser des questions sur les appels de vente et les affaires"
 msgid "Ask about this"
 msgstr "Poser une question"
 
+#: src/chat/talk-bubble.tsx
 #: src/chat/thread.tsx
 msgid "Ask again"
 msgstr "Reposer la question"
@@ -8110,6 +8111,7 @@ msgstr "Copenhague"
 
 #: src/chat/chat-chart-frame.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/talk-bubble.tsx
 #: src/drafts/share-dialog.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -8162,6 +8164,7 @@ msgstr "Copié. Envoyez-le depuis votre propre messagerie."
 msgid "Copies"
 msgstr "Copies"
 
+#: src/chat/talk-bubble.tsx
 #: src/frame/ui-words.tsx
 #: src/teammates/checking.tsx
 #: src/workflows/autosave.tsx
@@ -8284,6 +8287,7 @@ msgstr "Copier : {name}"
 #: src/brain/interview-links.tsx
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/talk-bubble.tsx
 #: src/copy.ts
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
@@ -16360,6 +16364,7 @@ msgstr "Message"
 msgid "Message {name}…"
 msgstr "Écrire à {name}…"
 
+#: src/chat/talk-bubble.tsx
 #: src/frame/ui-words.tsx
 msgid "Message actions"
 msgstr "Actions du message"
@@ -16512,6 +16517,7 @@ msgid "Months without this day are skipped."
 msgstr "Les mois sans ce jour sont ignorés."
 
 #: src/apps/app-workspace.tsx
+#: src/chat/talk-bubble.tsx
 #: src/drafts/publish-popover.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "More"
@@ -20981,6 +20987,7 @@ msgid "Reached through your company network at {address}."
 msgstr "Accessible via le réseau de votre entreprise à {address}."
 
 #: src/chat/reactions.tsx
+#: src/chat/talk-bubble.tsx
 msgid "React"
 msgstr "Réagir"
 
@@ -22038,6 +22045,7 @@ msgstr "A remplacé une demande de paquets"
 msgid "Replaced an AI provider's key"
 msgstr "A remplacé la clé d’un fournisseur d’IA"
 
+#: src/chat/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx
 msgid "Reply"
 msgstr "Répondre"
@@ -29985,6 +29993,7 @@ msgctxt "when a web page was published"
 msgid "Today"
 msgstr "Aujourd’hui"
 
+#: src/chat/talk-bubble.tsx
 #: src/workflows/when-words.ts
 msgid "Today {time}"
 msgstr "Aujourd'hui {time}"

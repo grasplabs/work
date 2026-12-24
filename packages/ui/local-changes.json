@@ -55,6 +55,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/bubble.stylex.ts",
+    "reason": "Where a reaction stands on a Bubble's top end corner, and how far the cut round it reaches, for BubbleContent's `cut`.",
+    "since": "2026-12-24"
+  },
+  {
     "path": "src/components/bubble.tsx",
     "reason": "A link in a filled Bubble is underlined in the Bubble's own ink (45%) rather than the page's link-underline, which nearly vanishes on the action's fill; and a tinted Bubble takes colors.bubbleTinted for a whisper-soft emerald wash in evergreen while pine and paper keep colors.accent.",
     "since": "2026-12-15"
@@ -63,6 +68,11 @@
     "path": "src/components/bubble.tsx",
     "reason": "A single line forms a pill. Longer messages keep the same round corners.",
     "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/bubble.tsx",
+    "reason": "BubbleContent takes `cut`: a tinted Bubble's fill opens round a reaction on its top end corner, in CSS alone, so the reaction stands clear of it on any ground.",
+    "since": "2026-12-24"
   },
   {
     "path": "src/components/button-group.tsx",
@@ -88,6 +98,11 @@
     "path": "src/components/button.tsx",
     "reason": "The default Button draws its theme's own light over the fill (colors.primaryLight, primaryLightHover, primaryLightPress) and the theme's own sheen (colors.primarySheen), for the default theme's luminous glass emerald; pine and paper have no light and keep button-sheen, so they look as before.",
     "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/button.tsx",
+    "reason": "Button takes `tooltipSide`: an icon button's name opens under it where what stands over it must stay in view, still shown as a name and never read twice.",
+    "since": "2026-12-24"
   },
   {
     "path": "src/components/calendar.tsx",
@@ -208,6 +223,11 @@
     "path": "src/components/message-scroller.tsx",
     "reason": "Keep a reading position through history loads, support jumping to a question and offer a compact return to the latest message.",
     "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "MessageScrollerContent takes `hangs`: a conversation whose few rows stand at its foot, where a sent turn joins them, rather than at the top with room kept under it.",
+    "since": "2026-12-24"
   },
   {
     "path": "src/components/message.stylex.ts",
@@ -453,6 +473,11 @@
     "path": "src/components/shimmer.tsx",
     "reason": "The sweep was hard to see: while it runs the words are 65% ink (55% in the dark), at least 4.5:1, with one broad band of full ink through them, one strength for every caller, so no variant.",
     "since": "2026-12-22"
+  },
+  {
+    "path": "src/components/tooltip.tsx",
+    "reason": "ControlTooltip takes the `side` its control asks for (Button's `tooltipSide`).",
+    "since": "2026-12-24"
   },
   {
     "path": "src/styles/themes.css",

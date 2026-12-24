@@ -27,6 +27,7 @@ import {
   space,
 } from "../lib/tokens.stylex";
 import type { LayoutStyle } from "../lib/utils";
+import { bubbleCorner, bubbleCut } from "./bubble.stylex";
 
 /** How a Bubble looks, from the strongest to no frame at all. */
 export type BubbleVariant =
@@ -77,6 +78,12 @@ export interface BubbleContentProps {
    * @default false
    */
   asChild?: boolean;
+  /**
+   * Whether its top end corner makes room for a reaction there now: the fill alone is cut, one even
+   * arc round `bubbleCorner` (bubble.stylex.ts), and nothing is painted in the page's colour. Give it
+   * `false` while there is none, so the cut can open and close. For a `tinted` Bubble.
+   */
+  cut?: boolean | undefined;
   /** Layout only. */
   style?: LayoutStyle;
 }
@@ -152,6 +159,19 @@ const styles = stylex.create({
     },
   },
   contentEnd: { alignSelf: "flex-end" },
+  // Its fill as one gradient, clear up to the cut's edge: nothing over the words, nothing measured.
+  cuttable: {
+    backgroundColor: "transparent",
+    backgroundImage: {
+      default: `radial-gradient(circle at calc(100% - ${bubbleCorner.inside}) calc(-1 * ${bubbleCorner.over}), transparent calc(${bubbleCut["--damsko-bubble-cut"]} - 0.25px), ${colors.bubbleTinted} calc(${bubbleCut["--damsko-bubble-cut"]} + 0.5px))`,
+      ":dir(rtl)": `radial-gradient(circle at ${bubbleCorner.inside} calc(-1 * ${bubbleCorner.over}), transparent calc(${bubbleCut["--damsko-bubble-cut"]} - 0.25px), ${colors.bubbleTinted} calc(${bubbleCut["--damsko-bubble-cut"]} + 0.5px))`,
+      [media.forcedColors]: "none",
+    },
+    transitionProperty: "--damsko-bubble-cut",
+    transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
+    transitionTimingFunction: duration.ease,
+  },
+  cut: { [bubbleCut["--damsko-bubble-cut"]]: bubbleCorner.radius },
   // Drawn as a button or a link: pressed by pointer, its fill a step down under it.
   pressable: {
     cursor: "pointer",
@@ -303,6 +323,7 @@ export const Bubble = ({
 export const BubbleContent = ({
   children,
   asChild = false,
+  cut,
   style,
 }: BubbleContentProps) => {
   const variant = use(VariantContext);
@@ -316,6 +337,8 @@ export const BubbleContent = ({
     ...stylex.props(
       styles.content,
       looks[variant],
+      cut !== undefined && styles.cuttable,
+      cut === true && styles.cut,
       element !== undefined && styles.pressable,
       element !== undefined && pressed[variant],
       align === "end" && styles.contentEnd,

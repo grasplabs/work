@@ -72,6 +72,15 @@ export const excerptOf = (page: Pick<WebPage, "excerpt">): string => {
   return plainTextOf(parseMarkdown(raw)).replaceAll(/\s+/gu, " ").trim();
 };
 
+/** An answer's Markdown as the words it reads as, a block, an item or a row to a line. */
+export const linesOf = (text: string): string =>
+  parseMarkdown(text)
+    .children.flatMap((block): Node[] =>
+      block.type === "list" || block.type === "table" ? block.children : [block]
+    )
+    .map(plainTextOf)
+    .join("\n");
+
 /** A page the answer links to, by its number: the order it first does. */
 export interface Citation {
   number: number;
