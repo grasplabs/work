@@ -103,13 +103,6 @@ export const Profile = ({
       <MessageScrollerProvider autoScroll key={teammateId}>
         <div {...stylex.props(pageStyles.scroll)}>
           {stage}
-          {others !== null &&
-          requests.length === 0 &&
-          under.length === 0 &&
-          more === null &&
-          !linked ? (
-            <UnderStage>{others}</UnderStage>
-          ) : null}
           <div {...stylex.props(look.stack, pageStyles.column, styles.about)}>
             {linked ? (
               <Text as="p" size="sm">
@@ -152,6 +145,13 @@ export const Profile = ({
               </section>
             )}
           </div>
+          {others !== null &&
+          requests.length === 0 &&
+          under.length === 0 &&
+          more === null &&
+          !linked ? (
+            <UnderStage>{others}</UnderStage>
+          ) : null}
         </div>
         <Foot box={box} onOpen={openNone} teammate={teammate} threads={none} />
       </MessageScrollerProvider>
