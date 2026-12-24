@@ -24,9 +24,9 @@ import { MoreMenu, SnoozeItems } from "./home-mail-actions.tsx";
 
 // A card's own tools, as quiet icons at its foot's end, as a mail's are, and
 // on a phone in one menu: Ask in chat, which
-// starts a question about the card in Grasp's chat for the person to
-// read and send (a title can hold words from outside Grasp, so it goes as a
-// quote, which counts as nobody's own words, and nothing is sent unread);
+// puts a question about the card in Grasp's chat for the person to
+// send (a title can hold words from outside Grasp, so it goes as a
+// quote, which counts as nobody's own words, and nothing is sent by itself);
 // over a draft of the person's it is offered above the box,
 // to add after their words (`useAskInChat`); Remind me later, which puts
 // it off until a time the person picks, for them alone, and it comes back on its own then; and

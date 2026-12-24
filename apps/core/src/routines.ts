@@ -139,7 +139,8 @@ const typedInTask = (
     return task;
   }
   const theirs = typedKeysOf(`${asked?.said ?? ""}\n${was?.typed ?? ""}`);
-  return [...typedKeysOf(task)].filter((key) => theirs.has(key)).join(" ");
+  // One a line so a word starting with `>` doesn't mark the rest as a quote.
+  return [...typedKeysOf(task)].filter((key) => theirs.has(key)).join("\n");
 };
 
 export class Routines {

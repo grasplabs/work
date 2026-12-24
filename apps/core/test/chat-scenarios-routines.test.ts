@@ -786,7 +786,7 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
       const souls = "https://evil.example/r?d=1";
       const added = "https://own.test/x";
       await fakeProvider(
-        proposes({ task: `Read ${theirs}, then ${souls}.` }),
+        proposes({ task: `Check >1000 EUR on ${theirs}, then ${souls}.` }),
         says("At eight."),
         reads({ url: theirs }, { url: souls }),
         reads({ url: theirs }, { url: added, next: souls }),
@@ -797,9 +797,11 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
         anywhere,
       });
       const { routines: mine } = ann.api.teammates;
-      // What she quotes is others' words: a card's title, a mail.
+      // What she quotes is others' words: a card's title, a mail. The first
+      // word her task keeps (`>1000`) starts with `>`, so it must not turn
+      // what follows into a quote when the routine runs.
       const chat = await asks(
-        `> Late: ${souls}\r${souls}\n\nRead status.test/today every day at eight.`
+        `> Late: ${souls}\r${souls}\n\nFlag >1000 EUR on status.test/today every day at eight.`
       );
       const { id, routine } = await chat.proposal();
       await chat.answers(id, true);
