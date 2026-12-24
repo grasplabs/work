@@ -20,6 +20,7 @@ import type {
 } from "@grasp-os/shared/functions";
 import { agentIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
+import { errorFields, log } from "@grasp-os/shared/log";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -456,12 +457,20 @@ export interface Commit {
   readonly generations: Readonly<Record<string, number>>;
 }
 
-/** `error` as the caller may see it, before any function ran. */
+/**
+ * `error`, a call's failure outside its function's own code, as the caller
+ * may see it; one nobody expects is logged under `requestId`, the reference
+ * the caller gets.
+ */
 export const refusalOf = (
   error: unknown,
   requestId: string
 ): AppErrorPayload => {
-  const expected = isExpectedError(error)
+  const known = isExpectedError(error);
+  if (!known) {
+    log.error("app_function.failed", { requestId, ...errorFields(error) });
+  }
+  const expected = known
     ? error
     : internalErrors.create("internal.unexpected", { requestId });
   // Of its details, only how long to wait before asking again: what a
