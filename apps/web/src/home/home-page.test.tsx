@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { ChatMessage, ChatReplyEnd } from "@grasp-os/shared/chat";
 import type { OpportunityDiscovery } from "@grasp-os/shared/opportunities";
 import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { act } from "react";
@@ -7,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { setActiveChat } from "../chat/active-chat.ts";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { frameChanged } from "../frame/frame-read.ts";
+import { tellDesks } from "../teammates/sync.ts";
 import { untilGone, untilShown } from "../test-dom.ts";
 import {
   DEPART_BEAT_MS,
@@ -408,8 +410,23 @@ const adminConnectors = ["Asana", "Basecamp", "ClickUp", "Dropbox"].map(
   })
 );
 
+/** What a routine asked a Soul. */
+const askedByRoutine = {
+  id: 1,
+  role: "user",
+  text: "What needs me?",
+  at,
+} as const;
+
 /** What a Soul replied in a chat, before the results of a web search it asked for (`searches`). */
-const replied = (id: number, text: string, searches = false) => ({
+const replied = (
+  id: number,
+  text: string,
+  {
+    searches = false,
+    end = "done",
+  }: { searches?: boolean; end?: ChatReplyEnd } = {}
+) => ({
   id,
   role: "assistant" as const,
   text,
@@ -417,7 +434,8 @@ const replied = (id: number, text: string, searches = false) => ({
   tools: searches
     ? [{ callId: "a", tool: "webSearch", codeBefore: 0, input: {} }]
     : [],
-  end: "done" as const,
+  end,
+  ...(searches ? { calls: true as const } : {}),
   at,
 });
 
@@ -896,60 +914,86 @@ describe("Home", () => {
     });
   });
 
-  it("shows what a Soul answered a routine as its chat does, and only the way to that chat where it stopped or can't be read", async () => {
-    const asked = { id: 1, role: "user", text: "What needs me?", at } as const;
+  it("shows what a Soul answered a routine as its chat does, and keeps it while core can't be reached", async () => {
     const strike = {
       id: "w1",
       title: "Strike on Friday",
       url: "https://trains.example.com/strike",
       host: "trains.example.com",
     };
-    await openHome({
-      items: [
-        routineAnswered("Inbox"),
-        routineAnswered("Report", "stopped"),
-        routineAnswered("Plans"),
+    const chatMessages: Record<string, ChatMessage[] | Error> = {
+      Inbox: [
+        askedByRoutine,
+        replied(2, "Let me look.", { searches: true }),
+        {
+          id: 3,
+          role: "result",
+          callId: "a",
+          text: "{}",
+          failed: false,
+          at,
+          webSources: [strike],
+        },
+        replied(4, "**Two** need you. No trains [1](w1)."),
       ],
-      chatMessages: {
-        Inbox: [
-          asked,
-          replied(2, "Let me look.", true),
-          {
-            id: 3,
-            role: "result",
-            callId: "a",
-            text: "{}",
-            failed: false,
-            at,
-            webSources: [strike],
-          },
-          replied(4, "**Two** need you. No trains [1](w1)."),
-        ],
-        Report: [asked, replied(2, "Half of it")],
-      },
-    });
+    };
+    await openHome({ items: [routineAnswered("Inbox")], chatMessages });
     const answered = await pickRow(`routine:Inbox:${at}`);
-    await vi.waitFor(() => {
-      expect(answered.querySelector("strong")?.textContent).toBe("Two");
-    });
-    const shown = {
+    const shown = () => ({
+      words: answered.querySelector("strong")?.textContent,
       between: answered.textContent.includes("Let me look."),
       source: answered
         .querySelector('[aria-label="Source 1: Strike on Friday"]')
         ?.getAttribute("href"),
       done: buttonIn(answered, "Mark done") !== undefined,
-    };
-    const stopped = await pickRow(`routine:Report:${at}`);
-    const unread = await pickRow(`routine:Plans:${at}`);
-
-    expect(shown).toStrictEqual({
+    });
+    const whole = {
+      words: "Two",
       between: false,
       source: strike.url,
       done: true,
+    };
+
+    await vi.waitFor(() => {
+      expect(shown()).toStrictEqual(whole);
     });
-    expect(stopped.textContent).not.toContain("Half of it");
-    expect(stopped.textContent).toContain("Open");
-    expect(unread.textContent).toContain("Open");
+    chatMessages.Inbox = new Error("The connection was lost");
+    await act(async () => {
+      await tellDesks();
+    });
+    expect(shown()).toStrictEqual(whole);
+  });
+
+  it("shows only the way to its chat where a routine's answer isn't there whole", async () => {
+    const chatMessages = {
+      Stopped: [askedByRoutine, replied(2, "This part")],
+      "Cut off": [askedByRoutine, replied(2, "This part", { end: "cut_off" })],
+      "Asks back": [
+        askedByRoutine,
+        replied(2, "This part", { searches: true }),
+      ],
+      "Past a page": [replied(9, "This part")],
+      Empty: [askedByRoutine, replied(2, "")],
+    };
+    const names = [...Object.keys(chatMessages), "Deleted"];
+    await openHome({
+      items: names.map((name) =>
+        routineAnswered(name, name === "Stopped" ? "stopped" : "done")
+      ),
+      chatMessages,
+    });
+
+    await vi.waitFor(() => {
+      expect(
+        names.map((name) => {
+          const { textContent } = card(`routine:${name}:${at}`);
+          return {
+            part: /This part|Opening/u.test(textContent),
+            way: textContent.includes("Open"),
+          };
+        })
+      ).toStrictEqual(names.map(() => ({ part: false, way: true })));
+    });
   });
 
   it("confirms a held write for exactly the input shown, and offers no Undo once it is through", async () => {

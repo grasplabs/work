@@ -61,46 +61,56 @@ export const ItemFacts = ({ subject }: { subject: DetailedItem }) => {
   );
 };
 
-/** The answer to a chat's last question, from the chat's newest page; none where it says nothing. */
+/**
+ * The answer to a chat's last question, from the chat's newest page. None
+ * where it isn't there whole: it says nothing, ended early, asks something
+ * back, or is longer than a page. Its chat shows what there is.
+ */
 const answerIn =
   (chatId: ChatId) =>
   async ({ chats }: Session): Promise<ChatMessage[] | undefined> => {
     // Before no message: the newest page.
     const { messages } = await chats.history(chatId, Number.MAX_SAFE_INTEGER);
-    const answer = messages.slice(
-      messages.findLastIndex(({ role }) => role === "user") + 1
-    );
-    return answer.some(
-      ({ role, text }) => role === "assistant" && text.trim() !== ""
-    )
+    const asked = messages.findLastIndex(({ role }) => role === "user");
+    const answer = messages.slice(asked + 1);
+    const replies = answer.filter((message) => message.role === "assistant");
+    const last = replies.at(-1);
+    return asked !== -1 &&
+      last?.end === "done" &&
+      last.calls !== true &&
+      replies.some(({ text }) => text.trim() !== "")
       ? answer
       : undefined;
   };
+
+/** How often an answer is asked for again while core can't be reached. */
+const retryMs = 15_000;
 
 /**
  * What a Soul answered in `chatId`, read from the chat as it shows it now
  * and kept nowhere else, so what the chat withholds is withheld here. The
  * chat stays unread, and the card with it, until it is opened. Nothing
- * while it can't be read, which is tried again as the person comes back:
- * the way to the chat is under it.
+ * where there is none to show: the way to the chat is under it.
  */
 const ChatAnswer = ({ chatId }: { chatId: ChatId }) => {
   const { t } = useLingui();
   const core = useCore();
   const [read, setRead] = useState<Loaded<ChatMessage[] | undefined>>();
   const answer = read?.state === "ready" ? read.data : undefined;
-  const unread = read !== undefined && answer === undefined;
   useReadAgain(
     async (signal) => {
       const now = await loadFromCore(core, answerIn(chatId), signal);
       if (!signal.aborted) {
-        setRead(now);
+        // What was read stays while core can't be reached.
+        setRead((before) =>
+          now.state === "offline" && before?.state === "ready" ? before : now
+        );
       }
     },
-    { onReturn: unread },
+    { everyMs: read?.state === "offline" ? retryMs : undefined },
     chatId
   );
-  if (unread) {
+  if (read !== undefined && answer === undefined) {
     return null;
   }
   const opening = (

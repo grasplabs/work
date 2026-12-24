@@ -194,8 +194,8 @@ export const openHome = async ({
   holdRefresh?: boolean;
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
   models?: readonly string[];
-  /** What each chat holds, by its ID; another chat can't be read. */
-  chatMessages?: Record<string, ChatMessage[]>;
+  /** What each chat holds, by its ID, or why it can't be read now; core has no other chat. */
+  chatMessages?: Record<string, ChatMessage[] | Error>;
   /**
    * The person's connections, as core lists them: to Google Workspace
    * unless `provider` names another app, by `source` (native unless given).
@@ -711,6 +711,9 @@ export const openHome = async ({
         const messages = chatMessages?.[chatId];
         if (messages === undefined) {
           throw agentErrors.create("agent.chat_not_found");
+        }
+        if (messages instanceof Error) {
+          throw messages;
         }
         return { messages, older: false };
       },
