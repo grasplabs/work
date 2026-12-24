@@ -20,7 +20,10 @@ import type { Release } from "./app-releases.ts";
 import { bindingNamesSql } from "./app-workflow-bindings.ts";
 import { holds } from "./db/d1.ts";
 import { readableSources } from "./history-access.ts";
-import { defaultMaxAttempts } from "./outbox-delivery.ts";
+import {
+  defaultMaxAttempts,
+  UnconfirmedDeliveryError,
+} from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import {
   agentAllowedSql,
@@ -325,11 +328,36 @@ const settledRefusal = z.enum([
 ]);
 
 /**
+ * That its run's inbox never took `delivery`, whose last attempt ended in
+ * `failure`. One it took, or that can't be asked for, stays in the outbox
+ * (`UnconfirmedDeliveryError`), and its next hand-over records it.
+ */
+const requireNotTaken = async (
+  env: Env,
+  delivery: RunEventDelivery,
+  failure: unknown
+): Promise<void> => {
+  let taken: unknown;
+  try {
+    taken = await acceptedEvent(env, delivery);
+  } catch (error) {
+    throw new UnconfirmedDeliveryError("Cannot confirm a sent event", {
+      cause: error,
+    });
+  }
+  if (taken !== undefined) {
+    throw new UnconfirmedDeliveryError("A sent event isn't recorded yet", {
+      cause: failure,
+    });
+  }
+};
+
+/**
  * Delivers the sent event a committed mutation staged (see the header):
  * delivered once its run's inbox took the event, or had; settled
  * undeliverable, with the refusal's code and that refusal audited, for one
  * refused for good; handed over again later for anything else, audited
- * once its last attempt fails.
+ * once its last attempt fails with the event not taken (`requireNotTaken`).
  */
 export const dispatchSendEventIntent = async (
   env: Env,
@@ -380,9 +408,9 @@ export const dispatchSendEventIntent = async (
     source: sourceOf(intent),
     sender: senderOf(intent),
   };
+  // One that ran out of time may have reached the inbox.
+  entry.reconcileOnTimeout?.();
   let pending = entry.pendingRefusal;
-  /** Whether its run's inbox took the event, now or before. */
-  let taken = false;
   const remember = (code: string) => {
     requireLive(entry.signal);
     if (pending === undefined) {
@@ -410,7 +438,6 @@ export const dispatchSendEventIntent = async (
     requireLive(entry.signal);
     admitted ??= await admitRunEvent(env, delivery, intent.app, evidence);
     requireLive(entry.signal);
-    taken = true;
     await audited(env, actor, "workflow.event.sent", target, {
       ...detail,
       event: admitted.id,
@@ -436,13 +463,14 @@ export const dispatchSendEventIntent = async (
         ...errorFields(error),
       });
     }
-    // Its last attempt: recorded before the outbox gives it up, unless its
-    // run took the event and only the record of that failed.
+    // Its last attempt: recorded before the outbox gives it up, once its
+    // run is known not to have taken the event.
     if (
-      !taken &&
       pending === undefined &&
       entry.attempts + 1 >= (entry.maxAttempts ?? defaultMaxAttempts)
     ) {
+      await requireNotTaken(env, delivery, error);
+      requireLive(entry.signal);
       await auditIntentOnce(env, entry, {
         actor,
         action: "workflow.send_event.abandoned",
