@@ -2,7 +2,7 @@
 // the second. The acts are shared (acts.ts); who they are is in how they do them.
 import { clasp, wave } from "../drawing/arm.ts";
 import type { Gesture } from "../drawing/arm.ts";
-import type { HeadName } from "../drawing/build.ts";
+import type { LookName } from "../drawing/build.ts";
 import type { FeelingName } from "../drawing/feeling.ts";
 import { acts } from "../drawing/figure.ts";
 import * as act from "./acts.ts";
@@ -45,7 +45,7 @@ export interface Score {
   top: number;
 }
 
-export const scores: Record<HeadName, Score> = {
+export const scores: Record<LookName, Score> = {
   veil: {
     bounce: 1,
     round: true,

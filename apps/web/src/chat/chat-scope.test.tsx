@@ -585,9 +585,9 @@ const isAdas = (): boolean =>
 const names = (): string[] =>
   ["Ada", "Bea"].filter((name) => control(`About ${name}`) !== undefined);
 
-/** The colour of the first Soul's head on the page. */
-const hue = (): string | undefined =>
-  document.querySelector<HTMLElement>('[data-slot="soul-head"]')?.dataset.hue;
+/** Whose head is the first on the page. */
+const head = (): string | undefined =>
+  document.querySelector<HTMLElement>('[data-slot="soul-head"]')?.dataset.soul;
 
 describe("what Grasp's chat is about", () => {
   beforeEach(() => {
@@ -747,7 +747,7 @@ describe("what Grasp's chat is about", () => {
       says: pill === undefined ? undefined : wordsOf(pill),
       back: control("Back to Ada")?.getAttribute("href"),
       labels: labels(),
-      look: [drawn?.dataset.hue, drawn?.dataset.shape],
+      look: drawn?.dataset.soul,
       placeholder: box.getAttribute("aria-placeholder"),
       typed: wordsOf(box),
       typing: document.activeElement === box,
@@ -757,7 +757,7 @@ describe("what Grasp's chat is about", () => {
       says: "Ada",
       back: `/teammates?item=${ada.teammateId}`,
       labels: [],
-      look: ["leaf", "oval"],
+      look: "oval-leaf",
       placeholder: "Message Ada…",
       typed: "Can you",
       typing: true,
@@ -786,9 +786,9 @@ describe("what Grasp's chat is about", () => {
         await tellDesks();
       });
       await settled();
-      return { names: names(), hue: hue() };
+      return { names: names(), head: head() };
     };
-    const before = { names: names(), hue: hue() };
+    const before = { names: names(), head: head() };
     const renamed = await changed({ ...ada, name: "Bea", hue: "rose" });
     const gone = await changed();
 
@@ -800,9 +800,9 @@ describe("what Grasp's chat is about", () => {
       titled: document.body.textContent.includes("Quarterly numbers"),
     }).toStrictEqual({
       at: `/chats/${own}`,
-      before: { names: ["Ada"], hue: "leaf" },
-      renamed: { names: ["Bea"], hue: "rose" },
-      gone: { names: [], hue: undefined },
+      before: { names: ["Ada"], head: "oval-leaf" },
+      renamed: { names: ["Bea"], head: "oval-rose" },
+      gone: { names: [], head: undefined },
       titled: true,
     });
   });

@@ -267,98 +267,23 @@ describe("the Orbs' stage", () => {
     vi.unstubAllGlobals();
   });
 
-  it("turns the eyes of only the stills told to look, within one answer, then stops painting", () => {
-    const first = still();
-    const second = still();
-    const bystander = still();
+  it("does nothing through its handle once it is stopped", () => {
+    const { canvas, orb } = still();
     inView();
     untilStill();
-    const atRest = pictureOf(first.canvas);
-    const before = [first, second, bystander].map(({ canvas }) =>
-      countOf(canvas)
-    );
-
-    first.orb.lookAt({ x: 0, y: 20 });
-    second.orb.lookAt({ x: 40, y: 20 });
-    const ran = untilStill();
-    const looking = {
-      // Painted in every frame of the shift, after the one still each had.
-      first: countOf(first.canvas) - 1,
-      second: countOf(second.canvas) - 1,
-      bystander: countOf(bystander.canvas) - 1,
-      // The still keeps the gaze: each looks its own way, and not ahead.
-      firstAhead: pictureOf(first.canvas) === atRest,
-      secondAhead: pictureOf(second.canvas) === atRest,
-      same: pictureOf(first.canvas) === pictureOf(second.canvas),
-    };
-
-    first.orb.lookAt(null);
-    untilStill();
-
+    const count = countOf(canvas);
+    orb.stop();
+    orb.state("think");
+    orb.colour("#C1727C");
+    orb.agents(2);
+    orb.live(true);
+    orb.turn();
+    orb.nod();
+    orb.stop();
     expect({
-      before,
-      // 300 ms of 16 ms frames, and one still after.
-      withinAnAnswer: ran <= Math.ceil(0.3 / 0.016) + 2,
-      looking,
-      backAhead: pictureOf(first.canvas) === atRest,
-      bystanderAfter: countOf(bystander.canvas),
-    }).toStrictEqual({
-      before: [1, 1, 1],
-      withinAnAnswer: true,
-      looking: {
-        first: ran,
-        second: ran,
-        bystander: 0,
-        firstAhead: false,
-        secondAhead: false,
-        same: false,
-      },
-      backAhead: true,
-      bystanderAfter: 1,
-    });
-  });
-
-  it("looks ahead from a box with no size, and its handle does nothing once it is stopped", () => {
-    const hidden = still(0);
-    inView();
-    untilStill();
-    const atRest = pictureOf(hidden.canvas);
-    hidden.orb.lookAt({ x: 10, y: 10 });
-    const fromNoSize = {
       asked: frames.length,
-      ahead: pictureOf(hidden.canvas),
-    };
-    // Given a size, it looks where it is told.
-    hidden.box.size = 40;
-    inView();
-    untilStill();
-    const sizedRest = pictureOf(hidden.canvas);
-    hidden.orb.lookAt({ x: 0, y: 20 });
-    untilStill();
-    const sized = pictureOf(hidden.canvas) !== sizedRest;
-
-    const count = countOf(hidden.canvas);
-    hidden.orb.stop();
-    hidden.orb.state("think");
-    hidden.orb.colour("#C1727C");
-    hidden.orb.agents(2);
-    hidden.orb.live(true);
-    hidden.orb.lookAt(null);
-    hidden.orb.turn();
-    hidden.orb.nod();
-    hidden.orb.stop();
-    expect({
-      fromNoSize,
-      sized,
-      stopped: {
-        asked: frames.length,
-        painted: countOf(hidden.canvas) - count,
-      },
-    }).toStrictEqual({
-      fromNoSize: { asked: 0, ahead: atRest },
-      sized: true,
-      stopped: { asked: 0, painted: 0 },
-    });
+      painted: countOf(canvas) - count,
+    }).toStrictEqual({ asked: 0, painted: 0 });
   });
 
   it("keeps the Orb mounted in a canvas since when the one before it is stopped again", () => {

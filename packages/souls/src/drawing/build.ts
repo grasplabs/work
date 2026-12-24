@@ -19,7 +19,9 @@ export type SoulName =
   | "sol"
   | "veil";
 /** Those also shown by their head alone. */
-export type HeadName = Exclude<SoulName, "cairn" | "sol">;
+export type HeadName = Exclude<SoulName, "sol">;
+/** Those a stored look can be: Stephen is the only cairn. */
+export type LookName = Exclude<HeadName, "cairn">;
 
 /** What stands on a head, or what it is where nothing does. */
 export type Crown =

@@ -35,7 +35,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
+import { StephenEmpty } from "../souls/stephen-empty.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { AddConnector } from "./add-connector.tsx";
 import { AlreadyAdded, existingOf, NotReviewed } from "./connector-form.tsx";
@@ -267,7 +267,7 @@ export const FindServer = ({
     <div {...stylex.props(styles.page)}>
       <Empty>
         <EmptyHeader>
-          <EmptyOrb mood="search" />
+          <StephenEmpty />
           <EmptyTitle>{t`No apps match your search`}</EmptyTitle>
           <EmptyDescription>
             {t`Enter the website you use the app on, and Grasp looks for its server there.`}

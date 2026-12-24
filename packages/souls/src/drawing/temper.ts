@@ -60,7 +60,10 @@ const lively = figure({
 
 export const tempers: Record<SoulName, { figure: FigureTemper }> &
   Record<HeadName, { head: HeadTemper }> = {
-  cairn: { figure: even },
+  cairn: {
+    head: head(["stare"], ["stare", "ponder", "doze"], 0.8, 1.3),
+    figure: even,
+  },
   sol: { figure: even },
   veil: {
     head: head(["inspect"], ["ponder", "inspect", "rock", "aha"], 1.06, 0.6),

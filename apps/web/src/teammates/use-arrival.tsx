@@ -1,4 +1,4 @@
-import type { Entrance, HeadName, SoulDesign } from "@grasp-os/souls/draw";
+import type { Entrance, LookName, SoulDesign } from "@grasp-os/souls/draw";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -37,7 +37,7 @@ export const useArrival = ({
   asleep,
 }: {
   id: string;
-  design: SoulDesign & { soul: HeadName };
+  design: SoulDesign & { soul: LookName };
   asleep: boolean;
 }): {
   phase: Phase;

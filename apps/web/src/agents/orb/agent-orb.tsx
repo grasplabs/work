@@ -1,5 +1,4 @@
 import { media } from "@grasp-os/ui/lib/tokens.stylex";
-import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -23,8 +22,8 @@ import type { OrbHandle } from "./stage.ts";
 // stands are said in words beside it; `aria-label` makes it an image with a
 // name.
 
-/** sm 48 in a row or beside a card's title, card 72 on an agent's card, lg 128, xl 200, hero up to 360 pixels high. */
-export type AgentOrbSize = "sm" | "card" | "lg" | "xl" | "hero";
+/** lg 128, xl 200, hero up to 360 pixels high. */
+type AgentOrbSize = "lg" | "xl" | "hero";
 
 const styles = stylex.create({
   box: {
@@ -43,8 +42,6 @@ const styles = stylex.create({
     width: "62%",
     height: "62%",
   },
-  sm: { width: "48px", height: "48px" },
-  card: { width: "4.5rem", height: "4.5rem" },
   lg: { width: "128px", height: "128px" },
   xl: { width: "200px", height: "200px" },
   // The one Orb a whole screen is about.
@@ -56,8 +53,6 @@ const styles = stylex.create({
 
 // With room for sub-agents: the kit's own frame, half as wide again as it is high.
 const room = stylex.create({
-  sm: { width: "calc(48px * 1.55)" },
-  card: { width: "calc(4.5rem * 1.55)" },
   lg: { width: "calc(128px * 1.55)" },
   xl: { width: "calc(200px * 1.55)" },
   hero: { width: "min(calc(360px * 1.55), 92vw, calc(42vh * 1.55))" },
@@ -69,7 +64,7 @@ const keep = () => {
 };
 
 /** Every prop an AgentOrb takes. */
-export interface AgentOrbProps {
+interface AgentOrbProps {
   /**
    * The agent's palette (`paletteOf(agent)`): the Orb is drawn in its colour.
    */
@@ -86,8 +81,7 @@ export interface AgentOrbProps {
    * @default 0
    */
   agents?: 0 | 1 | 2 | 3;
-  /** @default "card" */
-  size?: AgentOrbSize;
+  size: AgentOrbSize;
   /**
    * The kit's own frame, half as wide again as high, with room for sub-agents either side. Set
    * once, as it mounts.
@@ -105,13 +99,6 @@ export interface AgentOrbProps {
    * @default false
    */
   follow?: boolean;
-  /**
-   * A point it looks at, in viewport px (as a pointer event's `clientX` and `clientY`), alive or
-   * still: a still turns its eyes within 300 ms and stands again, looking there. Left out, ahead.
-   * The point becomes a direction once, where the Orb is when it is given: a scroll or a move
-   * of the Orb afterwards doesn't turn its eyes again.
-   */
-  lookAt?: { x: number; y: number };
   /** While it speaks, how loud the voice is now, 0 to 1: asked every frame. Left out, the kit's own speech. */
   levelOf?: () => number;
   /** Turns round once each time this changes (not as it mounts). */
@@ -120,8 +107,6 @@ export interface AgentOrbProps {
   nodOn?: string;
   /** Its name, when nothing beside it says it: then an image with that name. Left out, it is decoration. */
   "aria-label"?: string;
-  /** Where it sits. */
-  style?: LayoutStyle;
 }
 
 /** One agent as the Orb, on its canvas. */
@@ -129,16 +114,14 @@ export const AgentOrb = ({
   palette,
   state = "idle",
   agents = 0,
-  size = "card",
+  size,
   room: roomy = false,
   live = false,
   follow = false,
-  lookAt,
   levelOf,
   turnOn,
   nodOn,
   "aria-label": label,
-  style,
 }: AgentOrbProps) => {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [orb, setOrb] = useState<OrbHandle | null>(null);
@@ -181,13 +164,6 @@ export const AgentOrb = ({
   useEffect(() => {
     orb?.follow(follow);
   }, [orb, follow]);
-  const lookX = lookAt?.x;
-  const lookY = lookAt?.y;
-  useEffect(() => {
-    orb?.lookAt(
-      lookX === undefined || lookY === undefined ? null : { x: lookX, y: lookY }
-    );
-  }, [orb, lookX, lookY]);
   useEffect(() => {
     orb?.levelFrom(levelOf);
   }, [orb, levelOf]);
@@ -217,7 +193,7 @@ export const AgentOrb = ({
       {...(label === undefined
         ? { "aria-hidden": true }
         : { role: "img", "aria-label": label })}
-      {...stylex.props(styles.box, styles[size], roomy && room[size], style)}
+      {...stylex.props(styles.box, styles[size], roomy && room[size])}
     >
       <canvas ref={canvas} {...stylex.props(styles.canvas)} />
       <svg

@@ -20,7 +20,7 @@ import type { GpuPaint } from "./paint-gl.ts";
 // One frame loop steps every Orb that is alive (`live`) and in view while
 // the tab is shown. An Orb that is not alive is a still: painted once
 // when it comes into view and again only when what it shows changed. What
-// changes a still (its state, its colour, a turn, a nod, its gaze, its
+// changes a still (its state, its colour, a turn, a nod, its
 // sub-agents, or its stopping being alive) moves it for one answer,
 // Damsko's `duration.open` (300 ms), read from its token, and then it is
 // painted as a still again: no Orb that is not alive keeps the loop
@@ -41,13 +41,6 @@ export interface OrbHandle {
   agents: (count: number) => void;
   live: (on: boolean) => void;
   follow: (on: boolean) => void;
-  /**
-   * Looks at `point` (viewport client px) until told otherwise; null looks ahead
-   * again. A still turns its eyes within one answer and stands again, gaze kept.
-   * The point becomes a direction once, from where the Orb is as it is called:
-   * a scroll or a move of the Orb afterwards doesn't turn its eyes again.
-   */
-  lookAt: (point: { x: number; y: number } | null) => void;
   /** Speech driven by this level, 0 to 1, asked every frame; undefined for the kit's own. */
   levelFrom: (levelOf: (() => number) | undefined) => void;
   turn: () => void;
@@ -574,7 +567,6 @@ export const mountOrb = (
   each.motion.setState(state);
   let pigment = colour;
   let out = 0;
-  let looked = "";
   instances.add(each);
   byCanvas.set(canvas, each);
   // Drawn at once where it already has a size and is on the screen: a view
@@ -660,19 +652,6 @@ export const mountOrb = (
         return;
       }
       each.motion.follow = on;
-    },
-    lookAt: (point) => {
-      if (gone()) {
-        return;
-      }
-      // A point it can't look toward from where it is: ahead.
-      const toward = point === null ? null : facing(each, point.x, point.y);
-      const key = toward === null ? "" : `${toward.x} ${toward.y}`;
-      if (key !== looked) {
-        looked = key;
-        each.motion.gaze(toward);
-        changed();
-      }
     },
     levelFrom: (levelOf) => {
       if (gone()) {

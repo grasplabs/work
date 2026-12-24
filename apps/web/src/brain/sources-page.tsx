@@ -110,7 +110,6 @@ import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent, ReactNode } from "react";
 
-import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { brands } from "../connections/brands.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
@@ -122,6 +121,7 @@ import { PagePanel } from "../frame/page-panel.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
+import { StephenEmpty } from "../souls/stephen-empty.tsx";
 import { useCore } from "../use-core.ts";
 import { brainStyles } from "./brain-styles.ts";
 import { given } from "./brain.ts";
@@ -2182,7 +2182,7 @@ const ShelfEmpty = ({ shelf }: { shelf: Shelf }) => {
   return (
     <Empty>
       <EmptyHeader>
-        <EmptyOrb mood="nothing" />
+        <StephenEmpty />
         <EmptyTitle level={2}>{words.title}</EmptyTitle>
         <EmptyDescription>{words.description}</EmptyDescription>
       </EmptyHeader>

@@ -1,13 +1,21 @@
+import { nothing } from "@grasp-os/ui/lib/utils";
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 
 /**
  * Whether the person points at a Soul, or at the whole link, button, choice
- * or row (`data-soul-row`) it stands in, or has moved there by keyboard.
+ * or row (`data-soul-row`) it stands in, or has moved there by keyboard. One
+ * that isn't `pointable` never hears of it.
  */
-export const usePointed = (box: RefObject<HTMLElement | null>): boolean => {
+export const usePointed = (
+  box: RefObject<HTMLElement | null>,
+  pointable = true
+): boolean => {
   const [pointed, setPointed] = useState(false);
   useEffect(() => {
+    if (!pointable) {
+      return nothing;
+    }
     const host =
       box.current?.closest("a, button, label, [data-soul-row]") ?? box.current;
     const heard = new AbortController();
@@ -34,6 +42,6 @@ export const usePointed = (box: RefObject<HTMLElement | null>): boolean => {
     return () => {
       heard.abort();
     };
-  }, [box]);
-  return pointed;
+  }, [box, pointable]);
+  return pointable && pointed;
 };

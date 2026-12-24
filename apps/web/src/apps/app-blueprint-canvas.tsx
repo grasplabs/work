@@ -1,34 +1,31 @@
+import { stephen } from "@grasp-os/souls/design";
 import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { AgentOrb } from "../agents/orb/agent-orb.tsx";
 import { BlueprintCanvas } from "../frame/blueprint-canvas.tsx";
+import { SoulFigure } from "../souls/soul-figure.tsx";
 import {
   drawnShare,
-  orbAt,
-  orbShown,
-  orbSize,
-  partAt,
-  partMiddles,
+  stephenAt,
+  stephenShown,
+  stephenSize,
   sketchBox,
-  sketchMiddle,
   sketchMs,
   sketchStrokes,
   strokeInk,
 } from "./app-sketch.ts";
-import type { Point } from "./app-sketch.ts";
 
-// The New app canvas: the Orb arrives on an empty sheet and sketches an app
+// The New app canvas: Stephen arrives on an empty sheet and sketches an app
 // by hand, part by part (app-sketch.ts has the timeline), leading the pen,
-// then glides to rest beside the finished sketch, alive as it always is.
+// then glides to rest beside the finished sketch, alive as always.
 // The play runs once a tab, when the canvas comes into view, on animation
-// frames that write only the drawn strokes' ink and the Orb's translate,
+// frames that write only the drawn strokes' ink and Stephen's translate,
 // scale and opacity, and stop when it is done; time in a hidden tab doesn't
-// count. A return visit and reduced motion show the finished sketch and the
-// Orb at rest at once. Decorative and never in the way: it takes no pointer
+// count. A return visit and reduced motion show the finished sketch and
+// Stephen at rest at once. Decorative and never in the way: it takes no pointer
 // and the chat beside it works while it draws. What to do is said in words
 // below it.
 
@@ -64,15 +61,14 @@ const styles = stylex.create({
     height: "100%",
     overflow: "visible",
   },
-  // `orbSize` of the box's 544 units; moved by `translate`, in its own widths.
-  orb: {
+  // `stephenSize` of the box's 544 units; moved by `translate`, in its own widths.
+  stephen: {
     position: "absolute",
     insetInlineStart: 0,
     insetBlockStart: 0,
     width: "15.0735%",
     aspectRatio: "1",
   },
-  fill: { width: "100%", height: "100%" },
 });
 
 // The theme's text colour at low strength, and its one accent.
@@ -95,27 +91,17 @@ const inks = stylex.create({
 });
 
 /**
- * The Orb's box at `ms` of the play: moved for its centre to be where the
+ * Stephen's box at `ms` of the play: moved for its centre to be where the
  * play has it, in its own widths, and shown as far as it has arrived.
  */
-const placeOrb = (box: HTMLElement, ms: number) => {
-  const point = orbAt(ms);
-  // Its Orb is centred at 50% 51% of its box.
-  const x = ((point.x - sketchBox.x - orbSize * 0.5) / orbSize) * 100;
-  const y = ((point.y - sketchBox.y - orbSize * 0.51) / orbSize) * 100;
+const placeStephen = (box: HTMLElement, ms: number) => {
+  const point = stephenAt(ms);
+  const x = ((point.x - sketchBox.x - stephenSize * 0.5) / stephenSize) * 100;
+  const y = ((point.y - sketchBox.y - stephenSize * 0.5) / stephenSize) * 100;
   box.style.translate = `${x.toFixed(2)}% ${y.toFixed(2)}%`;
-  const { opacity, scale } = orbShown(ms);
+  const { opacity, scale } = stephenShown(ms);
   box.style.opacity = opacity.toFixed(3);
   box.style.scale = scale.toFixed(4);
-};
-
-/** A point of the sketch where it is on the screen, for the Orb's gaze. */
-const onScreen = (drawing: SVGSVGElement, point: Point) => {
-  const box = drawing.getBoundingClientRect();
-  return {
-    x: box.left + ((point.x - sketchBox.x) / sketchBox.width) * box.width,
-    y: box.top + ((point.y - sketchBox.y) / sketchBox.height) * box.height,
-  };
 };
 
 /** How long the sheet stays put before the play starts, ms. */
@@ -128,13 +114,12 @@ type Phase = "waiting" | "playing" | "done";
 const AppSketch = () => {
   const reduced = useReducedMotion();
   const drawing = useRef<SVGSVGElement>(null);
-  const orb = useRef<HTMLDivElement>(null);
+  const figure = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<Phase>(() =>
     reduced || seen() || typeof IntersectionObserver === "undefined"
       ? "done"
       : "waiting"
   );
-  const [look, setLook] = useState<{ x: number; y: number }>();
   // Switching to reduced motion mid-play finishes the sketch at once.
   if (reduced && phase !== "done") {
     setPhase("done");
@@ -183,25 +168,18 @@ const AppSketch = () => {
     };
   }, [phase]);
 
-  // The Orb stands where the play is before it is painted.
+  // Stephen stands where the play is before it is painted.
   useLayoutEffect(() => {
-    const box = orb.current;
+    const box = figure.current;
     if (box !== null) {
-      placeOrb(box, phase === "done" ? sketchMs : 0);
+      placeStephen(box, phase === "done" ? sketchMs : 0);
     }
   }, [phase]);
 
   useEffect(() => {
     const element = drawing.current;
-    const box = orb.current;
-    if (element === null) {
-      return nothing;
-    }
-    if (phase === "done") {
-      setLook(onScreen(element, sketchMiddle));
-      return nothing;
-    }
-    if (phase !== "playing" || box === null) {
+    const box = figure.current;
+    if (element === null || box === null || phase !== "playing") {
       return nothing;
     }
     try {
@@ -214,19 +192,11 @@ const AppSketch = () => {
     const drawn = sketchStrokes.map(() => 0);
     let elapsed = 0;
     let last: number | undefined;
-    let looking = -1;
     let frame = 0;
     const step = (now: number) => {
       // Time in a hidden tab doesn't count: a frame moves the play on 64 ms at most.
       elapsed += last === undefined ? 0 : Math.min(64, now - last);
       last = now;
-      // The Orb looks at the part it draws, then at the whole: read off the
-      // layout before this frame writes to it.
-      const at = partAt(elapsed);
-      const glance =
-        at === looking
-          ? undefined
-          : onScreen(element, partMiddles[at] ?? sketchMiddle);
       for (const [index, stroke] of sketchStrokes.entries()) {
         const share = drawnShare(stroke, elapsed);
         if (share !== drawn[index]) {
@@ -234,11 +204,7 @@ const AppSketch = () => {
           paths[index]?.setAttribute("d", strokeInk(stroke, share));
         }
       }
-      placeOrb(box, elapsed);
-      if (glance !== undefined) {
-        looking = at;
-        setLook(glance);
-      }
+      placeStephen(box, elapsed);
       if (elapsed >= sketchMs) {
         setPhase("done");
         return;
@@ -272,13 +238,8 @@ const AppSketch = () => {
         ))}
       </svg>
       {phase === "waiting" ? null : (
-        <div ref={orb} {...stylex.props(styles.orb)}>
-          <AgentOrb
-            live
-            palette="evergreen"
-            lookAt={look}
-            style={styles.fill}
-          />
+        <div ref={figure} {...stylex.props(styles.stephen)}>
+          <SoulFigure design={stephen} size="fill" />
         </div>
       )}
     </div>

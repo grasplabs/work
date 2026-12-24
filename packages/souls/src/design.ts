@@ -1,6 +1,6 @@
 import type { Hue, Shape } from "@grasp-os/shared/teammates";
 
-import type { SoulName } from "./drawing/build.ts";
+import type { HeadName, LookName } from "./drawing/build.ts";
 import type { SoulDesign } from "./drawing/player.ts";
 
 // Which Soul a stored look is: its shape picks the figure, its hue the
@@ -20,7 +20,7 @@ const souls = {
   hex: "drift",
   cloud: "puff",
   drop: "bud",
-} as const satisfies Record<Shape, SoulName>;
+} as const satisfies Record<Shape, LookName>;
 
 /** Each hue from its light to its shade. */
 const palettes: Record<Hue, SoulDesign["colours"]> = {
@@ -42,11 +42,9 @@ const palettes: Record<Hue, SoulDesign["colours"]> = {
  * so that all read equally big: each covers as much as a square of 0.8 of the
  * box, and none reaches past 0.97 of it.
  */
-const places: Record<
-  (typeof souls)[Shape],
-  { size: number; x: number; y: number }
-> = {
+const places = {
   bud: { size: 0.854, x: 0, y: -0.082 },
+  cairn: { size: 0.947, x: -0.041, y: 0 },
   drift: { size: 0.97, x: -0.044, y: 0 },
   flare: { size: 0.849, x: 0, y: -0.087 },
   kite: { size: 0.921, x: -0.021, y: 0 },
@@ -54,12 +52,24 @@ const places: Record<
   puff: { size: 0.756, x: -0.034, y: -0.026 },
   reed: { size: 0.878, x: 0, y: 0 },
   veil: { size: 0.885, x: -0.022, y: -0.006 },
-};
+} satisfies Record<HeadName, { size: number; x: number; y: number }>;
+
+/** A Soul whose head also stands by itself. */
+export interface HeadDesign<
+  Name extends HeadName = HeadName,
+> extends SoulDesign {
+  soul: Name;
+  /** What its stills are kept under. */
+  name: string;
+  head: (typeof places)[HeadName];
+}
 
 /** Stephen, the one Soul everyone has. */
-export const stephen: SoulDesign = {
+export const stephen: HeadDesign = {
+  name: "stephen",
   soul: "cairn",
   colours: ["#e2ffff", "#90e0f7", "#6b7bfc", "#5237c7"],
+  head: places.cairn,
 };
 
 /** One that isn't made yet: white, as it has no look of its own. */
@@ -68,8 +78,18 @@ export const unmade: SoulDesign = {
   colours: ["#ffffff", "#f4f5f7", "#e3e5ea", "#c9ccd5"],
 };
 
-export const designOf = ({ shape, hue }: Look) => ({
-  soul: souls[shape],
-  colours: palettes[hue],
-  head: places[souls[shape]],
-});
+const designs = new Map<string, HeadDesign<LookName>>();
+
+/** The one design of a look, the same object each time. */
+export const designOf = ({ shape, hue }: Look): HeadDesign<LookName> => {
+  const name = `${shape}-${hue}`;
+  const soul = souls[shape];
+  const design = designs.get(name) ?? {
+    name,
+    soul,
+    colours: palettes[hue],
+    head: places[soul],
+  };
+  designs.set(name, design);
+  return design;
+};

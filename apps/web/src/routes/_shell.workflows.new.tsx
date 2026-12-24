@@ -1,4 +1,5 @@
 import { canBuild } from "@grasp-os/shared/roles";
+import { stephen } from "@grasp-os/souls/design";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
 import {
@@ -14,7 +15,6 @@ import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { AgentOrb } from "../agents/orb/agent-orb.tsx";
 import { openChat } from "../chat/chat-layout.ts";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
@@ -23,6 +23,7 @@ import { ErrorText } from "../error-text.tsx";
 import { BlueprintCanvas } from "../frame/blueprint-canvas.tsx";
 import { CanvasBar } from "../frame/canvas-bar.tsx";
 import { ItemShell } from "../frame/item-shell.tsx";
+import { SoulFigure } from "../souls/soul-figure.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { exampleSource, exampleTitle } from "../workflows/example-workflow.ts";
 
@@ -31,7 +32,7 @@ import { exampleSource, exampleTitle } from "../workflows/example-workflow.ts";
 // in one press. It is named where it stands afterwards, in its bar.
 
 const styles = stylex.create({
-  orb: { width: space["20"], height: space["20"] },
+  stephen: { width: space["20"], height: space["20"] },
   start: {
     display: "flex",
     flexDirection: "column",
@@ -74,7 +75,9 @@ const Sketch = () => (
       <Icon icon={PlayIcon} />
     </span>
     <span {...stylex.props(styles.edge)} />
-    <AgentOrb live palette="evergreen" style={styles.orb} />
+    <span {...stylex.props(styles.stephen)}>
+      <SoulFigure design={stephen} size="fill" />
+    </span>
     <span {...stylex.props(styles.edge)} />
     <span {...stylex.props(styles.node)}>
       <Icon icon={SplitIcon} />

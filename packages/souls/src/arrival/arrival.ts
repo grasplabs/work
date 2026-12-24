@@ -1,4 +1,4 @@
-import type { HeadName } from "../drawing/build.ts";
+import type { LookName } from "../drawing/build.ts";
 import type { Bearing, Face } from "../drawing/clock.ts";
 // A Soul arrives on its own page: the figure that stands there comes in as itself, once, followed by a
 // camera. What is behind it and in the air round it the stage draws (`Scene`).
@@ -247,7 +247,7 @@ const attention = () => {
  */
 const TRIES = [0.3, 0.9, 1.6, 2.6, 4.5, 0];
 
-export const createArrival = (soul: HeadName, stage: Stage): Entrance => {
+export const createArrival = (soul: LookName, stage: Stage): Entrance => {
   const score = scores[soul];
   const { beat, strength } = tempers[soul].figure;
   const last = max(score.end, score.feels.at(-1)?.[0] ?? 0) + 1.1;

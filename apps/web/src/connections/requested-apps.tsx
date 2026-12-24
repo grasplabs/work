@@ -39,10 +39,10 @@ import * as stylex from "@stylexjs/stylex";
 import { Await } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { formatDate, formatDayMonth } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { StephenEmpty } from "../souls/stephen-empty.tsx";
 import { useMinute } from "../use-minute.ts";
 import { isBrand } from "./brands.ts";
 import { ProviderMark } from "./provider-mark.tsx";
@@ -167,7 +167,7 @@ const RequestedList = ({ requests }: { requests: Loaded<AppRequest[]> }) => {
     return (
       <Empty size="sm">
         <EmptyHeader>
-          <EmptyOrb mood="done" />
+          <StephenEmpty />
           <EmptyTitle>{t`No requested apps right now.`}</EmptyTitle>
         </EmptyHeader>
       </Empty>

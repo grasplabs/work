@@ -24,8 +24,8 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { SidebarOrb } from "../agents/orb/sidebar-orb.tsx";
 import { useOpenedAt } from "../current-page.ts";
+import { StephenMark } from "../souls/stephen-mark.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { chatLink, useGoToChat } from "./chat-link.ts";
 import { useChatList, useMoreChats } from "./chat-list.ts";
@@ -44,7 +44,7 @@ import { usePinnedChatIds } from "./pinned-chats.ts";
 // background or on another device, with nothing read again.
 
 const styles = stylex.create({
-  // Over the status's empty drawing, so it takes the room the Orb at work does,
+  // Over the status's empty drawing, so it takes the room Stephen at work does,
   // while letting taps fall straight through to the row's client-side Link.
   waiting: {
     display: "inline-flex",
@@ -53,11 +53,11 @@ const styles = stylex.create({
   },
 });
 
-// A row's status draws a still icon; the Orb moves, so it stands in its place.
-const drawnByTheOrb: IconData = [];
+// A row's status draws an icon; Stephen's head is none, so it stands in its place.
+const drawnByStephen: IconData = [];
 
 /**
- * The Orb of a chat that waits, in the place of its row's status mark: the
+ * Stephen, at a chat that waits, in the place of its row's status mark: the
  * row then names it, says it in its tooltip and gives it way to its actions
  * as it does any status.
  */
@@ -79,7 +79,7 @@ const WaitingMark = () => {
         ? null
         : createPortal(
             <span {...stylex.props(styles.waiting)}>
-              <SidebarOrb state="waiting" />
+              <StephenMark state="waiting" />
             </span>,
             place
           )}
@@ -217,15 +217,15 @@ export const useRecentChats = (
       },
       // Its agent is still answering: the Working mark at the row's end.
       working: chat.running,
-      renderActivity: (state) => <SidebarOrb state={state} />,
-      // Its answer waits on their OK of a change: the Orb taps the glass
+      renderActivity: (state) => <StephenMark state={state} />,
+      // Its answer waits on their OK of a change: Stephen with a dot
       // where the Working mark stands, named in the row's tooltip. Working comes
       // first, as in every list of chats (chat-window.tsx `RowEnd`); a chat
       // that waits is never unread (`ChatSummary.waiting`), and the row's
       // status takes the place of either mark besides.
       ...(chat.waiting && !chat.running
         ? {
-            status: { icon: drawnByTheOrb, label: t`Waiting for you` },
+            status: { icon: drawnByStephen, label: t`Waiting for you` },
             endAction: <WaitingMark />,
           }
         : {}),

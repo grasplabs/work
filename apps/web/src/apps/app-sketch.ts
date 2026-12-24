@@ -1,4 +1,4 @@
-// The sketch the Orb draws on the New app canvas: a small App drawn by
+// The sketch Stephen draws on the New app canvas: a small App drawn by
 // hand, stroke by stroke, in the order a person would draw it: the window,
 // its title bar, a title, a list, a bar chart and a button. Pure geometry
 // and time, no DOM: the canvas (app-blueprint-canvas.tsx) paints what this
@@ -12,7 +12,7 @@
 // canvas shows the box `sketchBox` names, centred on the drawing.
 
 /** A point in the sketch's box. */
-export interface Point {
+interface Point {
   x: number;
   y: number;
 }
@@ -22,10 +22,10 @@ export interface Point {
  * `faint` lighter still (hatching, a subtitle), `accent` the one accent and
  * `marker` the accent as a broad, translucent fill.
  */
-export type Ink = "ink" | "faint" | "accent" | "marker";
+type Ink = "ink" | "faint" | "accent" | "marker";
 
 /** One stroke of the pen, on the play's timeline (ms). */
-export interface Stroke {
+interface Stroke {
   points: Point[];
   /** Arc length at each point. */
   along: number[];
@@ -447,7 +447,7 @@ const draft = (): Draft[] => {
 // The play's timeline, in ms from when the canvas has come into view and
 // held still (app-blueprint-canvas.tsx):
 //
-// - 0 to 700: the Orb arrives, fading in as it grows from 85% and drifts
+// - 0 to 700: Stephen arrives, fading in as it grows from 85% and drifts
 //   down onto the sheet, slowing as it lands.
 // - 700 to 1000: it rests, looking at where it will start, and sets off
 //   just before the pen does.
@@ -457,17 +457,17 @@ const draft = (): Draft[] => {
 //   ended begins while the last is still settling, so a part flows as one
 //   gesture; between parts the pen lifts and rests.
 // - 5800 to 6000: the pen lifts off the finished sketch.
-// - 6000 to 6900: the Orb glides to its rest beside it, and holds there.
+// - 6000 to 6900: Stephen glides to its rest beside it, and holds there.
 
-/** How long the Orb takes to arrive. */
+/** How long Stephen takes to arrive. */
 const arriveMs = 700;
-/** When the first stroke starts: the Orb has arrived and rested by then. */
+/** When the first stroke starts: Stephen has arrived and rested by then. */
 const firstStrokeMs = 1000;
 /** When the last stroke is done: the drawing's pace is fitted to it. */
 const lastStrokeMs = 5800;
-/** After the last stroke, how long the pen rests before the Orb moves off. */
+/** After the last stroke, how long the pen rests before Stephen moves off. */
 const liftMs = 200;
-/** How long the Orb glides to its rest. */
+/** How long Stephen glides to its rest. */
 const settleMs = 900;
 
 /**
@@ -567,18 +567,18 @@ const lastStroke = sketchStrokes.at(-1);
 /** When the pen has lifted off the finished sketch. */
 const drawingEnds = (lastStroke?.end ?? 0) + liftMs;
 
-/** How long the whole play runs, ms: the Orb arrives, draws and comes to rest. */
+/** How long the whole play runs, ms: Stephen arrives, draws and comes to rest. */
 export const sketchMs = drawingEnds + settleMs;
 
-/** Where the Orb rests beside the finished sketch: its centre, in the sketch's box. */
-const orbRest: Point = { x: 418, y: 222 };
+/** Where Stephen rests beside the finished sketch: its centre, in the sketch's box. */
+const stephenRest: Point = { x: 418, y: 222 };
 
-/** How wide the Orb's box is, in the sketch's units. */
-export const orbSize = 82;
+/** How wide Stephen's box is, in the sketch's units. */
+export const stephenSize = 82;
 
 /**
  * The middle of the drawing's ink: the box the canvas shows is centred on
- * it, so the drawing sits on the canvas's middle and the Orb, beside it,
+ * it, so the drawing sits on the canvas's middle and Stephen, beside it,
  * never shifts it.
  */
 const inkMiddle: Point = (() => {
@@ -593,9 +593,9 @@ const inkMiddle: Point = (() => {
 
 /**
  * The box the canvas shows, in the sketch's units: 544 × 300 (its frame's
- * aspect ratio and the Orb's share of its width in app-blueprint-canvas.tsx
+ * aspect ratio and Stephen's share of its width in app-blueprint-canvas.tsx
  * follow these numbers), centred on the drawing and wide enough on both
- * sides for the Orb resting at its lower right.
+ * sides for Stephen resting at its lower right.
  */
 export const sketchBox = {
   x: inkMiddle.x - 272,
@@ -604,36 +604,7 @@ export const sketchBox = {
   height: 300,
 } as const;
 
-/** Where the Orb looks once the sketch is done: the sketch's middle. */
-export const sketchMiddle: Point = {
-  x: (left + right) / 2,
-  y: (top + bottom) / 2,
-};
-
-/** The middle of each part of the sketch, where the Orb looks while it draws that part. */
-export const partMiddles: readonly Point[] = Array.from(
-  { length: (lastStroke?.part ?? 0) + 1 },
-  (_, part) => {
-    const points = sketchStrokes
-      .filter((stroke) => stroke.part === part)
-      .flatMap((stroke) => stroke.points);
-    const xs = points.map((point) => point.x);
-    const ys = points.map((point) => point.y);
-    return {
-      x: (Math.min(...xs) + Math.max(...xs)) / 2,
-      y: (Math.min(...ys) + Math.max(...ys)) / 2,
-    };
-  }
-);
-
-/**
- * The part the pen is drawing or heading for at `ms`; once the drawing is
- * done, one past the last part.
- */
-export const partAt = (ms: number): number =>
-  sketchStrokes.find((stroke) => ms < stroke.end)?.part ?? partMiddles.length;
-
-// The Orb holds the pen at its lower left: its centre is up and to the
+// Stephen holds the pen at its lower left: its centre is up and to the
 // right of the pen's tip, so it leads every line it draws.
 const hold = { x: 20, y: -24 };
 
@@ -667,7 +638,10 @@ export const drawnShare = (stroke: Stroke, ms: number): number => {
 };
 
 const firstPoint = sketchStrokes[0]?.points[0] ?? { x: 0, y: 0 };
-const orbStart: Point = { x: firstPoint.x + hold.x, y: firstPoint.y + hold.y };
+const stephenStart: Point = {
+  x: firstPoint.x + hold.x,
+  y: firstPoint.y + hold.y,
+};
 
 const toward = (from: Point, to: Point, share: number): Point => ({
   x: from.x + (to.x - from.x) * share,
@@ -711,19 +685,19 @@ const tipAt = (ms: number): Point => {
   );
 };
 
-const orbOnPen = (ms: number): Point => {
+const stephenOnPen = (ms: number): Point => {
   const tip = tipAt(ms);
   return { x: tip.x + hold.x, y: tip.y + hold.y };
 };
 
-/** How far above its first place the Orb starts its arrival, in the sketch's units. */
+/** How far above its first place Stephen starts its arrival, in the sketch's units. */
 const arriveDrop = 14;
 
-/** How far either side of a moment the Orb's flight looks along the pen's way. */
+/** How far either side of a moment Stephen's flight looks along the pen's way. */
 const followMs = 220;
 
 /**
- * Where the Orb would be at `ms` following the pen: the pen's way around
+ * Where Stephen would be at `ms` following the pen: the pen's way around
  * that moment, a little before and after, weighted to its middle. Its hand
  * moves as the pen does with the wobble, the scribbles and the lifts
  * smoothed out, and it eases into each change of pace rather than jerking.
@@ -736,7 +710,7 @@ const following = (ms: number): Point => {
   for (let offset = -followMs; offset <= followMs; offset += step) {
     const weight = 0.5 + 0.5 * Math.cos((Math.PI * offset) / (followMs + step));
     const at = Math.max(firstStrokeMs, Math.min(drawingEnds, ms + offset));
-    const point = orbOnPen(at);
+    const point = stephenOnPen(at);
     x += point.x * weight;
     y += point.y * weight;
     total += weight;
@@ -745,29 +719,31 @@ const following = (ms: number): Point => {
 };
 
 /**
- * Where the Orb's centre is at `ms`. It arrives from a little above where
+ * Where Stephen's centre is at `ms`. It arrives from a little above where
  * the pen starts, rests, follows the pen (following), then glides to its
  * rest beside the sketch.
  */
-export const orbAt = (ms: number): Point => {
+export const stephenAt = (ms: number): Point => {
   if (ms >= sketchMs) {
-    return orbRest;
+    return stephenRest;
   }
   if (ms <= arriveMs) {
     return {
-      x: orbStart.x,
-      y: orbStart.y - arriveDrop * (1 - easeOut(ms / arriveMs)),
+      x: stephenStart.x,
+      y: stephenStart.y - arriveDrop * (1 - easeOut(ms / arriveMs)),
     };
   }
   const flight = following(ms);
   if (ms <= drawingEnds) {
     return flight;
   }
-  return toward(flight, orbRest, ease((ms - drawingEnds) / settleMs));
+  return toward(flight, stephenRest, ease((ms - drawingEnds) / settleMs));
 };
 
-/** How the Orb shows at `ms` as it arrives: its opacity and scale, 0 to 1. */
-export const orbShown = (ms: number): { opacity: number; scale: number } => {
+/** How Stephen shows at `ms` as it arrives: its opacity and scale, 0 to 1. */
+export const stephenShown = (
+  ms: number
+): { opacity: number; scale: number } => {
   const share = easeOut(ms / arriveMs);
   return { opacity: share, scale: 0.85 + 0.15 * share };
 };

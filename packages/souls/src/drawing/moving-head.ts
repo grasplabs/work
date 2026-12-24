@@ -19,6 +19,7 @@ const TAU = Math.PI * 2;
 const EYES: Record<HeadName, number> = {
   reed: 0.6,
   bud: 0.72,
+  cairn: 0.72,
   kite: 0.72,
   peach: 0.8,
   flare: 0.86,
@@ -26,7 +27,11 @@ const EYES: Record<HeadName, number> = {
   drift: 0.92,
   veil: 0.93,
 };
-const SMALL: Partial<Record<HeadName, number>> = { puff: 1.55, flare: 1.2 };
+const SMALL: Partial<Record<HeadName, number>> = {
+  puff: 1.55,
+  cairn: 1.5,
+  flare: 1.2,
+};
 // So that all read equally big.
 const SIZE: Partial<Record<HeadName, number>> = {
   flare: 0.82,

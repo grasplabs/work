@@ -101,10 +101,10 @@ const slide = (
   vi.spyOn(sheet, "getBoundingClientRect").mockImplementation(box);
 };
 
-/** How many strokes have ink, and whether the Orb is there. */
+/** How many strokes have ink, and whether Stephen is there. */
 const shown = (host: HTMLElement, ink: () => string[]) => ({
   drawn: state(ink()).drawn,
-  orb: host.querySelector("[data-slot=agent-orb]") !== null,
+  stephen: host.querySelector("[data-slot=soul-figure]") !== null,
 });
 
 /** Seen, and the sheet held still long enough for the play to start. */
@@ -173,18 +173,18 @@ describe("the New app canvas", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows its sketch and the Orb as decoration, beside the words and controls it frames", async () => {
+  it("shows its sketch and Stephen as decoration, beside the words and controls it frames", async () => {
     setReduced(true);
     const { host } = await show();
     const sketch = host.querySelector("[data-slot=app-sketch]");
     expect({
       hidden: sketch?.getAttribute("aria-hidden"),
-      orb: sketch?.querySelector("[data-slot=agent-orb]") !== null,
+      stephen: sketch?.querySelector("[data-slot=soul-figure]") !== null,
       hint: host.textContent.includes("Describe your app in chat."),
       control: host.querySelector("button")?.textContent,
     }).toStrictEqual({
       hidden: "true",
-      orb: true,
+      stephen: true,
       hint: true,
       control: "Open chat",
     });
@@ -226,7 +226,7 @@ describe("the New app canvas", () => {
   });
 
   it.each([8, 16])(
-    "waits for the sheet to hold still 200 ms before the Orb arrives, as the chat opening beside it moves the canvas (%i ms frames)",
+    "waits for the sheet to hold still 200 ms before Stephen arrives, as the chat opening beside it moves the canvas (%i ms frames)",
     async (interval) => {
       framesEvery(interval);
       const { host, ink } = await show();
@@ -247,11 +247,11 @@ describe("the New app canvas", () => {
       expect({
         moving,
         justStill,
-        settled: settled.orb,
+        settled: settled.stephen,
         done: state(ink()),
       }).toStrictEqual({
-        moving: { drawn: 0, orb: false },
-        justStill: { drawn: 0, orb: false },
+        moving: { drawn: 0, stephen: false },
+        justStill: { drawn: 0, stephen: false },
         settled: true,
         done: { drawn: sketchStrokes.length, finished: true },
       });
@@ -270,8 +270,8 @@ describe("the New app canvas", () => {
       play(1400);
       const waiting = shown(host, ink);
       play(200);
-      expect({ waiting, started: shown(host, ink).orb }).toStrictEqual({
-        waiting: { drawn: 0, orb: false },
+      expect({ waiting, started: shown(host, ink).stephen }).toStrictEqual({
+        waiting: { drawn: 0, stephen: false },
         started: true,
       });
     }

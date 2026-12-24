@@ -36,7 +36,6 @@ import { Await, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { connectionErrorMessage } from "../connection-errors.ts";
 import { AddConnector } from "../connections/add-connector.tsx";
 import {
@@ -87,6 +86,7 @@ import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { StephenEmpty } from "../souls/stephen-empty.tsx";
 
 // Connectors: what Grasp can reach, as one calm column. Its head holds the
 // title, with the apps people asked for (an icon button that opens them,
@@ -520,7 +520,7 @@ const NothingFound = ({
   return (
     <Empty style={styles.nothingFound}>
       <EmptyHeader>
-        <EmptyOrb mood="search" />
+        <StephenEmpty />
         <EmptyTitle>{t`No apps match your search`}</EmptyTitle>
         <EmptyDescription>
           {t`Ask for the app you need, and an admin can add it.`}
@@ -542,7 +542,7 @@ const NothingConnected = ({ onAll }: { onAll: () => void }) => {
   return (
     <Empty style={styles.nothingFound}>
       <EmptyHeader>
-        <EmptyOrb mood="nothing" />
+        <StephenEmpty />
         <EmptyTitle>{t`Nothing connected yet`}</EmptyTitle>
         <EmptyDescription>{t`Apps connected for you or your company show here.`}</EmptyDescription>
       </EmptyHeader>

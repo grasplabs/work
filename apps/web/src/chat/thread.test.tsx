@@ -2333,10 +2333,12 @@ describe(ChatThread, () => {
       waiting: [...document.querySelectorAll('[data-slot="work-line"]')].some(
         (each) => each.textContent.includes("Ran a code step, Waiting for you")
       ),
-      // The Orb that waits stands before that step alone.
-      orbs: [...document.querySelectorAll("li")]
+      // Stephen, who waits, stands before that step alone.
+      heads: [...document.querySelectorAll("li")]
         .filter(
-          (each) => each.querySelector(":scope > [aria-hidden] canvas") !== null
+          (each) =>
+            each.querySelector(":scope > [aria-hidden] [data-soul=stephen]") !==
+            null
         )
         .map(
           (each) => each.querySelector('[data-slot="work-line"]')?.textContent
@@ -2351,7 +2353,7 @@ describe(ChatThread, () => {
         says: [],
       },
       waiting: true,
-      orbs: ["Ran a code step, Waiting for you"],
+      heads: ["Ran a code step, Waiting for you"],
       opened: [
         "Searched the brain for open invoices",
         "Ran a code step",
