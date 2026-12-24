@@ -534,10 +534,12 @@ const givenIn = (
   { to, subject, task, instruction, setup, files }: Writing,
   evidence: Evidence[],
   {
+    skill,
     slots,
     timesUntil,
     today,
   }: {
+    skill: { text: string } | null;
     slots: { local: string }[];
     timesUntil: string | null;
     today: string;
@@ -548,6 +550,7 @@ const givenIn = (
     instruction,
     setup.role,
     setup.playbook,
+    skill?.text,
     ...toldBy(evidence, false),
     ...files.flatMap(({ name, text }) => [name, text]),
   ].filter((text) => typeof text === "string"),
