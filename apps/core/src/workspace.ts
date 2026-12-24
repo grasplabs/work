@@ -2764,14 +2764,17 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * Whether chat `id` stands cut off by what passes by itself, and its
-   * person didn't archive it.
+   * Whether chat `id` stands cut off by what passes by itself, its person
+   * neither having asked in it since they last looked nor archived it.
    */
   #cutOffAlone(id: ChatId): boolean {
     const chat = this.#standing(id);
     return (
       chat !== undefined &&
       this.#marked(passesKeyPrefix, id) &&
+      // Whose last question it was goes by this too: a routine that is
+      // switched off and on forgets what it was tried for (`Routines.taken`).
+      !this.#marked(awaitedKeyPrefix, id) &&
       !this.#isRunning(id) &&
       !this.#summaryOf(chat).archived
     );

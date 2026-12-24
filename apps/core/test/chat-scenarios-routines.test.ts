@@ -632,6 +632,40 @@ describe("a routine", slow, () => {
 
       expect(provider.requests).toHaveLength(before);
     });
+
+    it("leaves its person's own question in that chat, also once they switched it off and on", async () => {
+      const ann = await member(idp);
+      const provider = await fakeProvider(
+        says("Two new orders."),
+        down,
+        says("Never said.")
+      );
+      const { id, chats } = await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      await told(ann);
+      const [chat] = await chats();
+      await ann.api.chats.send(chat?.id ?? "", {
+        key: crypto.randomUUID(),
+        text: "And yesterday?",
+        model,
+      });
+      await ann.api.teammates.routines.switch({ id, on: false });
+      await ann.api.teammates.routines.switch({ id, on: true });
+      await vi.waitFor(
+        async () => {
+          const passes = await runInDurableObject(
+            own(ann),
+            (_instance, state) => state.storage.kv.get(`passes:${chat?.id}`)
+          );
+          expect(passes).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await own(ann).askRoutines(Date.now() + 2 * minute);
+      await own(ann).askRoutines(Date.now() + 15 * minute);
+
+      expect(provider.requests).toHaveLength(2);
+    });
   });
 
   it("says that it asks its person something back", async () => {

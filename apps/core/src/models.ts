@@ -1584,8 +1584,8 @@ export const modelFailureOf = (
     code: namedFailure.exec(errorMessage ?? "")?.groups?.code,
   }) ?? "model.failed";
 
-/** What a request its provider refused (a 4xx) failed with, where nothing names why. */
-const refusedFailure = /\(4\d\d\b/u;
+/** What a request failed with that its provider (a 4xx) or a permission refused. */
+const refusedFailure = /\((?:4\d\d\b|permission\.)/u;
 
 /**
  * Whether what failed an answer with `errorMessage` passes by itself: its

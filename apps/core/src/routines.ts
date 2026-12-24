@@ -121,7 +121,7 @@ interface Own {
   chat: (id: ChatId) => { at: string; state: ChatOutcome | null } | null;
   startChat: Workspace["startChat"];
   send: Workspace["send"];
-  /** Whether the chat stands cut off by what passes by itself, and its person didn't archive it. */
+  /** Whether the chat stands cut off by what passes by itself, its person having left it alone. */
   cutOff: (id: ChatId) => boolean;
   /** Picks the chat's last turn up where it was cut off, resolving once it has. */
   goOn: (id: ChatId, person: string, key: string) => Promise<void>;
