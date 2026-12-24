@@ -20042,7 +20042,7 @@ msgstr "Una parte del registro de auditoría archivado no se puede leer. Elige C
 
 #: src/routes/_shell.brain.sections.$sectionId.tsx
 msgid "Part of the brain not found"
-msgstr "Parte del brain no encontrada"
+msgstr "Parte del Cerebro no encontrada"
 
 #: src/pages/call-failed.tsx
 msgid "Part of this app didn't work just now."

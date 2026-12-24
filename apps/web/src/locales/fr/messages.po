@@ -20042,7 +20042,7 @@ msgstr "Une partie du journal d’audit archivé ne peut pas être lue. Choisiss
 
 #: src/routes/_shell.brain.sections.$sectionId.tsx
 msgid "Part of the brain not found"
-msgstr "Partie du brain introuvable"
+msgstr "Partie du Cerveau introuvable"
 
 #: src/pages/call-failed.tsx
 msgid "Part of this app didn't work just now."

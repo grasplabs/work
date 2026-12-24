@@ -20042,7 +20042,7 @@ msgstr "Een deel van de gearchiveerde audittrail kan niet worden gelezen. Kies N
 
 #: src/routes/_shell.brain.sections.$sectionId.tsx
 msgid "Part of the brain not found"
-msgstr "Onderdeel van de brain niet gevonden"
+msgstr "Onderdeel van het Brein niet gevonden"
 
 #: src/pages/call-failed.tsx
 msgid "Part of this app didn't work just now."
