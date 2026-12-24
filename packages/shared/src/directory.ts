@@ -115,17 +115,11 @@ export const directoryReadRequestSchema = z.strictObject({
   connectionId: z.string().min(1).max(128),
   cursor: z.string().min(1).max(directoryLimits.cursorLength).nullable(),
 });
-export type DirectoryReadRequest = z.input<typeof directoryReadRequestSchema>;
-
 /** What core asks connect to look up: one person, by their ID at the provider. */
 export const directoryLookupRequestSchema = z.strictObject({
   connectionId: z.string().min(1).max(128),
   id: z.string().min(1).max(128),
 });
-export type DirectoryLookupRequest = z.input<
-  typeof directoryLookupRequestSchema
->;
-
 /** One person looked up in a directory, by their ID at the provider. */
 export interface DirectoryLookup {
   /** The connection's tenant at the provider, as it was connected. */
@@ -189,10 +183,6 @@ export const directoryGroupSearchRequestSchema = z.strictObject({
   connectionId: z.string().min(1).max(128),
   query: z.string().trim().min(1).max(directoryLimits.textLength),
 });
-export type DirectoryGroupSearchRequest = z.input<
-  typeof directoryGroupSearchRequestSchema
->;
-
 /** The groups a search found: one page of them. */
 export interface DirectoryGroupSearch {
   tenant: string;
@@ -207,10 +197,6 @@ export const directoryGroupReadRequestSchema = z.strictObject({
   groupId: z.string().min(1).max(128),
   cursor: z.string().min(1).max(directoryLimits.cursorLength).nullable(),
 });
-export type DirectoryGroupReadRequest = z.input<
-  typeof directoryGroupReadRequestSchema
->;
-
 /**
  * One page of a group's members, nested groups' included (Graph's
  * transitive members): its users, how many groups it holds within, and

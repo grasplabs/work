@@ -323,8 +323,6 @@ export const adminSuggestedServerSchema = z.object({
   address: z.string(),
   suggestedAt: isoTime,
 });
-export type AdminSuggestedServer = z.output<typeof adminSuggestedServerSchema>;
-
 /** What core doesn't hold yet: null. */
 const notYetHeld = z.null();
 
@@ -412,8 +410,6 @@ export const adminGraspAiModelSchema = z.object({
   /** Where its calls run, in plain words. */
   whereItRuns: z.string(),
 });
-export type AdminGraspAiModel = z.output<typeof adminGraspAiModelSchema>;
-
 /** Grasp's AI for the company, as staff set it and as it runs now. */
 export const adminGraspAiSchema = z.object({
   /** Only cores that accept staff changes to AI access report it. */

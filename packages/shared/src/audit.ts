@@ -152,15 +152,11 @@ export const auditModelSchema = z.strictObject({
   inputTokens: z.int().nonnegative(),
   outputTokens: z.int().nonnegative(),
 });
-export type AuditModel = z.infer<typeof auditModelSchema>;
-
 /** What an action cost, in an ISO 4217 currency such as `USD`. */
 export const auditCostSchema = z.strictObject({
   amount: z.number().nonnegative(),
   currency: z.string().regex(/^[A-Z]{3}$/u),
 });
-export type AuditCost = z.infer<typeof auditCostSchema>;
-
 /** One `detail` value: a flat, identifier-sized scalar. */
 export const auditDetailValueSchema = z.union([
   z.string().max(identifierMaxLength),

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { fileLimits, fileTypes, notInFileName } from "./app-file-limits.ts";
-import type { FileDescription, FileType } from "./app-file-limits.ts";
+import type { FileType } from "./app-file-limits.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { platformLimits } from "./platform-limits.ts";
 
@@ -69,8 +69,6 @@ export const beginUploadSchema = z.strictObject({
    */
   key: z.string().regex(/^[0-9a-f]{32}$/u),
 });
-export type BeginUpload = z.input<typeof beginUploadSchema>;
-
 /** Where an upload is, as core answers its start or a look at it. */
 export const uploadStateSchema = z.strictObject({
   file: fileIdSchema,
@@ -80,14 +78,6 @@ export const uploadStateSchema = z.strictObject({
   received: z.array(z.int().min(0)).max(fileLimits.chunks),
 });
 export type UploadState = z.infer<typeof uploadStateSchema>;
-
-/** A file as its reader sees it: never its bytes, nor where they are. */
-export const fileDescriptionSchema = z.strictObject({
-  id: fileIdSchema,
-  name: fileNameSchema,
-  mimeType: fileTypeSchema,
-  size: z.int().min(1).max(fileLimits.bytes),
-}) satisfies z.ZodType<FileDescription>;
 
 /** What a deletion carries: the caller's key, if any. */
 export const deleteFileSchema = z.strictObject({

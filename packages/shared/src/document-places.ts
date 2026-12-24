@@ -133,16 +133,12 @@ export const placesReadRequestSchema = z.strictObject({
 export const placeItemsRequestSchema = placeItemsSchema.extend({
   connectionId: z.string().min(1).max(128),
 });
-export type PlaceItemsRequest = z.input<typeof placeItemsRequestSchema>;
-
 /** What core asks connect to fetch. */
 export const placeFileRequestSchema = z.strictObject({
   connectionId: z.string().min(1).max(128),
   place: idSchema,
   item: idSchema,
 });
-export type PlaceFileRequest = z.input<typeof placeFileRequestSchema>;
-
 /** A file the admin picked, to share as a document. */
 export const sharePlaceFileSchema = z.strictObject({
   locale: interviewLocaleSchema,
@@ -189,7 +185,6 @@ export const placeErrors = defineErrorFamily({
   "place.no_item": "This folder or file is no longer there.",
   "place.not_a_file": "This isn't a file Grasp can read.",
   "place.too_large": "This file is larger than 10 MB. Choose a smaller file.",
-  "place.cursor_invalid": "That cursor isn't one connect handed back.",
   "place.throttled":
     "The service is limiting how often Grasp can read it. Try again in a few minutes.",
   "place.provider_failed":

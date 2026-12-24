@@ -497,7 +497,6 @@ const settingsCodes: [string, string][] = [
     "place.no_item": true,
     "place.not_a_file": true,
     "place.too_large": true,
-    "place.cursor_invalid": false,
     "place.throttled": true,
     "place.provider_failed": true,
     "place.other_tenant": true,
@@ -546,7 +545,6 @@ const settingsCodes: [string, string][] = [
   ...personCodes(hearErrors, {
     "hear.invalid": false,
     "hear.limited": true,
-    "hear.busy": true,
     "hear.unavailable": true,
     "hear.failed": true,
   }),

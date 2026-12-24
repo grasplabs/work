@@ -149,7 +149,6 @@ export const workflowResourceErrors = defineErrorFamily({
     "That delivery key was used for another event to this run. Send a new event under a new key.",
   "workflow.event_timeout":
     "This run stopped because what it was waiting for didn't arrive in time.",
-  "workflow.run_paused": "This run is paused. Resume it to continue.",
   "workflow.run_format_unsupported":
     "This run was stopped by a Grasp update. Start the workflow again.",
   "workflow.start_unconfirmed":
@@ -476,7 +475,6 @@ export const catalogContractSchema = z
       catalogContractMaxBytes,
     { message: "A contract is at most 512 KiB, its operations included." }
   );
-export type CatalogContractInput = z.input<typeof catalogContractSchema>;
 /** A catalog contract, its key included, as published. */
 export type CatalogContractDefinition = z.infer<typeof catalogContractSchema>;
 
@@ -1029,10 +1027,6 @@ export const workflowCandidateEventAnswerSchema = z.discriminatedUnion(
     }),
   ]
 );
-export type WorkflowCandidateEventAnswer = z.infer<
-  typeof workflowCandidateEventAnswerSchema
->;
-
 /**
  * A test run of a workflow's draft (GRA-815): the draft's exact revision,
  * which must still be the draft's and pass the profile, the run's args, the parameter values it runs with (each

@@ -645,7 +645,6 @@ export const pageErrors = defineErrorFamily({
   "page.revoked": "An admin turned off this version of the App.",
   "page.review_outdated":
     "This App changed since you opened it. Reload the page.",
-  "page.reload_required": "This page is out of date. Reload it to go on.",
   "page.access_changed":
     "Your access to this App changed, so what it shows is being updated.",
   "page.no_address":

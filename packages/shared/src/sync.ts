@@ -6,8 +6,6 @@ import { syncItemLimits, syncResponses } from "./sync-limits.ts";
 
 /** What kind of thing an item is. */
 export const syncItemKindSchema = z.enum(["mail", "file", "event"]);
-export type SyncItemKind = z.infer<typeof syncItemKindSchema>;
-
 /** A provider's ID of an item, an account, a group or a domain. */
 const sourceIdSchema = z.string().min(1).max(syncItemLimits.idLength);
 
@@ -224,8 +222,6 @@ export const syncChoiceSchema = z.strictObject({
   title: z.string(),
   within: z.string().nullable(),
 });
-export type SyncChoice = z.infer<typeof syncChoiceSchema>;
-
 /**
  * The places a sync of a shared connection can read (`places: "picked"`),
  * a read at a time: where the listing goes on (`cursor`), null once whole.
@@ -234,8 +230,6 @@ export const syncChoicesSchema = z.strictObject({
   choices: z.array(syncChoiceSchema),
   cursor: syncCursorSchema.nullable(),
 });
-export type SyncChoices = z.infer<typeof syncChoicesSchema>;
-
 /** What core asks connect for: the places of one connection's sync. */
 export const syncPlacesRequestSchema = z.strictObject({
   connectionId: z.string().min(1).max(128),
@@ -269,8 +263,6 @@ export type SyncContentRequest = z.input<typeof syncContentRequestSchema>;
 export const syncWithholdRequestSchema = syncContentRequestSchema.extend({
   sequence: z.number().int().nonnegative(),
 });
-export type SyncWithholdRequest = z.input<typeof syncWithholdRequestSchema>;
-
 /**
  * A sync's places of a shared connection, for its admin to pick from: as
  * its connector lists them, each with whether it is picked.
@@ -323,10 +315,6 @@ export const syncPlaceChoicesRequestSchema = z.strictObject({
   feed: syncFeedSchema.optional(),
   cursor: syncCursorSchema.nullable(),
 });
-export type SyncPlaceChoicesRequest = z.input<
-  typeof syncPlaceChoicesRequestSchema
->;
-
 /** What core asks connect for: the admin `person` picks a sync's places. */
 export const pickSyncPlacesSchema = z.strictObject({
   person: connectionPersonSchema,

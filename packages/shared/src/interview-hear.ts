@@ -39,8 +39,6 @@ export const hearErrors = defineErrorFamily({
   "hear.invalid": "That isn't a recording that can be written down.",
   "hear.limited":
     "Voice input is used up for today. Type your answer; voice is back tomorrow.",
-  "hear.busy":
-    "Listening is busy right now. Type your answer, or try again in a moment.",
   "hear.unavailable":
     "Voice input isn't set up for your company yet. Type your answer.",
   "hear.failed": "That couldn't be written down. Say it once more, or type it.",

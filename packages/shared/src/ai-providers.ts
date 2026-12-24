@@ -509,14 +509,6 @@ export const aiRefusals = [
 ] as const;
 export type AiRefusal = (typeof aiRefusals)[number];
 
-/** Whose key a request uses. */
-export const aiCredentialSourceSchema = z.enum([
-  "organization",
-  "personal",
-  "platform",
-]);
-export type AiCredentialSource = z.infer<typeof aiCredentialSourceSchema>;
-
 /** The most characters a key may have. */
 export const aiKeyMaxLength = 512;
 
@@ -1007,7 +999,6 @@ export interface AiProvidersApi {
 }
 
 /** A key core hands connect to keep, for an organization or a person. */
-export const aiProviderKeySaveSchema = aiProviderAddSchema;
 export type AiProviderKeySave = AiProviderAdd;
 
 /** Why connect refused to keep a key. */
