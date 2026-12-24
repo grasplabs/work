@@ -227,7 +227,7 @@ const backlogAhead = async (): Promise<() => Promise<void>> => {
     for (const at of Array.from({ length: 100 * 5 + 1 }, (_, index) => index)) {
       state.storage.sql.exec(
         "INSERT INTO forget_lines (key, queued) VALUES (?, NULL)",
-        `spoken-lines/0-${run}-${at}`
+        `spoken-lines/0-${run}-${at}/`
       );
     }
   });
@@ -613,7 +613,7 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
   it("sets the alarm again for lines left waiting with none set, as an object that went mid-erasure leaves them, once an erasure asks whether any wait", async () => {
     await noAlarm();
     const store = onboardingStore(env);
-    const key = `spoken-lines/${unique()}`;
+    const key = `spoken-lines/${unique()}/`;
     await runInDurableObject(store, (_instance, state) => {
       state.storage.sql.exec(
         "INSERT INTO forget_lines (key, queued) VALUES (?, NULL)",
@@ -642,7 +642,7 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
     // last still waits.
     const keys = Array.from(
       { length: 100 * 5 + 1 },
-      (_, at) => `spoken-lines/${run}-${String(at).padStart(3, "0")}`
+      (_, at) => `spoken-lines/${run}-${String(at).padStart(3, "0")}/`
     );
     const last = keys.at(-1) ?? "";
     await runInDurableObject(store, (_instance, state) => {

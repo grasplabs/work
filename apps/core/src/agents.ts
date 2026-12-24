@@ -12,12 +12,13 @@ import { agents } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
 // Historical records only, since agents can no longer be made (#4101):
-// kept so an admin finds and deletes their documents. Chat uses the
-// platform identity independently of any row here. This module goes in the
-// release after the last deployment has deleted its agents' documents,
-// with their tables (`agents`, `agent_wakes` and the documents'),
-// agent-wakes.ts, agent-builder.ts, agent-documents.ts, the settings page
-// of previous agents and what is kept of chats that set one up.
+// kept so an admin, or the person whose agent it was, finds and deletes its
+// documents. Chat uses the platform identity independently of any row here.
+// This module goes in the release after the last deployment has deleted
+// those documents, with agent-builder.ts, agent-documents.ts,
+// agent-reach.ts, agent-wakes.ts, their tables (`agents`, `agent_apps`,
+// `agent_documents`, `agent_reach`, `agent_tool_classes`, `agent_wakes`),
+// the settings of previous agents and what is kept of chats that set one up.
 //
 // The first agent has a default even without a row.
 

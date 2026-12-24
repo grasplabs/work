@@ -766,7 +766,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
     const answer = JSON.stringify({ audio: "AAAA", mime: "audio/wav" });
     await keepLine(env, line, answer);
 
-    await sweepAt(Date.now());
+    await sweepAt(Date.now() + spokenKeepMs - 60_000);
     const within = await keptLine(env, line);
     await sweepAt(Date.now() + spokenKeepMs + 1000);
 

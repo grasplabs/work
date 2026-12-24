@@ -8,10 +8,9 @@ import { platformAiFeatures } from "./platform-ai.ts";
 // model's first, and how each one's calls last fared, as the model
 // gateway noted them from real calls (`providerHealth`); and what Grasp's
 // own features cost on its keys this month and last, from their recorded
-// usage. Never a
-// key, a mask or a base URL: provider ids, models, times and amounts only. Only the admin reads it: the request
-// is signed with a key both derive from the client's admin call secret for this
-// purpose alone.
+// usage. Never a key, a mask or a base URL: provider ids, models, times and
+// amounts only. Only the admin reads it: the request is signed with a key
+// both derive from the client's admin call secret for this purpose alone.
 
 /** Where the admin asks core for its AI's status. Behind the router-secret check. */
 export const aiStatusReportPath = "/platform/ai-status";
@@ -89,8 +88,8 @@ export type PlatformMonthSpend = z.infer<typeof platformMonthSpendSchema>;
 /** The client's AI, as core answers the admin. */
 export const aiStatusReportSchema = z.strictObject({
   /**
-   * Every provider the organization connected, its
-   * default model's provider first, whether or not a call reached it yet.
+   * Every provider the organization connected, its default model's
+   * provider first, whether or not a call reached it yet.
    */
   providers: z.array(aiProviderStatusSchema).max(16),
   /** What Grasp's own features cost on its keys, this month and last. */

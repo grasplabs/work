@@ -113,9 +113,8 @@ const keptIn = async (
 
 /**
  * Deletes what `stored` names (`storedKeyOf`), whether or not any is
- * kept: each folder with every way its line was said, and any single key
- * queued before lines had folders. What was said from someone's
- * interview, once it is deleted.
+ * kept: each folder with every way its line was said. What was said from
+ * someone's interview, once it is deleted.
  */
 export const forgetStored = async (
   env: Pick<Env, "FILES">,
@@ -123,12 +122,8 @@ export const forgetStored = async (
 ): Promise<void> => {
   const keys: string[] = [];
   for (const each of stored) {
-    if (each.endsWith("/")) {
-      // oxlint-disable-next-line no-await-in-loop -- one folder at a time
-      keys.push(...(await keptIn(env, each)));
-    } else {
-      keys.push(each);
-    }
+    // oxlint-disable-next-line no-await-in-loop -- one folder at a time
+    keys.push(...(await keptIn(env, each)));
   }
   for (let at = 0; at < keys.length; at += deleteBatch) {
     // oxlint-disable-next-line no-await-in-loop -- one page of keys at a time
@@ -137,9 +132,9 @@ export const forgetStored = async (
 };
 
 /**
- * Deletes lines kept longer than a month, from the
- * clock: in code, not a bucket rule, so it runs wherever core does. One page of the prefix a
- * run, from where the last run stopped. A line said again after it was
+ * Deletes lines kept longer than a month, from the clock: in code, not a
+ * bucket rule, so it runs wherever core does. One page of the prefix a run,
+ * from where the last run stopped. A line said again after it was
  * kept a month is said anew and kept again, so nothing is ever older.
  */
 export const sweepSpokenLines = async (
