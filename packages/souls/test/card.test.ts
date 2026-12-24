@@ -9,24 +9,39 @@ import {
 } from "vite-plus/test";
 
 import { designOf } from "../src/design.ts";
-import { closePage, drawWith, openPage, paintedOn, pass } from "./page.ts";
+import {
+  closePage,
+  comeIntoView,
+  drawWith,
+  openPage,
+  paintedOn,
+  pass,
+} from "./page.ts";
 
+const mint = designOf({ shape: "orb", hue: "mint" });
 const BY_ITSELF =
   "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0)), SwiftShader driver)";
 
 /** A page nothing was drawn on yet, and what hears of its card. */
 const freshPage = async () => {
   vi.resetModules();
-  const { onCard, mountHead, supported } = await import("../src/draw.ts");
+  const { onCard, mountFigure, mountHead, supported } =
+    await import("../src/draw.ts");
   const heard = vi.fn<(here: boolean) => void>();
   onCard(heard);
-  return { onCard, mountHead, supported, heard };
+  return { onCard, mountFigure, mountHead, supported, heard };
+};
+/** Where a figure stands there. */
+const putCanvas = () => {
+  const canvas = document.createElement("canvas");
+  document.body.append(canvas);
+  return canvas;
 };
 /** Draws a head there. */
 const drawHead = async (
   mountHead: Awaited<ReturnType<typeof freshPage>>["mountHead"]
 ) => {
-  const head = mountHead(designOf({ shape: "orb", hue: "mint" }));
+  const head = mountHead(mint);
   const paper = {
     canvas: document.createElement("canvas"),
     size: 40,
@@ -46,17 +61,22 @@ describe("the graphics card", () => {
   afterEach(closePage);
 
   it.each([
-    BY_ITSELF,
-    "llvmpipe (LLVM 15.0.7, 256 bits)",
-    "ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0)",
-  ])("is not there for a browser that draws with %s", async (name) => {
-    drawWith(name);
-    const { mountHead, supported, heard } = await freshPage();
+    { name: BY_ITSELF },
+    { name: "llvmpipe (LLVM 15.0.7, 256 bits)" },
+    { name: "llvmpipe, or similar", openly: true },
+    {
+      name: "ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0)",
+    },
+  ])("is not there for a browser that draws with $name", async (browser) => {
+    drawWith(browser.name, browser.openly);
+    const { mountFigure, supported, heard } = await freshPage();
     expect(supported()).toBeFalsy();
-    // Whoever shows a Soul hears it, and shows something else.
-    const head = await drawHead(mountHead);
+    // Whoever asks for a picture hears it, and something else is shown.
+    const figure = mountFigure(putCanvas(), mint);
+    comeIntoView();
+    await pass(2);
     expect(heard.mock.calls).toStrictEqual([[false]]);
-    head.stop();
+    figure.stop();
   });
 
   it("doesn't come back where the browser goes on without it", async () => {

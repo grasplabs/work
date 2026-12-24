@@ -31,14 +31,10 @@ function open() {
   sheet.addEventListener("webglcontextrestored", () => {
     painter = createPainter(sheet, SMOOTH);
     // The browser may go on without the card.
-    refused = !painter;
+    if (!painter) return refuse();
     cards.clear();
     ready.clear();
-    for (const p of [...places]) {
-      if (refused) {
-        fail(p);
-        continue;
-      }
+    for (const p of places) {
       p.painted = 0;
       p.lost?.();
       p.ask();
@@ -186,6 +182,12 @@ function fail(p) {
   asked.delete(p);
   p.failed?.();
 }
+/** Nobody can be painted here, now or later. */
+function refuse() {
+  refused = true;
+  asked.clear();
+  for (const p of [...places]) fail(p);
+}
 
 let soon = false;
 let later = 0;
@@ -197,7 +199,7 @@ function flush() {
   later = 0;
   if (!asked.size) return;
   if (!open()) {
-    if (refused) asked.clear();
+    if (refused) refuse();
     return;
   }
   // Taken away a moment ago, and nobody has said so yet: a picture now would be an empty one.
@@ -211,9 +213,7 @@ function flush() {
   } catch (e) {
     // This graphics card does not take the shaders. The page goes on without them.
     say(`nobody can be painted here (${e.message.slice(0, 200)}).`);
-    refused = true;
-    asked.clear();
-    for (const p of [...places]) fail(p);
+    refuse();
     return;
   }
   if (!compiled) watch(false);

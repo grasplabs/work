@@ -12,14 +12,25 @@ export const SIDE = 240;
 let sheet: HTMLCanvasElement | undefined;
 export const paintedOn = (): HTMLCanvasElement | undefined => sheet;
 
-const CARD = "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11)";
-/** WebGL's number for the name of what it draws with. */
+/** What most browsers say they draw with, and who asks more of them. */
 const RENDERER = 7937;
+const UNMASKED = 37_446;
+export const CARD = "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11)";
 let card = CARD;
-/** What the browser draws with from now on, by its name for it. */
-export const drawWith = (name: string): void => {
+let masked = true;
+/** What the browser draws with from now on; `openly`, it says so to whoever asks. */
+export const drawWith = (name: string, openly = false): void => {
   card = name;
+  masked = !openly;
 };
+const answers: Record<number, () => string> = {
+  [RENDERER]: () => (masked ? "WebKit WebGL" : card),
+  [UNMASKED]: () => card,
+};
+const extensionOf = (name: string) =>
+  masked && name === "WEBGL_debug_renderer_info"
+    ? { UNMASKED_RENDERER_WEBGL: UNMASKED }
+    : null;
 
 const cardOf = (canvas: HTMLCanvasElement): unknown => {
   sheet = canvas;
@@ -41,8 +52,8 @@ const cardOf = (canvas: HTMLCanvasElement): unknown => {
           return () => false;
         }
         return name === "getExtension"
-          ? () => null
-          : (asked: unknown) => (asked === RENDERER ? card : 4);
+          ? extensionOf
+          : (asked: number) => answers[asked]?.() ?? 4;
       },
     }
   );
@@ -114,7 +125,7 @@ export const pass = async (
 
 export const openPage = (): void => {
   waiting = [];
-  card = CARD;
+  drawWith(CARD);
   vi.useFakeTimers({
     toFake: [
       "requestAnimationFrame",
