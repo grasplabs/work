@@ -14,7 +14,7 @@ import {
   routerSecretHeader,
 } from "@grasp-os/shared/router";
 import { env, exports } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import router from "../src/index.ts";
 import {
@@ -44,20 +44,31 @@ const deliver = async (
   {
     body = raw,
     rawSize,
+    onRead,
     env: routerEnv = env,
-  }: { body?: string; rawSize?: number; env?: Env } = {}
+  }: {
+    body?: string;
+    rawSize?: number;
+    onRead?: () => void;
+    env?: Env;
+  } = {}
 ): Promise<Disposition> => {
   const bytes = new TextEncoder().encode(body);
   const disposition: Disposition = {};
   const message: ForwardableEmailMessage = {
     from: "bounces@acme.test",
     to,
-    raw: new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        controller.enqueue(bytes);
-        controller.close();
+    raw: new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => {
+          onRead?.();
+          controller.enqueue(bytes);
+          controller.close();
+        },
       },
-    }),
+      // Pulled only once it is read.
+      { highWaterMark: 0 }
+    ),
     headers: new Headers(),
     rawSize: rawSize ?? bytes.byteLength,
     canBeForwarded: true,
@@ -340,11 +351,15 @@ describe("the mail sorter", () => {
       generation: 1,
     });
 
+    const read = vi.fn<() => void>();
+
     await expect(
       deliver("large+invoices@joingrasp.email", {
         rawSize: 10 * 1024 * 1024 + 1,
+        onRead: read,
       })
     ).resolves.toStrictEqual({ rejected: "The message is too large." });
+    expect(read).not.toHaveBeenCalled();
     expect(cores.received).toStrictEqual([]);
   });
 
