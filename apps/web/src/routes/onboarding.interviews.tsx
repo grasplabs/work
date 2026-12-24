@@ -1,10 +1,5 @@
 import { Toaster } from "@grasp-os/ui/components/toast";
-import {
-  createFileRoute,
-  redirect,
-  useNavigate,
-  useRouter,
-} from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { InterviewsFrame } from "../brain/interviews-loading.tsx";
@@ -19,6 +14,7 @@ import {
 } from "../landing.ts";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
 import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
+import { useReread } from "../use-reread.ts";
 
 // Brain › Interviews' page (brain/interviews.tsx) alone, for the company's
 // admins while its onboarding isn't behind them (landing.ts): in the
@@ -51,19 +47,10 @@ const AloneFrame = ({ children }: { children: ReactNode }) => {
 };
 
 const InterviewsAlone = () => {
-  const router = useRouter();
+  const reread = useReread(Route.id);
   return (
     <AloneFrame>
-      <InterviewsPanel
-        loaded={Route.useLoaderData()}
-        reread={async () => {
-          // This page alone, waited for: a change shows once it is read again.
-          await router.invalidate({
-            filter: (match) => match.routeId === Route.id,
-            sync: true,
-          });
-        }}
-      />
+      <InterviewsPanel loaded={Route.useLoaderData()} reread={reread} />
     </AloneFrame>
   );
 };
