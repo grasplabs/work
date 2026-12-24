@@ -3,9 +3,17 @@ import type { RosterInput } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { interleaving } from "./d1-interleaving.ts";
 import { mockIdp } from "./idp.ts";
 import { teamsMade } from "./members-teams.ts";
-import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
+import {
+  auditedDuring,
+  openRpc,
+  outcome,
+  signedInApi,
+  signedInWithRole,
+  unique,
+} from "./sign-in.ts";
 
 // The brain's teams and gaps (core's brain/records.ts and brain/gaps.ts):
 // a team's sizes and stakeholders added as dated values, joining the
@@ -999,6 +1007,70 @@ describe("the brain's gap answers", { timeout: 120_000 }, () => {
           target: { type: "brain_gap", id: ids.gap },
         },
       ],
+    });
+  });
+
+  it("are neither asked, closed nor redacted by an admin demoted just before it is written", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const owner = await signedInApi(idp, "user");
+    await rosterWith(admin, "Head of finance", owner);
+    const open = gapRecords(unique());
+    const answered = gapRecords(unique());
+    await admin.api.brain.addRecords([...open.records, ...answered.records]);
+    await owner.api.brain.answerGap(answered.ids.gap, "About 400.");
+    /** How `act` on `gap` ends for an admin demoted as it is written. */
+    const demotedDuring = async (
+      gap: string,
+      act: (brain: Signed["api"]["brain"]) => Promise<unknown>
+    ) => {
+      const { session, userId } = await signedInWithRole(idp, "admin");
+      const { core } = await openRpc(session, {
+        coreEnv: interleaving(
+          {
+            pattern: /^(?:insert into|update) "brain_gap_states"/u,
+            bound: gap,
+          },
+          async () => {
+            await env.DB.prepare(
+              "UPDATE members SET role = 'user' WHERE user_id = ?"
+            )
+              .bind(userId)
+              .run();
+          }
+        ),
+      });
+      return await outcome(act(core.authenticate().brain));
+    };
+
+    const outcomes = [
+      await demotedDuring(
+        open.ids.gap,
+        async (brain) => await brain.askAboutGap(open.ids.gap)
+      ),
+      await demotedDuring(
+        open.ids.gap,
+        async (brain) => await brain.closeGap(open.ids.gap)
+      ),
+      await demotedDuring(
+        answered.ids.gap,
+        async (brain) => await brain.redactGapAnswer(answered.ids.gap)
+      ),
+    ];
+    const { gaps } = await admin.api.brain.read();
+    const kept = (gapId: string) => gaps.find(({ id }) => id === gapId);
+
+    expect({
+      outcomes,
+      asked: kept(open.ids.gap)?.askedAt,
+      closed: kept(open.ids.gap)?.closedAt,
+      answer: kept(answered.ids.gap)?.answer,
+      told: await askedOf(owner),
+    }).toStrictEqual({
+      outcomes: ["role.forbidden", "role.forbidden", "role.forbidden"],
+      asked: undefined,
+      closed: undefined,
+      answer: "About 400.",
+      told: [],
     });
   });
 
