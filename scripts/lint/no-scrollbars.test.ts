@@ -47,6 +47,10 @@ const shown = (styles: string, found: string) => ({
 new RuleTester().run("grasp/no-scrollbars", rule, {
   invalid: [
     shown('scrollbarWidth: "thin"', "scrollbarWidth: thin"),
+    shown(
+      'overflow: "scroll", scrollbarWidth: { default: null, ":hover": "none" }',
+      "overflow: scroll"
+    ),
     shown("scrollbarWidth: `thin`", "scrollbarWidth: thin"),
     shown('overflow: "scroll"', "overflow: scroll"),
     shown('overflow: "hidden scroll"', "overflow: hidden scroll"),

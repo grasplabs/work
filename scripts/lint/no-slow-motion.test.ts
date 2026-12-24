@@ -68,6 +68,16 @@ tester.run("grasp/no-slow-motion", rule, {
       900
     ),
     slow(
+      "an animation that loops only on hover",
+      'stylex.create({ a: { animationDuration: "900ms", animationIterationCount: { default: null, ":hover": "infinite" } } });',
+      900
+    ),
+    slow(
+      "an animation whose count names no default",
+      'stylex.create({ a: { animationDuration: "900ms", animationIterationCount: { ":hover": "infinite" } } });',
+      900
+    ),
+    slow(
       "a style's transition between backticks",
       "stylex.create({ a: { transitionDuration: `500ms` } });",
       500
@@ -123,6 +133,10 @@ tester.run("grasp/no-slow-motion", rule, {
     quick(
       "a style that loops",
       'stylex.create({ a: { animationDuration: "2s", animationIterationCount: "infinite" } });'
+    ),
+    quick(
+      "a style that loops in every condition",
+      'stylex.create({ a: { animationDuration: "2s", animationIterationCount: { default: "infinite", ":hover": on ? "infinite" : `infinite` } } });'
     ),
     quick(
       "a list of animations that all loop",

@@ -207,11 +207,39 @@ const styleTexts = (value: unknown): string[] => {
     : [];
 };
 
-/** The texts of the style `name` beside `property`, in the same object. */
-const styleBeside = (property: Node, name: string): string[] =>
-  (property.parent?.properties ?? [])
-    .filter((each) => nameOf(each.key) === name)
-    .flatMap((each) => styleTexts(each.value));
+/**
+ * Whether a style's value is `text` in every condition, and in every part
+ * of a list (`"infinite, infinite"`). Without a `default` it isn't: the
+ * style is then unset where no condition holds.
+ */
+const isAlways = (value: unknown, text: string): boolean => {
+  if (!isNode(value)) {
+    return false;
+  }
+  if (value.type === "ObjectExpression") {
+    const conditions = value.properties ?? [];
+    return (
+      conditions.some((each) => nameOf(each.key) === "default") &&
+      conditions.every((each) => isAlways(each.value, text))
+    );
+  }
+  if (value.type === "ConditionalExpression") {
+    return [value.consequent, value.alternate].every((branch) =>
+      isAlways(branch, text)
+    );
+  }
+  const [written] = styleTexts(value);
+  return (
+    written !== undefined &&
+    written.split(",").every((part) => part.trim() === text)
+  );
+};
+
+/** Whether the style `name` beside `property`, in the same object, is always `text`. */
+const isBeside = (property: Node, name: string, text: string): boolean =>
+  (property.parent?.properties ?? []).some(
+    (each) => nameOf(each.key) === name && isAlways(each.value, text)
+  );
 
 const noScrollbars = {
   meta: {
@@ -248,8 +276,7 @@ const noScrollbars = {
       Property: (node: Node): void => {
         const name = nameOf(node.key);
         const hidden =
-          name !== "scrollbarWidth" &&
-          styleBeside(node, "scrollbarWidth").includes("none");
+          name !== "scrollbarWidth" && isBeside(node, "scrollbarWidth", "none");
         if (typeof name !== "string" || hidden) {
           return;
         }
@@ -966,14 +993,9 @@ const noSlowMotion = {
       },
       Property: (node: Node): void => {
         const name = nameOf(node.key);
-        // A loop is one in every condition, and for every animation listed.
-        const counts = styleBeside(node, "animationIterationCount").flatMap(
-          (text) => text.split(",").map((count) => count.trim())
-        );
         const loops =
           name === "animationDuration" &&
-          counts.length > 0 &&
-          counts.every((count) => count === "infinite");
+          isBeside(node, "animationIterationCount", "infinite");
         if (
           (name === "animationDuration" || name === "transitionDuration") &&
           !loops
