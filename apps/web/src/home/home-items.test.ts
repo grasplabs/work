@@ -72,7 +72,7 @@ const handover = (ownerId: string | null): WaitingItem => ({
   },
 });
 
-/** A mail that came at noon on `day` of November 2026: the 9th is a Monday. */
+/** A mail that came at noon on `day` of November 2026 on this device's clock: the 9th is a Monday. */
 const mail = (
   hexChar: string,
   title: string,
@@ -81,7 +81,7 @@ const mail = (
 ): WaitingItem =>
   briefReply(hexChar, title, {
     priority: 4,
-    sentAt: `2026-11-${String(day).padStart(2, "0")}T12:00:00.000Z`,
+    sentAt: new Date(2026, 10, day, 12, 0).toISOString(),
     ...more,
   });
 
@@ -294,10 +294,10 @@ describe("Home's items", () => {
           mail("6", "may be left", 9, { priority: 5 }),
           mail("7", "blocks today", 17, { priority: 1 }),
           mail("8", "the other side's turn", 9, {
-            followUpOn: "2026-11-12T00:00:00.000Z",
+            followUpOn: new Date(2026, 10, 12, 0, 0).toISOString(),
           }),
         ]),
-        readAt: "2026-11-17T12:30:00.000Z",
+        readAt: new Date(2026, 10, 17, 12, 30).toISOString(),
       },
       directory,
     });
