@@ -185,7 +185,7 @@ describe("speech through the model gateway", { timeout: 30_000 }, () => {
     ]);
   });
 
-  it("refuses a voice the speech model doesn't have, charging nothing", async () => {
+  it("charges nothing for a line the provider refuses", async () => {
     const { rulesEnv, month } = withRules();
     const person = newPerson();
     const line = newLine();
@@ -199,7 +199,11 @@ describe("speech through the model gateway", { timeout: 30_000 }, () => {
         })
       )
     ).resolves.toBe("model.failed");
-    await graspSpent(month, 0);
+    // On record, so whatever it cost is counted by now.
+    await auditedFor(person.userId, 1);
+    await expect(spentMicros(month, { credential: "platform" })).resolves.toBe(
+      0
+    );
   });
 
   it("sends Grasp's key only from connect, once, to ElevenLabs alone, and never logs or hands it back", async () => {
