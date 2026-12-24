@@ -302,6 +302,14 @@ export const mountFigure = (
   });
   watchCard();
 
+  /** Another one takes its place, which just stands there: whatever moved this one would go on for a while. */
+  const again = () => {
+    if (soul !== undefined) {
+      seat.drop(soul);
+      make();
+    }
+  };
+
   /** Whom it was the engine may forget, once it is the other one through and through. */
   const settle = () => {
     for (const past of names.splice(0, names.length - 1)) {
@@ -332,10 +340,7 @@ export const mountFigure = (
     }
     isNow(next);
     if (once || soul === undefined) {
-      if (soul !== undefined) {
-        seat.drop(soul);
-        make();
-      }
+      again();
       reframe(Infinity);
       settle();
       seat.ask();
@@ -443,8 +448,7 @@ export const mountFigure = (
     },
     back: (drawn) => {
       lent = false;
-      owed = 0;
-      soul?.lead(lead);
+      again();
       ease();
       waits = drawn;
       seat.ask();
@@ -495,9 +499,8 @@ export const mountFigure = (
       entrance = next;
       entering = false;
       ease();
-      if (cut && soul !== undefined) {
-        seat.drop(soul);
-        make();
+      if (cut) {
+        again();
         seat.ask();
       }
     },

@@ -85,6 +85,32 @@ describe("a figure", () => {
     expect([who()?.playing, who()?.feeling]).toStrictEqual([null, "calm"]);
   });
 
+  it("stands there as before once a scene that is broken off gives it back, though nobody steps it", async () => {
+    const one = mount({});
+    comeIntoView();
+    await pass(200, { step, until: () => one.drawn });
+    const lender = lenders.get(canvas);
+    const lent = lender?.stands();
+    lender?.lend();
+    lent?.soul.play({
+      long: 9,
+      named: 0,
+      feelings: [],
+      blinks: [],
+      run: (_, pose) => {
+        pose.yaw = 1;
+      },
+    });
+    lent?.soul.step(0.5, lent.camera, [SIDE, SIDE]);
+    expect(lent?.soul.stance.head.yaw).toBeGreaterThan(0.5);
+    lent?.soul.stop();
+    const drawn = vi.fn<() => void>();
+    lender?.back(drawn);
+    await pass(2);
+    expect(drawn).toHaveBeenCalledOnce();
+    expect(who()?.stance.head.yaw).toBeCloseTo(0, 1);
+  });
+
   it("ends as the one it was asked to be last, though another was still being made ready", async () => {
     const one = mount({});
     comeIntoView();
