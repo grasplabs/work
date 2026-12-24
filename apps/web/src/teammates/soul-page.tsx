@@ -221,10 +221,13 @@ const useAbilities = ({ teammateId, name, starter, rights }: OpenTeammate) => {
       about: t`Ask a question, talk something through, or have it take on a job for every day or week.`,
     },
   ];
-  for (const { id, name: skill, description } of skills?.state === "ready"
-    ? skills.data
-    : []) {
-    lines.push({ id, name: skillTitleOf(skill), about: description });
+  const ready = skills?.state === "ready" ? skills.data : [];
+  for (const { id, scope, name: skill, description } of ready) {
+    // Grasp's own are for the AI, under names nobody here gave them: the
+    // Skills page leaves them out too.
+    if (scope !== "grasp") {
+      lines.push({ id, name: skillTitleOf(skill), about: description });
+    }
   }
   return lines;
 };
