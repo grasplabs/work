@@ -191,8 +191,8 @@ import type { McpTool } from "./mcp.ts";
 // - The person's own Home, where nothing is held and no word says what a
 //   press costs: refused, for a lookup and for what they press alike
 //   (call.ts `requireAllowedEffect`), whether the tool is set to Write or,
-//   a suite's or another native app's, nobody chose for it (which runs a
-//   tool there, `requireChosen`). Core offers none there either
+//   a suite's, nobody chose for it (which runs a tool there,
+//   `requireChosen`). Core offers none there either
 //   (`ConnectionOwner.paidTools`, home-calls.ts).
 // - An agent's call core signed as a workflow run's, which no person is
 //   there for and so nothing holds: refused (call.ts
@@ -442,7 +442,7 @@ const heldToChoices = (claims: Pick<CapabilityClaims, "authority">): boolean =>
 export const requireChosen = async (
   db: D1Database,
   claims: Pick<CapabilityClaims, "authority" | "origin">,
-  connection: Pick<Connection, "id" | "serverKind">,
+  connection: Pick<Connection, "id" | "serverKind" | "provider">,
   action: string
 ): Promise<Exclude<ToolChoice, "never"> | undefined> => {
   if (!heldToChoices(claims)) {
@@ -452,7 +452,8 @@ export const requireChosen = async (
   if (
     choice === undefined &&
     claims.origin.context.type === "home" &&
-    connection.serverKind === "native"
+    connection.serverKind === "native" &&
+    suiteRecord(connection.provider) !== undefined
   ) {
     return undefined;
   }

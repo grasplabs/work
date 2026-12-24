@@ -567,17 +567,25 @@ describe("a paid tool with nobody asked in a chat", () => {
       ownApp,
       "matches.list",
       null,
+      "connect.tool_off",
     ],
     [
       "set to Write, in a connector's own code",
       ownApp,
       "matches.list",
       "write",
+      "connect.tool_paid",
     ],
-    ["set to Write, on a vendor's server", ownLookup, "search_people", "write"],
+    [
+      "set to Write, on a vendor's server",
+      ownLookup,
+      "search_people",
+      "write",
+      "connect.tool_paid",
+    ],
   ] as const)(
     "is refused on the person's own Home, looked up or pressed, %s",
-    async (_how, connect, action, choice) => {
+    async (_how, connect, action, choice, refusal) => {
       const { id, person } = await connect();
       if (choice !== null) {
         await choose(id, action, choice);
@@ -593,23 +601,33 @@ describe("a paid tool with nobody asked in a chat", () => {
       );
 
       expect({ lookup, pressed, spent: spent() }).toStrictEqual({
-        lookup: "connect.tool_paid",
-        pressed: "connect.tool_paid",
+        lookup: refusal,
+        pressed: refusal,
         spent: 0,
       });
     }
   );
 
-  it("leaves a read that costs nothing to the person's own Home", async () => {
+  it("leaves a read that costs nothing to the person's own Home, once it is allowed", async () => {
     const { id, person } = await ownApp();
+    const look = async () =>
+      await callAsIs(
+        chatAgent(person),
+        { connectionId: id, action: "people.list", input: {} },
+        { ...home, readOnly: true }
+      );
 
-    const looked = await callAsIs(
-      chatAgent(person),
-      { connectionId: id, action: "people.list", input: {} },
-      { ...home, readOnly: true }
-    );
+    await nothingChosen();
+    const unchosen = await outcome(look());
+    await choose(id, "people.list", "read");
+    const looked = await look();
 
-    expect({ pending: looked.pending, spent: spent() }).toStrictEqual({
+    expect({
+      unchosen,
+      pending: looked.pending,
+      spent: spent(),
+    }).toStrictEqual({
+      unchosen: "connect.tool_off",
       pending: undefined,
       spent: 1,
     });

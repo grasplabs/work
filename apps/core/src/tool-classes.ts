@@ -632,7 +632,7 @@ export const allowReadToolsAs = async (
     classesOn(env),
   ]);
   const except =
-    owner?.source === "native"
+    owner !== undefined && toSuite(owner)
       ? [...(nativeClasses.get(owner.provider)?.keys() ?? [])].filter(
           (tool) => classOffOf(owner, tool, on) !== undefined
         )
@@ -696,7 +696,7 @@ const requireToolClassOf = async (
 ): Promise<ClassedCall> => {
   const [choices, on] = await Promise.all([
     toolChoicesOf(env, [owner.id]),
-    owner.source === "native" ? classesOn(env) : [],
+    toSuite(owner) ? classesOn(env) : [],
   ]);
   return toolChoiceGate(
     owner,
@@ -793,9 +793,10 @@ export const toolsClassedOn = async (
   ];
   const [choices, on] = await Promise.all([
     toolChoicesOf(env, chosen),
-    tools.some(
-      ({ connectionId }) => owners.get(connectionId)?.source === "native"
-    )
+    chosen.some((id) => {
+      const owner = owners.get(id);
+      return owner !== undefined && toSuite(owner);
+    })
       ? classesOn(env)
       : [],
   ]);

@@ -6,6 +6,7 @@ import { env, exports } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
+import { releaseManifests, suiteRecord } from "../src/bundled-connectors.ts";
 import { erasedPeople } from "../src/db/schema.ts";
 import { connectApp, fakeApps } from "./app-provider.ts";
 import {
@@ -79,6 +80,24 @@ const blockedDuringTest = async (
   await block(true);
   onTestFinished(async () => {
     await block(false);
+  });
+};
+
+/** Has Microsoft 365 declare `count` more reads of its person's own until the test ends. */
+const withMoreReads = (count: number): void => {
+  const actions = releaseManifests().find(
+    ({ name }) => name === suiteRecord("microsoft")?.server
+  )?.actions;
+  const read = actions?.["me.todo.lists.list"];
+  if (actions === undefined || read === undefined) {
+    throw new TypeError("Microsoft 365 has no such read");
+  }
+  const added = Array.from({ length: count }, (_, at) => `me.more${at}.list`);
+  Object.assign(actions, Object.fromEntries(added.map((name) => [name, read])));
+  onTestFinished(() => {
+    for (const name of added) {
+      Reflect.deleteProperty(actions, name);
+    }
   });
 };
 
@@ -464,6 +483,23 @@ describe("a new connection to a native suite", () => {
       ),
       recorded: [{ actor: "system", withdrawn: 9, classes: "read-company" }],
     });
+  });
+
+  it("takes back every Read of a suite with more reads than one statement takes parameters", async () => {
+    withMoreReads(120);
+    const connection = await connected(["read-own"]);
+    const started = toolsAs(await stored(connection.id), "read");
+
+    const { withdrawn } = await exports.default.withdrawStartedReads({
+      connectionId: connection.id,
+      classes: ["read-own"],
+    });
+
+    expect({
+      many: started.length > 120,
+      withdrawn,
+      left: await stored(connection.id),
+    }).toStrictEqual({ many: true, withdrawn: started.length, left: {} });
   });
 
   it("takes back none of the Reads its owner allowed in one press since", async () => {

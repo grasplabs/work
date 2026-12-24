@@ -150,6 +150,7 @@ import {
   classesOnIn,
   consentAsked,
   isSuiteProvider,
+  toSuite,
   readToolClasses,
   setToolChoicesAs,
   setToolClass,
@@ -766,7 +767,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     if (
       (source === "connector" &&
         (fields !== undefined || hosts !== undefined)) ||
-      (source === "native" && isSuiteProvider(provider))
+      toSuite({ source, provider })
     ) {
       throw connectionErrors.create("connection.invalid");
     }
