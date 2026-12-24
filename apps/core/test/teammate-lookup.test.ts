@@ -17,12 +17,14 @@ import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { lookUp } from "../src/teammate-lookup.ts";
 import { newTeam } from "./admin-teams.ts";
+import { setObjectEnv } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import { interruptedDb } from "./racing-db.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
 import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
 
@@ -895,4 +897,354 @@ describe("a skill that looks things up", () => {
       whileTried: after.length - before.length,
     }).toStrictEqual({ tried: ["skill"], whileTried: 0 });
   });
+
+  it("refuses an oversized lookup answer and rethrows an aborted signal", async () => {
+    const { builder, admin } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({
+      FIND_ORDERS: finds(order("x".repeat(17_000))),
+    });
+    const actor = teammateActorSchema.parse({
+      type: "teammate",
+      teammateId: `tm_${crypto.randomUUID()}`,
+      ownerId: builder.userId,
+      generation: 1,
+    });
+    const lookup = {
+      workflow: workflowResourceIdSchema.parse(shopped.id),
+      version: shopped.version,
+    };
+    const oversized = await lookUp(env, {
+      actor,
+      reviewers: [builder.userId],
+      address: work.to,
+      lookup,
+    });
+    const aborted = new AbortController();
+    aborted.abort(new Error("stop"));
+
+    expect(oversized).toBe("refused");
+    await expect(
+      lookUp(env, {
+        actor,
+        reviewers: [builder.userId],
+        address: work.to,
+        lookup,
+        signal: aborted.signal,
+      })
+    ).rejects.toThrow("stop");
+  });
+
+  it("shows, copies, approves, sends and dismisses nothing of a looked-up draft once its workflow closes, however late", async () => {
+    const { builder, admin, backup } = await people();
+    await reachingOthers(true);
+    const gmail = await ownGmail(backup);
+    const teamId = await newTeam(admin, [builder, backup]);
+    const shopped = await shop(builder, admin, { audience: { teamId } });
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "redberyls");
+    await shopped.app.answers({ FIND_ORDERS: finds(order("Shipped")) });
+    const { key, ask } = await soulOf(builder, backup, "redberyls");
+    await answeringProvider(() =>
+      answerFor("Your order 10234 has shipped.", "en", { cited: [1] })
+    );
+    const created = await ask();
+    const draft = { ...key, draftId: created.draftId };
+    const stub = () => teammateObject(env, key.teammateId);
+    const api = backup.api.teammates;
+    const [box] = await api.mailboxes(key);
+    if (box === undefined) {
+      throw new Error("Missing Gmail");
+    }
+    const { DB: database } = env;
+    const take = async () =>
+      await database
+        .prepare("delete from team_members where team_id=? and user_id=?")
+        .bind(teamId, backup.userId)
+        .run();
+    const giveBack = async () =>
+      await database
+        .prepare(
+          "insert or ignore into team_members(id,team_id,user_id) values(?,?,?)"
+        )
+        .bind(crypto.randomUUID(), teamId, backup.userId)
+        .run();
+    const storedOf = async (id: string) =>
+      await runInDurableObject(stub(), (_obj, state) =>
+        state.storage.sql
+          .exec<{
+            revision: number;
+            mail: string | null;
+            settled: number;
+          }>(
+            "select revision,json_extract(mail,'$.state') mail,sync_due is null settled from drafts where id=?",
+            id
+          )
+          .one()
+      );
+    const stored = async () => await storedOf(draft.draftId);
+    const settledOf = async (id: string) => {
+      await vi.waitFor(
+        async () => {
+          const row = await storedOf(id);
+          if (row.settled !== 1) {
+            throw new Error("not settled");
+          }
+        },
+        { timeout: 30_000 }
+      );
+    };
+    const atRest = async () => {
+      await settledOf(draft.draftId);
+    };
+    await atRest();
+
+    let ahead: (() => Promise<void>) | undefined;
+    const restore = await setObjectEnv(stub(), {
+      DB: interruptedDb(async () => {
+        await ahead?.();
+      }),
+    });
+    onTestFinished(restore);
+
+    /** Runs `act` with membership revoked ahead of every DB trip in turn. */
+    const race = async <T, Prep = undefined>(
+      prepare: () => Promise<Prep>,
+      beforeRevoke: (prep: Prep) => Promise<boolean>,
+      act: (prep: Prep) => Promise<T>,
+      afterEach: (out: T) => Promise<void> = async () => {
+        await Promise.resolve();
+      }
+    ) => {
+      const pre: T[] = [];
+      let post = 0;
+      for (let trip = 1; ; trip += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one try at a time
+        const prep = await prepare();
+        let passed = 0;
+        let revoked = false;
+        let stillBefore = false;
+        ahead = async () => {
+          passed += 1;
+          if (passed === trip) {
+            revoked = true;
+            stillBefore = await beforeRevoke(prep);
+            await take();
+          }
+        };
+        let out: T;
+        try {
+          // oxlint-disable-next-line no-await-in-loop
+          out = await act(prep);
+        } finally {
+          ahead = undefined;
+          // oxlint-disable-next-line no-await-in-loop
+          await giveBack();
+        }
+        // oxlint-disable-next-line no-await-in-loop
+        await afterEach(out);
+        // oxlint-disable-next-line no-await-in-loop
+        await atRest();
+        if (!revoked) {
+          return { pre, post, whole: out };
+        }
+        if (stillBefore) {
+          pre.push(out);
+        } else {
+          post += 1;
+        }
+      }
+    };
+
+    // 1. Opening
+    const opened = await race(
+      async () => await Promise.resolve(null),
+      async () => await Promise.resolve(true),
+      async () => {
+        const card = await api.draft(draft);
+        return card.body;
+      }
+    );
+
+    // 4. Dismissing (after having been shown the draft)
+    const dismissed = await race(
+      async () => await api.draft(draft),
+      async (card) => {
+        const row = await stored();
+        return row.revision === card.revision;
+      },
+      async (card) => {
+        const after = await api.dismissDraft({
+          ...draft,
+          revision: card.revision,
+        });
+        return after.body;
+      },
+      async () => {
+        const now = await stored();
+        await api.undoDraft({ ...draft, revision: now.revision });
+      }
+    );
+
+    // 2. Copying
+    const copied = await race(
+      async () => await api.draft(draft),
+      async () => await Promise.resolve(true),
+      async (card) =>
+        await outcome(
+          api.copyDraft({ ...pressed(card), body: card.body ?? "" })
+        )
+    );
+
+    // 3. Approving
+    const approvedRace = await race(
+      async () => await api.draft(draft),
+      async () => {
+        const row = await stored();
+        return row.mail !== "queued";
+      },
+      async (card) =>
+        await outcome(
+          api.approveSend({
+            ...pressed(card),
+            from: box.from,
+            connectionId: box.connectionId,
+            to: work.to,
+            subject: card.subject,
+            text: card.body ?? "",
+          })
+        ),
+      async () => {
+        const now = await stored();
+        if (now.mail === "queued") {
+          await api.undoSend({ ...draft, revision: now.revision });
+        }
+      }
+    );
+
+    // Also confirmCopy and undoSend after being shown and losing access:
+    // both still succeed, return no text, and forget `#shown`.
+    const beforeCopy = await api.draft(draft);
+    const { seenCopy, text: copiedText } = await api.copyDraft({
+      ...pressed(beforeCopy),
+      body: beforeCopy.body ?? "",
+    });
+    await take();
+    const confirmed = await api.confirmCopy({
+      ...draft,
+      revision: beforeCopy.revision,
+      seenCopy,
+      text: copiedText,
+    });
+    await giveBack();
+    const afterForgot = await api.dismissDraft({
+      ...draft,
+      revision: confirmed.revision,
+    });
+    await api.undoDraft({ ...draft, revision: afterForgot.revision });
+    const beforeUndo = await api.draft(draft);
+    const queuedForUndo = await api.approveSend({
+      ...pressed(beforeUndo),
+      seenCopy: beforeUndo.copied?.at ?? null,
+      from: box.from,
+      connectionId: box.connectionId,
+      to: work.to,
+      subject: beforeUndo.subject,
+      text: beforeUndo.body ?? "",
+    });
+    await take();
+    const undone = await api.undoSend({
+      ...draft,
+      revision: queuedForUndo.revision,
+    });
+    await giveBack();
+    await atRest();
+
+    // 5. Sending (if a trip already sent it — on the final `live` trip — ask a fresh draft)
+    let sending = draft;
+    const sentRace = await race(
+      async () => {
+        const current = await storedOf(sending.draftId);
+        if (current.mail === "sent") {
+          const next = await ask(" Please check again.");
+          sending = { ...key, draftId: next.draftId };
+          await settledOf(sending.draftId);
+        }
+        const card = await api.draft(sending);
+        await api.approveSend({
+          ...pressed(card),
+          seenCopy: card.copied?.at ?? null,
+          from: box.from,
+          connectionId: box.connectionId,
+          to: work.to,
+          subject: card.subject,
+          text: card.body ?? "",
+        });
+        await settledOf(sending.draftId);
+        await runInDurableObject(stub(), (_obj, state) => {
+          state.storage.sql.exec(
+            "update drafts set mail_due=0 where mail_due is not null"
+          );
+        });
+        return sending.draftId;
+      },
+      async (id) => {
+        const row = await storedOf(id);
+        return row.mail === "queued";
+      },
+      async (id) => {
+        await runDurableObjectAlarm(stub());
+        const row = await storedOf(id);
+        return row.mail;
+      },
+      async () => {
+        await settledOf(sending.draftId);
+      }
+    );
+
+    const sentMail = await gmail.sent();
+    const refusals = new Set(["teammate.conflict", "teammate.changed"]);
+    // In each act, only the final `live` trip runs after `#mayReadFound`.
+    expect({
+      tried: [
+        opened.pre.length > 1,
+        copied.pre.length > 1,
+        approvedRace.pre.length > 1,
+        dismissed.pre.length > 1,
+        sentRace.pre.length > 1,
+      ],
+      opened: opened.pre.slice(0, -1).filter((body) => body !== null),
+      openedWhole: opened.whole,
+      copied: copied.pre.slice(0, -1).filter((res) => !refusals.has(res)),
+      copiedWhole: copied.whole,
+      approved: approvedRace.pre
+        .slice(0, -1)
+        .filter((res) => !refusals.has(res)),
+      approvedWhole: approvedRace.whole,
+      dismissed: dismissed.pre.slice(0, -1).filter((body) => body !== null),
+      dismissedWhole: dismissed.whole,
+      confirmedBody: confirmed.body,
+      forgotShown: afterForgot.body,
+      undoneBody: undone.body,
+      sent: sentRace.pre.slice(0, -1).filter((state) => state !== "refused"),
+      sentWhole: sentRace.whole,
+      gmailSent: sentMail.length,
+    }).toStrictEqual({
+      tried: [true, true, true, true, true],
+      opened: [],
+      openedWhole: "Your order 10234 has shipped.",
+      copied: [],
+      copiedWhole: "ok",
+      approved: [],
+      approvedWhole: "ok",
+      dismissed: [],
+      dismissedWhole: "Your order 10234 has shipped.",
+      confirmedBody: null,
+      forgotShown: null,
+      undoneBody: null,
+      sent: [],
+      sentWhole: "sent",
+      gmailSent: 2 + sentRace.post,
+    });
+  }, 300_000);
 });

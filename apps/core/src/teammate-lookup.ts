@@ -12,6 +12,7 @@ import { z } from "zod";
 import { memberOf } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { normalizedEmail } from "./erased-people.ts";
+import { allInOrder } from "./in-order.ts";
 import { mayAllRead } from "./teammate-access.ts";
 import { onlyLooksUp, requireWorkflowRole } from "./workflow-resources.ts";
 import { startWorkflow } from "./workflow-starts.ts";
@@ -161,13 +162,14 @@ export const lookUp = async (
     const theirs = records?.flatMap(({ address: whose, ...says }) =>
       normalizedEmail(whose) === normalizedEmail(address) ? [says] : []
     );
-    if (
-      theirs === undefined ||
-      // Left out in part, it would read as all there is.
-      JSON.stringify(theirs).length > foundMax
-    ) {
+    if (theirs === undefined) {
       log.warn("teammate.lookup_unanswered", { workflow: lookup.workflow });
       return "silent";
+    }
+    // Left out in part, it would read as all there is; asking again answers the same.
+    if (JSON.stringify(theirs).length > foundMax) {
+      log.warn("teammate.lookup_unanswered", { workflow: lookup.workflow });
+      return "refused";
     }
     return {
       ...lookup,
@@ -177,6 +179,7 @@ export const lookUp = async (
       ),
     };
   } catch (error) {
+    signal?.throwIfAborted();
     log.warn("teammate.lookup_failed", errorFields(error));
     return isExpectedError(error) && !passing.has(error.code)
       ? "refused"
@@ -210,7 +213,7 @@ export const requireLookup = async (
     if (await onlyLooksUp(env, lookup.workflow, lookup.version)) {
       const nobody = `nobody-${crypto.randomUUID()}`;
       const own = by.email.slice(by.email.lastIndexOf("@"));
-      const answers = await Promise.all(
+      const answers = await allInOrder(
         ["@example.invalid", own].map(
           async (domain) =>
             await answered(env, by, lookup, `${nobody}${domain}`)
