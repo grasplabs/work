@@ -734,6 +734,41 @@ export const definitionToolNames = [
 ] as const;
 
 /**
+ * The agent's tools for what it does most and its docs tools (core's
+ * agent-tools.ts and agent-docs.ts), as their stored calls name them: the
+ * chat shows each call as one line.
+ */
+export const dedicatedToolNames = [
+  "readFile",
+  "writeFile",
+  "editFile",
+  ...definitionToolNames,
+  "searchFiles",
+  "searchBrain",
+  "webSearch",
+  "connectionsList",
+  "connectionsSearch",
+  "connectionsDescribe",
+  "skillsSelect",
+  "skillsRead",
+  "requestConnection",
+  "editWorkflow",
+  "searchDocs",
+  "readDocs",
+  "readAlone",
+  "teammateDesk",
+  "teammateDraft",
+  "listRoutines",
+  "proposeRoutine",
+  "askSoul",
+  "remember",
+  "proposeAddMcp",
+  "proposeConnectApp",
+] as const;
+
+export type DedicatedToolName = (typeof dedicatedToolNames)[number];
+
+/**
  * A call of one of the agent's tools made for what it does most (core's
  * agent-tools.ts: `writeFile`, `searchBrain`, …), which the thread shows as
  * one line saying what it did, where a code step shows its code. Its
