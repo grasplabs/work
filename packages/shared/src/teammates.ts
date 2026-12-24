@@ -162,6 +162,7 @@ const setup = profile.extend(
 export const soulProposalSchema = setup.omit({
   hue: true,
   shape: true,
+  variant: true,
   outsideMail: true,
 });
 export type SoulProposal = z.infer<typeof soulProposalSchema>;
