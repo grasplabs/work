@@ -914,9 +914,11 @@ const ownSections: typeof promptSections = [
     name: "person",
     text: ({ context }) => personSection(context.person, context.admin),
   },
-  { name: "souls", text: ({ context }) => soulsSection(context.helpers) },
   { name: "channel", text: ({ context }) => channelSection(context.channel) },
   { name: "web", text: ({ web }) => web?.prompt ?? null },
+  // Last, as it comes with the person's first Soul, in chats under way too:
+  // before another section, pi would give the model every section once more.
+  { name: "souls", text: ({ context }) => soulsSection(context.helpers) },
 ];
 
 /**
