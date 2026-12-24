@@ -524,6 +524,22 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     });
   });
 
+  it("goes with every other one of someone with more than a statement binds values", async () => {
+    const { api, userId } = await signedInApi(idp, "user");
+    await env.DB.prepare(
+      "INSERT INTO channel_threads (user_id, platform, thread_id, direct, chat_id, created_at) SELECT ?, 'teams', value, 0, value, 1 FROM json_each(?)"
+    )
+      .bind(
+        userId,
+        JSON.stringify(Array.from({ length: 101 }, () => crypto.randomUUID()))
+      )
+      .run();
+
+    await expect(api.channelAccounts.forgetConversations()).resolves.toBe(101);
+
+    await expect(conversationsOf(userId)).resolves.toStrictEqual([]);
+  });
+
   it("is gone at once when a step after its Brain part fails, which the Forget says, and finishes by itself once the step works, its row going with the next Forget", async () => {
     const { api, userId, teams } = await member(idp, says("Noted."));
     await post(messageFrom(teams, { text: "Hello." }));

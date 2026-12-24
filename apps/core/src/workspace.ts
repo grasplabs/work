@@ -59,7 +59,6 @@ import {
   desc,
   eq,
   gt,
-  inArray,
   lt,
   lte,
   isNotNull,
@@ -552,11 +551,10 @@ export class Workspace extends CoreObject {
     if (ids.length === 0) {
       return {};
     }
-    const unique = [...new Set(ids)];
     const rows = this.#db
       .select({ id: chats.id, title: chats.title })
       .from(chats)
-      .where(and(shownInGrasp(personId), inArray(chats.id, unique)))
+      .where(and(shownInGrasp(personId), inList(chats.id, ids)))
       .all();
     return Object.fromEntries(rows.map(({ id, title }) => [id, title]));
   }
@@ -3981,7 +3979,7 @@ export class Workspace extends CoreObject {
           shownInGrasp(personId),
           ordinary,
           isNull(chats.archivedAt),
-          inArray(chats.id, [...changed])
+          inList(chats.id, [...changed])
         )
       )
       .all()
@@ -3993,7 +3991,7 @@ export class Workspace extends CoreObject {
         and(
           shownInGrasp(personId),
           eq(chats.subjectKind, "teammate"),
-          inArray(chats.id, [...changed])
+          inList(chats.id, [...changed])
         )
       )
       .all()
