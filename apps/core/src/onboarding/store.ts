@@ -5028,7 +5028,7 @@ export class Onboarding extends CoreObject {
    * again. False when there is no such piece of work.
    */
   countAsKnown(work: string, known: boolean, by: AuditActor): boolean {
-    return this.ctx.storage.transactionSync(() => {
+    const found = this.ctx.storage.transactionSync(() => {
       const [row] = this.#db
         .select({ id: works.id })
         .from(works)
@@ -5053,6 +5053,8 @@ export class Onboarding extends CoreObject {
       );
       return true;
     });
+    this.#deliverAudit();
+    return found;
   }
 
   /**

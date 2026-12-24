@@ -305,7 +305,9 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
     const byRules = await knownOf(ids.team, booking);
     await adminCommands().setRules(null);
     const reset = await knownOf(ids.team, booking);
-    await adminCommands().countAsKnown(booking, true);
+    const counting = await auditedDuring(async () => {
+      await adminCommands().countAsKnown(booking, true);
+    });
     const byHand = await knownOf(ids.team, booking);
     const {
       works: { counted },
@@ -320,6 +322,7 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
       counted: counted.includes(booking),
       left,
       audited: events.map(({ action, detail }) => [action, detail.people]),
+      auditedCounting: counting.map(({ action }) => action),
       invalid: await outcome(
         adminCommands().setRules({ ...STARTING_ORG_RULES, people: 0 })
       ),
@@ -335,6 +338,7 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
         ["admin.command", undefined],
         ["onboarding.rules.set", 2],
       ],
+      auditedCounting: ["admin.command", "onboarding.work.counted"],
       // A command the admin couldn't have made is refused whole.
       invalid: "request.forbidden",
       unknown: "onboarding.no_work",
