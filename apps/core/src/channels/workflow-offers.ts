@@ -1,5 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
+import { shownVisibly } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -288,15 +289,18 @@ export const postOffers = async (
   )) {
     // oxlint-disable-next-line no-await-in-loop -- in the order offered
     await thread.post(
-      // Each value as the start will take it, what the model wrote inert
-      // (`inertOn`).
+      // Each value as the start will take it: what the model wrote inert
+      // (`inertOn`), each character nobody sees as an escape.
       startOfferCard({
         platform,
         locale,
         offerId: offer.id,
         workflow: inert(offer.workflowName),
         values: shownValues(JSON.parse(offer.input)).map(
-          ({ label, value }) => ({ label: inert(label), value: inert(value) })
+          ({ label, value }) => ({
+            label: inert(shownVisibly(label)),
+            value: inert(shownVisibly(value)),
+          })
         ),
       })
     );
