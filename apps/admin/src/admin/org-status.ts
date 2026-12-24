@@ -86,11 +86,12 @@ export type Party = "grasp" | "company";
  * Who each kind of need waits on. Grasp: its go or its call on opening
  * short, the first conversation, what that left open and what sources
  * disagree on, interviews to read, work heard from too few, resuming
- * paused interviews, background jobs that fail, and what AI use above the contract means; a contract
- * still being written is Grasp's to send. The company: its agreements, a
- * sent contract to sign, its leads and quiet teams, a sign-in to redo,
- * work its people describe in two ways or that is two workflows, an
- * invoice to pay, and what follows a contract that ends.
+ * paused interviews, background jobs that fail, and what AI use above the
+ * contract means; a contract still being written is Grasp's to send. The
+ * company: its agreements, a sent contract to sign, its leads and quiet
+ * teams, a sign-in to redo, work its people describe in two ways or that
+ * is two workflows, an invoice to pay, and what follows a contract that
+ * ends.
  */
 const needParties: Record<Need["kind"], Party> = {
   go: "grasp",

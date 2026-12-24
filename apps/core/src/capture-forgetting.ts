@@ -15,6 +15,7 @@ import {
   eraseSource,
   ownCaptureKeyState,
   sourceKeyOf,
+  isBrainRestoring,
 } from "./brain/index.ts";
 import { captureGroupOf } from "./brain/origins.ts";
 import { closed as disconnected } from "./brain/sync.ts";
@@ -826,7 +827,8 @@ export const completeOwedForgets = async (
         await finished(env, row);
       }
     } catch (error) {
-      failed += 1;
+      // A restore of the Brain is a wait, not a failure.
+      failed += isBrainRestoring(error) ? 0 : 1;
       log.warn("brain.capture_forget_owed", {
         connectionId: row.connectionId,
         errorName: errorName(error),

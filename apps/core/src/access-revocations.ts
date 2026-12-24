@@ -441,11 +441,11 @@ const retriedAtOnce = 100;
  */
 const keptForMs = 24 * 60 * 60 * 1000;
 
-/** Tells one kept revocation again: dropped once taken. */
+/** Tells one kept revocation again: dropped once taken. Answers whether it was. */
 const retryOne = async (
   env: Env,
   row: typeof accessRevocations.$inferSelect
-): Promise<void> => {
+): Promise<boolean> => {
   const db = drizzle(env.DB);
   try {
     await appHost(env, appIdSchema.parse(row.appId)).accessRevoked(row.userIds);
@@ -460,9 +460,10 @@ const retryOne = async (
       .update(accessRevocations)
       .set({ attempts: sql`${accessRevocations.attempts} + 1` })
       .where(eq(accessRevocations.id, row.id));
-    return;
+    return false;
   }
   await db.delete(accessRevocations).where(eq(accessRevocations.id, row.id));
+  return true;
 };
 
 /**
@@ -532,9 +533,9 @@ const expandKept = async (env: Env): Promise<void> => {
  * weren't told yet (`revocationsOf`), and those a host couldn't be told of
  * (`keepForLater`), least tried first, once those a day old are dropped;
  * and a page more of each every-App revocation (`expandKept`). The clock
- * runs it every minute.
+ * runs it every minute. Answers how many hosts couldn't be told.
  */
-export const retryAccessRevocations = async (env: Env): Promise<void> => {
+export const retryAccessRevocations = async (env: Env): Promise<number> => {
   await dropExpired(env);
   await expandKept(env);
   const kept = await drizzle(env.DB)
@@ -545,14 +546,17 @@ export const retryAccessRevocations = async (env: Env): Promise<void> => {
     // those not tried yet, so it never holds them back.
     .orderBy(asc(accessRevocations.attempts), asc(accessRevocations.createdAt))
     .limit(retriedAtOnce);
+  let failed = 0;
   for (let at = 0; at < kept.length; at += toldAtOnce) {
     // oxlint-disable-next-line no-await-in-loop -- a few hosts at a time
-    await Promise.all(
-      kept.slice(at, at + toldAtOnce).map(async (row) => {
-        await retryOne(env, row);
-      })
+    const told = await Promise.all(
+      kept
+        .slice(at, at + toldAtOnce)
+        .map(async (row) => await retryOne(env, row))
     );
+    failed += told.filter((taken) => !taken).length;
   }
+  return failed;
 };
 
 /**

@@ -83,6 +83,54 @@ const thenableOf = <T,>(value: Deferred<T>): PromiseLike<T> => {
 export const useSettled = <T,>(value: Deferred<T>): T =>
   use(useDeferredValue(thenableOf(value)));
 
+/** Whether `value` is still a read, rather than its answer. */
+const isUnderWay = <T,>(value: Deferred<T>): value is PromiseLike<T> =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof Reflect.get(value, "then") === "function";
+
+/** Whether React marked `read` settled, as it does a thenable it read (`use`). */
+const isMarkedIn = <T,>(
+  read: PromiseLike<T>
+): read is PromiseLike<T> & { status: "fulfilled"; value: T } =>
+  Reflect.get(read, "status") === "fulfilled";
+
+/** `value` when it is in already: its answer, or a read React marked settled; else null. */
+const inAlready = <T,>(value: Deferred<T>): T | null => {
+  if (!isUnderWay(value)) {
+    return value;
+  }
+  return isMarkedIn(value) ? value.value : null;
+};
+
+/**
+ * `value` as it stands now: null until it is in, never waiting for it, so
+ * a part that shows at once says what it can and adds the rest as the
+ * answer comes, without being swapped for anything. A newer read shows
+ * once it is in; until then, the one before.
+ */
+export const useSettledNow = <T,>(value: Deferred<T>): T | null => {
+  const [now, setNow] = useState(() => inAlready(value));
+  useEffect(() => {
+    let current = true;
+    const answered = async () => {
+      try {
+        const answer = await value;
+        if (current) {
+          setNow(() => answer);
+        }
+      } catch {
+        // A read that fails is told by the page itself, never here.
+      }
+    };
+    void answered();
+    return () => {
+      current = false;
+    };
+  }, [value]);
+  return now;
+};
+
 /** How often the words of an `Ago` are worked out again. */
 const agoEveryMs = 30_000;
 

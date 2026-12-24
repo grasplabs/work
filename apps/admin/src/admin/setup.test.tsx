@@ -1036,6 +1036,26 @@ describe("an organization's background jobs", () => {
       main().includes("Needs attention"),
     ]).toStrictEqual([true, true]);
   });
+
+  it("never keep its Setup waiting for the summaries, which ask every organization's core", async () => {
+    const never = Promise.withResolvers<never>();
+    const { main } = await openAdmin(
+      "/organizations/acme/setup",
+      {
+        fetchClientGrid: [acme],
+        fetchClientSummaries: async () => await never.promise,
+        fetchClientAdmin: answeredAdmin({ client: acme }),
+        fetchClientSetup: setupOf(),
+        fetchClientHosting: null,
+        fetchProvisioningProgress: null,
+        fetchClientAiStatus: null,
+      },
+      { rest: false }
+    );
+    await until(() => main().includes("Deployment status"));
+
+    expect(main()).toContain("Healthy");
+  });
 });
 
 /** Acme's Releases tab on Stable, the Worker answering each change; what it sent, by function. */

@@ -87,7 +87,7 @@ import { placeRefusals } from "./hosting-refusals.ts";
 import { useOrgReadNow } from "./organization.tsx";
 import { attentionWords } from "./platform-parts.tsx";
 import { ProvisioningProgressView, ReadySteps } from "./progress-view.tsx";
-import { partValue, useSettled } from "./settled.tsx";
+import { partValue, useSettledNow } from "./settled.tsx";
 import type { Part } from "./settled.tsx";
 import { LiveNumbers } from "./setup-actions.tsx";
 import {
@@ -225,7 +225,7 @@ const soulNeedsOf = (souls: AdminSoulSignals | null): PlatformNeed[] => {
  */
 const useJobNeeds = (clientId: string, setup: ClientSetup): PlatformNeed[] => {
   const read = useOrgReadNow();
-  const summaries = useSettled(root.useLoaderData().summaries);
+  const summaries = useSettledNow(root.useLoaderData().summaries);
   if (!setup.provisioning.state.live) {
     return [];
   }

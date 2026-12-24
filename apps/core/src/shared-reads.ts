@@ -25,6 +25,7 @@ import {
   outboxedEventWithDetailWhere,
   uuidFromHash,
 } from "./audit-outbox.ts";
+import { isBrainRestoring } from "./brain/index.ts";
 import { erasingAtOnce, eraseSources } from "./brain/origins.ts";
 import { audienceRevocations } from "./connection-audiences.ts";
 import {
@@ -495,7 +496,8 @@ export const completeOwedErasures = async (
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
       await stepErasure(env, connectionId, budget);
     } catch (error) {
-      failed += 1;
+      // A restore of the Brain is a wait, not a failure.
+      failed += isBrainRestoring(error) ? 0 : 1;
       log.warn("brain.shared_reads.erasure_owed", {
         connectionId,
         errorName: errorName(error),

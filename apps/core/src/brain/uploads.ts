@@ -61,6 +61,7 @@ import {
   readSourceVersionAs,
   removeSource,
   sourceTextProblem,
+  isBrainRestoring,
 } from "./index.ts";
 import type { SourceReaders, SourceVersionRef } from "./index.ts";
 import { uploadSource } from "./origins.ts";
@@ -919,7 +920,8 @@ export const completeOwedRemovals = async (env: Env): Promise<number> => {
       // oxlint-disable-next-line no-await-in-loop -- one removal at a time
       await completeRemoval(env, { ...row, removedAt: row.removedAt });
     } catch (error) {
-      failed += 1;
+      // A restore of the Brain is a wait, not a failure.
+      failed += isBrainRestoring(error) ? 0 : 1;
       log.warn("brain.upload.removal_owed", {
         uploadId: row.id,
         errorName: errorName(error),

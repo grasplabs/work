@@ -180,7 +180,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   {
     name: "access.revocations",
     period: "minute",
-    run: retryAccessRevocations,
+    run: eachOwed(retryAccessRevocations),
   },
   {
     // The runs archived Apps started, stopped in bounded passes
