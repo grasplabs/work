@@ -258,13 +258,21 @@ const guides = (playbook: string, old: string) =>
   playbookParts(playbook).guides.includes(old);
 const heads = (text: string) => /^#|[:：][*_\s]*$/u.test(text);
 const listed = (text: string) => text.search(marks) === 0;
-/** What `old` stands under: the nearest line that heads others, the nearest heading, and for an item of a list, however deep, the line that brings the list up, with a colon or without. */
+const depthOf = (text: string) => text.search(/[^#]|$/u);
+/** What `old` stands under: the nearest line that heads others, each heading above it, and for an item of a list, however deep, the line that brings the list up, with a colon or without. */
 const over = (playbook: string, old: string) => {
   const above = playbook.slice(0, playbook.indexOf(old)).split("\n");
   const item = listed(`${above.pop()}${old}`);
   return [
     above.findLast((text) => heads(text.trim())),
-    above.findLast((text) => headed.test(text.trim())),
+    // Each less deep than the next: one as deep has ended the part before it.
+    ...flat(above.join("\n"))
+      .flatMap(({ line: text, code }) =>
+        !code && headed.test(text) ? [text] : []
+      )
+      .filter((text, at, all) =>
+        all.slice(at + 1).every((below) => depthOf(below) > depthOf(text))
+      ),
     item
       ? above.findLast((text) => text.trim() !== "" && !listed(text))
       : undefined,
@@ -318,7 +326,7 @@ export const lineOf = (
     foreign: (sentence: string) => boolean;
   }
 ): Lesson | null => {
-  const parsed = line.safeParse(said?.replaceAll(marks, "") ?? "");
+  const parsed = line.safeParse(said?.trim().replaceAll(marks, "") ?? "");
   if (!parsed.success) {
     return null;
   }

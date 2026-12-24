@@ -588,9 +588,10 @@ export class Teammate extends CoreObject {
     return replies.flat();
   }
   /**
-   * Refuses a line that rests on `replies` to its owner, once somebody whose
-   * words are in one of them is erased, also while `cleanup` still has to
-   * take them: of each reply, not only of the one it is kept with.
+   * Refuses a line that rests on `replies` to its owner, once the text of one
+   * is gone with its evidence, or somebody whose words are in one is erased,
+   * also while `cleanup` still has to take them: of each reply, not only of
+   * the one it is kept with.
    */
   async #restsOn(
     key: Pick<Key, "teammateId">,
@@ -615,7 +616,10 @@ export class Teammate extends CoreObject {
         await this.#allowed(key, each, owner, active);
       }),
     ]);
-    if (gone) {
+    if (
+      gone ||
+      replies.some(({ id }) => this.#corrected(this.#draft(id)) === undefined)
+    ) {
       refuse("not_found");
     }
   }

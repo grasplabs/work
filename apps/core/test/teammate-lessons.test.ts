@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { addSource, eraseSource } from "../src/brain/index.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import {
@@ -17,6 +18,7 @@ import {
   unlearned,
 } from "../src/teammate-lessons.ts";
 import { pausedReply, says } from "./agent-chat.ts";
+import { newSource } from "./brain-leaks-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -103,11 +105,12 @@ const teaching = async (...lines: (Line | ProviderReply | null)[]) => {
 
 const soulOf = async (
   owner: { api: { teammates: Api } },
-  backupId?: string
+  backupId?: string,
+  playbook = book
 ) => {
   const { teammateId, generation } = await owner.api.teammates.create({
     ...setup,
-    playbook: book,
+    playbook,
     key: crypto.randomUUID(),
     ...(backupId !== undefined && { backupId }),
   });
@@ -257,6 +260,26 @@ describe("a line a correction teaches", () => {
       told: true,
       replaced: false,
     });
+  });
+
+  it("asks nothing where the model puts a wish in the place of what it must never write", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { looks } = await teaching({
+      rule: "Greet people with hi.",
+      replaces: "Hello",
+    });
+    const key = await soulOf(
+      owner,
+      undefined,
+      "Never write these.\n- Dear\n- Hello"
+    );
+    const draft = await asks(api, key);
+    await redraft(api, draft, "Say hi.");
+    await copy(api, draft);
+
+    await expect(asked(api, key)).resolves.toBeUndefined();
+    expect(looks()).toHaveLength(1);
   });
 
   it("asks nothing for a reply that went as written, nor for changes to one person's, and asks once two people's were changed", async () => {
@@ -534,6 +557,43 @@ describe("a line a correction teaches", () => {
     ).toStrictEqual([]);
   });
 
+  it("asks no more about a line once a reply it rests on is gone with its evidence", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const line = { rule: "Leave out closing phrases.", replaces: null };
+    await teaching(line);
+    const key = await soulOf(owner);
+    const readers = { kind: "everyone" } as const;
+    const source = newSource();
+    await addSource(env, {
+      source,
+      readers,
+      text: "Tanzanite ships in violet cartons.",
+      change: crypto.randomUUID(),
+    });
+    const shorter = "We are checking your order.";
+    const rests = await asks(api, key, {
+      to: "other@example.net",
+      task: "How is Tanzanite shipped?",
+    });
+    await copy(api, rests, shorter);
+    const { draftId } = await asks(api, key);
+    await copy(api, { ...key, draftId }, shorter);
+    const before = await asked(api, key);
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    // Whoever opens it finds its text gone.
+    const { body } = await api.draft(rests);
+
+    expect({ before, body }).toStrictEqual({
+      before: { ...line, draftId },
+      body: null,
+    });
+    await expect(asked(api, key)).resolves.toBeUndefined();
+    await expect(
+      outcome(api.learn({ ...key, draftId, ...line, keep: true }))
+    ).resolves.toBe("teammate.not_found");
+  });
+
   it("still asks what somebody's wish led to where another reply is changed as it looks", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -623,7 +683,8 @@ describe("a line a correction teaches", () => {
             generation: now.generation,
             state: "active",
           });
-    await copy(next.api.teammates, { ...draft, generation }, shorter);
+    // It may refuse to let that out as well.
+    await outcome(copy(next.api.teammates, { ...draft, generation }, shorter));
     await asked(next.api.teammates, { teammateId, generation });
 
     expect(looks()).toHaveLength(0);
@@ -804,6 +865,8 @@ describe("what a line may hold", () => {
       "Never write:\n- Openers:\n  - Hello\n  - Dear",
       "Never write these.\n- Dear\n- Hello",
       "## Never\n\nOpeners:\n- Dear\n- Hello",
+      "## Never write\n\n### Openers\n\n- Dear\n- Hello",
+      "## Never write\n```\n# Order\n```\n- Dear\n- Hello",
     ].map(
       (playbook): [string, { replaces: string; playbook: string }, boolean] => [
         "Greet with hi.",
@@ -811,6 +874,15 @@ describe("what a line may hold", () => {
         false,
       ]
     ),
+    [
+      "Greet with hi.",
+      {
+        replaces: "- Hello",
+        playbook: "## Never write\n- Bye\n## Openers\n- Dear\n- Hello",
+      },
+      true,
+    ],
+    ["\n- Greet with hi.", {}, true],
     [
       "Greet with hi.",
       {
