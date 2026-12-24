@@ -254,6 +254,8 @@ const runningKey = "running";
  * offers Continue for it before pi is opened again.
  */
 const cutOffKey = "cutOff";
+/** Whether what cut it off passes by itself (`TurnShown.passes`). */
+const passesKey = "passes";
 
 /**
  * Why its last turn stopped short (`ChatHost.show`, `ChatState.stopped`),
@@ -633,6 +635,7 @@ export class AgentConversation {
       stopped:
         stoppedSchema.safeParse(ctx.storage.kv.get(stoppedKey)).data ?? null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
+      passes: ctx.storage.kv.get(passesKey) === true,
       held: ctx.storage.kv.get<number>(heldKey) ?? 0,
       checking: false,
     };
@@ -684,6 +687,7 @@ export class AgentConversation {
         }
         if (now.cutOff !== undefined) {
           this.#ctx.storage.kv.put(cutOffKey, now.cutOff);
+          this.#ctx.storage.kv.put(passesKey, now.passes === true);
           void this.#surface.tellList?.();
         }
         // Settled: what it ended in is the surface's to show.
@@ -1514,13 +1518,22 @@ export class AgentConversation {
    * How turn `turnId` stands, for the chat of `personId`'s that asked it
    * (chat-ask-soul.ts): `works` until it ended, whatever it waits on; then
    * its last words, empty for none, whether it was cut off before it was
-   * done, what they rest on, and what the turn cost, in US dollars.
+   * done, why, where core knows, and whether by what passes by itself; what
+   * they rest on, and what the turn cost, in US dollars.
    */
   async answerTo(
     personId: string,
     turnId: string
   ): Promise<
-    "works" | { text: string; cut: boolean; rests: Rests; usd: number }
+    | "works"
+    | {
+        text: string;
+        cut: boolean;
+        why: string | null;
+        passes: boolean;
+        rests: Rests;
+        usd: number;
+      }
   > {
     await this.ownedBy(personId);
     const active = await this.activeTurn();
@@ -1548,15 +1561,19 @@ export class AgentConversation {
     const end = next === -1 ? answers.length : next;
     const answer = from === -1 ? undefined : answers[end - 1];
     // As pi has it: what the chat shows of it comes a moment later.
-    const { cutOff, usd } = await this.work(async (harness) => ({
+    const { cutOff, passes, ended } = await this.work(async (harness) => ({
       cutOff: await harness.cutOff(),
-      usd: await harness.spentIn(turnId),
+      passes: await harness.passes(),
+      ended: (await harness.askedEnd(turnId)) ?? { why: null, usd: 0 },
     }));
+    const last = answer !== undefined && end === answers.length;
     return {
       text: answer?.text ?? "",
-      cut: cutOff && answer !== undefined && end === answers.length,
+      cut: ended.why !== null || (cutOff && last),
+      why: ended.why,
+      passes: cutOff && last && passes,
       rests: this.#restsOn("everything"),
-      usd,
+      usd: ended.usd,
     };
   }
 
@@ -3262,12 +3279,14 @@ export class AgentConversation {
    * starts one, that asks nothing new, its person's last question the one
    * it goes on from, and it may change only what that turn might
    * (`#turnScope`). Never queued, as pi never queues a continue: refused
-   * while a turn is under way, or when the last wasn't cut off.
+   * while a turn is under way, or when the last wasn't cut off. With a
+   * routine's `key` nobody is there, as for its question (`isRoutineKey`).
    */
   async continueTurn(
     chat: TurnChat,
     listed: TurnListed,
     model: Pick<Question, "model" | "effort" | "credential">,
+    key?: string,
     ended?: TurnEnded
   ): Promise<void> {
     const last = await this.transcript.lastQuestion();
@@ -3279,7 +3298,7 @@ export class AgentConversation {
       chat,
       listed,
       { ...model, text: last.text },
-      { goesOn: "continue" },
+      { goesOn: "continue", key },
       started,
       ended
     );
@@ -3589,6 +3608,7 @@ export class AgentConversation {
           targets: bothTargets(before?.targets, this.binding.targets(made)),
           approved: approval,
           // One its person continues or asks again has no key: they are there.
+          // One a routine continues has the routine's.
           unattended: ownTurnOf(key) !== undefined,
         }),
         ...(over === undefined ? {} : { planOver: over }),

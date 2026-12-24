@@ -1298,6 +1298,11 @@ export interface ListedConnection extends ConnectionSummary {
    * kind capture keeps reads from. Disconnecting it erases what was kept.
    */
   keepsReads?: true;
+  /**
+   * A shared connection whose audience holds this person (core's
+   * connection-audiences.ts `sharedFor`), so their chats may use it.
+   */
+  inAudience?: true;
 }
 
 /**

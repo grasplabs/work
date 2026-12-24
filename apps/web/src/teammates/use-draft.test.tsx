@@ -21,7 +21,7 @@ import {
 } from "vite-plus/test";
 
 import { tabOn } from "../test-core.ts";
-import { tellDesks, useReadAgain, writingMs } from "./sync.ts";
+import { tellDesks, useReadAgain, waitingMs, writingMs } from "./sync.ts";
 import { useDraft } from "./use-draft.ts";
 import type { DraftRead } from "./use-draft.ts";
 
@@ -49,6 +49,7 @@ let state: Card["state"] = "review";
 /** Which its Soul is at: the page goes on saying the first. */
 let generation = 1;
 let delivery: Card["delivery"];
+let failureCode: Card["failureCode"] = null;
 let failure: Error | undefined;
 let read: DraftRead | undefined;
 let reads = 0;
@@ -90,7 +91,13 @@ describe(useDraft, () => {
           if (failure !== undefined) {
             throw failure;
           }
-          return await Promise.resolve({ ...key, generation, state, delivery });
+          return await Promise.resolve({
+            ...key,
+            generation,
+            state,
+            delivery,
+            failureCode,
+          });
         },
         get: async () => await Promise.resolve({ generation }),
       },
@@ -134,6 +141,7 @@ describe(useDraft, () => {
     root = createRoot(document.createElement("div"));
     state = "review";
     delivery = undefined;
+    failureCode = null;
     failure = undefined;
     read = undefined;
     generation = 1;
@@ -167,6 +175,27 @@ describe(useDraft, () => {
     });
     await pass(10 * 60_000);
     expect(reads).toBe(4);
+  });
+
+  it("looks at one that says what it waits for every minute instead, and at once when the person comes back or acts", async () => {
+    state = "writing";
+    failureCode = "model.provider_unavailable";
+    await open();
+    expect(reads).toBe(1);
+    await pass(waitingMs - 1);
+    expect(reads).toBe(1);
+    await pass(1);
+    expect(reads).toBe(2);
+
+    await pass(aWhile);
+    await expect(readsOver(comeBack)).resolves.toBe(1);
+    await expect(
+      readsOver(async () => {
+        await act(async () => {
+          await tellDesks();
+        });
+      })
+    ).resolves.toBe(1);
   });
 
   it("follows one on its way out every second, whatever the clock here says, until it is over", async () => {
