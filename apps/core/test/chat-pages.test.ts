@@ -259,8 +259,11 @@ const turnsSaid = (from: number, to: number): string[] =>
     `Answer ${from + index}`,
   ]).flat();
 
-/** The rows of pi's log a chat of `turns` turns reads to open, its object asleep. */
-const toOpen = async (turns: number) => {
+/**
+ * The rows of pi's log a chat of `turns` turns reads to open, its object
+ * asleep: anew, or `again` by a page that has all its messages.
+ */
+const toOpen = async (turns: number, again = false) => {
   const ann = await person();
   const chat = await startedChat(ann, "Long");
   const ids = await kept(ann, chat.id, turns);
@@ -283,11 +286,13 @@ const toOpen = async (turns: number) => {
   );
   told.stop();
   await asleep(object);
+  const after = again ? String(ids.at(-1)) : "";
   return await piRowsOf(object, async (instance) => {
     const opened = await instance.fetch(
-      new Request(`https://chat/watch?person=${ann.userId}&after=&seen=`, {
-        headers: { Upgrade: "websocket" },
-      })
+      new Request(
+        `https://chat/watch?person=${ann.userId}&after=${after}&seen=`,
+        { headers: { Upgrade: "websocket" } }
+      )
     );
     opened.webSocket?.accept();
     opened.webSocket?.close(1000, "Done");
@@ -563,5 +568,11 @@ describe("a long chat read newest page first", () => {
       short: true,
       long: page,
     });
+  });
+
+  it("opens a chat that slept again, for a page that has its messages, reading no more rows of pi's log for a long chat than for a shorter one", async () => {
+    const [page, long] = [await toOpen(80, true), await toOpen(400, true)];
+
+    expect(long).toBe(page);
   });
 });
