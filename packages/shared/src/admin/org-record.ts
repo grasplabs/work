@@ -644,16 +644,6 @@ export type Json =
   | Json[]
   | { [key: string]: Json };
 
-/** Something that happened at the organization, and who did it. */
-export interface OrgEvent {
-  at: string;
-  /** Grasp's staff by email, the company's admin, a person by id, or Grasp itself. */
-  by: string;
-  what: string;
-  /** What it was about, by id or in a few words. */
-  about?: string;
-}
-
 /** What the Worker counts AI use under: the company's own onboarding and what it shared, the interviews, the work drawn from them, and the company's opinions put together from them. */
 export const METER_PURPOSES = [
   "reading",
@@ -740,14 +730,13 @@ export interface StaffSnapshot {
   works: WorkRecord[];
   /** Teams whose work is known from their lead. */
   mapped: string[];
-  events: OrgEvent[];
   /** The AI used for this organization, day by day, as the Worker counted it. */
   usage: MeterDay[];
   now: string;
   /** Who is in the company's platform, where that is known: a client's core names its members; the prototype's Worker had none. */
   members?: Member[];
-  /** How much Grasp knows, in percent, where the organization counts it itself, as a client's core does for its gate. */
-  known?: number;
+  /** How much Grasp knows, in percent, as a client's core counts it for its gate. */
+  known: number;
   /** Grasp's staff paused the interviews, where the organization holds that itself, as a client's core does. */
   paused?: boolean;
   /**

@@ -17,7 +17,6 @@ import type { StephenStats } from "@grasp-os/shared/admin/onboarding-admin-recor
 import { RATINGS } from "@grasp-os/shared/admin/org-record";
 import { reviewProblems } from "@grasp-os/shared/interview-review";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
-import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { ChartBarList } from "@grasp-os/ui/components/chart";
 import {
@@ -234,7 +233,6 @@ export const InterviewersSetup = ({
 }) => {
   const { org, state } = view;
   const setup = state.stephen ?? org.stephen;
-  const wanted = org.wanted ?? "";
   return (
     <div {...stylex.props(styles.parts)}>
       <Part aria-labelledby="set-up">
@@ -250,13 +248,6 @@ export const InterviewersSetup = ({
           variant="group"
         />
         <div {...stylex.props(styles.part)}>
-          {wanted === "" ? null : (
-            <Alert live="off" variant="warning">
-              <AlertDescription>
-                {`People there also need ${wanted}, which Stephen doesn’t speak yet.`}
-              </AlertDescription>
-            </Alert>
-          )}
           <KeyValueList
             divided
             items={[

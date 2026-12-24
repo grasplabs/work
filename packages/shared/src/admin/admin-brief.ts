@@ -3,7 +3,7 @@ import type { AdminPhase } from "./admin-health.ts";
 import { todoOf } from "./admin-todo.ts";
 import type { Todo } from "./admin-todo.ts";
 import type { AdminView } from "./admin-view.ts";
-import type { KnowledgeSource, Need, Stage } from "./onboarding-admin.ts";
+import type { Need, Stage } from "./onboarding-admin.ts";
 
 /**
  * What a person at Grasp takes into the next conversation with a company: where it stands, what
@@ -17,8 +17,6 @@ export interface Brief {
   threshold: number;
   /** What needs Grasp there that is worth saying to the company, the most pressing first. */
   bringUp: Need[];
-  /** What the brain lacks most, by what it would add. */
-  missing: { source: KnowledgeSource; known: number }[];
   /** What people could not say when asked, still to find out. */
   questions: number;
   /** What the step the company is at still asks, before the next one; none once Grasp is open. */
@@ -39,8 +37,6 @@ export const WITH_COMPANY: readonly Need["kind"][] = [
   "lead",
   "quiet",
   "agreement",
-  "conflict",
-  "ask",
   "overdue",
   "split",
 ];
@@ -64,10 +60,6 @@ export const briefOf = (view: AdminView): Brief => {
     bringUp: view.needs
       .filter((need) => WITH_COMPANY.includes(need.kind))
       .slice(0, BRIEF_ITEMS),
-    missing: brain.sources
-      .filter((each) => each.known < 1 && each.weight > 0)
-      .slice(0, BRIEF_ITEMS)
-      .map(({ source, known }) => ({ source, known })),
     questions: brain.questions,
     next: view.open
       ? []

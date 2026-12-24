@@ -234,8 +234,6 @@ describe("an organization from core's admin snapshot", () => {
       open: false,
     });
     expect(view.needs.map((need) => need.kind)).not.toContain("go");
-    // Core sends its number without its parts: no breakdown that wouldn't add up to it.
-    expect(view.knowledge.sources).toStrictEqual([]);
   });
 
   it("waits for the works council, and keeps an interview deleted as its person asked", () => {
@@ -529,12 +527,10 @@ describe("an organization from core's admin snapshot", () => {
     });
   });
 
-  it("keeps in its log who was told and who talked, by the day, with no Worker activity", () => {
+  it("keeps in its log who was told and who talked, by the day", () => {
     const { view } = shown();
     const kinds = new Set(
-      logItemsOf(view, []).flatMap((item) =>
-        item.source.from === "company" ? [item.source.event.kind] : []
-      )
+      logItemsOf(view, null).map((item) => item.event.kind)
     );
 
     expect([
@@ -573,15 +569,12 @@ describe("an organization from core's admin snapshot", () => {
     ]);
   });
 
-  it("counts a team's links from when its colleagues' went out, and asks no one to read words core never sends", () => {
+  it("counts a team's links from when its colleagues' went out", () => {
     const { view } = shown();
     const sales = view.teams.find((team) => team.team.id === "sales");
 
-    expect({
-      // Lisa finished on the first day; Tom's link went out the day after.
-      salesSent: sales?.sent,
-      read: view.needs.some((need) => need.kind === "read"),
-    }).toStrictEqual({ salesSent: 1, read: false });
+    // Lisa finished on the first day; Tom's link went out the day after.
+    expect(sales?.sent).toBe(1);
   });
 
   it("leaves unknown what core doesn't hold", () => {
@@ -594,14 +587,12 @@ describe("an organization from core's admin snapshot", () => {
       works: view.works,
       hours: [view.value.hours, view.value.counted],
       languages: org.stephen.languages,
-      transcripts: org.real?.transcripts.size,
     }).toStrictEqual({
       contacts: {},
       connections: null,
       works: [],
       hours: [0, 0],
       languages: [],
-      transcripts: 0,
     });
   });
 

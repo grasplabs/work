@@ -6,7 +6,6 @@ import type { Phase } from "./interviews.ts";
 import {
   filledBy,
   NOTHING_BY_HAND,
-  READ_ONE_IN,
   STARTING_ORG_RULES,
 } from "./onboarding-admin.ts";
 import type {
@@ -396,21 +395,12 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
           ? (snapshot.works.find((each) => each.id === work.id)?.drawn?.open
               .length ?? 0)
           : 0,
-        toRead: false,
         rating: interview.progress.rating ?? null,
         feedback: interview.progress.feedback ?? null,
         ...heldBy(interview),
       },
     ];
   });
-  // One in five of the finished ones is read by a person at Grasp, in the order they came in: of
-  // those whose words the admin has, as core sends none.
-  for (const [index, interview] of interviews
-    .filter((each) => each.approved && held.get(each.id)?.counted === undefined)
-    .toSorted((a, b) => a.day - b.day)
-    .entries()) {
-    interview.toRead = index % READ_ONE_IN === 0;
-  }
 
   const real: RealHappened = {
     people: everyone,
@@ -420,18 +410,6 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
     sent,
     heard,
     talking,
-    // Only what was said here: an interview that came as numbers has no transcript to show.
-    transcripts: new Map(
-      snapshot.interviews
-        .filter((interview) => interview.counted === undefined)
-        .map((interview) => [
-          interview.person,
-          { lines: interview.progress.lines, facts: interview.progress.facts },
-        ])
-    ),
-    links: new Map(snapshot.links.map((link) => [link.person, link.code])),
-    clientCode: snapshot.clientCode,
-    test: profile.test,
     doers: new Map(snapshot.works.map((work) => [work.id, work.doers])),
     tools: new Map(
       snapshot.works.map((work) => [
@@ -446,19 +424,12 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
       ])
     ),
     metered: meteredOf(snapshot.usage),
-    ...(snapshot.known === undefined ? {} : { known: snapshot.known }),
+    known: snapshot.known,
     ...(snapshot.paused === undefined ? {} : { paused: snapshot.paused }),
   };
 
-  const skipped: ("sources" | "documents")[] = [
-    ...(client.sources.length === 0 && client.sourcesWanted.length === 0
-      ? (["sources"] as const)
-      : []),
-    ...(client.documents.length === 0 ? (["documents"] as const) : []),
-  ];
   const seed: OrgState = {
     conversation: "none",
-    research: "none",
     agreed: profile.test
       ? { processing: true, assessment: true, council: "none" }
       : { processing: false, assessment: false, council: "none" },
@@ -481,15 +452,9 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
     days,
     teams,
     works,
-    dropped: [],
-    transcript: "",
-    vision: null,
-    research: [],
-    library: "",
     brief: client.documents.flatMap((document) =>
       document.reading ? [document.reading.about] : []
     ),
-    skipped,
     ...(client.status === "off"
       ? {}
       : { adminStep: client.status === "done" ? "done" : client.step }),
@@ -518,7 +483,6 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
         ? [{ role: "admin" as const, ...profile.admin }]
         : []),
     ],
-    papers: {},
     members: snapshot.members ?? [],
     connections: null,
     seed,

@@ -6,7 +6,7 @@ import type { AskedApp } from "./admin-integrations.ts";
 import { byUrgency } from "./admin-view.ts";
 import type { AdminView } from "./admin-view.ts";
 import { listenDays } from "./onboarding-admin.ts";
-import type { KnowledgeSource, Need, Stage } from "./onboarding-admin.ts";
+import type { Need, Stage } from "./onboarding-admin.ts";
 
 /**
  * Grasp's admin as tools: what every chat about Grasp's companies can ask, whether it is the
@@ -178,17 +178,6 @@ const STAGE: Record<Stage, string> = {
   open: "Grasp opens",
 };
 
-const SOURCE: Record<KnowledgeSource, string> = {
-  vision: "the first conversation and the research",
-  directory: "who works where, from the sign-in",
-  sources: "where the documents live",
-  documents: "documents dropped in",
-  leadsKnown: "team leads named",
-  leadsHeard: "team leads interviewed",
-  everyoneHeard: "everyone else interviewed",
-  review: "workflows known",
-};
-
 const AGREEMENT: Record<Extract<Need, { kind: "agreement" }>["what"], string> =
   {
     processing: "The data processing agreement is not signed.",
@@ -209,7 +198,6 @@ const hours = (value: number) => `${Math.round(value * 10) / 10}`;
 /** So many of a thing, in the right number: "1 thing", "2 things". */
 const many = (count: number, one: string, other: string) =>
   `${count} ${count === 1 ? one : other}`;
-const percent = (share: number) => `${Math.round(share * 100)}%`;
 const given = (text: string | null | undefined): text is string =>
   text !== null && text !== undefined && text !== "";
 
@@ -308,13 +296,6 @@ export const needText = (
         ? "The first conversation is in, and Grasp has not read it yet."
         : "The first conversation with the sponsor is not brought in yet.";
     }
-    case "ask": {
-      return `The first conversation left ${many(need.fields.length, "thing", "things")} open: ask the sponsor.`;
-    }
-    case "conflict": {
-      // The research's words stay in the admin: an answer says only that.
-      return "The research disagrees with the company’s own account; the admin shows where.";
-    }
     case "agreement": {
       return AGREEMENT[need.what];
     }
@@ -332,9 +313,6 @@ export const needText = (
     }
     case "few": {
       return `${many(need.works.length, "piece of work has", "pieces of work have")} too few people to ask.`;
-    }
-    case "read": {
-      return `${many(need.count, "interview waits", "interviews wait")} to be read by Grasp.`;
     }
     case "go": {
       return `Ready for Grasp’s go: ${need.percent}% is known, and it opens at ${need.threshold}%.`;
@@ -457,17 +435,10 @@ export const briefText = (
       ...brief.bringUp.map((need) => `- ${needText(need, view, names)}`)
     );
   }
-  if (brief.missing.length > 0) {
+  if (brief.questions > 0) {
     lines.push(
       "",
       "What Grasp does not know yet:",
-      ...brief.missing.map(
-        (each) => `- ${SOURCE[each.source]}: ${percent(each.known)} in`
-      )
-    );
-  }
-  if (brief.questions > 0) {
-    lines.push(
       `- ${brief.questions} questions people could not answer, for the next interviews.`
     );
   }

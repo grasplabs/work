@@ -1,9 +1,4 @@
-import {
-  agreementsOf,
-  companyOf,
-  contactsOf,
-  membersOf,
-} from "./admin-account.ts";
+import { agreementsOf, contactsOf, membersOf } from "./admin-account.ts";
 import type { AgreementView, MemberView } from "./admin-account.ts";
 import { asOf, isOpen, usageOf, valueOf } from "./admin-usage.ts";
 import type { Usage, Value } from "./admin-usage.ts";
@@ -12,7 +7,6 @@ import type { LogEvent } from "./onboarding-admin-record.ts";
 import { viewOf } from "./onboarding-admin.ts";
 import type {
   Agreed,
-  Company,
   Contact,
   ContactRole,
   Need,
@@ -32,7 +26,6 @@ export interface AdminView extends OrgView {
   asOf: string;
   /** Grasp is open for the company. */
   open: boolean;
-  company: Company;
   contacts: Partial<Record<ContactRole, Contact>>;
   agreements: AgreementView[];
   members: MemberView[];
@@ -55,11 +48,8 @@ export const NEED_ORDER: readonly Need["kind"][] = [
   "quiet",
   "transcript",
   "agreement",
-  "conflict",
-  "ask",
   "split",
   "few",
-  "read",
 ];
 
 export const byUrgency = (a: Need, b: Need): number =>
@@ -79,9 +69,8 @@ export const adminViewOf = (
     needs: view.needs.toSorted(byUrgency),
     asOf: day,
     open,
-    company: companyOf(org, state),
-    contacts: contactsOf(org, state),
-    agreements: agreementsOf(org, state),
+    contacts: contactsOf(org),
+    agreements: agreementsOf(state),
     members: membersOf(view, day, open),
     usage: usageOf(view, day),
     value: valueOf(view),
@@ -91,8 +80,6 @@ export const adminViewOf = (
 /** Something that happened at a company around its interviews: its agreements and its platform. */
 export type AccountEvent = { on: string } & (
   | { kind: "agreement"; paper: keyof Agreed }
-  /** People invited into the platform that day. */
-  | { kind: "invited"; count: number }
   /** People who made their account that day. */
   | { kind: "joined"; count: number }
 );
@@ -106,14 +93,12 @@ const HISTORY_ORDER: (LogEvent | AccountEvent)["kind"][] = [
   "lead",
   "told",
   "joined",
-  "invited",
   "agreement",
-  "conversation",
 ];
 
 /**
  * Everything that happened at a company so far, the newest first: its interviews day by day, and
- * around them the agreements, and who was invited and came in.
+ * around them the agreements, and who came in.
  */
 export const historyOf = (view: AdminView): (LogEvent | AccountEvent)[] => {
   const events: (LogEvent | AccountEvent)[] = [...logOf(view)];
@@ -127,21 +112,12 @@ export const historyOf = (view: AdminView): (LogEvent | AccountEvent)[] => {
       add({ kind: "agreement", on: agreement.on, paper: agreement.what });
     }
   }
-  const members = view.members.filter((member) => member.state !== "removed");
-  for (const [kind, of] of [
-    ["invited", (member: (typeof members)[number]) => member.invited],
-    ["joined", (member: (typeof members)[number]) => member.joined],
-  ] as const) {
-    const days = new Map<string, number>();
-    for (const member of members) {
-      const on = of(member);
-      if (present(on)) {
-        days.set(on, (days.get(on) ?? 0) + 1);
-      }
-    }
-    for (const [on, count] of days) {
-      add({ kind, on, count });
-    }
+  const days = new Map<string, number>();
+  for (const { joined } of view.members) {
+    days.set(joined, (days.get(joined) ?? 0) + 1);
+  }
+  for (const [on, count] of days) {
+    add({ kind: "joined", on, count });
   }
   return events.toSorted(
     (a, b) =>

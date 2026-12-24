@@ -193,8 +193,6 @@ const beforeOpening: ReadonlySet<Need["kind"]> = new Set([
   "go",
   "short",
   "transcript",
-  "ask",
-  "conflict",
   "paused",
   "lead",
   "quiet",

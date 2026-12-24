@@ -8,7 +8,6 @@
  */
 import type { Phase, WorkflowState } from "@grasp-os/shared/admin/interviews";
 import type {
-  KnowledgeSource,
   LinkState,
   Need,
   OrgView,
@@ -228,18 +227,6 @@ export const workflowWords: Record<WorkflowState, string> = {
   blocked: "Waiting for clarification",
 };
 
-/** What each source of what Grasp knows about a company is (`knowledge-words.ts`). */
-export const knowledgeWords: Record<KnowledgeSource, string> = {
-  vision: "First conversation and research",
-  directory: "Team directory from sign-in",
-  sources: "Connected document sources",
-  documents: "Uploaded documents",
-  leadsKnown: "Team leads from HR platform",
-  leadsHeard: "Team leads interviewed",
-  everyoneHeard: "Team members interviewed",
-  review: "Mapped workflows",
-};
-
 const agreementLines: Record<
   Extract<Need, { kind: "agreement" }>["what"],
   string
@@ -257,9 +244,7 @@ const waitsOn: Record<Settler, string> = {
 };
 
 /**
- * What needs someone at Grasp, said in a sentence. A finding the research
- * turned up is said without its words: they are free text, and the
- * overview shows only what the model counts and names.
+ * What needs someone at Grasp, said in a sentence.
  */
 export const needLine = (need: Need, view: OrgView): string => {
   switch (need.kind) {
@@ -270,13 +255,6 @@ export const needLine = (need: Need, view: OrgView): string => {
       return view.state.conversation === "in"
         ? "First conversation uploaded. Ready for Stephen to review."
         : "Upload the first conversation with the sponsor.";
-    }
-    case "ask": {
-      const count = need.fields.length;
-      return `First conversation left ${count} open ${plural(count, "question", "questions")} for the sponsor.`;
-    }
-    case "conflict": {
-      return "Two sources disagree about the organization. The organization’s own details take precedence, so follow up with its admin.";
     }
     case "agreement": {
       return agreementLines[need.what];
@@ -313,11 +291,6 @@ export const needLine = (need: Need, view: OrgView): string => {
         ? `1 invoice overdue (${amount}), due ${since}.`
         : `${need.count} invoices overdue (${amount} total), oldest due ${since}.`;
     }
-    case "read": {
-      return need.count === 1
-        ? "1 interview awaiting review."
-        : `${need.count} interviews awaiting review.`;
-    }
     default: {
       return need satisfies never;
     }
@@ -340,15 +313,12 @@ export const unnamedNeedsLine =
 export const needKindLines: Record<Need["kind"], string> = {
   paused: "Interviews paused",
   transcript: "First conversation awaiting upload or review",
-  ask: "Open questions from first conversation",
-  conflict: "Conflicting organization details",
   agreement: "Agreements pending",
   lead: "Lead interviews due",
   quiet: "Low-response teams closing soon",
   blocked: "Workflows with conflicting steps",
   split: "Workflows that may need splitting",
   few: "Workflows with too few interviews",
-  read: "Review interviews",
   go: "Ready to open",
   short: "Interviews closed below threshold",
   overdue: "Overdue invoices",
@@ -391,18 +361,6 @@ export const reviewProblemWords: Record<ReviewProblem, string> = {
 /** So many of so many have had their interview: "3 of 9 talked". */
 export const talkedWords = (count: number, total: number): string =>
   `${count} of ${total} talked`;
-
-/** What each source of what Grasp knows about a company is (the prototype's `knowledge-words.ts`). */
-export const knowledgeSourceWords: Record<KnowledgeSource, string> = {
-  vision: "First conversation and research",
-  directory: "Team directory from sign-in",
-  sources: "Connected document sources",
-  documents: "Uploaded documents",
-  leadsKnown: "Team leads from HR platform",
-  leadsHeard: "Team leads interviewed",
-  everyoneHeard: "Team members interviewed",
-  review: "Mapped workflows",
-};
 
 /**
  * What staff do to give the admin secret `secret` it runs without until

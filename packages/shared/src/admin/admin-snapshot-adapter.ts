@@ -163,7 +163,6 @@ const membersOf = (snapshot: AdminSnapshot): Member[] =>
     email: member.email,
     title: "",
     role: roleOf(member.role),
-    invited: member.joinedAt.slice(0, 10),
     joined: member.joinedAt.slice(0, 10),
   }));
 
@@ -299,7 +298,6 @@ export const staffSnapshotOf = (
     ),
     works: snapshot.works.works,
     mapped: [...snapshot.mapped],
-    events: [],
     // Already as the Worker counted it: by day, then purpose, then model.
     usage: snapshot.usage.map((day) => ({ day: day.day, use: { ...day.use } })),
     now: snapshot.now,

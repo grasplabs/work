@@ -1,23 +1,20 @@
 import type { AdminConnection } from "../admin-snapshot.ts";
 import type { ReviewTotals } from "../interview-review.ts";
-import type { InterviewFact, InterviewLine } from "./interview-turn.ts";
 import {
   needsSplit,
   PHASES,
   STARTING_RULES,
-  VISION_FIELDS,
   workflowState,
 } from "./interviews.ts";
 import type {
   PersonState,
   Phase,
   RecordField,
-  VisionField,
   WorkflowEvidence,
   WorkflowRules,
   WorkflowState,
 } from "./interviews.ts";
-import { DEFAULT_THRESHOLD, LISTEN_DAYS, WEIGHTS } from "./onboarding.ts";
+import { DEFAULT_THRESHOLD, LISTEN_DAYS } from "./onboarding.ts";
 import type { DirectoryTeam } from "./onboarding.ts";
 import { present } from "./present.ts";
 
@@ -35,20 +32,12 @@ export type MemberRole = "owner" | "admin" | "builder" | "user" | "viewer";
  * each workflow is known under that organization's own rules. Pure.
  */
 
-/** How a link reaches someone. Email unless Grasp picks another way for a team. */
-export const CHANNELS = ["email", "teams", "calendar", "card"] as const;
-export type Channel = (typeof CHANNELS)[number];
-
 /** One team, as the staff list has it, with its lead by name and what it does. */
 export interface OrgTeam extends DirectoryTeam {
   /** The lead's full name, as the HR platform has it. */
   leader: string;
   /** What the team does, in a few words. */
   does: string;
-  /** How its people get their link, unless Grasp chooses another way. */
-  channel?: Channel;
-  /** People placed first in the team, by name. */
-  named?: string[];
 }
 
 /**
@@ -104,43 +93,6 @@ export interface Work {
   };
   /** Not in the library: an interview found it. */
   found?: true;
-  /** The law sets steps here. */
-  regulated?: true;
-}
-
-/** Where the public research looks: the company, never its people. */
-export const RESEARCH_SOURCES = [
-  "register",
-  "website",
-  "news",
-  "jobs",
-  "regulator",
-  "reviews",
-] as const;
-export type ResearchSource = (typeof RESEARCH_SOURCES)[number];
-
-/** What one source gave. */
-export interface Finding {
-  source: ResearchSource;
-  text: string;
-  /** Where it disagrees with what the company itself said or connected. */
-  conflict?: string;
-}
-
-/** What the first conversation with the sponsor brought, field by field. A field that is not here was not said. */
-export interface VisionReading {
-  /** How long it took, and who from the company was in it. */
-  minutes?: number;
-  who?: string;
-  on?: string;
-  /** What was said about each thing, with the words it rests on; `later` when the sponsor answered it afterwards. */
-  fields: Partial<
-    Record<VisionField, { text: string; quote?: string; later?: true }>
-  >;
-  /** For what was not said: the question to put to the sponsor. */
-  ask: Partial<Record<VisionField, string>>;
-  /** The teams the sponsor named, before the staff list is in. */
-  teams: { name: string; does: string; people?: number }[];
 }
 
 /** What has to be in place before anyone is invited: two agreements, and the works council's yes where there is one. */
@@ -204,17 +156,7 @@ export interface Contact {
   email: string;
 }
 
-/** An agreement, as it was signed. */
-export interface Paper {
-  signed: string;
-  /** Who signed for the company: their job. */
-  by: string;
-  /** Which version of Grasp's own text it is. */
-  version?: string;
-  file: string;
-}
-
-/** Someone invited into a company's platform. Dates are ISO days. */
+/** Someone with an account in a company's platform. */
 export interface Member {
   id: string;
   name: string;
@@ -222,44 +164,21 @@ export interface Member {
   /** Their job: "COO". */
   title: string;
   role: MemberRole;
-  /** The day their invitation went out. */
-  invited: string;
-  /** The day they made their account; none while the invitation waits. */
-  joined?: string;
-  /** The last day they were in, once the platform is open. */
-  seen?: string;
-  /** Someone at Grasp, who is in the company's workspace to help. */
-  grasp?: true;
+  /** The day they made their account, as an ISO day. */
+  joined: string;
 }
 
 /** Where one organization's onboarding stands: what Grasp did, what the client did, and the day. */
 export interface OrgState {
   /** The first conversation: not there, brought in, or read by Stephen. */
   conversation: "none" | "in" | "read";
-  research: "none" | "done";
   agreed: Agreed;
   client: ClientStep;
   /** Days since the team was told, from 0 to how many days its interviews run (`listenDays`). */
   day: number;
   rules: OrgRules;
-  /** How each team gets its links, by team; a team not here keeps its own way. */
-  channels: Record<string, Channel>;
-  /** Differences the owner explained, by piece of work. */
-  settled: string[];
-  /** Interviews a person at Grasp has read, by interview. */
-  read: string[];
-  /** The first conversation as brought in or changed here; none keeps the organization's own. */
-  transcript: string | null;
-  /** What Stephen read in a transcript brought in here; none keeps the organization's own. */
-  reading: VisionReading | null;
-  /** What the sponsor answered afterwards, for what the conversation left open. */
-  answers: Partial<Record<VisionField, string>>;
-  /** The one reminder, sent by hand before it went by itself: the person, and the day. */
-  reminded: Record<string, number>;
   /** Interviews deleted because the person asked for it. */
   deleted: string[];
-  /** What the research found that disagrees with the company's own account, passed on to its admin, by source. */
-  passed: ResearchSource[];
   /** Grasp opens once this share of what it needs is known, in percent. */
   threshold: number;
   /** Grasp gave its go for the company to come in: the day it did. None while the platform is closed to them. */
@@ -272,21 +191,8 @@ export interface OrgState {
   left: string[];
   /** How Stephen is set up at this organization, as changed here; none keeps the organization's own. */
   stephen: StephenSetup | null;
-  /** Grasp's own notes on this organization, the newest first. */
-  notes: Note[];
-  /** What Grasp corrected in the company's own details and who it deals with. */
-  company: Partial<Company>;
-  contacts: Partial<Record<ContactRole, Contact>>;
   /** The day each agreement was put in place here, for the ones that came in by hand. */
   papers: Partial<Record<keyof Agreed, string>>;
-  /** People Grasp invited into the platform itself, on the company's request. */
-  invited: Member[];
-  /** What members may do, where Grasp changed it. */
-  roles: Record<string, MemberRole>;
-  /** Members whose access Grasp took away. */
-  removed: string[];
-  /** Invitations sent again, and the day. */
-  resent: Record<string, string>;
 }
 
 /** How Stephen is set up at one organization. */
@@ -300,41 +206,18 @@ export interface StephenSetup {
 }
 
 /** Where every organization starts with what only Grasp does by hand: nothing yet. */
-/** One of Grasp's own notes on an organization: what was written, and when. */
-export interface Note {
-  id: string;
-  /** When it was written, as epoch milliseconds. */
-  at: number;
-  text: string;
-}
-
 export const NOTHING_BY_HAND: Omit<
   OrgState,
-  "conversation" | "research" | "agreed" | "client" | "day" | "rules"
+  "conversation" | "agreed" | "client" | "day" | "rules"
 > = {
-  channels: {},
-  settled: [],
-  read: [],
-  transcript: null,
-  reading: null,
-  answers: {},
-  reminded: {},
   deleted: [],
-  passed: [],
   threshold: DEFAULT_THRESHOLD,
   opened: null,
   counted: [],
   away: [],
   left: [],
   stephen: null,
-  notes: [],
-  company: {},
-  contacts: {},
   papers: {},
-  invited: [],
-  roles: {},
-  removed: [],
-  resent: {},
 };
 
 /** An organization Grasp is onboarding. */
@@ -352,19 +235,8 @@ export interface Org {
   days: number;
   teams: OrgTeam[];
   works: Work[];
-  /** What the library expects of a team that turns out not to be done there. */
-  dropped: { team: string; name: string; regulated?: true }[];
-  /** The first conversation with the sponsor, word for word. */
-  transcript: string;
-  /** What Stephen read in it. */
-  vision: VisionReading | null;
-  research: Finding[];
-  /** What companies like this usually run, from the library. */
-  library: string;
   /** What Stephen knows before he says hello, a sentence a line. */
   brief: string[];
-  /** What the company's admin skipped in its own onboarding: where the documents live, or documents of its own. */
-  skipped?: ("sources" | "documents")[];
   /**
    * The screen the company's admin is on in its own onboarding, by name,
    * or `done` once they finished them all; none before they started, or
@@ -378,14 +250,10 @@ export interface Org {
    * never one interview's, and none while too few are reviewed to show.
    */
   reviews?: ReviewTotals;
-  /** A language people there need that Stephen does not speak yet, as it was said. */
-  wanted?: string;
   /** The company as its papers have it, and who Grasp deals with there. */
   company: Company;
   contacts: Contact[];
-  /** The agreements that are signed, as they were signed. */
-  papers: { processing?: Paper; assessment?: Paper; council?: Paper };
-  /** Everyone invited into its platform. */
+  /** Everyone with an account in its platform. */
   members: Member[];
   /** Its shared connections, as its core lists them; null where they aren't known. */
   connections: AdminConnection[] | null;
@@ -412,14 +280,6 @@ export interface RealHappened {
   heard: Map<string, number>;
   /** Who is in their interview right now. */
   talking: Set<string>;
-  /** What was said in each interview and what Stephen wrote down, by person. */
-  transcripts: Map<string, { lines: InterviewLine[]; facts: InterviewFact[] }>;
-  /** Each person's own link, to send them, by person. */
-  links: Map<string, string>;
-  /** The company's own admin's link, which opens their onboarding. */
-  clientCode: string;
-  /** Made to try things out: it can be removed all at once. */
-  test: boolean;
   /** Who does each piece of work, by work: as its lead named them, whatever each was asked about. */
   doers: Map<string, string[]>;
   /** The apps each piece of work is done in, by work, as the people who do it named them. */
@@ -447,12 +307,8 @@ export interface RealHappened {
       spend: number;
     };
   }[];
-  /**
-   * How much Grasp knows, in percent, as the organization counts it itself: its core counts
-   * it for its gate, from parts of its own, and that is the number the company sees. None where
-   * the admin counts it from its own sources.
-   */
-  known?: number;
+  /** How much Grasp knows, in percent, as the organization's core counts it for its gate: the number the company sees. */
+  known: number;
   /**
    * Grasp's staff paused the interviews: until they resume them nobody can open their link or
    * save what they said, as its core holds them. None where nothing pauses them.
@@ -476,70 +332,6 @@ export const dateOn = (org: Org, day: number): string => {
 
 /** After this many working days, whoever has not finished gets one reminder. Then nothing. */
 export const REMIND_AFTER = 3;
-
-/** The first conversation as it stands: the one brought in here, or the organization's own. */
-export const transcriptOf = (org: Org, state: OrgState): string =>
-  state.transcript ?? org.transcript;
-
-/**
- * What the first conversation brought, once Stephen has read it: his reading of the transcript
- * as it stands, with what the sponsor answered afterwards filled in. None before it is read.
- */
-export const visionOf = (org: Org, state: OrgState): VisionReading | null => {
-  if (state.conversation !== "read") {
-    return null;
-  }
-  const read = state.reading ?? (state.transcript === null ? org.vision : null);
-  if (!read) {
-    return null;
-  }
-  const fields = { ...read.fields };
-  const ask = { ...read.ask };
-  for (const field of VISION_FIELDS) {
-    const answer = state.answers[field]?.trim();
-    if (present(answer) && fields[field] === undefined) {
-      fields[field] = { text: answer, later: true };
-      Reflect.deleteProperty(ask, field);
-    }
-  }
-  return { ...read, fields, ask };
-};
-
-/** One thing said in a conversation that was written out: when, by whom, and the words. */
-export interface SaidTurn {
-  at: string;
-  speaker: string;
-  text: string;
-}
-
-/**
- * A transcript as its turns. A line that starts with a time, a name and a colon is a new turn; a
- * line without a name carries on the turn before it. Whatever shape it was written out in, no
- * word is left out.
- */
-export const turnsOf = (transcript: string): SaidTurn[] => {
-  const turns: SaidTurn[] = [];
-  for (const line of transcript.split(/\r?\n/u)) {
-    const said = line.trim();
-    if (said === "") {
-      continue;
-    }
-    const match =
-      /^(?:[[(]?(?<at>\d{1,2}:\d{2}(?::\d{2})?)[\])]?\s*[-–]?\s*)?(?:(?<speaker>[^:]{1,48}):\s+)?(?<text>.*)$/u.exec(
-        said
-      );
-    const at = match?.groups?.at ?? "";
-    const speaker = match?.groups?.speaker?.trim() ?? "";
-    const text = match?.groups?.text ?? said;
-    const last = turns.at(-1);
-    if (speaker === "" && at === "" && last) {
-      last.text = `${last.text} ${text}`;
-    } else {
-      turns.push({ at, speaker, text });
-    }
-  }
-  return turns;
-};
 
 /** Someone who works at the organization, as the staff list has them. */
 export interface Person {
@@ -589,13 +381,10 @@ export const LINK_STATES: LinkState[] = [
 export interface PersonView {
   person: Person;
   state: LinkState;
-  channel: Channel;
   /** The days things happened, as far as they have by now. */
   sent: number | null;
   opened: number | null;
   reminded: number | null;
-  /** The reminder was sent by hand, before it went by itself. */
-  byHand: boolean;
   /** Still without a reminder, and not finished: the one reminder can go now. */
   mayRemind: boolean;
   completed: number | null;
@@ -801,8 +590,6 @@ export interface Interview {
   out: number;
   /** What they could not say when asked: each becomes a question for the next person. */
   followUps: number;
-  /** One in five is read by a person at Grasp. */
-  toRead: boolean;
   /** How the person found talking to Stephen, from 1 to 5; none when they did not say. */
   rating: number | null;
   /** What they wrote with their rating, about talking to Stephen; none when they wrote nothing. */
@@ -813,11 +600,8 @@ export interface Interview {
 
 /** What Grasp did by hand that changes who talks and what counts: nothing, unless given. */
 export type ByHand = Partial<
-  Pick<OrgState, "rules" | "settled" | "deleted" | "away" | "counted">
+  Pick<OrgState, "rules" | "deleted" | "away" | "counted">
 >;
-
-/** One in this many reviews is read by a person at Grasp. */
-export const READ_ONE_IN = 5;
 
 /** For this many days after an interview, the person can ask for it to be deleted. */
 export const DELETE_DAYS = 7;
@@ -868,13 +652,7 @@ export const rulesFor = (rules: OrgRules, doers: number): OrgRules => ({
 export const evidenceAt = (
   org: Org,
   day: number,
-  {
-    rules = org.seed.rules,
-    settled = [],
-    deleted = [],
-    away = [],
-    counted = [],
-  }: ByHand = {}
+  { rules = org.seed.rules, deleted = [], away = [], counted = [] }: ByHand = {}
 ): WorkEvidence[] => {
   const lines = timelinesOf(org);
   const roster = peopleOf(org);
@@ -940,8 +718,7 @@ export const evidenceAt = (
     const recent = added.slice(-own.run);
     const said = recent.reduce((sum, each) => sum + each.all, 0);
     const differs = ways.size === 2;
-    const explained =
-      work.differs?.why !== "conflict" || settled.includes(work.id);
+    const explained = work.differs?.why !== "conflict";
     // Once everyone who does the work has talked, nobody is left to ask: what one of them described counts. Not when only the
     // lead told it, in their interview about the whole team: that is an overview, and Grasp counts it as known by hand.
     const everyone =
@@ -1052,15 +829,12 @@ export type Need =
   /** Grasp's staff paused the interviews: nobody can open or finish theirs until Grasp resumes them. */
   | { kind: "paused" }
   | { kind: "transcript" }
-  | { kind: "ask"; fields: VisionField[] }
-  | { kind: "conflict"; source: ResearchSource; text: string }
   | { kind: "agreement"; what: keyof Agreed }
   | { kind: "lead"; team: OrgTeam; lead: string }
   | { kind: "quiet"; team: OrgTeam; talked: number; left: number }
   | { kind: "blocked"; work: Work }
   | { kind: "split"; work: Work; lead: string }
   | { kind: "few"; works: WorkEvidence[] }
-  | { kind: "read"; count: number }
   /** Enough is known: the company can come in once Grasp gives its go. */
   | { kind: "go"; percent: number; threshold: number }
   /** The interviews are over and too little is known: Grasp decides whether to open anyway. */
@@ -1078,36 +852,12 @@ export type Need =
       since: string;
     };
 
-/** Where what Grasp knows about an organization comes from: the same sources, with the same weights, as the company's own onboarding counts. */
-export const KNOWLEDGE_SOURCES = [
-  "vision",
-  "directory",
-  "sources",
-  "documents",
-  "leadsKnown",
-  "leadsHeard",
-  "everyoneHeard",
-  "review",
-] as const;
-export type KnowledgeSource = (typeof KNOWLEDGE_SOURCES)[number];
-
 /**
  * How much of what it needs Grasp knows about an organization, and whether that is enough to
  * open. The company sees the same percentage in its own onboarding, and its platform stays
  * closed until Grasp gives its go.
  */
 export interface OrgKnowledge {
-  /** Each source: how much it can add, in percent, how much of that is in, 0 to 1, and the whole points that makes. */
-  sources: {
-    source: KnowledgeSource;
-    weight: number;
-    known: number;
-    points: number;
-  }[];
-  /**
-   * The points of every source together: a point counts only once it is wholly in. Where the
-   * organization counts it itself (`RealHappened.known`), its number, and no sources.
-   */
   percent: number;
   threshold: number;
   /** Enough is known: it waits only for Grasp's go. */
@@ -1125,10 +875,6 @@ export interface OrgView {
   day: number;
   /** The interviews are over: the link has closed. */
   closed: boolean;
-  /** The first conversation, word for word, as it stands. */
-  transcript: string;
-  /** What it brought, once Stephen has read it. */
-  vision: VisionReading | null;
   /** Everyone, once the staff list is in. */
   people: PersonView[];
   teams: TeamView[];
@@ -1143,11 +889,6 @@ export interface OrgView {
   stage: Stage;
   needs: Need[];
 }
-
-/** Something is in or it is not. */
-const whether = (is: boolean) => (is ? 1 : 0);
-/** So many of so many, 0 to 1; nothing of nothing is nothing. */
-const share = (count: number, of: number) => (of === 0 ? 0 : count / of);
 
 const noCounts = (): Record<LinkState, number> => ({
   waiting: 0,
@@ -1278,7 +1019,7 @@ const stagesOf = ({
   return {
     conversation: read ? "done" : "now",
     // Grasp runs no research of its own: it never stands in the way.
-    research: state.research === "done" ? "done" : "later",
+    research: "later",
     agreed: agreedStage(state, invited),
     connected,
     leads,
@@ -1313,14 +1054,11 @@ export const viewOf = (org: Org, state: OrgState): OrgView => {
   const takes = (work: { team: string; approved: number }) =>
     !left.has(work.team) || work.approved > 0;
   const works = told ? evidenceAt(org, day, notWaitedFor).filter(takes) : [];
-  const vision = visionOf(org, state);
 
   const teams = (known ? org.teams : []).map((team): TeamView => {
     const off = left.has(team.id);
-    const channel = state.channels[team.id] ?? team.channel ?? "email";
     const mine = roster.filter((person) => person.team === team.id);
     const { talking } = org.real;
-    // oxlint-disable-next-line complexity -- ported as the prototype has it: one person on one day, every way their link can stand
     const people = mine.map((person): PersonView => {
       const timeline = lines.get(person.id);
       const away = state.away.includes(person.id) || out.has(person.id);
@@ -1328,11 +1066,9 @@ export const viewOf = (org: Org, state: OrgState): OrgView => {
         return {
           person,
           state: away ? "away" : "waiting",
-          channel,
           sent: null,
           opened: null,
           reminded: null,
-          byHand: false,
           mayRemind: false,
           completed: null,
           deleted: false,
@@ -1346,15 +1082,7 @@ export const viewOf = (org: Org, state: OrgState): OrgView => {
       const current = away
         ? "away"
         : stateOn(timeline, day, talking.has(person.id), days);
-      // One reminder a person: sent by hand first, it does not go again by itself.
-      const hand = state.reminded[person.id];
-      const first =
-        hand !== undefined &&
-        (timeline.reminded === null || hand <= timeline.reminded)
-          ? hand
-          : timeline.reminded;
-      const reminded = on(first);
-      const byHand = reminded !== null && reminded === hand;
+      const reminded = on(timeline.reminded);
       const stopped =
         timeline.stopped && timeline.stopped.day <= day
           ? timeline.stopped
@@ -1377,11 +1105,9 @@ export const viewOf = (org: Org, state: OrgState): OrgView => {
       return {
         person,
         state: current,
-        channel,
         sent: on(timeline.sent),
         opened: on(timeline.opened),
         reminded,
-        byHand,
         mayRemind:
           day < days &&
           reminded === null &&
@@ -1431,48 +1157,8 @@ export const viewOf = (org: Org, state: OrgState): OrgView => {
   const invited = mayInvite(state.agreed);
   const leadsTalked = told && taking.every((team) => team.heard !== null);
 
-  // What Grasp knows, source by source, as the company's own onboarding counts it.
-  const skipped = org.skipped ?? [];
-  const said = vision
-    ? VISION_FIELDS.filter((field) => vision.fields[field]).length /
-      VISION_FIELDS.length
-    : 0;
-  const leads = taking.filter((team) => team.heard !== null).length;
-  const members = people.filter(
-    (each) => !each.person.lead && each.state !== "away"
-  );
-  const counted = org.works.filter(
-    (work) => !left.has(work.team) || works.some((each) => each.id === work.id)
-  ).length;
-  const has: Record<KnowledgeSource, number> = {
-    // The first conversation, and the research into the company that follows it.
-    vision: 0.75 * said + (state.research === "done" ? 0.25 : 0),
-    directory: whether(known),
-    sources: whether(leadsKnown && !skipped.includes("sources")),
-    documents: whether(leadsKnown && !skipped.includes("documents")),
-    leadsKnown: whether(leadsKnown),
-    leadsHeard: share(leads, taking.length),
-    everyoneHeard: share(
-      members.filter((each) => each.state === "completed" && !each.deleted)
-        .length,
-      members.length
-    ),
-    // How far the work itself is known: the share of workflows that count as known.
-    review: share(knownWorks(works), counted),
-  };
-  // A point counts once it is wholly in, so the sources always add up to the percentage.
-  const sources = KNOWLEDGE_SOURCES.map((source) => ({
-    source,
-    weight: WEIGHTS[source],
-    known: has[source],
-    points: Math.floor(WEIGHTS[source] * has[source] + 1e-9),
-  }));
-  // Where the organization counts it itself, its own number stands: the company sees that one.
-  const percent =
-    org.real.known ?? sources.reduce((sum, each) => sum + each.points, 0);
+  const percent = org.real.known;
   const knowledge: OrgKnowledge = {
-    // Core's number comes without its parts: the admin's own would not add up to it, so none.
-    sources: org.real.known === undefined ? sources : [],
     percent,
     threshold: state.threshold,
     ready: percent >= state.threshold,
@@ -1500,23 +1186,6 @@ export const viewOf = (org: Org, state: OrgState): OrgView => {
   }
   if (!read) {
     needs.push({ kind: "transcript" });
-  }
-  const missing = vision
-    ? VISION_FIELDS.filter((field) => !vision.fields[field])
-    : [];
-  if (missing.length > 0) {
-    needs.push({ kind: "ask", fields: missing });
-  }
-  if (state.research === "done") {
-    for (const finding of org.research) {
-      if (present(finding.conflict) && !state.passed.includes(finding.source)) {
-        needs.push({
-          kind: "conflict",
-          source: finding.source,
-          text: finding.conflict,
-        });
-      }
-    }
   }
   if (!invited) {
     for (const what of ["processing", "assessment"] as const) {
@@ -1580,12 +1249,6 @@ export const viewOf = (org: Org, state: OrgState): OrgView => {
   if (few.length > 0) {
     needs.push({ kind: "few", works: few });
   }
-  const unread = interviews.filter(
-    (interview) => interview.toRead && !state.read.includes(interview.id)
-  ).length;
-  if (unread > 0) {
-    needs.push({ kind: "read", count: unread });
-  }
   if (!open && knowledge.ready) {
     needs.unshift({ kind: "go", percent, threshold: state.threshold });
   } else if (!open && closed) {
@@ -1598,8 +1261,6 @@ export const viewOf = (org: Org, state: OrgState): OrgView => {
     told,
     day,
     closed,
-    transcript: transcriptOf(org, state),
-    vision,
     people,
     teams,
     counts,

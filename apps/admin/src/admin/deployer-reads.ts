@@ -181,13 +181,13 @@ export const fetchReadiness = createServerFn({ method: "GET" }).handler(
     await pipelineRead(env, context.accessToken, { kind: "readiness" })
 );
 
-/** Client `clientId`'s trail, for its log. */
-export const fetchOrganizationTrail = createServerFn({ method: "GET" })
+/** When staff added client `clientId`, for its log. */
+export const fetchOrganizationAdded = createServerFn({ method: "GET" })
   .validator(organizationSchema)
   .handler(
     async ({ data, context }) =>
       await pipelineRead(env, context.accessToken, {
-        kind: "trail",
+        kind: "added",
         clientId: data.clientId,
       })
   );

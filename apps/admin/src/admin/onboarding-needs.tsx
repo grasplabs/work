@@ -6,8 +6,7 @@
  * them; Steps, Interviews and Workflows each lead with their own, so the
  * page says what to do before what stands.
  *
- * Each row says it in the words the overview uses (`needLine`), which
- * name no finding's text: what was said stays in the company's own Grasp.
+ * Each row says it in the words the overview uses (`needLine`): what was said stays in the company's own Grasp.
  */
 import { byUrgency } from "@grasp-os/shared/admin/admin-view";
 import type {
@@ -38,24 +37,17 @@ import { needLine, plural, stageWords } from "./words.ts";
 /** The kinds a part of the onboarding settles. */
 export type NeedKinds = ReadonlySet<Need["kind"]>;
 
-/** What Steps settles: the first conversation, the research, the agreements and the go. */
+/** What Steps settles: the first conversation, the agreements and the go. */
 export const stepNeeds: NeedKinds = new Set([
   "paused",
   "go",
   "short",
   "transcript",
-  "ask",
-  "conflict",
   "agreement",
 ]);
 
-/** What Interviews settles: leads who haven't talked, quiet teams, and interviews to read. */
-export const interviewNeeds: NeedKinds = new Set([
-  "paused",
-  "lead",
-  "quiet",
-  "read",
-]);
+/** What Interviews settles: leads who haven't talked, and quiet teams. */
+export const interviewNeeds: NeedKinds = new Set(["paused", "lead", "quiet"]);
 
 /** What Workflows settles: work held up by a difference, too big, or heard from too few. */
 export const workflowNeeds: NeedKinds = new Set(["blocked", "split", "few"]);
@@ -64,7 +56,6 @@ export const workflowNeeds: NeedKinds = new Set(["blocked", "split", "few"]);
 type Place =
   | { at: "stage"; stage: Stage }
   | { at: "team"; team: string; name: string }
-  | { at: "interviews" }
   | { at: "workflows" }
   | { at: "contract" };
 
@@ -75,12 +66,8 @@ const placeOf = (need: Need): Place | null => {
     case "short": {
       return { at: "stage", stage: "open" };
     }
-    case "transcript":
-    case "ask": {
+    case "transcript": {
       return { at: "stage", stage: "conversation" };
-    }
-    case "conflict": {
-      return { at: "stage", stage: "research" };
     }
     case "agreement": {
       return { at: "contract" };
@@ -88,9 +75,6 @@ const placeOf = (need: Need): Place | null => {
     case "lead":
     case "quiet": {
       return { at: "team", team: need.team.id, name: need.team.name };
-    }
-    case "read": {
-      return { at: "interviews" };
     }
     case "blocked":
     case "split":
@@ -114,9 +98,6 @@ const placeWords = (place: Place): string => {
     }
     case "team": {
       return `Interviews › ${place.name}`;
-    }
-    case "interviews": {
-      return "Interviews";
     }
     case "workflows": {
       return "Workflows";
@@ -151,13 +132,6 @@ const linkTo = (place: Place, clientId: string, children: ReactNode) => {
           search={{ team: place.team }}
           to={sectionTo.interviews}
         >
-          {children}
-        </Link>
-      );
-    }
-    case "interviews": {
-      return (
-        <Link params={{ clientId }} to={sectionTo.interviews}>
           {children}
         </Link>
       );
