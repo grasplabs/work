@@ -173,6 +173,9 @@ describe("decisions", { timeout: 60_000 }, () => {
     const recipient = `person:${decider.userId}`;
     const first = await asking(people, decider, recipient);
     const second = await asking(people, decider, recipient);
+    // Asked by another run of the first's workflow.
+    const laterRun = await startedBy(people.builder, first.workflow.id);
+    const later = await decisionOf(decider, laterRun);
     const idsOf = async (workflow?: string, run?: string) => {
       const waiting = await decider.api.decisions.waiting(workflow, run);
       return waiting.map(({ id }) => id).toSorted();
@@ -194,18 +197,20 @@ describe("decisions", { timeout: 60_000 }, () => {
       unshared,
       shared: await idsOf(first.workflow.id),
       itsRun: await idsOf(first.workflow.id, first.runId),
-      anotherRun: await idsOf(first.workflow.id, second.runId),
+      laterRun: await idsOf(first.workflow.id, laterRun),
+      anotherWorkflows: await idsOf(first.workflow.id, second.runId),
       stillUnshared: await outcome(
         decider.api.decisions.waiting(second.workflow.id)
       ),
       // Its builder, asked nothing, may open it and finds nothing to answer.
       builder: await people.builder.api.decisions.waiting(first.workflow.id),
     }).toStrictEqual({
-      inbox: [first.decision, second.decision].toSorted(),
+      inbox: [first.decision, later, second.decision].toSorted(),
       unshared: "workflow.resource_unavailable",
-      shared: [first.decision],
+      shared: [first.decision, later].toSorted(),
       itsRun: [first.decision],
-      anotherRun: [],
+      laterRun: [later],
+      anotherWorkflows: [],
       stillUnshared: "workflow.resource_unavailable",
       builder: [],
     });

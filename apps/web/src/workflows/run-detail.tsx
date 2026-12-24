@@ -419,13 +419,17 @@ interface ShownSteps {
 
 /**
  * `shown`, a decision its run no longer waits for, as core has it now: how
- * it ended, for its card to say; none once the reader may no longer see it.
+ * it ended, for its card to say, read again while what it asks couldn't be
+ * checked; none once the reader may no longer see it.
  */
 const endedDecision = async (
   session: Session,
   shown: DecisionView | null
 ): Promise<DecisionView | null> => {
-  if (shown?.status !== "open") {
+  if (
+    shown === null ||
+    (shown.status !== "open" && shown.withheld !== "unchecked")
+  ) {
     return shown;
   }
   try {

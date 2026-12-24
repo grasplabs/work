@@ -107,6 +107,9 @@ let waiting: DecisionView[] = [];
 /** The page's callback for the run's tellings, once it follows the run. */
 let tell = Promise.withResolvers<(told: WorkflowRunTold) => void>();
 
+/** Whether core can't check now what an answered decision asked. */
+let unchecked = false;
+
 /** How many times the page followed the run, and let go of its follow. */
 let follows = 0;
 let released = Promise.withResolvers<true>();
@@ -253,7 +256,13 @@ const session = {
   decisions: {
     waiting: async (_workflow?: string, run?: string) =>
       await Promise.resolve(waiting.filter((each) => each.run === run)),
-    get: async (id: string) => await Promise.resolve(answeredAs(id)),
+    get: async (id: string) =>
+      await Promise.resolve({
+        ...answeredAs(id),
+        ...(unchecked
+          ? { description: "Can't be checked now.", withheld: "unchecked" }
+          : {}),
+      }),
   },
 };
 
@@ -410,6 +419,7 @@ describe("a run's page, following its run", () => {
     nowAt.clear();
     tell = Promise.withResolvers();
     follows = 0;
+    unchecked = false;
     released = Promise.withResolvers();
     releases = 0;
     reads = 0;
@@ -486,6 +496,24 @@ describe("a run's page, following its run", () => {
         approved: true,
         elsewhere: true,
       },
+    });
+  });
+
+  it("reads an answered decision again while what it asked couldn't be checked", async () => {
+    const paused: WorkflowResourceRun = { ...running, status: "paused" };
+    await opened(running);
+    waiting = [asks("run-1", "Pay Globex?")];
+    await changed(paused);
+    waiting = [];
+    unchecked = true;
+    await changed(paused);
+    const before = waits().asks;
+    unchecked = false;
+    await changed(paused);
+
+    expect({ before, after: waits().asks }).toStrictEqual({
+      before: ["Can't be checked now."],
+      after: ["decision-Pay Globex?"],
     });
   });
 
