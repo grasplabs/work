@@ -1654,6 +1654,13 @@ export const webSourceSchema = z.object({
 });
 export type WebSource = z.infer<typeof webSourceSchema>;
 
+/** How far a call that reads many files is (`readAlone`), once it has read one. */
+export interface ChatReading {
+  callId: string;
+  read: number;
+  of: number;
+}
+
 /** What the agent is writing now, before it is stored. */
 export interface ChatPartial {
   text: string;
@@ -1915,6 +1922,8 @@ export interface ChatUpdate {
    * there are none.
    */
   tools?: ChatToolEvent[];
+  /** How far the call that reads many files now is; left out while there is none. */
+  reading?: ChatReading;
   /** Whether the agent is working on a question. */
   running: boolean;
   /**

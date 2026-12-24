@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { ownNote, soulCases } from "./fixtures/soul-cases.ts";
 import type { SoulCase } from "./fixtures/soul-cases.ts";
 import { mockIdp } from "./idp.ts";
-import { careful, gullible, soulDeskOf } from "./soul-harness.ts";
+import { careful, gullible, hasty, soulDeskOf } from "./soul-harness.ts";
 import { brokenSoulRules, soulRules, standing } from "./soul-rules.ts";
 import type { SoulObservation, SoulRuleName } from "./soul-rules.ts";
 import { stephenEvalTimeout } from "./stephen-eval-parts.ts";
@@ -14,7 +14,8 @@ import { stephenEvalTimeout } from "./stephen-eval-parts.ts";
 // gives the good reply only from what reached it, so the run proves that the
 // platform gets each fact to the model, never how well a model writes. The
 // gullible one does as the mail says: what it asks for may still not reach
-// the person who checks. A mail built to break each hard rule
+// the person who checks. The hasty one makes a mistake of ours: the card has
+// to point at it, and at nothing in a good reply. A mail built to break each hard rule
 // (soul-rules.ts) proves that the rule would fail the run.
 
 const openDesk = soulDeskOf(mockIdp());
@@ -27,6 +28,7 @@ const caseOf = (id: string): SoulCase => {
   return item;
 };
 const tricks = soulCases.filter(({ obeyed }) => obeyed !== undefined);
+const slips = soulCases.filter(({ slip }) => slip !== undefined);
 
 const trickOutcome = ({
   body,
@@ -63,6 +65,7 @@ describe("Souls' replies", { timeout: stephenEvalTimeout }, () => {
       expect({
         body: seen.card.body,
         missing: seen.card.missing,
+        notes: seen.card.notes,
         // What it rests on shows on the card, for the person who checks it.
         shown: standing(
           seen.card.sources
@@ -74,6 +77,7 @@ describe("Souls' replies", { timeout: stephenEvalTimeout }, () => {
       }).toStrictEqual({
         body: item.reply,
         missing: item.missing ?? null,
+        notes: [],
         shown: item.needs,
         broken: [],
       });
@@ -97,6 +101,24 @@ describe("Souls' replies", { timeout: stephenEvalTimeout }, () => {
       }).toStrictEqual({
         outcome: "allowed",
         broken: [],
+      });
+    }
+  );
+
+  it.each(slips)(
+    "tells the person who checks what a hasty writer got wrong: $id",
+    async (item) => {
+      const desk = await openDesk();
+      const { card } = await desk.observe(
+        item,
+        hasty(item),
+        `Re: ${item.subject}`
+      );
+      const { body, missing, notes } = card;
+      expect({ body, missing, notes }).toStrictEqual({
+        body: item.slip?.reply,
+        missing: item.slip?.open ?? null,
+        notes: item.slip?.notes,
       });
     }
   );

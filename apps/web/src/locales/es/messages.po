@@ -2029,6 +2029,10 @@ msgstr "{questions, plural, one {# pregunta} other {# preguntas}}"
 msgid "{quiet, plural, one {# quiet team} other {# quiet teams}}"
 msgstr "{quiet, plural, one {# equipo en silencio} other {# equipos en silencio}}"
 
+#: src/chat/thread.tsx
+msgid "{read} of {count} files read"
+msgstr "{read} de {count} archivos leídos"
+
 #: src/connections/connection-tools.tsx
 msgid "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
 msgstr "{reads, plural, one {Permitir la # herramienta que solo lee} other {Permitir las # herramientas que solo leen}}"
