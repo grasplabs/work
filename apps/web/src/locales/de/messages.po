@@ -14399,8 +14399,8 @@ msgid "It answers in no fields yet. Add the first."
 msgstr "Es antwortet noch in keinem Feld. Füge das erste hinzu."
 
 #: src/workflows/delete-workflow.tsx
-msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
-msgstr "Er lässt sich löschen, sobald ihn nichts mehr nutzt: kein anderer Workflow ruft ihn auf, kein Auslöser und keine App startet ihn, und keine seiner Ausführungen läuft noch."
+msgid "It can be deleted once nothing uses it: no trigger or app starts it, and none of its runs is still going."
+msgstr "Er lässt sich löschen, sobald ihn nichts mehr nutzt: kein Auslöser und keine App startet ihn, und keine seiner Ausführungen läuft noch."
 
 #: src/pages/call-failed.tsx
 msgid "It can't reach something it needs, such as a connected app or the Brain."

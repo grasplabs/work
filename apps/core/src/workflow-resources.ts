@@ -2801,11 +2801,9 @@ const namedBySchema = z.object({
  * and records nothing.
  *
  * The old workflow keeps its row, its versions and its name in them: only the
- * unique index skips it (migration 0107). Its contract keys never resolve
- * again, to it or to another: a workflow may not publish a semantic version a
- * released workflow of its name published (`firstFreeVersion`), so
- * `workspace/<name>/<semver>` never names two workflows, and nobody's draft
- * binds the newcomer by naming an old key.
+ * unique index skips it (migration 0107). A workflow may not publish a semantic
+ * version a released workflow of its name published (`firstFreeVersion`), so
+ * `workspace/<name>/<semver>` never names two workflows.
  */
 export const releaseWorkflowName = async (
   env: Env,
