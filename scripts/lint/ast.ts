@@ -85,7 +85,7 @@ const typedExtensions: Record<string, readonly string[]> = {
 /**
  * The file a relative import names, as TypeScript finds it: a `.js` path
  * as `.ts` or `.tsx` (`.jsx` as `.tsx`, `.mjs` as `.mts`, `.cjs` as
- * `.cts`), as written, or with `.tsx` or `.ts`, or its folder's `index`.
+ * `.cts`), as written, or with `.ts` or `.tsx`, or its folder's `index`.
  * Undefined if none is.
  */
 export const moduleFile = (
@@ -101,10 +101,10 @@ export const moduleFile = (
   return [
     ...typed,
     base,
-    `${base}.tsx`,
     `${base}.ts`,
-    nodePath.join(base, "index.tsx"),
+    `${base}.tsx`,
     nodePath.join(base, "index.ts"),
+    nodePath.join(base, "index.tsx"),
   ].find(
     (file) => statSync(file, { throwIfNoEntry: false })?.isFile() === true
   );
