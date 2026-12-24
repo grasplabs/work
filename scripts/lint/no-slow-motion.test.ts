@@ -53,6 +53,21 @@ tester.run("grasp/no-slow-motion", rule, {
       500
     ),
     slow(
+      "a style's transition",
+      'stylex.create({ a: { transitionDuration: "150ms, 0.4s" } });',
+      400
+    ),
+    slow(
+      "a style's animation, by condition",
+      'stylex.create({ a: { animationDuration: { default: "900ms", ":hover": "0s" } } });',
+      900
+    ),
+    slow(
+      "a transition beside a looping animation",
+      'stylex.create({ a: { transitionDuration: "1s", animationIterationCount: "infinite" } });',
+      1000
+    ),
+    slow(
       "a Motion transition, in seconds",
       "<motion.div transition={{ duration: 0.6 }} />",
       600
@@ -86,6 +101,14 @@ tester.run("grasp/no-slow-motion", rule, {
     },
   ],
   valid: [
+    quick(
+      "a quick style, and a token's time",
+      'stylex.create({ a: { transitionDuration: "240ms", animationDuration: duration.open } });'
+    ),
+    quick(
+      "a style that loops",
+      'stylex.create({ a: { animationDuration: "2s", animationIterationCount: "infinite" } });'
+    ),
     quick("a quick Tailwind duration", '<div className="duration-200" />'),
     quick(
       "a duration divided in calc()",

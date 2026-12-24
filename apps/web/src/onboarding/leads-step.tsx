@@ -113,7 +113,6 @@ const styles = stylex.create({
     listStyle: "none",
     maxHeight: "32rem",
     overflowY: "auto",
-    scrollbarWidth: "thin",
   },
   team: {
     position: "sticky",

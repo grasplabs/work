@@ -11,7 +11,8 @@ import { transform } from "lightningcss";
  * out, by Lightning CSS, the parser Vite and Tailwind build with: `0.35s`,
  * `calc(2*200ms)` and `calc(1s - 700ms)` come to one time. One that comes
  * to no time of its own, such as `calc(var(--strength)*400ms)`, can't be
- * read, and says so.
+ * read, and says so. So is a duration a style writes out
+ * (`transitionDuration: "240ms, 0.1s"`).
  */
 export const LIMIT_MS = 300;
 
@@ -21,7 +22,7 @@ const loops = /\banimate-(?:spin|pulse|ping|bounce|caret-blink)\b/u;
 /** One time, as Lightning CSS writes a duration it has worked out. */
 const oneTime = /transition-duration:(?<value>\d*\.?\d+)(?<unit>ms|s)\}/u;
 
-/** What a class list's duration comes to: a time in ms, or a value that comes to no time. */
+/** What a written duration comes to: a time in ms, or a value that comes to no time. */
 export type Duration = { ms: number } | { unread: string };
 
 /**
@@ -65,6 +66,16 @@ export const findSlowClass = (classes: string): Duration | undefined => {
   ];
   return found.find((each) => !("ms" in each) || each.ms > LIMIT_MS);
 };
+
+/** A comma between two durations of a style, not one inside `calc(…)`. */
+const betweenDurations = /,(?![^(]*\))/u;
+
+/** The first of a style's durations that is over the limit, or comes to no time, if any. */
+export const findSlowStyle = (value: string): Duration | undefined =>
+  value
+    .split(betweenDurations)
+    .map((each) => resolved(each.trim()))
+    .find((each) => !("ms" in each) || each.ms > LIMIT_MS);
 
 /** The unit a number of a motion option is in: Motion's are seconds, the Web Animations API's milliseconds. */
 export type MotionUnit = "s" | "ms";

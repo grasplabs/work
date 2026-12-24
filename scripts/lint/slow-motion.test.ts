@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { durationMs, findSlowClass } from "./slow-motion.ts";
+import { durationMs, findSlowClass, findSlowStyle } from "./slow-motion.ts";
 
 describe(findSlowClass, () => {
   it.each([
@@ -29,6 +29,20 @@ describe(findSlowClass, () => {
     "a duration-500ms word in a sentence",
   ])("lets %j through", (classes) => {
     expect(findSlowClass(classes)).toBeUndefined();
+  });
+});
+
+describe(findSlowStyle, () => {
+  it.each([
+    ["400ms", 400],
+    ["150ms, 0.5s", 500],
+    ["calc(max(1s, 0.2s) - 500ms), 100ms", 500],
+  ])("finds the slow duration in %j", (value, ms) => {
+    expect(findSlowStyle(value)).toStrictEqual({ ms });
+  });
+
+  it.each(["0s", "300ms", "240ms, 0.1s"])("lets %j through", (value) => {
+    expect(findSlowStyle(value)).toBeUndefined();
   });
 });
 
