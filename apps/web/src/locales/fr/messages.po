@@ -16681,8 +16681,8 @@ msgid "More Souls spent less."
 msgstr "D’autres Souls ont moins dépensé."
 
 #: src/inbox/conflict-detail.tsx
-msgid "More sources say something else. Memories shows them all."
-msgstr "D’autres sources disent autre chose. Souvenirs les montre toutes."
+msgid "More sources say something else."
+msgstr "D’autres sources disent autre chose."
 
 #: src/teammates/checking.tsx
 msgid "More than one row fits “{asked}”: {items}. Name the product as the price list does."

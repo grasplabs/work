@@ -47,7 +47,6 @@ import {
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
 import { ConflictBody } from "../inbox/conflict-detail.tsx";
-import type { ConflictItem } from "../inbox/conflicts.ts";
 import { conflictItemId } from "../inbox/conflicts.ts";
 import { conflictsFor } from "../inbox/sidebar-inbox.tsx";
 import { decidesRequests } from "../inbox/waiting.ts";
@@ -80,11 +79,10 @@ import { shelfStyles } from "./shelf-parts.tsx";
 // settled; searched by name and by what memories say. A card opens its
 // memories in the page's panel beside the shelf (memory-document.tsx).
 // To check lists the facts sources disagree on that are the person's to
-// settle, one line each, the same the sidebar counts (inbox/conflicts.ts):
-// one opens under its line on the card Home settled it on, the same call,
-// and keeping a side opens the next, so they are settled one after
-// another without losing the place. Core answers each from what they may
-// read alone; what is theirs alone is marked with a lock. Under the shelf,
+// settle, one line each (inbox/conflicts.ts): one opens under its line on
+// a card of its own, and keeping a side opens the next, so they are settled
+// one after another without losing the place. Core answers each from what
+// they may read alone; what is theirs alone is marked with a lock. Under the shelf,
 // what they shared with others (GRA-1815). Texts are shown as text, never
 // markup.
 
@@ -451,16 +449,6 @@ const ToCheck = ({
             const id = checkIdOf(fact);
             const asked = question(fact);
             const expanded = open === id;
-            const subject: ConflictItem = {
-              kind: "conflict",
-              id,
-              at: "",
-              urgent: false,
-              fact,
-              you:
-                fact.about.entity.store === "own" &&
-                fact.about.entity.id === own,
-            };
             return (
               <li key={id} {...stylex.props(styles.check)}>
                 <button
@@ -494,7 +482,7 @@ const ToCheck = ({
                       onSettled={(words) => {
                         done(id, words);
                       }}
-                      subject={subject}
+                      fact={fact}
                     />
                   </div>
                 ) : null}

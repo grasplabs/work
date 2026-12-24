@@ -14,20 +14,6 @@ import type { Viewer } from "./waiting.ts";
 // The facts sources disagree on, as Memories' To check lists them: one item
 // each, for the person it is theirs to settle.
 
-/**
- * A fact sources disagree on that is the person's to settle, as Memories'
- * To check and what it is about draw it (conflict-detail.tsx).
- */
-export interface ConflictItem {
-  kind: "conflict";
-  id: string;
-  at: string;
-  urgent: false;
-  fact: BrainContestedFact;
-  /** Whether what it is about is the person themselves, in their own store. */
-  you: boolean;
-}
-
 /** The item of the fact `attribute` of `entity`, as the address names it. */
 export const conflictItemId = (
   entity: BrainEntityRef,

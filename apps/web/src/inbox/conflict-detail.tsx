@@ -1,4 +1,5 @@
 import type {
+  BrainContestedFact,
   BrainMemoryOutcome,
   BrainMemoryShown,
 } from "@grasp-os/shared/brain-memories";
@@ -28,7 +29,6 @@ import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { formatDate } from "../format.ts";
 import { useCore } from "../use-core.ts";
-import type { ConflictItem } from "./conflicts.ts";
 
 // A fact sources disagree on, on the Memories page: what each side says,
 // where it came from and when, each with Keep this one, which the Brain
@@ -179,12 +179,12 @@ const Side = ({
 
 /** A fact sources disagree on, settled here by keeping one of its sides. */
 export const ConflictBody = ({
-  subject,
+  fact,
   onSettled,
   onChangedElsewhere,
   onOpen,
 }: {
-  subject: ConflictItem;
+  fact: BrainContestedFact;
   onSettled: (said: string) => void;
   /** Settled or changed elsewhere, so nothing was kept: the page says so, and reads what waits again. */
   onChangedElsewhere: (said: string) => void;
@@ -199,7 +199,6 @@ export const ConflictBody = ({
   const attributeLabel = useAttributeLabel();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
-  const { fact } = subject;
   const onKeep = async (side: BrainMemoryShown): Promise<void> => {
     setBusy(true);
     setFailure(undefined);
@@ -238,9 +237,7 @@ export const ConflictBody = ({
       </ul>
       {fact.more ? (
         <Text color="muted" size="sm">
-          <Trans>
-            More sources say something else. Memories shows them all.
-          </Trans>
+          <Trans>More sources say something else.</Trans>
         </Text>
       ) : null}
       {failure === undefined ? null : (

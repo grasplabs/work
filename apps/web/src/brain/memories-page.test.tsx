@@ -637,7 +637,6 @@ describe(MemoriesPage, () => {
         said: pageText().includes("This was settled or changed elsewhere."),
         // Said once, by To check's line, not again by the card.
         alerts: document.querySelectorAll('[role="alert"]').length,
-        toMemories: pageText().includes("Look at it again in Memories"),
         lines: checkLines(),
         focus: document.activeElement?.textContent,
       },
@@ -647,7 +646,6 @@ describe(MemoriesPage, () => {
       check: {
         said: true,
         alerts: 0,
-        toMemories: false,
         lines: ["Which is right about Acme?Status"],
         focus: "Memories",
       },
