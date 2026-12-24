@@ -1,4 +1,5 @@
 import type { SkillLookup } from "@grasp-os/brain/skill-needs";
+import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { stripIgnorables } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -8,13 +9,17 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
-import { mayReadWorkflowData } from "./app-provenance.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { normalizedEmail } from "./erased-people.ts";
+import { mayAllRead } from "./teammate-access.ts";
 import { onlyLooksUp, requireWorkflowRole } from "./workflow-resources.ts";
 import { startWorkflow } from "./workflow-starts.ts";
-import { resourceRunFor, runOf } from "./workflows/resource-runs.ts";
+import {
+  resourceRunFor,
+  runOf,
+  stopResourceRun,
+} from "./workflows/resource-runs.ts";
 
 // What is true right now, for a teammate's reply: the workflow a company
 // skill names is run once and answers what an app says of the person the
@@ -32,6 +37,12 @@ import { resourceRunFor, runOf } from "./workflows/resource-runs.ts";
 //   workflow that writes that on the records. Core can't tell it from the
 //   record's own address, so the guide says it to who builds the workflow,
 //   and an admin approves the skill with that version in it.
+// - One customer told about another they share a name with: a workflow that
+//   finds the customer by address, and then the orders by something the
+//   customer can set there, such as a name, puts the right address on the
+//   wrong orders. It has to go on by the app's own ID. Core can't hold it to
+//   that: an app may call its ID anything, and orders found by it may state
+//   no address to compare. So the guide says this too.
 // - A lookup that changes something: the workflow does nothing but read, as
 //   its version was sealed, and only the version an admin approved starts.
 //   Connect refuses a change at the call itself too (`readOnly`).
@@ -57,6 +68,7 @@ const foundMax = 16_000;
 const passing: ReadonlySet<string> = new Set([
   "workflow.paused",
   "workflow.run_limit",
+  "connect.server_unavailable",
 ]);
 
 const saysSchema = z.array(z.record(z.string(), z.json()));
@@ -64,13 +76,15 @@ const answerSchema = z.strictObject({
   records: z.array(z.object({ address: z.string() }).catchall(z.json())),
 });
 
-/** What `workflow` answers for `address`, as `person` runs it; null when it fails or takes too long. */
+/** What `workflow` answers for `address`, as `person` runs it; null when it fails or takes too long. Throws once `signal` aborts. */
 const answered = async (
   env: Env,
   person: Acting,
   { workflow, version }: SkillLookup,
-  address: string
+  address: string,
+  signal?: AbortSignal
 ) => {
+  signal?.throwIfAborted();
   // A key of its own: what an earlier run found is no answer to what holds now.
   const { runId } = await startWorkflow(
     env,
@@ -80,14 +94,21 @@ const answered = async (
   );
   const until = Date.now() + waitMostMs;
   let row = await runOf(env, runId);
-  while (!row?.endedAt) {
-    if (Date.now() >= until) {
-      return null;
+  try {
+    while (!row?.endedAt) {
+      if (Date.now() >= until) {
+        return null;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- looks again until it ended
+      await scheduler.wait(askEveryMs, { signal });
+      // oxlint-disable-next-line no-await-in-loop
+      row = await runOf(env, runId);
     }
-    // oxlint-disable-next-line no-await-in-loop -- looks again until it ended
-    await scheduler.wait(askEveryMs);
-    // oxlint-disable-next-line no-await-in-loop
-    row = await runOf(env, runId);
+  } finally {
+    // Nobody waits for it any more, and a run left going counts toward its person's most.
+    if (row && !row.endedAt) {
+      await stopResourceRun(env, actorOf(person), row);
+    }
   }
   const { status, result } = await resourceRunFor(env, person, workflow, runId);
   if (status !== "completed") {
@@ -109,25 +130,34 @@ export const lookUp = async (
     reviewers,
     address,
     lookup,
+    signal,
   }: {
     actor: Extract<AuditActor, { type: "teammate" }>;
     reviewers: readonly string[];
     address: string;
     lookup: SkillLookup;
+    /** Stops looking, and the run, once nobody wants the answer. */
+    signal?: AbortSignal | undefined;
   }
 ): Promise<LookedUp> => {
   try {
-    const [owner, ...may] = await Promise.all([
+    const [owner, may] = await Promise.all([
       memberOf(env, actor.ownerId),
-      ...reviewers.map(
-        async (person) =>
-          await mayReadWorkflowData(env, lookup.workflow, person)
-      ),
+      mayAllRead(env, reviewers, lookup.workflow),
     ]);
-    if (owner === undefined || may.includes(false)) {
+    if (owner === undefined || may === "changed") {
       return "refused";
     }
-    const records = await answered(env, { ...owner, actor }, lookup, address);
+    if (may === "unavailable") {
+      return "silent";
+    }
+    const records = await answered(
+      env,
+      { ...owner, actor },
+      lookup,
+      address,
+      signal
+    );
     const theirs = records?.flatMap(({ address: whose, ...says }) =>
       normalizedEmail(whose) === normalizedEmail(address) ? [says] : []
     );

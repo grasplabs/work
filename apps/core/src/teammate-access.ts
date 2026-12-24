@@ -31,6 +31,7 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import { memberMayAct } from "./auth/membership-sql.ts";
+import type { Check } from "./company-evidence.ts";
 import {
   permissions,
   teammateDrafts,
@@ -455,6 +456,21 @@ export const workflowsShown = async (
   const unchecked = new Set<string>();
   const readable = await readableWorkflows(env, asked, user, unchecked);
   return { shown: [...readable.keys()], unchecked: unchecked.size > 0 };
+};
+/** Whether each of `people` may read now what `workflow` found: `unavailable` where connect can't say. */
+export const mayAllRead = async (
+  env: Env,
+  people: readonly string[],
+  workflow: string
+): Promise<Check> => {
+  const each = await Promise.all(
+    people.map(async (user) => await workflowsShown(env, user, [workflow]))
+  );
+  const not = each.filter(({ shown }) => shown.length === 0);
+  if (not.length === 0) {
+    return "current";
+  }
+  return not.every(({ unchecked }) => unchecked) ? "unavailable" : "changed";
 };
 /** Who copied it last, as a card shows it. */
 export const copyOf = (

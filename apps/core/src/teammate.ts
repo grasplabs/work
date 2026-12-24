@@ -274,6 +274,9 @@ const actor = (row: Row) =>
     ownerId: row.owner_id,
     generation: row.generation,
   });
+/** Who checks what `row`'s teammate writes. */
+const reviewersOf = ({ owner_id: owner, backup_id: backup }: Row) =>
+  [owner, backup].filter((id) => id !== null);
 const joined =
   "t.contact,t.contact_hash,t.subject,t.audience,t.person_id participant,m.person_id author,m.workflow from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id";
 // Never the request's files, up to 512 KB of text: who shows or writes from
@@ -967,9 +970,10 @@ export class Teammate extends CoreObject {
         // A workflow that asks for a draft hands over what it found itself.
         lookUp:
           draft.workflow === null
-            ? async (lookup) => await this.#lookUp(row, address, lookup)
+            ? async (lookup) => await this.#lookUp(row, address, lookup, signal)
             : null,
         sample: false,
+        reviewers: reviewersOf(row),
         check,
         signal,
         bookVersion: book.version,
@@ -1093,13 +1097,19 @@ export class Teammate extends CoreObject {
     );
   }
   /** What `lookup` finds now of `address`, whom a draft goes to. */
-  async #lookUp(row: Row, address: string, lookup: SkillLookup) {
+  async #lookUp(
+    row: Row,
+    address: string,
+    lookup: SkillLookup,
+    signal?: AbortSignal
+  ) {
     const { lookUp } = await import("./teammate-lookup.ts");
     return await lookUp(this.env, {
       actor: actor(row),
-      reviewers: [row.owner_id, row.backup_id].filter((id) => id !== null),
+      reviewers: reviewersOf(row),
       address,
       lookup,
+      signal,
     });
   }
   /** Refuses `draft` once what was looked up for it says something else. */
@@ -2285,7 +2295,6 @@ export class Teammate extends CoreObject {
       revision,
       mailbox: chosen,
       edit,
-      since,
     }: Extract<Mail, { state: "queued" }>
   ): Promise<Outcome | undefined> {
     const user = draft.decided_by;
@@ -2309,11 +2318,9 @@ export class Teammate extends CoreObject {
       chosen,
       text
     );
-    // Looked up as it was approved, seconds ago, unless it had to wait since.
-    if (since !== undefined) {
-      const row = await live(this.env, user, key, "review", true);
-      await this.#requireFound(row, draft);
-    }
+    // However long ago it was approved, it goes out on what an app says now.
+    const row = await live(this.env, user, key, "review", true);
+    await this.#requireFound(row, draft);
     // Last of all that takes time, so that nothing it rests on is older.
     const { card, fresh } = await this.#read(user, key);
     if (!fresh || card.revision !== revision || card.to === null) {

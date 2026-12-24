@@ -1719,8 +1719,8 @@ const argsOnlyAsk = ({ document, reads }: CheckedWorkflow): boolean => {
 /**
  * Whether version `version` of workflow `id` does nothing but look things up
  * in apps, as it was sealed: it changes nothing, asks no model, person, App,
- * Soul or the Brain, waits for nothing, keeps nothing for a later run or as a
- * file, and answers in the apps' words alone (`argsOnlyAsk`).
+ * Soul or the Brain, waits for nothing, not to try again either, neither reads
+ * nor keeps what one run leaves for the next, keeps no file, and answers in the apps' words alone (`argsOnlyAsk`).
  */
 export const onlyLooksUp = async (
   env: Env,
@@ -1728,7 +1728,7 @@ export const onlyLooksUp = async (
   version: number
 ): Promise<boolean> => {
   const { row, checked } = await readWorkflowVersion(env, id, version);
-  if (!argsOnlyAsk(checked)) {
+  if (!argsOnlyAsk(checked) || checked.roots.has("state")) {
     return false;
   }
   const [readOnly, tasks] = await Promise.all([
@@ -1743,6 +1743,9 @@ export const onlyLooksUp = async (
     ),
   ]);
   return tasks.every((task) => {
+    if (task.kind === "try") {
+      return task.catch.retry === undefined;
+    }
     if (task.kind !== "call") {
       return task.kind !== "wait" && task.kind !== "listen";
     }

@@ -39,7 +39,11 @@ import {
   declarationOfPinned,
   listensAsApproved,
 } from "./binding-approvals.ts";
-import { orgReads, requireTargetServes } from "./binding-targets.ts";
+import {
+  isUnreachable,
+  orgReads,
+  requireTargetServes,
+} from "./binding-targets.ts";
 import {
   permissions,
   triggerResources,
@@ -667,7 +671,8 @@ const requiredSql = (id: string, version: number, required: string): SQL =>
  * The bindings version `version` of workflow `id` declares, as a start
  * freezes them: for each catalog binding the active approval serving
  * this version's declaration of it (`servesBinding`) and its target
- * (`workflow.binding_unapproved` naming the alias when there is none), as
+ * (`workflow.binding_unapproved` naming the alias when there is none,
+ * `connect.server_unavailable` while its app can't be reached), as
  * canonical JSON; and what of them must still hold as it is admitted.
  */
 const frozenBindings = async (
@@ -707,7 +712,8 @@ const frozenBindings = async (
         approval.target
       );
     } catch (error) {
-      if (isExpectedError(error)) {
+      // An app that is down for a moment needs no approval: it says so itself.
+      if (isExpectedError(error) && !isUnreachable(error)) {
         throw workflowResourceErrors.create("workflow.binding_unapproved", {
           issues: [`${binding.alias}: Its approved target can't serve it now.`],
         });
@@ -1156,8 +1162,8 @@ const requireOwnKey = (invoker: StartInvoker, key: string): void => {
  * Refused with `workflow.resource_unavailable` (a person with no role, as
  * for a workflow that doesn't exist), `workflow.version_not_found`,
  * `workflow.start_invalid`, `workflow.trigger_unavailable`,
- * `workflow.binding_unapproved`, `workflow.params_invalid` or
- * `workflow.start_denied`, audited by the intent for a committed App start,
+ * `workflow.binding_unapproved`, `connect.server_unavailable`,
+ * `workflow.params_invalid` or `workflow.start_denied`, audited by the intent for a committed App start,
  * otherwise by `workflow.start.refused` (a stale one only on its
  * `lastDecision`). A new start is admitted only
  * while it still holds (`admitWorkflowStart`).

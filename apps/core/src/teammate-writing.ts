@@ -54,7 +54,7 @@ import { readableSlots } from "./home-calls.ts";
 import { namesAppointment } from "./home-mail-facts.ts";
 import { allInOrder } from "./in-order.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
-import { refuse } from "./teammate-access.ts";
+import { mayAllRead, refuse } from "./teammate-access.ts";
 import type { Found, LookedUp } from "./teammate-lookup.ts";
 import { noQuote, quote, quoteLine } from "./teammate-quote.ts";
 import type { Quote } from "./teammate-quote.ts";
@@ -254,7 +254,7 @@ export const sourcesOf = (
     count: given + (skill === null ? 0 : 1),
   };
 };
-/** What was looked up, a line for each record. */
+/** What was looked up, a line for each record: a line break in one, which a customer may have typed, starts none. */
 const linesOf = ({ records }: Pick<Found, "records">) =>
   records
     .map((record) =>
@@ -264,6 +264,7 @@ const linesOf = ({ records }: Pick<Found, "records">) =>
             `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`
         )
         .join(", ")
+        .replaceAll(/\s+/gu, " ")
     )
     .join("\n");
 /** What a card shows of what `sourcesOf` numbers. */
@@ -346,6 +347,8 @@ export interface Writing {
   bookVersion: number;
   suggestTimes: boolean;
   sample: boolean;
+  /** Who checks the reply: each may read what is looked up for it. */
+  reviewers: readonly string[];
   /** Looks up what an app says now of whom the reply goes to; null where nothing may be. */
   lookUp: ((lookup: SkillLookup) => Promise<LookedUp>) | null;
   check: () => Promise<void>;
@@ -778,6 +781,11 @@ export const writeDraft = async (env: Env, work: Writing) => {
       requireCovered(),
       (async () => {
         requireCurrent(await verifyCompanyEvidence(env, reader, pins));
+      })(),
+      (async () => {
+        if (found) {
+          requireCurrent(await mayAllRead(env, work.reviewers, found.workflow));
+        }
       })(),
     ]);
   };
