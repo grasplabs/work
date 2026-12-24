@@ -7644,6 +7644,10 @@ msgctxt "confirm an answer to a decision"
 msgid "Confirm"
 msgstr "Confirmer"
 
+#: src/inbox/decision-confirmation.tsx
+msgid "Confirm that you decline"
+msgstr "Confirmez votre refus"
+
 #: src/error-words.ts
 msgid "Confirm the link to open it."
 msgstr "Confirmez le lien pour l’ouvrir."
@@ -7655,10 +7659,6 @@ msgstr "Confirmez qui pourra lire tout ce qui se trouve à ces emplacements avan
 #: src/inbox/decision-confirmation.tsx
 msgid "Confirm your approval"
 msgstr "Confirmez votre approbation"
-
-#: src/inbox/decision-confirmation.tsx
-msgid "Confirm your rejection"
-msgstr "Confirmez votre refus"
 
 #: src/brain/memory-document.tsx
 msgid "Confirmed"
@@ -8872,6 +8872,8 @@ msgid "Decline"
 msgstr "Refuser"
 
 #: src/inbox/decision-card.tsx
+#: src/inbox/decision-confirmation.tsx
+#: src/workflows/today-lanes.tsx
 msgctxt "a workflow's decision"
 msgid "Decline"
 msgstr "Refuser"
@@ -21665,16 +21667,6 @@ msgid "Registry"
 msgstr "Registre"
 
 #: src/frame/ui-words.tsx
-msgid "Reject"
-msgstr "Rejeter"
-
-#: src/inbox/decision-confirmation.tsx
-msgctxt "a workflow's decision"
-msgid "Reject"
-msgstr "Refuser"
-
-#: src/workflows/today-lanes.tsx
-msgctxt "send a waiting item back to people"
 msgid "Reject"
 msgstr "Rejeter"
 

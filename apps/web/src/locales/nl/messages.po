@@ -7644,6 +7644,10 @@ msgctxt "confirm an answer to a decision"
 msgid "Confirm"
 msgstr "Bevestigen"
 
+#: src/inbox/decision-confirmation.tsx
+msgid "Confirm that you decline"
+msgstr "Bevestig je afwijzing"
+
 #: src/error-words.ts
 msgid "Confirm the link to open it."
 msgstr "Bevestig de link om hem te openen."
@@ -7655,10 +7659,6 @@ msgstr "Bevestig wie alles op deze plekken kan lezen voordat je opslaat."
 #: src/inbox/decision-confirmation.tsx
 msgid "Confirm your approval"
 msgstr "Bevestig je goedkeuring"
-
-#: src/inbox/decision-confirmation.tsx
-msgid "Confirm your rejection"
-msgstr "Bevestig je afwijzing"
 
 #: src/brain/memory-document.tsx
 msgid "Confirmed"
@@ -8872,6 +8872,8 @@ msgid "Decline"
 msgstr "Afwijzen"
 
 #: src/inbox/decision-card.tsx
+#: src/inbox/decision-confirmation.tsx
+#: src/workflows/today-lanes.tsx
 msgctxt "a workflow's decision"
 msgid "Decline"
 msgstr "Afwijzen"
@@ -21665,16 +21667,6 @@ msgid "Registry"
 msgstr "Register"
 
 #: src/frame/ui-words.tsx
-msgid "Reject"
-msgstr "Afwijzen"
-
-#: src/inbox/decision-confirmation.tsx
-msgctxt "a workflow's decision"
-msgid "Reject"
-msgstr "Afwijzen"
-
-#: src/workflows/today-lanes.tsx
-msgctxt "send a waiting item back to people"
 msgid "Reject"
 msgstr "Afwijzen"
 

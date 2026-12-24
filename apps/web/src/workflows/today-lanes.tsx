@@ -48,7 +48,7 @@ import type { Lane, LaneDay, LaneRun } from "./lanes.ts";
 // when it waits on the reader, with a dotted trail to now. A lane that
 // runs now has Grasp's dots at now. Pressing a dot says where its item
 // is, under the lanes ("Where is it"); when it waits on the reader, the
-// card says on whom and since when, with Reject or Approve, the
+// card says on whom and since when, with Decline or Approve, the
 // decision's own confirmation, then five seconds to undo before the
 // answer is given; leaving in those seconds gives it at once
 // (`useGrace`). Narrower than 42rem, the lanes are a list.
@@ -651,7 +651,7 @@ const answerWith =
     );
 
 /**
- * A wait on the reader: what it asks, on whom and since when, and Reject
+ * A wait on the reader: what it asks, on whom and since when, and Decline
  * or Approve. A confirmed answer waits five seconds with Undo, then goes
  * through the decision's own confirmation and answer.
  */
@@ -760,10 +760,10 @@ const WaitsOnYou = ({ run }: { run: LaneRun }) => {
             size="sm"
             variant="outline"
           >
-            <Trans context="send a waiting item back to people">Reject</Trans>
+            <Trans context="a workflow's decision">Decline</Trans>
           </Button>
-          {/* Nobody approves what they can't read: a withheld ask takes a
-            rejection alone. */}
+          {/* Nobody approves what they can't read: a withheld ask can
+            only be declined. */}
           {waits.withheld === "revoked" ? null : (
             <Button
               disabled={busy}

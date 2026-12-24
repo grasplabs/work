@@ -36,7 +36,7 @@ import { JsonBlock } from "./json-block.tsx";
 
 /**
  * Why a decision shows nothing of what it asks, and what it takes
- * (`DecisionView.withheld`): withheld, a rejection alone; or not shown
+ * (`DecisionView.withheld`): withheld, declining alone; or not shown
  * for now, no answer yet. Wherever it can be answered: its own page, the
  * confirmation, Today.
  */
@@ -249,7 +249,7 @@ export const DecisionConfirmDialog = ({
       <span {...stylex.props(styles.answer)}>
         {approved
           ? t({ message: "Approve", context: "a workflow's decision" })
-          : t({ message: "Reject", context: "a workflow's decision" })}
+          : t({ message: "Decline", context: "a workflow's decision" })}
       </span>
     ),
   };
@@ -278,7 +278,7 @@ export const DecisionConfirmDialog = ({
       >
         <DialogHeader>
           <DialogTitle>
-            {approved ? t`Confirm your approval` : t`Confirm your rejection`}
+            {approved ? t`Confirm your approval` : t`Confirm that you decline`}
           </DialogTitle>
           <DialogDescription>
             {t`Grasp records this answer only once you confirm it here. Check what is asked and what you answer.`}
