@@ -29,7 +29,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/embed` | `@grasp-os/embed`: a Durable Object that runs an embedding model compiled to WebAssembly |
 | `packages/chat` | `@grasp-os/chat`: Vercel's Chat SDK on workerd, its state in Durable Objects |
 | `packages/ui` | `@grasp-os/ui`: Damsko, Grasp's design system, installed as source from its registry (StyleX); draws `apps/web` and `apps/admin` |
-| `packages/souls` | `@grasp-os/souls`: how a Soul is drawn, its head and its whole figure, live on one WebGL2 sheet (partly from Visi, MIT); which one a stored look is |
+| `packages/souls` | `@grasp-os/souls`: how a Soul is drawn, its head and its whole figure, live on one WebGL2 context, by an engine copied as it is (`src/engine`); which one a stored look is |
 | `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages (the registry's default components, Tailwind v4) and its SDK-bound parts |
 | `packages/connectors/*` | One folder per built-in SDK connector. Vendor MCP entries export `defineConnector` from `index.ts` and ship only a manifest. Packages with their own tools export their entry through `package.json`. |
 | `packages/mail` | `@grasp-os/mail`: the one mail sender (what an organization's mail may be) and its transport, Cloudflare's Email Sending |

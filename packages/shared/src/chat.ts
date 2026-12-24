@@ -373,10 +373,10 @@ export type ChatFileType = keyof typeof chatFileTypes;
 export const chatFileMaxBytes = 10 * 1024 * 1024;
 
 /** Most files one question carries. */
-export const chatFilesPerQuestionMax = 5;
+export const chatFilesPerQuestionMax = 50;
 
 /** Most files one chat keeps, sent or waiting for their question. */
-export const chatFilesMax = 20;
+export const chatFilesMax = 200;
 
 const fileExtension = /\.(?<extension>[A-Za-z]+)$/u;
 
@@ -1485,6 +1485,11 @@ export type ChatMessage =
        * and planned.
        */
       planMode?: true;
+      /**
+       * Another chat of the person's asked it, for a part of its work: none
+       * of its words are theirs, which the thread says over it.
+       */
+      fromChat?: true;
       /**
        * The key the page sent it with (`ChatQuestion.key`): the page drew
        * it under that key the moment it was sent, and knows it by it.
