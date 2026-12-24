@@ -18128,10 +18128,6 @@ msgstr "No disponible: venía de algo que ya se ha eliminado, así que las ejecu
 msgid "Not bound"
 msgstr "Sin vincular"
 
-#: src/routes/_shell.settings.members.tsx
-msgid "Not changed"
-msgstr "No cambiado"
-
 #: src/apps/resource-bindings.tsx
 msgid "Not checked"
 msgstr "Sin comprobar"
