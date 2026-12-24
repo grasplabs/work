@@ -70,8 +70,26 @@ export class ChatState extends DurableObject {
     return this.ctx.storage.sql;
   }
 
+  /**
+   * Whether the object was ever written, or not since it was cleared. A
+   * read of one that wasn't answers without making its tables: nothing
+   * would wake the object to clear them again.
+   */
+  private isStored(): boolean {
+    this.hasTables ||=
+      this.ctx.storage.sql
+        .exec(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'subscribed'"
+        )
+        .toArray().length > 0;
+    return this.hasTables;
+  }
+
   /** The key's value as JSON, or null when it has none or it expired. */
   get(): string | null {
+    if (!this.isStored()) {
+      return null;
+    }
     const [row] = this.sql
       .exec<{ json: string; expires_at: number | null }>(
         "SELECT json, expires_at FROM entry WHERE id = 1"
@@ -167,6 +185,9 @@ export class ChatState extends DurableObject {
    * it; never takes one that expired, was released or was taken over.
    */
   async extendLock(token: string, ttlMs: number): Promise<boolean> {
+    if (!this.isStored()) {
+      return false;
+    }
     const now = Date.now();
     const expiresAt = now + ttlMs;
     const extended = this.sql.exec(
@@ -221,6 +242,9 @@ export class ChatState extends DurableObject {
    * The SDK drops one past its expiry itself.
    */
   async dequeue(): Promise<string | null> {
+    if (!this.isStored()) {
+      return null;
+    }
     const [row] = this.sql
       .exec<{
         seq: number;
@@ -237,6 +261,9 @@ export class ChatState extends DurableObject {
 
   /** How many entries wait in the thread's queue. */
   queueDepth(): number {
+    if (!this.isStored()) {
+      return 0;
+    }
     return this.sql
       .exec<{ depth: number }>("SELECT count(*) AS depth FROM queue")
       .one().depth;
@@ -256,8 +283,9 @@ export class ChatState extends DurableObject {
   /** Whether the thread is followed. */
   isSubscribed(): boolean {
     return (
+      this.isStored() &&
       this.sql.exec("SELECT 1 FROM subscribed WHERE id = 1").toArray().length >
-      0
+        0
     );
   }
 

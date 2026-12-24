@@ -274,4 +274,32 @@ describe("Chat SDK's state on Durable Objects", () => {
       read: await state.get(key),
     }).toStrictEqual({ stored: 0, read: null });
   });
+
+  it("stores nothing for a key or thread that is only read", async () => {
+    const key = fresh("key");
+    const thread = fresh("thread");
+
+    expect({
+      value: await state.get(key),
+      list: await state.getList(key),
+      followed: await state.isSubscribed(thread),
+      depth: await state.queueDepth(thread),
+      next: await state.dequeue(thread),
+      extended: await state.extendLock(
+        { threadId: thread, token: "never held", expiresAt: Date.now() },
+        60_000
+      ),
+    }).toStrictEqual({
+      value: null,
+      list: [],
+      followed: false,
+      depth: 0,
+      next: null,
+      extended: false,
+    });
+    expect({
+      key: await storedIn(`key:${key}`),
+      thread: await storedIn(`thread:${thread}`),
+    }).toStrictEqual({ key: 0, thread: 0 });
+  });
 });
