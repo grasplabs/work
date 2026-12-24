@@ -1,6 +1,7 @@
 import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
+import type { HeadDesign, Look } from "@grasp-os/souls/design";
 import { toast } from "@grasp-os/ui/components/toast";
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -23,9 +24,15 @@ import { usePending } from "./pending-question.ts";
 // first question makes (chat-starts.ts). The way there says whom it is with,
 // so the chat is that Soul's from the start, before core has said so.
 
+/** What was said while a Soul was made, before anything is asked in its chat (made-talk.tsx). */
+export interface Said {
+  by: "soul" | "stephen" | "you";
+  words: string;
+}
+
 declare module "@tanstack/react-router" {
   interface HistoryState {
-    chatWith?: { chatId: string; soul: Soul };
+    chatWith?: { chatId: string; soul: Soul; said?: readonly Said[] };
   }
 }
 
@@ -35,9 +42,11 @@ const styles = stylex.create({
   }),
 });
 
-/** What the person says to a Soul stands on a wash of that Soul's own colour. */
-export const soulTint = (soul: Soul | undefined) =>
-  soul === undefined ? undefined : styles.tint(designOf(soul).colours[2]);
+/** What a Soul says stands on a wash of its own colour. */
+export const tintOf = ({ colours }: Pick<HeadDesign, "colours">) =>
+  styles.tint(colours[2]);
+export const soulTint = (soul: Look | undefined) =>
+  soul === undefined ? undefined : tintOf(designOf(soul));
 
 /**
  * The ID of the Soul chat `chatId` is with, as core says it; before core has,
@@ -101,6 +110,14 @@ export const soulNow = async (
 export const useSentTo = (chatId: string | undefined): Soul | undefined => {
   const sent = useLocation({ select: ({ state }) => state.chatWith });
   return sent?.chatId === chatId ? sent?.soul : undefined;
+};
+
+/** What was said in chat `chatId` as its Soul was made, where somebody comes from there. */
+export const useSaidBefore = (
+  chatId: string | undefined
+): readonly Said[] | undefined => {
+  const sent = useLocation({ select: ({ state }) => state.chatWith });
+  return sent?.chatId === chatId ? sent?.said : undefined;
 };
 
 /** Soul `id`, whom chat `chatId` is with, as it is now; none for a chat with none, or one gone. */

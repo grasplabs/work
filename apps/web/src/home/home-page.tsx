@@ -5,7 +5,6 @@ import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { toast } from "@grasp-os/ui/components/toast";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
@@ -27,11 +26,10 @@ import { cardIn, HomeCards } from "./home-cards.tsx";
 import { HomeConnectSuite } from "./home-connect-suite.tsx";
 import { HomeCorner } from "./home-corner.tsx";
 import { useDeparted } from "./home-departed.ts";
-import { HomeDoneShutter } from "./home-done-shutter.tsx";
-import type { ShutterMode } from "./home-done-shutter.tsx";
+import { HomeDone } from "./home-done.tsx";
 import { HomeGone, useGoneItem } from "./home-gone.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
-import { countOpenHomeItems } from "./home-items.ts";
+import { countOpenHomeItems, soulBehind } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
 import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
@@ -511,27 +509,24 @@ export const HomePage = ({
       )
     )
   );
-  const still = useReducedMotion();
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
   const empty = cards.length === 0 && notLoaded.length === 0;
   const [wasEmpty, setWasEmpty] = useState(empty);
-  const [shutter, setShutter] = useState<ShutterMode | null>(() =>
-    empty ? "closing" : null
-  );
-  const [mobileShift, setMobileShift] = useState(0);
+  /** Who is there while nothing waits, until they have left: they come in where the last card has only just gone. */
+  const [done, setDone] = useState(() => (empty ? { arrive: false } : null));
+  const [shift, setShift] = useState(0);
   if (wasEmpty !== empty) {
     setWasEmpty(empty);
     if (empty) {
-      setShutter("closing");
-      setMobileShift(0);
-    } else if (shutter !== null) {
-      setShutter(still ? null : "opening");
+      setDone((was) => was ?? { arrive: true });
+      setShift(0);
     }
   }
+  const leaving = done !== null && !empty;
   useLayoutEffect(() => {
-    if (shutter !== "opening") {
+    if (!leaving) {
       return;
     }
     const leftEl = leftCol.current;
@@ -548,14 +543,14 @@ export const HomePage = ({
     }
     const introRect = leftEl.firstElementChild?.getBoundingClientRect();
     const listRect = listEl.getBoundingClientRect();
-    const shift =
+    const down =
       introRect === undefined
         ? listRect.height
         : Math.max(0, listRect.bottom - introRect.bottom);
-    if (shift > 0.5) {
-      setMobileShift(shift);
+    if (down > 0.5) {
+      setShift(down);
     }
-  }, [shutter]);
+  }, [leaving]);
   return (
     <div {...stylex.props(homeStyles.screen)}>
       <div {...stylex.props(homeStyles.pane)}>
@@ -635,15 +630,15 @@ export const HomePage = ({
                 stages={stages}
                 went={went}
               />
-              {shutter === null ? null : (
-                <HomeDoneShutter
-                  mobileShift={mobileShift}
-                  mode={shutter}
-                  onOpened={() => {
-                    setShutter(null);
-                    setMobileShift(0);
+              {done === null ? null : (
+                <HomeDone
+                  arrive={done.arrive}
+                  caller={cards.map(soulBehind).find((id) => id !== undefined)}
+                  leaving={leaving}
+                  onGone={() => {
+                    setDone(null);
                   }}
-                  overlay={shutter === "opening"}
+                  shift={shift}
                 />
               )}
             </div>
