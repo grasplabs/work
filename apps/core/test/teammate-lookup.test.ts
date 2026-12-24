@@ -280,6 +280,7 @@ const outcomeOf = async (...asked: Parameters<typeof shared>) => {
   return came;
 };
 
+type Moment = (() => Promise<void>) | undefined;
 /** A draft with what was looked up in it, and the right of its `backup` to read that, which `lose` ends and `regain` gives back. */
 const readByBackup = async (parcels: string) => {
   const { builder, admin, backup } = await people();
@@ -308,10 +309,25 @@ const readByBackup = async (parcels: string) => {
   const { DB: database } = env;
   const change = async (query: string) =>
     await database.prepare(query).bind(teamId, backup.userId).run();
-  let ahead: (() => Promise<void>) | undefined;
+  const lose = async () =>
+    await change("delete from team_members where team_id=? and user_id=?");
+  const regain = async () =>
+    await change(
+      "insert into team_members(id,team_id,user_id) values(lower(hex(randomblob(16))),?,?)"
+    );
+  const ahead: { trip?: Moment; ask?: Moment } = {};
   const restore = await setObjectEnv(desk, {
     DB: interruptedDb(async () => {
-      await ahead?.();
+      await ahead.trip?.();
+    }),
+    CONNECT: new Proxy(env.CONNECT, {
+      get: (target, name): unknown =>
+        name === "connectionOwners"
+          ? async (...of: Parameters<typeof target.connectionOwners>) => {
+              await ahead.ask?.();
+              return await target.connectionOwners(...of);
+            }
+          : Reflect.get(target, name),
     }),
   });
   onTestFinished(restore);
@@ -321,16 +337,45 @@ const readByBackup = async (parcels: string) => {
     desk,
     draft: { ...key, draftId },
     key,
-    shopped,
-    lose: async () =>
-      await change("delete from team_members where team_id=? and user_id=?"),
-    regain: async () =>
-      await change(
-        "insert into team_members(id,team_id,user_id) values(lower(hex(randomblob(16))),?,?)"
-      ),
-    /** Runs `next` ahead of each trip the teammate makes to core's database. */
-    aheadOfEach: (next?: () => Promise<void>) => {
-      ahead = next;
+    lose,
+    regain,
+    /** What the teammate waits for ahead of each `trip` to core's database, and as it asks (`ask`) whose an app is, to say who may read what it found. */
+    ahead,
+    /**
+     * What `act` gives where the right ends at each `moment` in turn, and at
+     * last where it never does: ahead of each `trip`, or as each `ask` is made
+     * once the shop was asked again. `first` runs before each try.
+     */
+    lostAtEach: async <Given>(
+      moment: keyof typeof ahead,
+      act: () => Promise<Given>,
+      first?: () => Promise<unknown>
+    ) => {
+      const given: Given[] = [];
+      for (let lost = true; lost;) {
+        let passed = 0;
+        lost = false;
+        // oxlint-disable-next-line no-await-in-loop -- one try at a time
+        await first?.();
+        // oxlint-disable-next-line no-await-in-loop
+        const before = await shopped.app.ran();
+        ahead[moment] = async () => {
+          const now = await shopped.app.ran();
+          passed += moment === "trip" || now.length > before.length ? 1 : 0;
+          if (passed === given.length + 1) {
+            lost = true;
+            await lose();
+          }
+        };
+        // oxlint-disable-next-line no-await-in-loop
+        given.push(await act());
+        ahead[moment] = undefined;
+        if (lost) {
+          // oxlint-disable-next-line no-await-in-loop
+          await regain();
+        }
+      }
+      return given;
     },
   };
 };
@@ -991,32 +1036,9 @@ describe("a skill that looks things up", () => {
   });
 
   it("shows whoever may no longer read it nothing of it, however late, and does what they ask without it", async () => {
-    const { api, draft, lose, regain, aheadOfEach } =
+    const { api, draft, lose, regain, lostAtEach } =
       await readByBackup("redberyls");
-    /** What `act` gives where the right ends ahead of each trip in turn, and at last where it never does. */
-    const lostAheadOfEach = async (act: () => Promise<string | null>) => {
-      const given: (string | null)[] = [];
-      for (let lost = true; lost;) {
-        let trips = 0;
-        lost = false;
-        aheadOfEach(async () => {
-          trips += 1;
-          if (trips === given.length + 1) {
-            lost = true;
-            await lose();
-          }
-        });
-        // oxlint-disable-next-line no-await-in-loop -- one try at a time
-        given.push(await act());
-        aheadOfEach();
-        if (lost) {
-          // oxlint-disable-next-line no-await-in-loop
-          await regain();
-        }
-      }
-      return given;
-    };
-    const opened = await lostAheadOfEach(async () => {
+    const opened = await lostAtEach("trip", async () => {
       const { body } = await api.draft(draft);
       return body;
     });
@@ -1062,98 +1084,91 @@ describe("a skill that looks things up", () => {
     });
   });
 
-  it("copies, approves and sends nothing for whoever may no longer read it once the app has answered again", async () => {
+  it("copies, approves and sends nothing for whoever may no longer read it, also once the app has answered again", async () => {
     await reachingOthers(true);
-    const { api, backup, desk, draft, key, shopped, ...right } =
+    const { api, backup, desk, draft, key, lose, regain, lostAtEach } =
       await readByBackup("tanzanites");
-    const { lose, regain, aheadOfEach } = right;
     const gmail = await ownGmail(backup);
     const [box] = await api.mailboxes(key);
     if (box === undefined) {
       throw new Error("Missing Gmail");
     }
-    /** What `act` gives where the right ends once the app was asked again. */
-    const lostOnceAsked = async <Given>(act: () => Promise<Given>) => {
-      const before = await shopped.app.ran();
-      let lost = false;
-      aheadOfEach(async () => {
-        const calls = await shopped.app.ran();
-        if (!lost && calls.length > before.length) {
-          lost = true;
-          await lose();
-        }
-      });
-      const given = await act();
-      aheadOfEach();
-      await regain();
-      return { lost, given };
-    };
     const card = await api.draft(draft);
-    const approve = async () =>
+    const approve = async (shown: Card) =>
       await api.approveSend({
-        ...pressed(card),
+        ...pressed(shown),
         from: box.from,
         connectionId: box.connectionId,
         to: work.to,
-        subject: card.subject,
-        text: card.body ?? "",
+        subject: shown.subject,
+        text: shown.body ?? "",
       });
-    const copying = await lostOnceAsked(
+    const copying = await lostAtEach(
+      "ask",
       async () =>
         await outcome(
           api.copyDraft({ ...pressed(card), body: card.body ?? "" })
         )
     );
-    const approving = await lostOnceAsked(async () => await outcome(approve()));
-    await approve();
-    const sending = await lostOnceAsked(async () => {
-      await runInDurableObject(desk, (_obj, state) => {
-        state.storage.sql.exec("update drafts set mail_due=0");
-      });
-      await runDurableObjectAlarm(desk);
-      return await runInDurableObject(desk, (_obj, state) =>
-        state.storage.sql
-          .exec(
-            "select json_extract(mail,'$.state') state,json_extract(mail,'$.code') code from drafts"
-          )
-          .one()
-      );
-    });
-
-    expect({ copying, approving, sending }).toStrictEqual({
-      copying: { lost: true, given: "teammate.changed" },
-      approving: { lost: true, given: "teammate.changed" },
-      sending: {
-        lost: true,
-        given: { state: "refused", code: "teammate.changed" },
+    const approving = await lostAtEach(
+      "ask",
+      async () => await outcome(approve(card))
+    );
+    const { revision } = await api.draft(draft);
+    await lose();
+    const undone = await api.undoSend({ ...draft, revision });
+    await regain();
+    const sending = await lostAtEach(
+      "ask",
+      async () => {
+        await runInDurableObject(desk, (_obj, state) => {
+          state.storage.sql.exec("update drafts set mail_due=1");
+        });
+        await runDurableObjectAlarm(desk);
+        const { went } = await runInDurableObject(desk, (_obj, state) =>
+          state.storage.sql
+            .exec<{ went: string }>(
+              "select concat_ws(' ',json_extract(mail,'$.state'),json_extract(mail,'$.code')) went from drafts"
+            )
+            .one()
+        );
+        return went;
       },
+      async () => await approve(await api.draft(draft))
+    );
+    const sent = await gmail.sent();
+    // It is asked more than once after the app has answered, last right before a reply leaves.
+    expect(copying.length).toBeGreaterThan(1);
+    expect(approving.length).toBeGreaterThan(1);
+    expect(sending.length).toBeGreaterThan(2);
+    expect({
+      copying: [...new Set(copying.slice(0, -1)), copying.at(-1)],
+      approving: [...new Set(approving.slice(0, -1)), approving.at(-1)],
+      undone: [undone.state, undone.body],
+      sending: [...new Set(sending.slice(0, -1)), sending.at(-1)],
+      sent: sent.length,
+    }).toStrictEqual({
+      copying: ["teammate.changed", "ok"],
+      approving: ["teammate.changed", "ok"],
+      undone: ["review", null],
+      sending: ["refused teammate.changed", "sent"],
+      sent: 1,
     });
-    await expect(gmail.sent()).resolves.toStrictEqual([]);
   });
 
   it("goes on from what it wrote, or not at all, where nobody can say for a moment who may read it", async () => {
-    const { api, desk, draft } = await readByBackup("painites");
+    const { api, ahead, draft } = await readByBackup("painites");
     const { revision } = await api.draft(draft);
     const provider = await fakeProvider(answerFor("Hi. It has shipped."));
     let asked = 0;
-    const restore = await setObjectEnv(desk, {
-      CONNECT: new Proxy(env.CONNECT, {
-        get: (target, name): unknown => {
-          if (name !== "connectionOwners") {
-            return Reflect.get(target, name);
-          }
-          asked += 1;
-          // As it is read it can, and right before it is written again it can't.
-          return asked === 2
-            ? async () => {
-                await Promise.resolve();
-                throw new Error("connect is unreachable");
-              }
-            : Reflect.get(target, name);
-        },
-      }),
-    });
-    onTestFinished(restore);
+    ahead.ask = async () => {
+      await Promise.resolve();
+      asked += 1;
+      // As it is read it can, and right before it is written again it can't.
+      if (asked === 2) {
+        throw new Error("connect is unreachable");
+      }
+    };
     const redraft = async () =>
       await outcome(
         api.redraft({ ...draft, revision, instruction: "Say hi." })
