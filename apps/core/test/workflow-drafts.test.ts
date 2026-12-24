@@ -32,7 +32,7 @@ import {
 } from "../src/workflow-resources.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
-import { person } from "./sealed-run-harness.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 
 // A workflow's draft in its own object (draft-store.ts, in draft-watch.ts),

@@ -58,7 +58,7 @@ import { testApp } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { allEvents } from "./audit-events.ts";
 import { makeLive } from "./live-version.ts";
-import { appWith, person as sealedPerson, seal } from "./sealed-apps.ts";
+import { appWith, person, seal } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
 
 // Actions (spec 7.4, 12): server functions with no database, which
@@ -603,20 +603,6 @@ const { manifest } = inspectApp(notesApp);
 const defaultRun: Runner = async (path, args, channel) =>
   await runFunction(notesApp, path, args, channel);
 
-/** A person of the organization in `role`, as their session has them. */
-const person = async (): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, 'builder', ?)"
-    ).bind(crypto.randomUUID(), userId, Date.now()),
-  ]);
-  return { userId, role: "builder", teams: [], staff: false };
-};
-
 interface Fixture {
   readonly owner: Acting;
   readonly appId: AppId;
@@ -624,7 +610,7 @@ interface Fixture {
 }
 
 const notes = async (): Promise<Fixture> => {
-  const owner = await person();
+  const owner = await person("builder");
   const { id: appId } = await createApp(env, owner, { name: "Notes" });
   const store = await openStore(env, await storeOfNewApp(env, owner));
   await store.applySchema(applied(manifestText(manifest.schema)));
@@ -917,7 +903,7 @@ describe("composing the App's functions", () => {
   it("runs what a function calls for the same caller, under the tables' access and row rules, internal functions included", async () => {
     const fixture = await notes();
     // Another builder the App is shared with, who owns none of its notes.
-    const other: Fixture = { ...fixture, owner: await person() };
+    const other: Fixture = { ...fixture, owner: await person("builder") };
     await drizzle(env.DB).insert(appMembers).values({
       appId: fixture.appId,
       memberType: "person",
@@ -2789,7 +2775,7 @@ export const both = action({
     const release = await loadRelease(env, fixture.app, 1);
     const appId = appIdSchema.parse(fixture.app);
     // A member of the App in no team, who isn't one of its builders.
-    const member = await sealedPerson("user");
+    const member = await person("user");
     await drizzle(env.DB).insert(appMembers).values({
       appId,
       memberType: "person",

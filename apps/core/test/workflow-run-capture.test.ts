@@ -28,6 +28,7 @@ import { gmailConnection, gmailHeld, gmailMessage } from "./gmail-mailbox.ts";
 import { mockIdp } from "./idp.ts";
 import { racingDb } from "./racing-db.ts";
 import { handedOver, keptOf } from "./run-hand-overs.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import {
@@ -35,7 +36,6 @@ import {
   ended,
   endOf,
   granted,
-  person,
   published,
   shapeOf,
 } from "./workflow-calls.ts";

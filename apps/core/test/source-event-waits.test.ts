@@ -3,7 +3,6 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { eventSourcePath } from "@grasp-os/shared/event-source-path";
 import { eventSourceHeaders } from "@grasp-os/shared/event-sources";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { decode } from "@grasp-os/workerflow/codec";
 import { namedError } from "@grasp-os/workerflow/errors";
@@ -53,6 +52,7 @@ import { interleaving } from "./d1-interleaving.ts";
 import { endLiveResourceRuns, objectSchema } from "./json-workflow-apps.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus, runObject } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import {
   memoryOfTest,
   moduleOf as harnessModuleOf,
@@ -85,27 +85,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // generated code runs it, on the run host, with an engine whose waits
 // take from the run's real inbox the oldest event matching their type
 // and attributes, and time out at once when there is none.
-
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 const paid = "payment.paid";
 

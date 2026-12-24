@@ -111,7 +111,7 @@ describe("an email trigger's latest messages", () => {
     });
   });
 
-  it("tell those waiting, dropped and refused before reasons were kept apart, the newest ten of seven days", async () => {
+  it("tell those waiting, dropped and refused for a reason not listed, the newest ten of seven days", async () => {
     const owner = await signedInApi(idp, "builder");
     const { trigger } = await emailTriggerFor(owner);
     const { triggers } = owner.api.workflowResources;

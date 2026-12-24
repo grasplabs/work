@@ -24,6 +24,7 @@ import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts"
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { aroundEngine, sleeping, woken } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome as resultOf, unique } from "./sign-in.ts";
 import { goneFromConnect } from "./test-env.ts";
 import {
@@ -36,7 +37,6 @@ import {
   greetStep,
   hold,
   mailingWorkflow,
-  person,
   providerAnswering,
   published,
   receiptsOf,

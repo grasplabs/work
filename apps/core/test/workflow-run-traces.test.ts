@@ -1,7 +1,6 @@
 /* oxlint-disable unicorn/no-thenable -- an if step's list is its then */
 import { v } from "@grasp-os/runtime/app";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -26,7 +25,7 @@ import { resourceRunTrace } from "../src/workflows/resource-run-trace.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
-import { person as identityOf } from "./sealed-apps.ts";
+import { person } from "./sealed-apps.ts";
 import {
   descriptorOf,
   mailInput,
@@ -42,19 +41,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // declared branches, never one the diagram suggests; the diagram of the
 // version the run pinned, whatever was published since; and only for the
 // workflow's builders.
-
-const person = async (role: Role = "builder"): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
 
 const objectSchema = (fields: Record<string, unknown>) => ({
   kind: "object",
@@ -204,7 +190,7 @@ const ending = (id: string, who: string, status: unknown) => ({
 
 describe("a run's trace", () => {
   it("shows the tasks the run's own journal reached, so the branch it took, over every declared one", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -232,7 +218,7 @@ describe("a run's trace", () => {
   });
 
   it("shows the early end that ended a run, completed with its result, and fails one whose result isn't what the workflow returns, past any catch", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -298,7 +284,7 @@ describe("a run's trace", () => {
   });
 
   it("is drawn over the run's own version, not one published since, and shows where it failed", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -322,7 +308,7 @@ describe("a run's trace", () => {
   });
 
   it("lists each step in the order the run reached it, with the loop item it ran in and when it ran", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -372,7 +358,7 @@ describe("a run's trace", () => {
   });
 
   it("names the code each failed step failed with", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -407,7 +393,7 @@ describe("a run's trace", () => {
   });
 
   it("fails, to be read again, when storage faltered loading the build of a failed run, the load tried once", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -438,7 +424,7 @@ describe("a run's trace", () => {
   });
 
   it("still comes back for a failed run of a version an earlier platform release built, its raise not placed, its build loaded once", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -491,7 +477,7 @@ describe("a run's trace", () => {
   });
 
   it("shows nothing a run reached once its retention is over", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -517,7 +503,7 @@ describe("a run's trace", () => {
   });
 
   it("is only for the workflow's builders, and only of its own runs", async () => {
-    const by = await person();
+    const by = await person("builder");
     const user = await person("user");
     const workflow = await createWorkflowResource(
       env,
@@ -619,7 +605,7 @@ const unavailableMail = async (
 
 describe("a run's trace, read over the session API", () => {
   it("tells a try's retries of a failed step as that one step's attempts", async () => {
-    const admin = await identityOf("admin");
+    const admin = await person("admin");
     const builder = await signedInBuilder();
     const contract = `mail-${unique()}`;
     await publishCatalogContract(env, admin, {
@@ -691,8 +677,8 @@ describe("a run's trace, read over the session API", () => {
   });
 
   it("tells a decision's wait by the decision's task: waiting until it is answered, then reached", async () => {
-    const admin = await identityOf("admin");
-    const reviewer = await identityOf("user");
+    const admin = await person("admin");
+    const reviewer = await person("user");
     const builder = await signedInBuilder();
     const contract = `approval-${unique()}`;
     await publishCatalogContract(env, admin, {

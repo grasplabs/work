@@ -22,7 +22,6 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
-import type { Role } from "@grasp-os/shared/roles";
 import { commitMaxWrites } from "@grasp-os/shared/stores";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -39,6 +38,7 @@ import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Invocation, Runner } from "../src/function-host.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { published } from "./apps.ts";
+import { person } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
 
 // An App's server functions run through core's function host
@@ -401,20 +401,6 @@ const hosted = (run?: Runner, code = notesApp): HostedApp => ({
     (async (path, args, channel) =>
       await runFunction(code, path, args, channel)),
 });
-
-/** A person of the organization in `role`, as their session has them. */
-const person = async (role: Role): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
 
 interface Fixture {
   readonly owner: Acting;

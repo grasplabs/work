@@ -26,7 +26,7 @@ import { objectSchema } from "./json-workflow-apps.ts";
 import { objectIn } from "./loaded-object.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { runObject, whileEngineRefuses } from "./runs.ts";
-import { putArtifact } from "./sealed-apps.ts";
+import { person, putArtifact } from "./sealed-apps.ts";
 import { moduleOf } from "./sealed-run-harness.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -38,19 +38,9 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
  * and the engine.
  */
 
-/** A builder of the organization, as their session has them. */
-export const builder = async (role: Role = "builder"): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
+/** A builder of the organization, or a member in another role, as their session has them. */
+export const builder = async (role: Role = "builder"): Promise<Acting> =>
+  await person(role);
 
 /** The output most definitions here return: a status. */
 export const statusOutput = { status: { kind: "string" } };

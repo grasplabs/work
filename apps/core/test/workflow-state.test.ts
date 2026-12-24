@@ -1,4 +1,3 @@
-import type { Role } from "@grasp-os/shared/roles";
 import { workflowStateMaxBytes } from "@grasp-os/shared/workflow-resources";
 import { stepIdempotencyKey } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
@@ -24,6 +23,7 @@ import {
 import { racingDb } from "./apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
+import { person } from "./sealed-apps.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { leaveTeam, newTeam } from "./teams.ts";
@@ -36,20 +36,6 @@ import { leaveTeam, newTeam } from "./teams.ts";
 // resetting it; values reaching the audit log; and state outliving its
 // workflow. Runs are set up as core keeps them, as their own tests make
 // them; the run host's calls are the functions it calls.
-
-/** A member of the organization in `role`, as their session has them. */
-const person = async (role: Role): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
 
 /** A workflow Ada builds, which Uma uses. */
 const counting = async () => {

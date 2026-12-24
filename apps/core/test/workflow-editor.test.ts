@@ -34,7 +34,7 @@ import {
 import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { person as identityOf } from "./sealed-run-harness.ts";
+import { person as identityOf } from "./sealed-apps.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import {
   alteredVersion,

@@ -1,7 +1,6 @@
 import { v } from "@grasp-os/runtime/app";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { sampleRunFileId } from "@grasp-os/shared/run-files";
 import {
@@ -42,6 +41,7 @@ import { withCpuKills } from "./cpu-kills.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { whileEngineRefuses } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
@@ -51,30 +51,6 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // the workflow (a sensitive one above all), it runs only the draft at the
 // revision it names, once it passes, verified, starts nothing else, and only builders start or read
 // one.
-
-const identityOf = (userId: string, role: Role): Identity => ({
-  userId,
-  email: `${userId}@acme.test`,
-  name: "Person",
-  role,
-  teams: [],
-  staff: false,
-  expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-});
-
-/** A member of the organization with `role`, as their session has them. */
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return identityOf(userId, role);
-};
 
 /**
  * A definition: what it starts with, its permissions, parameters and steps, and what its `status`
