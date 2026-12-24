@@ -49,7 +49,7 @@ import type {
   WaitingVerdict,
 } from "@grasp-os/shared/waiting";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, exists, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -409,8 +409,9 @@ interface ConnectionSyncState {
  * connect reads them and says when it last could, and core keeps what it
  * read, and says when that failed (`brain_sync_sources`: `personId`'s own
  * rows alone, never a shared connection's or another person's). A read
- * that fails counts once the last whole one is long ago: connect tries
- * again in a minute, and one Outlook folder's hiccup is no news. When
+ * that fails counts once the last whole one is long ago, or at once while
+ * there was none: connect tries again in a minute, and one hiccup of an
+ * Outlook folder it reads is no news. When
  * connect didn't answer (`answered`), only core's part is known.
  */
 const syncStatesOf = async (
@@ -433,7 +434,6 @@ const syncStatesOf = async (
           eq(brainSyncSources.dropped, false),
           inList(brainSyncSources.connectionId, connectionIds),
           inList(brainSyncSources.feed, homeFeeds),
-          isNotNull(brainSyncSources.lastError),
           sql`${brainSyncSources.lastErrorAt} > coalesce(${brainSyncSources.lastSuccessAt}, 0)`
         )
       ),
