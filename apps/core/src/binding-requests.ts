@@ -239,7 +239,10 @@ const unapprovedOf = async (
   }
 };
 
-/** `subject`'s own active permissions on objects of `type`, oldest first. */
+/**
+ * `subject`'s own active permissions on objects of `type`, always in the same
+ * order.
+ */
 const heldOf = async (
   env: Env,
   subject: BindingSubject,
@@ -534,6 +537,11 @@ const releaseUnavailableCodes = new Set([
   "version.outdated",
 ]);
 
+/** Caller fields needed to list connections visible to them. */
+type OfferCaller = Pick<Identity, "userId" | "role" | "staff"> & {
+  email?: string;
+};
+
 /**
  * The offers for App `app`'s waiting bindings of its live `release`, each
  * checked as its adapter binds it (`appTargetServes`): a model the
@@ -542,11 +550,6 @@ const releaseUnavailableCodes = new Set([
  * its own read (`everyKind`) its own connection permissions (with
  * connection account name and resource scope), the declared contract each.
  */
-/** Caller fields needed to list connections visible to them. */
-type OfferCaller = Pick<Identity, "userId" | "role" | "staff"> & {
-  email?: string;
-};
-
 const appOffers = (
   env: Env,
   by: OfferCaller,

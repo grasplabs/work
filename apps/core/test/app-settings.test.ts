@@ -115,7 +115,7 @@ describe("an App's name and description", slow, () => {
 
     expect({
       // The App's own events; indexing it into the Apps collection records
-      // its entry's (apps-collection.test.ts).
+      // its entry's.
       audited: said(audited.filter(({ target }) => target?.id === app)),
       unchanged: unchanged.length,
       refused,

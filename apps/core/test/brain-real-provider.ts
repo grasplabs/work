@@ -1,6 +1,6 @@
 /**
- * A real model behind the Brain baseline (GRA-676) and Stephen's eval, for
- * their opt-in runs only (brain-real-model.test.ts and the others). The
+ * A real model behind the Brain's evals and Stephen's, for their opt-in
+ * runs only (brain-eval-model.test.ts and the others). The
  * harness connects the provider of the model under test with a test key
  * of its own and keeps its bridge (model-provider.ts), so it still sees
  * every request core's model gateway sends through connect; this provider

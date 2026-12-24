@@ -91,7 +91,7 @@ import { snapshotFrom, snapshotOf, snapshotStored } from "./state-snapshots.ts";
 // Test runs of a workflow's draft, never published (GRA-815,
 // spec 13.10 and 22.7): a builder runs the exact revision they checked,
 // before anyone else's runs can, to see what it does. Threat model, each
-// tried in candidate-runs.test.ts:
+// tried in workflow-candidate-runs.test.ts:
 //
 // - A test with an effect. A test run calls nothing: every named call it
 //   makes, a task's or an action's (connector, operation, model,

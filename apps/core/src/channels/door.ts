@@ -180,9 +180,9 @@ const told = new TokenBuckets(toldRate);
 
 /**
  * The clock the door's limits count by: the real one. A test that sends
- * one person's many messages in a row moves this one on
- * (test/permission-probing.ts), not the whole clock, which also dates the
- * grant core signs for each model call, which connect checks by its own.
+ * one person's many messages in a row moves this one on, not the whole clock,
+ * which also dates the grant core signs for each model call, which connect
+ * checks by its own.
  */
 export const doorClock = { now: (): number => Date.now() };
 

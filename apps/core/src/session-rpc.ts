@@ -345,15 +345,20 @@ export type SessionArea<K extends keyof SessionAreas> = Awaited<
   ReturnType<SessionAreas[K]>
 >;
 
+/** Each area's getter (`SessionRpc`'s static block), as a caller reaches it. */
+type SessionAreaGetters = {
+  readonly [K in SessionAreaName]: RpcPromise<SessionArea<K>>;
+};
+
 /**
  * What a signed-in person reaches over `/rpc`. Every API here has the same
  * form: an RpcTarget built once per session with core's env and a session
  * check, holding no identity. Each method runs through `withPerson`, which
  * checks the session first and hands over the identity that check returned,
  * so a method can't reach the person without the check, or use one kept
- * from an earlier call. There's no base class: an RpcTarget's methods,
- * protected ones too, can be called over RPC, so each keeps its env and
- * check in private fields.
+ * from an earlier call. No base class holds them for the areas: an RpcTarget's
+ * methods, protected ones too, can be called over RPC, so each keeps its env
+ * and check in private fields.
  *
  * Each area's code loads at the first call into it, by `await import()`,
  * as core loads each Durable Object's code at its first use (index.ts): a
@@ -365,11 +370,6 @@ export type SessionArea<K extends keyof SessionAreas> = Awaited<
  * (https://github.com/cloudflare/capnweb#constructing-rpcpromise-from-a-promise),
  * to the same object every time, with the same checks.
  */
-/** Each area's getter (`SessionRpc`'s static block), as a caller reaches it. */
-type SessionAreaGetters = {
-  readonly [K in SessionAreaName]: RpcPromise<SessionArea<K>>;
-};
-
 export class SessionRpc
   extends CoreRpcTarget
   implements SessionApi, SessionAreaGetters

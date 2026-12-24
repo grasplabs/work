@@ -235,14 +235,6 @@ const audited = async (env: Env, entry: AuditEntry): Promise<void> => {
 const callInvalid = (issue: string) =>
   workflowResourceErrors.create("workflow.call_invalid", { issues: [issue] });
 
-/**
- * Refuses `value` unless the schema of `descriptor` (its JSON text) takes
- * it exactly as it is (exact-values.ts): a contract checks what crosses
- * it, never fills in or changes it (`workflow.call_invalid`, naming
- * `what`, never the value). Written once by the bounded writer first, so
- * a value past what a step records, or nested deeper than a value may,
- * is refused before anything walks it.
- */
 /** `value` as JSON, as much as a step records, or `workflow.call_invalid`. */
 export const boundedAnswer = (value: unknown, what: string): Json => {
   const written = writeJson(value, {
@@ -264,6 +256,14 @@ export const boundedAnswer = (value: unknown, what: string): Json => {
   return parsed.data;
 };
 
+/**
+ * Refuses `value` unless the schema of `descriptor` (its JSON text) takes
+ * it exactly as it is (exact-values.ts): a contract checks what crosses
+ * it, never fills in or changes it (`workflow.call_invalid`, naming
+ * `what`, never the value). Written once by the bounded writer first, so
+ * a value past what a step records, or nested deeper than a value may,
+ * is refused before anything walks it.
+ */
 export const requireShape = (
   descriptor: string | undefined,
   value: unknown,

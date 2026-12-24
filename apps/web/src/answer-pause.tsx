@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 // The pause before the answers of something that came into the place of
 // one just answered can be used: the Inbox's item that opens after an
-// answer (inbox-page.tsx), and the cards that wait on the person in the
+// answer, and the cards that wait on the person in the
 // chat (chat/waiting-for-you.tsx), which move up into the place of one
 // answered. Longer than a double click, so the second press, meant for
 // what was answered, never answers what is now under the pointer: an

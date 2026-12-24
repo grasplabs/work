@@ -131,7 +131,7 @@
   // margin of ten and more for slower machines and larger releases.
   "limits": { "cpu_ms": 120000 },
   // The router's hostname map, which a deploy writes (src/deploy/router.ts).
-  // scripts/cloudflare-account-setup.ts creates it as grasp-router-hosts
+  // It is the account's grasp-router-hosts
   // (-staging in staging, @grasp-os/shared/names); `deploy`
   // fills in its id (scripts/wrangler-deploy.ts), so this placeholder only
   // reaches local runs and tests.

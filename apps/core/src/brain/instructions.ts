@@ -232,9 +232,7 @@ const instructionFilesSchema = z.array(placedFileSchema).max(currentReadMax);
  *
  * For instruction-files.ts, which picks the files a context gets and
  * passes `builtApp` only once they passed its builder check: that is
- * taken here on the caller's word, so no other code may pass it. And for
- * agent-app-access.ts, which reads an agent's file, never an App's, for
- * someone who may change the agent, as instruction-files.ts lets them.
+ * taken here on the caller's word, so no other code may pass it.
  * (Exported only because core's Brain contract is reachable from this
  * file alone.)
  */

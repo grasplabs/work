@@ -306,10 +306,8 @@ export interface RunEngine {
 /**
  * How many days an ended workflow run keeps its details (its input, what
  * its steps returned, its output, why it failed): 30. Most of those
- * details are the engine's record of the run, and core has Cloudflare
- * Workflows keep it for this long (each instance's `retention`), which can
- * be no longer than the 30 days it keeps an ended instance on the Workers
- * Paid plan.
+ * details are the engine's record of the run, and core has the engine
+ * keep it for this long (`runRetention`).
  */
 export const runRetentionDays = 30;
 

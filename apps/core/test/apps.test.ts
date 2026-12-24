@@ -787,7 +787,7 @@ export const Route = createFileRoute("/archive")({ component: Page });
       });
     });
     // The App's own events but its draft's; indexing it into the Apps
-    // collection records its entry's (apps-collection.test.ts).
+    // collection records its entry's.
     const events = recorded.filter(
       ({ action, target: on }) =>
         on?.type === "app" && !action.startsWith("draft.")

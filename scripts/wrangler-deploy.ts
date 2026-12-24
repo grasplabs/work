@@ -9,9 +9,8 @@
  * with neither, such as the gateway's, deploys as it is:
  * - `"account-secrets-store"`: the account's one store, by the names
  *   module (`platformSecretsStoreId`);
- * - `"router-hosts-namespace"`: the router's hostname map, which
- *   scripts/cloudflare-account-setup.ts creates as `grasp-router-hosts`
- *   (`-staging` for staging), from the Cloudflare API.
+ * - `"router-hosts-namespace"`: the router's hostname map, the account's
+ *   `grasp-router-hosts` (`-staging` for staging), from the Cloudflare API.
  *
  * Only the deployed stage's Secrets Store bindings are checked against the
  * store: one to an optional secret (`optionalSecrets`) the store lacks is

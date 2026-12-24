@@ -61,8 +61,7 @@
   },
   // The hostname map the deployer writes: hostname -> { clientId, script,
   // generation } (@grasp-os/shared/router), titled grasp-router-hosts
-  // (@grasp-os/shared/names): scripts/cloudflare-account-setup.ts creates
-  // it, and `deploy` fills in its id (scripts/wrangler-deploy.ts), so this
+  // (@grasp-os/shared/names). `deploy` fills in its id (scripts/wrangler-deploy.ts), so this
   // placeholder only reaches local runs and tests. It holds routing only,
   // no client content, so KV's lack of an EU jurisdiction doesn't matter
   // (threat model R18).

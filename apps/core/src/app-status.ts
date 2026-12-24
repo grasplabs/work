@@ -33,7 +33,7 @@ import {
 // builders and the admins have a role in an App with no live version or
 // an archived one (app-access.ts); nobody uses an archived App
 // (`usableApp`, apps.ts; `functionRoles`); only a live App's triggers
-// fire (workflows/triggers.ts, connector-events.ts, inbound-email.ts),
+// fire (workflows/schedule-triggers.ts, connector-events.ts, inbound-email.ts),
 // and no run of an archived App starts (`startRun`).
 //
 // Threats, and what stands against each:

@@ -178,14 +178,15 @@ describe("Workspace schema", () => {
     ).resolves.toStrictEqual([]);
   });
 
-  it("keeps working when the code is rolled back after an additive migration", async () => {
+  it("leaves a schema newer than its own as it is", async () => {
     const { stub, person } = newWorkspace();
     const before = await stub.createChat("Before the release", person);
     await migrateTo(stub, nextRelease(), { fromScratch: false });
 
-    // Waking up again on this release's code leaves the newer schema alone.
-    const after = await stub.createChat("After the rollback", person);
-    expect(after).toMatchObject({ title: "After the rollback" });
+    // Waking up on this release's code neither undoes nor refuses the newer
+    // schema.
+    const after = await stub.createChat("After the wake", person);
+    expect(after).toMatchObject({ title: "After the wake" });
     await runInDurableObject(stub, (_instance, state) => {
       const rows = state.storage.sql
         .exec("SELECT title, pinned FROM chats ORDER BY rowid")

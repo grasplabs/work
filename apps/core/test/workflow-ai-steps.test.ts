@@ -34,11 +34,7 @@ import { fakeProviderFor } from "./model-provider.ts";
 // the task's structured output…" and "sends one request per model call…".
 // A workflow with a model task and a decision end to end is below, bound
 // to the general contracts every release ships (release-contracts.ts), as
-// a fresh deployment's builder or chat writes one. Only App workflows had the
-// rest, and they go with them: the sample App's invoice workflow, an App's
-// model resource whose declared bound a model can't give, and a version
-// made current with AI steps through anything but a text model it
-// declares.
+// a fresh deployment's builder or chat writes one.
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);

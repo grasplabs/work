@@ -39,8 +39,8 @@ export const coreRpcAccounting: RpcAccountingLimits = {
 
 /**
  * What a connection that isn't signed in may hold: its API is `ping`,
- * `signInOptions`, `guestSignIn`, `frontendBuild` and `authenticate`
- * (which refuses it), so nothing it may legitimately send holds more
+ * `signInOptions`, `guestSignIn`, `frontendBuild`, and `authenticate` and
+ * `interview` (which refuse it), so nothing it may legitimately send holds more
  * than a few bytes. Kept small so many such connections, which anyone can
  * open, hold little between them.
  */

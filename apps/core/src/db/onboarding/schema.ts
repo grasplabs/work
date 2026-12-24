@@ -435,7 +435,7 @@ export const kickoff = sqliteTable(
 
 /**
  * Documents the company's admin shared (onboarding/documents.ts), by their
- * file's upload in the Brain (brain-uploads.ts): Stephen's reading of each
+ * file's upload in the Brain (brain/uploads.ts): Stephen's reading of each
  * (JSON, `DocumentReading`). The file itself is the Brain's.
  */
 export const documents = sqliteTable("documents", {

@@ -39,7 +39,7 @@ import { requireWorkflowRole } from "./workflow-resources.ts";
 //   IDs alone; every name in the note is core's.
 // - A mention says more of a member than the person sees: their name and
 //   ID, which whoever shares or starts a workflow picks people by
-//   (workflow-share-candidates.ts); their role and teams only for the
+//   (workflow-members.ts); their role and teams only for the
 //   organization's admins, whose member list shows those.
 
 /** A current member of the organization, by name, or `member.not_found`. */

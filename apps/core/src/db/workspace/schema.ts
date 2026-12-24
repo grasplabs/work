@@ -64,7 +64,7 @@ export const chats = sqliteTable(
       mode: "json",
     }).$type<CompanyToolClass[]>(),
     /**
-     * The agent a chat started to make one made (agent-setup.ts), whole, the
+     * The agent a chat started to make one made, whole, the
      * only one its tools change; null until it is made.
      */
     madeAgentId: text("made_agent_id"),

@@ -18,8 +18,7 @@ import type { BrainExpectation } from "./fixtures/brain-tasks.ts";
 
 // The Brain baseline's scoring and statistics, as pure logic: what counts
 // as a completed, authorized trial, and how arms are summarised and
-// compared. The harness that observes trials is tested in workerd
-// (brain-baseline.test.ts).
+// compared.
 
 const contract: BrainExpectation = {
   kind: "answer",

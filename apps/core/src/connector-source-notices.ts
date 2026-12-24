@@ -224,7 +224,6 @@ const noticeOf = async (
 /** The notices of `heard` to the owners of the triggers listening there. */
 const triggerNoticesOf = async (
   env: Env,
-  _db: DrizzleD1Database,
   heard: readonly Heard[]
 ): Promise<Notice[]> => {
   const listeners = await triggerListeners(env, eventListenersMax);
@@ -254,7 +253,6 @@ const triggerNoticesOf = async (
  */
 const brainNoticesOf = async (
   env: Env,
-  db: DrizzleD1Database,
   heard: readonly Heard[]
 ): Promise<Notice[]> => {
   const ids = [...new Set(heard.map(({ connection }) => connection))];
@@ -272,7 +270,7 @@ const brainNoticesOf = async (
       .map((owner) => [owner.id, owner.ownerUserId])
   );
   const admins = heard.some(({ connection }) => owners.get(connection) === null)
-    ? await db
+    ? await drizzle(env.DB)
         .select({ userId: members.userId })
         .from(members)
         .where(
@@ -371,7 +369,7 @@ export const noticeSources = async (
         return { ids: [], errors: [] };
       }
       try {
-        await writeNotices(env, db, await noticesOf(env, db, of));
+        await writeNotices(env, db, await noticesOf(env, of));
         return { ids: [], errors: [] };
       } catch (error) {
         log.error("audit.source_notices.failed", errorFields(error));

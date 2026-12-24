@@ -174,7 +174,7 @@ export interface BindingCaller {
    * caller may no longer act (the release revoked, a role lost, an
    * agent's permission or a step's lease gone). The function host runs
    * it before each request; an adapter whose request commits later, a
-   * shared store's mutation (resource-store.ts), runs it again just
+   * shared store's mutation, runs it again just
    * before that commit.
    */
   readonly admit?: () => Promise<unknown>;

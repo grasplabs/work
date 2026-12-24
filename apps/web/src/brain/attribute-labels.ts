@@ -5,7 +5,7 @@ import { msg } from "@lingui/core/macro";
 
 // What a memory is filed under, as Grasp names it: read by the Memories
 // page (memory-words.tsx) and by the inbox, which lists the facts sources
-// disagree on (inbox/items.ts), each in the reader's language.
+// disagree on (inbox/conflict-detail.tsx), each in the reader's language.
 
 const attributeLabels: Record<GraspMemoryAttribute, MessageDescriptor> = {
   account_owner: msg({

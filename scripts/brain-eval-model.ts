@@ -14,8 +14,7 @@
  *       runs it
  *
  * `BRAIN_EVAL_EVERYTHING_TOKENS` cuts "everything" below the model's
- * window. The model is reached as the Brain baseline's opt-in run reached
- * it (GRA-676, apps/core/vite.brain-model.config.ts): through core's
+ * window. The model is reached through core's
  * model gateway and connect, then to the provider's own API with the real
  * key (Anthropic's, Mistral's or OpenRouter's), which is never committed:
  * give it in the shell. No question starts once what core recorded as

@@ -5,8 +5,8 @@ import { coreProject } from "./vite.config.ts";
 // it costs money, so it is in no project the root runs, and CI never runs
 // it. Run it with `vp run brain:eval:model` (scripts/brain-eval-model.ts),
 // which says first what it would do and cost, and runs this project only
-// with a key and a budget. Its guard is the Brain baseline's (GRA-676,
-// vite.brain-model.config.ts): the model is `BRAIN_MODEL`, as the gateway
+// with a key and a budget. As for every eval against a real
+// model: the model is `BRAIN_MODEL`, as the gateway
 // names it, the one the run's organization chooses, reached through core's
 // model gateway and connect, then from the test's isolate to the
 // provider's own API with the real key `BRAIN_MODEL_KEY`

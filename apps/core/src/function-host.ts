@@ -1958,18 +1958,6 @@ const checkedResourceResult = (
   return result;
 };
 
-/**
- * What a provider's failure becomes, from an allow-list: an outcome the
- * provider couldn't confirm (`effect.outcome_unknown`, connect's
- * `connect.outcome_unknown` included) as that, kept so nobody repeats the
- * effect under a fresh key; a binding whose grant was revoked
- * (`permission.denied`) as `permission.unavailable`; a refusal a binding's
- * adapter made in the host's words (an unavailable resource, a budget used
- * up, an effect held for its person, an item it doesn't have, arguments or
- * an answer its contract doesn't allow) as that; anything else
- * `internal.unexpected`, its cause logged. Never the provider's own code,
- * message or details (a connection's ID, the provider's status).
- */
 const busyDetailsSchema = z.object({
   retryAfterSeconds: z.int().positive().max(3600),
 });
@@ -2052,6 +2040,18 @@ const plainRefusal = (code: string | undefined): CodedError | undefined => {
   return isAdapterRefusal(code) ? functionErrors.create(code) : undefined;
 };
 
+/**
+ * What a provider's failure becomes, from an allow-list: an outcome the
+ * provider couldn't confirm (`effect.outcome_unknown`, connect's
+ * `connect.outcome_unknown` included) as that, kept so nobody repeats the
+ * effect under a fresh key; a binding whose grant was revoked
+ * (`permission.denied`) as `permission.unavailable`; a refusal a binding's
+ * adapter made in the host's words (an unavailable resource, a budget used
+ * up, an effect held for its person, an item it doesn't have, arguments or
+ * an answer its contract doesn't allow) as that; anything else
+ * `internal.unexpected`, its cause logged. Never the provider's own code,
+ * message or details (a connection's ID, the provider's status).
+ */
 const providerFailure = (error: unknown, requestId: string): Error => {
   const code = isExpectedError(error) ? error.code : undefined;
   if (code === "effect.outcome_unknown" || code === "connect.outcome_unknown") {
