@@ -992,6 +992,9 @@ importers:
       '@grasp-os/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@grasp-os/workflow-schema':
+        specifier: workspace:*
+        version: link:../../packages/workflow-schema
       '@tanstack/react-router':
         specifier: 'catalog:'
         version: 1.170.46(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
