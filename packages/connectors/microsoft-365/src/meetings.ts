@@ -38,6 +38,13 @@ const odataString = (value: string): string =>
 /** The most transcripts of one occurrence read: transcription stopped and started again adds one each time. */
 const maxTranscripts = 10;
 
+/**
+ * The most pages of an online meeting's transcripts searched for one
+ * occurrence's: with the event, its meeting and `maxTranscripts` parts
+ * read, well within the 50 requests a call may make.
+ */
+const maxPages = 30;
+
 /** How early before an occurrence's start its transcript may begin: people join early. */
 const earlyMs = 30 * 60 * 1000;
 
@@ -70,6 +77,8 @@ const ofOccurrence = (
 /**
  * The transcripts of the occurrence `event` is, `maxTranscripts` at most,
  * from every page of its online meeting's: a long series' go over many.
+ * Of those it reads `maxPages`; an occurrence with none on them isn't
+ * said to have none.
  */
 const transcriptsOf = async (
   api: Api,
@@ -78,6 +87,7 @@ const transcriptsOf = async (
 ): Promise<Infer<typeof Transcript>[]> => {
   const found: Infer<typeof Transcript>[] = [];
   let at: string | null = null;
+  let pages = 0;
   do {
     // oxlint-disable-next-line no-await-in-loop -- each page names the next
     const answer = await api.get(transcriptsRoute, {
@@ -87,7 +97,13 @@ const transcriptsOf = async (
     });
     found.push(...answer.value.filter((each) => ofOccurrence(event, each)));
     at = nextOf(answer["@odata.nextLink"]);
-  } while (at !== null && found.length < maxTranscripts);
+    pages += 1;
+  } while (at !== null && found.length < maxTranscripts && pages < maxPages);
+  if (at !== null && found.length === 0) {
+    throw new ToolError(
+      "This meeting's series has more transcripts than can be searched for this occurrence's"
+    );
+  }
   return found.slice(0, maxTranscripts);
 };
 

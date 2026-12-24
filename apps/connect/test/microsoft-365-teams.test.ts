@@ -7,6 +7,7 @@ import {
   eventIds,
   meetingIds,
   plantedInstruction,
+  reviewTranscripts,
   transcriptIds,
 } from "./fixtures/graph-teams.ts";
 import { ceo } from "./fixtures/graph.ts";
@@ -274,6 +275,23 @@ describe("the Microsoft 365 connector's meeting tools", () => {
       ),
     ]);
     expect(later).toHaveProperty("transcripts.length", 1);
+  });
+
+  it("say it can't find an occurrence's transcript in a series too long to search, rather than that it has none", async () => {
+    const connection = await connected();
+    const others = Array.from({ length: 40 }, (_, at) => ({
+      id: `other-${at}`,
+      meetingId: meetingIds.review,
+      createdDateTime: "2026-01-07T09:01:12.000Z",
+    }));
+    reviewTranscripts.unshift(...others);
+    try {
+      await expect(
+        toolError(call(connection, transcriptTool, { event: eventIds.review }))
+      ).resolves.toContain("more transcripts than");
+    } finally {
+      reviewTranscripts.splice(0, others.length);
+    }
   });
 
   it("give no transcript for a meeting never transcribed", async () => {
