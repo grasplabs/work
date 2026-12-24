@@ -16,7 +16,7 @@ import {
   roleErrors,
 } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { defaultTimeZone, nextScheduledRun } from "@grasp-os/shared/workflows";
+import { defaultTimeZone } from "@grasp-os/shared/workflows";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -24,7 +24,6 @@ import { z } from "zod";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
-import { companyDayZone, midnight } from "./company-day.ts";
 import { companyNameIn } from "./company-name.ts";
 import { organizations, teams } from "./db/core/schema.ts";
 import { mailInbox } from "./mail.ts";
@@ -78,52 +77,6 @@ export const readOrganization = async (env: Env): Promise<Organization> => {
     inbox: mailInbox(env) ?? null,
     logo: logo === null ? null : organizationLogoPath(logo),
   };
-};
-
-/**
- * When the company's day that `now` falls on began: the last midnight in
- * its time zone at or before `now`, in milliseconds since the epoch, and
- * the zone it was read in. Read in UTC should the stored zone no longer
- * be one the runtime knows.
- */
-export const startOfCompanyDay = async (
-  env: Env,
-  now: number = Date.now()
-): Promise<{ start: number; timeZone: string }> => {
-  const timeZone = await companyDayZone(env.DB);
-  // A day is at most 25 hours long, across a change of the clocks.
-  const earliest = new Date(now - 26 * 60 * 60 * 1000);
-  let start = nextScheduledRun({ ...midnight, timeZone }, earliest);
-  if (start === undefined) {
-    throw new Error("Midnight always comes");
-  }
-  for (
-    let next = nextScheduledRun({ ...midnight, timeZone }, start);
-    next !== undefined && next.getTime() <= now;
-    next = nextScheduledRun({ ...midnight, timeZone }, next)
-  ) {
-    start = next;
-  }
-  return { start: start.getTime(), timeZone };
-};
-
-/**
- * When the company's day that `now` falls on ends: the next midnight in
- * its time zone, in milliseconds since the epoch. Read in UTC should the
- * stored zone no longer be one the runtime knows.
- */
-export const endOfCompanyDay = async (
-  env: Env,
-  now: number = Date.now()
-): Promise<number> => {
-  const { timeZone } = await readOrganization(env);
-  const next =
-    nextScheduledRun({ ...midnight, timeZone }, new Date(now)) ??
-    nextScheduledRun({ ...midnight, timeZone: defaultTimeZone }, new Date(now));
-  if (next === undefined) {
-    throw new Error("Midnight always comes");
-  }
-  return next.getTime();
 };
 
 const changesSchema = z

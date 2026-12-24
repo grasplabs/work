@@ -492,6 +492,13 @@ export const appsFoundBy = (env: Env, by: Person): SQL | undefined => {
 };
 
 /**
+ * That an `app_members` row is `by`'s when the statement runs: their own,
+ * or a team's they are in then.
+ */
+const theirRows = (by: Pick<Person, "userId">): SQL =>
+  sql`((${appMembers.memberType} = 'person' AND ${appMembers.memberId} = ${by.userId}) OR (${appMembers.memberType} = 'team' AND ${appMembers.memberId} IN (SELECT ${teamMembers.teamId} FROM ${teamMembers} WHERE ${teamMembers.userId} = ${by.userId})))`;
+
+/**
  * The Apps `userId` owns or is shared with when the statement runs, as a
  * person or through a team they are in then, as a condition on `apps`:
  * those they have a role in unless they are an admin, who has one in
@@ -500,14 +507,7 @@ export const appsFoundBy = (env: Env, by: Person): SQL | undefined => {
  * away yet.
  */
 export const appsOwnedOrSharedNow = (userId: string): SQL =>
-  sql`(${apps.ownerId} = ${userId} OR EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${apps.id} AND ((${appMembers.memberType} = 'person' AND ${appMembers.memberId} = ${userId}) OR (${appMembers.memberType} = 'team' AND ${appMembers.memberId} IN (SELECT ${teamMembers.teamId} FROM ${teamMembers} WHERE ${teamMembers.userId} = ${userId})))))`;
-
-/**
- * That an `app_members` row is `by`'s when the statement runs: their own,
- * or a team's they are in then.
- */
-const theirRows = (by: Pick<Person, "userId">): SQL =>
-  sql`((${appMembers.memberType} = 'person' AND ${appMembers.memberId} = ${by.userId}) OR (${appMembers.memberType} = 'team' AND ${appMembers.memberId} IN (SELECT ${teamMembers.teamId} FROM ${teamMembers} WHERE ${teamMembers.userId} = ${by.userId})))`;
+  sql`(${apps.ownerId} = ${userId} OR EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${apps.id} AND ${theirRows({ userId })}))`;
 
 /** That `by` owns App `app` when the statement runs. */
 const ownedBy = (by: Pick<Person, "userId">, app: AppId): SQL =>

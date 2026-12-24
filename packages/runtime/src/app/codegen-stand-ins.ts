@@ -18,7 +18,7 @@ const symbolicTree = "symbolic()";
  * the code again with them; nothing symbolic survives into a release.
  *
  * Typed `any`, they also stand in for the real modules in a draft's type
- * check while its server code doesn't register (core's save-builds.ts):
+ * check while its server code doesn't register (core's draft-check-builds.ts):
  * what imports them is checked for everything else, and the one reason
  * the server code doesn't register is the one error, never one per file
  * that names a reference.

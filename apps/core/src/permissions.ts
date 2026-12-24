@@ -756,37 +756,24 @@ const eventIdSql = (fresh: string): SQL =>
   sql`${fresh.slice(0, 24)} || lower(substr(${permissions.id}, 25, 12))`;
 
 /**
- * What `auditDetail` records of a permission row, as SQL: its IDs by name
- * (connectionId and resource; workflowId; appId), its actions and its
- * binding.
+ * The statements revoking, for `by`, every permission that isn't revoked
+ * yet of the triggers `triggers` finds (SQL rows of their IDs), for the
+ * batch that deletes them (triggers-deleted.ts), each audited as
+ * `permission.revoked`, from the rows the batch itself finds, so none is
+ * revoked unaudited, whenever it landed. A trigger's permission is on a
+ * connection or a workflow, and never a chat's (`requireObjectFits`,
+ * `requireTriggerPins`), so its detail is `auditDetail`'s of those two.
  */
-const auditDetailSql = sql`json_patch(
-  json_object('subjectType', ${permissions.subjectType}, 'subjectId', ${permissions.subjectId}, 'objectType', ${permissions.objectType}),
-  CASE ${permissions.objectType}
-    WHEN 'connection' THEN json_patch(
-      json_object('connectionId', ${permissions.objectId}),
-      CASE WHEN ${permissions.chatId} IS NOT NULL OR ${permissions.resource} IS NULL THEN '{}' ELSE json_object('resource', ${permissions.resource}) END
-    )
-    WHEN 'app' THEN json_patch(
-      json_object('appId', ${permissions.objectId}),
-      CASE WHEN ${permissions.resource} IS NULL THEN '{}' ELSE json_object('function', ${permissions.resource}) END
-    )
-    WHEN 'workflow' THEN json_object('workflowId', ${permissions.objectId})
-    -- 'platform': no ID.
-    ELSE '{}'
-  END
-)`;
-
-/**
- * The statements revoking, for `by`, every permission row `held` finds,
- * each audited as `permission.revoked`, from the rows the batch itself
- * finds, so none is revoked unaudited, whenever it landed.
- */
-const revokedWhere = (
+export const revokedWith = (
   db: DrizzleD1Database,
   by: Acting,
-  held: SQL | undefined
+  triggers: SQL
 ): [BatchItem<"sqlite">, BatchItem<"sqlite">] => {
+  const held = and(
+    eq(permissions.subjectType, "trigger"),
+    sql`${permissions.subjectId} IN (${triggers})`,
+    ne(permissions.status, "revoked")
+  );
   const now = new Date();
   const eventId = eventIdSql(crypto.randomUUID());
   const event = sql`json_object(
@@ -798,9 +785,16 @@ const revokedWhere = (
     'target', json_object('type', 'permission', 'id', ${permissions.id}),
     'provenance', json('[]'),
     'detail', json_set(
-      ${auditDetailSql},
+      -- A patch leaves out what is null: a connection's whole, no resource.
+      json_patch(
+        json_object('subjectType', ${permissions.subjectType}, 'subjectId', ${permissions.subjectId}, 'objectType', ${permissions.objectType}),
+        CASE ${permissions.objectType}
+          WHEN 'connection' THEN json_object('connectionId', ${permissions.objectId}, 'resource', ${permissions.resource})
+          ELSE json_object('workflowId', ${permissions.objectId})
+        END
+      ),
       '$.actions', ${joined(permissions.actions)},
-      '$.binding', CASE WHEN ${permissions.chatId} IS NULL THEN ${permissions.binding} END
+      '$.binding', ${permissions.binding}
     )
   )`;
   return [
@@ -820,27 +814,6 @@ const revokedWhere = (
       .where(held),
   ];
 };
-
-/**
- * The statements revoking, for `by`, every permission that isn't revoked
- * yet of the triggers `triggers` finds (SQL rows of their IDs), for the
- * batch that deletes them (triggers-deleted.ts), each audited
- * (`revokedWhere`).
- */
-export const revokedWith = (
-  db: DrizzleD1Database,
-  by: Acting,
-  triggers: SQL
-): [BatchItem<"sqlite">, BatchItem<"sqlite">] =>
-  revokedWhere(
-    db,
-    by,
-    and(
-      eq(permissions.subjectType, "trigger"),
-      sql`${permissions.subjectId} IN (${triggers})`,
-      ne(permissions.status, "revoked")
-    )
-  );
 
 /**
  * That `userId` is in each of `teams` now, a team of this organization,

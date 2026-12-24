@@ -1,4 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { TargetCall } from "@grasp-os/shared/rpc-target";
 import { drizzle } from "drizzle-orm/d1";
@@ -239,13 +240,7 @@ const argsHash = async (args: readonly unknown[]): Promise<string> => {
   } catch {
     return crypto.randomUUID();
   }
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(text)
-  );
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
+  return await sha256Hex(text);
 };
 
 /**

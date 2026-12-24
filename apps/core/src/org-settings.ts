@@ -3,6 +3,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
 import {
   billingSettingsSchema,
+  memberTeammatesSettingsSchema,
   noBilling,
   orgSettingsErrors,
   staffAccessDefault,
@@ -63,9 +64,9 @@ interface Kind<T> {
     | "org_settings.member_teammates_invalid";
 }
 
-const memberCreation: Kind<{ on: boolean }> = {
+const memberTeammates: Kind<{ on: boolean }> = {
   key: "member_teammates",
-  schema: staffAccessSettingsSchema,
+  schema: memberTeammatesSettingsSchema,
   fallback: { on: true },
   unreadable: { on: false },
   invalid: "org_settings.member_teammates_invalid",
@@ -269,13 +270,13 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
   async memberTeammates() {
     return await withPerson(this.#check, async (by) => {
       requireReader(by);
-      return await readSetting(this.#env, memberCreation);
+      return await readSetting(this.#env, memberTeammates);
     });
   }
   async updateMemberTeammates(input: { on: boolean }) {
     return await withPerson(
       this.#check,
-      async (by) => await saveSetting(this.#env, by, memberCreation, input)
+      async (by) => await saveSetting(this.#env, by, memberTeammates, input)
     );
   }
   async billing(): Promise<BillingSettings> {
