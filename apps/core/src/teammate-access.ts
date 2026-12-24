@@ -140,6 +140,7 @@ export interface Row {
   starter: Public["starter"];
   hue: Public["hue"];
   shape: Public["shape"];
+  variant: Public["variant"];
   owner_name: string | null;
   backup_name: string | null;
   calendar: number;
@@ -167,6 +168,7 @@ export const publicOf = (row: Row): Public => ({
   starter: row.starter,
   hue: row.hue,
   shape: row.shape,
+  variant: row.variant,
   ownerName: row.owner_name,
   offersTimes:
     row.starter === "demos" && row.state === "active" && !!row.calendar,
@@ -647,6 +649,7 @@ export const createProfile = async (
           role: setup.role,
           hue: setup.hue,
           shape: setup.shape,
+          variant: setup.variant,
           starter: setup.starter,
           outsideMail: setup.outsideMail,
           erasureFloor: 0,
@@ -763,7 +766,7 @@ export const changeProfile = async (
   if (backupId !== null && backupId === ownerId) {
     return refuse("invalid");
   }
-  const { name, role, hue, shape, outsideMail } =
+  const { name, role, hue, shape, variant, outsideMail } =
     "profile" in input
       ? input.profile
       : { ...row, outsideMail: row.outside_mail };
@@ -774,6 +777,7 @@ export const changeProfile = async (
       role === row.role,
       hue === row.hue,
       shape === row.shape,
+      variant === row.variant,
       outsideMail === row.outside_mail,
       state === row.state,
       ownerId === row.owner_id,
@@ -803,6 +807,7 @@ export const changeProfile = async (
         role,
         hue,
         shape,
+        variant,
         outsideMail,
         generation: input.generation + 1,
         updatedAt: Date.now(),
@@ -887,6 +892,7 @@ export const eraseProfile = async (
           name: null,
           hue: null,
           shape: null,
+          variant: null,
           role: null,
           starter: null,
           outsideMail: null,

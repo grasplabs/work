@@ -916,6 +916,8 @@ export class ChatSession extends ConversationObject {
       {
         ...soul.data,
         ...look,
+        // Of the shapes drawn by hand (soul-card.tsx `lookFrom`).
+        variant: null,
         outsideMail: "review",
         key: `chat:${this.ctx.id.toString()}:${messageId}`,
       },

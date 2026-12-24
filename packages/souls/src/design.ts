@@ -20,6 +20,10 @@ const souls = {
   hex: "drift",
   cloud: "puff",
   drop: "bud",
+  // Not drawn here yet: the nearest there is stands in.
+  mountain: "puff",
+  egg: "peach",
+  square: "kite",
 } as const satisfies Record<Shape, LookName>;
 
 /** Each hue from its light to its shade. */
