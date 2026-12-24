@@ -149,7 +149,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await page.getByRole("link", { name: "Open Ada’s page" }).click();
   await expect(page).toHaveURL(/teammates\?item=tm_/u);
   // It is given work in its chat, by a press on it anywhere.
-  await main.getByRole("button", { name: "Give Ada one" }).click();
+  await main.getByRole("button", { name: "Chat with Ada" }).click();
   await expect(page).toHaveURL(/chats\//u);
   await main.getByRole("link", { name: "Back to Souls" }).click();
   await expect(line.getByRole("link", { name: /^Ada/u })).toBeVisible();

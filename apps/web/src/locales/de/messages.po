@@ -2935,6 +2935,10 @@ msgctxt "a workflow step"
 msgid "A Soul"
 msgstr "Ein Soul"
 
+#: src/teammates/overview.tsx
+msgid "A Soul is a teammate with one job, such as answering customers’ questions. It writes the replies, and nothing goes out before you have checked it."
+msgstr "Ein Soul ist ein Teammitglied mit einer Aufgabe, zum Beispiel Kundenfragen beantworten. Er schreibt die Antworten, und nichts geht raus, bevor du es geprüft hast."
+
 #: ../research/client/interview.tsx
 msgid "A spoken interview about your work"
 msgstr "Ein mündliches Interview über deine Arbeit"
@@ -12296,10 +12300,6 @@ msgstr "Gib {name} die Frage eines Kunden. {name} sucht die Antwort und schreibt
 #: src/teammates/soul-does.ts
 msgid "Give {name} a request for a demo. It finds free times and writes the reply."
 msgstr "Gib {name} eine Demo-Anfrage. {name} findet freie Termine und schreibt die Antwort."
-
-#: src/teammates/soul-page.tsx
-msgid "Give {name} one"
-msgstr "{name} eine Aufgabe geben"
 
 #: src/teammates/details.tsx
 msgid "Give {name} to {whom}?"

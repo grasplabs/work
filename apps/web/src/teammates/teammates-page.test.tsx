@@ -2261,6 +2261,15 @@ describe("teammates", () => {
     });
   });
 
+  it("says what a Soul is to someone who has none", async () => {
+    const none = fakeCore();
+    none.teammates.list = async () => await Promise.resolve(listOf([]));
+    await open(none, "");
+    await until(() => {
+      expect(pageText()).toContain("A Soul is a teammate with one job");
+    });
+  });
+
   it("shows Get to know them for someone without a Soul of their own and exposes its list role", async () => {
     const core = fakeCore();
     const theirs = ["Mila", "Otis", "Noor"].map((name, n) => another(n, name));

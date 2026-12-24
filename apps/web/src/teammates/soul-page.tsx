@@ -182,12 +182,9 @@ const useKnows = (
   return lines;
 };
 
-const useAbilities = (
-  teammate: OpenTeammate,
-  { busy, chatWith }: ReturnType<typeof useChatWith>
-) => {
+const useAbilities = (teammate: OpenTeammate) => {
   const { t } = useLingui();
-  const { teammateId, name, rights } = teammate;
+  const { teammateId, rights } = teammate;
   const kind = useJobOf(teammate);
   const core = useCore();
   const skills = useKept(core, skillsInChat);
@@ -213,20 +210,8 @@ const useAbilities = (
     },
   }[kind];
   let jobFoot: ReactNode;
-  if (canBeAsked(teammate)) {
-    jobFoot = (
-      <button
-        disabled={busy}
-        onClick={() => {
-          void chatWith(teammate);
-        }}
-        type="button"
-        {...stylex.props(wordsButton)}
-      >
-        <Trans>Give {name} one</Trans>
-      </button>
-    );
-  } else if (rights.includes("threads")) {
+  // Who can give it work has its chat at the top of the page.
+  if (rights.includes("threads") && !canBeAsked(teammate)) {
     jobFoot = (
       <Link
         search={{ item: teammateId, view: "work" }}
@@ -530,20 +515,18 @@ export const SoulPage = ({
   others: ReactNode;
 }) => {
   const { t } = useLingui();
-  const chats = useChatWith();
-  const { busy, chatWith } = chats;
+  const { busy, chatWith } = useChatWith();
   const { shown, show } = usePagePanelShown();
   const { name, role, rights, ownerId, ownerName, shared, management } =
     teammate;
   const lead = useDoes(teammate, ownerId === you);
   const knows = useKnows(teammate, playbook, playbookUnread);
-  const abilities = useAbilities(teammate, chats);
+  const abilities = useAbilities(teammate);
   const routines = useRoutines(teammate);
   const apps = useApps(teammate, () => {
     show(true);
   });
-  const asks = rights.includes("assign");
-  const talks = asks && canBeAsked(teammate);
+  const talks = canBeAsked(teammate);
   const seesWork = rights.includes("threads");
   const about = shared?.description ?? role;
   return (

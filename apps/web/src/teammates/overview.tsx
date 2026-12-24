@@ -40,6 +40,13 @@ const styles = stylex.create({
     gap: { default: space["12"], [media.maxSm]: space["8"] },
     paddingBlockStart: { default: space["5"], [media.maxSm]: space["2"] },
   },
+  first: {
+    margin: 0,
+    marginInline: "auto",
+    maxWidth: "27rem",
+    textAlign: "center",
+    textWrap: "balance",
+  },
 });
 
 /** What waits to be checked, as the frame last read it. */
@@ -301,6 +308,15 @@ export const Overview = ({
         }}
       />
       <div {...stylex.props(look.stack, styles.parts)}>
+        {own.length === 0 && whole ? (
+          <p {...stylex.props(look.muted, styles.first)}>
+            <Trans>
+              A Soul is a teammate with one job, such as answering customers’
+              questions. It writes the replies, and nothing goes out before you
+              have checked it.
+            </Trans>
+          </p>
+        ) : null}
         <Ready waiting={{ ...waiting, items: ready }} you={you} />
         {own.length === 0 && moreMine === null ? null : (
           <QuietSection
