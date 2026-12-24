@@ -94,7 +94,7 @@ import { unended } from "./workflows/runs.ts";
 // its queries `run` and `canStart`, read here as any of its queries is,
 // live or not (`readRun`, `mayStartNow`, through
 // workflow-reference-queries.ts). All of these are a person's page's
-// alone (app-functions.ts, `FunctionCallOptions.page`): an agent's, a
+// alone (app-functions.ts, `callPageFunction`): an agent's, a
 // Code Mode run's or the App's own server code's call of them names no
 // function (`function.not_found`), and a preview's is its side effect (`app.preview_side_effect`). Threat
 // model on GRA-626, and how each is closed:

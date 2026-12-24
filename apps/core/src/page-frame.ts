@@ -1986,7 +1986,7 @@ const moduleHeaders = {
  * Who asks for a module of the App's address (app-hosts.ts). `ask` is
  * asked before anything is read from storage for the asker: `refused`
  * when they may not load the App's modules there, `limited` when they ask
- * more than they may (`AppHost.admitRequest`), else where `from` stands,
+ * more than they may (`App.admitRequest`), else where `from` stands,
  * `served` for none, read with who asks in one read. `mayDrop` says
  * whether one more file found gone or not as core staged it may let go
  * of the manifest standing for it now: counted, so asking for files that

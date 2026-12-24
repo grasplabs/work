@@ -58,6 +58,7 @@ import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, RunOrigin } from "./function-host.ts";
 import { checkedValue, isWorkflowMutationPath } from "./page-workflows.ts";
 import { functionProblem } from "./preview-reports.ts";
+import { remember } from "./recent-cache.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import {
@@ -158,26 +159,6 @@ export interface DraftRun {
   /** The stable IDs its definition gives its schema (app-definition.ts). */
   readonly ids: SchemaIds;
 }
-
-/**
- * Keeps `value` under `key` in `cache` as the most recently used, the
- * least recently used dropped past `max`.
- */
-const remember = <V>(
-  cache: Map<string, V>,
-  max: number,
-  key: string,
-  value: V
-): void => {
-  cache.delete(key);
-  cache.set(key, value);
-  if (cache.size > max) {
-    const [oldest] = cache.keys();
-    if (oldest !== undefined) {
-      cache.delete(oldest);
-    }
-  }
-};
 
 /**
  * The most sealed drafts one isolate keeps: each holds its App's modules

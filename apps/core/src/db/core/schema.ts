@@ -1582,8 +1582,8 @@ export const appVersions = sqliteTable(
      * built, sealed and its tests passed (src/app-publish.ts): the version
      * counts as published only while a release with this hash is stored
      * (src/apps.ts, `publishedSql`), so one deleted, by whatever release of
-     * core, or sealed again, is published again. Null until it is, and
-     * cleared when its publish is refused. With `picture`, the only column
+     * core, or sealed again, is published again. Null until it is; a
+     * refused publish leaves it as it was. With `picture`, the only column
      * of a version that changes.
      */
     publishedManifestHash: text("published_manifest_hash"),

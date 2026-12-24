@@ -27,6 +27,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { buildGeneratedWorkflow, withinBuildWait } from "./builds.ts";
 import { workflowResourceVersions } from "./db/core/schema.ts";
+import { recall, remember } from "./recent-cache.ts";
 import {
   artifactKey,
   generationsOf,
@@ -553,13 +554,7 @@ const loadArtifacts = async (
     // A load that ran on past being taken for abandoned keeps what is
     // there already: the same build, as the hash is the same.
     if (!verified.has(hash)) {
-      verified.set(hash, loaded);
-      if (verified.size > verifiedMax) {
-        const [oldest] = verified.keys();
-        if (oldest !== undefined) {
-          verified.delete(oldest);
-        }
-      }
+      remember(verified, verifiedMax, hash, loaded);
     }
     return loaded;
   });
@@ -577,7 +572,7 @@ const loadSealedBuild = async (
     throw corrupt(id, version, "manifest");
   }
   requireSeal(row.sealId);
-  const kept = verified.get(hash);
+  const kept = recall(verified, hash);
   if (kept !== undefined) {
     return kept;
   }
@@ -609,7 +604,7 @@ export const loadRunVersion = async (
   const contract = await readContract(row);
   return {
     build:
-      verified.get(manifest) ??
+      recall(verified, manifest) ??
       (await loadArtifacts(env, workflow, version, manifest, build)),
     output: JSON.stringify(contract.returns),
   };

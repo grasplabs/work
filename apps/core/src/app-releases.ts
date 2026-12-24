@@ -106,6 +106,7 @@ import {
   preloadAddresses,
 } from "./page-frame.ts";
 import type { PublishedPages, SealedPages } from "./page-frame.ts";
+import { recall, remember } from "./recent-cache.ts";
 import {
   releaseRevocationRead,
   releaseRevocationSql,
@@ -897,7 +898,7 @@ export const releaseFrom = async (
   // revoked as malware since), nothing of it loads.
   requireInForceIn(rows[0]);
   const { manifest, hash } = await manifestFrom(key, rows, pinned);
-  const warm = verified.get(hash);
+  const warm = recall(verified, hash);
   const kept =
     warm ??
     (await sharedRun(
@@ -915,13 +916,7 @@ export const releaseFrom = async (
         // A load that ran on past being taken for abandoned keeps what is
         // there already: the same release, as the hash is the same.
         if (!verified.has(hash)) {
-          verified.set(hash, loaded);
-          if (verified.size > verifiedMax) {
-            const [oldest] = verified.keys();
-            if (oldest !== undefined) {
-              verified.delete(oldest);
-            }
-          }
+          remember(verified, verifiedMax, hash, loaded);
         }
         return loaded;
       }
