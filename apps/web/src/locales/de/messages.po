@@ -28588,7 +28588,7 @@ msgstr "Diese Änderung würde Workflows beschädigen, die diese App nutzen. Bit
 
 #: src/teammates/use-change.ts
 msgid "This changed in the meantime. Check it and try again."
-msgstr "Das hat sich inzwischen geändert. Prüfen Sie es und versuchen Sie es noch einmal."
+msgstr "Das hat sich inzwischen geändert. Prüfe es und versuche es noch einmal."
 
 #: src/error-words.ts
 msgid "This changed in the meantime. Load the page again."
@@ -28600,7 +28600,7 @@ msgstr "Das hat sich gerade geändert. Lies es noch einmal, bevor du es sendest.
 
 #: src/teammates/details.tsx
 msgid "This changed since you began. Saving puts your text in its place, and keeps the other under Earlier versions."
-msgstr "Das hat sich geändert, seit Sie begonnen haben. Beim Speichern tritt Ihr Text an seine Stelle, der andere bleibt unter „Frühere Versionen“."
+msgstr "Das hat sich geändert, seit du begonnen hast. Beim Speichern tritt dein Text an seine Stelle, der andere bleibt unter „Frühere Versionen“."
 
 #: src/settings/chat-accounts.tsx
 msgid "This chat account is linked to someone else. They need to unlink it first."
