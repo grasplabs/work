@@ -507,7 +507,7 @@ describe("a routine", slow, () => {
     });
   });
 
-  it("says that it asks its person something back", async () => {
+  it("says that it asks its person something back, though they looked", async () => {
     const ann = await member(idp);
     await fakeProvider(
       toolStep("askQuestions", {
@@ -520,10 +520,14 @@ describe("a routine", slow, () => {
         ],
       })
     );
-    await routineOf(ann);
+    const { chats } = await routineOf(ann);
     await own(ann).askRoutines(Date.now() + 2 * day);
+    const asked = await told(ann);
+    const [chat] = await chats();
+    await ann.api.chats.markRead(chat?.id ?? "");
 
-    await expect(told(ann)).resolves.toMatchObject({ state: "asks" });
+    expect(asked).toMatchObject({ state: "asks" });
+    await expect(homeOf(ann)).resolves.toStrictEqual([asked]);
   });
 
   it("skips a time its Soul is paused, says so, and switches itself off after three", async () => {

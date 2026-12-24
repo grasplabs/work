@@ -18996,6 +18996,10 @@ msgstr "Cuando el equipo de Grasp haya planificado el día contigo"
 msgid "Once it has a version, it can be copied."
 msgstr "En cuanto tenga una versión, se puede copiar."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Once the whole company has this skill, a Soul may tell a customer the lines that start with > word for word. The rest it says in its own words."
+msgstr "Cuando toda la empresa tenga esta skill, un Soul podrá decirle a un cliente las líneas que empiezan por > palabra por palabra. El resto lo dice con sus propias palabras."
+
 #: src/brain/opportunity-assessments.tsx
 msgid "Once you publish an improved version, you can track its runs here apart from version {linked}."
 msgstr "Cuando publiques una versión mejorada, podrás seguir sus ejecuciones aquí por separado de la versión {linked}."
@@ -24941,6 +24945,10 @@ msgstr "Skill"
 msgctxt "a skill's miniature sheet"
 msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
+
+#: src/teammates/sources.tsx
+msgid "Skill: {name}"
+msgstr "Skill: {name}"
 
 #: src/brain/skills-page.tsx
 #: src/chat/mentions.tsx
