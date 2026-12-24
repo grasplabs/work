@@ -89,14 +89,15 @@ export const rolesOf = (by: Identity) => ({
   },
 });
 
-/** A permission `by` asks for and `admin` grants. */
+/** A permission `by` asks for and `admin` grants, for `version` alone when given. */
 export const granted = async (
   by: Identity,
   admin: Identity,
-  request: PermissionRequest
+  request: PermissionRequest,
+  version: number | null = null
 ): Promise<string> => {
   const asked = await requestPermission(env, by, request, rolesOf(by));
-  await grantPermission(env, admin, asked.id, { version: null });
+  await grantPermission(env, admin, asked.id, { version });
   return asked.id;
 };
 
