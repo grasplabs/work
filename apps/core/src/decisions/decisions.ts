@@ -206,7 +206,6 @@ const answerSchema = z.strictObject({
 
 const notFound = () => decisionErrors.create("decision.not_found");
 
-/** The audit entry of something that happened to a decision. */
 /**
  * Where a person answered when not on the decision's own page: on one of
  * App `app`'s pages. The audit log names that App, an independent run's
@@ -220,6 +219,7 @@ export interface PageVia {
 const viaDetail = (via: PageVia | undefined): Record<string, string> =>
   via === undefined ? {} : { via: "page", app: via.app };
 
+/** The audit entry of something that happened to a decision. */
 const decisionEntry = (
   actor: AuditActor,
   action: `workflow.decision.${string}`,

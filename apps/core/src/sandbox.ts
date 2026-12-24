@@ -6,10 +6,11 @@ import { isolateBase } from "@grasp-os/shared/runtime";
  * preview.ts; and its workflows, workflows/sealed-isolate.ts): no network, no
  * importable env, and a CPU limit per call, enforced by Cloudflare's
  * runtime (a busy loop ends there; memory is the runtime's limit per
- * isolate). Plain workerd (tests, local development, on-prem) doesn't
- * enforce `cpuMs`, so there a busy loop holds its process until it ends:
- * the on-prem guard is GRA-449, as for Code Mode (code-mode.ts). Its env
- * is only what its loader gives it.
+ * isolate). Plain workerd (tests, local development) doesn't enforce
+ * `cpuMs`, so there a busy loop holds its process until it ends. On-prem
+ * each call runs in a session whose supervisor ends its process at the
+ * same limit (sandbox-session.ts). Its env is only what its loader gives
+ * it.
  */
 export const sandbox = {
   ...isolateBase,

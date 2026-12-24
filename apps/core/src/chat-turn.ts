@@ -418,7 +418,8 @@ const buildsIn = ({
  * theirs that no thread others share is in.
  * Their own chat in Grasp, and their direct message on a chat app (their
  * one chat there, `thread` null), which only a message the platform
- * itself names one-to-one reaches (`askThrough`, place `direct`): the
+ * itself names one-to-one reaches (channel-conversation.ts, place
+ * `direct`): the
  * person and the agent alone (GRA-1821, decided 15 November 2026: the
  * agent there behaves as in their own chat in Grasp). The chat
  * app keeps that answer too, where its admins and compliance exports

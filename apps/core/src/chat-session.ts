@@ -386,14 +386,6 @@ export class ChatSession extends ConversationObject {
   /** Whether something changed while the flush timer ran, or a flush. */
   #flushAgain = false;
 
-  /**
-   * The messages that read otherwise since this object started (an
-   * erasure withheld them, or a result shown withheld is readable again),
-   * each by the count it last changed at (`#replacedSeq`): each follower
-   * is sent those it has, as they read as it goes, and keeps the count it
-   * got to (`ChatUpdates.replacedThrough`). Never cleared, so no follower
-   * misses one another's flush sent; one message is in it once.
-   */
   /** What waits as read last (`#waitsNow`), at which count of changes (`null`: stale), and failed reads in a row. */
   readonly #waits: {
     held: number | null;
@@ -403,7 +395,16 @@ export class ChatSession extends ConversationObject {
     logged?: string;
   } = { held: null };
 
+  /**
+   * The messages that read otherwise since this object started (an
+   * erasure withheld them, or a result shown withheld is readable again),
+   * each by the count it last changed at (`#replacedSeq`): each follower
+   * is sent those it has, as they read as it goes, and keeps the count it
+   * got to (`ChatUpdates.replacedThrough`). Never cleared, so no follower
+   * misses one another's flush sent; one message is in it once.
+   */
   readonly #replaced = new Map<number, number>();
+
   #cardsThrough: number | undefined;
   #cards = new Map<number, string>();
   #warned = false;

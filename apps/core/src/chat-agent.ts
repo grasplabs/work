@@ -802,42 +802,7 @@ const maskSkillArguments = (
   };
 };
 
-/**
- * pi's edits that keep `withheld`'s runs out of `view`, the context as the
- * model reads it now, each replacing what one entry gives the model: the
- * result of each run in it, a code step's or a part of a run's (`runPart`:
- * a recall, a decided write's answer), read as a note, and so is
- * everything the model wrote after it in its turn, which may repeat what
- * it read, up to the next question. A notice steered in
- * mid-turn ends no turn. Nor does a question that comes before the model
- * wrote anything after what was read (a stop, then "Did it go?"; a note
- * of a decided write before the person's next message): the first answer
- * it writes then read it too. Each call keeps its ID and its result; the
- * person's words stay as they are. The note never says what was read,
- * from where or how long it was. An entry already read so gets none.
- * A response that only calls tools answers nothing: the model answers
- * once it read their results. `cut` are the runs read before pi's
- * summary's cut (`cutRuns`): one withheld read earlier in the turn the
- * context starts in notes the turn's rest, and one the model wrote no
- * answer after yet notes its first answer, whatever question came first.
- *
- * And the summary pi made at the context's head, once a run in `added`
- * has no entry in the context: that run's result came before the
- * summary's head, so the summary may say what it read. Each run has one
- * entry at most: a decided write's answer is a run of its own, which
- * rests on all its step's run read (`ChatCodeRuns.keepHeldAnswer`). It reads as
- * {@link withheldSummary} instead, and the context goes on from what pi
- * kept after it. A summary made after a run was withheld read it as a
- * note (pi summarizes the context as edited), so only `added`, the runs
- * withheld now, count. One that left no result in the chat counts too.
- *
- * When a run is newly withheld (`added`), any later turn's assistant reply
- * (and tool result) written while that run was still visible to the model
- * may have copied or paraphrased it, so those replies are withheld too once
- * as part of the same commit. Replies written in turns after the commit
- * never saw the run and stay intact. Nothing is withheld for a run that
- * recorded no source.
- */
+/** Where `editsFor` is in the context, as it goes through its messages. */
 interface EditState {
   after: boolean;
   unanswered: boolean;
@@ -882,6 +847,42 @@ const editMessage = (
   return maskSkillArguments(message, skillCalls);
 };
 
+/**
+ * pi's edits that keep `withheld`'s runs out of `view`, the context as the
+ * model reads it now, each replacing what one entry gives the model: the
+ * result of each run in it, a code step's or a part of a run's (`runPart`:
+ * a recall, a decided write's answer), read as a note, and so is
+ * everything the model wrote after it in its turn, which may repeat what
+ * it read, up to the next question. A notice steered in
+ * mid-turn ends no turn. Nor does a question that comes before the model
+ * wrote anything after what was read (a stop, then "Did it go?"; a note
+ * of a decided write before the person's next message): the first answer
+ * it writes then read it too. Each call keeps its ID and its result; the
+ * person's words stay as they are. The note never says what was read,
+ * from where or how long it was. An entry already read so gets none.
+ * A response that only calls tools answers nothing: the model answers
+ * once it read their results. `cut` are the runs read before pi's
+ * summary's cut (`cutRuns`): one withheld read earlier in the turn the
+ * context starts in notes the turn's rest, and one the model wrote no
+ * answer after yet notes its first answer, whatever question came first.
+ *
+ * And the summary pi made at the context's head, once a run in `added`
+ * has no entry in the context: that run's result came before the
+ * summary's head, so the summary may say what it read. Each run has one
+ * entry at most: a decided write's answer is a run of its own, which
+ * rests on all its step's run read (`ChatCodeRuns.keepHeldAnswer`). It reads as
+ * {@link withheldSummary} instead, and the context goes on from what pi
+ * kept after it. A summary made after a run was withheld read it as a
+ * note (pi summarizes the context as edited), so only `added`, the runs
+ * withheld now, count. One that left no result in the chat counts too.
+ *
+ * When a run is newly withheld (`added`), any later turn's assistant reply
+ * (and tool result) written while that run was still visible to the model
+ * may have copied or paraphrased it, so those replies are withheld too once
+ * as part of the same commit. Replies written in turns after the commit
+ * never saw the run and stay intact. Nothing is withheld for a run that
+ * recorded no source.
+ */
 const editsFor = (
   view: ContextView,
   withheld: ReadonlySet<string>,
