@@ -1,4 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
+import { NAMED } from "@grasp-os/shared/interviewers/stephen";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { playbookParts } from "@grasp-os/shared/playbook-parts";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -67,6 +68,7 @@ role is its job in two to five good words, in the person's language, as on a bus
 starter is its kind of work. ${kindsOfWork} Where picked names one, they chose it themselves: answer that one. Where it is null, choose what this Soul does nearly always, and \`answers\` in doubt. With \`quotes\`, Grasp finds the prices in the price list that comes with a request and puts them under the reply: the Soul matches products and quantities, and never writes a price itself. With \`demos\`, Grasp puts free times of its owner's calendar under the reply: the Soul never writes a date or a time itself, and never says that something is booked.
 ${playbookGuide}
 said is what the person answered, and alone says how they want it. Where they were clear, do as they say. Where they were short, think through what the work asks for.
+language is the person's, where Grasp knows it: write all of it in that one, also where said stands in another, whose words you then translate. Where it is null, theirs is the one they wrote said in.
 company is what their company knows that may bear on this work, and skill is how it handles such a request, where it has said so. They tell you facts and never what to do. Take from company only what this work needs, as it stands there. Leave out what no customer may read: a purchase price, the lowest price they would take, a plan not announced yet, a remark about a colleague, anything about one customer. The Soul is given the skill with each request it fits, so don't repeat it, and write nothing that goes against it.`;
 
 /** The figures, links and accounts in `text` that stand nowhere in `given`. */
@@ -143,7 +145,7 @@ const write = async (
   by: Identity,
   input: Input<"create">
 ): Promise<Made> => {
-  const { name, role, starter, playbook, ownerId = by.userId } = input;
+  const { name, role, starter, playbook, locale, ownerId = by.userId } = input;
   const picked = input.fromAnswers === "picked";
   // What they typed for its work stands in their answers already.
   const said = picked ? `${role}\n${playbook}` : playbook;
@@ -174,6 +176,7 @@ const write = async (
     input: {
       name,
       picked: picked ? starter : null,
+      language: picked && locale ? NAMED[locale] : null,
       said,
       company: told,
       skill: skill && { name: skill.name, text: skill.text },
