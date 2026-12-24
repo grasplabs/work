@@ -775,15 +775,12 @@ export const candidateRunFor = async (
   // they were never recorded (`endedRunResultWithheld`, GRA-1996), its
   // status and times shown.
   if (
-    await endedRunResultWithheld(
-      env,
-      {
-        runId: row.id,
-        workflowId: row.workflowResourceId,
-        principal: row.principalId,
-      },
-      row.stateHash
-    )
+    await endedRunResultWithheld(env, {
+      runId: row.id,
+      workflowId: row.workflowResourceId,
+      principal: row.principalId,
+      stateHash: row.stateHash,
+    })
   ) {
     return {
       ...run,
