@@ -784,8 +784,8 @@ export type FullVerification = {
 
 /**
  * The audit log, over `/rpc`, for admins only. Every search that returns
- * records, every first page of a search, every export, and every
- * verification that finishes or finds a break is itself recorded in the log.
+ * records, every first page of a search, and every verification that finishes
+ * or finds a break is itself recorded in the log.
  */
 export interface AuditApi {
   /** The events that match `filter`, newest first, from before `before`. */
@@ -826,6 +826,7 @@ export interface AuditRetention {
  * or `csv`) and the filter's fields as query parameters, on their session
  * cookie. It holds every event that matches the filter, oldest first, up to
  * the head the log had when the export began, written to disk as it arrives.
+ * Every export is itself recorded in the log.
  *
  * `json`: one document, `{ exportedAt, filter, chain, records,
  * recordCheck, lastFullVerification, openObligations }`. `chain` is the
