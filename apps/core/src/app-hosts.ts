@@ -883,7 +883,7 @@ const enterResponse = async (
 // App with charts, tables and PDFs: 35 and more), each MAC-signed by core,
 // before the first read of who asks is kept, and across isolates. Were
 // each counted as one of the person's requests of the App's pages
-// (`AppHost.admitRequest`, a burst of `browserRequestBurst`), those past
+// (`App.admitRequest`, a burst of `browserRequestBurst`), those past
 // it would be refused as asking too much, and the App break as it opens.
 // So a user not known to be refused on this host reads who asks uncounted,
 // up to `callerCheckConcurrency` concurrent reads in this isolate (without
@@ -1197,7 +1197,7 @@ type AppHostStub = ReturnType<typeof appHost>;
 /** Counts one ask of `userId`'s of the App: whether it may go on. */
 type Admit = (host: AppHostStub, userId: string) => Promise<boolean>;
 
-/** A request of the person's of the App's pages (`AppHost.admitRequest`). */
+/** A request of the person's of the App's pages (`App.admitRequest`). */
 const admitRequest: Admit = async (host, userId) =>
   await host.admitRequest(userId);
 
@@ -1725,7 +1725,7 @@ const recordGateChecks = (
 };
 
 /**
- * Whether an uncached check must charge `AppHost.admitRequest` before
+ * Whether an uncached check must charge `App.admitRequest` before
  * reading D1: `admitFirst` (unrecognized `/_app/*` path), this user was
  * found refused on this host recently, its asker probed an unserved asset,
  * or either reads too many at once. `refresh` extends any held refusal or
@@ -1764,7 +1764,7 @@ const upfrontAdmit = (
  * stands (`ModuleGate`), each kept a moment once it passed
  * (`moduleChecks`): read in one batch, so one round trip at most, as
  * `callerAt` decides it and as `fileStatusRead` says. A read of who
- * asks is counted (`AppHost.admitRequest`) only for a user found
+ * asks is counted (`App.admitRequest`) only for a user found
  * refused recently, for unrecognized `/_app/*` paths (`admitFirst`), or
  * once it is found refused; each drop, and an unserved asset, always.
  */

@@ -29,7 +29,7 @@ export const mailSha256Header = "x-grasp-mail-sha256";
 export const mailSizeHeader = "x-grasp-mail-size";
 /** When the sender signed it, ISO 8601. */
 export const mailSentAtHeader = "x-grasp-mail-sent-at";
-/** The signature: lowercase hex HMAC-SHA256 of `mailSigned`. */
+/** The signature: lowercase hex HMAC-SHA256 of what `signed` makes. */
 export const mailSignatureHeader = "x-grasp-mail-signature";
 
 /** Every header the ingress reads, which the router never forwards from the public. */

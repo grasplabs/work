@@ -890,7 +890,7 @@ const majorOf = (version: string): bigint => {
 
 /**
  * The first contract version a workflow named `name` may publish: 1.0.0, or, under a released name, the major
- * version past every one its earlier holders published (`versionTaken`).
+ * version past every one its earlier holders published.
  */
 export const firstFreeVersion = async (
   env: Env,
@@ -2840,7 +2840,7 @@ const namedBySchema = z.object({
  * the unique index skips it (migration 0107). Its contract keys never
  * resolve again, to it or to another: a workflow may not publish a
  * semantic version a released workflow of its name published
- * (`versionTaken`), so `workspace/<name>/<semver>` never
+ * (`firstFreeVersion`), so `workspace/<name>/<semver>` never
  * names two workflows, and nobody's draft binds the newcomer by naming an
  * old key.
  */

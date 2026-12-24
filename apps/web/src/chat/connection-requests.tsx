@@ -197,7 +197,7 @@ export const ConnectionRequests = ({
   chatId: string;
   sourceNames: ReadonlyMap<string, SourceName>;
   requests: ChatWaitsPart<ChatConnectionRequest[]> | undefined;
-  /** The pause the chat's answers share (`WaitingForYou`): each decision here holds them all. */
+  /** The pause the chat's answers share (`useAnswersPause`): each decision here holds them all. */
   pause: AnswersPause;
 }) => {
   const { t } = useLingui();

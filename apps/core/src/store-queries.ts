@@ -1697,7 +1697,7 @@ const searchMatches = (
   // choose them: a count of every match would tell how often a word
   // stands in rows they can't see. The owner too, as the index may not
   // narrow to them: a version pinned to a search index installed before
-  // its table became the owner's (store-host.ts, `underContractRules`).
+  // its table became the owner's.
   const scoped = scopeTerms(table, scope);
   requireSearchable(
     sql.on(table.name),

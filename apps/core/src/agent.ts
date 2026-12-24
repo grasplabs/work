@@ -1134,7 +1134,7 @@ export const resultRunId = (message: Message): string | undefined => {
  * dropped, each call kept with its ID and name (so every call still has
  * its result) and a note for its code. Only ever a response of an earlier
  * turn, which the provider takes without its thinking: one of the turn
- * under way stops the turn instead (`readsUnderWay`).
+ * under way stops the turn instead.
  */
 export const withheldAssistant = (
   message: AssistantMessage

@@ -118,7 +118,7 @@ import {
 // holding them there would put the compiler in every process of the pool
 // (App code's too), and tie the supervisor to the release's build output.
 // Core hands a program over on the first call of each process that keeps
-// it (its key names its bytes: `keyOfCode`),
+// it (its key names its bytes),
 // and none of it on the calls after, as Cloudflare's Loader asks for a
 // warm isolate's code only to start it (`startAppCompiler`).
 

@@ -336,10 +336,10 @@ export interface Invocation {
   readonly observeCommit?: (generations: Record<string, number>) => void;
   /**
    * How core starts the workflows the App binds, for this call; none
-   * started without it. A workflow run's call (app-functions.ts,
-   * `runInvocationFor`) has none, so App code in a run's step starts nothing, now or after its
-   * commit (`permission.unavailable`): a start there would open a lineage of
-   * its own, past its run's nesting, descendant, active-time and host-call
+   * started without it. A workflow run's call has none, so App code in a
+   * run's step starts nothing, now or after its commit
+   * (`permission.unavailable`): a start there would open a lineage of its
+   * own, past its run's nesting, descendant, active-time and host-call
    * limits (GRA-669). Letting a run start one needs its root and depth
    * carried to the start, `admitInLineage` as it is admitted, and its attempts
    * counted on that root (quotas.ts).
@@ -502,7 +502,7 @@ const refusalKey = (version: number, refusal: UseRefusal): string =>
     refusal.errorCode,
   ]);
 
-/** What a refusal of a use carries for its evidence (`refusedUseOf`). */
+/** What a refusal of a use carries for its evidence (`refusedUses`). */
 type RefusedUse = Pick<UseRefusal, "use" | "reason">;
 
 /**

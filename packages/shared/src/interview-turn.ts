@@ -49,8 +49,7 @@ export const turnAnswerMax = 4000;
 export const sayMax = 560;
 /**
  * One turn: the conversation and what just happened. Core's notes step
- * fills it from a live conversation, without the link it came on (core's
- * `TurnAsked`).
+ * fills it from a live conversation, without the link it came on.
  */
 export const interviewTurnRequestSchema = z.strictObject({
   event: z.enum(interviewEvents),

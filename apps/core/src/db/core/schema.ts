@@ -840,7 +840,7 @@ export const directoryGroupMembers = sqliteTable(
     /**
      * When the read that last listed them in the group started: a proof
      * of the group for a reader list counts a day from it
-     * (source-readers.ts `provedGroupsOf`). 0 proves nothing.
+     * (source-readers.ts `groupsHeldBy`). 0 proves nothing.
      */
     readAt: timestamp("read_at")
       .notNull()
@@ -2000,7 +2000,7 @@ export const bindingApprovals = sqliteTable(
      * their connection's events, and when. Their consent is to this
      * approval alone: a new one has none. Only it lets connect listen
      * there and core keep what it hears (workflows/event-waits.ts
-     * `consentedSql`); set today only when the owner approves it themself
+     * `consented`); set today only when the owner approves it themself
      * (binding-approvals.ts `approveBinding`). Null for every other
      * approval.
      */
@@ -3154,13 +3154,13 @@ export const agents = sqliteTable(
     id: text().primaryKey(),
     name: text().notNull(),
     /**
-     * The name as two agents may not share it (`agentNameKey`): folded
+     * The name as two agents may not share it: folded
      * by core, since SQLite's `lower` folds ASCII letters alone. Written
      * with every name.
      */
     nameKey: text("name_key"),
-    // Only ever `orb-<palette>`: every write is checked against
-    // `agentInputSchema`, and migration 0353 gave each older look one.
+    // Only ever `orb-<palette>` (`faceOf`): migration 0353 gave each older
+    // look one.
     face: text().$type<AgentFace>().notNull(),
     job: text().notNull(),
     modelRole: text("model_role", { enum: modelRoles }),
@@ -3181,7 +3181,7 @@ export const agents = sqliteTable(
     ownerId: text("owner_id"),
     /**
      * When its owner offered a person's own agent to the company, for its
-     * admins to take on (agent-builder.ts, `adoptAgent`); null for none.
+     * admins to take on; null for none.
      */
     offeredAt: timestamp("offered_at"),
     madeBy: text("made_by").notNull(),
@@ -3774,7 +3774,7 @@ export const workflowResources = sqliteTable(
       .on(table.name)
       .where(sql`name_released_at IS NULL`),
     // Every read by name, released holders' included
-    // (`requireUnreleasedVersion`, `releaseWorkflowName`): the partial
+    // (`firstFreeVersion`, `releaseWorkflowName`): the partial
     // index above serves only those that say `name_released_at IS NULL`.
     index("workflow_resources_name_released").on(
       table.name,

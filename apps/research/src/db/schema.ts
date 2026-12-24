@@ -116,7 +116,7 @@ export const personaRevisions = sqliteTable(
 /**
  * Every interview, by its random ID, in the order issued (`seq`, which
  * the staff list pages by). `record_json` is the interview itself
- * (`StoredInterview`); `row_json` the staff list's row made from it, as
+ * (`Stored`, interviews.ts); `row_json` the staff list's row made from it, as
  * `row_rev` of `rowOf` made it. When each is due: deletion
  * (`expires_at`), erasure of its contact details (`contact_expires_at`)
  * and its automatic review (`review_due_at`). `recipient_email`, the

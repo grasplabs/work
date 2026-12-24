@@ -235,7 +235,7 @@ export const PackageRequests = ({
   onApproved,
 }: {
   requests: ChatWaitsPart<DependencyRequest[]> | undefined;
-  /** The pause the chat's answers share (`WaitingForYou`): each decision here holds them all. */
+  /** The pause the chat's answers share (`useAnswersPause`): each decision here holds them all. */
   pause: AnswersPause;
   /**
    * Once packages are approved: the agent's turn ended asking for them,

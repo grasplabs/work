@@ -99,8 +99,7 @@ import type { FrameLink } from "./tab-link.ts";
 // switches a page with nothing unsaved at once, and asks once first
 // when it holds unsaved edits (page-frame.tsx). Until it switches, its
 // calls name the version it opened, and core runs each only where its
-// contract is the same in the version current now, never on another
-// (core's app-functions.ts, `pinnedReference`).
+// contract is the same in the version current now, never on another.
 
 /** How long a rendered frame has to answer whether it is still the document its start loaded. */
 const stillThereMs = 2000;
