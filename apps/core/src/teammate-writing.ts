@@ -5,7 +5,7 @@ import {
   chatFilesPerQuestionMax,
   stripIgnorables,
 } from "@grasp-os/shared/chat";
-import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { sha256HexOfBytes, utf8Bytes } from "@grasp-os/shared/encoding";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -121,11 +121,10 @@ export type Proof = Omit<Answer, "asks" | "usedSlots" | "lines" | "language"> &
     /** The owner whose access found what it rests on: it goes when they do. */
     reader: string;
   };
-const bytes = (text: string) => new TextEncoder().encode(text).length;
 export const validateReferences = (files: Reference[]) => {
   let size = 0;
   for (const file of files) {
-    size += bytes(file.text);
+    size += utf8Bytes(file.text);
     if (size > 256 * 1024) {
       throw teammateErrors.create("teammate.file_limit", { name: file.name });
     }
@@ -133,7 +132,7 @@ export const validateReferences = (files: Reference[]) => {
   if (
     files.length > chatFilesPerQuestionMax ||
     files.reduce((sum, file) => sum + file.bytes, 0) > referenceBytes ||
-    bytes(JSON.stringify(files)) > 512 * 1024
+    utf8Bytes(JSON.stringify(files)) > 512 * 1024
   ) {
     refuse("invalid");
   }
