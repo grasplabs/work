@@ -595,13 +595,21 @@ describe("a part of the work another Soul does", slow, () => {
     const all = numbered(10, 13);
     const round = (from: number, count: number) =>
       together(...numbered(from, count).map((task) => asks("Finn", task)));
+    // None of the first is done before the sixth was asked.
+    const held = pausedReply(says("Done."), 3);
     await working(
       [round(10, 6), round(16, 5), round(21, 2), says("Enough.")],
-      Object.fromEntries(all.map((task) => [task, [says("Done.")]]))
+      Object.fromEntries(
+        all.map((task, at) => [task, [at < 6 ? held.reply : says("Done.")]])
+      )
     );
     const { chats } = ann.api;
     const chatId = await startChat(chats, "Do it all.");
     const tab = await openTab(chats, chatId);
+    await vi.waitFor(async () => {
+      expect(refusedOf(await askedIn(ann, chatId))).toBe(1);
+    }, soon);
+    held.release();
     await answered(tab, "Do it all.");
     const results = await askedIn(ann, chatId);
 

@@ -95,10 +95,6 @@ const checkpointSchema = z.object({
 });
 type Asked = z.infer<typeof checkpointSchema>;
 
-/** The IDs of an ask, made and kept by this name before they are used. */
-const idsKept = "asked";
-const idsSchema = z.object({ id: z.uuid(), chatId: chatIdSchema });
-
 /** The key a call sleeps on: a new one each time, as one read is used up. */
 const wakeKey = ({ id, woken }: Pick<Asked, "id" | "woken">): string =>
   `${id}:${woken}`;
@@ -275,11 +271,12 @@ export const askSoul = (
     execute: async (input, api, context) => {
       if (api.checkpoint === undefined) {
         const ids = await api.memo(
-          idsKept,
+          "asked",
           { id: crypto.randomUUID(), chatId: crypto.randomUUID() },
           context
         );
         const asked = await ask(input, ids, api.now());
+        // Stopped before the call ever slept: `cancel` is for one that did.
         if (context.abortSignal?.aborted === true) {
           await own().stopAsked(scope.personId, scope.chatId, asked);
         }
@@ -344,21 +341,13 @@ export const askSoul = (
         }
       );
     },
-    // The turn was stopped while the call waited: so is what it asked.
-    cancel: async ({ chat }, api, context) => {
+    // The turn was stopped while the call waited: so is what it asked. Not
+    // where a restart cut the call off before it first slept, which isn't
+    // cancelled: that Soul's turn ends by itself, in a chat its person can stop.
+    cancel: async (_input, api) => {
       try {
-        // Kept before anything was asked, also where a restart came between.
-        const ids = idsSchema
-          .optional()
-          .parse(await api.memo(idsKept, context));
-        if (ids === undefined) {
-          return;
-        }
-        const chatId = chatIdSchema.parse(chat ?? ids.chatId);
-        await own().stopAsked(scope.personId, scope.chatId, {
-          id: ids.id,
-          chatId,
-        });
+        const asked = checkpointSchema.parse(api.checkpoint);
+        await own().stopAsked(scope.personId, scope.chatId, asked);
       } catch (error) {
         log.warn("chat.soul_not_stopped", errorFields(error));
       }
