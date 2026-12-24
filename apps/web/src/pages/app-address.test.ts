@@ -59,6 +59,7 @@ describe("an App's routes in the page's address", () => {
       [
         app,
         `${app}?view=code`,
+        `${app}/`,
         `${app}/pages?tab=2`,
         `${app}/pages/notes/1?tab=2#body`,
         `${app}/settings`,
@@ -67,6 +68,7 @@ describe("an App's routes in the page's address", () => {
         "/workflows",
       ].map((href) => fullPageOf(href))
     ).toStrictEqual([
+      `${app}/full`,
       `${app}/full`,
       `${app}/full`,
       `${app}/full?tab=2`,

@@ -82,7 +82,9 @@ export const fullPageOf = (href: string): string | undefined => {
   const root = `/apps/${app}`;
   const shell = { root, sub: `${root}/pages` };
   const full = `${root}/full`;
-  return isAppPath(shell, href.slice(0, pathEnd(href)))
+  const path = href.slice(0, pathEnd(href));
+  // The router opens the App at `/apps/<id>/` too.
+  return path === `${root}/` || isAppPath(shell, path)
     ? pageHref({ root: full, sub: full }, appHref(shell, href))
     : undefined;
 };
