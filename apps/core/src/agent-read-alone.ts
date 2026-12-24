@@ -1,5 +1,8 @@
 import { defineTool, hook, ToolTask } from "@earendil-works/pi-durable";
-import type { ToolExecutionResult } from "@earendil-works/pi-durable";
+import type {
+  ToolExecutionApi,
+  ToolExecutionResult,
+} from "@earendil-works/pi-durable";
 import { unsafe } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
@@ -332,8 +335,8 @@ const resultOf = (files: readonly Answered[], unread: number) => {
 
 /** The tool that reads each of the chat's files named by itself, and answers the same questions of each, and what counts its cost. */
 export const readAlone = (reading: Reading) => {
-  /** What each call of the turn used so far, by its ID. */
-  const usedBy = new Map<string, Read["used"]>();
+  /** What each call of the turn used so far, by its task: a model may give two the same ID. */
+  const usedBy = new Map<ToolExecutionApi["taskId"], Read["used"]>();
   const tool = defineTool({
     name: readAloneName,
     callers: ["model"],
@@ -349,7 +352,7 @@ export const readAlone = (reading: Reading) => {
       const { abortSignal } = context;
       const reads = new Map<string, Read>();
       const spent = { input: 0, output: 0, cost: 0 };
-      usedBy.set(api.callId, spent);
+      usedBy.set(api.taskId, spent);
       const spend = ({ input: read, output, cost }: Read["used"]) => {
         spent.input += read;
         spent.output += output;
@@ -432,8 +435,8 @@ export const readAlone = (reading: Reading) => {
   // `#spent`). As the call settles, not in what it returns: pi answers a
   // stopped call itself, and what that read was paid for too.
   const counted = hook(ToolTask, {
-    afterTool: async (call, result) => {
-      const used = usedBy.get(call.id);
+    afterTool: async (_call, result, { taskId }) => {
+      const used = usedBy.get(taskId);
       return await Promise.resolve(
         used === undefined
           ? result

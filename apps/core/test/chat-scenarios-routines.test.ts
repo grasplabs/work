@@ -1077,6 +1077,53 @@ describe("a routine", slow, () => {
     expect(provider.requests).toHaveLength(sent);
   });
 
+  it("counts a file it read once, also where the model gives its next calls the same ID", async () => {
+    const ann = await member(idp);
+    const first = pausedReply(says("One moment."), 3);
+    const lead: ProviderReply[] = [first.reply];
+    // ~2 dollars: past 5 only if the refused calls count it too.
+    const provider = await answeringProvider((requests) =>
+      sentText(requests.slice(-1)).includes("You read one document")
+        ? {
+            ...says(JSON.stringify({ years: { answer: 3, quote: "3" } })),
+            outputTokens: 4_000_000,
+          }
+        : lead.shift()
+    );
+    const { chats } = await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await first.reached;
+    const [chat] = await chats();
+    const chatId = chat?.id ?? "";
+    const { id } = await ann.api.chats.attachFile(chatId, {
+      name: "0.txt",
+      bytes: new TextEncoder().encode("Worked for 3 years."),
+    });
+    await ann.api.chats.send(chatId, { text: "Read it.", model, files: [id] });
+    const reads = (questions: Record<string, unknown>[]): ProviderReply => ({
+      ...says(""),
+      toolCalls: [
+        {
+          id: "call_1",
+          name: "readAlone",
+          arguments: { files: [id], questions },
+        },
+      ],
+    });
+    lead.push(
+      reads([{ id: "years", question: "How long?", kind: "number" }]),
+      reads([]),
+      reads([]),
+      says("Three years.")
+    );
+    first.release();
+    const tab = await openTab(ann.api.chats, chatId);
+    await answered(tab, "Read it.");
+
+    expect(tab.state().stopped).toBeNull();
+    expect(provider.requests).toHaveLength(6);
+  });
+
   it("ends a long reading of files at the same 5 dollars, keeps what it read, and its person goes on from there", async () => {
     const ann = await member(idp);
     const { chatId, provider, tab, why } = await readingEight(
