@@ -1591,7 +1591,7 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("with files attached is refused for a connector's tool, held or not: only a native write takes files (GRA-887)", async () => {
+  it("with files attached is refused for a connector's tool, held or not: only a native write takes files", async () => {
     const anna = someone();
     const connectionId = await addConnection();
     const bytes = Uint8Array.from(new TextEncoder().encode("alpha"));

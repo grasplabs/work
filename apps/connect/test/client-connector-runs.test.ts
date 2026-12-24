@@ -313,7 +313,11 @@ const readsOf = async <T>(
   const prepare = env.DB.prepare.bind(env.DB);
   const counted = { code: 0, lookups: 0 };
   const spy = vi.spyOn(env.DB, "prepare").mockImplementation((query) => {
-    if (/"connector_versions"."code"/u.test(query)) {
+    if (
+      /"code".*from "connector_versions"|"connector_versions"."code"/u.test(
+        query
+      )
+    ) {
       counted.code += 1;
     }
     if (/from "client_connectors" inner join/u.test(query)) {
@@ -1816,8 +1820,20 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       async () => await hosted.listAllUnknownOutcomes(person)
     );
 
-    // Each connector a list shows looked up once, its code never.
+    const called = await readsOf(
+      async () =>
+        await call(
+          connection,
+          "items.send",
+          { mailbox, subject: "Sent" },
+          { resource: mailbox, idempotencyKey: "run-8:last" }
+        )
+    );
+
+    // Each connector a list shows looked up once, its code never, as a call
+    // of it does.
     expect({
+      called: called.code,
       held: { ...held, listed: held.listed.length },
       unknown: { ...unknown, listed: unknown.listed.length },
       everyones: {
@@ -1827,6 +1843,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
         ).length,
       },
     }).toStrictEqual({
+      called: 1,
       held: { listed: 12, code: 0, lookups: 1 },
       unknown: { listed: 3, code: 0, lookups: 1 },
       everyones: {
