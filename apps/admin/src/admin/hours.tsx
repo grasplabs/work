@@ -2,10 +2,10 @@ import type { WorkHours } from "@grasp-os/shared/admin/admin-usage";
 /**
  * The hours in the work that is known, ported from the prototype
  * (grasplabs/prototype `components/admin/org-value.tsx`). The hours come
- * from what the people who do the work said in their interviews: how many they handle a week
- * and how long a normal one takes, averaged over those who gave both and
- * counted for everyone who does it (`valueOf`). Work nobody gave both
- * numbers for has no hours, never zero.
+ * from what the people who do the work said in their interviews: how many
+ * they handle a week and how long a normal one takes, averaged over those
+ * who gave both and counted for everyone who does it (`valueOf`). Work
+ * nobody gave both numbers for has no hours, never zero.
  *
  * The page: the hours in short (in the work with numbers, and how much
  * of the work has them), where the hours are, piece by piece, and every

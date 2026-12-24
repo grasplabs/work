@@ -162,7 +162,7 @@ const fail = (text: string): AdminToolAnswer => ({ text, failed: true });
 
 const PHASE: Record<AdminPhase, string> = {
   start: "Starting: first conversation and research",
-  agreements: "Agreements and connecting the sign-in",
+  agreements: "Agreements and naming the team leads",
   interviews: "Interviews",
   ready: "Ready for Grasp’s go",
   open: "Open: the company works in Grasp",
@@ -172,8 +172,8 @@ const STAGE: Record<Stage, string> = {
   conversation: "First conversation",
   research: "Research",
   agreed: "Agreements",
-  connected: "Sign-in connected",
-  leads: "Team leads",
+  connected: "Naming the team leads",
+  leads: "Interviewing the team leads",
   interviews: "Interviews",
   open: "Grasp opens",
 };
@@ -368,10 +368,9 @@ const healthText = (signal: HealthSignal, days: number): string => {
   const level = signal.level === "none" ? "not yet" : signal.level;
   switch (signal.area) {
     case "connections": {
-      const signIn = signal.signIn ? "" : ", sign-in not connected";
       return signal.connected === null
-        ? `shared connections not known now${signIn}`
-        : `shared connections ${level} (${signal.connected} connected, ${signal.stopped} stopped${signIn})`;
+        ? `shared connections not known now`
+        : `shared connections ${level} (${signal.connected} connected, ${signal.stopped} stopped)`;
     }
     case "interviews": {
       return interviewsText(signal, level, days);

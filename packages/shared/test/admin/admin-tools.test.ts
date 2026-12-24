@@ -36,6 +36,33 @@ const views = [bakkerij, molen].map(({ org, state }) =>
 );
 const call = (name: string, input: Record<string, unknown> = {}) =>
   callAdminTool(name, input, views, today);
+const connection = {
+  source: "native",
+  provider: "microsoft",
+  state: "works",
+  hidden: false,
+  connectedBy: "Lisa",
+  connectedAt: "2026-10-01T09:00:00.000Z",
+  account: "service@bakkerij.example",
+};
+/** What `get_organization` says of Bakkerij on a plan of 21 days with `connected` as its shared connections. */
+const connectedTo = (connected: object[], changed: object = {}) => {
+  const { org, state } = adminOrgOf(
+    adminSnapshotSchema.parse({
+      ...snapshot,
+      plan: { ...snapshot.plan, days: 21 },
+      integrations: { connected, personal: [], needed: [], requests: [] },
+      ...changed,
+    }),
+    client
+  );
+  return callAdminTool(
+    "get_organization",
+    { organization: "bakkerij" },
+    [adminViewOf(org, state, today)],
+    today
+  );
+};
 /** Whether `name` stands in `within` as a word of its own, not inside another ("Sales" in "Salesforce"). */
 const named = (within: string, name: string): boolean =>
   new RegExp(
@@ -127,50 +154,36 @@ describe("the admin’s tools", () => {
     expect(digest[heading + 1]).toMatch(/^- molen: Ready for Grasp’s go/u);
   });
 
-  it("says a company's connections as its own Grasp has them, and nothing no system tells the admin", () => {
-    const connection = {
-      source: "native",
-      provider: "microsoft",
-      state: "works",
-      hidden: false,
-      connectedBy: "Lisa",
-      connectedAt: "2026-10-01T09:00:00.000Z",
-      account: "service@bakkerij.example",
-    };
-    const connected = adminOrgOf(
-      adminSnapshotSchema.parse({
-        ...snapshot,
-        plan: { ...snapshot.plan, days: 21 },
-        integrations: {
-          connected: [
-            connection,
-            { ...connection, provider: "google", state: "again" },
-          ],
-          personal: [],
-          needed: [],
-          requests: [],
-        },
-      }),
-      client
-    );
-    const answer = callAdminTool(
-      "get_organization",
-      { organization: "bakkerij" },
-      [adminViewOf(connected.org, connected.state, today)],
-      today
-    );
+  it("says a company's shared connections as its own Grasp has them, and nothing no system tells the admin", () => {
+    const { text } = connectedTo([
+      connection,
+      { ...connection, provider: "google", state: "again" },
+    ]);
 
-    expect(answer.text).toContain(
+    expect(text).toContain(
       "Shared connectors: connector microsoft, connector google (stopped)."
     );
     // The company's own plan, not the one every plan starts from.
-    expect(answer.text).toMatch(/day \d+ of 21\b/u);
-    expect(answer.text).not.toMatch(
-      /contract|seats|a month before VAT|freed/iu
-    );
+    expect(text).toMatch(/day \d+ of 21\b/u);
+    expect(text).not.toMatch(/contract|seats|a month before VAT|freed/iu);
     expect(
       call("get_organization", { organization: "bakkerij" }).text
     ).toContain("Shared connectors: not known now.");
+  });
+
+  it("judges a company's connections by the connections alone, before anyone is named there too", () => {
+    const stopped = connectedTo([{ ...connection, state: "again" }]);
+    const working = connectedTo([connection], { roster: null, plan: null });
+
+    expect(stopped.text).toContain(
+      "shared connections attention (1 connected, 1 stopped)"
+    );
+    expect(working.text).toContain(
+      "shared connections good (1 connected, 0 stopped)"
+    );
+    expect(connectedTo([]).text).toContain(
+      "shared connections not yet (0 connected, 0 stopped)"
+    );
   });
 
   it("says how many days a quiet team has left, not how many people", () => {

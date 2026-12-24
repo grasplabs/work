@@ -13,7 +13,7 @@ import type {
 /**
  * The company behind an onboarding, as Grasp keeps it: its own details, who Grasp deals with
  * there, the agreements it signs, and who is invited into its platform. Each is the
- * organization's own, with what a person at Grasp changed here on top. Days are ISO dates; `today` is always given, so the same day gives the same answer. Pure.
+ * organization's own, with what a person at Grasp changed here on top. Days are ISO dates. Pure.
  */
 
 /** The ISO day `days` after `day`. */

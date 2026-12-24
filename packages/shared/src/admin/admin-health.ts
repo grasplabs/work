@@ -1,6 +1,6 @@
 import type { AdminView } from "./admin-view.ts";
 import { KNOWLEDGE_SOURCES, listenDays } from "./onboarding-admin.ts";
-import type { KnowledgeSource, WorkEvidence } from "./onboarding-admin.ts";
+import type { KnowledgeSource, Org, WorkEvidence } from "./onboarding-admin.ts";
 
 /**
  * How one organization is doing, in a few signals Grasp can act on before the company asks: its
@@ -43,13 +43,12 @@ export const isKnown = (work: WorkEvidence): boolean =>
 export type HealthLevel = "none" | "good" | "watch" | "attention";
 
 export type HealthSignal =
-  /** Its shared connections, how many of those stopped, both null where they aren't known, and whether its sign-in is in. */
+  /** Its shared connections, how many of those stopped, both null where they aren't known. */
   | {
       area: "connections";
       level: HealthLevel;
       connected: number | null;
       stopped: number | null;
-      signIn: boolean;
     }
   /** Who talked of everyone asked, on which day of the interviews, and how many teams have gone quiet. */
   | {
@@ -165,15 +164,14 @@ export const brainOf = (view: AdminView): BrainHealth => {
   };
 };
 
-/** The connections: one stopped needs a look; the sign-in in place is good. */
-const connectionsLevel = (
-  stopped: number | null,
-  signIn: boolean
-): HealthLevel => {
-  if (stopped !== null && stopped > 0) {
-    return "attention";
+/** The connections: one stopped needs a look; any there is, all working, is good. */
+const connectionsLevel = (connections: Org["connections"]): HealthLevel => {
+  if (connections === null || connections.length === 0) {
+    return "none";
   }
-  return signIn ? "good" : "none";
+  return connections.some(({ state }) => state === "again")
+    ? "attention"
+    : "good";
 };
 
 /** The interviews, once the company is told: someone quiet needs a look, falling behind is worth watching. */
@@ -214,9 +212,6 @@ const workflowsLevel = (view: AdminView, known: number): HealthLevel => {
 export const healthOf = (view: AdminView): HealthSignal[] => {
   const brain = brainOf(view);
   const { connections } = view.org;
-  const stopped =
-    connections?.filter(({ state }) => state === "again").length ?? null;
-  const signIn = view.stages.connected === "done";
   const quiet = view.needs.filter(
     (need) => need.kind === "quiet" || need.kind === "lead"
   ).length;
@@ -232,10 +227,10 @@ export const healthOf = (view: AdminView): HealthSignal[] => {
   return [
     {
       area: "connections",
-      level: connectionsLevel(stopped, signIn),
+      level: connectionsLevel(connections),
       connected: connections?.length ?? null,
-      stopped,
-      signIn,
+      stopped:
+        connections?.filter(({ state }) => state === "again").length ?? null,
     },
     {
       area: "interviews",
