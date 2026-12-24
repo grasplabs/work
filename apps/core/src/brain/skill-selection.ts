@@ -473,7 +473,7 @@ const readUsableSkill = async (
   );
   const wanted: SkillAt = skill;
   // Read first, so the person's membership is checked alike for every
-  // skill named; skills.ts checks the rest of its shape.
+  // skill named.
   const read = await readSkillAs(env, personOf(by), wanted, { reach });
   if (
     read === null ||
