@@ -787,7 +787,7 @@ export const revokedWhere = (
     'action', 'permission.revoked',
     'target', json_object('type', 'permission', 'id', ${permissions.id}),
     'provenance', json('[]'),
-    -- A patch leaves out what is null: the chat of one in none, no reason.
+    -- Nulls are left out: a chat's of a permission in none, why when not given.
     'detail', json_patch(
       json_set(
         ${auditDetailSql},
