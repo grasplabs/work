@@ -34,7 +34,11 @@ import { objectSchema } from "./json-workflow-apps.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
-import { idleStep, publishDefinition } from "./workflow-publishing.ts";
+import {
+  alteredVersion,
+  idleStep,
+  publishDefinition,
+} from "./workflow-publishing.ts";
 
 // Independent workflows (workflow-resources.ts), from its threat model:
 // a definition's text names no workflow, so it carries no authority; a
@@ -814,23 +818,20 @@ describe("stored versions", () => {
         .run()
     );
     expect(refusedByDatabase).toContain("immutable");
-    await env.DB.prepare(
-      "DROP TRIGGER workflow_resource_versions_immutable_update"
-    ).run();
-    await env.DB.prepare(
-      'UPDATE workflow_resource_versions SET definition = ?, contract = replace(contract, \'"label":"Instructions"\', \'"label":"Changed"\') WHERE workflow_resource_id = ?'
-    )
-      .bind(definitionOf({ status: "tampered" }), child.id)
-      .run();
+    await alteredVersion(
+      child.id,
+      `definition = ?, contract = replace(contract, '"label":"Instructions"', '"label":"Changed"')`,
+      [definitionOf({ status: "tampered" })]
+    );
     // A manifest changed after it was sealed, however well formed, no
     // longer hashes to what was sealed: it is never read.
     const altered = await workflowOf(ada, "altered");
     await publish(ada, altered.id, definitionOf());
-    await env.DB.prepare(
-      `UPDATE workflow_resource_versions SET manifest = json_set(manifest, '$.name', 'tampered') WHERE workflow_resource_id = ?`
-    )
-      .bind(altered.id)
-      .run();
+    await alteredVersion(
+      altered.id,
+      "manifest = json_set(manifest, '$.name', 'tampered')",
+      []
+    );
     expect({
       definition: await outcome(workflowDefinition(env, ada, child.id, 1)),
       altered: await outcome(workflowVersions(env, ada, altered.id)),

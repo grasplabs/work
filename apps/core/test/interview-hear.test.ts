@@ -86,14 +86,12 @@ const newMonth = (): string => {
 };
 
 /** What `run` returns with model spend counted in `month`. */
-const hearing = async <T>(
-  run: () => Promise<T>,
-  { month }: { month?: string } = {}
+const withSpendMonth = async <T>(
+  month: string,
+  run: () => Promise<T>
 ): Promise<T> => {
   const before = env.SPEND_MONTH;
-  if (month !== undefined) {
-    env.SPEND_MONTH = month;
-  }
+  env.SPEND_MONTH = month;
   try {
     return await run();
   } finally {
@@ -104,9 +102,6 @@ const hearing = async <T>(
 /** What `seconds` heard cost, in micros: $0.60 an hour. */
 const heardMicros = (seconds: number): number =>
   Math.round(((seconds * 0.6) / 3600) * 1e6);
-
-/** What the organization's keys spent in `month`: nothing heard counts there. */
-const deploymentSpend = async (month: string) => await spentMicros(month);
 
 /** What Grasp's own key spent in `month`: what was heard counts there. */
 const graspSpend = async (month: string) =>
@@ -225,15 +220,13 @@ describe(
       const { link } = await openedFor();
       const before = await heardCounted();
       const audio = newAudio();
-      const result = await hearing(async () => {
-        const response = await hear(recording(link, { audio }));
-        return {
-          status: response.status,
-          body: await response.json(),
-          referrer: response.headers.get("referrer-policy"),
-          cache: response.headers.get("cache-control"),
-        };
-      });
+      const response = await hear(recording(link, { audio }));
+      const result = {
+        status: response.status,
+        body: await response.json(),
+        referrer: response.headers.get("referrer-policy"),
+        cache: response.headers.get("cache-control"),
+      };
       const [request] = await askedWith(audio);
       const stored = await everythingStored();
       expect({
@@ -278,13 +271,13 @@ describe(
       async (_, type, name) => {
         const { link } = await openedFor();
         const audio = newAudio();
-        const status = await hearing(async () => {
-          const response = await hear(recording(link, { audio, type }));
-          await response.body?.cancel();
-          return response.status;
-        });
+        const response = await hear(recording(link, { audio, type }));
+        await response.body?.cancel();
         const [request] = await askedWith(audio);
-        expect({ status, name: request?.fileName }).toStrictEqual({
+        expect({
+          status: response.status,
+          name: request?.fileName,
+        }).toStrictEqual({
           status: 200,
           name,
         });
@@ -294,11 +287,8 @@ describe(
     it("refuses a recording of a type OpenAI can't take, sending nothing", async () => {
       const { link } = await openedFor();
       const audio = newAudio();
-      const refusal = await hearing(
-        async () =>
-          await codeOf(
-            await hear(recording(link, { audio, type: "audio/aac" }))
-          )
+      const refusal = await codeOf(
+        await hear(recording(link, { audio, type: "audio/aac" }))
       );
       expect({ refusal, sent: await sentCount(audio) }).toStrictEqual({
         refusal: [400, "hear.invalid"],
@@ -321,10 +311,7 @@ describe(
       const audio = newAudio();
       const form = recording(link, { audio });
       form.body.append("keyterms", "Injected");
-      const result = await hearing(async () => {
-        const response = await hear(form);
-        return response.status;
-      });
+      const { status: result } = await hear(form);
       const [asked] = await askedWith(audio);
       const terms = termsOf(asked);
       expect({
@@ -358,7 +345,7 @@ describe(
       );
       const { link } = await openedFor();
       const audio = newAudio();
-      await hearing(async () => await hear(recording(link, { audio })));
+      await hear(recording(link, { audio }));
       const [asked] = await askedWith(audio);
       expect(termsOf(asked)).toHaveLength(30);
     });
@@ -398,9 +385,7 @@ describe(
             cookie: link.cookie,
           }),
         };
-        const result = await hearing(
-          async () => await codeOf(await hear(bodies[kind]()))
-        );
+        const result = await codeOf(await hear(bodies[kind]()));
         expect({
           result,
           sent: await sentCount(audio),
@@ -419,9 +404,7 @@ describe(
         heardBudgets.link
       );
       const audio = newAudio();
-      const result = await hearing(
-        async () => await codeOf(await hear(recording(link, { audio })))
-      );
+      const result = await codeOf(await hear(recording(link, { audio })));
       expect({
         result,
         sent: await sentCount(audio),
@@ -435,8 +418,8 @@ describe(
       const { link } = await openedFor();
       const failed = newAudio();
       await plan(platformOpenAiKey, [{ status: 500 }]);
-      const failing = await hearing(
-        async () => await codeOf(await hear(recording(link, { audio: failed })))
+      const failing = await codeOf(
+        await hear(recording(link, { audio: failed }))
       );
       expect(failing).toStrictEqual([502, "hear.failed"]);
     });
@@ -446,23 +429,21 @@ describe(
       const month = newMonth();
       const head = await logHead();
       const audio = { first: newAudio(), second: newAudio() };
-      const result = await hearing(
-        async () => {
-          const first = await hear(
-            recording(link, { seconds: "29.2", audio: audio.first })
-          );
-          const second = await hear(
-            recording(link, { seconds: "30", audio: audio.second })
-          );
-          return {
-            first: first.status,
-            second: second.status,
-            deployment: await deploymentSpend(month),
-            grasp: await graspSpend(month),
-          };
-        },
-        { month }
-      );
+      const result = await withSpendMonth(month, async () => {
+        const first = await hear(
+          recording(link, { seconds: "29.2", audio: audio.first })
+        );
+        const second = await hear(
+          recording(link, { seconds: "30", audio: audio.second })
+        );
+        return {
+          first: first.status,
+          second: second.status,
+          // The organization's own keys: nothing heard counts there.
+          deployment: await spentMicros(month),
+          grasp: await graspSpend(month),
+        };
+      });
       const sent = await Promise.all(
         Object.values(audio).map(async (one) => await sentCount(one))
       );

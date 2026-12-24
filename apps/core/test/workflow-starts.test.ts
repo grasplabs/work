@@ -58,7 +58,7 @@ import {
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { alteredVersion, publishDefinition } from "./workflow-publishing.ts";
 
 // Starting an independent workflow (workflow-starts.ts), and the
 // permissions of independent resources it relies on (permissions.ts),
@@ -449,17 +449,9 @@ describe("a person starting a workflow", () => {
       ...z.looseObject({}).parse(JSON.parse(row?.manifest ?? "{}")),
       formatVersion: 1,
     });
-    await env.DB.batch([
-      env.DB.prepare(
-        "DROP TRIGGER workflow_resource_versions_immutable_update"
-      ),
-      env.DB.prepare(
-        "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
-      ).bind(earlier, await sha256Hex(earlier), workflow.id),
-      env.DB.prepare(
-        // Back as migration 0346 left it: only a version's label changes.
-        "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
-      ),
+    await alteredVersion(workflow.id, "manifest = ?, manifest_hash = ?", [
+      earlier,
+      await sha256Hex(earlier),
     ]);
     expect({
       again: await startWorkflow(env, personOf(ada), workflow.id, first),
