@@ -27,7 +27,6 @@ import { ShareWithTeam } from "../drafts/share-with-team.tsx";
 import { noChatWork, useDraft } from "../drafts/use-draft.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
-import { settled } from "../test-dom.ts";
 import { useCore } from "../use-core.ts";
 import { useLeaveUnsaved } from "./use-leave-unsaved.ts";
 import { useCanvasDraft } from "./use-workflow-draft.ts";
@@ -115,8 +114,37 @@ let closed = (): void => {
   // None opened yet.
 };
 
+/** Lets every reply already on its way arrive. */
+const settled = async (): Promise<void> => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  setTimeout(() => {
+    resolve(true);
+  }, 10);
+  await promise;
+};
+
+/** What the page was last put through (`turned`), and whether its test is over. */
+let turn = Promise.resolve();
+let ended = false;
+
+/**
+ * Puts the page through `run`. A test that ran out of time still goes on by
+ * itself, and React draws nothing any more once two of these overlap: so
+ * such a test stops at its next one, and `afterEach` waits for its last.
+ */
+const turned = async (run: () => Promise<void>): Promise<void> => {
+  if (ended) {
+    throw new Error("The test this belongs to has ended");
+  }
+  // A promise of its own: what React gives may be waited for only once.
+  turn = (async () => {
+    await act(run);
+  })();
+  await turn;
+};
+
 const act$ = async (run: () => void): Promise<void> => {
-  await act(async () => {
+  await turned(async () => {
     run();
     await settled();
   });
@@ -384,7 +412,7 @@ const opened = async (fake: Fake, read?: Loaded<WorkflowDraft>) => {
     document.body.replaceChildren();
     window.history.replaceState(null, "", "/");
   };
-  await act(async () => {
+  await turned(async () => {
     const host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -785,10 +813,14 @@ describe("a step changed on the way to Publish or Test", () => {
     await loadExpressionParser();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    ended = true;
+    await Promise.allSettled([turn]);
     vi.useRealTimers();
     vi.restoreAllMocks();
+    await settled();
     closed();
+    ended = false;
   });
 
   it("asks before the page is left with a field that can't be saved, keeps it on Stay, and never asks between the page's own views", async () => {
@@ -835,7 +867,7 @@ describe("a step changed on the way to Publish or Test", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await page.go("/home");
     const before = asks();
-    await act(async () => {
+    await turned(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
     const after = asks();
@@ -1011,63 +1043,52 @@ describe("a step changed on the way to Publish or Test", () => {
     });
   });
 
-  it("shows the number someone else saved over one still being typed, and puts neither in the draft before its builder says which", async () => {
-    const theirs = { $expr: "args.total > 900" };
-
-    expect({
-      left: await typedOver900(async () => {
+  it.each([
+    {
+      how: "left as it is",
+      afterwards: async () => {
         await act$(() => {
           over()?.blur();
         });
-      }),
-      newest: await typedOver900(async () => {
+      },
+      came: { after: "900", held: 900, saves: 0, stillOffered: true },
+    },
+    {
+      how: "the newest kept",
+      afterwards: async () => {
         await press("Keep the newest");
-      }),
-      mine: await typedOver900(async () => {
+      },
+      came: { after: "900", held: 900, saves: 0, stillOffered: false },
+    },
+    {
+      how: "their own used",
+      afterwards: async () => {
         await press("Use what I typed");
-      }),
+      },
+      came: { after: "750", held: 750, saves: 1, stillOffered: false },
+    },
+    {
       // Written anew over theirs: that is the choice, and 750 is no more.
-      anew: await typedOver900(async () => {
+      how: "written anew",
+      afterwards: async () => {
         await typeInto(over(), "800");
         await act$(() => {
           over()?.blur();
         });
-      }),
-    }).toStrictEqual({
-      anew: {
+      },
+      came: { after: "800", held: 800, saves: 1, stillOffered: false },
+    },
+  ])(
+    "shows the number someone else saved over one still being typed, and puts neither in the draft before its builder says which: $how",
+    async ({ afterwards, came }) => {
+      await expect(typedOver900(afterwards)).resolves.toStrictEqual({
         offered: true,
         shown: "900",
-        after: "800",
-        held: { $expr: "args.total > 800" },
-        saves: 1,
-        stillOffered: false,
-      },
-      left: {
-        offered: true,
-        shown: "900",
-        after: "900",
-        held: theirs,
-        saves: 0,
-        stillOffered: true,
-      },
-      newest: {
-        offered: true,
-        shown: "900",
-        after: "900",
-        held: theirs,
-        saves: 0,
-        stillOffered: false,
-      },
-      mine: {
-        offered: true,
-        shown: "900",
-        after: "750",
-        held: { $expr: "args.total > 750" },
-        saves: 1,
-        stillOffered: false,
-      },
-    });
-  });
+        ...came,
+        held: { $expr: `args.total > ${String(came.held)}` },
+      });
+    }
+  );
 
   it("offers back what was typed over a number someone else put back to what was saved here before, and goes on with what is typed while its own save comes through", async () => {
     const leaves = async () => {
@@ -1179,93 +1200,107 @@ describe("a step changed on the way to Publish or Test", () => {
     });
   });
 
-  it("keeps the newest for good over a save it refused, chosen before core said so or after, and loses nothing else typed", async () => {
-    const theirs = { $expr: "args.total > 900" };
-    const kept = {
-      shown: "900",
-      held: theirs,
-      saves: 1,
-      offered: 0,
-      retry: false,
-    };
-    const anew = {
-      shown: "800",
-      held: { $expr: "args.total > 800" },
-      saves: 2,
-      offered: 0,
-      retry: false,
-    };
-
-    expect({
-      after: await refusedOver900(noChange, async () => {
+  it.each([
+    {
+      when: "kept once core said so",
+      meanwhile: noChange,
+      afterwards: async () => {
         await press("Keep the newest");
         await visited();
-      }),
-      before: await refusedOver900(async () => {
+      },
+      refused: { offered: 1, shown: "900" },
+      came: { number: "900", saves: 1 },
+    },
+    {
+      when: "kept before core said so",
+      meanwhile: async () => {
         await press("Keep the newest");
-      }, visited),
-      // Another change of it later is that alone.
-      later: await refusedOver900(noChange, async () => {
+      },
+      afterwards: visited,
+      refused: { offered: 0, shown: "900" },
+      came: { number: "900", saves: 1 },
+    },
+    {
+      when: "changed again later, which is that alone",
+      meanwhile: noChange,
+      afterwards: async () => {
         await press("Keep the newest");
         await typeInto(over(), "950");
         await visited();
-      }),
-      mine: await refusedOver900(noChange, async () => {
+      },
+      refused: { offered: 1, shown: "900" },
+      came: { number: "950", saves: 2 },
+    },
+    {
+      when: "their own used",
+      meanwhile: noChange,
+      afterwards: async () => {
         await press("Use what I typed");
-      }),
+      },
+      refused: { offered: 1, shown: "900" },
+      came: { number: "750", saves: 2 },
+    },
+    {
       // Typed over the newest on the way: it was never refused, so it is
       // saved as it is left, before core said so or after, or as it closes.
-      anewThenLeft: await refusedOver900(async () => {
+      when: "typed anew, left once core said so",
+      meanwhile: async () => {
         await typeInto(over(), "800");
-      }, visited),
-      anewLeftFirst: await refusedOver900(async () => {
+      },
+      afterwards: visited,
+      refused: { offered: 0, shown: "800" },
+      came: { number: "800", saves: 2 },
+    },
+    {
+      when: "typed anew, left before core said so",
+      meanwhile: async () => {
         await typeInto(over(), "800");
         await visited();
-      }, noChange),
-      anewClosed: await refusedOver900(
-        async () => {
-          await typeInto(over(), "800");
-          await openStep("Log");
-        },
-        async () => {
-          await openStep("Limit");
-        }
-      ),
-      closed: await refusedOver900(
-        async () => {
-          await openStep("Log");
-        },
-        async () => {
-          await openStep("Limit");
-          await press("Keep the newest");
-          await visited();
-        }
-      ),
-    }).toStrictEqual({
-      after: { refused: { offered: 1, shown: "900" }, ...kept },
-      before: { refused: { offered: 0, shown: "900" }, ...kept },
-      later: {
-        refused: { offered: 1, shown: "900" },
-        shown: "950",
-        held: { $expr: "args.total > 950" },
-        saves: 2,
+      },
+      afterwards: noChange,
+      refused: { offered: 0, shown: "800" },
+      came: { number: "800", saves: 2 },
+    },
+    {
+      when: "typed anew, its panel closed",
+      meanwhile: async () => {
+        await typeInto(over(), "800");
+        await openStep("Log");
+      },
+      afterwards: async () => {
+        await openStep("Limit");
+      },
+      refused: { offered: 0, shown: undefined },
+      came: { number: "800", saves: 2 },
+    },
+    {
+      when: "kept once its panel closed and opened again",
+      meanwhile: async () => {
+        await openStep("Log");
+      },
+      afterwards: async () => {
+        await openStep("Limit");
+        await press("Keep the newest");
+        await visited();
+      },
+      refused: { offered: 0, shown: undefined },
+      came: { number: "900", saves: 1 },
+    },
+  ])(
+    "keeps the newest for good over a save it refused, and loses nothing else typed: $when",
+    async ({ meanwhile, afterwards, refused, came }) => {
+      await expect(
+        refusedOver900(meanwhile, afterwards)
+      ).resolves.toStrictEqual({
+        refused,
+        shown: came.number,
+        held: { $expr: `args.total > ${came.number}` },
+        saves: came.saves,
         offered: 0,
         retry: false,
-      },
-      mine: {
-        refused: { offered: 1, shown: "900" },
-        shown: "750",
-        held: { $expr: "args.total > 750" },
-        saves: 2,
-        offered: 0,
-        retry: false,
-      },
-      anewThenLeft: { refused: { offered: 0, shown: "800" }, ...anew },
-      anewLeftFirst: { refused: { offered: 0, shown: "800" }, ...anew },
-      anewClosed: { refused: { offered: 0, shown: undefined }, ...anew },
-      closed: { refused: { offered: 0, shown: undefined }, ...kept },
-    });
-  });
+      });
+    }
+  );
 
   it("takes a choice made in a field someone else changed for what was typed there before", async () => {
     const fake = fakeCore([log]);
@@ -1340,78 +1375,90 @@ describe("a step changed on the way to Publish or Test", () => {
     });
   });
 
-  it("shows what was typed beside the newest, as its field would, where that is one text, number or time, and nothing else for more", async () => {
-    const body = async () => {
-      await typeInto(detail("Body"), newBody);
-    };
-    const args = (own: Record<string, unknown>) => ({
-      args: { ...email.args, ...own },
-    });
-    const rule = "“Goes to Yes when” changed while you were typing";
-    const given = "“What it's given” changed while you were typing";
-
-    expect({
-      number: await saidOver(
-        limit(500),
-        "Limit",
-        async () => {
-          await typeInto(over(), "1750");
-        },
-        limit(900)
-      ),
-      noNumber: await saidOver(
-        limit(500),
-        "Limit",
-        async () => {
-          await typeInto(over(), "1,5");
-        },
-        limit(900)
-      ),
-      anotherRule: await saidOver(
-        limit(500),
-        "Limit",
-        async () => {
-          await typeInto(over(), "750");
-        },
-        { condition: { $expr: "args.total < 900" } }
-      ),
-      words: await saidOver(
-        summarize,
-        "Summarize",
-        async () => {
-          await typeInto(instructions(), threeBullets);
-        },
-        { instructions: "Say who asked" }
-      ),
-      time: await saidOver(
-        log,
-        "Log",
-        async () => {
-          await typeInto(
-            document.querySelector<HTMLInputElement>(
-              "input[aria-label='How many']"
-            ),
-            "5"
-          );
-        },
-        { for: "2 hours" }
-      ),
-      detail: await saidOver(email, "Send", body, args({ body: "Thanks" })),
-      twoDetails: await saidOver(email, "Send", body, args({ subject: "Hi" })),
-    }).toStrictEqual({
-      number: [`${rule} | You typed “1,750”.`],
-      noNumber: [`${rule} | You typed “1,5”.`],
-      anotherRule: [`${rule} | ${newest}`],
-      words: [
-        `“Instructions” changed while you were typing | You typed “${threeBullets}”.`,
-      ],
-      time: [
-        `“Waits for” changed while you were typing | You typed “5 minutes”.`,
-      ],
-      detail: [`${given} | You typed “${newBody}”.`],
-      twoDetails: [`${given} | ${newest}`],
-    });
-  });
+  it.each([
+    {
+      field: "a number",
+      step: limit(500),
+      name: "Limit",
+      typing: async () => {
+        await typeInto(over(), "1750");
+      },
+      theirs: limit(900),
+      said: "“Goes to Yes when” changed while you were typing | You typed “1,750”.",
+    },
+    {
+      field: "no number",
+      step: limit(500),
+      name: "Limit",
+      typing: async () => {
+        await typeInto(over(), "1,5");
+      },
+      theirs: limit(900),
+      said: "“Goes to Yes when” changed while you were typing | You typed “1,5”.",
+    },
+    {
+      field: "another rule",
+      step: limit(500),
+      name: "Limit",
+      typing: async () => {
+        await typeInto(over(), "750");
+      },
+      theirs: { condition: { $expr: "args.total < 900" } },
+      said: `“Goes to Yes when” changed while you were typing | ${newest}`,
+    },
+    {
+      field: "words",
+      step: summarize,
+      name: "Summarize",
+      typing: async () => {
+        await typeInto(instructions(), threeBullets);
+      },
+      theirs: { instructions: "Say who asked" },
+      said: `“Instructions” changed while you were typing | You typed “${threeBullets}”.`,
+    },
+    {
+      field: "a time",
+      step: log,
+      name: "Log",
+      typing: async () => {
+        await typeInto(
+          document.querySelector<HTMLInputElement>(
+            "input[aria-label='How many']"
+          ),
+          "5"
+        );
+      },
+      theirs: { for: "2 hours" },
+      said: "“Waits for” changed while you were typing | You typed “5 minutes”.",
+    },
+    {
+      field: "a detail",
+      step: email,
+      name: "Send",
+      typing: async () => {
+        await typeInto(detail("Body"), newBody);
+      },
+      theirs: { args: { ...email.args, body: "Thanks" } },
+      said: `“What it's given” changed while you were typing | You typed “${newBody}”.`,
+    },
+    {
+      field: "two details",
+      step: email,
+      name: "Send",
+      typing: async () => {
+        await typeInto(detail("Body"), newBody);
+      },
+      theirs: { args: { ...email.args, subject: "Hi" } },
+      said: `“What it's given” changed while you were typing | ${newest}`,
+    },
+  ])(
+    "shows what was typed beside the newest, as its field would, where that is one text, number or time, and nothing else for more: $field",
+    async ({ step, name, typing, theirs, said }) => {
+      await expect(saidOver(step, name, typing, theirs)).resolves.toStrictEqual(
+        [said]
+      );
+    }
+  );
 
   it("says nothing of a step its builder deletes on Try again, and still offers what was typed where that is refused too and someone else takes it out", async () => {
     const triedAgain = async (refusedToo: boolean) => {
@@ -1447,8 +1494,50 @@ describe("a step changed on the way to Publish or Test", () => {
     });
   });
 
-  it("takes a step someone else took out first for deleted once its builder tries that again, and offers what was typed where they never do", async () => {
-    const deletedToo = async (run: (fake: Fake) => Promise<void>) => {
+  it.each([
+    {
+      how: "tried again",
+      run: async (fake: Fake) => {
+        await goneUntold(fake);
+        await press("Try again");
+      },
+      left: { offered: [], failed: false, open: false, asked: false },
+    },
+    {
+      // Refused, and heard of as someone else's before anything is tried.
+      how: "heard of first",
+      run: async (fake: Fake) => {
+        await goneUntold(fake);
+        await act$(() => {
+          fake.write([log]);
+        });
+      },
+      left: { offered: [newBody], failed: true, open: false, asked: true },
+    },
+    {
+      how: "heard of, then tried again",
+      run: async (fake: Fake) => {
+        await goneUntold(fake);
+        await act$(() => {
+          fake.write([log]);
+        });
+        await press("Try again");
+      },
+      left: { offered: [newBody], failed: false, open: false, asked: true },
+    },
+    {
+      // Theirs is another step now than the one its builder said yes to.
+      how: "changed instead",
+      run: async (fake: Fake) => {
+        fake.write([{ ...email, connection: "post" }, log], true, false);
+        await chooseIn("More actions", "Delete");
+        await press("Try again");
+      },
+      left: { offered: [], failed: true, open: true, asked: true },
+    },
+  ])(
+    "takes a step someone else took out first for deleted once its builder tries that again, and offers what was typed where they never do: $how",
+    async ({ run, left }) => {
       const fake = fakeCore([email, log]);
       const page = await opened(fake);
       await openStep("Send");
@@ -1462,67 +1551,10 @@ describe("a step changed on the way to Publish or Test", () => {
         saves: fake.asked.length,
       };
       await page.go("/home");
-      const left = { ...came, asked: asks() };
-      closed();
-      return left;
-    };
 
-    expect({
-      triedAgain: await deletedToo(async (fake) => {
-        await goneUntold(fake);
-        await press("Try again");
-      }),
-      // Refused, and heard of as someone else's before anything is tried.
-      heardFirst: await deletedToo(async (fake) => {
-        await goneUntold(fake);
-        await act$(() => {
-          fake.write([log]);
-        });
-      }),
-      heardThenTried: await deletedToo(async (fake) => {
-        await goneUntold(fake);
-        await act$(() => {
-          fake.write([log]);
-        });
-        await press("Try again");
-      }),
-      // Theirs is another step now than the one its builder said yes to.
-      changedInstead: await deletedToo(async (fake) => {
-        fake.write([{ ...email, connection: "post" }, log], true, false);
-        await chooseIn("More actions", "Delete");
-        await press("Try again");
-      }),
-    }).toStrictEqual({
-      triedAgain: {
-        offered: [],
-        failed: false,
-        open: false,
-        saves: 1,
-        asked: false,
-      },
-      heardFirst: {
-        offered: [newBody],
-        failed: true,
-        open: false,
-        saves: 1,
-        asked: true,
-      },
-      heardThenTried: {
-        offered: [newBody],
-        failed: false,
-        open: false,
-        saves: 1,
-        asked: true,
-      },
-      changedInstead: {
-        offered: [],
-        failed: true,
-        open: true,
-        saves: 1,
-        asked: true,
-      },
-    });
-  });
+      expect({ ...came, asked: asks() }).toStrictEqual({ ...left, saves: 1 });
+    }
+  );
 
   it("publishes the change of a field left by the press on Publish, never what was checked before it", async () => {
     const fake = fakeCore();
@@ -1910,12 +1942,12 @@ describe("a step changed on the way to Publish or Test", () => {
     await opened(fake);
     vi.useFakeTimers();
     fake.refuse("reads", new Error("Dropped"));
-    await act(async () => {
+    await turned(async () => {
       fake.write();
       await vi.advanceTimersByTimeAsync(10);
     });
     fake.allow();
-    await act(async () => {
+    await turned(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
     vi.useRealTimers();

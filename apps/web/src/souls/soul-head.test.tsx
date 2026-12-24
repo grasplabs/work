@@ -100,7 +100,7 @@ describe("a Soul", () => {
     keepStill("orb-mint-open-40", still, true);
     expect([stored.key(0), stored.key(1), stored.key(2)]).toStrictEqual([
       "grasp.chat.draft.one.chat-1",
-      "grasp-soul-head-1:orb-mint-open-40",
+      "grasp-soul-head-2:orb-mint-open-40",
       null,
     ]);
     // This page still has both.
