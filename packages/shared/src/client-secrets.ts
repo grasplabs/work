@@ -111,9 +111,10 @@ const hmacKeyBits = 512;
 /**
  * An HMAC-SHA256 key for one `purpose`, derived from `secret` with HKDF
  * (`hkdfBytes`, a block's worth). Core derives its own keys this way
- * from its auth secret (core's src/derived-keys.ts); the admin and the
- * deployer sign what they tell core with one derived from the client's
- * admin call secret (@grasp-os/shared/platform-change).
+ * from its auth secret (core's src/derived-keys.ts); the admin signs
+ * what it tells core with one from the client's admin call secret, and
+ * the deployer its probes with one from that auth secret (core's
+ * src/console-signed.ts).
  */
 export const hkdfHmacKey = async (
   secret: string,
