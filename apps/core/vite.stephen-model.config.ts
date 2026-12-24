@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 
 import { coreProject } from "./vite.config.ts";
 
-// Stephen's eval against a real model (GRA-720), on request only: it costs
+// Stephen's eval against a real model (GRA-720), and the mails Souls are
+// tried on (test/fixtures/soul-cases.ts), on request only: it costs
 // money, so no project the root runs has it; it runs by hand or weekly in
 // CI (.github/workflows/stephen-eval.yml, stephen-weekly.yml). It runs as
 // vite.brain-model.config.ts runs the Brain baseline (GRA-676): the model
@@ -20,7 +21,7 @@ import { coreProject } from "./vite.config.ts";
 //     vp -C apps/core test -c vite.stephen-model.config.ts
 //
 // `STEPHEN_MODEL_CASES` takes case IDs, comma-separated, to run only
-// those (`R1,X2`). No case starts once the run spent its budget, as core
+// those (`R1,X2`), and no Soul's mail. No case starts once the run spent its budget, as core
 // recorded it; the provider key's own spend limit is the hard cap. The report and every model exchange go to the
 // output as JSON lines (`STEPHEN_MODEL_REPORT`, `STEPHEN_MODEL_EXCHANGES`);
 // keep them outside the repository.
@@ -62,6 +63,8 @@ export default coreProject(
   },
   {
     bindings: {
+      // The month `charged` sums (test/brain-harness.ts): Souls spend in it too.
+      SPEND_MONTH: "2400-01",
       ...(key === "" ? {} : { STEPHEN_MODEL_KEY: key }),
       STEPHEN_MODEL: {
         model,

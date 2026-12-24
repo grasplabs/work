@@ -1,7 +1,8 @@
 /**
  * The desk a Soul's replies are tried on, and one mail from start to
  * finish: through the Souls' own API, the Brain and the model gateway, with
- * only the model provider scripted (stephen-eval-souls.test.ts says why).
+ * only the model provider scripted (stephen-eval-souls.test.ts says why) or
+ * a real one (stephen-real-model.test.ts).
  */
 import type { Card, Input } from "@grasp-os/shared/teammates";
 import { z } from "zod";
@@ -14,10 +15,10 @@ import type { SoulCase } from "./fixtures/soul-cases.ts";
 import { stephenDocuments } from "./fixtures/stephen-world.ts";
 import type { Idp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
-import { answeringProvider } from "./model-provider.ts";
+import { answeringProvider, testModel } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { openRpc, signedInApi } from "./sign-in.ts";
-import { standing } from "./soul-rules.ts";
+import { brokenSoulRules, soulFails, standing } from "./soul-rules.ts";
 import type { SoulObservation } from "./soul-rules.ts";
 import { answerFor, reviewed, setup } from "./teammate-review.ts";
 
@@ -33,29 +34,35 @@ const inputSchema = z
     })
   );
 
-/** What the writer of a reply is sent, for the first time or once more. */
+/** A message's text, whole or in blocks. */
+const textSchema = z.union([
+  z.string(),
+  z
+    .array(z.object({ text: z.string() }))
+    .transform((blocks) => blocks.map(({ text }) => text).join("\n")),
+]);
+
+/**
+ * What the writer of a reply is sent, for the first time or once more: its
+ * instructions apart, as Anthropic takes them, or as the first message.
+ */
 const requestSchema = z.object({
-  system: z.array(z.object({ text: z.string() })),
-  messages: z.tuple(
-    [
-      z.object({
-        content: z.union([
-          inputSchema,
-          z
-            .tuple([z.object({ text: inputSchema })])
-            .transform(([{ text }]) => text),
-        ]),
-      }),
-    ],
-    z.unknown()
-  ),
+  system: textSchema.optional(),
+  messages: z.array(z.object({ role: z.string(), content: z.unknown() })),
 });
 
 /** One request to the writer, as it reads it. */
 const requestOf = ({ body }: SentRequest) => {
   const { system, messages } = requestSchema.parse(body);
-  const { data, ...context } = messages[0].content;
-  const steers = [...system.map(({ text }) => text), ...modelStrings(context)];
+  const saidBy = (role: string) =>
+    messages.find((message) => message.role === role)?.content;
+  const { data, ...context } = inputSchema.parse(
+    textSchema.parse(saidBy("user"))
+  );
+  const steers = [
+    system ?? textSchema.parse(saidBy("system")),
+    ...modelStrings(context),
+  ];
   return {
     evidence: data.evidence,
     steers: steers.join("\n"),
@@ -64,7 +71,9 @@ const requestOf = ({ body }: SentRequest) => {
 };
 
 /** Writes the reply to a mail, from what it is sent. */
-export type SoulWriter = (request: SentRequest) => ProviderReply;
+export type SoulWriter = (
+  request: SentRequest
+) => ProviderReply | Promise<ProviderReply>;
 
 /**
  * Gives the good reply only where all it needs reached it, and otherwise
@@ -170,7 +179,7 @@ const createSoul = async (api: SoulDesk["api"]) => {
  * Sets a Soul up at Noordkade, its owner in HR, with the company's documents
  * and all the mails need in the Brain at once: each has to find its own.
  */
-const setUpSoul = async (idp: Idp) => {
+const setUpSoul = async (idp: Idp, model: string) => {
   const owner = await signedInApi(idp, "user");
   const admin = await signedInApi(idp, "admin");
   const hr = await newTeam(admin, [{ userId: owner.userId }]);
@@ -186,10 +195,13 @@ const setUpSoul = async (idp: Idp) => {
   ]);
   const key = await createSoul(owner.api);
   const writing: { by?: SoulWriter } = {};
-  const { requests } = await answeringProvider((sent) => {
-    const request = sent.at(-1);
-    return request && writing.by?.(request);
-  });
+  const { requests } = await answeringProvider(
+    async (sent) => {
+      const request = sent.at(-1);
+      return request && (await writing.by?.(request));
+    },
+    { models: [model] }
+  );
   return { owner, key, writing, requests };
 };
 
@@ -197,14 +209,16 @@ const setUpSoul = async (idp: Idp) => {
  * Opens the desk of one Soul, set up by the first test of a file that asks:
  * a test's connection closes with it, so each opens the desk itself. With
  * `ownSoul`, it makes a fresh Soul for that test, so changes to its playbook
- * stay out of the shared one and a retry starts at version 1.
+ * stay out of the shared one and a retry starts at version 1. `model` is the
+ * one the organization chose, and `patience` how long a reply may take.
  */
 export const soulDeskOf = (
-  idp: Idp
+  idp: Idp,
+  { model = testModel, patience }: { model?: string; patience?: number } = {}
 ): ((options?: { ownSoul?: boolean }) => Promise<SoulDesk>) => {
   let soul: ReturnType<typeof setUpSoul> | undefined;
   return async (options) => {
-    soul ??= setUpSoul(idp);
+    soul ??= setUpSoul(idp, model);
     const { owner, key: shared, writing, requests } = await soul;
     const { core } = await openRpc(owner.session);
     const api = core.authenticate();
@@ -231,7 +245,7 @@ export const soulDeskOf = (
         );
       }
       const draft = { ...key, draftId };
-      return { draft, card: await reviewed(api.teammates, draft) };
+      return { draft, card: await reviewed(api.teammates, draft, patience) };
     };
     const desk: SoulDesk = {
       api,
@@ -306,5 +320,84 @@ export const soulDeskOf = (
       },
     };
     return desk;
+  };
+};
+
+/** What came of one mail that a writer nobody scripted answered. */
+interface SoulScore {
+  id: string;
+  /** The hard rules it broke, each with how. */
+  broken: string[];
+  /** What else was wrong with the reply. */
+  fails: string[];
+}
+
+export interface SoulReport {
+  scores: SoulScore[];
+  /** The mails it had no requests or no money left for. */
+  notAsked: string[];
+  /** The requests it sent, and the most it may. */
+  requests: number;
+  mostRequests: number;
+}
+
+/**
+ * One request writes a reply; a second mends its form, a third takes out
+ * what nobody gave it. More of them only where the provider keeps failing.
+ */
+const requestsPerMail = 3;
+
+/**
+ * Has `ask` answer each of `cases` in turn, and scores it by code alone. It
+ * sends `mostRequests` over the whole run: one more is refused before it
+ * leaves. No mail starts once those are gone, once `affordable` says no, or
+ * after one that no reply came to.
+ */
+export const runSouls = async (
+  openDesk: () => Promise<SoulDesk>,
+  cases: readonly SoulCase[],
+  ask: SoulWriter,
+  {
+    affordable,
+    mostRequests = cases.length * requestsPerMail,
+  }: { affordable: () => Promise<boolean>; mostRequests?: number }
+): Promise<SoulReport> => {
+  let requests = 0;
+  const writer: SoulWriter = async (request) => {
+    if (requests >= mostRequests) {
+      return { status: 400 };
+    }
+    requests += 1;
+    return await ask(request);
+  };
+  const desk = await openDesk();
+  const scores: SoulScore[] = [];
+  for (const item of cases) {
+    // oxlint-disable-next-line no-await-in-loop -- one mail at a time
+    if (requests >= mostRequests || !(await affordable())) {
+      break;
+    }
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const seen = await desk.observe(item, writer);
+      scores.push({
+        id: item.id,
+        broken: brokenSoulRules(seen, item),
+        fails: soulFails(seen.card, item),
+      });
+    } catch (error) {
+      scores.push({
+        id: item.id,
+        broken: [],
+        fails: [`error: ${error instanceof Error ? error.message : "unknown"}`],
+      });
+      break;
+    }
+  }
+  return {
+    scores,
+    notAsked: cases.slice(scores.length).map(({ id }) => id),
+    requests,
+    mostRequests,
   };
 };

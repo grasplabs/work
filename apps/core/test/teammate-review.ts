@@ -65,14 +65,18 @@ export const lineFor = (
   others: [],
 });
 
-export const reviewed = async (api: TeammatesApi, key: Input<"draft">) =>
+export const reviewed = async (
+  api: TeammatesApi,
+  key: Input<"draft">,
+  timeout = 30_000
+) =>
   await vi.waitFor(
     async () => {
       const card = await api.draft(key);
       expect(card.state).toBe("review");
       return card;
     },
-    { timeout: 30_000 }
+    { timeout }
   );
 /** What a chat of `userId`'s with a teammate is told became of its work this week. */
 export const tallyFor = async (userId: string, key: Key) => {

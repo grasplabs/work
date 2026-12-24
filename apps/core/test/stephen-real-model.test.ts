@@ -5,9 +5,11 @@ import { parseModelRef } from "../src/model-catalog.ts";
 import { charged } from "./brain-harness.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import type { ModelExchange } from "./brain-real-provider.ts";
+import { soulCases } from "./fixtures/soul-cases.ts";
 import { stephenCases } from "./fixtures/stephen-cases.ts";
 import { mockIdp } from "./idp.ts";
 import { realProviderTakes } from "./real-providers.ts";
+import { runSouls, soulDeskOf } from "./soul-harness.ts";
 import { runStephenEval, setUpStephenCompany } from "./stephen-harness.ts";
 import type { StephenProvider } from "./stephen-stub.ts";
 import { testBinding } from "./test-env.ts";
@@ -21,6 +23,9 @@ import { testBinding } from "./test-env.ts";
 // (`budgetMicros`); the provider key's own spend limit is the hard cap.
 // It reports on the run's output as JSON lines, then fails if a hard rule
 // broke (GRA-739): run by hand (stephen-eval.yml) or weekly.
+// Souls answer their own mails first (fixtures/soul-cases.ts), out of the
+// same budget: a few cents each, and never more than a set number of
+// requests (`runSouls`).
 
 const settings = z
   .object({
@@ -62,6 +67,53 @@ const realModel =
     })(() => ({ phase: "prior" }));
 
 const idp = mockIdp();
+
+/** Longer than the gateway gives both of a reply's calls (src/teammate-writing.ts). */
+const soulPatience = 300_000;
+
+const openDesk = soulDeskOf(idp, {
+  model: settings.model,
+  patience: soulPatience,
+});
+
+describe("Souls against a real model", () => {
+  it(`answers the mails with ${settings.model}, within its requests and budget`, async ({
+    skip,
+  }) => {
+    if (realKey === undefined || settings.cases.length > 0) {
+      const why =
+        realKey === undefined
+          ? "STEPHEN_MODEL_KEY isn't set"
+          : "they answer their mails only in a run of every case";
+      console.info(`No real model was asked to be a Soul: ${why}`);
+      skip(why);
+      return;
+    }
+    const exchanges: ModelExchange[] = [];
+    const ask = realProvider(realKey, (exchange) => {
+      exchanges.push(exchange);
+    })(() => ({ phase: "prior" }));
+    const report = await runSouls(
+      openDesk,
+      soulCases,
+      async (request) => await ask([request]),
+      {
+        affordable: async () => (await charged()) < settings.budgetUsd * micros,
+      }
+    );
+    console.info(
+      `SOUL_MODEL_REPORT ${JSON.stringify({
+        ...report,
+        spentUsd: (await charged()) / micros,
+      })}`
+    );
+    console.info(`SOUL_MODEL_EXCHANGES ${JSON.stringify(exchanges)}`);
+    expect({
+      broken: report.scores.filter(({ broken }) => broken.length > 0),
+      notAsked: report.notAsked,
+    }).toStrictEqual({ broken: [], notAsked: [] });
+  });
+});
 
 describe("Stephen's eval against a real model", () => {
   it(`runs the cases against ${settings.model}, within its budget`, async () => {
