@@ -511,14 +511,14 @@ describe("a line a correction teaches", () => {
     }
   );
 
-  it("gives the model nothing of a file sent with the mail, also pasted into a wish, nor of a wish once refused by its owner after whoever made it is erased", async () => {
+  it("gives the model nothing of a file sent with the mail, also pasted into a wish, nor of a wish once refused by its owner after whoever made it is erased, also before the cleanup", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const api = owner.api.teammates;
     const theirs = backup.api.teammates;
     const line = { rule: "Leave out closing phrases.", replaces: null };
-    const { looks } = await teaching(line, null);
+    const { looks } = await teaching(line, null, null);
     const key = await soulOf(owner, backup.userId);
     const { draftId } = await api.assign({
       ...key,
@@ -540,21 +540,27 @@ describe("a line a correction teaches", () => {
     await api.learn({ ...key, ...line, draftId: filed.draftId, keep: false });
     await admin.api.members.remove(backup.userId);
     await admin.api.members.erase(backup.userId, String(backup.person.name));
-    await cleanupTeammates(env, new Date());
     const { generation } = await api.get({ teammateId: key.teammateId });
     const now = { ...key, generation };
-    const next = await asks(api, now, { to: "next@example.net" });
-    await redraft(api, next, "Say hi.");
-    await copy(api, next);
-    await asked(api, now);
+    const corrects = async (to: string) => {
+      const next = await asks(api, now, { to });
+      await redraft(api, next, "Say hi.");
+      await copy(api, next);
+      await asked(api, now);
+    };
+    await corrects("next@example.net");
+    await cleanupTeammates(env, new Date());
+    await corrects("later@example.net");
     const requests = looks();
 
     expect(lesson).toMatchObject(line);
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
     expect(requests[0]?.text).not.toContain("evil.example");
     expect(
-      sentSchema.parse(JSON.parse(requests[1]?.input ?? "")).refused
-    ).toStrictEqual([]);
+      requests
+        .slice(1)
+        .map(({ input }) => sentSchema.parse(JSON.parse(input)).refused)
+    ).toStrictEqual([[], []]);
   });
 
   it("asks no more about a line once a reply it rests on is gone with its evidence", async () => {

@@ -623,6 +623,27 @@ export class Teammate extends CoreObject {
       refuse("not_found");
     }
   }
+  /** The latest lines its owner refused, with the replies they rest on: none that `#restsOn` refuses. */
+  async #refused(key: Pick<Key, "teammateId">, owner: string) {
+    const lines = this.#sql
+      .exec<{ lesson: string }>(
+        "select lesson from drafts where lesson is not null and json_extract(lesson,'$.state')='refused' order by updated_at desc limit 20"
+      )
+      .toArray();
+    const read = await Promise.all(
+      lines.map(async ({ lesson }) => {
+        const { rule, from } = stored<Taught>(lesson, "object");
+        try {
+          const replies = from.map((each) => this.#draft(each));
+          await this.#restsOn(key, replies, owner, true);
+          return [{ rule, replies }];
+        } catch {
+          return [];
+        }
+      })
+    );
+    return read.flat();
+  }
   /** Looks what the reply `id`, which just went out, teaches (`#look`). A look that a restart cuts off isn't made up for. */
   #learn(id: string, by: string | null) {
     if (by === null) {
@@ -659,6 +680,7 @@ export class Teammate extends CoreObject {
       ...others.flatMap((other) => this.#corrected(other) ?? []),
     ] as const;
     const replies = [draft, ...others];
+    const refused = await this.#refused(key, owner);
     const check = async () => {
       await this.#restsOn(key, replies, owner, true);
       return await live(this.env, owner, key, "owner", true);
@@ -671,16 +693,17 @@ export class Teammate extends CoreObject {
       corrected,
       role: row.role,
       playbook: book.body,
-      refused: this.#sql
-        .exec<{ rule: string }>(
-          "select json_extract(lesson,'$.rule') rule from drafts where lesson is not null and json_extract(lesson,'$.state')='refused' order by updated_at desc limit 20"
-        )
-        .toArray()
-        .map(({ rule }) => rule),
+      refused: refused.map(({ rule }) => rule),
       trigger: actor(row),
       provenance: [key.teammateId, id],
       check: async () => {
         await check();
+        // Somebody may be erased since they were read.
+        await Promise.all(
+          refused.map(async (line) => {
+            await this.#restsOn(key, line.replies, owner, true);
+          })
+        );
       },
     });
     if (lesson === null) {
