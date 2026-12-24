@@ -543,9 +543,12 @@ const useOwnAsked = (
   };
 };
 
-/** What the Soul the chat is with says before the person's first question, and over it after. */
-const helloOf = ({ soul }: GlobalChat): ReactNode => {
-  if (soul === undefined) {
+/**
+ * What the Soul the chat is with says before the person's first question, and
+ * over it after. Nothing over one that wasn't read: nobody knows where it starts.
+ */
+const helloOf = ({ soul, view, empty }: GlobalChat): ReactNode => {
+  if (soul === undefined || !(view.loaded || empty)) {
     return undefined;
   }
   const { name } = soul;

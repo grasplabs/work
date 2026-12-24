@@ -877,6 +877,23 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
+  it("says why a chat with a Soul can't be read, with no hello over it", async () => {
+    await opened("/door", {
+      forSubject: async () => await Promise.resolve([summaryOf(own)]),
+      following: async () => {
+        await Promise.resolve();
+        throw agentErrors.create("agent.too_many_watches");
+      },
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("Chat");
+
+    expect({
+      says: document.body.textContent.includes("Too much is open"),
+      greets: greets(),
+    }).toStrictEqual({ says: true, greets: false });
+  });
+
   it("keeps the person's own chat beside an App they look at, turns to the App's where they build it, and goes back in one press", async () => {
     const { at } = await opened("/apps/invoices?env=live");
     const live = seen.chat?.chatId;

@@ -2581,15 +2581,12 @@ const OlderRow = ({
 /** What the page said before the first question, over it: only where the thread starts. */
 const GreetingRow = ({
   greeting,
-  loaded,
   older,
 }: {
   greeting: ReactNode;
-  /** Until then nobody knows where it starts. */
-  loaded: boolean;
   older: ThreadOlder | undefined;
 }) =>
-  greeting === undefined || !loaded || older !== undefined ? null : (
+  greeting === undefined || older !== undefined ? null : (
     <MessageScrollerItem aside>{greeting}</MessageScrollerItem>
   );
 
@@ -2885,12 +2882,7 @@ export const ChatThread = ({
                   older={loaded ? older : undefined}
                   rows={items}
                 />
-                <GreetingRow
-                  greeting={greeting}
-                  key="greeting"
-                  loaded={loaded}
-                  older={older}
-                />
+                <GreetingRow greeting={greeting} key="greeting" older={older} />
                 {loaded
                   ? items.slice(0, last).map((row, index) => (
                       <MessageScrollerItem

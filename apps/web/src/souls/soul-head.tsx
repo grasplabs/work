@@ -186,7 +186,8 @@ const MovingHead = ({
       onRest();
     }
   });
-  const waits = useEffectEvent(useWait(beside));
+  // Only at work: one that comes to rest starts nothing more.
+  const waits = useEffectEvent(useWait(working ? beside : undefined));
   const { size, wide, left, top } = placeIn({ shape, hue }, side);
 
   useEffect(() => {
