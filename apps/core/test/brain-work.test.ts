@@ -1215,9 +1215,9 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
 
   it("asks the model through core's gateway, waiting its turn within the queue's one rate", async () => {
     reset();
-    const sentAt: number[] = [];
+    const sent = { lastAt: 0 };
     const provider = await answeringProvider(() => {
-      sentAt.push(Date.now());
+      sent.lastAt = Date.now();
       return answer;
     });
     // Long enough for a full bucket.
@@ -1236,15 +1236,14 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
       }
     });
     await enqueue({ key: asking, priority: "upload" });
+    const began = Date.now();
     await tick();
     const tokenMs = 60_000 / workModelRate.perMinute;
     expect({
       sent: provider.requests.length,
       answers: answers.length,
       // The calls past the burst waited for their tokens.
-      paced:
-        (sentAt.at(-1) ?? 0) - (sentAt[0] ?? 0) >=
-        (calls - workModelRate.burst) * tokenMs - 100,
+      paced: sent.lastAt - began >= (calls - workModelRate.burst) * tokenMs,
       finished: seen.finished,
     }).toStrictEqual({
       sent: calls,
