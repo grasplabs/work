@@ -43,7 +43,11 @@ import {
 } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import { deadline, idleDeadline } from "@grasp-os/shared/deadline";
-import type { Deadline, Stopped } from "@grasp-os/shared/deadline";
+import type {
+  Deadline,
+  IdleDeadline,
+  Stopped,
+} from "@grasp-os/shared/deadline";
 import { appIdSchema, identifierSchema } from "@grasp-os/shared/ids";
 import { alignedWordsOf } from "@grasp-os/shared/interview-speech";
 import { isRecord } from "@grasp-os/shared/json";
@@ -2891,7 +2895,8 @@ const answerCall = async <Output>(
     const truncated = answer.stopReason === "length";
 
     if (hasFailed(answer)) {
-      const failure = failureOf(sent, limit.stopped());
+      const stopped = limit.stopped();
+      const failure = failureOf(sent, stopped);
       log.warn("model.failed", failureFields(call.model, sent, failure));
       // oxlint-disable-next-line no-await-in-loop -- in order
       await record(env, request, sent, attempt, "failed", failure);
@@ -2902,7 +2907,7 @@ const answerCall = async <Output>(
       const { code, fault, trouble, retryAfter, unbilled } = failedOf(
         request,
         sent,
-        limit.stopped()
+        stopped
       );
       if (trouble !== undefined) {
         throw troubleError(request, trouble, retryAfter, unbilled);
@@ -3200,7 +3205,7 @@ const relayEvents = async (
   route: Route,
   { events, response }: Awaited<ReturnType<typeof open>>,
   out: AssistantMessageEventStream,
-  limit: Deadline
+  limit: IdleDeadline
 ): Promise<Route | undefined> => {
   // The answer as far as it came, as the adapter's last event had it.
   let partial: AssistantMessage | undefined;
@@ -3223,17 +3228,14 @@ const relayEvents = async (
         return undefined;
       }
       const stopped = limit.stopped();
-      const atCeiling = stopped === "timeout" && Date.now() >= limit.endsAt;
-      const sent = failedStream(
-        event.error,
-        response,
-        stopped === "timeout" && !atCeiling
-      );
+      const silent = limit.silent();
+      const sent = failedStream(event.error, response, silent);
       // Still streaming when the ceiling came: cut off at a limit, as a
       // provider's own cap ends an answer, with its words kept.
-      const cut = atCeiling
-        ? cutAnswer(chargedAnswer(route, sent), finishedThinking)
-        : undefined;
+      const cut =
+        stopped === "timeout" && !silent
+          ? cutAnswer(chargedAnswer(route, sent), finishedThinking)
+          : undefined;
       if (cut !== undefined) {
         await record(env, route, sent, 1, "truncated");
         out.push({ type: "done", reason: "length", message: cut });
