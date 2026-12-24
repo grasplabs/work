@@ -3996,6 +3996,57 @@ const useStoppedView = (
   }, [api, block, end]);
 };
 
+/**
+ * `editing` for the cards, which stays the same while what they show of it
+ * does: what it does is asked of the latest, so a page that draws again, as a
+ * step opens, draws no card again for new functions of the same meaning.
+ */
+const useSteadyEditing = (
+  editing: CanvasEditing | undefined
+): CanvasEditing | undefined => {
+  const latest = useRef(editing);
+  useLayoutEffect(() => {
+    latest.current = editing;
+  });
+  const { locked = false, members, lackOf, trace } = editing ?? {};
+  const moves = editing?.onMove !== undefined;
+  const addsPaths = editing?.onAddPath !== undefined;
+  const movesPaths = editing?.onMovePath !== undefined;
+  if (members === undefined || lackOf === undefined) {
+    return undefined;
+  }
+  return {
+    locked,
+    members,
+    lackOf,
+    ...(trace === undefined ? {} : { trace }),
+    onInsert: (at, choice) => {
+      latest.current?.onInsert(at, choice);
+    },
+    onDuplicate: (task) => {
+      latest.current?.onDuplicate(task);
+    },
+    onDelete: (task) => {
+      latest.current?.onDelete(task);
+    },
+    onMove: moves
+      ? (task, beside) => {
+          latest.current?.onMove?.(task, beside);
+        }
+      : undefined,
+    onAddPath: addsPaths
+      ? (id) => {
+          latest.current?.onAddPath?.(id);
+        }
+      : undefined,
+    onMovePath: movesPaths
+      ? (id, from, to) => {
+          latest.current?.onMovePath?.(id, from, to);
+        }
+      : undefined,
+  };
+};
+
 /** What a `+` says it does where it stands, and a question to Grasp for a step there. */
 const useInsertWords = (
   diagram: WorkflowDiagram,
@@ -4235,11 +4286,12 @@ export const WorkflowCanvas = ({
   };
   collect(diagram.tasks, topSteps);
   const { insertWords, askFor } = useInsertWords(diagram, tasks, layout);
+  const changes = useSteadyEditing(editing);
   const adding: Adding | undefined =
-    editing === undefined
+    changes === undefined
       ? undefined
       : {
-          ...editing,
+          ...changes,
           askFor,
           catalog,
         };

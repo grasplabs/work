@@ -932,6 +932,45 @@ describe("a workflow's Flow", () => {
     vi.unstubAllGlobals();
   });
 
+  it("draws no step again but the one it leaves and the one it opens, as its builder goes from one to another", async () => {
+    const ids = ["one", "two", "three", "four", "five", "six"];
+    const read = new Set<string>();
+    const start = draftOf(3, ids);
+    const draft: WorkflowDraft = {
+      ...start,
+      diagram: {
+        tasks: ids.map((id, index) => ({
+          ...task(id, index),
+          // Read as its card is drawn.
+          get guarded() {
+            read.add(id);
+            return false;
+          },
+        })),
+      },
+    };
+    const { store } = storeOf(draft);
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draft}
+        store={store}
+        trigger={null}
+      />
+    );
+    const first = read.size;
+    await openStep("Three");
+    read.clear();
+    await openStep("Six");
+    const others = [...read].filter((id) => id !== "three" && id !== "six");
+
+    expect({
+      first,
+      others,
+      open: card("Six")?.getAttribute("aria-pressed"),
+    }).toStrictEqual({ first: 6, others: [], open: "true" });
+  });
+
   it("opens its Start filled in as a link asks, and no longer filled in once it was closed", async () => {
     const draft = draftOf(2, ["greet", "finished"]);
     const { store } = storeOf(draft);
