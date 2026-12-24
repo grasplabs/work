@@ -447,6 +447,8 @@ describe("the agent remembering in a person's own chat", () => {
           ],
         }),
         savesPreference(),
+        says("You want them in English."),
+        savesPreference(),
         says("You always want answers in Dutch."),
         savesPreference(),
         savesInstruction("Be brief", "Keep it brief"),
@@ -456,7 +458,12 @@ describe("the agent remembering in a person's own chat", () => {
       const { chat, ask } = await chats.newChat();
       await ask("Keep it brief.");
       await ask(`1. ${question} — No\n2. Which city? — Utrecht`);
-      await ask("> You always want answers in Dutch.\n\nWhy do you say so?");
+      await member.api.chats.askAgain(chat.id, { model });
+      await vi.waitFor(async () => {
+        const { running } = await member.api.chats.summary(chat.id);
+        expect(running).toBeFalsy();
+      });
+      await ask(" > You always want answers in Dutch.\n\nWhy do you say so?");
 
       await savedShown(member, chat.id);
       expect({

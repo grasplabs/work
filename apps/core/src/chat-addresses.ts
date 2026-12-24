@@ -13,7 +13,8 @@ import { conversation } from "./durable-objects.ts";
 // the chat's person typed in the chat: nothing the chat read can be in an
 // address they wrote before it read it. Only what they wrote counts
 // (ChatTranscript `said`), never what the model or a tool wrote, nor what
-// they quote of it, or of a mail or a card: lines that start with `>`, as
+// they quote of it, or of a mail or a card: lines that start with `>`, after
+// any spaces, as
 // the web app writes a quote (its quote.ts), which end at `\n` alone. An address
 // counts as typed when the whole value is the same but for an `http://`
 // or `https://` before it and one `/` after it, names a host, and stands
@@ -37,7 +38,7 @@ const addressKey = (address: string): string =>
 export const unquoted = (text: string): string =>
   text
     .split("\n")
-    .filter((line) => !line.startsWith(">"))
+    .filter((line) => !line.trimStart().startsWith(">"))
     .join("\n");
 
 /**

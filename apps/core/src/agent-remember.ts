@@ -47,9 +47,11 @@ import type { AdmittedSession } from "./models.ts";
 // - The quote must be whole words of one of their last three messages,
 //   as they typed it: never a document, a mail, a file, a tool's result,
 //   recalled text or an assistant reply, which a prompt injection can write.
-//   So neither what a message of theirs quotes, nor their answers to the
-//   agent's questions (`askQuestions`), which quote those, nor a routine's
-//   task a Soul had a hand in (chat-harness.ts `#recentQuestions`).
+//   So neither the lines of theirs that quote (`>`), nor their answers to
+//   the agent's questions (`askQuestions`), which quote those, nor a
+//   routine's task a Soul had a hand in (chat-harness.ts
+//   `#recentQuestions`). A quote in a chat app's message is marked the same
+//   (channels/quoted-reply.ts).
 // - A separate call through the model gateway sees only those messages and
 //   the proposed memory, and must confirm that the person states it
 //   themselves, as their own statement, not as text they pasted or

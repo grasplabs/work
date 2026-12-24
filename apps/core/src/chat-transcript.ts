@@ -1050,21 +1050,30 @@ export class ChatTranscript {
     return question === "" ? undefined : question;
   }
 
-  /** The last question before message `before` (of all, without it), but a secret card's answer. */
+  /**
+   * The last question before message `before` (of all, without it), but a
+   * secret card's answer. Of one that answers the agent's own questions
+   * (`asksPerson`), nothing counts as typed, also once it is asked again.
+   */
   async #askedBefore(before?: number): Promise<ShownMessage | undefined> {
     let asked: ShownMessage | undefined;
+    let toAgent = false;
     await this.#each(
       "descending",
       before === undefined ? {} : { before },
       ({ shown }) => {
-        if (shown.message.role !== "user" || isSecretAnswer(shown.key)) {
+        const { message } = shown;
+        const isQuestion =
+          message.role === "user" && !isSecretAnswer(shown.key);
+        if (asked === undefined) {
+          asked = isQuestion ? shown : undefined;
           return true;
         }
-        asked = shown;
-        return false;
+        toAgent = message.role === "assistant" && asksPerson(message);
+        return message.role !== "assistant" && !isQuestion;
       }
     );
-    return asked;
+    return asked === undefined || !toAgent ? asked : { ...asked, typed: "" };
   }
 
   /** Whether message `id` is an answer of the chat's. */
