@@ -1311,6 +1311,10 @@ export const fakeCloudflareApi = (token: string) => {
     request: Request,
     call: ApiCall
   ): Promise<Response> => {
+    // The token goes to no other host: a redirect is never followed.
+    if (request.redirect !== "manual") {
+      return refusal(400, 10_001, "This call would follow a redirect");
+    }
     const caller = callers.get(request.headers.get("authorization") ?? "");
     if (call.path === "/graphql" && call.method === "POST") {
       return analytics(call, caller);
