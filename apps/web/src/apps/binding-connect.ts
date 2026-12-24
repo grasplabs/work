@@ -356,7 +356,10 @@ export const findMatchingBrainPermission = (
 /**
  * Refuses, as the approval itself would (`binding.conflict`), once another
  * than the one shown serves `alias`: before a permission is granted, which
- * would stay with the App though nothing it declares uses it.
+ * would stay with the App though nothing it declares uses it. Granting and
+ * approving are two writes, so one approved between them is still refused
+ * by core, and the grant stays, for an admin to see and revoke: taking it
+ * back here could take it from the approval that came between.
  */
 const requireAsShown = async (
   session: BindingConnectSession,

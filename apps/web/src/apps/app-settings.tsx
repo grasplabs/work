@@ -54,7 +54,6 @@ import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
 import { formatDateTime, formatList } from "../format.ts";
-import { LoadingLines } from "../frame/page-states.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
 import { decidesRequests } from "../inbox/waiting.ts";
 import { InstructionFileEditor } from "../settings/instruction-file.tsx";
@@ -893,19 +892,19 @@ const Connections = ({
     app.id,
     builds ? readAppWorkflows : readNoWorkflows
   );
-  // Every part waits for the names, which come in time or not at all.
   const named = useAppRead(app.id, readAccessNames);
-  if (named === undefined) {
-    return <LoadingLines />;
-  }
-  const names = named.state === "ready" ? named.data : unnamed;
+  const names = named?.state === "ready" ? named.data : unnamed;
+  // A part that names what it shows waits for the names, which come in time
+  // or not at all, so that nothing shows by its ID first.
+  const withNames = <T,>(read: T | undefined): T | undefined =>
+    named === undefined ? undefined : read;
   return (
     <div {...stylex.props(styles.sections)}>
       <RefreshFailed
         part="connections"
         reads={[declared, access, resources, workflows, named]}
       />
-      <Read notedAbove part="connections" read={declared}>
+      <Read notedAbove part="connections" read={withNames(declared)}>
         {(integrations) => (
           <AppIntegrations
             app={app}
@@ -924,7 +923,7 @@ const Connections = ({
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <Read notedAbove part="connections" read={access}>
+            <Read notedAbove part="connections" read={withNames(access)}>
               {(held) => {
                 const integrations = usedBy(held, names);
                 return integrations.length === 0 ? (
@@ -949,7 +948,7 @@ const Connections = ({
           </CardContent>
         </section>
       </Card>
-      <Read notedAbove part="connections" read={access}>
+      <Read notedAbove part="connections" read={withNames(access)}>
         {(held) => (
           <AppAccessRequests
             access={held}
@@ -962,7 +961,7 @@ const Connections = ({
       <Read
         notedAbove
         part="connections"
-        read={access === undefined ? undefined : resources}
+        read={access === undefined ? undefined : withNames(resources)}
       >
         {(read) => (
           <ResourceBindings

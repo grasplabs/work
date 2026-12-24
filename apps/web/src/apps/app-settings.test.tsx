@@ -775,6 +775,22 @@ describe(AppSettings, () => {
     }).toStrictEqual({ refused: true, catalog: false, resources: "ai" });
   });
 
+  it("shows the App's workflows while the names of the rest are on their way", async () => {
+    const fake = fakeCore("builder");
+    fake.organization.teams = async () => {
+      const { promise } = Promise.withResolvers<never>();
+      return await promise;
+    };
+    await opened(fake, "workspace", "connections", "builder");
+
+    expect(
+      ["Workflows the App starts", "Resources"].map(
+        (name) =>
+          document.querySelector(`section[aria-label="${name}"]`) !== null
+      )
+    ).toStrictEqual([true, false]);
+  });
+
   it("takes a request off those waiting once its resource is connected beside it", async () => {
     const fake = fakeCore("builder");
     fake.state.asks = true;
