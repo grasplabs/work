@@ -2983,6 +2983,125 @@ describe("Desk review", () => {
     }
   );
 
+  it.each([
+    "reads it",
+    "had read it",
+    "has it written again",
+    "has it written again as clean-up runs",
+  ] as const)(
+    "leaves nothing of what was written with the access of an owner since erased, before the clean-up either, to a new one who %s",
+    async (how) => {
+      const admin = await signedInApi(idp, "admin");
+      const first = await signedInApi(idp, "user");
+      const next = await signedInApi(idp, "user");
+      const api = next.api.teammates;
+      const { teammateId } = await first.api.teammates.create({
+        ...setup,
+        key: crypto.randomUUID(),
+      });
+      const old = "Written for the first.";
+      const cleaned = how === "has it written again as clean-up runs";
+      const during = how === "has it written again" || cleaned;
+      const instruction = "Keep it brief.";
+      const held = pausedReply(answerFor("Never kept."), 3);
+      const provider = await fakeProvider(
+        answerFor(old),
+        ...(during ? [held.reply] : []),
+        answerFor("Written anew.")
+      );
+      const { draftId } = await admin.api.teammates.assign({
+        teammateId,
+        generation: 1,
+        ...work,
+        key: crypto.randomUUID(),
+      });
+      const draft = { teammateId, draftId: draftId ?? "" };
+      await vi.waitFor(async () => {
+        const { items } = await first.api.teammates.threads({
+          teammateId,
+          generation: 1,
+        });
+        expect(items[0]?.state).toBe("review");
+        draft.draftId = items[0]?.draftId ?? "";
+      });
+      const { generation } = await admin.api.teammates.update({
+        teammateId,
+        generation: 1,
+        ownerId: next.userId,
+      });
+      const woken = await api.update({
+        teammateId,
+        generation,
+        state: "active",
+      });
+      const key = { ...draft, generation: woken.generation };
+      const erase = async () => {
+        await admin.api.members.remove(first.userId);
+        await admin.api.members.erase(first.userId, String(first.person.name));
+      };
+      let had: string | null = old;
+      const seen: (string | null)[] = [];
+      let closedBecame: string | null | undefined;
+      try {
+        if (how === "reads it") {
+          await erase();
+        } else {
+          const { body, revision } = await api.draft(key);
+          had = body;
+          if (during) {
+            await api.redraft({ ...key, revision, instruction });
+            await held.reached;
+            await erase();
+            if (cleaned) {
+              await cleanupTeammates(env, new Date());
+              await cleanupTeammates(env, new Date());
+            }
+            const { body: meanwhile } = await api.draft(key);
+            seen.push(meanwhile);
+          } else {
+            await erase();
+            const dismissed = await api.dismissDraft({ ...key, revision });
+            const closed = await teammateObject(env, teammateId).threadsForChat(
+              next.userId,
+              { teammateId, generation: woken.generation, state: "closed" }
+            );
+            closedBecame = closed.items[0]?.became;
+            const back = await api.undoDraft({
+              ...key,
+              revision: dismissed.revision,
+            });
+            seen.push(dismissed.body, back.body);
+          }
+        }
+      } finally {
+        held.release();
+      }
+      if (!during) {
+        const card = await api.draft(key);
+        seen.push(card.body);
+        await api.redraft({ ...key, revision: card.revision });
+      }
+      const { body } = await reviewed(api, key);
+      const last = JSON.stringify(provider.requests.at(-1)?.body);
+
+      expect({
+        had,
+        seen: seen.filter((text) => text !== null),
+        body,
+        told: last.includes(old),
+        keptInstruction: !cleaned || last.includes(instruction),
+        closedBecame,
+      }).toStrictEqual({
+        had: old,
+        seen: [],
+        body: "Written anew.",
+        told: false,
+        keptInstruction: true,
+        closedBecame: how === "had read it" ? "unknown" : undefined,
+      });
+    }
+  );
+
   it("waits for a key that works and says so, and gives a redraft its old text back before long", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
