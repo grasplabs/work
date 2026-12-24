@@ -1,6 +1,7 @@
 // Routines seen in activity (routines-observed.ts, GRA-1764), at the
 // store's own boundary. A whole sequence needs five distinct teammates
-// in the events that still stand at each read.
+// in the events that still stand: a deleted one is gone at the next read,
+// a new one shows within the hour.
 import type { NewEvent, ObservedRoutine } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

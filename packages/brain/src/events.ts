@@ -70,16 +70,13 @@ interface RoutinesSeen {
  */
 export const routinesSeen = new WeakMap<SqlStorage, RoutinesSeen>();
 
-/** Deletes the events `where` names: the one way any leaves the table. */
+/** Runs `statement`, a delete of events: the one way any leaves the table. */
 const deleteEvents = (
   sql: SqlStorage,
-  where: string,
+  statement: `DELETE FROM events${string}`,
   ...bindings: SqlStorageValue[]
 ): void => {
-  const { rowsWritten } = sql.exec(
-    `DELETE FROM events WHERE ${where}`,
-    ...bindings
-  );
+  const { rowsWritten } = sql.exec(statement, ...bindings);
   if (rowsWritten > 0) {
     routinesSeen.delete(sql);
   }
@@ -102,7 +99,8 @@ const underKey = (sql: SqlStorage, keyId: string): void => {
     return;
   }
   if (kept !== undefined) {
-    deleteEvents(sql, "true");
+    // No condition, even a true one: SQLite then empties the table at once.
+    deleteEvents(sql, "DELETE FROM events");
     sql.exec("DELETE FROM closed_event_tags WHERE who NOT GLOB 'group:*'");
   }
   sql.exec(
@@ -160,7 +158,11 @@ export const expireEvents = (
   now: number
 ): string | null => {
   storage.transactionSync(() => {
-    deleteEvents(storage.sql, "at < ?", now - eventsKeptMs);
+    deleteEvents(
+      storage.sql,
+      "DELETE FROM events WHERE at < ?",
+      now - eventsKeptMs
+    );
     storage.sql.exec(
       "DELETE FROM closed_event_tags WHERE at < ? AND who NOT GLOB 'group:*'",
       now - eventsKeptMs
@@ -180,7 +182,7 @@ export const retireEventTeams = (
       const listed = JSON.stringify(teams);
       deleteEvents(
         storage.sql,
-        "team IN (SELECT value FROM json_each(?))",
+        "DELETE FROM events WHERE team IN (SELECT value FROM json_each(?))",
         listed
       );
       // Keep permanent tags outside the expiry index's range as they accumulate.
@@ -211,7 +213,11 @@ export const eraseEventsIn = (
 ): void => {
   underKey(sql, keyId);
   for (const listed of tagSlices(who)) {
-    deleteEvents(sql, "who IN (SELECT value FROM json_each(?))", listed);
+    deleteEvents(
+      sql,
+      "DELETE FROM events WHERE who IN (SELECT value FROM json_each(?))",
+      listed
+    );
     sql.exec(
       `INSERT INTO closed_event_tags (who, at)
       SELECT value, ? FROM json_each(?)

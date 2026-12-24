@@ -240,7 +240,8 @@ export const erasePersonShared = async (
  * The routines seen in the teams' activity (GRA-1764), each team by
  * its id: each full sequence completed by at least `minTeamShown` distinct
  * people of that team, as the Brain holds it in its read (@grasp-os/
- * brain's routines-observed.ts), at most an hour behind it. For admins' opportunities (opportunities.ts).
+ * brain's routines-observed.ts), at most an hour behind it. For admins'
+ * opportunities (opportunities.ts).
  */
 export const observedRoutinesOf = async (
   env: BrainEnv
