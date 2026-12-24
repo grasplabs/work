@@ -64,6 +64,12 @@ const screen = () => {
   };
 };
 
+/** Hides the tab or shows it again, as a browser tells it. */
+const hide = (hidden: boolean) => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+  document.dispatchEvent(new Event("visibilitychange"));
+};
+
 /** Those who watch where a box is and how large. */
 const watching = new Set<() => void>();
 /** Says at once that a box is on screen, as a watcher of either kind does, and again when told. */
@@ -119,20 +125,19 @@ describe(SoulFigure, () => {
     });
 
     const quick = await show(200, 16);
-    // A tab that was hidden for a minute, and a page busy for a moment after it.
+    // A computer that slept for a minute, and a page busy for a moment after it.
     await show(1, 60_000);
     await show(1, 2000);
     await show(8, 200);
     const back = await show(200, 16);
-    // Frames in a tab nobody sees say nothing.
-    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-    const unseen = await show(50, 400);
-    hidden.mockReturnValue(false);
+    // In a tab nobody sees nothing asks for a frame.
+    hide(true);
+    const unseen = await show(50, 16);
+    hide(false);
     // One slow span before a tab is hidden and one after it are not two in a row.
     await show(9, 200);
-    hidden.mockReturnValue(true);
-    await show(1, 400);
-    hidden.mockReturnValue(false);
+    hide(true);
+    hide(false);
     await show(9, 200);
     // One whole span: 45 frames.
     await show(45, 16);
@@ -161,7 +166,7 @@ describe(SoulFigure, () => {
     }).toStrictEqual({
       quick: 200,
       back: 200,
-      unseen: 50,
+      unseen: 0,
       slow: 12,
       last: 1,
       pictures: 2,

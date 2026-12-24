@@ -8,9 +8,9 @@ import {
 import { onCard } from "./drawing/sheet.ts";
 
 // One loop for every Soul that moves on the page: only what is on screen is
-// stepped, one at rest isn't, nothing runs in a hidden tab (the browser holds
-// the frames back) and the loop ends with the last of them, or while there is
-// no graphics card, or the computer can't keep up with them (pace.ts).
+// stepped, one at rest isn't, and the loop ends with the last of them, or while
+// the tab is hidden, there is no graphics card, or the computer can't keep up
+// with them (pace.ts).
 
 /** Steps one Soul; `pointer` is where the mouse is, far off the page where there is none. */
 type Step = (seconds: number, pointer: { x: number; y: number }) => void;
@@ -97,6 +97,9 @@ onCard((here) => {
 });
 onStill((still) => {
   go(!still);
+});
+document.addEventListener("visibilitychange", () => {
+  go(!document.hidden);
 });
 
 const enter = (actor: Actor) => {

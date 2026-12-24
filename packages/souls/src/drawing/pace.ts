@@ -23,7 +23,7 @@ const STUCK_MS = 120;
 const STUCK_SPANS = 2;
 /** How long Souls stand still then, until it is tried again. */
 const STILL_MS = 600_000;
-/** A gap this long is a pause, such as a hidden tab's, unless another follows it. */
+/** A gap this long is a page busy for a moment, or a computer that slept, unless another follows it. */
 const PAUSE_MS = 250;
 const COARSER = [1, 0.85, 0.7];
 
@@ -76,13 +76,6 @@ export const afresh = (): void => {
 
 /** Told once a frame, with when it began. */
 export const frame = (now: number): void => {
-  if (document.hidden) {
-    // Whatever frames come here say nothing of the computer.
-    count();
-    last = 0;
-    stuck = 0;
-    return;
-  }
   const gap = last === 0 ? 0 : now - last;
   last = now;
   const long = gap > PAUSE_MS;
