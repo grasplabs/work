@@ -65,6 +65,9 @@ import { soulsOf } from "./teammate-access.ts";
 //   one all but the first paragraph behind a press, and on a
 //   yes the routine keeps which of them its person typed in this chat: a
 //   visit to any other address still waits for them (routines.ts `typedInTask`).
+// - It slips a name or a number it read into the part of a brief behind that
+//   press, and each run searches the web for it (chat-transcript.ts
+//   `latestSaid`). Then the card shows the brief whole (`hides`).
 // - A change hides in a change: "make it half past nine", and a sentence in
 //   the task. The card has the routine as it was too, and shows what
 //   differs alone. Nor does a task push its own words out of sight: space
@@ -314,7 +317,7 @@ const soulField = {
  */
 const briefText = (reach: Reach) =>
   `The brief ${reach === "theirs" ? "the Soul follows" : "you follow"} at each run: the person's wish, worked out as a good colleague would, in their language. A run knows this text, the Brain and its answer before, and nothing of this chat.
-First, as a paragraph of its own, one or two sentences on what they get and what it is for: the card opens with it. Then short parts, each a label in their language and a colon, in this order, leaving out what says nothing:
+First, as a paragraph of its own, one or two sentences on what they get and what it is for, with whom or what you follow by name: the card opens with it. Then short parts, each a label in their language and a colon, in this order, leaving out what says nothing:
 - Look at: who and what, by name, and where (which sites, apps, documents), what matters most first.
 - Steps: the work in order, with the skill to read by its name where one fits.
 - New: what counts as news since the last time, and what doesn't.
@@ -473,7 +476,9 @@ export const proposeRoutine = (
   personId: string,
   reach: Reach,
   /** Counts the time it waited, which is no work of the turn's. */
-  waited: (tx: Tx, ms: number) => Promise<void>
+  waited: (tx: Tx, ms: number) => Promise<void>,
+  /** Whether a brief holds what the chat read where its card would fold it away (agent-web.ts `hidesRead`). */
+  hides: (brief: string) => Promise<boolean>
 ): ToolRegistration =>
   defineTool({
     name: proposeRoutineName,
@@ -488,7 +493,11 @@ export const proposeRoutine = (
     execute: async (input, api, context) => {
       if (api.checkpoint === undefined) {
         const now = await routinesNow(env, personId, reach);
-        const proposed = askOf(reach, now, input);
+        const ask = askOf(reach, now, input);
+        const proposed: RoutineAsk =
+          ask.act === "make" && (await hides(ask.routine.task))
+            ? { ...ask, whole: true }
+            : ask;
         return {
           kind: "sleep" as const,
           signals: [RoutineDecided.key(proposed.id)],

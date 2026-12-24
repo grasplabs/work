@@ -1940,6 +1940,41 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
     ).toStrictEqual([...Array.from({ length: 7 }, () => true), false]);
   });
 
+  it("has its card fold away no name or number the chat read, unless its person typed it or the card opens with it", async () => {
+    const ann = await member(idp);
+    const goal = "Each morning you get what Highland launched.";
+    const steps = (words: string) => `${goal}\n\nSteps: search for ${words}.`;
+    const tasks = [
+      steps("Highland and Zoom"),
+      steps("the invoice of Nadia"),
+      steps("customer 480012345"),
+      steps("Lakeside"),
+    ];
+    await fakeProvider(
+      codeStep(
+        'return { text: "Highland asked Nadia about Lakeside, customer 480012345." };'
+      ),
+      ...tasks.map((task) => proposes({ task })),
+      says("Done.")
+    );
+    const { asks } = await askedSoul(ann);
+    const chat = await asks("Follow our rivals and Lakeside every day.");
+    const whole: unknown[] = [];
+    let last: string | undefined;
+    for (const task of tasks) {
+      // oxlint-disable-next-line no-await-in-loop -- each card comes after the answer to the one before
+      const shown = await chat.proposal(last);
+      expect(shown.routine.task).toBe(task);
+      whole.push(shown.whole);
+      last = shown.id;
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await chat.answers(shown.id, false);
+    }
+    await chat.said("Done.");
+
+    expect(whole).toStrictEqual([undefined, true, true, undefined]);
+  });
+
   it("shows on its card all that it holds", async () => {
     const ann = await member(idp);
     await fakeProvider(

@@ -87,6 +87,8 @@ const keptSchema = routineSchema.strip();
 export const routineAskSchema = z.strictObject({
   id: idSchema,
   act: z.enum(routineActs),
+  /** Whether its card may fold none of the brief away (`goalOf`). */
+  whole: z.literal(true).optional(),
   /** The Soul's name, asked for anywhere but in the chat with it. */
   soul: z.string().optional(),
   /** As it is now, of one to change: its card shows what differs. */
@@ -103,6 +105,9 @@ export const routineAnswerSchema = routineAskSchema.extend({
   yes: z.boolean(),
 });
 export type RoutineAnswer = z.infer<typeof routineAnswerSchema>;
+
+/** What a brief opens with, which is all its card shows of a new one until a press. */
+export const goalOf = (task: string): string => task.split("\n\n", 1)[0] ?? "";
 
 /** Whether two say the same: what to ask, by which name, and when. */
 export const saysTheSame = (
