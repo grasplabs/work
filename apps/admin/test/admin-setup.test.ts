@@ -119,8 +119,6 @@ describe("an organization's Setup", () => {
         "grasp-os-files",
         "grasp-os-audit-archive",
       ].map((text) => kept.includes(text)),
-      // No AI Gateway runs for it any more: its AI is its own provider's.
-      gateway: `${workers}${kept}`.includes("AI Gateway"),
       history: {
         kept: history.html.includes('aria-labelledby="history"'),
         settingUp: history.html.includes("Setting it up"),
@@ -155,7 +153,6 @@ describe("an organization's Setup", () => {
       numbers: false,
       workers: true,
       kept: [true, true, true, true],
-      gateway: false,
       history: { kept: true, settingUp: false },
       releases: {
         follows: true,

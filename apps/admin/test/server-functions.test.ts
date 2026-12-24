@@ -8,6 +8,7 @@ import { act, adminDatabase } from "../../deployer/src/db/act.ts";
 import {
   auditEvents,
   channels,
+  clientDeploys,
   clients,
 } from "../../deployer/src/db/schema.ts";
 import { setMaintenanceWindow } from "../../deployer/src/rollout/channels.ts";
@@ -19,6 +20,7 @@ import { ended, followAdminRuns } from "../../deployer/test/runs.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import {
   applySettingsFn,
+  retryClientFn,
   rotateSecretsFn,
   setSealedSecretFn,
   setSignInFn,
@@ -27,7 +29,9 @@ import {
   promoteReleaseFn,
   setChannelFn,
   setWindowFn,
+  takeBackPlacedClientFn,
 } from "../src/admin/deployer-acts.ts";
+import { checkRevocationFn } from "../src/admin/deployer-reads.ts";
 import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
 
@@ -145,8 +149,8 @@ interface Arranged {
 }
 
 /**
- * Every change staff make from the admin's pages, each with what sets
- * the admin up for it.
+ * Changes staff make from the admin's pages, each with what sets the
+ * admin up for it. Those with a test of their own page aren't here.
  */
 const changes: {
   name: string;
@@ -312,6 +316,57 @@ const changes: {
     },
   },
   {
+    name: "trying a client's failed deploy again",
+    arrange: async () => {
+      const releaseId = await importedRelease("feat(core): failed once");
+      const clientId = await activeClient(releaseId);
+      const failed = {
+        releaseId,
+        runId: "run-failed",
+        status: "failed" as const,
+        error: "deploy_failed",
+        startedAt: new Date(),
+        endedAt: new Date(),
+      };
+      await db
+        .insert(clientDeploys)
+        .values({ clientId, ...failed })
+        .onConflictDoUpdate({ target: clientDeploys.clientId, set: failed });
+      return {
+        make: async () =>
+          await callServerFn(retryClientFn, { clientId }, { email: caller }),
+        audited: { action: "client.retry", clientId, target: null },
+      };
+    },
+  },
+  {
+    name: "taking an offboarded client back",
+    arrange: async () => {
+      const releaseId = await importedRelease("feat(core): taken back");
+      const { clientId, destinationId } = await livePlacedClient(
+        cloudflare,
+        releaseId
+      );
+      await db
+        .update(clients)
+        .set({ status: "offboarded", offboardedAt: new Date() })
+        .where(eq(clients.id, clientId));
+      return {
+        make: async () =>
+          await callServerFn(
+            takeBackPlacedClientFn,
+            { clientId },
+            { email: caller }
+          ),
+        audited: {
+          action: "client.take_back",
+          clientId,
+          target: destinationId,
+        },
+      };
+    },
+  },
+  {
     name: "applying a client's settings now",
     arrange: async () => {
       const release = await importedRelease("feat(core): applied to");
@@ -378,6 +433,18 @@ describe("the admin's changes, through its entry", () => {
       });
     }
   );
+
+  it("says which of a provider's older keys can be revoked, no organization still running on one, to staff alone", async () => {
+    await expect(
+      callServerFn(checkRevocationFn, undefined, { email: caller })
+    ).resolves.toStrictEqual({
+      revocable: ["APP_OAUTH_CLIENTS", "OPENAI_API_KEY"],
+      behind: { APP_OAUTH_CLIENTS: [], OPENAI_API_KEY: [] },
+    });
+    await expect(
+      callServerFn(checkRevocationFn, undefined, { email: null })
+    ).rejects.toThrow("The server function answered 403");
+  });
 
   it("refuses a change sent from another site's page, or by no one Access vouches for, changing and auditing nothing", async () => {
     const clientId = await recordClient();

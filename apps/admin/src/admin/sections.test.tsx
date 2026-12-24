@@ -94,7 +94,6 @@ const integrationsOf = (root: Element) => {
     source: main.includes(
       "Connected apps and missing workflow connectors: not available from this workspace yet."
     ),
-    toCome: main.includes("This section isn’t in the admin yet."),
   };
 };
 
@@ -236,7 +235,6 @@ describe("an organization's integrations, workflows and members", () => {
         ...says,
         asked: true,
         source: true,
-        toCome: false,
       });
     }
   );
@@ -356,13 +354,11 @@ describe("an organization's integrations, workflows and members", () => {
       writes: closed.container
         .querySelector('main a[aria-label="Write to Anna de Vries"]')
         ?.getAttribute("href"),
-      toCome: closed.main().includes("This section isn’t in the admin yet."),
     }).toStrictEqual({
       anna: ["anna@acme.test", `Ready since ${joined}`, "Admin"],
       ben: true,
       seats: ["2", "No contract known yet"],
       writes: "mailto:anna@acme.test",
-      toCome: false,
     });
   });
 

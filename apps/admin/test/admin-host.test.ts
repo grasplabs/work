@@ -66,10 +66,17 @@ describe("the admin's own hostname", () => {
     const answers = await Promise.all(
       requests.map(async (request) => {
         const response = await answer(request);
-        return response.headers.get("location");
+        return [response.status, response.headers.get("location")];
       })
     );
-    expect(answers).toStrictEqual(requests.map(() => null));
+    expect(answers).toStrictEqual([
+      [403, null],
+      // The MCP takes POST alone.
+      [405, null],
+      [403, null],
+      [403, null],
+      [403, null],
+    ]);
   });
 
   it("moves nothing without ADMIN_HOST", async () => {
@@ -77,7 +84,7 @@ describe("the admin's own hostname", () => {
       await asStaff("https://ops.grasp.test/ask"),
       ""
     );
-    expect(response.status).not.toBe(302);
+    expect(response.status).toBe(200);
   });
 
   it("tells nobody Access doesn't vouch for where the admin is", async () => {

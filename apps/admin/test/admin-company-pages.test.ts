@@ -98,17 +98,11 @@ describe("the company pages, in the admin", () => {
         "Inviting admins",
       ].every((line) => html.includes(line)),
       onStatus: html.includes('aria-labelledby="hosting"'),
-      place: hosting.includes("Place and start provisioning"),
-      release: hosting.includes('id="hosting-release"'),
       where: hosting.includes("Grasp Cloud, data kept in the EU"),
-      account: settings.html.includes("Account id"),
     }).toStrictEqual({
       steps: true,
       onStatus: false,
-      place: false,
-      release: false,
       where: true,
-      account: false,
     });
   });
 

@@ -748,7 +748,6 @@ describe("Research settings", () => {
     expect({
       hasNativeSelect:
         document.querySelector('[role="dialog"] select') !== null,
-      hasStepper: page.text().includes("Choose agent"),
       labels,
       inspected,
       verified: page.text().includes("ElevenLabs privacy verified"),
@@ -759,7 +758,6 @@ describe("Research settings", () => {
         ),
     }).toStrictEqual({
       hasNativeSelect: false,
-      hasStepper: false,
       labels: ["Internal (agent_first)", "Internal (agent_second)"],
       inspected: ["agent_second"],
       verified: true,

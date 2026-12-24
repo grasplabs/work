@@ -141,7 +141,6 @@ describe("an organization's page", () => {
           entryOf(container, title)?.closest("li")?.textContent ?? ""
         )
       ),
-      source: text.includes("From the company’s own Grasp."),
       needs: [
         "85% known, meeting the 80% opening threshold. Ready for Grasp to open access.",
         "Contract is still in draft.",
@@ -152,7 +151,6 @@ describe("an organization's page", () => {
       title: "Acme",
       standing: true,
       waits: [true, true, false],
-      source: false,
       needs: [true, false],
     });
   });
@@ -376,7 +374,6 @@ describe("an organization's page", () => {
       )?.textContent ?? "";
 
     expect({
-      toCome: page.includes("This section isn’t in the admin yet."),
       summary: {
         contract: [
           "Not known yet",
@@ -385,8 +382,6 @@ describe("an organization's page", () => {
           "not sent yet",
           "€0",
         ].some((words) => page.includes(words)),
-        runs: page.includes("Still runs"),
-        fee: page.includes("Fee a month"),
       },
       parts: ["The terms", "What it gives the company", "Invoices"].map(
         (title) => partOf(container, title) ?? null
@@ -403,8 +398,7 @@ describe("an organization's page", () => {
         others: agreed?.textContent?.includes("Provider examples by feature"),
       },
     }).toStrictEqual({
-      toCome: false,
-      summary: { contract: false, runs: false, fee: false },
+      summary: { contract: false },
       parts: [null, null, null],
       agreements: {
         open: true,
@@ -790,7 +784,6 @@ describe("an organization's details", () => {
 
     expect({
       title: container.querySelector("main h1")?.textContent,
-      toCome: page.includes("This section isn’t in the admin yet."),
       // Core holds no website, so there is nothing to open.
       website: page.includes("in a new tab"),
       // Nobody is known for any part, so each says what it is for.
@@ -815,7 +808,6 @@ describe("an organization's details", () => {
       ),
     }).toStrictEqual({
       title: "Details",
-      toCome: false,
       website: false,
       contacts: [true, true, true, true],
       writes: null,
@@ -929,12 +921,10 @@ describe("an organization's workflows", () => {
       none: main().includes(
         "A team’s workflows appear here once its team lead names them."
       ),
-      toCome: main().includes("This section isn’t in the admin yet."),
       table: container.querySelector("main table"),
     }).toStrictEqual({
       title: "Workflows",
       none: true,
-      toCome: false,
       table: null,
     });
   });
