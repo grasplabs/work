@@ -799,21 +799,32 @@ const answerText = (answer: AssistantMessage): string =>
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("");
 
-const jsonFencePattern = /^```(?:json)?\s*(?<body>[\s\S]*?)\s*```$/u;
+/**
+ * The JSON an answer ends with, or nothing where it ends with none: asked for
+ * JSON alone, a model may still work it out in words first, or draft it.
+ */
+const lastJson = (text: string): { value: unknown } | undefined => {
+  const answer = text.trim().replace(/\s*```$/u, "");
+  for (const { index } of answer.matchAll(/^|[[{]/gu)) {
+    try {
+      return { value: JSON.parse(answer.slice(index)) };
+    } catch {
+      // More than one value from here on, or none.
+    }
+  }
+  return undefined;
+};
 
 /** The answer's JSON parsed with the schema, or why it doesn't fit. */
 const parseOutput = <Output>(
   text: string,
   schema: z.ZodType<Output>
 ): { ok: true; output: Output } | { ok: false; problem: string } => {
-  const trimmed = text.trim();
-  let value: unknown;
-  try {
-    value = JSON.parse(jsonFencePattern.exec(trimmed)?.groups?.body ?? trimmed);
-  } catch {
-    return { ok: false, problem: "it isn't JSON." };
+  const json = lastJson(text);
+  if (json === undefined) {
+    return { ok: false, problem: "it doesn't end with JSON." };
   }
-  const parsed = schema.safeParse(value);
+  const parsed = schema.safeParse(json.value);
   return parsed.success
     ? { ok: true, output: parsed.data }
     : { ok: false, problem: z.prettifyError(parsed.error) };

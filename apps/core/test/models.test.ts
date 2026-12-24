@@ -408,6 +408,27 @@ describe("model gateway", { timeout: 30_000 }, () => {
     expect(result.output).toStrictEqual({ vendor: "Acme", total: 42.5 });
   });
 
+  it.each([
+    'Net {40} and tax: 42.\n{ "total": 42 }',
+    'A draft: { "total": 40 }. With tax:\n```json\n{ "total": 42 }\n```',
+  ])("takes the JSON an answer ends with, asking once: %s", async (text) => {
+    const { provider, providerEnv } = await withProvider([answer(text)]);
+
+    const { output } = await models(providerEnv).call({
+      model: mistral,
+      input: "What's the total?",
+      schema: z.object({ total: z.number() }),
+      purpose: "workflow.step",
+      trigger: newPerson(),
+      work: work(),
+    });
+
+    expect({ output, asked: provider.requests.length }).toStrictEqual({
+      output: { total: 42 },
+      asked: 1,
+    });
+  });
+
   it("asks once more when the answer doesn't match the schema", async () => {
     const trigger = newPerson();
     const { provider, providerEnv } = await withProvider([
@@ -432,7 +453,7 @@ describe("model gateway", { timeout: 30_000 }, () => {
     // The second request shows the model its answer and why it didn't fit.
     expect(provider.requests).toHaveLength(2);
     expect(JSON.stringify(provider.requests[1]?.body)).toMatch(
-      /The total is 42\..*isn't JSON/u
+      /The total is 42\..*doesn't end with JSON/u
     );
     const events = await auditedFor(trigger.userId, 2);
     expect(events.map(({ detail }) => detail)).toStrictEqual(
