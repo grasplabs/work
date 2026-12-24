@@ -68,13 +68,21 @@ const aroundD1 = (database: D1Database, around: Around): D1Database => {
 };
 
 /** The SQL of `statement`, as D1's own keeps it. */
-const queryOf = (statement: D1PreparedStatement): string =>
-  String(Reflect.get(statement, "statement"));
+const queryOf = (statement: D1PreparedStatement): string => {
+  const query: unknown = Reflect.get(statement, "statement");
+  if (typeof query !== "string") {
+    throw new TypeError("D1's statement keeps its SQL no longer");
+  }
+  return query;
+};
 
 /** The values bound to `statement`, as D1's own keeps them. */
 const boundTo = (statement: D1PreparedStatement): readonly unknown[] => {
   const values: unknown = Reflect.get(statement, "params");
-  return Array.isArray(values) ? values : [];
+  if (!Array.isArray(values)) {
+    throw new TypeError("D1's statement keeps its values no longer");
+  }
+  return values;
 };
 
 /**
@@ -98,8 +106,11 @@ export const landingAt = (
       return await send();
     }
     const answered = await send();
-    landed = true;
-    await land();
+    // Another it matches may have landed it meanwhile.
+    if (!landed) {
+      landed = true;
+      await land();
+    }
     return answered;
   });
   return { coreEnv: { ...env, DB }, landed: () => landed };
@@ -249,12 +260,12 @@ export const refusingWrites = (start: string): D1Database =>
   });
 
 /**
- * Core's database refusing every batch of more than one statement, as it
- * would one past its limits.
+ * Core's database refusing every batch, as it would one past its
+ * limits.
  */
 export const refusingBatches = (): D1Database =>
-  aroundD1(env.DB, async (sent, send) => {
-    if (sent.length > 1) {
+  aroundD1(env.DB, async (_sent, send, { batched }) => {
+    if (batched) {
       throw new Error("D1_ERROR: refused");
     }
     return await send();
