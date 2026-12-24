@@ -1239,8 +1239,9 @@ export const offeredValues = (schema: Json | undefined, root: Json): Json[] => {
       if (at.const !== undefined) {
         values.push(at.const);
       }
-      for (const items of [at.items, at.prefixItems]) {
-        starts.push(...(isJsonArray(items) ? items : [items]));
+      starts.push(...(isJsonArray(at.items) ? at.items : [at.items]));
+      if (isJsonArray(at.prefixItems)) {
+        starts.push(...at.prefixItems);
       }
     }
   }
@@ -1396,7 +1397,8 @@ const saysFlag = (
  * (`allOf`, `anyOf`, `oneOf`, a `$ref`'s), says its value may be a flag
  * (`saysFlag`). `clean` holds every schema already read whose own and
  * composed schemas say none, so the properties of one input read each
- * schema once: a read that finds none has read all it is made of.
+ * schema once: a read that finds none has read all it is made of. One
+ * that finds a flag ends in the middle, so `clean` is of no use after it.
  */
 const mentionsFlag = (
   schema: Json | undefined,
