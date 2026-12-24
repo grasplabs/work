@@ -171,8 +171,9 @@ jobs:
       # Co-authored-by trailer for each co-author of the PR's commits, its
       # authors among them: none may credit an AI tool
       # (scripts/check-attribution.ts). Title and description are read as
-      # they stand now, not from the event: after an edit, running the
-      # failed job again is enough. From the event the job failed again
+      # they stand now, not from the event: a cloud session's footer is
+      # taken off by then (pr-description.yml), and after any other edit,
+      # running the failed job again is enough. From the event the job failed again
       # until a push ran all of CI once more, and 117 of 174 pull request
       # runs on 24 December 2026 failed here.
       - if: github.event_name == 'pull_request'
