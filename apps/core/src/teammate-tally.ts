@@ -26,9 +26,10 @@ export const became = `case
   when d.body is null and d.failure is 'writing' then 'unwritten'
   when d.proof is null then 'unknown'
   when d.state='dismissed' then iif(json_extract(d.proof,'$.noReplyReason') is null,'unused','noAnswer')
-  when json_extract(d.mail,'$.state')='sent' then iif(json_extract(d.mail,'$.edited'),'changed','asWritten')
-  when d.copied_edited is not null then iif(d.copied_edited,'changed','asWritten')
-  else 'unknown' end`;
+  when json_extract(d.mail,'$.state') is not 'sent' and d.copied_edited is null then 'unknown'
+  when iif(json_extract(d.mail,'$.state')='sent',json_extract(d.mail,'$.edited'),d.copied_edited) then 'changed'
+  when json_array_length(d.proof,'$.asked')>0 then 'askedAgain'
+  else 'asWritten' end`;
 
 /**
  * What became of the drafts settled in the last `days`, of those
@@ -44,6 +45,7 @@ export const tallyOf = (
   const tally: Tally = {
     days,
     asWritten: 0,
+    askedAgain: 0,
     changed: 0,
     unused: 0,
     noAnswer: 0,
@@ -68,8 +70,9 @@ export const tallyOf = (
 
 /**
  * Of the open drafts changed in the last `days`, how many were written and
- * wait for somebody to use them, and how many couldn't be. One written for
- * the first time just now is neither.
+ * wait for somebody to use them, and how many couldn't be. One not written
+ * yet is neither, also while it waits days for the AI provider: the staff
+ * page says beside these numbers whether that answers.
  */
 export const openOf = (sql: SqlStorage, days: number) =>
   sql
