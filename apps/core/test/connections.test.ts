@@ -5,12 +5,13 @@ import {
   relayTarget,
 } from "@grasp-os/shared/oauth-relay";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { vendorServers } from "../../../packages/connectors/testing.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
 import { requestGranted } from "./apps.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
+import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import {
   linearConsentUrl,
@@ -144,10 +145,7 @@ describe("connecting an account", () => {
   });
 
   it("never hands core a token, nor logs the code", async () => {
-    const lines: string[] = [];
-    vi.spyOn(console, "info").mockImplementation((...args: unknown[]) => {
-      lines.push(JSON.stringify(args));
-    });
+    const lines = consoleLines();
     const anna = await person();
     const account = anna.oid;
     const { url } = await anna.connections.start({
