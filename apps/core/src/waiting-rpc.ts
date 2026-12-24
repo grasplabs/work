@@ -396,21 +396,25 @@ const connectionItems = async (
 interface ConnectionSyncState {
   /** One of them can't be read, or what was read can't be kept. */
   failing: boolean;
-  /** When each was last read to its end (ms since the epoch). */
-  readAt: number[];
+  /** When each was last read to its end (ms since the epoch), null for never. */
+  readAt: (number | null)[];
 }
 
 /**
  * Where the mail and calendar syncs of `connectionIds` stand, by connection:
  * connect reads them and says when it last could, and core keeps what it
  * read, and says when that failed (`brain_sync_sources`: `personId`'s own
- * rows alone, never a shared connection's or another person's).
+ * rows alone, never a shared connection's or another person's). When
+ * connect didn't answer (`answered`), only core's part is known.
  */
 const syncStatesOf = async (
   env: Env,
   personId: string,
   connectionIds: readonly string[]
-): Promise<Map<string, ConnectionSyncState>> => {
+): Promise<{
+  answered: boolean;
+  states: Map<string, ConnectionSyncState>;
+}> => {
   const [read, unkept] = await Promise.all([
     statesAtConnect(env, connectionIds),
     drizzle(env.DB)
@@ -437,15 +441,13 @@ const syncStatesOf = async (
     if (homeFeeds.includes(feed)) {
       const state = stateOf(connectionId);
       state.failing ||= failedAt !== null;
-      if (readAt !== null) {
-        state.readAt.push(readAt);
-      }
+      state.readAt.push(readAt);
     }
   }
   for (const { connectionId } of unkept) {
     stateOf(connectionId).failing = true;
   }
-  return states;
+  return { answered: read !== undefined, states };
 };
 
 /** Whether `connection` is a mailbox and calendar Home reads: Google's or Microsoft's own suite. */
@@ -466,17 +468,20 @@ const unsyncedYet = (
     ? { failing: false, readAt: [] }
     : undefined;
 
-/** Whether a connection's syncs fail, or haven't been read since a brief missed what was new in it (`missed`). */
+/** Whether a connection's syncs fail, or one of them hasn't been read since a brief missed what was new in it (`missed`). */
 const isFailing = (
   { failing, readAt }: ConnectionSyncState,
   missed: number | undefined
 ): boolean =>
-  failing || (missed !== undefined && !readAt.some((at) => at >= missed));
+  failing ||
+  (missed !== undefined &&
+    (readAt.length === 0 || readAt.some((at) => at === null || at < missed)));
 
 /**
  * Stale or failing mail/calendar syncs among `personId`'s own enabled active
  * connections (`syncStatesOf`), and those whose newest items the last brief
- * couldn't fetch (`unreadAt`), until they were read since.
+ * couldn't fetch (`unreadAt`), until they were read since, where connect
+ * says when that was.
  */
 const syncIssuesOf = async (
   env: Env,
@@ -489,7 +494,7 @@ const syncIssuesOf = async (
   if (enabledIds.length === 0) {
     return [];
   }
-  const byConnection = await syncStatesOf(env, personId, enabledIds);
+  const { answered, states } = await syncStatesOf(env, personId, enabledIds);
   const nameCounts = new Map<string, number>();
   for (const connectionId of enabledIds) {
     const connection = ownActive.get(connectionId);
@@ -503,13 +508,19 @@ const syncIssuesOf = async (
   const issues: BriefSyncIssue[] = [];
   for (const connectionId of enabledIds) {
     const connection = ownActive.get(connectionId);
-    const state = byConnection.get(connectionId) ?? unsyncedYet(connection);
+    const state = states.get(connectionId) ?? unsyncedYet(connection);
     if (state === undefined || connection === undefined) {
       continue;
     }
-    const stale = state.readAt.some((at) => now - at > homeBriefSyncStaleMs);
-    const failing = isFailing(state, unreadAt.get(connectionId));
+    const stale = state.readAt.some(
+      (at) => at !== null && now - at > homeBriefSyncStaleMs
+    );
+    const failing = isFailing(
+      state,
+      answered ? unreadAt.get(connectionId) : undefined
+    );
     if (failing || stale) {
+      const lastReadAt = Math.max(0, ...state.readAt.map((at) => at ?? 0));
       const label =
         (nameCounts.get(connection.name) ?? 0) > 1 &&
         connection.accountName !== null &&
@@ -521,9 +532,7 @@ const syncIssuesOf = async (
         name: label,
         status: failing ? "failing" : "stale",
         lastSuccessAt:
-          state.readAt.length === 0
-            ? null
-            : new Date(Math.max(...state.readAt)).toISOString(),
+          lastReadAt === 0 ? null : new Date(lastReadAt).toISOString(),
       });
     }
   }

@@ -3711,20 +3711,24 @@ export const syncBrainDelta = async (
  * its row, read in one statement with its connection's provider, never a
  * workflow's source nor one of a disconnected connection (its source is
  * stopping). Its index is never read: one Durable Object per source,
- * thousands for a company, is no read for a staff page. The latest failed read is when
- * its row was last written while it fails: each failed read writes it
- * (`failSyncRead`, `waitedOutLimit`), as does a page its listing reads
- * within the stretch (`failuresKept`), which goes on with it. A source
- * whose connection needs connecting again is not read and fails no more
- * (`pollDue`), so that is said of its connection: when its row was last
- * written, as it was marked so (tokens.ts `markDead`). Nothing a
+ * thousands for a company, is no read for a staff page. The latest failed
+ * read is when its row was last written while it fails: each failed read
+ * writes it (`failSyncRead`, `waitedOutLimit`), as does a page its listing
+ * reads within the stretch (`failuresKept`), which goes on with it. A
+ * source whose connection needs connecting again is not read and fails no
+ * more (`pollDue`), so that is said of its connection: when its row was
+ * last written, as it was marked so (tokens.ts `markDead`). Nothing a
  * vendor said is kept on the row, so none is answered.
  */
 export const brainSyncStates = async (
   env: Env,
   asked?: unknown
 ): Promise<BrainSyncState[]> => {
-  const of = z.array(connectionIdSchema).optional().parse(asked);
+  const of = connectErrors.parse(
+    "connect.invalid",
+    z.array(connectionIdSchema).optional(),
+    asked
+  );
   const rows = await drizzle(env.DB)
     .select({
       connectionId: eventSources.connectionId,

@@ -1407,6 +1407,11 @@ describe("what waits", slow, () => {
       ],
     });
     await seedReadAtConnect({ connectionId: missedId, readAt: now - 60_000 });
+    await seedReadAtConnect({
+      connectionId: missedId,
+      type: "google-workspace/calendar",
+      readAt: now + 1,
+    });
     await seedReadAtConnect({ connectionId: caughtUpId, readAt: now + 1 });
 
     // Not read for over an hour: an Outlook folder, and a Gmail whose

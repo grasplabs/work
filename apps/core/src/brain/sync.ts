@@ -1934,8 +1934,8 @@ export const connectStatesWithinMs = 3000;
 /**
  * Where every source of the Brain's stands at connect, or those of
  * `connections` alone, in one call; none when connect can't be reached or
- * doesn't answer within {@link connectStatesWithinMs}, which is logged: the places it reads are
- * then said to be unread, never fine.
+ * doesn't answer within {@link connectStatesWithinMs}, which is logged.
+ * Staff's view then says the places it reads are unread, never fine.
  */
 export const statesAtConnect = async (
   env: Pick<Env, "CONNECT">,
