@@ -2,6 +2,7 @@
 // store's own boundary. A whole sequence needs five distinct teammates
 // in the events that still stand: a deleted one is gone at the next read,
 // a new one shows within the hour.
+import { eventsKeptMs } from "@grasp-os/brain/contract";
 import type { NewEvent, ObservedRoutine } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -599,5 +600,35 @@ describe("routines seen in activity", () => {
       namesNoOne: tags.every((who) => !JSON.stringify(before).includes(who)),
       after: await routinesOf(team),
     }).toStrictEqual({ shown: 1, namesNoOne: true, after: [] });
+  });
+
+  it("fall at the next read once their events expire", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: base + eventsKeptMs });
+    const team = `team:${crypto.randomUUID()}`;
+    await peopleTake(team, 5, () => dealThenMail(0));
+    const before = await routinesOf(team);
+    // Well within the hour an answer stands.
+    vi.advanceTimersByTime(hourMs / 2);
+    await shared().expireEvents();
+
+    expect({
+      shown: before.length,
+      after: await routinesOf(team),
+    }).toStrictEqual({ shown: 1, after: [] });
+  });
+
+  it("fall at the next read once the host's key changes", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    await peopleTake(team, 5, () => dealThenMail(0));
+    const before = await routinesOf(team);
+    await shared().addEvents({
+      keyId: "b".repeat(64),
+      events: trail(team, personTag(), dealThenMail(0)),
+    });
+
+    expect({
+      shown: before.length,
+      after: await routinesOf(team),
+    }).toStrictEqual({ shown: 1, after: [] });
   });
 });
