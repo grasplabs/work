@@ -581,7 +581,7 @@ const useChecking = ({
         : { ...next, revision, to }
     );
   };
-  /** Has it written again; what the person wrote is let go of, and still a press away. */
+  /** Has it written again, from what the person made of it; their text is let go of, and still a press away. */
   const redraft = async ({
     instruction,
     files,
@@ -592,10 +592,17 @@ const useChecking = ({
     /** Where the files stand, of those with it, that these take the place of. */
     instead?: readonly number[];
   }): Promise<boolean> => {
+    // The person's own words, their copied edit after a reload too, never a colleague's.
+    const mine =
+      own ??
+      (card.edit?.copied === true && card.copied?.by.userId === you
+        ? { subject, text, revision, to }
+        : undefined);
     const next = await ask(
       async (session) =>
         await session.teammates.redraft({
           ...key,
+          ...(mine === undefined || text.trim() === "" ? {} : { body: text }),
           ...(instruction === undefined || instruction === ""
             ? {}
             : { instruction }),
@@ -607,12 +614,6 @@ const useChecking = ({
     if (next === undefined) {
       return false;
     }
-    // Keep the person's own copied edit across a redraft after a reload too, never a colleague's.
-    const mine =
-      own ??
-      (card.edit?.copied === true && card.copied?.by.userId === you
-        ? { subject, text, revision, to }
-        : undefined);
     if (mine !== undefined) {
       setKept(mine, true);
     }

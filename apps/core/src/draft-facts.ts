@@ -406,6 +406,17 @@ const valuesOf = (
  */
 const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 
+/** The figures, links and accounts in `after` that `before` doesn't have. */
+export const addedIn = (before: string, after: string): string[] => {
+  const known = knownIn([before]);
+  return [
+    ...new Set(
+      factsOf(after).flatMap((fact) =>
+        inKnown(fact, known) ? [] : [fact.shown]
+      )
+    ),
+  ];
+};
 /** What in `draft` its writer wasn't given by the company, each once, as it stands there. */
 export const unfoundedIn = (
   draft: string,

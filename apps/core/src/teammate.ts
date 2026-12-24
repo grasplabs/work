@@ -33,6 +33,7 @@ import { mayReadWorkflowData } from "./app-provenance.ts";
 import type { Check, Evidence } from "./company-evidence.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";
+import { addedIn } from "./draft-facts.ts";
 import { CoreObject } from "./durable-objects.ts";
 import { normalizedEmail } from "./erased-people.ts";
 import type { DraftAbout } from "./history-access.ts";
@@ -83,7 +84,12 @@ import {
   triesMost,
 } from "./teammate-tries.ts";
 import type { Hold } from "./teammate-tries.ts";
-import type { previews, Proof, Reference } from "./teammate-writing.ts";
+import type {
+  previews,
+  Proof,
+  Reference,
+  Writing,
+} from "./teammate-writing.ts";
 
 // These columns are written only after validating the corresponding model result
 // or bounded extraction. The SQLite schema also enforces JSON validity.
@@ -111,6 +117,8 @@ const jobSchema = z.strictObject({
   redraft: z
     .strictObject({
       instruction: z.string().nullable(),
+      /** The reply as `by` rewrote it, where they did. */
+      rewritten: z.string().nullish(),
       /** What was written before still held, so it may be written on. */
       keeps: z.boolean(),
     })
@@ -137,6 +145,8 @@ const holdKey = "hold";
  * before the alarm makes it: due at once, the alarm would race it.
  */
 const projectGraceMs = 5000;
+/** How many remarks on earlier versions go along with the next, the latest of them. */
+const earlierMost = 20;
 /** How long an approved reply waits before it is sent, for its reviewer to undo it. */
 const undoMs = 5000;
 /** How long an approved reply that nobody could check, or ask after, is tried again. */
@@ -231,9 +241,65 @@ const withheld = (draft: Draft, ...why: Reason[]): Draft => ({
 });
 /** Those whose work a draft holds who were erased, also before the clean-up ran (`live`). */
 type Gone = ReadonlySet<string | null>;
-/** Whether whoever's access `draft` was written with is `gone`: what was written is, with them. */
+/** With whom what was written goes: whoever's access found what it rests on, and those whose own rewriting it was made from. */
+const writtenBy = (draft: Draft) => {
+  const proof = proofOf(draft);
+  return [
+    proof?.reader,
+    ...(proof?.asked ?? []).flatMap(({ by, added }) => (added ? [by] : [])),
+  ].filter((person) => typeof person === "string");
+};
+/** Whether one of those `draft` was written by is `gone`: what was written is, with them. */
 const ownerGone = (draft: Draft, gone: Gone) =>
-  gone.has(proofOf(draft)?.reader ?? null);
+  writtenBy(draft).some((person) => gone.has(person));
+/**
+ * What `user` made of `draft` themselves, where they did. Not once a file it
+ * was written from goes. Nor where a colleague's edit stood in the field:
+ * their words may be in it, and have to go when they do.
+ */
+const rewritingOf = (
+  draft: Draft,
+  user: string,
+  { body, removeFiles = [] }: Input<"redraft">
+) => {
+  const mail = mailOf(draft);
+  const isTheirs =
+    mail?.edit === undefined ? mail?.copied === true : editorOf(draft) !== user;
+  return isTheirs || removeFiles.length > 0 || body === draft.body
+    ? undefined
+    : body;
+};
+/**
+ * What of `draft` the next version is written on. What was written with the
+ * access of someone erased is no text to go on with, and no word of theirs is
+ * said again.
+ */
+const writtenOn = (
+  draft: Draft,
+  redraft: Job["redraft"],
+  gone: Gone
+): Pick<Writing, "added" | "earlier" | "previous" | "rewritten"> => {
+  const proof = proofOf(draft);
+  if (proof === null || redraft === null || ownerGone(draft, gone)) {
+    return {};
+  }
+  const { asked = [] } = proof;
+  // The last is what this one is written for.
+  const earlier = asked
+    .slice(0, -1)
+    .flatMap(({ by, text }) => (text === "" || gone.has(by) ? [] : [text]))
+    .slice(-earlierMost);
+  const { keeps, rewritten } = redraft;
+  return {
+    ...(earlier.length > 0 && { earlier }),
+    added: asked.flatMap(({ added = [] }) => added),
+    ...(keeps &&
+      draft.body !== null && {
+        previous: { ...proof, body: rewritten ?? draft.body },
+        ...(typeof rewritten === "string" && { rewritten: true }),
+      }),
+  };
+};
 /** `draft` without its edit where whoever made it is `gone`, as the clean-up leaves it. */
 const unedited = (draft: Draft, gone: Gone): Draft => {
   const mail = mailOf(draft);
@@ -550,7 +616,7 @@ export class Teammate extends CoreObject {
     const { gone } = await live(this.env, user, key, "review", active, {
       parties: draft,
       acting,
-      wrote: [proofOf(draft)?.reader, editorOf(draft)],
+      wrote: [...writtenBy(draft), editorOf(draft)],
     });
     return gone;
   }
@@ -881,8 +947,9 @@ export class Teammate extends CoreObject {
     const teammateId = this.#id();
     const key = { teammateId, generation };
     const book = this.#book();
-    const kept =
-      redraft?.keeps === true && draft.body !== null ? proofOf(draft) : null;
+    const said = (proofOf(draft)?.asked ?? []).flatMap((each) =>
+      each.text === "" ? [] : [each.by]
+    );
     const authority = async () => {
       // It holds that the owner, whom this is written for, may act too.
       const row = await live(
@@ -891,7 +958,11 @@ export class Teammate extends CoreObject {
         { teammateId },
         redraft ? "review" : "public",
         true,
-        { parties: draft, acting: true, wrote: [kept?.reader] }
+        {
+          parties: draft,
+          acting: true,
+          wrote: [...writtenBy(draft), ...said],
+        }
       );
       if (draft.audience === "outside" && row.outside_mail !== "review") {
         refuse("outside_off");
@@ -913,13 +984,11 @@ export class Teammate extends CoreObject {
       ) {
         throw teammateErrors.create("teammate.changed");
       }
-      // What was written with the access of someone erased is no text to go on
-      // with. Erased while this is written: the next try starts without it.
-      const previous = row.gone.size === 0 ? kept : null;
       const check = async () => {
         const current = await authority();
         if (
-          (previous !== null && current.gone.size > 0) ||
+          // Erased while this is written: the next try starts without theirs.
+          current.gone.size > row.gone.size ||
           current.owner_id !== reader ||
           current.role !== row.role ||
           !this.#underWay(draft, signal) ||
@@ -935,7 +1004,7 @@ export class Teammate extends CoreObject {
         reader,
         initiator: by,
         instruction: redraft?.instruction ?? undefined,
-        previous: previous ?? undefined,
+        ...writtenOn(draft, redraft, row.gone),
         trigger: writer,
         provenance: [teammateId, id],
         setup: {
@@ -1254,16 +1323,15 @@ export class Teammate extends CoreObject {
    */
   async draftForChat(user: string, key: Input<"draft">) {
     const { card, shown } = await this.#read(user, key);
-    const proof = proofOf(shown);
     return {
       card,
       out: wentOut(shown, card.block),
       about: aboutOf(
         shown,
-        proof?.reader,
+        ...writtenBy(shown),
         card.edit === undefined ? null : editorOf(shown)
       ),
-      pins: proof?.pins ?? [],
+      pins: proofOf(shown)?.pins ?? [],
     };
   }
   /**
@@ -1285,7 +1353,7 @@ export class Teammate extends CoreObject {
     ]);
     if (keepWriting) {
       this.#sql.exec(
-        "update drafts set body=null,proof=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),lease_until=null,job=json_set(iif(json_extract(job,'$.redraft') is null,job,json_set(job,'$.redraft.keeps',json('false'))),'$.tries',max(0,coalesce(json_extract(job,'$.tries'),0)-iif(lease_until is not null,1,0))),revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
+        "update drafts set body=null,proof=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),lease_until=null,job=json_set(iif(json_extract(job,'$.redraft') is null,job,json_set(job,'$.redraft.keeps',json('false'),'$.redraft.rewritten',null)),'$.tries',max(0,coalesce(json_extract(job,'$.tries'),0)-iif(lease_until is not null,1,0))),revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
         this.#version(),
         now,
         now,
@@ -1810,11 +1878,16 @@ export class Teammate extends CoreObject {
       return this.#answered(by.userId, row, current, around, gone);
     });
   }
-  /** Keeps what `by` asked to have changed beside what was written, also where writing it again fails. */
-  #keepAsked(id: string, by: string, text: string) {
-    const proof = proofOf(this.#draft(id));
+  /** Keeps what `by` asked to have changed, and the figures they put in as they had `rewritten` it, beside what was written, also where writing it again fails. */
+  #keepAsked(id: string, by: string, text: string, rewritten?: string) {
+    const draft = this.#draft(id);
+    const proof = proofOf(draft);
     if (proof) {
-      const asked = [...(proof.asked ?? []), { by, text }];
+      const added =
+        rewritten === undefined
+          ? undefined
+          : addedIn(draft.body ?? "", rewritten);
+      const asked = [...(proof.asked ?? []), { by, text, added }];
       this.#sql.exec(
         "update drafts set proof=? where id=?",
         JSON.stringify({ ...proof, asked }),
@@ -1832,6 +1905,7 @@ export class Teammate extends CoreObject {
     // Only what is written on needs its evidence: a reply is finished,
     // dismissed or brought back also while the Brain can't answer.
     const previous = redraft ? await this.#read(by.userId, key) : undefined;
+    const keeps = previous?.fresh === true;
     const check = async () => {
       await live(this.env, by.userId, key, "review", true);
     };
@@ -1880,12 +1954,15 @@ export class Teammate extends CoreObject {
         undo: "undone",
       }[action];
       const settled = action === "dismiss" || action === "finish";
+      const rewritten =
+        redraft && keeps ? rewritingOf(draft, by.userId, key) : undefined;
       const job: Job = {
         by: by.userId,
         generation: key.generation,
         redraft: {
           instruction: redraft ? (key.instruction ?? null) : null,
-          keeps: previous?.fresh === true,
+          rewritten,
+          keeps,
         },
       };
       const removed = redraft ? (key.removeFiles ?? []) : [];
@@ -1948,7 +2025,12 @@ export class Teammate extends CoreObject {
             );
           }
           if (redraft) {
-            this.#keepAsked(draft.id, by.userId, key.instruction ?? "");
+            this.#keepAsked(
+              draft.id,
+              by.userId,
+              key.instruction ?? "",
+              rewritten
+            );
           }
           // What was copied is what its reader got, until it is written again.
           const mail = redraft ? null : copyIn(mailOf(this.#draft(draft.id)));
@@ -2177,7 +2259,7 @@ export class Teammate extends CoreObject {
       const { gone } = await live(this.env, by.userId, key, need, false, {
         parties: draft,
         acting: false,
-        wrote: [proofOf(draft)?.reader, editorOf(draft)],
+        wrote: [...writtenBy(draft), editorOf(draft)],
       });
       const next = {
         undone: { state: "draft" },
@@ -2690,10 +2772,11 @@ export class Teammate extends CoreObject {
               author: string | null;
               target: string | null;
               reader: string | null;
+              rewrote: number;
               job_by: string | null;
               audience: Draft["audience"];
             }>(
-              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') reader,json_extract(d.job,'$.by') job_by,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
+              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') reader,exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1 and json_extract(value,'$.added') is not null) rewrote,json_extract(d.job,'$.by') job_by,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
               lookup
             )
             .toArray();
@@ -2740,7 +2823,7 @@ export class Teammate extends CoreObject {
               );
               // Nobody asks for it any more, so its turn ends without a reply.
               const { rowsWritten } = this.#sql.exec(
-                "update drafts set lease_until=null,job=json_set(job,'$.by',null,'$.redraft.instruction',null) where id=? and json_extract(job,'$.by')=?",
+                "update drafts set lease_until=null,job=json_set(job,'$.by',null,'$.redraft.instruction',null,'$.redraft.rewritten',null) where id=? and json_extract(job,'$.by')=?",
                 item.id,
                 lookup
               );
@@ -2748,8 +2831,9 @@ export class Teammate extends CoreObject {
                 stopped.push(item.id);
               }
               if (item.author !== lookup && item.target !== lookup) {
-                // Written with their access, it rests on what they could read.
-                if (item.reader === lookup) {
+                // Written with their access, it rests on what they could read;
+                // made from their own rewriting, it has their words.
+                if (item.reader === lookup || item.rewrote === 1) {
                   this.#removeText(
                     item,
                     "erased",

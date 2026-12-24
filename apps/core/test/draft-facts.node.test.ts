@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { unfoundedIn } from "../src/draft-facts.ts";
+import { addedIn, unfoundedIn } from "../src/draft-facts.ts";
 import type { Given } from "../src/draft-facts.ts";
 
 /** What a writer was given of three invented companies, and the mail it answers. */
@@ -123,6 +123,17 @@ const desk: Given = {
 const call = (phone: string) => `Call us on ${phone} (9-17 h).`;
 /** `phone` with another last figure. */
 const misdialled = (phone: string) => phone.replace(/\d(?=\D*$)/u, "7");
+
+describe("what a person adds to a draft", () => {
+  it("is what stands there anew, and nothing said another way", () => {
+    expect(
+      addedIn(
+        "It is €1.250,00 at 5 pm.",
+        "It is 1250 euros at 17:00, less 10%, see grasp.example/pay."
+      )
+    ).toStrictEqual(["grasp.example/pay", "10%"]);
+  });
+});
 
 describe("what in a draft stands in nothing its writer was given", () => {
   it.each(replies)(

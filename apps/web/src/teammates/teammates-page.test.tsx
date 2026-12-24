@@ -269,7 +269,7 @@ const fakeCore = () => {
   const held = new Map<Call, Promise<null>>();
   const redrafts: Pick<
     Parameters<TeammatesApi["redraft"]>[0],
-    "draftId" | "files" | "removeFiles"
+    "body" | "draftId" | "files" | "removeFiles"
   >[] = [];
   /** The person's own mailboxes, off where none may send, and what they had core send. */
   let own: readonly Mailbox[] | "off" = boxes;
@@ -443,9 +443,9 @@ const fakeCore = () => {
       await called("finishDraft");
       return settle(draftId, anna);
     },
-    redraft: async ({ draftId, files, removeFiles }) => {
+    redraft: async ({ body, draftId, files, removeFiles }) => {
       await called("redraft");
-      redrafts.push({ draftId, files, removeFiles });
+      redrafts.push({ body, draftId, files, removeFiles });
       const { revision } = cardOf(draftId);
       return change(draftId, {
         state: "writing",
@@ -1069,6 +1069,7 @@ describe("teammates", () => {
       putBackValue,
       colleague,
       putBack: buttonsNamed("Put my text back").length,
+      sent: core.redrafts.map(({ body }) => body),
     }).toStrictEqual({
       reloaded: { said: true, behind: false, order: ["Done", "Copy"] },
       edited: { behind: true, order: ["Copy", "Done"] },
@@ -1077,6 +1078,8 @@ describe("teammates", () => {
       putBackValue: "Dear Jess",
       colleague: { said: true, behind: false, order: ["Done", "Copy"] },
       putBack: 0,
+      // Their own text goes along, and never a colleague's.
+      sent: ["Dear Jess", undefined],
     });
   });
 
@@ -1827,6 +1830,7 @@ describe("teammates", () => {
     });
     expect(core.redrafts).toStrictEqual([
       {
+        body: undefined,
         draftId: idOf(1),
         removeFiles: [1],
         files: [
