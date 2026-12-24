@@ -59,14 +59,10 @@ import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
-import {
-  billingOf,
-  listBillings,
-  stripeKey,
-  stripeLinks,
-} from "../billing/billing.ts";
+import { orgLinksOf } from "../admin/org-links.ts";
+import { billingOf, listBillings, stripeKey } from "../billing/billing.ts";
 import type { Billing, ListBilling } from "../billing/billing.ts";
-import { attioKey, attioLinks, crmOf } from "../crm/crm.ts";
+import { attioKey, crmOf } from "../crm/crm.ts";
 import type { Crm } from "../crm/crm.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminCaller } from "./admin-call.ts";
@@ -374,24 +370,22 @@ export const clientAdmin = async (
     // Only a deployed client's page is shown, so only its core is asked.
     return unread(row, { error: "not_deployed" });
   }
-  const db = adminDatabase(env.ADMIN_DB);
-  const [key, links, attio, companyLinks] = await Promise.all([
+  const [key, attio, links] = await Promise.all([
     stripeKey(env),
-    stripeLinks(db),
     attioKey(env),
-    attioLinks(db),
+    orgLinksOf(adminDatabase(env.ADMIN_DB), row.id),
   ]);
   const [outcome, billing, crm] = await Promise.all([
     readSnapshot({ coreOf, staff, timeoutMs: pageTimeoutMs }, row),
     billingOf({
       key,
-      customerId: links.get(row.id) ?? null,
+      customerId: links.stripeCustomerId,
       clientId: row.id,
       timeoutMs: pageTimeoutMs,
     }),
     crmOf({
       key: attio,
-      recordId: companyLinks.get(row.id) ?? null,
+      recordId: links.attioCompanyId,
       clientId: row.id,
       timeoutMs: pageTimeoutMs,
     }),

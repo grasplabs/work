@@ -10,7 +10,7 @@
  */
 import { env } from "cloudflare:workers";
 import { asc, eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { adminDatabase } from "../../deployer/src/db/act.ts";
 import { auditEvents, clients } from "../../deployer/src/db/schema.ts";
@@ -174,41 +174,25 @@ describe("a client's mail", () => {
         signIn: null,
       });
       core.admin = emptyAdminSnapshot("Noordkade");
-      const sentAfter = async (work: () => Promise<unknown>) => {
-        await work();
-        return core.commands.map(({ type }) => type);
-      };
+      const sent = () => core.commands.map(({ type }) => type);
+      const cap = async () =>
+        await callServerFn(setMailCapFn, { clientId, cap: 2500 }, staff);
+      const stop = async (stopped: boolean) =>
+        await callServerFn(setMailStoppedFn, { clientId, stopped }, staff);
 
-      expect({
-        raised: await sentAfter(
-          async () =>
-            await callServerFn(setMailCapFn, { clientId, cap: 2500 }, staff)
-        ),
-        unchanged: await sentAfter(
-          async () =>
-            await callServerFn(setMailCapFn, { clientId, cap: 2500 }, staff)
-        ),
-        stopped: await sentAfter(
-          async () =>
-            await callServerFn(
-              setMailStoppedFn,
-              { clientId, stopped: true },
-              staff
-            )
-        ),
-        started: await sentAfter(
-          async () =>
-            await callServerFn(
-              setMailStoppedFn,
-              { clientId, stopped: false },
-              staff
-            )
-        ),
-      }).toStrictEqual({
-        raised: ["onboarding.deliver_mail"],
-        unchanged: ["onboarding.deliver_mail"],
-        stopped: ["onboarding.deliver_mail"],
-        started: ["onboarding.deliver_mail", "onboarding.deliver_mail"],
+      // Sent once the change is answered, so each send is waited for.
+      await cap();
+      await vi.waitFor(() => {
+        expect(sent()).toStrictEqual(["onboarding.deliver_mail"]);
+      });
+      await cap();
+      await stop(true);
+      await stop(false);
+      await vi.waitFor(() => {
+        expect(sent()).toStrictEqual([
+          "onboarding.deliver_mail",
+          "onboarding.deliver_mail",
+        ]);
       });
     });
   });

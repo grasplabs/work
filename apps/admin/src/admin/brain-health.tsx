@@ -227,6 +227,13 @@ const useBrainAction = (clientId: string) => {
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
+  // Only the report: nothing else on the page changes with the Brain.
+  const readReport = async () => {
+    await router.invalidate({
+      filter: ({ routeId }) => routeId === "/organizations/$clientId/brain",
+      sync: true,
+    });
+  };
   const act = (action: BrainAction) => {
     setBusy(true);
     setSaid(null);
@@ -236,7 +243,7 @@ const useBrainAction = (clientId: string) => {
         const { outcome } = await thenRefresh(
           async () => await brainActionFn({ data: { clientId, action } }),
           async () => {
-            await router.invalidate({ sync: true });
+            await readReport();
           }
         );
         next = saidOf(action, outcome);
@@ -253,7 +260,7 @@ const useBrainAction = (clientId: string) => {
     setSaid(null);
     void (async () => {
       try {
-        await router.invalidate({ sync: true });
+        await readReport();
       } catch {
         // The read that failed says so where the report shows.
       }
