@@ -229,7 +229,7 @@ export const soulDeskOf = (
           instruction,
         });
         const { revision } = await reviewed(api.teammates, draft);
-        const { seenCopy } = await api.teammates.copyDraft({
+        const { seenCopy, text } = await api.teammates.copyDraft({
           ...draft,
           revision,
           seenCopy: null,
@@ -239,7 +239,7 @@ export const soulDeskOf = (
           ...draft,
           revision,
           seenCopy,
-          edited: true,
+          text,
         });
         return await api.teammates.finishDraft({
           ...draft,

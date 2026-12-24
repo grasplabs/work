@@ -120,6 +120,11 @@ export type Proof = Omit<Answer, "asks" | "usedSlots" | "lines" | "language"> &
     role: string;
     /** The owner whose access found what it rests on: it goes when they do. */
     reader: string;
+    /**
+     * What reviewers asked to have changed, a redraft each, in order: empty
+     * where they said nothing, or were erased since.
+     */
+    asked?: { by: string | null; text: string }[];
   };
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 export const validateReferences = (files: Reference[]) => {
