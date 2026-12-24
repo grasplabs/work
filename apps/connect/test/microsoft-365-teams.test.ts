@@ -288,7 +288,13 @@ describe("the Microsoft 365 connector's meeting tools", () => {
     try {
       await expect(
         toolError(call(connection, transcriptTool, { event: eventIds.review }))
-      ).resolves.toContain("more transcripts than");
+      ).resolves.toMatchObject({
+        error: {
+          code: "failed",
+          message:
+            "This meeting's series has more transcripts than can be searched for this occurrence's",
+        },
+      });
     } finally {
       reviewTranscripts.splice(0, others.length);
     }

@@ -101,7 +101,8 @@ const transcriptsOf = async (
   } while (at !== null && found.length < maxTranscripts && pages < maxPages);
   if (at !== null && found.length === 0) {
     throw new ToolError(
-      "This meeting's series has more transcripts than can be searched for this occurrence's"
+      "This meeting's series has more transcripts than can be searched for this occurrence's",
+      { code: "failed" }
     );
   }
   return found.slice(0, maxTranscripts);
