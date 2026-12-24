@@ -19,6 +19,7 @@ import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import {
+  checkAddresses,
   createProfile,
   eligible,
   live,
@@ -195,20 +196,24 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       };
       const setup = await read();
       const { sample } = key;
-      const { audience } = await targetOf(
-        this.#env,
-        by,
-        sample.to,
-        setup.outsideMail
-      );
-      const check = async () => {
-        await read();
-        const current = await targetOf(
+      const target = async () => {
+        const found = await targetOf(
           this.#env,
           by,
           sample.to,
           setup.outsideMail
         );
+        if ("teammateId" in key) {
+          await checkAddresses(this.#env, key.teammateId, [
+            { kind: "address", lookup: found.hash },
+          ]);
+        }
+        return found;
+      };
+      const { audience } = await target();
+      const check = async () => {
+        await read();
+        const current = await target();
         if (current.audience !== audience) {
           refuse("changed");
         }
@@ -220,6 +225,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           trigger: actorOf(by),
           provenance: [],
           setup,
+          to: sample.to,
           task: sample.message,
           subject: sample.subject,
           audience,

@@ -1305,6 +1305,49 @@ export const chatAppPlanSchema = z.strictObject({
 });
 export type ChatAppPlan = z.infer<typeof chatAppPlanSchema>;
 
+/** The bounds of the steps a turn shows of its work (`showSteps`). */
+export const chatStepsLimits = { steps: 12, textLength: 120 } as const;
+
+/**
+ * The steps of work that takes a while, as the agent shows them while it
+ * does them (`showSteps`): all of them each time, in order, each with
+ * whether it is done, or `waits` for the person's yes.
+ */
+export const chatStepsSchema = z.strictObject({
+  steps: z
+    .array(
+      z.strictObject({
+        text: z.string().trim().min(1).max(chatStepsLimits.textLength),
+        done: z.boolean(),
+        waits: z.boolean().optional(),
+      })
+    )
+    .max(chatStepsLimits.steps),
+});
+export type ChatSteps = z.infer<typeof chatStepsSchema>["steps"];
+
+/** The bounds of a document the agent writes in a chat (`writeDocument`). */
+export const chatDocumentLimits = {
+  titleLength: 120,
+  markdownLength: 40_000,
+} as const;
+
+/**
+ * A document the agent wrote for the person to keep or pass on
+ * (`writeDocument`): a title, and the whole of it in Markdown.
+ */
+export const chatDocumentSchema = z.strictObject({
+  title: z.string().trim().min(1).max(chatDocumentLimits.titleLength),
+  markdown: z.string().trim().min(1).max(chatDocumentLimits.markdownLength),
+});
+export type ChatDocument = z.infer<typeof chatDocumentSchema>;
+
+/** A document as the chat shows it: data, never commands. */
+export interface ChatDocumentWritten extends ChatDocument {
+  /** The call that wrote it: each revision is a call of its own. */
+  callId: string;
+}
+
 /** A plan of a change to an App the agent wrote (`writeAppPlan`): data, never commands. */
 export interface ChatAppPlanned extends ChatAppPlan {
   /** The call that wrote it: each revision is a call of its own. */
@@ -1498,6 +1541,11 @@ export type ChatMessage =
        */
       appPlan?: ChatAppPlanned;
       /**
+       * The documents it wrote (`writeDocument`), each once its call's result
+       * says it was: shown as a card that opens it and saves it as a file.
+       */
+      documents?: ChatDocumentWritten[];
+      /**
        * The Soul it proposed, if it ended its response proposing one
        * (`proposeSoul`): shown as a card with a yes.
        */
@@ -1505,6 +1553,8 @@ export type ChatMessage =
       end: ChatReplyEnd;
       /** It stopped to call something: the turn goes on with what comes of it. */
       calls?: true;
+      /** It called `showSteps` or `writeDocument`: words beside the call are a progress note. */
+      taskCall?: true;
       /**
        * Why it failed, as one of the model gateway's error codes: the page
        * says it in people's words, never the gateway's or a provider's.
@@ -1541,6 +1591,8 @@ export type ChatMessage =
        * for any other.
        */
       thinking?: ThinkingStep;
+      /** The steps of its work as it showed them (`showSteps`); none for any other call. */
+      steps?: ChatSteps;
       /**
        * A memory the agent saved for the person (`remember`, see
        * `ChatSavedMemory`), for the result of a call that saved one; none
@@ -1607,6 +1659,8 @@ export interface ChatPartial {
   reasoning: string;
   /** How long it thought so far (`ChatReasoning.ms`); none for one that hasn't. */
   thinkingMs?: number;
+  /** It called `showSteps` or `writeDocument` so far: words beside it are a progress note. */
+  taskCall?: true;
 }
 
 /**
@@ -1637,6 +1691,8 @@ export interface ChatPartialUpdate {
   reasoning: { from: number; text: string };
   /** How long it thought so far (`ChatPartial.thinkingMs`). */
   thinkingMs?: number;
+  /** It called `showSteps` or `writeDocument` so far (`ChatPartial.taskCall`). */
+  taskCall?: true;
 }
 
 /** A text the watcher has, with what an update adds from `from` on. */
@@ -1674,6 +1730,7 @@ export const applyPartial = (
     ...(update.thinkingMs === undefined
       ? {}
       : { thinkingMs: update.thinkingMs }),
+    ...(update.taskCall === true ? { taskCall: true } : {}),
   };
 };
 

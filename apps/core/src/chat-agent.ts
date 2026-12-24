@@ -50,12 +50,19 @@ import { z } from "zod";
 import { callableBy } from "./agent-capabilities.ts";
 import { requestSecret, connectChatSecret } from "./agent-chat-secret.ts";
 import { readDocs, searchDocs } from "./agent-docs.ts";
+import { showStepsName } from "./agent-messages.ts";
 import {
   proposeAddMcpTool,
   proposeConnectAppTool,
 } from "./agent-propose-connector.ts";
 import { proposeSoulTool } from "./agent-propose-soul.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import {
+  openSteps,
+  showSteps,
+  stepsOpenText,
+  writeDocument,
+} from "./agent-task.ts";
 import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
   askQuestions,
@@ -307,7 +314,8 @@ const mayGoOn = async (api: HookApi, context: Context): Promise<boolean> => {
           return false;
         }
       } else if (ToolResultEntry.is(entry) && message?.role === "toolResult") {
-        stepped ||= !message.isError;
+        // Showing the steps list again isn't work done toward them.
+        stepped ||= !message.isError && message.toolName !== showStepsName;
       }
     }
     cursor = page.next;
@@ -1428,6 +1436,12 @@ const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
   ...(routines === undefined ? [] : [routinesApi(routines)]),
 ];
 
+/** Whether `agent` offers `showSteps` and holds a turn to open steps. */
+const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
+  agent.context.channel === undefined &&
+  !planning &&
+  agent.scope.unattended !== true;
+
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
  * and the chat's sections (each tagged by itself, as the model has always
@@ -1462,6 +1476,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     section(name, () => text ?? undefined, { tag: false });
   // Plan mode: only reads, asks and writes the plan (`AgentScope.plan`).
   const planning = scope.plan === true;
+  const steps = offersSteps(agent, planning);
   // The files its runs and tools may write over, as this chat knows them.
   const known = filesKnownIn(agent.history);
   const sandbox = new ChatSandbox({
@@ -1501,6 +1516,8 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ...(agent.context.souls === true ? [proposeSoulTool(env, scope)] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
+          ...(steps ? [showSteps] : []),
+          writeDocument,
           proposeConnectAppTool(env, scope),
           requestSecret(env, scope, agent.canRequestSecret),
           connectChatSecret(env, scope),
@@ -1564,10 +1581,21 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           // restart neither loses nor repeats it, a question queued
           // meanwhile goes first, a stop ends it, and its next request
           // passes every check any request does.
-          onYield: async (answer, api, context) =>
-            leftUnfinished(answer) && (await mayGoOn(api, context))
-              ? { kind: "continue" as const, continue: goOnText }
-              : undefined,
+          // So does one that ended by itself with steps of its own list
+          // still open; one cut off in its words is read as far as it came.
+          onYield: async (answer, api, context) => {
+            const open =
+              answer.stopReason === "stop" && steps
+                ? await openSteps(api, startsTurn, context)
+                : [];
+            return (leftUnfinished(answer) || open.length > 0) &&
+              (await mayGoOn(api, context))
+              ? {
+                  kind: "continue" as const,
+                  continue: open.length > 0 ? stepsOpenText(open) : goOnText,
+                }
+              : undefined;
+          },
         }),
         // pi's summarizer reads the context as stored: declined while it
         // holds what is withheld, until the host withheld it; and while a
