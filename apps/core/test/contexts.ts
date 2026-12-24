@@ -13,19 +13,19 @@ import type { ConnectionBinding } from "../src/connection-binding.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 
-/** A new chat `title` of `personId`'s in their workspace `stub`, by its ID. */
+/** A new chat `title` of `personId`'s in their workspace `stub`. */
 export const chatIn = async (
   stub: ReturnType<typeof workspace>,
   title: string,
   personId: string
-): Promise<{ id: ChatId }> => {
+): Promise<{ id: ChatId; personId: string }> => {
   const id = chatIdSchema.parse(crypto.randomUUID());
   await stub.startChat(id, personId, {
     key: crypto.randomUUID(),
     title,
     by: { type: "person", userId: personId },
   });
-  return { id };
+  return { id, personId };
 };
 
 /**
