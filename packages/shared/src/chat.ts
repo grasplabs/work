@@ -1486,6 +1486,11 @@ export type ChatMessage =
        */
       planMode?: true;
       /**
+       * Another chat of the person's asked it, for a part of its work: none
+       * of its words are theirs, which the thread says over it.
+       */
+      fromChat?: true;
+      /**
        * The key the page sent it with (`ChatQuestion.key`): the page drew
        * it under that key the moment it was sent, and knows it by it.
        */

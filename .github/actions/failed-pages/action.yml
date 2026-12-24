@@ -1,0 +1,19 @@
+# What the page showed as each Playwright test failed, in the job's log,
+# where it is read beside the error without downloading a trace: the page's
+# snapshot Playwright leaves in test-results, a tried-again test's first
+# attempt too. The mark before each line keeps a page's own words from being
+# read as a command to the runner.
+name: Failed pages
+description: Print what the page showed as each Playwright test failed
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        [ -d test-results ] || exit 0
+        find test-results -name error-context.md | sort | while read -r file; do
+          echo "::group::The page as it failed: $(basename "$(dirname "$file")")"
+          sed -n '/^# Page snapshot$/,/^# Test source$/{/^# /d;s/^/| /;p}' "$file"
+          echo "::endgroup::"
+        done
