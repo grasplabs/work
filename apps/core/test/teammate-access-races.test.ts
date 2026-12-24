@@ -6,7 +6,7 @@
 // already gone. So here each right is taken away ahead of every single trip,
 // one after another, until there is no trip left to land ahead of.
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { TeammatesApi } from "@grasp-os/shared/teammates";
+import type { Input, TeammatesApi } from "@grasp-os/shared/teammates";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
@@ -214,6 +214,15 @@ const desk = async () => {
           teammateId
         ),
     },
+    before: {
+      take: async () =>
+        await run(
+          "insert into person_erasures(user_id,name,email_key_version,requested_by,requested_at) values(?,'Before',1,'test',0)",
+          owner.userId
+        ),
+      giveBack: async () =>
+        await run("delete from person_erasures where user_id=?", owner.userId),
+    },
   } satisfies Record<string, Loss>;
   return {
     asker,
@@ -314,6 +323,46 @@ const eachOf = async (
   }
 };
 
+/** What a new owner may ask of a draft, and what that says of it; `at`: the revision it was done at. */
+const asks: [
+  string,
+  (
+    api: TeammatesApi,
+    draft: Input<"dismissDraft">
+  ) => Promise<{ said: string | null; at?: number }>,
+][] = [
+  [
+    "opens it",
+    async (api, { teammateId, generation, draftId }) => {
+      const card = await api.draft({ teammateId, generation, draftId });
+      return { said: card.body };
+    },
+  ],
+  [
+    "copies it",
+    async (api, draft) => {
+      const words = { body: "Edited.", seenCopy: null };
+      const { text } = await api.copyDraft({ ...draft, ...words });
+      return { said: text };
+    },
+  ],
+  [
+    "notes a copy of it, never shown it",
+    async (api, draft) => {
+      const words = { text: "Edited.", seenCopy: null };
+      const card = await api.confirmCopy({ ...draft, ...words });
+      return { said: card.body };
+    },
+  ],
+  [
+    "dismisses it",
+    async (api, draft) => {
+      const { body, revision } = await api.dismissDraft(draft);
+      return { said: body, at: revision };
+    },
+  ],
+];
+
 describe("A teammate whose rights end midway", () => {
   it("asks the model nothing and keeps no reply once the right to a first draft is gone", async () => {
     const own = await desk();
@@ -337,18 +386,20 @@ describe("A teammate whose rights end midway", () => {
         );
         const all = await drafts();
         // One that moves is begun again, as the new owner's: what was written
-        // since is by their right, and by nobody's who lost it.
+        // since is by their right, and by nobody's who lost it. Nor was the
+        // model asked for a reply that nobody got.
         const lost = name === "moved" ? [] : tries;
+        const moved = (name === "moved" ? tries : []).map(
+          ({ atLoss, after }) => ({
+            asked: after.asked - atLoss.asked,
+            readers: after.readers.slice(atLoss.readers.length),
+          })
+        );
         expect({
           name,
           after: lost.map(({ after }) => after),
-          since: [
-            ...new Set(
-              (name === "moved" ? tries : []).flatMap(({ atLoss, after }) =>
-                after.readers.slice(atLoss.readers.length)
-              )
-            ),
-          ],
+          since: [...new Set(moved.flatMap(({ readers }) => readers))],
+          inVain: moved.filter(({ asked, readers }) => asked > readers.length),
           whole: whole !== null,
           written: all.at(-1)?.body !== null,
           drafts: all.length - before,
@@ -356,6 +407,7 @@ describe("A teammate whose rights end midway", () => {
           name,
           after: lost.map(({ atLoss }) => atLoss),
           since: name === "moved" ? [other.userId] : [],
+          inVain: [],
           whole: true,
           written: true,
           drafts: tries.length + 1,
@@ -494,17 +546,27 @@ describe("A teammate whose rights end midway", () => {
         ]);
       });
       await eachOf(gone, async (name) => {
-        const { body, copied } = await api.draft(draft);
+        const { body, copied } = await as(owner).draft(draft);
         const receipt = {
           ...draft,
           revision: await revision(),
           seenCopy: copied?.at ?? null,
           text: body ?? "",
         };
+        // With new words of the owner's, whoever else saw the draft counts as
+        // never shown it: what it rests on is asked again for them.
+        const edited = await as(owner).confirmCopy({
+          ...receipt,
+          text: `Edited for ${name}.`,
+        });
         const { tries, whole } = await landing(
           own,
           losses[name],
-          async () => await api.confirmCopy(receipt)
+          async () =>
+            await api.confirmCopy({
+              ...receipt,
+              seenCopy: edited.copied?.at ?? null,
+            })
         );
         expect([
           name,
@@ -516,73 +578,54 @@ describe("A teammate whose rights end midway", () => {
     300_000
   );
 
-  it("shows and copies nothing written with the access of an owner erased as it is asked for", async () => {
-    const own = await desk();
-    const { asker, backup, drafts, key, losses, owner, revision } = own;
-    await as(asker).assign({ ...key, ...work, key: crypto.randomUUID() });
-    const [first] = await drafts();
-    const draft = { ...key, draftId: first?.id ?? "" };
-    await reviewed(as(owner), draft);
-    // Somebody else's since, it still rests on what its first owner could read.
-    await losses.moved.take();
-    await run(
-      "update teammates set backup_id=? where id=?",
-      backup.userId,
-      key.teammateId
-    );
-    const desks = teammateObject(env, key.teammateId);
-    const [row] = await runInDurableObject(desks, (_desk, { storage }) =>
-      storage.sql
-        .exec("select body,proof,reasons from drafts where id=?", draft.draftId)
-        .toArray()
-    );
-    const erased = {
-      take: async () =>
-        await run(
-          "insert into person_erasures(user_id,name,email_key_version,requested_by,requested_at) values(?,'Gone',1,?,0)",
-          owner.userId,
-          asker.userId
+  it.each(asks)(
+    "gives nothing written for an owner before, erased meanwhile, to a new one who %s",
+    async (how, ask) => {
+      const own = await desk();
+      const { asker, drafts, key, losses, other, owner, revision } = own;
+      const api = as(other);
+      let asked = false;
+      const { tries, whole } = await landing(
+        own,
+        losses.before,
+        async (trip) => {
+          // Written for the owner, whose teammate is somebody else's since.
+          asked = false;
+          await losses.moved.giveBack();
+          await as(asker).assign({
+            ...key,
+            ...work,
+            subject: `Terms ${trip}`,
+            key: crypto.randomUUID(),
+          });
+          const all = await drafts();
+          const draft = { ...key, draftId: all.at(-1)?.id ?? "" };
+          await reviewed(as(owner), draft);
+          // Its copy in D1 follows by itself: no trip of what is asked here.
+          await expect.poll(own.isQuiet, { timeout: quietMs }).toBeTruthy();
+          await losses.moved.take();
+          if (how === "dismisses it") {
+            await api.draft(draft);
+          }
+          const now = { ...draft, revision: await revision() };
+          asked = true;
+          return await ask(api, now).finally(() => {
+            asked = false;
+          });
+        },
+        async () => await Promise.resolve(asked)
+      );
+      expect({
+        // What was done already as they went was answered before that.
+        given: tries.flatMap(({ given, was }) =>
+          given === null || given.at === was ? [] : (given.said ?? [])
         ),
-      // What was taken with them is there again for the next try.
-      giveBack: async () => {
-        await run("delete from person_erasures where user_id=?", owner.userId);
-        await runInDurableObject(desks, (_desk, { storage }) => {
-          storage.sql.exec(
-            "update drafts set body=?,proof=?,reasons=? where id=?",
-            row?.body ?? null,
-            row?.proof ?? null,
-            row?.reasons ?? null,
-            draft.draftId
-          );
-        });
-      },
-    };
-    const api = as(backup);
-    const shown = await landing(own, erased, async () => {
-      const { body } = await api.draft(draft);
-      return body;
-    });
-    const copied = await landing(own, erased, async () => {
-      const copy = await api.copyDraft({
-        ...draft,
-        revision: await revision(),
-        body: "Edited.",
-        seenCopy: null,
-      });
-      return copy.text;
-    });
-    expect({
-      tries: [shown, copied].map(({ tries }) => tries.length > 1),
-      shown: shown.tries.flatMap(({ given }) => given ?? []),
-      copied: copied.tries.flatMap(({ given }) => given ?? []),
-      whole: [shown.whole, copied.whole],
-    }).toStrictEqual({
-      tries: [true, true],
-      shown: [],
-      copied: [],
-      whole: ["Reply I.", "Edited."],
-    });
-  }, 300_000);
+        tried: tries.length > 0,
+        whole: typeof whole?.said,
+      }).toStrictEqual({ given: [], tried: true, whole: "string" });
+    },
+    300_000
+  );
 
   it("rehearses for nobody who may no longer", async () => {
     const own = await desk();
