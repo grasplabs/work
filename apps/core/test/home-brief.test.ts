@@ -6103,7 +6103,7 @@ describe("a person's Home brief", slow, () => {
 
   it("puts off one whose object breaks off, and refreshes everyone else", async () => {
     await briefing(() => plainAnswer);
-    const broken = await dueSince(60);
+    const broken = await dueSince(3);
     const other = await dueSince(1);
     const at = new Date();
     await drainDueHomeBriefs(
@@ -6161,12 +6161,12 @@ describe("a person's Home brief", slow, () => {
     ];
     await briefing(() => plainAnswer);
 
-    expect({ failed, after: await drainAt(160) }).toStrictEqual({
+    expect({ failed, after: await drainAt(130) }).toStrictEqual({
       failed: [
         { refreshed: false, due: 6 },
         { refreshed: false, due: 12 },
         { refreshed: false, due: 24 },
-        { refreshed: false, due: 160 },
+        { refreshed: false, due: 130 },
       ],
       after: { refreshed: true, due: null },
     });
