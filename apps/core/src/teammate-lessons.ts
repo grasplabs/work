@@ -53,7 +53,7 @@ const spaced = (words: readonly string[]) => ` ${words.join(" ")} `;
 /** A sentence this long that stands in a mail was said there. A shorter one is a greeting or a thank you, and anybody's. */
 const saidWords = 4;
 /** What leads out of the company, wherever it was read. */
-const outward = /https?:|[^\s@]+@[^\s@]+|[\p{L}\p{N}-]+\.\p{L}{2,}/iu;
+const outward = /https?:|[^\s@]@[^\s@]|[\p{L}\p{N}-]\.\p{L}{2}/iu;
 
 /** Tells whether a sentence holds something of `theirs`: the mail a reply answers, its files and the evidence. */
 export const foreignTo = (theirs: string) => {
@@ -149,14 +149,14 @@ const book = teammateText(20_000, true);
 const apart = (...parts: string[]) => {
   const next = book.safeParse(
     parts
-      .map((part) => part.replaceAll(/^\n+|\n+$/gu, ""))
+      .map((part) => part.replaceAll(/^\n+|(?<!\n)\n+$/gu, ""))
       .filter((part) => part !== "")
       .join("\n\n")
   );
   return next.success ? next.data : null;
 };
 /** What makes a line an item of a list. */
-const marks = /^\s*(?:[-*+•]|\d+[.)])\s+/gmu;
+const marks = /^[\t\p{Zs}]*(?:[-*+•]|\d+[.)])\s+/gmu;
 /** `text` with `by` where `old` stands once, in whole sentences: half a one would leave its other half behind. Null otherwise. */
 const inPlace = (text: string, old: string, by: string) => {
   const [before, after, ...more] = text.split(old);
