@@ -14,6 +14,10 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // Its light changes by these, which this document hasn't got.
 Reflect.set(Element.prototype, "animate", vi.fn<() => void>());
 
+// What draws a Soul arriving, which loads on its own: fetched while this file
+// loads, so none of the time a test gives it goes to that.
+await import("./soul-arrival.tsx");
+
 const shapes = [
   "orb",
   "oval",
