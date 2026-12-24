@@ -5983,10 +5983,6 @@ msgstr "Bedrijfsproces"
 msgid "By"
 msgstr "Door"
 
-#: src/teammates/parts.tsx
-msgid "by {ownerName}"
-msgstr "van {ownerName}"
-
 #: src/workflows/run-detail.tsx
 msgctxt "who started a workflow run"
 msgid "By {who}"
@@ -17561,7 +17557,6 @@ msgstr "Geen kansen komen overeen met “{trimmed}”"
 
 #: src/teammates/company.tsx
 #: src/teammates/details.tsx
-#: src/teammates/parts.tsx
 #: src/teammates/soul-cards.tsx
 msgid "No owner"
 msgstr "Geen eigenaar"

@@ -1,4 +1,3 @@
-import type { Public as Teammate } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import { AvatarFallback, Avatar } from "@grasp-os/ui/components/avatar";
 import { Text } from "@grasp-os/ui/components/text";
@@ -12,7 +11,7 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
@@ -21,7 +20,7 @@ import { useJobs } from "./jobs.ts";
 import { look } from "./look-styles.ts";
 
 // The small parts the pages about teammates are made of: the three
-// characters to begin with, whose one is, and why something was refused.
+// characters to begin with, and why something was refused.
 
 const NARROW = "@container agents (width < 44rem)";
 
@@ -127,13 +126,6 @@ export const Heroes = ({ owner }: { owner?: string | undefined }) => (
     })}
   </ul>
 );
-
-/** Whose a teammate is, in the words a row has room for. */
-export const useWhose = (): ((teammate: Teammate) => string) => {
-  const { t } = useLingui();
-  return ({ ownerName }) =>
-    ownerName === null ? t`No owner` : t`by ${ownerName}`;
-};
 
 /** A person's face, small. */
 export const Face = ({ name }: { name: string }) => (
