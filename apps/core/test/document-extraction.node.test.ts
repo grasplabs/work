@@ -40,12 +40,18 @@ describe("document extraction", () => {
     expect(csv(strToU8("\n\n"))).toBe("");
   });
 
-  it("distinguishes oversized Markdown from malformed CSV that still fits as fenced text", () => {
-    const row = "|".repeat(markdownMaxBytes / 2);
-    expect(() => csv(strToU8(row))).toThrow(TooLargeError);
-    const malformed = `${row}\n"unclosed`;
-    expect(csv(strToU8(malformed))).toBe(`\`\`\`\n${malformed}\n\`\`\``);
-  });
+  // Half a megabyte of one cell, read twice: over a second here, and over
+  // the default five on a slow machine.
+  it(
+    "distinguishes oversized Markdown from malformed CSV that still fits as fenced text",
+    { timeout: 30_000 },
+    () => {
+      const row = "|".repeat(markdownMaxBytes / 2);
+      expect(() => csv(strToU8(row))).toThrow(TooLargeError);
+      const malformed = `${row}\n"unclosed`;
+      expect(csv(strToU8(malformed))).toBe(`\`\`\`\n${malformed}\n\`\`\``);
+    }
+  );
 
   it("bounds padded rows while retaining malformed input as text when it fits", () => {
     const wide = `header\n${",".repeat(4095)}${"\nrow".repeat(90)}`;

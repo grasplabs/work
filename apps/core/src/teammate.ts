@@ -1,5 +1,7 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { unresolvedPlaceholdersOf } from "@grasp-os/shared/home-skills";
 import { teammateActorSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -57,7 +59,7 @@ import type { Parties, People, Row } from "./teammate-access.ts";
 import { deliveryOf, isLocked, mailOf } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
 import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
-import { became, ofWorkflows, tallyOf } from "./teammate-tally.ts";
+import { became, ofWorkflows, openOf, tallyOf } from "./teammate-tally.ts";
 import type { previews, Proof, Reference } from "./teammate-writing.ts";
 
 // These columns are written only after validating the corresponding model result
@@ -91,7 +93,7 @@ type Job = z.infer<typeof jobSchema>;
 const jobOf = ({ job }: Pick<Draft, "job">): Job =>
   jobSchema.parse(JSON.parse(job ?? "null"));
 /** How long one draft may take to write: past it, it failed. */
-const leaseMs = 120_000;
+const leaseMs = 300_000;
 /**
  * How many are written at once, however many wait: each holds the text of
  * its files several times over in the object's 128 MB. Two, so that one
@@ -105,6 +107,8 @@ const writingMost = 2;
 const projectGraceMs = 5000;
 /** How long an approved reply waits before it is sent, for its reviewer to undo it. */
 const undoMs = 5000;
+/** How long an approved reply that nobody could check, or ask after, is tried again. */
+const sendMostMs = 15 * 60_000;
 interface Draft extends Record<string, SqlStorageValue>, MailRow {
   id: string;
   thread_id: string;
@@ -983,6 +987,18 @@ export class Teammate extends CoreObject {
   async threadsForChat(user: string, key: Input<"threads">, days = 7) {
     return await this.#threads(user, key, days);
   }
+  /**
+   * What became of its drafts in the last `days`, in all since `longer`
+   * days ago, and how its open ones stand: numbers alone, so of every
+   * workflow's too. For core alone.
+   */
+  fares(days: number, longer: number) {
+    return {
+      lately: tallyOf(this.#sql, null, days),
+      all: tallyOf(this.#sql, null, longer),
+      open: openOf(this.#sql, days),
+    };
+  }
   async #covered(proof: Proof | null, key: Key, row: Row) {
     const { stillCovered } = await import("./teammate-calendar.ts");
     if (proof === null || proof.grantIds.length === 0) {
@@ -1751,23 +1767,21 @@ export class Teammate extends CoreObject {
         return refuse("conflict");
       }
       if (outcome === "not_sent") {
-        const { wasRefused } = await import("./teammate-mail.ts");
+        const { outcomeOf } = await import("./teammate-mail.ts");
         const receipt = mail.state === "unknown" ? mail.receipt : null;
-        if (
-          !(await wasRefused(this.env, draft.decided_by, receipt).catch(
-            () => false
-          ))
-        ) {
+        const known = await outcomeOf(this.env, draft.decided_by, receipt);
+        if (known?.state !== "refused") {
           return refuse("send_unknown");
         }
       }
-      // Nothing is offered on one that isn't shown or was sent, so its times aren't checked.
+      // Taking a reply back never waits on connect, and nothing is offered on
+      // one that isn't shown or was sent, so its times aren't checked.
       const around = await this.#around(
         key,
         row,
         draft,
         by.userId,
-        !readable || outcome === "sent"
+        !readable || undo || outcome === "sent"
       );
       await check();
       const next = {
@@ -1805,6 +1819,7 @@ export class Teammate extends CoreObject {
    * Sends a reply whose time to undo it is over, with all that let it be
    * approved checked again. Throws while it surely wasn't sent; once claimed
    * it is never sent again, and only connect's own refusal says it wasn't.
+   * Undefined where connect was cut off or still runs it, so it is asked after.
    */
   async #dispatch(
     draft: Draft,
@@ -1814,7 +1829,7 @@ export class Teammate extends CoreObject {
       mailbox: chosen,
       edit,
     }: Extract<Mail, { state: "queued" }>
-  ): Promise<Outcome> {
+  ): Promise<Outcome | undefined> {
     const user = draft.decided_by;
     if (user === null || chosen === null) {
       return refuse("forbidden");
@@ -1884,6 +1899,10 @@ export class Teammate extends CoreObject {
         draftId: draft.id,
         ...errorFields(error),
       });
+      const code = connectErrors.codeOf(error);
+      if (!isExpectedError(error) || code === "connect.call_in_progress") {
+        return undefined;
+      }
       const failure = sendFailure(error);
       return failure === "unknown"
         ? { state: "unknown" }
@@ -1897,9 +1916,36 @@ export class Teammate extends CoreObject {
     }
   }
   /**
-   * Sends the first reply that is due and keeps how that went. One that is
-   * claimed already was cut off by a restart: nobody knows whether it went.
+   * How a reply that is due went; undefined where that can't be told yet.
+   * One that couldn't be checked surely wasn't sent, so it is tried again.
+   * One that is claimed already was cut off by a restart: it is never sent
+   * again, and connect says whether it went.
    */
+  async #sent(draft: Draft): Promise<Outcome | undefined> {
+    const mail = mailOf(draft);
+    if (mail?.state !== "queued") {
+      const { outcomeOf } = await import("./teammate-mail.ts");
+      const receipt = mail?.state === "sending" ? mail.receipt : null;
+      return await outcomeOf(this.env, draft.decided_by, receipt);
+    }
+    try {
+      return await this.#dispatch(draft, mail);
+    } catch (error) {
+      log.warn("teammate.send_refused", {
+        draftId: draft.id,
+        ...errorFields(error),
+      });
+      const code =
+        teammateErrors.codeOf(error) ??
+        (connectErrors.codeOf(error) === undefined
+          ? "teammate.unavailable"
+          : "teammate.mailbox_unavailable");
+      return code === "teammate.unavailable"
+        ? undefined
+        : { state: "refused", code };
+    }
+  }
+  /** Sends the first reply that is due and keeps how that went, or has it wait. */
   async #deliver(now: number) {
     const [due] = this.#sql
       .exec<{ id: string }>(
@@ -1912,19 +1958,7 @@ export class Teammate extends CoreObject {
     }
     const draft = this.#draft(due.id);
     const mail = mailOf(draft);
-    const outcome: Outcome =
-      mail?.state === "queued"
-        ? await this.#dispatch(draft, mail).catch((error: unknown) => {
-            log.warn("teammate.send_refused", {
-              draftId: draft.id,
-              ...errorFields(error),
-            });
-            return {
-              state: "refused" as const,
-              code: teammateErrors.codeOf(error) ?? "teammate.unavailable",
-            };
-          })
-        : { state: "unknown" };
+    const known = await this.#sent(draft);
     await this.#serial(() => {
       const [current] = this.#sql
         .exec<Draft>(`${fields} where d.id=?`, draft.id)
@@ -1942,7 +1976,15 @@ export class Teammate extends CoreObject {
       ) {
         return;
       }
+      if (known === undefined && this.#sendLater(current.id, pending.since)) {
+        return;
+      }
       const receipt = pending.state === "sending" ? pending.receipt : null;
+      const outcome: Outcome =
+        known ??
+        (pending.state === "sending"
+          ? { state: "unknown" }
+          : { state: "refused", code: "teammate.unavailable" });
       this.#recordMail(
         current,
         outcome.state === "unknown" ? { ...outcome, receipt } : outcome,
@@ -1960,6 +2002,26 @@ export class Teammate extends CoreObject {
       );
     });
     await this.#project(draft.id);
+  }
+  /**
+   * Has a reply wait until it is asked about again, each time as long as it
+   * waited already; false once that took too long. It keeps its revision,
+   * so that it can still be undone.
+   */
+  #sendLater(id: string, since = Date.now()): boolean {
+    const now = Date.now();
+    const waited = now - since;
+    if (waited >= sendMostMs) {
+      return false;
+    }
+    this.#sql.exec(
+      "update drafts set mail=json_set(mail,'$.since',?),mail_due=?,updated_at=? where id=?",
+      since,
+      Math.min(now + Math.max(undoMs, waited), since + sendMostMs),
+      now,
+      id
+    );
+    return true;
   }
   async #project(id: string) {
     const [d] = this.#sql
