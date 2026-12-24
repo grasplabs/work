@@ -33,12 +33,12 @@ import {
   modelUsage,
   orgSettings,
   teammates,
-  users,
   workflowResourceRuns,
   workflowResources,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { nanosPerDollar } from "./model-prices.ts";
+import { ownerName } from "./teammate-access.ts";
 
 // The overview includes estimates. Grasp AI admission counts reported
 // spend plus outstanding holds instead, with no user or internal key costs.
@@ -359,13 +359,12 @@ const soulSpend = async (
       teammateId: teammates.id,
       name: teammates.name,
       role: teammates.role,
-      ownerName: users.name,
+      ownerName: sql<string | null>`${ownerName}`,
       amount: spent,
       replies: sql<number>`sum(case when ${eq(modelUsage.triggerType, "teammate")} then ${modelUsage.cost} else 0 end)`,
     })
     .from(modelUsage)
     .innerJoin(teammates, eq(teammates.id, modelUsage.agentId))
-    .leftJoin(users, eq(users.id, teammates.ownerId))
     .where(and(organizationIn(month), isNotNull(teammates.name)))
     .groupBy(teammates.id)
     .having(sql`${spent} > 0`)
