@@ -635,12 +635,12 @@ describe("An App's Code", () => {
       focused: focusedTab(),
     };
 
-    // Closing the remaining tabs moves focus to search input.
+    // Closing the remaining tabs moves focus to the files.
     await sendKey(tabFor("schema.ts"), "Delete");
     await sendKey(tabFor("grasp.config.ts"), "Delete");
     const afterLastClosed = {
       tabs: tabsShown(),
-      focusedSearch: document.activeElement === searchInput(),
+      focusedFiles: document.activeElement?.getAttribute("aria-label"),
     };
 
     expect({
@@ -668,7 +668,7 @@ describe("An App's Code", () => {
       },
       afterLastClosed: {
         tabs: [],
-        focusedSearch: true,
+        focusedFiles: "Collapse all",
       },
     });
   });
@@ -719,6 +719,39 @@ describe("An App's Code", () => {
     await settled();
 
     expect(treeShown()).toStrictEqual(["src", "grasp.config.ts", "schema.ts"]);
+  });
+
+  it("shows a file the filter matches in a folder it matches too", async () => {
+    await shown("builder", 2, {
+      2: {
+        "grasp.config.ts": appV2,
+        "invoices/invoice-list.tsx": inboxText,
+        "invoices/other.ts": schemaText,
+      },
+    });
+
+    await typeSearch("invoice");
+
+    expect(treeShown()).toStrictEqual([
+      "invoices",
+      "invoice-list.tsx",
+      "other.ts",
+    ]);
+  });
+
+  it("closes a tab with the middle button", async () => {
+    await shown("builder");
+    await press(named(entries, "inbox.tsx"));
+
+    await act(async () => {
+      tabFor("grasp.config.ts")?.dispatchEvent(
+        new MouseEvent("auxclick", { bubbles: true, button: 1 })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect(tabsShown()).toStrictEqual(["src/routes/inbox.tsx"]);
   });
 
   it("collapses and expands all folders from the tree header", async () => {

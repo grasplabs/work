@@ -90,6 +90,7 @@ const byName = (a: string, b: string): number => a.localeCompare(b);
 const TREE_WIDE = "15.625rem";
 const TREE_TALL = "14rem";
 const BAR_HEIGHT = "2.75rem";
+const TAB_NAME_WIDE = "14rem";
 
 const styles = stylex.create({
   fill: {
@@ -163,7 +164,8 @@ const styles = stylex.create({
     minWidth: 0,
     backgroundColor: colors.background,
   },
-  // The tabs and their panel stand in the pane's own column.
+  // The tabs and their panel lay nothing out: the bar and the code stand in
+  // the pane's own column, to its edges.
   tabs: { display: "contents" },
   tabList: { flexShrink: 1, minWidth: 0 },
   tabActions: {
@@ -172,12 +174,12 @@ const styles = stylex.create({
     gap: space[1],
     flexShrink: 0,
   },
-  // The panel meets the pane's edges, with nothing of its own round it.
-  tabPanel: {
-    display: "flex",
-    flexGrow: 1,
-    minHeight: 0,
-    margin: 0,
+  // A long path ends in an ellipsis, so its × stays in view.
+  tabName: {
+    display: "block",
+    maxWidth: TAB_NAME_WIDE,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
   },
   codeScroller: {
     flexGrow: 1,
@@ -326,6 +328,7 @@ const FileTree = ({
   const folders = foldersOf(nodes);
   // Every folder starts open, a new one too: only those folded are kept.
   const [folded, setFolded] = useState<readonly string[]>([]);
+  const [filter, setFilter] = useState("");
   const expanded = folders.filter((folder) => !folded.includes(folder));
   const anyExpanded = expanded.length > 0;
   return (
@@ -334,7 +337,9 @@ const FileTree = ({
         <Text size="sm" weight="medium">{t`Files`}</Text>
         <Button
           aria-label={anyExpanded ? t`Collapse all` : t`Expand all`}
-          disabled={folders.length === 0}
+          // While the filter stands, the tree opens what matches.
+          disabled={folders.length === 0 || filter.trim() !== ""}
+          focusableWhenDisabled
           onClick={() => {
             setFolded(anyExpanded ? folders : []);
           }}
@@ -349,11 +354,13 @@ const FileTree = ({
           <TreeView
             aria-label={t`Files`}
             expandedValue={expanded}
+            filter={filter}
             filterable
             items={nodes}
             onExpandedChange={(open) => {
               setFolded(folders.filter((folder) => !open.includes(folder)));
             }}
+            onFilterChange={setFilter}
             onValueChange={(value) => {
               if (typeof value === "string") {
                 onOpen(value);
@@ -452,9 +459,10 @@ const FilesView = ({ files, asked, onAsk }: OpenFile & { files: AppFiles }) => {
       const neighbor = next[Math.min(index, next.length - 1)];
       onAsk(neighbor);
     }
-    // With none left beside it to take focus, the files do.
+    // With none left beside it to take focus, the files' first control does:
+    // not their filter, which would open a phone's keyboard.
     if (next.length === 0) {
-      treeRef.current?.querySelector("input")?.focus();
+      treeRef.current?.querySelector("button")?.focus();
     }
   };
 
@@ -497,19 +505,28 @@ const FilesView = ({ files, asked, onAsk }: OpenFile & { files: AppFiles }) => {
                   <TabsTrigger
                     icon={fileIconOf(path)}
                     key={path}
+                    // The middle button closes a tab, as in a browser.
+                    onAuxClick={(event) => {
+                      if (event.button === 1) {
+                        event.preventDefault();
+                        closeTab(path);
+                      }
+                    }}
                     onClose={() => {
                       closeTab(path);
                     }}
                     value={path}
                   >
-                    {path}
+                    <span title={path} {...stylex.props(styles.tabName)}>
+                      {path}
+                    </span>
                   </TabsTrigger>
                 ))}
               </TabsList>
               <FileActions file={file} text={text} />
             </div>
             {/* Each file gets its own panel, so switching starts at the top. */}
-            <TabsContent key={file} style={styles.tabPanel} value={file}>
+            <TabsContent key={file} style={styles.tabs} value={file}>
               <ScrollArea style={styles.codeScroller}>
                 <div {...stylex.props(styles.codeSurface)}>
                   <CodeBlock

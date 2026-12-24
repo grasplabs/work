@@ -420,6 +420,11 @@
     "since": "2026-12-12"
   },
   {
+    "path": "src/components/tree-view.tsx",
+    "reason": "The filter opens a branch whose own words match when something in it matches too, so no match stays hidden in a folded branch.",
+    "since": "2026-12-24"
+  },
+  {
     "path": "src/lib/i18n.tsx",
     "reason": "speechButton.unmute, the name of a voice's mute while it is off; and voice.close as Type instead, for the words button that gives the text back.",
     "since": "2026-11-26"
