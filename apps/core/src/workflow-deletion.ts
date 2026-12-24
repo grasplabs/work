@@ -303,9 +303,10 @@ const refuseDeletion = async (
  * (`deletedOnce`): no trigger able to start it, no App binding able to
  * start it, and no run of it still live. Otherwise
  * `workflow.resource_bound`, audited with what holds it, and answered with
- * its triggers, App bindings and live runs (`WorkflowBinders`). A refusal that finds nothing holding it (the hold gone in between) tries
- * the statement once more, then answers `workflow.resource_busy`, audited
- * the same. Its row and versions stay, never served again.
+ * its triggers, App bindings and live runs (`WorkflowBinders`). A refusal
+ * that finds nothing holding it (the hold gone in between) tries the
+ * statement once more, then answers `workflow.resource_busy`, audited the
+ * same. Its row and versions stay, never served again.
  */
 export const deleteWorkflowResource = async (
   env: Env,
