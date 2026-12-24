@@ -189,7 +189,15 @@ const usePriceNotes = (card: DraftCard, name: string): string[] => {
 /** What the person has to know of it before they use it, a line each. */
 const useNotes = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
-  const { missing, noReplyReason, reasons, failure, unmatched, lines } = card;
+  const {
+    missing,
+    noReplyReason,
+    reasons,
+    failure,
+    failureCode,
+    unmatched,
+    lines,
+  } = card;
   const { timesUntil, slots } = card;
   const priceNotes = usePriceNotes(card, name);
   const noText = useNoText(card);
@@ -211,6 +219,10 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   }
   if (failure === "writing") {
     notes.push(t`${name} couldn’t write this one.`);
+    const why = codeText(failureCode, "");
+    if (why !== "") {
+      notes.push(why);
+    }
   }
   notes.push(...priceNotes);
   if (hasNoPrices(card)) {
@@ -241,7 +253,7 @@ const useNotes = (card: DraftCard, name: string): string[] => {
     const times = `×\u00A0${quantity}`;
     notes.push(t`Read “${asked}” as ${item} ${times}`);
   }
-  return notes;
+  return [...new Set(notes)];
 };
 
 /** What should be different, asked as Redraft is pressed. */

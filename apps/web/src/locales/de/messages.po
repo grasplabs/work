@@ -1734,6 +1734,10 @@ msgid "{name} was switched off"
 msgstr "{name} wurde ausgeschaltet"
 
 #: src/teammates/draft-body.tsx
+msgid "{name} writes this as soon as that is resolved."
+msgstr "{name} schreibt das, sobald das behoben ist."
+
+#: src/teammates/draft-body.tsx
 msgid "{name}, {when}"
 msgstr "{name}, {when}"
 
@@ -9586,6 +9590,7 @@ msgid "Dismiss"
 msgstr "Schließen"
 
 #: src/teammates/checking.tsx
+#: src/teammates/draft-body.tsx
 msgctxt "a draft nobody will use"
 msgid "Dismiss"
 msgstr "Verwerfen"
@@ -26855,6 +26860,10 @@ msgstr "Das KI-Modell ist ausgelastet."
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "Das KI-Modell ist ausgelastet. Versuchen Sie es in ein paar Minuten noch einmal."
+
+#: src/teammates/draft-body.tsx
+msgid "The AI model isn’t answering right now."
+msgstr "Das KI-Modell antwortet gerade nicht."
 
 #: src/error-words.ts
 msgid "The AI model isn't responding, probably because of an outage. Try again later."

@@ -10,6 +10,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { copyText } from "../copy.ts";
+import { codeText } from "../error-words.ts";
 import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
 import { layout, prose, surface } from "../home/home-mail-styles.ts";
 import { mailTime } from "../home/home-mail-words.ts";
@@ -18,7 +19,7 @@ import { SoulHead } from "../souls/soul-head.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Checking } from "./checking.tsx";
-import type { Checked, Writer } from "./checking.tsx";
+import type { Checked } from "./checking.tsx";
 import { useCopied, useNoText } from "./draft-words.ts";
 import { Folded } from "./folded.tsx";
 import { useKept } from "./kept.ts";
@@ -26,6 +27,7 @@ import { look } from "./look-styles.ts";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import { Failed } from "./parts.tsx";
 import { Sources } from "./sources.tsx";
+import { tellDesks } from "./sync.ts";
 import {
   settledWords,
   undoDraft,
@@ -55,21 +57,88 @@ const styles = stylex.create({
   about: { marginBlockEnd: space["2"] },
 });
 
-/** In the place where the draft will open, for as long as it is being written. */
-export const Writing = ({ writer }: { writer: Writer }) => {
+/** What says no more than that the AI model gives no answer for now. */
+const outages: ReadonlySet<string> = new Set([
+  "model.failed",
+  "model.provider_unavailable",
+  "model.rate_limited",
+]);
+
+/** In the place where a draft will open, until it is written: that it is being written, or `why` it waits. */
+export const Writing = ({
+  writer,
+  why = "",
+  failed,
+  children,
+}: Pick<Checked, "writer"> & {
+  why?: string;
+  failed?: string | undefined;
+  children?: ReactNode;
+}) => {
   const { t } = useLingui();
   const { name } = writer;
-  const words = t`${name} is writing…`;
+  const waits = why !== "";
   return (
     <div {...stylex.props(layout.edge, styles.writing)}>
-      <SoulHead look={writer.look} mood="working" />
-      <output {...stylex.props(look.stack, look.small)}>
-        <Shimmer>{words}</Shimmer>
+      <SoulHead look={writer.look} mood={waits ? "watching" : "working"} />
+      <output {...stylex.props(look.stack, look.small, look.grow)}>
+        {waits ? why : <Shimmer>{t`${name} is writing…`}</Shimmer>}
         <span {...stylex.props(look.tiny, look.muted)}>
-          <Trans>You can leave this page.</Trans>
+          {waits ? (
+            <Trans>{name} writes this as soon as that is resolved.</Trans>
+          ) : (
+            <Trans>You can leave this page.</Trans>
+          )}
         </span>
+        <Failed why={failed} />
       </output>
+      {children}
     </div>
+  );
+};
+
+/** A draft that isn't written yet: what it waits for, and that nobody needs it any more. */
+const Unwritten = ({
+  card,
+  onSettled,
+  put,
+  writer,
+}: Pick<Checked, "card" | "onSettled" | "put" | "writer">) => {
+  const { t } = useLingui();
+  const { ask, busy, failed } = useAsk();
+  const { teammateId, generation, draftId, revision, failureCode } = card;
+  const why = outages.has(failureCode ?? "")
+    ? t`The AI model isn’t answering right now.`
+    : codeText(failureCode, "");
+  return (
+    <Writing failed={failed} why={why} writer={writer}>
+      {card.actions.includes("dismissDraft") ? (
+        <Button
+          disabled={busy}
+          focusableWhenDisabled
+          onClick={async () => {
+            const settled = await ask(
+              async (session) =>
+                await session.teammates.dismissDraft({
+                  teammateId,
+                  generation,
+                  draftId,
+                  revision,
+                })
+            );
+            if (settled !== undefined) {
+              put(settled);
+              onSettled(settled);
+              void tellDesks();
+            }
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          {t({ message: "Dismiss", context: "a draft nobody will use" })}
+        </Button>
+      ) : null}
+    </Writing>
   );
 };
 
@@ -353,7 +422,9 @@ export const DraftBody = ({
     );
   }
   if (card.state === "writing") {
-    return <Writing writer={writer} />;
+    return (
+      <Unwritten card={card} onSettled={onSettled} put={put} writer={writer} />
+    );
   }
   const checked = {
     card,

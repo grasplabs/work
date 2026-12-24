@@ -46,6 +46,7 @@ import { noQuote, quote, quoteLine } from "./teammate-quote.ts";
 import type { Quote } from "./teammate-quote.ts";
 import { skillFor } from "./teammate-skill.ts";
 import type { Guidance, SkillPin } from "./teammate-skill.ts";
+import { patiently } from "./teammate-tries.ts";
 
 /** What only a quote's writer is told: the lines `quote` prices. */
 const quoteRules = `Return one line for each product the request asks for now, also when no price list has it. Never write a price, currency, percentage or discount in the body.
@@ -285,6 +286,8 @@ export interface Writing {
   suggestTimes: boolean;
   sample: boolean;
   check: () => Promise<void>;
+  /** Stops the call to the model once nobody wants its answer. */
+  signal: AbortSignal;
 }
 const amount = String.raw`\d+(?:[.,'’ \u00A0\u202F]\d+)*`;
 /** What our five languages call money and shares of it. */
@@ -614,8 +617,10 @@ export const writeDraft = async (env: Env, work: Writing) => {
     effort: "careful",
     timeoutMs: 120_000,
     reauthorize: verify,
+    signal: work.signal,
   });
-  await verify();
+  // The answer is paid for, so it outlives a moment in which nobody can say.
+  await patiently(verify, work.signal);
   const { asks, usedSlots, language } = output;
   const noReplyReason =
     output.noReplyReason === null

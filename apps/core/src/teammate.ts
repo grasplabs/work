@@ -5,7 +5,6 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { unresolvedPlaceholdersOf } from "@grasp-os/shared/home-skills";
 import { teammateActorSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   cleanTeammateText,
@@ -74,6 +73,14 @@ import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
 import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
 import type { Guidance } from "./teammate-skill.ts";
 import { became, ofWorkflows, openOf, tallyOf } from "./teammate-tally.ts";
+import {
+  failureCodeOf,
+  nextTry,
+  patiently,
+  quarterMs,
+  triesMost,
+} from "./teammate-tries.ts";
+import type { Hold } from "./teammate-tries.ts";
 import type { previews, Proof, Reference } from "./teammate-writing.ts";
 
 // These columns are written only after validating the corresponding model result
@@ -95,6 +102,10 @@ const jobSchema = z.strictObject({
   /** Who asked for it; nobody once they are erased. */
   by: z.string().nullable(),
   generation: z.int(),
+  /** How often it was begun; not there until it first is. */
+  tries: z.int().optional(),
+  /** Cut off more than once: it may be what ends the object, so it is written with nothing beside it. */
+  alone: z.literal(true).optional(),
   redraft: z
     .strictObject({
       instruction: z.string().nullable(),
@@ -106,14 +117,19 @@ const jobSchema = z.strictObject({
 type Job = z.infer<typeof jobSchema>;
 const jobOf = ({ job }: Pick<Draft, "job">): Job =>
   jobSchema.parse(JSON.parse(job ?? "null"));
-/** How long one draft may take to write: past it, it failed. */
+/** How long one draft may take to write: past it its writer hangs, and it is begun again. */
 const leaseMs = 300_000;
+/** How soon the alarm looks whether a restart left drafts nobody writes. */
+const beatMs = 60_000;
+/** How many are written at once, however many wait. */
+const writingMost = 8;
 /**
- * How many are written at once, however many wait: each holds the text of
- * its files several times over in the object's 128 MB. Two, so that one
- * slow answer doesn't hold up the rest.
+ * How many bytes of files those may hold together: each has them several
+ * times over in the object's 128 MB.
  */
-const writingMost = 2;
+const writingFilesMost = 1024 * 1024;
+/** Where the object keeps its `Hold`. */
+const holdKey = "hold";
 /**
  * How long a change waits for the projection right after it (`#project`)
  * before the alarm makes it: due at once, the alarm would race it.
@@ -172,6 +188,8 @@ interface Around {
   proof: Proof | null;
   /** What it was written from still holds. */
   fresh: boolean;
+  /** What the teammate waits for before it writes on (`Hold`). */
+  waitsFor: string | null;
   people: People;
   workflow?: Card["workflow"];
   /** Whom it goes to is outside the company. */
@@ -238,7 +256,7 @@ const joined =
 // Never the request's files, up to 512 KB of text: who shows or writes from
 // them reads them (`#files`).
 const fields = `select d.*,m.suggest_times,m.body task,${joined}`;
-const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,${became} became,${joined}`;
+const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,${became} became,${joined}`;
 /** A draft as a list of them has it. */
 export type Summary = Parties &
   MailRow &
@@ -259,13 +277,15 @@ export type Summary = Parties &
     | "thread_id"
     | "updated_at"
     | "workflow"
-  > & { became: Became | null; written: number };
+  > & { became: Became | null; waiting: boolean; written: number };
+type SummaryRow = Omit<Summary, "waiting"> &
+  Record<string, SqlStorageValue> & { queued: number };
 export class Teammate extends CoreObject {
   readonly #sql = this.ctx.storage.sql;
   readonly #outbox: ObjectOutbox;
   #tail = Promise.resolve(true);
-  /** How many drafts are being written now. */
-  #writing = 0;
+  /** Who writes which draft now; one that is stopped keeps nothing of its answer. */
+  readonly #writers = new Map<string, AbortController>();
   /**
    * The revision of a draft whose text someone was last shown, its evidence
    * checked for them. An answer to what they do with it repeats that text to
@@ -279,6 +299,10 @@ export class Teammate extends CoreObject {
     this.#outbox = new ObjectOutbox(ctx, this.env, () => {
       this.#wake();
     });
+    // Nobody writes yet in an object that only just began (`#expire`).
+    this.#sql.exec(
+      "update drafts set lease_until=0 where state='writing' and lease_until>0"
+    );
   }
   async #serial<T>(run: () => Promise<T> | T): Promise<T> {
     const before = this.#tail;
@@ -292,17 +316,34 @@ export class Teammate extends CoreObject {
     }
   }
   #wake() {
+    const now = Date.now();
+    const beat = now + beatMs;
+    const hold = this.#hold();
+    // While somebody writes, stay a minute from now so a restart is noticed
+    // without spinning on a hold whose moment already passed. Otherwise a
+    // waiting draft's moment is fixed, so other work on the Soul can't push it.
+    const waiting = this.#writers.size > 0 ? beat : (hold?.until ?? now);
     wakeFor(this.ctx, [
       () => this.#outbox.nextWake(),
       () =>
         this.#sql
           .exec<{ at: number | null }>(
-            // One that waits has no time of its own: this only starts it where a restart left nobody to.
-            "select min(at) at from (select min(sync_due) at from drafts union all select min(mail_due) from drafts union all select min(coalesce(lease_until,?)) from drafts where state='writing' union all select prepare_until from meta)",
-            Date.now() + leaseMs
+            "select min(at) at from (select min(sync_due) at from drafts union all select min(mail_due) from drafts union all select min(case when lease_until is not null then min(lease_until,?1) when ?2=0 and body is not null and ?4 is not null then min(?3,max(updated_at,?4)+?5) else ?3 end) from drafts where state='writing' union all select prepare_until from meta)",
+            beat,
+            this.#writers.size,
+            waiting,
+            hold?.since ?? null,
+            quarterMs
           )
           .one().at,
     ]);
+  }
+  /** What the teammate waits for. One nobody asked after for long is over: a new failure starts afresh. */
+  #hold() {
+    const hold = this.ctx.storage.kv.get<Hold>(holdKey);
+    return hold !== undefined && hold.until + quarterMs > Date.now()
+      ? hold
+      : undefined;
   }
   #commit<T>(event: AuditEvent, write: () => T): T {
     this.#outbox.refuseWhenFull();
@@ -372,8 +413,12 @@ export class Teammate extends CoreObject {
   async update(by: Identity, input: Input<"update">): Promise<Profile> {
     return await this.#serial(async () => {
       const { profile, interrupt } = await changeProfile(this.env, by, input);
-      if (interrupt !== null) {
-        this.#interrupt(interrupt === "outside");
+      // What it waited for may be over: a pause, an owner it didn't have.
+      if (interrupt) {
+        this.ctx.storage.kv.delete(holdKey);
+        this.#interrupt();
+      } else {
+        this.#writeWaiting();
       }
       return profile;
     });
@@ -678,7 +723,7 @@ export class Teammate extends CoreObject {
       return { id, draftId, fresh: true, existing: false };
     });
     if (job.fresh) {
-      this.ctx.waitUntil(this.#writeWaiting());
+      this.#writeWaiting();
       await this.#project(job.draftId);
     }
     if (run === undefined) {
@@ -695,58 +740,79 @@ export class Teammate extends CoreObject {
           : null,
     };
   }
-  /** Writes the drafts that wait, the longest waiting first, until none does. */
-  async #writeWaiting() {
-    if (this.#writing >= writingMost) {
-      return;
-    }
-    this.#writing += 1;
-    try {
-      const take = () =>
-        this.#sql
-          .exec<{ id: string }>(
-            "update drafts set lease_until=? where id=(select id from drafts where state='writing' and lease_until is null order by sync_version limit 1) returning id",
-            Date.now() + leaseMs
-          )
-          .toArray()[0];
-      for (let draft = take(); draft; draft = take()) {
-        this.#wake();
-        // oxlint-disable-next-line no-await-in-loop -- one at a time in this place
-        await this.#writeWithin(draft.id);
+  /**
+   * Begins what waits: other words for a reply first, which somebody sits in
+   * front of, then what people asked for before what a workflow did, the
+   * longest waiting first. While the teammate holds nothing begins, and
+   * after that one, until one is written: then each has its turn, whoever
+   * asked, or one that always fails would keep all others from being tried.
+   */
+  #writeWaiting() {
+    const hold = this.#hold();
+    const most = hold === undefined ? writingMost : 1;
+    while (this.#writers.size < most && (hold?.until ?? 0) <= Date.now()) {
+      const [next] = this.#sql
+        .exec<{ id: string; files: number }>(
+          `with w as (select d.*,m.workflow,iif(json_extract(d.job,'$.alone'),?1+1,octet_length(m.files)) files from drafts d join messages m on m.id=d.message_id where d.state='writing')
+           select id,files+(select coalesce(sum(files),0) from w where lease_until is not null) files from w where lease_until is null
+           order by ?2 or json_extract(job,'$.redraft') is null,?2 or workflow is not null,sync_version limit 1`,
+          writingFilesMost,
+          hold === undefined ? 0 : 1
+        )
+        .toArray();
+      // One with many files waits for room rather than let the next go
+      // before it, or it would never have its turn.
+      if (
+        next === undefined ||
+        (next.files > writingFilesMost && this.#writers.size > 0)
+      ) {
+        break;
       }
-    } finally {
-      this.#writing -= 1;
+      this.#sql.exec(
+        "update drafts set lease_until=?,job=json_set(job,'$.tries',coalesce(json_extract(job,'$.tries'),0)+1) where id=?",
+        Date.now() + leaseMs,
+        next.id
+      );
+      const writer = new AbortController();
+      this.#writers.set(next.id, writer);
+      this.ctx.waitUntil(this.#writeWith(next.id, writer));
     }
+    this.#wake();
   }
-  /** Over once `id` is written, or its lease is: what never ends keeps no place from the next. */
-  async #writeWithin(id: string) {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    const timer = setTimeout(resolve, leaseMs, false);
+  async #writeWith(id: string, writer: AbortController) {
     try {
-      await Promise.race([this.#write(id), promise]);
+      await this.#write(id, writer.signal);
     } catch (error) {
       log.error("teammate.writing_unsettled", {
         draftId: id,
         ...errorFields(error),
       });
     } finally {
-      clearTimeout(timer);
+      if (this.#writers.get(id) === writer) {
+        this.#writers.delete(id);
+      }
+      this.#writeWaiting();
     }
   }
+  /** Has whoever writes the draft `id` stop, and gives their place to the next. */
+  #stop(id: string) {
+    this.#writers.get(id)?.abort();
+    return this.#writers.delete(id);
+  }
   /** Whether `draft` is still being written as it was when its turn came. */
-  #underWay({ id, revision }: Draft) {
+  #underWay({ id, revision }: Draft, signal: AbortSignal) {
     return (
+      !signal.aborted &&
       this.#sql
         .exec(
-          "select 1 from drafts where id=? and revision=? and state='writing' and lease_until>?",
+          "select 1 from drafts where id=? and revision=? and state='writing'",
           id,
-          revision,
-          Date.now()
+          revision
         )
         .toArray().length > 0
     );
   }
-  async #write(id: string) {
+  async #write(id: string, signal: AbortSignal) {
     const draft = this.#draft(id);
     const { by, generation, redraft } = jobOf(draft);
     const teammateId = this.#id();
@@ -768,19 +834,6 @@ export class Teammate extends CoreObject {
       return row;
     };
     let trigger: AuditActor = { type: "system" };
-    let result: { proof: Proof; reasons: Reason[] } | undefined;
-    let failureCode: string | null = null;
-    let check = async () => {
-      await authority();
-    };
-    const failed = (error: unknown) => {
-      result = undefined;
-      failureCode = modelErrors.codeOf(error) ?? null;
-      log.warn("teammate.writing_failed", {
-        draftId: id,
-        ...errorFields(error),
-      });
-    };
     try {
       const row = await authority();
       const { owner_id: reader } = row;
@@ -795,12 +848,12 @@ export class Teammate extends CoreObject {
       ) {
         throw teammateErrors.create("teammate.changed");
       }
-      check = async () => {
+      const check = async () => {
         const current = await authority();
         if (
           current.owner_id !== reader ||
           current.role !== row.role ||
-          !this.#underWay(draft) ||
+          !this.#underWay(draft, signal) ||
           this.#book().version !== book.version
         ) {
           refuse("conflict");
@@ -809,7 +862,7 @@ export class Teammate extends CoreObject {
       const writer = actor(row);
       trigger = writer;
       const { writeDraft } = await import("./teammate-writing.ts");
-      result = await writeDraft(this.env, {
+      const written = await writeDraft(this.env, {
         reader,
         initiator: by,
         instruction: redraft?.instruction ?? undefined,
@@ -837,65 +890,126 @@ export class Teammate extends CoreObject {
         suggestTimes: draft.suggest_times === 1,
         sample: false,
         check,
+        signal,
         bookVersion: book.version,
       });
-    } catch (error) {
-      failed(error);
-    }
-    await this.#serial(async () => {
-      if (result) {
-        try {
-          await check();
-        } catch (error) {
+      // The answer is paid for, so it outlives a moment of our own database's.
+      // What it rests on was asked before that; whoever opens it asks again.
+      await patiently(async () => {
+        await this.#serial(async () => {
           // Never install an answer after authority or inputs changed.
-          failed(error);
-        }
-      }
-      // A newer decision, an expiry or an erasure stays as it is.
-      if (!this.#underWay(draft)) {
-        return;
-      }
-      const now = Date.now();
-      this.#commit(
-        eventFor(trigger, key, "draft.written", {
-          draftId: id,
-          revision: draft.revision + 1,
-          outcome: result ? "written" : "writing",
-        }),
-        () => {
-          let failure: Card["failure"] = "writing";
-          if (result) {
-            const { proof, reasons } = result;
-            // Read now: who asked for a change may have been erased while it
-            // was made. It is there already, unless nothing was that it could stand beside.
-            const asked =
-              proofOf(this.#draft(id))?.asked ??
-              (redraft ? [{ by, text: redraft.instruction ?? "" }] : []);
-            failure =
-              proof.unmatched.length > 0 || proof.unreadableFiles.length > 0
-                ? "prices"
-                : null;
-            this.#sql.exec(
-              "update drafts set body=?,proof=?,reasons=? where id=?",
-              proof.body || null,
-              JSON.stringify({ ...proof, asked }),
-              JSON.stringify(reasons),
-              id
-            );
+          await check();
+          this.#settle(draft, trigger, key, written);
+          const hold = this.#hold();
+          // One the provider let through says nothing of the wait it asked of the next.
+          if (hold?.code !== "model.rate_limited" || hold.until <= Date.now()) {
+            this.ctx.storage.kv.delete(holdKey);
           }
+        });
+      }, signal);
+    } catch (error) {
+      await this.#serial(() => {
+        // A newer decision, an expiry or an erasure stays as it is.
+        if (this.#underWay(draft, signal)) {
+          this.#failed(draft, trigger, key, error);
+        }
+      });
+    }
+    await this.#project(id);
+  }
+  /** Has `draft` wait for another try after `error`, or ends it where none would help. */
+  #failed(
+    draft: Draft,
+    trigger: AuditActor,
+    key: Pick<Key, "teammateId" | "generation">,
+    error: unknown
+  ) {
+    const next = nextTry(
+      error,
+      {
+        tries: jobOf(draft).tries ?? 1,
+        askedAt: draft.updated_at,
+        kept: draft.body !== null,
+      },
+      this.#hold(),
+      Date.now()
+    );
+    log.warn("teammate.writing_failed", {
+      draftId: draft.id,
+      outcome: next === undefined ? "ends" : "waits",
+      ...errorFields(error),
+    });
+    if (next === undefined) {
+      this.#settle(draft, trigger, key, null, failureCodeOf(error));
+      return;
+    }
+    if (next.hold !== undefined) {
+      this.ctx.storage.kv.put(holdKey, next.hold);
+    }
+    // At the back, so that one that keeps failing never stops the others.
+    this.#sql.exec(
+      "update drafts set lease_until=null,sync_version=?,job=json_set(job,'$.tries',?) where id=?",
+      this.#version(),
+      next.tries,
+      draft.id
+    );
+  }
+  /** Keeps what was written for `draft`, or why nothing was. */
+  #settle(
+    { id, revision }: Draft,
+    trigger: AuditActor,
+    key: Pick<Key, "teammateId" | "generation">,
+    written: { proof: Proof; reasons: Reason[] } | null,
+    failureCode: string | null = null
+  ) {
+    const now = Date.now();
+    this.#commit(
+      eventFor(trigger, key, "draft.written", {
+        draftId: id,
+        revision: revision + 1,
+        outcome: written ? "written" : "writing",
+      }),
+      () => {
+        let failure: Card["failure"] = "writing";
+        if (written) {
+          const current = this.#draft(id);
+          if (current.revision !== revision || current.state !== "writing") {
+            refuse("conflict");
+          }
+          const { by, redraft } = jobOf(current);
+          const { proof, reasons } = written;
+          // Read now: who asked for a change may have been erased while it
+          // was made. It is there already, unless nothing was that it could stand beside.
+          const asked =
+            proofOf(current)?.asked ??
+            (redraft ? [{ by, text: redraft.instruction ?? "" }] : []);
+          failure =
+            proof.unmatched.length > 0 || proof.unreadableFiles.length > 0
+              ? "prices"
+              : null;
           this.#sql.exec(
-            "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure=?,failure_code=?,sync_version=?,sync_due=?,updated_at=? where id=?",
-            failure,
-            failureCode,
-            this.#version(),
-            now + projectGraceMs,
-            now,
+            "update drafts set body=?,proof=?,reasons=? where id=?",
+            proof.body || null,
+            JSON.stringify({ ...proof, asked }),
+            JSON.stringify(reasons),
             id
           );
         }
-      );
-    });
-    await this.#project(id);
+        const { rowsWritten } = this.#sql.exec(
+          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure=?,failure_code=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=? and state='writing'",
+          failure,
+          failureCode,
+          this.#version(),
+          now + projectGraceMs,
+          now,
+          id,
+          revision
+        );
+        if (rowsWritten === 0) {
+          refuse("conflict");
+        }
+      }
+    );
   }
   /** The names of those of `ids` who may still act, by id. */
   async #people(ids: (string | null)[]): Promise<People> {
@@ -908,14 +1022,27 @@ export class Teammate extends CoreObject {
     );
     return new Map(found.map(({ id, name }) => [id, name]));
   }
+  /** What the teammate currently waits for, while that wait hasn't elapsed. */
+  #waitsFor() {
+    const hold = this.#hold();
+    return hold !== undefined && hold.until > Date.now() ? hold.code : null;
+  }
+  /** Whether a queued draft is waiting on a hold that names why. */
+  #waiting({ state, queued }: Pick<SummaryRow, "state" | "queued">) {
+    return state === "writing" && queued === 1 && this.#waitsFor() !== null;
+  }
   /** Those of `ids` that are still there. Whoever asks says who may see them (`standing`). */
   summaries(ids: string[]): Summary[] {
     return this.#sql
-      .exec<Summary & Record<string, SqlStorageValue>>(
+      .exec<SummaryRow>(
         `${summary} where d.id in (select value from json_each(?))`,
         JSON.stringify(ids)
       )
-      .toArray();
+      .toArray()
+      .map(({ queued, ...row }) => ({
+        ...row,
+        waiting: this.#waiting({ state: row.state, queued }),
+      }));
   }
   async #threads(user: string, key: Input<"threads">, days?: number) {
     await live(this.env, user, key, "review");
@@ -935,7 +1062,7 @@ export class Teammate extends CoreObject {
         .map(({ workflow }) => workflow)
     );
     const rows = this.#sql
-      .exec<Summary & Record<string, SqlStorageValue>>(
+      .exec<SummaryRow>(
         `${summary} where (d.settled_at is not null)=? and ${ofWorkflows} and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
         settled,
         JSON.stringify(shown),
@@ -978,6 +1105,7 @@ export class Teammate extends CoreObject {
           byWorkflow: row.workflow !== null,
           item: {
             state: row.state,
+            ...(this.#waiting(row) ? { waiting: true as const } : {}),
             failure: row.failure,
             requester: personIn(people, row.author),
             copied: copyOf(row, people),
@@ -1093,6 +1221,8 @@ export class Teammate extends CoreObject {
           this.#removeText(draft, "erased");
         }
       );
+      this.#stop(draft.id);
+      this.#writeWaiting();
     });
   }
   /**
@@ -1128,6 +1258,10 @@ export class Teammate extends CoreObject {
         }
       }
     );
+    for (const draft of drafts) {
+      this.#stop(draft.id);
+    }
+    this.#writeWaiting();
     return drafts.length === 50;
   }
   /**
@@ -1236,6 +1370,7 @@ export class Teammate extends CoreObject {
       fresh:
         covered?.bookVersion === this.#book().version &&
         covered.role === row.role,
+      waitsFor: this.#waitsFor(),
       people: await this.#people([
         draft.author,
         draft.copied_by,
@@ -1289,6 +1424,9 @@ export class Teammate extends CoreObject {
         actions.push("resolveSend");
       }
       return actions;
+    }
+    if (draft.state === "writing") {
+      actions.push("dismissDraft");
     }
     if (draft.state === "review") {
       actions.push("dismissDraft");
@@ -1376,7 +1514,11 @@ export class Teammate extends CoreObject {
       ...Teammate.#written(proof),
       reasons,
       failure: draft.failure,
-      failureCode: draft.failure_code,
+      // One whose turn came waits for nothing.
+      failureCode:
+        draft.state === "writing" && draft.lease_until === null
+          ? around.waitsFor
+          : draft.failure_code,
       requester: personIn(people, draft.author),
       ...(workflow === undefined ? {} : { workflow }),
       requestedAt: iso(draft.created_at),
@@ -1570,13 +1712,13 @@ export class Teammate extends CoreObject {
       redraft ? (key.files ?? []) : [],
       check
     );
-    const card = await this.#serial(async () => {
+    const { card, stopped } = await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
       await this.#allowed(key, draft, by.userId, redraft);
       const profile = await live(this.env, by.userId, key, "review", redraft);
       if (
         draft.revision !== key.revision ||
-        draft.state === "writing" ||
+        (draft.state === "writing" && action !== "dismiss") ||
         isLocked(draft) ||
         isClosed(draft) !== (action === "undo")
       ) {
@@ -1616,6 +1758,10 @@ export class Teammate extends CoreObject {
           keeps: previous?.fresh === true,
         },
       };
+      const removed = redraft ? (key.removeFiles ?? []) : [];
+      const nextJob = redraft ? JSON.stringify(job) : null;
+      const decider = settled ? by.userId : null;
+      const settledAt = settled ? now : null;
       this.#commit(
         eventFor(actorOf(by), key, `draft.${event}`, {
           draftId: draft.id,
@@ -1637,8 +1783,13 @@ export class Teammate extends CoreObject {
               "update drafts set copied_by=null,copied_at=null,copied_edited=null,failure=null,failure_code=null where id=?",
               draft.id
             );
+          } else if (draft.state === "writing") {
+            // Brought back, it is one that wasn't written.
+            this.#sql.exec(
+              "update drafts set failure='writing' where id=?",
+              draft.id
+            );
           }
-          const removed = redraft ? (key.removeFiles ?? []) : [];
           if (added.length || removed.length) {
             const current = this.#files(draft);
             if (removed.some((index) => index >= current.length)) {
@@ -1671,25 +1822,31 @@ export class Teammate extends CoreObject {
           }
           // What was copied is what its reader got, until it is written again.
           const mail = redraft ? null : copyIn(mailOf(this.#draft(draft.id)));
-          this.#sql.exec(
-            "update drafts set mail=?,state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
+          const { rowsWritten } = this.#sql.exec(
+            "update drafts set mail=?,lease_until=null,state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
             mail && JSON.stringify(mail),
             state,
-            redraft ? JSON.stringify(job) : null,
-            settled ? by.userId : null,
-            settled ? now : null,
+            nextJob,
+            decider,
+            settledAt,
             this.#version(),
             now + projectGraceMs,
             now,
             draft.id,
             key.revision
           );
+          if (rowsWritten === 0) {
+            refuse("conflict");
+          }
         }
       );
-      return this.#answered(by.userId, profile, draft, around);
+      return {
+        stopped: this.#stop(draft.id),
+        card: this.#answered(by.userId, profile, draft, around),
+      };
     });
-    if (redraft) {
-      this.ctx.waitUntil(this.#writeWaiting());
+    if (redraft || stopped) {
+      this.#writeWaiting();
     }
     await this.#project(key.draftId);
     return card;
@@ -2202,24 +2359,43 @@ export class Teammate extends CoreObject {
     }
     this.#wake();
   }
-  /** Settles every draft whose time to be written is up. It asks nobody anything, so nothing holds it up. */
+  /**
+   * Has every draft whose time to be written is up wait again, or ends it
+   * where that happened too often. Whoever asked for other words sits in
+   * front of them, so where the teammate holds they soon have the old ones
+   * back. It asks nobody anything, so nothing holds it up.
+   */
   #expire(now: number) {
     const teammateId = this.#id();
+    const hold = this.#hold();
+    const over = this.#sql
+      .exec<Pick<Draft, "id" | "job" | "revision" | "lease_until">>(
+        "select id,revision,job,lease_until from drafts where state='writing' and (lease_until<=?1 or lease_until is null and body is not null and max(updated_at,?2)<=?1-?3)",
+        now,
+        hold?.since ?? now,
+        quarterMs
+      )
+      .toArray();
     this.ctx.storage.transactionSync(() => {
-      for (const draft of this.#sql
-        .exec<Pick<Draft, "id" | "job" | "revision">>(
-          "select id,revision,job from drafts where state='writing' and lease_until<=? order by lease_until limit 20",
-          now
-        )
-        .toArray()) {
+      for (const draft of over) {
+        const { generation, tries = 0 } = jobOf(draft);
+        if (draft.lease_until !== null && tries < triesMost) {
+          this.#sql.exec(
+            "update drafts set lease_until=null,job=iif(?,json_set(job,'$.alone',json('true')),job) where id=?",
+            tries > 1 ? 1 : 0,
+            draft.id
+          );
+          continue;
+        }
         this.#sql.exec(
-          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure='writing',failure_code=null,sync_due=?,sync_version=?,updated_at=? where id=?",
+          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure='writing',failure_code=?,sync_due=?,sync_version=?,updated_at=? where id=?",
+          (draft.lease_until === null ? hold?.code : null) ??
+            "teammate.unavailable",
           now,
           this.#version(),
           now,
           draft.id
         );
-        const { generation } = jobOf(draft);
         this.#outbox.add(
           eventFor(
             { type: "system" },
@@ -2234,14 +2410,22 @@ export class Teammate extends CoreObject {
         );
       }
     });
+    for (const draft of over) {
+      this.#stop(draft.id);
+    }
   }
-  #interrupt(outsideOnly = false) {
+  /**
+   * Begins what is being written again, by what holds now. It is no fault of
+   * the draft, so it doesn't count as a try.
+   */
+  #interrupt() {
     this.#sql.exec(
-      "update drafts set lease_until=0 where state='writing' and (?=0 or thread_id in (select id from threads where audience='outside'))",
-      Number(outsideOnly)
+      "update drafts set lease_until=null,job=json_set(job,'$.tries',coalesce(json_extract(job,'$.tries'),1)-1) where state='writing' and lease_until is not null"
     );
-    this.#expire(Date.now());
-    this.#wake();
+    for (const id of this.#writers.keys()) {
+      this.#stop(id);
+    }
+    this.#writeWaiting();
   }
   /** Keeps a teammate whose creation went through, and empties the object of one whose didn't. */
   async #prepared(now: number) {
@@ -2275,8 +2459,7 @@ export class Teammate extends CoreObject {
     try {
       if (this.#sql.exec("select 1 from meta").toArray().length > 0) {
         this.#expire(now);
-        // Whatever waited when the object restarted.
-        this.ctx.waitUntil(this.#writeWaiting());
+        this.#writeWaiting();
         await this.#prepared(now);
       }
       const rows = this.#sql
@@ -2303,6 +2486,9 @@ export class Teammate extends CoreObject {
       this.#sql.exec("delete from erasure_cleanup");
       this.#sql.exec("update meta set terminal=1,prepare_until=null");
     });
+    for (const id of this.#writers.keys()) {
+      this.#stop(id);
+    }
     this.#wake();
   }
 
@@ -2360,6 +2546,7 @@ export class Teammate extends CoreObject {
         .toArray().length;
       let more = false;
       if (!pending) {
+        const stopped: string[] = [];
         this.ctx.storage.transactionSync(() => {
           const affected = this.#sql
             .exec<{
@@ -2387,6 +2574,7 @@ export class Teammate extends CoreObject {
                 operation,
                 floor
               );
+              stopped.push(item.id);
               this.#sql.exec("delete from threads where id=?", item.thread_id);
               continue;
             }
@@ -2416,15 +2604,19 @@ export class Teammate extends CoreObject {
                 item.id
               );
               // Nobody asks for it any more, so its turn ends without a reply.
-              this.#sql.exec(
-                "update drafts set job=json_set(job,'$.by',null,'$.redraft.instruction',null) where id=? and json_extract(job,'$.by')=?",
+              const { rowsWritten } = this.#sql.exec(
+                "update drafts set lease_until=null,job=json_set(job,'$.by',null,'$.redraft.instruction',null) where id=? and json_extract(job,'$.by')=?",
                 item.id,
                 lookup
               );
+              if (rowsWritten > 0) {
+                stopped.push(item.id);
+              }
               if (item.author !== lookup && item.target !== lookup) {
                 // Written with their access, it rests on what they could read.
                 if (item.reader === lookup) {
                   this.#removeText(item, "erased");
+                  stopped.push(item.id);
                 }
                 continue;
               }
@@ -2439,6 +2631,7 @@ export class Teammate extends CoreObject {
                 item.thread_id
               );
             }
+            stopped.push(item.id);
             this.#sql.exec(
               `update threads set audience='former',contact=null,contact_hash=null,person_id=null where id=? and ${person ? "person_id" : "contact_hash"}=?`,
               item.thread_id,
@@ -2467,6 +2660,9 @@ export class Teammate extends CoreObject {
             more ||= n + affected.length === 50;
           }
         });
+        for (const draftId of stopped) {
+          this.#stop(draftId);
+        }
       }
       const ids = this.#sql
         .exec<{ lookup: string }>(
@@ -2517,7 +2713,7 @@ export class Teammate extends CoreObject {
         }
         more ||= dirty.length === 50;
       });
-      this.#wake();
+      this.#writeWaiting();
       return !more && !pending;
     });
   }
