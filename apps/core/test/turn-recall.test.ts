@@ -1187,25 +1187,44 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ past500: true, found: true });
   });
 
-  it("finds by words alone what is asked under a pasted mail longer than a search takes", async () => {
-    const customer = word();
-    const chat = await recallingChat(says("Until March."));
-    await added(
-      `Storage for ${customer} is free until March`,
-      owner(chat.personId)
-    );
-    const mail = Array.from(
-      { length: 120 },
-      (_, i) => `Pallet${i} leaves dock${i} tomorrow.`
-    ).join(" ");
+  it.each([
+    ["under it", (mail: string, ask: string) => `${mail}\n\n${ask}`],
+    [
+      "under it, before a long goodbye",
+      (mail: string, ask: string) =>
+        `${mail}\n\n${ask}\nThanks a lot in advance, and have a great weekend, best, Ruth`,
+    ],
+    [
+      "above it, when it ends in a signature and a long link",
+      (mail: string, ask: string) =>
+        `${ask}\n\n${mail}\nAna Peeters | Sales\nT +32 3 555 01 99 | M +32 470 55 01 88\nhttps://example.com/unsubscribe/news-letter/a1-b2-c3-d4-e5-f6-g7-h8-i9-j10`,
+    ],
+    [
+      "above it, when it ends in a file's bytes",
+      (mail: string, ask: string) => `${ask}\n\n${mail}\n${"QUJD".repeat(750)}`,
+    ],
+  ])(
+    "finds by words alone what is asked with a pasted mail longer than a search takes, %s",
+    async (_place, message) => {
+      const customer = word();
+      const chat = await recallingChat(says("Until March."));
+      await added(
+        `Storage for ${customer} is free until March`,
+        owner(chat.personId)
+      );
+      const mail = Array.from(
+        { length: 120 },
+        (_, i) => `Pallet${i} leaves dock${i} tomorrow.`
+      ).join(" ");
 
-    await chat.ask(`${mail}\n\nWhat did we agree with ${customer}?`);
+      await chat.ask(message(mail, `What did we agree with ${customer}?`));
 
-    expect(mail.length).toBeGreaterThan(2000);
-    expect(recallIn(chat.provider.requests[0]?.body)).toContain(
-      `Storage for ${customer} is free until March`
-    );
-  });
+      expect(mail.length).toBeGreaterThan(2000);
+      expect(recallIn(chat.provider.requests[0]?.body)).toContain(
+        `Storage for ${customer} is free until March`
+      );
+    }
+  );
 
   it("shows the model every character the evidence it recalls hides, once, as a run's result does", async () => {
     const invoice = word();

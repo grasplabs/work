@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 
 import { identifiersOf, quoted } from "./references.ts";
+import { hasTellingWords } from "./words.ts";
 
 /** Visible text only, oldest first. The host excludes revoked exchanges and tool results. */
 export interface RecallMessage {
@@ -40,22 +41,27 @@ const bothEnds = (text: string): string => {
   return `${text.slice(0, half)}…${text.slice(-half)}`;
 };
 
-// Fewer than the telling words a search asks for (`termsOf`), so the opening
-// always keeps some of them.
-const closingWords = 12;
+// Of the 16 telling words a search asks for (`termsOf`), the most that come
+// from how a long message closes. The rest are its opening's.
+const closingWords = 10;
 
 /**
  * What a person's message searches. A search asks only for the first words
  * of a question, so the last words of a long message go in front: what
- * someone asks under a pasted mail is there.
+ * someone asks under a pasted mail is there. Only so many, counted as the
+ * search counts them, and only of its last stretch: a signature, a link or
+ * a file's bytes at the end never push out what is asked above the mail.
  */
 export const searchedIn = (message: string): string => {
   const whole = message.trim();
   if (whole.length <= questionMaxLength) {
     return whole.toWellFormed();
   }
-  const closing = whole.split(/\s+/u).slice(-closingWords).join(" ");
-  return bothEnds(`${closing}\n\n${whole}`).toWellFormed();
+  const last = whole.slice(-questionMaxLength / 4).split(/\s+/u);
+  const closing = last.filter(
+    (_, at) => !hasTellingWords(last.slice(at).join(" "), closingWords + 1)
+  );
+  return bothEnds(`${closing.join(" ")}\n\n${whole}`).toWellFormed();
 };
 
 const analysisInstructions = `Decide whether the latest request needs stored knowledge.
