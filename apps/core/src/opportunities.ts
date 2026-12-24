@@ -1013,8 +1013,42 @@ const decisionsOf = async (
   };
 };
 
+/**
+ * What the opportunities are read for: the whole page (`list`), one of
+ * its cards an admin acts on (`card`: the same ones with the same figures,
+ * without what the page says of connections and teams), the one worth
+ * showing elsewhere (`highlight`), or whether any waits (`pending`).
+ */
+type Mode = "list" | "card" | "highlight" | "pending";
+
+/** Connections left unread: a card says nothing of them. */
+const connectionsUnread: Awaited<ReturnType<typeof connectedSystemsOf>> = {
+  active: new Set(),
+  fit: () => null,
+  descriptions: [],
+};
+
 const systemsNeeded = (unmatched: readonly Seen[]) =>
   new Set(unmatched.flatMap(({ systems }) => systems.map(({ id }) => id)));
+
+/** What `mode` reads of connections before any card is made: undefined for one that decides later whether to. */
+const connectionsRead = async (
+  env: Env,
+  admin: Identity,
+  mode: Mode,
+  catalog: readonly CatalogEntry[],
+  unmatched: readonly Seen[]
+) => {
+  if (mode === "list") {
+    return await connectedSystemsOf(
+      env,
+      admin,
+      catalog,
+      systemsNeeded(unmatched)
+    );
+  }
+  return mode === "card" ? connectionsUnread : undefined;
+};
 
 // Pending only needs one suggestion. Decide described cards first, then
 // check tools for the remaining visible paths. Read decisions again after
@@ -1025,11 +1059,11 @@ const matchUnpaired = async (
   catalog: readonly CatalogEntry[],
   unmatched: readonly Seen[],
   cards: Omit<Opportunity, "dismissed">[],
-  mode: "list" | "highlight" | "pending",
+  mode: Mode,
   listed: Awaited<ReturnType<typeof connectedSystemsOf>> | undefined
 ) => {
   const before =
-    mode !== "list" && unmatched.length > 0
+    (mode === "highlight" || mode === "pending") && unmatched.length > 0
       ? await decisionsOf(env, admin, cards)
       : undefined;
   if (mode === "pending" && before && cards.some(before.pending)) {
@@ -1062,11 +1096,7 @@ const matchUnpaired = async (
 
 // Discovery must never requeue model calls. Use the same live ranking,
 // evidence, dismissal and adoption records as the full page.
-const opportunitiesOf = async (
-  env: Env,
-  admin: Identity,
-  mode: "list" | "pending" | "highlight"
-) => {
+const opportunitiesOf = async (env: Env, admin: Identity, mode: Mode) => {
   const full = mode === "list";
   const store = onboardingStore(env);
   const [drawings, doers, own] = await Promise.all([
@@ -1076,7 +1106,7 @@ const opportunitiesOf = async (
   ]);
   const proposals = await proposalsOf(env);
   // Discovery excludes all covered proposals and needs no display names.
-  const listed = full ? await listApps(env, admin) : [];
+  const listed = full || mode === "card" ? await listApps(env, admin) : [];
   const appNames = new Map(listed.map(({ id, name }) => [String(id), name]));
   const { seen, catalog, memberTeams } = await activityOf(env, full);
   const roster = full ? await store.companyTeams() : undefined;
@@ -1102,9 +1132,7 @@ const opportunitiesOf = async (
   const unmatched = seen.filter((one) => !paired.has(one));
   const cards: Omit<Opportunity, "dismissed">[] = [];
   // The full page also needs setup details for every described routine.
-  const connected = full
-    ? await connectedSystemsOf(env, admin, catalog, systemsNeeded(unmatched))
-    : undefined;
+  const connected = await connectionsRead(env, admin, mode, catalog, unmatched);
   for (const description of described) {
     const { drawing } = description;
     const key = keyOf(drawing.workflow, drawing.source);
@@ -1204,6 +1232,29 @@ export const listOpportunities = async (
   return cards;
 };
 
+/**
+ * The card an admin acts on, as the page shows it now, its figures and
+ * evidence worked out again: `brain.opportunity_changed` when there is none
+ * any more, or never was. Without the page's reads of connections and
+ * Apps' tools, and without asking for any proposal.
+ */
+export const opportunityToActOn = async (
+  env: Env,
+  admin: Identity,
+  { routine, evidence }: OpportunityReference
+): Promise<Opportunity> => {
+  requireAdmin(admin);
+  await requireListAccess(env, admin);
+  const { cards } = await opportunitiesOf(env, admin, "card");
+  const card = cards.find(
+    (each) => each.routine === routine && each.evidence === evidence
+  );
+  if (card === undefined) {
+    throw brainErrors.create("brain.opportunity_changed");
+  }
+  return card;
+};
+
 // Prefer the workload estimate. Interviews and activity can share a system
 // even when the observed steps differ from the ones the team described.
 const firstHighlight = (
@@ -1274,14 +1325,7 @@ export const dismissOpportunity = async (
 ): Promise<OpportunityDecision> => {
   const allowed = companyAdmin(admin);
   // A made-up evidence key must never penalize a real routine as history.
-  const listed = await listOpportunities(env, admin);
-  if (
-    !listed.some(
-      (card) => card.routine === routine && card.evidence === evidence
-    )
-  ) {
-    throw brainErrors.create("brain.opportunity_changed");
-  }
+  await opportunityToActOn(env, admin, { routine, evidence });
   const db = drizzle(env.DB);
   const decision = {
     id: crypto.randomUUID(),

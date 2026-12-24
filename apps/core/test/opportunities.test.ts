@@ -1340,6 +1340,15 @@ describe("opportunities", { timeout: 120_000 }, () => {
       pending: false,
       highlight: null,
     });
+    // Nor does an admin's decision on one of its cards.
+    const standing = await onboardingStore(env).standingDrawings();
+    const tickets = standing.find(
+      ({ team: of, name }) => of === ids.team && name === "handling new tickets"
+    );
+    await api.opportunities.dismiss({
+      routine: tickets?.workflow ?? "",
+      evidence: tickets?.source ?? "",
+    });
     const other = await signedInApi(idp, "admin");
     const cached = await other.api.whoami();
     await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
@@ -2252,6 +2261,40 @@ describe("opportunities", { timeout: 120_000 }, () => {
       await erasedBy(admin, people[0] ?? "");
     }
   );
+
+  it("hides activity by its evidence without reading what the company connected", async () => {
+    const { admin, people, cards } = await observedMail();
+    const [card] = await cards();
+    if (card === undefined) {
+      throw new Error("No activity is listed.");
+    }
+    const { routine, evidence } = card;
+    const person = await admin.api.whoami();
+    const connect = new Proxy(env.CONNECT, {
+      get: (target, name): unknown => {
+        if (name === "listConnections") {
+          return async () => {
+            await Promise.reject(new Error("Connections were read"));
+          };
+        }
+        const value: unknown = Reflect.get(target, name);
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+
+    await dismissOpportunity({ ...env, CONNECT: connect }, person, {
+      routine,
+      evidence,
+    });
+
+    await expect(cards()).resolves.toMatchObject([
+      { routine, evidence, dismissed: true },
+    ]);
+    // Four people's activity shows nothing: none is left for other tests.
+    await erasedBy(admin, people[0] ?? "");
+  });
 
   it("suggests exploring only observed actions offered by active shared connections", async () => {
     const { admin, people, read, get, cards } = await observedMail();
