@@ -7821,7 +7821,7 @@ msgstr "Connecter votre agenda"
 
 #: src/home/home-connect-suite.tsx
 msgid "Connect your email and calendar"
-msgstr "Connectez votre boîte mail et votre agenda"
+msgstr "Connecter messagerie et agenda"
 
 #: src/chat/home-starters.ts
 msgid "Connect your mail"

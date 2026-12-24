@@ -65,23 +65,24 @@ const styles = stylex.create({
 const card = keptWord("grasp.home.connect-more", "shown");
 
 /**
- * The work suites this person can connect; none once they have one of their
- * own. One whose access ran out has a card of its own: sign in again.
+ * The work suites this person can connect; none once they have an account of
+ * their own at one the company offers. One whose access ran out has a card
+ * of its own: sign in again.
  */
 const suitesOf = (
   entries: OfferedCatalog["entries"],
   connections: readonly ListedConnection[],
   identity: Identity
-): Integration[] =>
-  connections.some(
-    ({ suite, scope, status }) =>
-      suite === true && scope === "personal" && status !== "disconnected"
+): Integration[] => {
+  const suites = integrationsOf(entries, connections).filter(
+    ({ suite, offered }) => suite === true && offered
+  );
+  return suites.some(({ connections: theirs }) =>
+    theirs.some(({ scope }) => scope === "personal")
   )
     ? []
-    : integrationsOf(entries, connections).filter(
-        (integration) =>
-          integration.suite === true && canConnect(integration, identity)
-      );
+    : suites.filter((suite) => canConnect(suite, identity));
+};
 
 /** A suite's row: its mark, its name, what it is for, and Connect. */
 const SuiteRow = ({

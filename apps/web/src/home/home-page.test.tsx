@@ -749,9 +749,25 @@ describe("Home", () => {
     expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
   });
 
+  it("offers the company's suite to someone whose own is one it stopped offering", async () => {
+    await openHome({
+      items: [],
+      accounts: [ownAccount],
+      providers: ["microsoft"],
+    });
+    await untilSuitesCard();
+    expect(rowsIn(suitesCard()).map(([name]) => name)).toStrictEqual([
+      "Microsoft 365",
+    ]);
+  });
+
   it("shows a clear day when neither suite is offered", async () => {
-    await openHome({ items: [], providers: [] });
-    expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
+    const home = await openHome({ items: [], providers: [] });
+    await home.readAgain();
+    expect({ card: suitesCard(), counts: counts() }).toStrictEqual({
+      card: null,
+      counts: { home: 0, sidebar: 0 },
+    });
   });
 
   it("draws something to approve, to answer and to know, each from its source by the mark core serves, whatever the vendor", async () => {

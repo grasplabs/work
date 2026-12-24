@@ -79,8 +79,8 @@ const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
 
 let root: Root | undefined;
 
-/** A read core can be made to fail: of connections, or of what waits. */
-type Unavailable = "list" | "catalog" | "waiting" | "prepareCards";
+/** What core can be made to refuse. */
+type Unavailable = "waiting" | "prepareCards";
 
 /** Takes Home down after a test. */
 export const closeHome = () => {
@@ -346,7 +346,6 @@ export const openHome = async ({
     connections: {
       list: async () => {
         await Promise.resolve();
-        refuseIf("list");
         return listing.map(
           (
             {
@@ -372,7 +371,6 @@ export const openHome = async ({
       },
       catalog: async () => {
         await Promise.resolve();
-        refuseIf("catalog");
         return {
           entries: [
             ...["google", "microsoft"].map((id) => ({
