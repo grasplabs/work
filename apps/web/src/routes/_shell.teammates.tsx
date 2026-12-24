@@ -380,13 +380,22 @@ const none: Listed<OwnRequest> = { items: [], next: null };
 const threadStamp = (items: readonly Thread[]): string =>
   items
     .map(
-      ({ draftId, state, delivery, failure }) =>
-        `${draftId}:${state}:${delivery?.state ?? ""}:${failure ?? ""}`
+      ({ draftId, state, waiting, delivery, failure }) =>
+        `${draftId}:${state}:${waiting ?? ""}:${delivery?.state ?? ""}:${failure ?? ""}`
     )
     .join("|");
 
 const requestStamp = (items: readonly OwnRequest[]): string =>
-  items.map(({ id, state }) => `${id}:${state}`).join("|");
+  items
+    .map(({ id, state, waiting }) => `${id}:${state}:${waiting ?? ""}`)
+    .join("|");
+
+/** A piece of work, as far as it says whether core is at it. */
+type Piece = Pick<Card, "delivery"> & { state: string; waiting?: boolean };
+
+/** How often to look again at `work`: quickly also while any is on its way. */
+const paceOf = (work: readonly Piece[]): number | undefined =>
+  work.some(isGoing) ? writingMs : writingPace(work);
 
 const staleWork = new Set([
   "teammate.conflict",
@@ -417,10 +426,7 @@ const OpenOne = ({
   const requests = useRequests(first ?? none);
   const details = useDetails(teammate, reader);
   const asked = requests.items.filter((each) => each.teammateId === teammateId);
-  const writing =
-    threads === null
-      ? asked.some((each) => each.state === "writing")
-      : threads.items.some((each) => each.state === "writing" || isGoing(each));
+  const everyMs = paceOf(threads === null ? asked : threads.items);
   // While this Soul writes or sends, watch only its work rather than re-reading
   // its playbook, the company directory and skills on every tick.
   const check = useEffectEvent(async () => {
@@ -450,7 +456,7 @@ const OpenOne = ({
     }
   });
   useEffect(() => {
-    if (!writing) {
+    if (everyMs === undefined) {
       return nothing;
     }
     let busy = false;
@@ -463,11 +469,11 @@ const OpenOne = ({
       if (!busy && document.visibilityState === "visible") {
         void poll();
       }
-    }, writingMs);
+    }, everyMs);
     return () => {
       clearInterval(timer);
     };
-  }, [writing]);
+  }, [everyMs]);
   return (
     <SoulPage
       blueprint={canCreate && !own ? shared?.id : undefined}
@@ -771,10 +777,7 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
 const workOn = (
   open: Data["open"],
   waiting: readonly WaitingDraft[]
-): readonly (Pick<Card, "delivery"> & {
-  state: string;
-  waiting?: boolean;
-})[] => {
+): readonly Piece[] => {
   if (open.view === "work") {
     return open.threads?.items ?? open.requests?.items ?? [];
   }
@@ -785,8 +788,9 @@ const Teammates = () => {
   const { t } = useLingui();
   const page = Route.useLoaderData();
   const { drafts } = useWaiting();
-  const work = page.state === "ready" ? workOn(page.data.open, drafts) : [];
-  usePageInStep(work.some(isGoing) ? writingMs : writingPace(work));
+  usePageInStep(
+    paceOf(page.state === "ready" ? workOn(page.data.open, drafts) : [])
+  );
   if (page.state === "missing") {
     return <Nowhere />;
   }
