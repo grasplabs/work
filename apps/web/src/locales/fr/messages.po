@@ -883,6 +883,10 @@ msgstr "{day} à {time}"
 msgid "{day} of {days}"
 msgstr "{day} sur {days}"
 
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# jour} other {# jours}}"
+
 #: src/settings/audit-archive.tsx
 msgctxt "how long something is kept"
 msgid "{days, plural, one {# day} other {# days}}"
@@ -891,6 +895,10 @@ msgstr "{days, plural, one {# jour} other {# jours}}"
 #: src/workflows/trigger-arrivals.tsx
 msgid "{days, plural, one {Nothing recorded in the last day. Emails returned to their sender aren't shown.} other {Nothing recorded in the last # days. Emails returned to their sender aren't shown.}}"
 msgstr "{days, plural, one {Rien d’enregistré au cours du dernier jour. Les e-mails renvoyés à leur expéditeur ne sont pas affichés.} other {Rien d’enregistré au cours des # derniers jours. Les e-mails renvoyés à leur expéditeur ne sont pas affichés.}}"
+
+#: src/home/home-mail-words.ts
+msgid "{days, plural, one {Waiting for # day} other {Waiting for # days}}"
+msgstr "{days, plural, one {En attente depuis # jour} other {En attente depuis # jours}}"
 
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"

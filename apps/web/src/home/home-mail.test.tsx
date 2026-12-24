@@ -620,6 +620,41 @@ describe("Home's mail", () => {
     });
   });
 
+  it("puts a mail that has waited three working days first and says how long it has waited in place of its date", async () => {
+    const newer = briefReply("1", "Newer question", {
+      priority: 2,
+      sentAt: "2026-11-17T08:15:00.000Z",
+      prepared: preparedReply({ revision: "one" }),
+    });
+    const waiting = briefReply("2", "Waiting question", {
+      priority: 4,
+      sentAt: "2026-11-12T09:01:00.000Z",
+      prepared: preparedReply({ revision: "two" }),
+    });
+    await openHome({ items: [newer, waiting], brief: canMake });
+    const [first, second] = draftRows();
+    const head = toggle(first);
+    const spoken = [...(head?.querySelectorAll("span") ?? [])]
+      .filter((span) => span.getAttribute("aria-hidden") !== "true")
+      .map((span) => span.textContent);
+    const narrow = [...(head?.querySelectorAll('[aria-hidden="true"]') ?? [])]
+      .map((span) => span.textContent)
+      .filter(Boolean);
+    expect({
+      rows: draftRows().map((row) => row.getAttribute("aria-label")),
+      waited: spoken.includes("Waiting for 5 days"),
+      narrow,
+      showsDate: head?.textContent.includes("Nov 12"),
+      secondWaits: toggle(second)?.textContent.includes("Waiting for"),
+    }).toStrictEqual({
+      rows: ["Waiting question", "Newer question"],
+      waited: true,
+      narrow: ["5 days"],
+      showsDate: false,
+      secondWaits: false,
+    });
+  });
+
   it("sends only the edited reply and advances through each draft to the next Home item", async () => {
     const { asked, urgent, second, third } = await delivery();
     await write("Confirmed for Friday.");
