@@ -222,6 +222,22 @@ describe("Ask Grasp", () => {
     );
   });
 
+  it("goes on after a long answer of its own, and refuses only a question that long", async () => {
+    const long = "word ".repeat(2000);
+    const after = await ask([
+      { role: "user", text: "Tell me everything" },
+      { role: "assistant", text: long },
+      { role: "user", text: "And in short?" },
+    ]);
+    const question = await ask([{ role: "user", text: long }]);
+
+    expect({
+      after: after.refused,
+      question: question.refused,
+      sent: openai.sent.length,
+    }).toStrictEqual({ after: null, question: "too_long", sent: 1 });
+  });
+
   it("answers only staff", async () => {
     await expect(
       callServerFn(

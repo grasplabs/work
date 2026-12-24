@@ -41,8 +41,8 @@ export const askTimeoutMs = 90_000;
 /** A conversation longer than this starts over: the document goes with every question. */
 const maxTurns = 40;
 
-/** The most characters one turn may have. */
-const maxTurnChars = 8000;
+/** The most characters a question may have. */
+const maxQuestionChars = 8000;
 
 /** The most characters the admin's document may have: a few hundred organizations. */
 export const askMaxDocumentChars = 600_000;
@@ -187,11 +187,14 @@ const textOf = (answer: AssistantMessage): string =>
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("");
 
-/** Whether the turns are ones the model takes: a few, each not too long, ending with a question. */
+/** Whether the turns are ones the model takes: a few, no question too long, ending with a question. */
 const fits = (turns: readonly Turn[]): boolean =>
   turns.length > 0 &&
   turns.length <= maxTurns &&
-  turns.every(({ text }) => text.trim().length <= maxTurnChars) &&
+  turns.every(
+    ({ role, text }) =>
+      role === "assistant" || text.trim().length <= maxQuestionChars
+  ) &&
   turns.at(-1)?.role === "user";
 
 /**
