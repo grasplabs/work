@@ -40,6 +40,9 @@ export type Writer =
   /** Someone Grasp doesn't know on this platform. */
   | { kind: "unknown" };
 
+/** Whose accounts name the client's own people by Entra object id: their sign-in, and their directory. */
+const theirProviders = [providerIds.entra, directoryProviderId];
+
 /** The Teams sender whose Entra object id is `oid`. */
 const teamsWriter = async (env: Env, oid: string): Promise<Writer> => {
   const signedIn = sql`${accounts.providerId} = ${providerIds.entra}`;
@@ -51,10 +54,7 @@ const teamsWriter = async (env: Env, oid: string): Promise<Writer> => {
     })
     .from(accounts)
     .where(
-      and(
-        eq(accounts.oid, oid),
-        inArray(accounts.providerId, [providerIds.entra, directoryProviderId])
-      )
+      and(eq(accounts.oid, oid), inArray(accounts.providerId, theirProviders))
     )
     .orderBy(sql`${memberMayAct(accounts.userId)} DESC`, sql`${signedIn} DESC`)
     .limit(1);
@@ -135,7 +135,7 @@ export const teamsMembers = async (
     .where(
       and(
         inList(accounts.oid, oids),
-        eq(accounts.providerId, providerIds.entra),
+        inArray(accounts.providerId, theirProviders),
         memberMayAct(accounts.userId)
       )
     );

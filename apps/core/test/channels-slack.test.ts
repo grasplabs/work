@@ -324,7 +324,7 @@ describe("who gets in from Slack", () => {
     ]);
   });
 
-  it("asks what someone first asked once only, though they send two messages at once once linked, the second waiting behind the first", async () => {
+  it("hands on each of three messages sent at once, none waiting for the one before, and asks what they first asked once only", async () => {
     const slackUser = `U${unique()}`;
     const channel = `D${unique().toUpperCase()}`;
     const asked = messageFrom(slackUser, { channel });
@@ -338,8 +338,7 @@ describe("who gets in from Slack", () => {
       linkedAt: new Date(),
       linkedHow: "sign_in_link",
     });
-    // The first message is answered until the second has come in, which
-    // waits behind it and is answered by the same handler after it.
+    // The first message is being handed over until the others have been.
     const handed: ChannelMessage[] = [];
     const answering = Promise.withResolvers<null>();
     const handoff = async (message: ChannelMessage) => {
@@ -370,18 +369,47 @@ describe("who gets in from Slack", () => {
       );
       await waitOnExecutionContext(ctx);
     };
-    const first = sent(messageFrom(slackUser, { channel }));
+    const messages = [1, 2, 3].map((nth) => {
+      const message = messageFrom(slackUser, { channel });
+      message.event.text = `Question ${nth}`;
+      return message;
+    });
+    const first = sent(messages[0]);
     await vi.waitFor(() => {
       expect(handed).toHaveLength(1);
     });
-    await sent(messageFrom(slackUser, { channel }));
+    await sent(messages[1]);
+    await sent(messages[2]);
+    const meanwhile = handed.map(({ message, kept }) => ({
+      text: message.text,
+      kept,
+    }));
     answering.resolve(null);
     await first;
 
-    expect(handed.map(({ kept }) => kept)).toStrictEqual([
-      asked.event.text,
-      undefined,
+    expect(meanwhile).toStrictEqual([
+      { text: "Question 1", kept: asked.event.text },
+      { text: "Question 2", kept: undefined },
+      { text: "Question 3", kept: undefined },
     ]);
+  });
+
+  it("takes Slack's second delivery of a message it failed to check the first time", async () => {
+    const { userId, slackUser } = await linkedPerson(idp);
+    const message = messageFrom(slackUser);
+    const doorEnv = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get: () => () => {
+          throw new Error("D1_ERROR: Network connection lost.");
+        },
+      }),
+    };
+    await expect(post(message, { doorEnv })).rejects.toThrow(
+      "Network connection lost"
+    );
+    const again = await post(message);
+    expect(again.handed.map((each) => each.userId)).toStrictEqual([userId]);
   });
 
   it("answers a linked person writing anywhere but a direct message with one line, and hands nothing on", async () => {
