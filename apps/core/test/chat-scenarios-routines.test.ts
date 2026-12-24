@@ -560,77 +560,6 @@ describe("a routine", slow, () => {
     });
   });
 
-  it("counts the files a Soul it asked read: both stop at 5 dollars, and no file is read after", async () => {
-    const ann = await member(idp);
-    const files: string[] = [];
-    const first = pausedReply(says("One moment."), 3);
-    const lead: ProviderReply[] = [
-      toolStep("askSoul", { soul: "Mia", task: "Rank them." }),
-      first.reply,
-    ];
-    // Dear on the small model too: one such answer is past the limit.
-    const provider = await answeringProvider((requests) =>
-      sentText(requests.slice(-1)).includes("You read one document")
-        ? {
-            ...says(JSON.stringify({ years: { answer: 3, quote: "3 years" } })),
-            outputTokens: 10_000_000,
-          }
-        : lead.shift()
-    );
-    const { chats } = await routineOf(ann);
-    const mia = await ann.api.teammates.create({
-      ...setup,
-      name: "Mia",
-      key: crypto.randomUUID(),
-    });
-    await own(ann).askRoutines(Date.now() + 2 * day);
-    await first.reached;
-    const [asked] = await ann.api.chats.listForSubject({
-      kind: "teammate",
-      id: mia.teammateId,
-    });
-    const there = asked?.id ?? "";
-    for (let at = 0; at < 40; at += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- in order, as a person attaches them
-      const { id } = await ann.api.chats.attachFile(there, {
-        name: `${at}.txt`,
-        bytes: new TextEncoder().encode("Worked for 3 years."),
-      });
-      files.push(id);
-    }
-    await ann.api.chats.send(there, { text: "These.", model, files });
-    lead.push(
-      toolStep("readAlone", {
-        files,
-        questions: [{ id: "years", question: "How long?", kind: "number" }],
-      }),
-      says("Never asked.")
-    );
-    first.release();
-    const stopped = await told(ann);
-    const [chat] = await chats();
-    const why = await Promise.all(
-      [chat?.id ?? "", there].map(async (id) => {
-        const tab = await openTab(ann.api.chats, id);
-        return await vi.waitFor(
-          () => {
-            const { stopped: over } = tab.state();
-            expect(over).not.toBeNull();
-            return over?.code;
-          },
-          { timeout: 20_000, interval: 50 }
-        );
-      })
-    );
-
-    expect({ stopped, why }).toMatchObject({
-      stopped: { state: "stopped", chatId: chat?.id },
-      why: ["agent.turn_spent", "agent.turn_spent"],
-    });
-    // The routine's one, the Soul's two, and the four files read at once.
-    expect(provider.requests).toHaveLength(7);
-  });
-
   it("keeps counting what a routine's turn spent through a restart in the middle, and stops at 5 dollars", async () => {
     const ann = await member(idp);
     // ~3 dollars each at the model's list price: under 5 alone, past 5 for two.
@@ -1016,6 +945,77 @@ describe("a routine", slow, () => {
 
     expect(asked).toMatchObject({ state: "asks" });
     await expect(homeOf(ann)).resolves.toStrictEqual([asked]);
+  });
+
+  it("counts the files a Soul it asked read: both stop at 5 dollars, and no file is read after", async () => {
+    const ann = await member(idp);
+    const files: string[] = [];
+    const first = pausedReply(says("One moment."), 3);
+    const lead: ProviderReply[] = [
+      toolStep("askSoul", { soul: "Mia", task: "Rank them." }),
+      first.reply,
+    ];
+    // Dear on the small model too: one such answer is past the limit.
+    const provider = await answeringProvider((requests) =>
+      sentText(requests.slice(-1)).includes("You read one document")
+        ? {
+            ...says(JSON.stringify({ years: { answer: 3, quote: "3 years" } })),
+            outputTokens: 10_000_000,
+          }
+        : lead.shift()
+    );
+    const { chats } = await routineOf(ann);
+    const mia = await ann.api.teammates.create({
+      ...setup,
+      name: "Mia",
+      key: crypto.randomUUID(),
+    });
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await first.reached;
+    const [asked] = await ann.api.chats.listForSubject({
+      kind: "teammate",
+      id: mia.teammateId,
+    });
+    const there = asked?.id ?? "";
+    for (let at = 0; at < 40; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in order, as a person attaches them
+      const { id } = await ann.api.chats.attachFile(there, {
+        name: `${at}.txt`,
+        bytes: new TextEncoder().encode("Worked for 3 years."),
+      });
+      files.push(id);
+    }
+    await ann.api.chats.send(there, { text: "These.", model, files });
+    lead.push(
+      toolStep("readAlone", {
+        files,
+        questions: [{ id: "years", question: "How long?", kind: "number" }],
+      }),
+      says("Never asked.")
+    );
+    first.release();
+    const stopped = await told(ann);
+    const [chat] = await chats();
+    const why = await Promise.all(
+      [chat?.id ?? "", there].map(async (id) => {
+        const tab = await openTab(ann.api.chats, id);
+        return await vi.waitFor(
+          () => {
+            const { stopped: over } = tab.state();
+            expect(over).not.toBeNull();
+            return over?.code;
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+      })
+    );
+
+    expect({ stopped, why }).toMatchObject({
+      stopped: { state: "stopped", chatId: chat?.id },
+      why: ["agent.turn_spent", "agent.turn_spent"],
+    });
+    // The routine's one, the Soul's two, and the four files read at once.
+    expect(provider.requests).toHaveLength(7);
   });
 
   it("ends a long reading of files at the same 5 dollars, keeps what it read, and its person goes on from there", async () => {
