@@ -26,8 +26,8 @@ export const cursorOut = (cursor: object): BrainStoreCursor =>
 
 /**
  * A cursor as it was sent back, its moments as dates again, for the
- * Brain's own schema to check (memory-listing.ts, code-entities.ts): anything else as it came,
- * refused there.
+ * Brain's own schema to check (memory-listing.ts, code-entities.ts):
+ * anything else as it came, refused there.
  */
 export const cursorIn = (cursor: unknown): unknown =>
   typeof cursor === "object" && cursor !== null && !Array.isArray(cursor)

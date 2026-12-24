@@ -40,8 +40,9 @@ import { checked } from "./validation.ts";
 // an App's action or a workflow's step reads, and their cards. All of it
 // in the shared store, never a person's own: read as the company alone, or
 // by a chat's code in its person's own chat, as their teams and the company
-// (`CodeReach`). Whether code may read at all (its grant) is its caller's
-// to decide first (brain/code-recall.ts).
+// (`CodeReach`), and by an App's own code also as the App's users, who alone
+// see what it remembered (`appUsersGroup`). Whether code may read at all
+// (its grant) is its caller's to decide first (brain/code-recall.ts).
 
 /**
  * `error` as core gives it: an erased store's or key's as
