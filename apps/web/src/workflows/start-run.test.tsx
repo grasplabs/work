@@ -55,6 +55,16 @@ const form: WorkflowStartForm = {
   },
 };
 
+/** What was typed as Ada and 2, as the open dialog still holds it. */
+const typed = (): string[] =>
+  [
+    ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      '[role="dialog"] :is(input, textarea)'
+    ),
+  ]
+    .map(({ value }) => value)
+    .filter((value) => ["Ada", "2"].includes(value));
+
 /** What a read of the page waits for before it answers. */
 let pageHeld: Promise<unknown> = Promise.resolve();
 
@@ -1246,18 +1256,15 @@ describe("starting a workflow by hand", () => {
     await type("Times", "2");
     await press("Publish v4");
     const kept = said();
-    const typed = [
-      ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-        '[role="dialog"] :is(input, textarea)'
-      ),
-    ].map(({ value }) => value);
+    const before = typed();
     unread = false;
     await press("Start the run");
 
     expect({
       kept: kept.includes("Runs version 3 for real"),
       why: kept.includes("Core isn't answering."),
-      typed: typed.filter((value) => ["Ada", "2"].includes(value)),
+      typed: before,
+      typedNow: typed(),
       refused: said().includes("Another version is live."),
       now: said().includes("Runs version 4 for real"),
       whyNow: said().includes("Core isn't answering."),
@@ -1265,6 +1272,7 @@ describe("starting a workflow by hand", () => {
       kept: true,
       why: true,
       typed: ["Ada", "2"],
+      typedNow: ["Ada", "2"],
       refused: true,
       now: true,
       whyNow: false,
@@ -1272,7 +1280,7 @@ describe("starting a workflow by hand", () => {
   });
 
   it("reads the form again from the open dialog, keeping what was typed and focus in it", async () => {
-    let unread = false;
+    let unread: boolean | undefined;
     const Page = () => {
       const [live, setLive] = useState(3);
       return (
@@ -1295,10 +1303,10 @@ describe("starting a workflow by hand", () => {
       );
     };
     await shown(Page, () => {
-      if (unread) {
+      if (unread === true) {
         throw new Error("Core isn't answering.");
       }
-      return form;
+      return unread === undefined ? form : { ...form, version: 4 };
     });
     await press("Run");
     await type("Times", "2");
@@ -1311,11 +1319,12 @@ describe("starting a workflow by hand", () => {
 
     expect({
       why: said().includes("Core isn't answering."),
+      version: said().includes("Runs version 4 for real"),
       typed: [...document.querySelectorAll("input")].some(
         ({ value }) => value === "2"
       ),
       focused: document.activeElement?.closest('[role="dialog"]') !== null,
-    }).toStrictEqual({ why: false, typed: true, focused: true });
+    }).toStrictEqual({ why: false, version: true, typed: true, focused: true });
   });
 
   it("says what to do about a start refused for an unapproved binding, and leads to where it is approved", async () => {

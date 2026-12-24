@@ -114,7 +114,6 @@ const StartFields = ({
 const StartDialog = ({
   name,
   description,
-  version,
   args,
   workflow,
   start,
@@ -135,8 +134,6 @@ const StartDialog = ({
   /** What people call the workflow. */
   name: string;
   description: string;
-  /** The version the form is for: another one live, it starts afresh. */
-  version: number;
   /** The input it takes, as JSON Schema. */
   args: WorkflowStartForm["args"];
   workflow: string;
@@ -163,11 +160,12 @@ const StartDialog = ({
   // input stays the same: a start whose answer was lost is answered
   // again, never made twice. Input changed since is another start.
   const [key, setKey] = useState<string>();
-  const [formFor, setFormFor] = useState(version);
-  if (formFor !== version) {
-    // Another version went live: its form starts afresh, in place, so an
-    // open dialog stays open.
-    setFormFor(version);
+  const asked = JSON.stringify(args);
+  const [formFor, setFormFor] = useState(asked);
+  if (formFor !== asked) {
+    // A version that asks for something else went live: its form starts
+    // afresh, in place, so an open dialog stays open.
+    setFormFor(asked);
     setInput(emptyInput(args));
     setFault(undefined);
     setKey(undefined);
@@ -426,7 +424,6 @@ export const StartIndependentRun = ({
     <StartDialog
       name={name}
       description={t`Runs version ${version} for real, as you, with what you fill in here.`}
-      version={version}
       args={form?.args ?? null}
       workflow={workflow}
       face={face}
