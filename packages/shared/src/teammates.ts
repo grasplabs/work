@@ -10,6 +10,7 @@ import {
 } from "./ids.ts";
 import type { BlueprintId } from "./ids.ts";
 import type { RoutinesApi } from "./routines.ts";
+import { isRudeName } from "./soul-names.ts";
 
 export const teammateErrors = defineErrorFamily({
   "teammate.credential_found":
@@ -149,9 +150,16 @@ const profile = soulDefinitionSchema
   .pick({ name: true, role: true, hue: true, shape: true, variant: true })
   .extend({ outsideMail });
 // Keep the field order used by the create request digest.
-const setup = profile.extend(
-  soulDefinitionSchema.pick({ starter: true, playbook: true }).shape
-);
+const setup = profile.extend({
+  // One kept from before may be anything (`changeProfile`, core's
+  // teammate-access.ts); a new one is fit to be seen. The agent of a chat
+  // that proposes a Soul reads why.
+  name: name.refine(
+    (value) => !isRudeName(value),
+    "The name is a swear word, or has one in it. Propose another."
+  ),
+  ...soulDefinitionSchema.pick({ starter: true, playbook: true }).shape,
+});
 /**
  * A Soul the agent of a chat proposes (core's agent-propose-soul.ts): all
  * of a new one but its look, which the page gives it and the yes brings

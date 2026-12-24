@@ -412,6 +412,7 @@ describe("a Soul proposed in a chat", slow, () => {
     await fakeProvider(
       proposes({ name: "F".repeat(61) }),
       proposes({ outsideMail: "off" }),
+      proposes({ name: "Klootzak" }),
       says("I couldn't.")
     );
     const { chatId, tab, makes } = await proposedTo(ann);
@@ -421,8 +422,14 @@ describe("a Soul proposed in a chat", slow, () => {
     expect(results).toMatchObject([
       { tool: "proposeSoul", isError: true },
       { tool: "proposeSoul", isError: true },
+      { tool: "proposeSoul", isError: true },
     ]);
-    expect(results[0]?.text).toContain("at most 60 characters");
+    expect(
+      [results[0], results[2]].map((result) => result?.text)
+    ).toStrictEqual([
+      expect.stringContaining("at most 60 characters"),
+      expect.stringContaining("is a swear word"),
+    ]);
     expect(shownIn(tab)).toStrictEqual([]);
     await expect(outcome(makes(refused?.id ?? 0))).resolves.toBe(
       "teammate.conflict"
