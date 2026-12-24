@@ -1946,7 +1946,7 @@ describe("when a workflow runs, in its Settings", () => {
       type: "object",
       properties: { subject: { type: "string" } },
     };
-    await shown(true, false, true, [
+    const asked = await shown(true, false, true, [
       {
         ...ownMail,
         config: {
@@ -1960,7 +1960,10 @@ describe("when a workflow runs, in its Settings", () => {
     // Saving fails, and so does the read after it.
     listUnread = true;
     await submit();
+    // Not again before it is read: the first may have been made.
+    await submit();
     const unread = {
+      asked: asked.length,
       typed: field("Name (optional)")?.value,
       says: document.body.textContent.includes("Core isn't answering."),
     };
@@ -1979,7 +1982,7 @@ describe("when a workflow runs, in its Settings", () => {
       says: document.body.textContent.includes("Core isn't answering."),
       tryAgain: buttons("Try again").length,
     }).toStrictEqual({
-      unread: { typed: "Invoices", says: true },
+      unread: { asked: 1, typed: "Invoices", says: true },
       asks: true,
       typed: "Invoices",
       says: false,

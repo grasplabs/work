@@ -887,6 +887,7 @@ export const WorkflowTriggers = ({
     }
     const shared = {
       told,
+      stale: failure !== undefined,
       // The fields stand under the list, for the draft's own to change.
       onEditFields:
         of === "draft" && onSettingUp !== undefined

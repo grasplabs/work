@@ -1244,6 +1244,53 @@ describe("starting a workflow by hand", () => {
     });
   });
 
+  it("reads the form again from the open dialog, keeping what was typed and focus in it", async () => {
+    let unread = false;
+    const Page = () => {
+      const [live, setLive] = useState(3);
+      return (
+        <>
+          <button
+            onClick={() => {
+              unread = true;
+              setLive(4);
+            }}
+            type="button"
+          >
+            Publish v4
+          </button>
+          <StartIndependentRun
+            name="Invoice review"
+            live={live}
+            workflow="workflow-1"
+          />
+        </>
+      );
+    };
+    await shown(Page, () => {
+      if (unread) {
+        throw new Error("Core isn't answering.");
+      }
+      return form;
+    });
+    await press("Run");
+    await type("Times", "2");
+    await press("Publish v4");
+    unread = false;
+    act(() => {
+      button("Try again")?.focus();
+    });
+    await press("Try again");
+
+    expect({
+      why: said().includes("Core isn't answering."),
+      typed: [...document.querySelectorAll("input")].some(
+        ({ value }) => value === "2"
+      ),
+      focused: document.activeElement?.closest('[role="dialog"]') !== null,
+    }).toStrictEqual({ why: false, typed: true, focused: true });
+  });
+
   it("says what to do about a start refused for an unapproved binding, and leads to where it is approved", async () => {
     const shownFiles: string[] = [];
     await shown(
