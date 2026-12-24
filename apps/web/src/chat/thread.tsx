@@ -106,6 +106,7 @@ import { modelName } from "./composer.tsx";
 import { ConnectAiProvider, ToAiProviders } from "./connect-ai-provider.tsx";
 import { ConnectorProposalCard } from "./connector-proposal-card.tsx";
 import { CutOff } from "./cut-off.tsx";
+import { DocumentCard, documentsIn } from "./document-card.tsx";
 import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
 import { pendingCard } from "./make-card.tsx";
 import { useMarkdownCame } from "./markdown-came.ts";
@@ -137,6 +138,7 @@ import type { SourceName } from "./sources.tsx";
 import { StarterTip } from "./starter-tip.tsx";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
+import { TaskSteps } from "./task-steps.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
@@ -147,7 +149,7 @@ import {
   webPagesOf,
   withAddresses,
 } from "./web-citations.ts";
-import type { CitedAnswer } from "./web-citations.ts";
+import type { CitedAnswer, FoundPages } from "./web-citations.ts";
 import { Citations, WebSources } from "./web-sources.tsx";
 import { Working } from "./working-words.tsx";
 import type { WorkingNow } from "./working-words.tsx";
@@ -1651,11 +1653,17 @@ const AnswerBody = ({
   ending,
   status,
   cited,
+  found,
+  documents,
   actions,
 }: {
   /** What can be done with it beside its bubble, in a chat with a Soul; none elsewhere. */
   actions: TalkActions | undefined;
   cited: CitedAnswer;
+  /** The pages its web searches found, which a document it wrote may cite too. */
+  found: FoundPages;
+  /** The documents the answer wrote, already matched to their own calls. */
+  documents: ReturnType<typeof documentsIn>;
   turn: AnswerTurn;
   context: AnswerContext;
   ending: Ending;
@@ -1726,18 +1734,25 @@ const AnswerBody = ({
       {replies.map((reply) => (
         <AnswerAfter context={context} key={reply.id} reply={reply} />
       ))}
+      {documents.map((document) => (
+        <MessageAfter key={document.title}>
+          <DocumentCard document={document} found={found} />
+        </MessageAfter>
+      ))}
     </div>
   );
 };
 
 /**
- * The reply is the turn's last word: it called for nothing that would bring
- * another. It is saved a moment before the turn is
+ * The reply is the turn's last word: it said something and called for nothing
+ * that would bring another (an empty `done` reply without calls was sent back
+ * to go on). It is saved a moment before the turn is
  * said to be over, and a working line kept until then stood over the answer it
  * had waited for.
  */
 const isLastWord = (reply: Answer | undefined): boolean =>
-  reply !== undefined && (reply.end !== "done" || reply.calls !== true);
+  reply !== undefined &&
+  (reply.end !== "done" || (reply.calls !== true && reply.text.trim() !== ""));
 
 /** The reply being written still thinks: its thoughts come, nothing else yet. */
 const stillThinks = (partial: ChatPartial | null): boolean =>
@@ -1783,9 +1798,7 @@ const useWorkSummary = () => {
     workedMs: number | undefined,
     thoughtMs: number | undefined
   ) => {
-    const worked = work.some(
-      (each) => each.kind === "step" || each.kind === "asked"
-    );
+    const worked = work.some((each) => each.kind !== "thought");
     // A thought's time is its own, so its line stays as it is once the words
     // under it are written.
     const durationMs = worked ? (workedMs ?? thoughtMs) : thoughtMs;
@@ -2146,6 +2159,17 @@ const useWorksOn = (
   return soul === undefined ? undefined : working?.words;
 };
 
+const hasAnswerContent = (
+  written: boolean,
+  documents: number,
+  checking: boolean,
+  stepsByReply: readonly (readonly AnswerStep[])[]
+): boolean =>
+  written ||
+  documents > 0 ||
+  checking ||
+  stepsByReply.some((steps) => steps.length > 0);
+
 /** One answer of Grasp's: what it thought, its steps, its words, and what came of them, as one Message. */
 const AnswerRow = ({
   turn,
@@ -2157,7 +2181,7 @@ const AnswerRow = ({
   const admin = useAdmin();
   const answerSteps = useAnswerSteps();
   const workOf = useWorkOf();
-  const { replies, partial } = turn;
+  const { replies, results, partial } = turn;
   const stepped = partial === null ? replies : [...replies, partial];
   const writing = stepped.map(
     (_, at) => partial !== null && at === stepped.length - 1
@@ -2169,14 +2193,13 @@ const AnswerRow = ({
     context.tools,
     context.results
   );
-  const found = webPagesOf(replies, turn.results);
+  const documents = documentsIn(replies, results);
+  const found = webPagesOf(replies, results);
   const cited = citedAnswer(body, found, turn.live);
   const written = copyText !== "";
   const { last, ending, status } = answerStateOf(
     turn,
-    written ||
-      context.checking ||
-      stepsByReply.some((steps) => steps.length > 0),
+    hasAnswerContent(written, documents.length, context.checking, stepsByReply),
     admin
   );
   const reaction = useReaction(context.chatId, last);
@@ -2208,6 +2231,7 @@ const AnswerRow = ({
       style={talks && styles.talk}
     >
       <MessageContent>
+        <TaskSteps live={turn.live} results={turn.results} />
         <AnswerSteps
           elsewhere={elsewhere}
           showSummary={showSummary}
@@ -2223,6 +2247,8 @@ const AnswerRow = ({
               actions={talks ? actions : undefined}
               cited={cited}
               context={context}
+              found={found}
+              documents={documents}
               ending={ending}
               status={status}
               turn={turn}

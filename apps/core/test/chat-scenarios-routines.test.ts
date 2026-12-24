@@ -321,6 +321,8 @@ describe("a routine", slow, () => {
       notes: await noteTitles(ann.userId, app, release),
       held: await heldCallsOf(ann.api.chats, chatId),
       remembers: offered(provider.requests[0]).includes("remember"),
+      steps: offered(provider.requests[0]).includes("showSteps"),
+      document: offered(provider.requests[0]).includes("writeDocument"),
     };
     const asked = provider.requests.length;
     const tab = await openTab(ann.api.chats, chatId);
@@ -331,8 +333,15 @@ describe("a routine", slow, () => {
       notes: [],
       held: [{ appId: app, function: "notes.create" }],
       remembers: false,
+      steps: false,
+      document: true,
     });
-    expect(offered(provider.requests[asked])).toContain("remember");
+    const back = offered(provider.requests[asked]);
+    expect({
+      remembers: back.includes("remember"),
+      steps: back.includes("showSteps"),
+      document: back.includes("writeDocument"),
+    }).toStrictEqual({ remembers: true, steps: true, document: true });
     // That nobody is there is said of the routine's question alone.
     expect(
       sentText(provider.requests.slice(-1)).split("<routine>")

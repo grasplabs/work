@@ -1435,11 +1435,11 @@ const unansweredShown = (entry: EntryRecord): ShownMessage[] => {
 
 /**
  * Whether a run went on by itself from a response the model's limit cut
- * off, `later` the entries after it: what it was told then (chat-agent.ts
- * `goOnText`), pi's plain input, comes before anything else of the turn or
- * the next. pi keeps it in the response's own commit, after the writes that
- * waited in its queue (a note, a summary). Unknown (`undefined`) while
- * `later` holds neither.
+ * off, or that left steps of its list open, `later` the entries after it:
+ * what it was told then (chat-agent.ts `onYield`), pi's plain input, comes
+ * before anything else of the turn or the next. pi keeps it in the
+ * response's own commit, after the writes that waited in its queue (a note,
+ * a summary). Unknown (`undefined`) while `later` holds neither.
  */
 const wentOnIn = (later: readonly EntryRecord[]): boolean | undefined => {
   const next = later.find(
@@ -1459,7 +1459,7 @@ const shownResponse = (
   message: AssistantMessage,
   wentOn: boolean
 ): AssistantMessage =>
-  message.stopReason === "length"
+  wentOn || message.stopReason === "length"
     ? {
         ...message,
         content: message.content.filter(
@@ -1860,18 +1860,21 @@ const cutShort = async (
   return false;
 };
 
-/**
- * Whether `entry` is a response the model's limit cut off that its run went
- * on from (`wentOnIn`), as the entries after it say.
- */
+/** Whether `entry` is a response whose run may have gone on from it (`wentOnIn`). */
+const mayHaveGoneOn = (entry: EntryRecord): boolean => {
+  const [message] = entry.model ?? [];
+  return (
+    entry.kind === "pi.assistant" &&
+    message?.role === "assistant" &&
+    (message.stopReason === "length" || message.stopReason === "stop")
+  );
+};
+
+/** Whether the run of response `entry` went on from it (`wentOnIn`), as pi's log says after it. */
 const wentOnFrom = async (
   conversation: Conversation,
   entry: EntryRecord
 ): Promise<boolean> => {
-  const [message] = entry.model ?? [];
-  if (message?.role !== "assistant" || message.stopReason !== "length") {
-    return false;
-  }
   let cursor: Cursor | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- page after page, rare
@@ -1915,6 +1918,9 @@ const shownIn = async (
     return [];
   }
   const shown: ShownMessage[][] = [];
+  // Newest first, the entries read so far are the ones after `entry`: what
+  // the last of them that says anything says of it (`wentOnIn`).
+  let readBefore: boolean | undefined;
   let cursor: Cursor | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- page after page
@@ -1930,13 +1936,22 @@ const shownIn = async (
       cursor,
       context
     );
-    for (const entry of page.items) {
+    for (const [index, entry] of page.items.entries()) {
+      const wentOn =
+        range.order === "ascending"
+          ? wentOnIn(page.items.slice(index + 1))
+          : readBefore;
+      readBefore = wentOnIn([entry]) ?? readBefore;
       const messages =
         // oxlint-disable-next-line no-await-in-loop -- rare: a response cut short
         (await cutShort(conversation, through, entry))
           ? []
-          : // oxlint-disable-next-line no-await-in-loop -- rare: one cut off
-            shownOf(entry, await wentOnFrom(conversation, entry));
+          : shownOf(
+              entry,
+              mayHaveGoneOn(entry) &&
+                // oxlint-disable-next-line no-await-in-loop -- rare: an answer at a page's edge
+                (wentOn ?? (await wentOnFrom(conversation, entry)))
+            );
       if (messages.length > 0) {
         shown.push(messages);
         if (shown.length >= limit) {
