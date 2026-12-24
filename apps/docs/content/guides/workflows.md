@@ -310,7 +310,7 @@ export default defineWorkflow({
 
 ### A whole definition
 
-This workflow reads a list of messages, has the model pick out what each asks for, asks a person about large amounts and mails the answer, trying again when the mail service is busy. The contracts and actions a workflow can name are those in your deployment's catalog.
+This workflow reads a list of messages, has the model pick out what each asks for, asks a person about large amounts and mails the answer, trying again when the mail service is busy. Every deployment has the contracts `grasp/model-step` and `grasp/approval`. The mail contract stands in for one of your own catalog: a connector action's contract has a key that changes with its content.
 
 ```json
 {
@@ -338,8 +338,10 @@ This workflow reads a list of messages, has the model pick out what each asks fo
     }
   },
   "bindings": {
-    "model": { "contract": "grasp.model@1" },
-    "connectors": { "mail": { "contract": "connector.mail@1" } },
+    "model": { "contract": "grasp/model-step" },
+    "connectors": {
+      "mail": { "contract": "connector/mail/mail.send.0123456789abcdef" }
+    },
     "decisions": { "review": { "contract": "grasp/approval" } }
   },
   "steps": [
