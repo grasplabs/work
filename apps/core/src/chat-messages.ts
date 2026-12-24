@@ -10,7 +10,9 @@ import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatAppPlanSchema,
   chatAskSchema,
+  chatDocumentSchema,
   chatSecretRequestSchema,
+  chatStepsSchema,
   shownVisibly,
   chatPlanSchema,
   chatProposedPlanSchema,
@@ -23,6 +25,7 @@ import type {
   ChatAsked,
   ChatSecretRequest,
   ChatCode,
+  ChatDocumentWritten,
   ChatPlan,
   ChatFile,
   ChatMessage,
@@ -31,6 +34,7 @@ import type {
   ChatReasoning,
   ChatReplyEnd,
   ChatReplyUsage,
+  ChatSteps,
   ChatToolCall,
 } from "@grasp-os/shared/chat";
 import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
@@ -47,8 +51,10 @@ import {
   proposeConnectAppName,
   proposeRoutineName,
   rememberName,
+  showStepsName,
   showThinkingName,
   writeAppPlanName,
+  writeDocumentName,
 } from "./agent-messages.ts";
 import { contextWindowOf, modelFailureOf } from "./models.ts";
 
@@ -75,6 +81,15 @@ const thinkingOf = (message: ToolResultMessage): ThinkingStep | undefined => {
   }
   const step = thinkingStepSchema.safeParse(message.details);
   return step.success ? step.data : undefined;
+};
+
+/** The steps a call of `showSteps` showed (agent-task.ts); none for any other result. */
+const stepsOf = (message: ToolResultMessage): { steps?: ChatSteps } => {
+  if (message.toolName !== showStepsName || message.isError) {
+    return {};
+  }
+  const shown = chatStepsSchema.safeParse(message.details);
+  return shown.success ? { steps: shown.data.steps } : {};
 };
 
 /**
@@ -295,6 +310,20 @@ const appPlannedOf = (
   return written;
 };
 
+/**
+ * The documents a response wrote (`writeDocument`), as the tool took them,
+ * oldest first; one of a call that never ran, or was refused, has a failed
+ * result.
+ */
+const documentsOf = (message: AssistantMessage): ChatDocumentWritten[] =>
+  message.content.flatMap((part) => {
+    if (part.type !== "toolCall" || part.name !== writeDocumentName) {
+      return [];
+    }
+    const document = chatDocumentSchema.safeParse(part.arguments);
+    return document.success ? [{ callId: part.id, ...document.data }] : [];
+  });
+
 export interface SecretCards {
   accepted: (callId: string) => number | undefined;
   readOutside: boolean;
@@ -354,18 +383,20 @@ const cardsOf = (
   secrets?: SecretCards
 ): Pick<
   Extract<ChatMessage, { role: "assistant" }>,
-  "asked" | "planned" | "appPlan" | "secretRequest"
+  "asked" | "planned" | "appPlan" | "documents" | "secretRequest"
 > => {
   const secretRequest =
     secrets === undefined ? undefined : secretCardOf(id, message, secrets);
   const asked = askedOf(message);
   const planned = plannedOf(message);
   const appPlan = appPlannedOf(message);
+  const documents = documentsOf(message);
   return {
     ...(secretRequest === undefined ? {} : { secretRequest }),
     ...(asked === undefined ? {} : { asked }),
     ...(planned === undefined ? {} : { planned }),
     ...(appPlan === undefined ? {} : { appPlan }),
+    ...(documents.length === 0 ? {} : { documents }),
   };
 };
 
@@ -557,6 +588,7 @@ export const chatMessageOf = (
       ...(saved === undefined ? {} : { saved }),
       ...(connectorProposal === undefined ? {} : { connectorProposal }),
       ...routineOf(message),
+      ...stepsOf(message),
       ...webPagesOf(message),
     };
   }

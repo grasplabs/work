@@ -41,6 +41,13 @@ export const proposeRoutineName = "proposeRoutine";
 export const writeAppPlanName = "writeAppPlan";
 
 /**
+ * The tools of work that takes a while (agent-task.ts): the steps it
+ * shows as it does them, and the document it ends in.
+ */
+export const showStepsName = "showSteps";
+export const writeDocumentName = "writeDocument";
+
+/**
  * The agent's tools for what it does most (agent-tools.ts) and its docs
  * tools (agent-docs.ts), as their stored calls name them: the chat shows
  * each call as one line.

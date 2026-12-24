@@ -1435,11 +1435,11 @@ const unansweredShown = (entry: EntryRecord): ShownMessage[] => {
 
 /**
  * Whether a run went on by itself from a response the model's limit cut
- * off, `later` the entries after it: what it was told then (chat-agent.ts
- * `goOnText`), pi's plain input, comes before anything else of the turn or
- * the next. pi keeps it in the response's own commit, after the writes that
- * waited in its queue (a note, a summary). Unknown (`undefined`) while
- * `later` holds neither.
+ * off, or that left steps of its list open, `later` the entries after it:
+ * what it was told then (chat-agent.ts `onYield`), pi's plain input, comes
+ * before anything else of the turn or the next. pi keeps it in the
+ * response's own commit, after the writes that waited in its queue (a note,
+ * a summary). Unknown (`undefined`) while `later` holds neither.
  */
 const wentOnIn = (later: readonly EntryRecord[]): boolean | undefined => {
   const next = later.find(
@@ -1459,7 +1459,7 @@ const shownResponse = (
   message: AssistantMessage,
   wentOn: boolean
 ): AssistantMessage =>
-  message.stopReason === "length"
+  wentOn || message.stopReason === "length"
     ? {
         ...message,
         content: message.content.filter(
@@ -1861,15 +1861,18 @@ const cutShort = async (
 };
 
 /**
- * Whether `entry` is a response the model's limit cut off that its run went
- * on from (`wentOnIn`), as the entries after it say.
+ * Whether `entry` is a response that calls no tool and that its run went on
+ * from (`wentOnIn`), as the entries after it say.
  */
 const wentOnFrom = async (
   conversation: Conversation,
   entry: EntryRecord
 ): Promise<boolean> => {
   const [message] = entry.model ?? [];
-  if (message?.role !== "assistant" || message.stopReason !== "length") {
+  if (
+    message?.role !== "assistant" ||
+    (message.stopReason !== "length" && message.stopReason !== "stop")
+  ) {
     return false;
   }
   let cursor: Cursor | undefined;

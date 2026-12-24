@@ -58,6 +58,12 @@ import {
   proposeConnectAppTool,
 } from "./agent-propose-connector.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import {
+  showSteps,
+  stepsOpen,
+  stepsOpenText,
+  writeDocument,
+} from "./agent-task.ts";
 import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
   askQuestions,
@@ -1444,6 +1450,8 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ...(plans && !planning ? [proposePlan] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
+          showSteps,
+          writeDocument,
           proposeConnectAppTool(env, scope),
           requestSecret(env, scope, agent.canRequestSecret),
           connectChatSecret(env, scope),
@@ -1504,10 +1512,17 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           // restart neither loses nor repeats it, a question queued
           // meanwhile goes first, a stop ends it, and its next request
           // passes every check any request does.
-          onYield: async (answer, api, context) =>
-            leftUnfinished(answer) && (await mayGoOn(api, context))
-              ? { kind: "continue" as const, continue: goOnText }
-              : undefined,
+          // So does one that answers with steps of its own list still open.
+          onYield: async (answer, api, context) => {
+            const cut = leftUnfinished(answer);
+            return (cut || (await stepsOpen(api, startsTurn, context))) &&
+              (await mayGoOn(api, context))
+              ? {
+                  kind: "continue" as const,
+                  continue: cut ? goOnText : stepsOpenText,
+                }
+              : undefined;
+          },
         }),
         // pi's summarizer reads the context as stored: declined while it
         // holds what is withheld, until the host withheld it; and while a

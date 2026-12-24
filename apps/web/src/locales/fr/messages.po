@@ -9637,6 +9637,15 @@ msgctxt "a source of the Brain"
 msgid "Document"
 msgstr "Document"
 
+#: src/chat/document-card.tsx
+msgctxt "what Grasp wrote for the person to keep"
+msgid "Document"
+msgstr "Document"
+
+#: src/chat/document-card.tsx
+msgid "Document: {title}"
+msgstr "Document : {title}"
+
 #: src/brain/brain.ts
 msgid "Documents"
 msgstr "Documents"
@@ -9702,6 +9711,7 @@ msgid "done"
 msgstr "terminée"
 
 #: src/apps/blueprints.tsx
+#: src/chat/task-steps.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-body.tsx
@@ -9820,11 +9830,13 @@ msgstr "Télécharger {path}"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as Markdown"
 msgstr "Télécharger en Markdown"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/document-card.tsx
 msgid "Download as PDF"
 msgstr "Télécharger en PDF"
 
@@ -19383,6 +19395,10 @@ msgstr "Ouvrir l’approbation"
 msgid "Open the connection"
 msgstr "Ouvrir la connexion"
 
+#: src/chat/document-card.tsx
+msgid "Open the document: {title}"
+msgstr "Ouvrir le document : {title}"
+
 #: src/teammates/composer.tsx
 msgid "Open the existing request"
 msgstr "Ouvrir la demande existante"
@@ -25661,6 +25677,7 @@ msgstr "Stephen, l’intervieweur IA de Grasp, vous demande comment se déroule 
 msgid "Stephen, Grasp’s AI interviewer, holds a spoken conversation about someone’s work and notes the facts he learns. You see those facts as you go and can correct them."
 msgstr "Stephen, l’intervieweur IA de Grasp, mène un entretien oral sur le travail de quelqu’un et note les faits qu’il apprend. Vous voyez ces faits au fil de l’échange et pouvez les corriger."
 
+#: src/chat/task-steps.tsx
 #: src/onboarding/calm-frame.tsx
 #: src/workflows/run-steps.tsx
 msgid "Steps"
@@ -28669,6 +28686,7 @@ msgid "This costs your company money."
 msgstr "Cela coûte de l’argent à votre entreprise."
 
 #: src/brain/note-actions.tsx
+#: src/chat/document-card.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "Cela n’a pas pu être exporté. Réessayez."
 
