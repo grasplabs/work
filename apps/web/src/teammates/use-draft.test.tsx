@@ -21,7 +21,7 @@ import {
 } from "vite-plus/test";
 
 import { tabOn } from "../test-core.ts";
-import { tellDesks, useReadAgain, waitingMs, writingMs } from "./sync.ts";
+import { tellDesks, useReadAgain, waitingMs } from "./sync.ts";
 import { useDraft } from "./use-draft.ts";
 import type { DraftRead } from "./use-draft.ts";
 
@@ -157,16 +157,16 @@ describe(useDraft, () => {
     vi.useRealTimers();
   });
 
-  it("looks at one being written every so often, and no more once it is written", async () => {
+  it("looks at one being written every second, and no more once it is written", async () => {
     state = "writing";
     await open();
     expect(reads).toBe(1);
-    await pass(writingMs);
-    await pass(writingMs);
+    await pass(1000);
+    await pass(1000);
     expect(reads).toBe(3);
 
     state = "review";
-    await pass(writingMs);
+    await pass(1000);
     // It says so to the rest of the page, and isn't read once more for it itself.
     expect({ state: read?.card?.state, reads, told }).toStrictEqual({
       state: "review",

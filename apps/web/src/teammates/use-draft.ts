@@ -8,7 +8,7 @@ import type { Session } from "../core.ts";
 import { codeOf, failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { isGoing } from "./message.ts";
-import { useReadAgain, waitingMs, writingMs } from "./sync.ts";
+import { useReadAgain, waitingMs } from "./sync.ts";
 import { forgetHeld } from "./undo-draft.ts";
 
 // One draft as core has it, followed while it is open. What was read stays
@@ -18,7 +18,7 @@ import { forgetHeld } from "./undo-draft.ts";
 /** How often one that couldn't be read is tried again, as the person is told it is. */
 const retryMs = 15_000;
 
-/** How often one that is on its way out is looked at while Undo is meant to be there. */
+/** How often one is looked at while somebody waits for what comes next: until it is written, and on its way out while Undo is meant to be there. */
 const goingMs = 1000;
 
 /** How long it is looked at every second before slowing to `retryMs`. */
@@ -172,7 +172,7 @@ export const useDraft = (
       return undefined;
     }
     if (card?.state === "writing") {
-      return (card.failureCode ?? null) === null ? writingMs : waitingMs;
+      return (card.failureCode ?? null) === null ? goingMs : waitingMs;
     }
     if (card === undefined || failed !== undefined) {
       return retryMs;
