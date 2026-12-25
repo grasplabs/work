@@ -165,7 +165,7 @@ describe("sign-in rate limit", () => {
     expect(response.status).toBe(200);
   });
 
-  it("counts with the rate limiter binding it's deployed with", async () => {
+  it("has its rate limiter bound as it's deployed", async () => {
     const response = await exports.default.fetch(
       "https://acme.limit.test/api/auth/get-session",
       { headers: { "cf-connecting-ip": "192.0.2.5" } }
@@ -328,37 +328,37 @@ describe("interview, voice and connection rate limits", () => {
     ]);
   });
 
-  it("limits an interview's recordings per hostname and client address, without reaching core", async () => {
+  it("limits an interview page's farewells per hostname and client address, without reaching core", async () => {
     const limits = {
       interview: limiterAllowing(2),
       voice: limiterAllowing(1000),
       rpc: limiterAllowing(1000),
     };
-    const hear = "https://acme.interview.test/api/interviews/hear";
+    const leave = "https://acme.interview.test/api/interviews/leave";
     const statuses = [
-      await interviewFrom("192.0.2.21", hear, limits),
-      await interviewFrom("192.0.2.21", hear, limits),
-      await interviewFrom("192.0.2.21", hear, limits),
+      await interviewFrom("192.0.2.21", leave, limits),
+      await interviewFrom("192.0.2.21", leave, limits),
+      await interviewFrom("192.0.2.21", leave, limits),
       // The same /64 counts as one address.
-      await interviewFrom("2001:db8:8:8::1", hear, limits),
-      await interviewFrom("2001:db8:8:8::2", hear, limits),
-      await interviewFrom("2001:db8:8:8::3", hear, limits),
-      await interviewFrom("192.0.2.22", hear, limits),
+      await interviewFrom("2001:db8:8:8::1", leave, limits),
+      await interviewFrom("2001:db8:8:8::2", leave, limits),
+      await interviewFrom("2001:db8:8:8::3", leave, limits),
+      await interviewFrom("192.0.2.22", leave, limits),
       await interviewFrom(
         "192.0.2.21",
-        "https://beta.interview.test/api/interviews/hear",
+        "https://beta.interview.test/api/interviews/leave",
         limits
       ),
     ].map(({ status }) => status);
     expect(statuses).toStrictEqual([200, 200, 429, 200, 200, 429, 200, 200]);
     expect(
       cores.received.filter(
-        ({ url }) => new URL(url).pathname === "/api/interviews/hear"
+        ({ url }) => new URL(url).pathname === "/api/interviews/leave"
       )
     ).toHaveLength(6);
   });
 
-  it("limits the lines said and the sockets opened to be heard from one budget of their own, apart from an interview's recordings", async () => {
+  it("limits the lines said and the sockets opened to be heard from one budget of their own, apart from an interview page's farewells", async () => {
     const limits = {
       interview: limiterAllowing(1),
       voice: limiterAllowing(1),
@@ -377,37 +377,11 @@ describe("interview, voice and connection rate limits", () => {
       ),
       await interviewFrom(
         "192.0.2.26",
-        "https://acme.interview.test/api/interviews/hear",
+        "https://acme.interview.test/api/interviews/leave",
         limits
       ),
     ].map(({ status }) => status);
     expect(statuses).toStrictEqual([200, 429, 200]);
-  });
-
-  it("counts an interview's farewells with its recordings", async () => {
-    const limits = {
-      interview: limiterAllowing(2),
-      voice: limiterAllowing(1000),
-      rpc: limiterAllowing(1000),
-    };
-    const statuses = [
-      await interviewFrom(
-        "192.0.2.27",
-        "https://acme.interview.test/api/interviews/leave",
-        limits
-      ),
-      await interviewFrom(
-        "192.0.2.27",
-        "https://acme.interview.test/api/interviews/hear",
-        limits
-      ),
-      await interviewFrom(
-        "192.0.2.27",
-        "https://acme.interview.test/api/interviews/leave",
-        limits
-      ),
-    ].map(({ status }) => status);
-    expect(statuses).toStrictEqual([200, 200, 429]);
   });
 
   it("limits the connections opened to core per hostname and client address, from a budget of their own, without reaching core", async () => {
@@ -430,7 +404,7 @@ describe("interview, voice and connection rate limits", () => {
       ),
       await interviewFrom(
         "192.0.2.28",
-        "https://acme.interview.test/api/interviews/hear",
+        "https://acme.interview.test/api/interviews/leave",
         limits
       ),
     ].map(({ status }) => status);
@@ -464,14 +438,9 @@ describe("interview, voice and connection rate limits", () => {
     expect(others).toStrictEqual([200, 200, 200, 200, 200, 200]);
   });
 
-  it("counts with the rate limiter bindings it's deployed with", async () => {
+  it("has its rate limiters bound as it's deployed", async () => {
     const responses = await Promise.all(
-      [
-        "/api/interviews/hear",
-        "/api/interviews/leave",
-        "/api/speech",
-        "/rpc",
-      ].map(
+      ["/api/interviews/leave", "/api/speech", "/rpc"].map(
         async (path) =>
           await exports.default.fetch(`https://acme.interview.test${path}`, {
             method: "POST",
@@ -480,7 +449,7 @@ describe("interview, voice and connection rate limits", () => {
       )
     );
     expect(responses.map(({ status }) => status)).toStrictEqual([
-      200, 200, 200, 200,
+      200, 200, 200,
     ]);
   });
 });
@@ -571,7 +540,7 @@ describe("chat platform rate limit", () => {
     expect(others).toStrictEqual([200, 200, 200, 200]);
   });
 
-  it("counts with the rate limiter binding it's deployed with", async () => {
+  it("has its rate limiter bound as it's deployed", async () => {
     const response = await exports.default.fetch(
       "https://acme.channels.test/api/channels/teams",
       { method: "POST", headers: { "cf-connecting-ip": "192.0.2.34" } }

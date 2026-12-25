@@ -10,9 +10,10 @@
 //
 // Read from the paths and line counts only, the same way on every push,
 // so neither an author nor a PR's text can talk a PR into less review.
+//
+// It imports no package: CI runs it from a checkout of this one file,
+// beside a token that can write to pull requests, and installs nothing.
 import { readFileSync } from "node:fs";
-
-import { z } from "zod";
 
 export type Complexity = "Low" | "Medium" | "High";
 
@@ -20,7 +21,7 @@ export type Complexity = "Low" | "Medium" | "High";
 export interface ChangedFile {
   readonly filename: string;
   /** Where a renamed file was: it's judged by both paths. */
-  readonly previous_filename?: string | undefined;
+  readonly previous_filename?: string;
   readonly additions: number;
   readonly deletions: number;
 }
@@ -52,9 +53,18 @@ const securityPaths: readonly RegExp[] = [
   /^\.github\//u,
   // Changes made to dependencies' code.
   /^patches\//u,
-  // What builds, publishes and promotes a release, and what deploys the
-  // platform or holds its secrets while it runs.
-  /^scripts\/(?:release\/|cf-deploy\.ts$|cf-worker\.ts$|store-secrets|wrangler-deploy|platform-names\.ts$|platform-artifact\.ts$|optional-secrets\.ts$|jsonc\.ts$|builder-smoke\.ts$|model-files\.ts$|github-setup\.ts$)/u,
+  // What builds, publishes and promotes a release, what deploys the
+  // platform or runs beside its token, and what holds a Worker's config
+  // and connect's on-prem networks to their limits. A script named for
+  // what it guards is `guardedCode`'s.
+  /^scripts\/(?:release\/|cf-deploy\.ts$|cf-worker\.ts$|wrangler-deploy|wrangler-config-rules\.ts$|workerd-connect-networks\.ts$|research-storage\.sh$|platform-names\.ts$|platform-artifact\.ts$|jsonc\.ts$|builder-smoke\.ts$|model-files\.ts$|github-setup\.ts$)/u,
+  // What each Worker binds, and at which addresses it answers.
+  /^apps\/[^/]+\/(?:wrangler\.jsonc|cloudflare\.config\.ts)$/u,
+  // Guards whose names don't say so: where App code and pages run and what
+  // they reach, which App an address is, what only one person may read, and
+  // which servers and company networks connect may reach.
+  /^apps\/core\/src\/(?:function-host|page-frame|app-hosts|frame-codes|private-reads)\.ts$/u,
+  /^apps\/connect\/src\/(?:mcp-discovery|company-network)\.ts$/u,
   /^\.secretlintrc\.json$/u,
   // What's installed, and what may run while installing (`allowBuilds`).
   /^(?:pnpm-workspace\.yaml|pnpm-lock\.yaml|\.npmrc)$/u,
@@ -64,13 +74,13 @@ const securityPaths: readonly RegExp[] = [
 ];
 
 /**
- * Server code named for what it guards: a word of a file's or folder's
- * name, in any case. The frontend, the UI kit and Damsko's components
- * (packages/ui) are left out: their `tokens` are the theme's, and the
- * boundaries they show are enforced in core.
+ * Server code and scripts named for what they guard: a word of a file's or
+ * folder's name, in any case. The frontend, the UI kit and Damsko's
+ * components (packages/ui) are left out: their `tokens` are the theme's,
+ * and the boundaries they show are enforced in core.
  */
-const guardedServerCode =
-  /^(?:apps\/(?!web\/)[^/]+|packages\/connectors\/[^/]+|packages\/(?!app-kit\/|ui\/|connectors\/)[^/]+)\/src\/(?:.*[-_./])?(?:auth|authori[sz]e|authority|access|permissions?|polic(?:y|ies)|sandbox(?:ed)?|secrets?|tokens?|oauth|egress|isolate|sealed?|grants?|rights|keys?|signing|security|session-check|idp|audit-chain)(?:[-_./]|$)/iu;
+const guardedCode =
+  /^(?:scripts|(?:apps\/(?!web\/)[^/]+|packages\/connectors\/[^/]+|packages\/(?!app-kit\/|ui\/|connectors\/)[^/]+)\/src)\/(?:.*[-_./])?(?:auth|authori[sz]e|authority|access|permissions?|approvals?|roles|sharing|readers|admission|polic(?:y|ies)|sandbox(?:ed)?|secrets?|tokens?|oauth|vault|credentials?|revocations?|egress|guard|isolate|seal(?:s|ed)?|grants?|rights|keys?|sign(?:ed|ing)|security|session-check|sign-in|login|idp|audit-chain)(?:[-_./]|$)/iu;
 
 /** Code lines above which a PR is High, and up to which it can be Low. */
 const highLines = 1000;
@@ -120,9 +130,7 @@ export const assess = (files: readonly ChangedFile[]): Assessment => {
     (file) =>
       !pathsOf(file).every((path) => testFile.test(path)) &&
       pathsOf(file).some((path) =>
-        [...securityPaths, guardedServerCode].some((pattern) =>
-          pattern.test(path)
-        )
+        [...securityPaths, guardedCode].some((pattern) => pattern.test(path))
       )
   );
 
@@ -142,15 +150,34 @@ export const assess = (files: readonly ChangedFile[]): Assessment => {
   return { complexity, security: guarded.length > 0, reasons };
 };
 
-const fileSchema = z.object({
-  filename: z.string(),
-  previous_filename: z
-    .string()
-    .nullish()
-    .transform((path) => path ?? undefined),
-  additions: z.number(),
-  deletions: z.number(),
-});
+/**
+ * A changed file as GitHub lists it, or an error: never a guess, which
+ * could rank a pull request too low.
+ */
+const changedFile = (line: string): ChangedFile => {
+  const file: unknown = JSON.parse(line);
+  if (
+    typeof file === "object" &&
+    file !== null &&
+    "filename" in file &&
+    typeof file.filename === "string" &&
+    "additions" in file &&
+    typeof file.additions === "number" &&
+    "deletions" in file &&
+    typeof file.deletions === "number"
+  ) {
+    const { filename, additions, deletions } = file;
+    const previous =
+      "previous_filename" in file ? file.previous_filename : undefined;
+    if (previous === undefined || previous === null) {
+      return { filename, additions, deletions };
+    }
+    if (typeof previous === "string") {
+      return { filename, previous_filename: previous, additions, deletions };
+    }
+  }
+  throw new Error(`Not a changed file: ${line}`);
+};
 
 /**
  * One changed file per line, as `gh api --jq '.[] | …'` prints them. None
@@ -161,7 +188,7 @@ export const parseFiles = (text: string): ChangedFile[] => {
   const files = text
     .split("\n")
     .filter((line) => line.trim() !== "")
-    .map((line) => fileSchema.parse(JSON.parse(line)));
+    .map(changedFile);
   if (files.length === 0) {
     throw new Error("No changed files: the pull request's listing failed");
   }

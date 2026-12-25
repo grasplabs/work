@@ -46,6 +46,12 @@ const saysDu = [
   "/routes/_shell.settings.instructions.tsx",
 ];
 
+/** The same, offered in a file that also speaks to the person. */
+const saidToSoul = new Set([
+  "Show me what you’d write to my last three mails that are for you",
+  "What can you do for me?",
+]);
+
 const unquote = (quoted: string): string => {
   const value: unknown = JSON.parse(quoted);
   if (typeof value !== "string") {
@@ -202,8 +208,9 @@ describe("translations", () => {
         const from = [...block.matchAll(/^#: (?<file>.+)$/gmu)].map(
           ({ groups }) => groups?.file ?? ""
         );
-        return !from.every((file) =>
-          saysDu.some((each) => file.includes(each))
+        return (
+          !saidToSoul.has(fieldsOf(block).msgid ?? "") &&
+          !from.every((file) => saysDu.some((each) => file.includes(each)))
         );
       })
       .map((block) => fieldsOf(block).msgstr ?? "");
