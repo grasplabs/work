@@ -109,6 +109,31 @@ describe("making", () => {
     await expect(scene.grow(2, mint)).resolves.toBeFalsy();
   });
 
+  it("plays on where its name comes before whom it will be is ready", async () => {
+    scene = mountMaking(prepareHost(), { dark: false, calm: false });
+    comeIntoView();
+    let ready = false;
+    const waitReady = async () => {
+      await scene?.there;
+      ready = true;
+    };
+    void waitReady();
+    await pass(200, { until: () => ready });
+
+    // Nobody was made ready in these colours yet.
+    const coral = designOf({ shape: "orb", hue: "coral" });
+    let born = false;
+    const make = async (making: Making) => {
+      void making.grow(3, coral);
+      await making.name("Mila");
+      born = await making.born(coral, false);
+    };
+    void make(scene);
+    await pass(1200, { until: () => born });
+    expect(born).toBeTruthy();
+    expect(scene.places()?.soul).toBeDefined();
+  });
+
   it("settles live steps when the graphics card goes, and mounts calm while it is gone", async () => {
     const host = prepareHost();
     scene = mountMaking(host, { dark: false, calm: false });
