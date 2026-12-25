@@ -148,7 +148,7 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // kept with the gate's verdict (app-gate.ts `concluded`): a build's files
 // and manifest are kept in the build cache under the builder's version,
 // and so is a refusal for good, answered from there. A draft refused on
-// its packages is told so in their own words (save-builds.ts), and its
+// its packages is told so in their own words (draft-check-builds.ts), and its
 // frames keep their last working build. An open, a reload, a page that
 // follows or resumes, a restored page, a write's own check and the turn's
 // check never ask the builder to build again. An explicit ask (the

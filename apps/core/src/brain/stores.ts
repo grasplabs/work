@@ -176,6 +176,7 @@ export const keepOwnStoreHealth = async (
   person: string,
   health: OwnStoreHealth
 ): Promise<void> => {
+  // The row's key: the person's id by its hash alone.
   const row = { store: await sha256Hex(person), ...health };
   await drizzle(env.DB)
     .insert(brainOwnStores)
