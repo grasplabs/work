@@ -1525,6 +1525,8 @@ describe("Approving a teammate's reply to be sent", () => {
     ["approves", "the owner it was written for, who left it, is erased"],
     ["sends", "the owner it was written for, who left it, is erased"],
     ["sends", "the teammate is paused"],
+    ["copies", "a fact it was written by is forgotten"],
+    ["sends", "a fact it was written by is forgotten"],
   ])("%s nothing once %s, however late", async (act, loss) => {
     const { api, owner, backup, key, alarm, stub } = await fixture();
     const next = await signedInApi(idp, "user");
@@ -1548,17 +1550,38 @@ describe("Approving a teammate's reply to be sent", () => {
         userId
       );
     const isPaused = loss === "the teammate is paused";
-    const take = async () =>
+    const isForgotten = loss === "a fact it was written by is forgotten";
+    const take = async () => {
+      if (isForgotten) {
+        // Straight from its own database: a Forget waits for its turn, and
+        // this lands within the turn of a copy or a send as well.
+        await runInDurableObject(stub(), (_obj, state) => {
+          state.storage.sql.exec("delete from facts");
+        });
+        return;
+      }
       await (isPaused
         ? run("update teammates set state='paused' where id=?1", key.teammateId)
         : run(
             "insert into person_erasures(user_id,name,email_key_version,requested_by,requested_at) values(?1,'Before',1,'test',0)",
             owner.userId
           ));
-    const giveBack = async () =>
+    };
+    const giveBack = async () => {
+      if (isForgotten) {
+        await second.tell({
+          teammateId: key.teammateId,
+          about: work.to,
+          says: "She rides a mule.",
+          replaces: null,
+        });
+        return;
+      }
       await (isPaused
         ? run("update teammates set state='active' where id=?1", key.teammateId)
         : run("delete from person_erasures where user_id=?1", owner.userId));
+    };
+    await giveBack();
     let ahead: (() => Promise<void>) | undefined;
     const restore = await setObjectEnv(stub(), {
       DB: interruptedDb(async () => {
@@ -1566,7 +1589,7 @@ describe("Approving a teammate's reply to be sent", () => {
       }),
     });
     onTestFinished(restore);
-    /** Has it happen ahead of trip `trip`: the state of the reply's mail by then, and after. */
+    /** Has it happen ahead of trip `trip`: the state of the reply's mail by then, and after, or that its text was given to copy. */
     const lostAhead = async (trip: number) => {
       // Written for the owner, whose teammate is somebody else's since.
       const subject = `Request ${trip}`;
@@ -1613,9 +1636,15 @@ describe("Approving a teammate's reply to be sent", () => {
           await take();
         }
       };
-      await (act === "sends" ? alarm() : approve());
+      let copied = false;
+      if (act === "copies") {
+        const copy = { ...decision(card), seenCopy: null, body };
+        copied = (await outcome(second.copyDraft(copy))) === "ok";
+      } else {
+        await (act === "sends" ? alarm() : approve());
+      }
       ahead = undefined;
-      const is = await mail();
+      const is = copied ? "copied" : await mail();
       await giveBack();
       if (is === "queued") {
         await second.undoSend(decision(await second.draft(draft)));
@@ -1623,7 +1652,9 @@ describe("Approving a teammate's reply to be sent", () => {
       return { was, is };
     };
     const [from, to, done] =
-      act === "sends" ? ["queued", "refused", "sent"] : [null, null, "queued"];
+      act === "sends"
+        ? ["queued", "refused", "sent"]
+        : [null, null, act === "copies" ? "copied" : "queued"];
     const became = new Set<string | null>();
     let whole: string | null | undefined;
     for (let trip = 1; whole === undefined; trip += 1) {

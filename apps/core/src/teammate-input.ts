@@ -11,7 +11,8 @@ import {
 } from "./erased-people.ts";
 import { companyAddresses } from "./home-calls.ts";
 import { mailInbox, mailDomain } from "./mail.ts";
-import { eligible, refuse } from "./teammate-access.ts";
+import { eligible, personEdges, refuse } from "./teammate-access.ts";
+import type { Edge } from "./teammate-access.ts";
 
 export const targetOf = async (
   env: Env,
@@ -77,6 +78,20 @@ export const unaddressed = async (
   policy === "off"
     ? refuse("outside_off")
     : { address: null, hash: await emailHashOf(env, thread), person: null };
+/** Whom a reply goes to, or a fact is about. */
+export type Target =
+  | Awaited<ReturnType<typeof targetOf>>
+  | Awaited<ReturnType<typeof unaddressed>>;
+/** What an erasure of whom `target` is finds what goes to them by. */
+export const edgesTo = async (
+  env: Env,
+  { address, hash, person }: Target
+): Promise<Edge[]> => {
+  if (person !== null) {
+    return await personEdges(env, person);
+  }
+  return address === null ? [] : [{ kind: "address", lookup: hash }];
+};
 /**
  * Whether what goes to `contact` goes outside the company: to nobody with an
  * account, nor at one of its domains. Whom a teammate may write to

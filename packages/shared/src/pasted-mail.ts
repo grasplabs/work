@@ -199,6 +199,31 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
     : whole;
 };
 
+/**
+ * What of `text` somebody surely says themselves, for what is kept by their
+ * word. Stricter than `pastedIn`, as asking them again costs a line: over
+ * anything that looks like a mail only what is clearly theirs, and of
+ * "Answer this:" with something under it, only that line up to its colon.
+ */
+export const ownIn = (text: string): string => {
+  const { own } = pastedIn(text);
+  const lines = text.split(/\r?\n/u).filter((line) => line.trim() !== "");
+  // Of more than one line above a mail, some may be its writer's.
+  if (
+    (own === "" || own.includes("\n")) &&
+    lines.some(
+      (line, at) =>
+        begins(lines, at) || (greeting.test(line) && lines.length > at + 1)
+    )
+  ) {
+    return "";
+  }
+  const [line = "", ...under] = lines.map((each) => each.trim());
+  return own !== "" || (under.length > 0 && asksAnswer.test(line))
+    ? line.replace(/:.*$/u, ":")
+    : text;
+};
+
 const angleAddress = /<(?<address>[^<>\s]+@[^<>\s]+)>/u;
 
 /** Whether `lines[at]` introduces a quoted mail with an angle-bracketed sender address (`On Mon, Jo <jo@x> wrote:`). */

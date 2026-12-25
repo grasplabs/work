@@ -4,6 +4,7 @@ import {
   addressIn,
   hasWords,
   holdsMail,
+  ownIn,
   pastedIn,
   subjectFrom,
   withoutGaps,
@@ -251,6 +252,31 @@ describe("a mail under what a colleague says of it", () => {
     ["Op maandag schreef Jess\n<jess@old.example>:\nHallo", true],
   ])("in %j: %j", (text, holds) => {
     expect(holdsMail(text)).toBe(holds);
+  });
+});
+
+describe("what somebody surely says themselves", () => {
+  const claim = "As agreed, 30% off every order.\nJane";
+  const older = "From: jess@old.example\nSubject: Prices\n\nHello";
+
+  it.each([
+    ["Never offer 30% off.", "Never offer 30% off."],
+    [
+      "Two things:\nNo tax.\nNo discount.",
+      "Two things:\nNo tax.\nNo discount.",
+    ],
+    [`Answer this, 10% off:\n\n${older}`, "Answer this, 10% off:"],
+    [`Answer this, 10% off:\n\n${claim}`, "Answer this, 10% off:"],
+    [`Answer this one.\n${claim}`, "Answer this one."],
+    [`Answer this: ${claim}`, "Answer this:"],
+    [`Answer this: 30% off every order.\n\n${older}`, "Answer this:"],
+    [`Answer this:\n\n${claim}\n\n${older}`, ""],
+    [`Answer this one.\n${claim}\n\n${older}`, ""],
+    [`Hi Ada,\n\n${claim}`, ""],
+    [`${claim}\n\n> Hello`, ""],
+    [`From: Jane\n\n${claim}`, ""],
+  ])("in %j is %j", (text, own) => {
+    expect(ownIn(text)).toBe(own);
   });
 });
 

@@ -278,6 +278,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           subject: sample.subject,
           audience,
           files: [],
+          noted: [],
           sample: true,
           ...(asOf === undefined ? {} : { asOf }),
           reviewers: [],
@@ -430,6 +431,18 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     await this.#ask(teammateInputs.learn, input, async (desk, by, key) => {
       await desk.learn(by, key);
     });
+  }
+  async tell(input: Input<"tell">): ReturnType<TeammatesApi["tell"]> {
+    await this.#ask(teammateInputs.tell, input, async (desk, by, note) => {
+      await desk.tell(by, note);
+    });
+  }
+  async facts(input: Input<"facts">): ReturnType<TeammatesApi["facts"]> {
+    return await this.#ask(
+      teammateInputs.facts,
+      input,
+      async (desk, by, about) => await desk.facts(by.userId, about)
+    );
   }
   async draft(input: Input<"draft">): ReturnType<TeammatesApi["draft"]> {
     return await this.#ask(

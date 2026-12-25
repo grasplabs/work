@@ -39,8 +39,11 @@ import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
 import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
-import { soulProposalSchema } from "@grasp-os/shared/teammates";
-import type { SoulMade } from "@grasp-os/shared/teammates";
+import {
+  noteProposalSchema,
+  soulProposalSchema,
+} from "@grasp-os/shared/teammates";
+import type { NoteProposal, SoulMade } from "@grasp-os/shared/teammates";
 import { thinkingStepSchema } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import { z } from "zod";
@@ -49,6 +52,7 @@ import {
   isDedicatedTool,
   proposeAddMcpName,
   proposeConnectAppName,
+  proposeNoteName,
   proposeRoutineName,
   proposeSoulName,
   rememberName,
@@ -124,6 +128,18 @@ const connectorProposalOf = (
   }
   const proposal = chatConnectionProposalSchema.safeParse(message.details);
   return proposal.success ? proposal.data : undefined;
+};
+
+/** What a Soul proposed to keep for its replies (chat-teammate-notes.ts), for the chat's card, which only Grasp's own app has (`asking`). */
+const noteOf = (
+  message: ToolResultMessage,
+  asking: boolean
+): { note?: NoteProposal } => {
+  if (!asking || message.toolName !== proposeNoteName || message.isError) {
+    return {};
+  }
+  const proposal = noteProposalSchema.safeParse(message.details);
+  return proposal.success ? { note: proposal.data } : {};
 };
 
 /** The routine a Soul proposed and what the person said to it (chat-routines.ts), for the chat's line. */
@@ -580,6 +596,7 @@ export const chatMessageOf = (
       ...(saved === undefined ? {} : { saved }),
       ...(connectorProposal === undefined ? {} : { connectorProposal }),
       ...routineOf(message),
+      ...noteOf(message, asking),
       ...stepsOf(message),
       ...webPagesOf(message),
     };

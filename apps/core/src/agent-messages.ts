@@ -40,6 +40,8 @@ export const answerBeforeName = "answerBefore";
 
 /** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts). */
 export const askSoulName = "askSoul";
+/** The tool by which a Soul proposes what to keep for its replies (chat-teammate-notes.ts). */
+export const proposeNoteName = "proposeNote";
 
 /**
  * The tool by which a turn in Plan mode writes its plan of a change to an
@@ -92,6 +94,7 @@ export const dedicatedToolNames = [
   proposeRoutineName,
   answerBeforeName,
   askSoulName,
+  proposeNoteName,
   rememberName,
   proposeAddMcpName,
   proposeConnectAppName,

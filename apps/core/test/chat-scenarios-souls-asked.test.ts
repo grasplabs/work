@@ -1137,4 +1137,40 @@ describe("a part of the work another Soul does", slow, () => {
       note: "Its chat was deleted before it had an answer.",
     });
   });
+
+  it("keeps nothing by the words of who asked it, also once the person goes on there", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await soulOf(ann, "Finn");
+    const task = "She wants every price without tax, count them";
+    const keep = toolStep("proposeNote", {
+      about: "jane@painite.example",
+      says: "She wants every price without tax.",
+      quote: "She wants every price without tax",
+    });
+    const provider = await working([asks("Finn", task), says("Seven.")], {
+      [task]: [says("Seven prices."), keep, says("There.")],
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "How many prices?");
+    await answered(await openTab(chats, chatId), "How many prices?");
+    const { id } = await chatWith(ann, teammateId);
+    const there = await openTab(chats, id);
+    await settled(there);
+    await ask(chats, id, "Thanks, do that.");
+    await answered(there, "Thanks, do that.");
+    const parts = provider.requests.filter((request) =>
+      bodyOf(request).includes(askedLeadText)
+    );
+    const results = await toolResults(
+      workspace(env, personalWorkspaceId(ann.userId)),
+      id
+    );
+
+    expect(
+      parts.map((request) => offered(request).includes("proposeNote"))
+    ).toStrictEqual([false, true, true]);
+    expect(results.map(({ isError, text }) => [isError, text])).toStrictEqual([
+      [true, expect.stringContaining("the person doesn't say this")],
+    ]);
+  });
 });

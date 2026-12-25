@@ -247,7 +247,7 @@ export const teammatesNow = async (
   );
   return rows.map(publicOf);
 };
-interface Edge {
+export interface Edge {
   formerAllowed?: boolean;
   kind: "person" | "address";
   lookup: string;
