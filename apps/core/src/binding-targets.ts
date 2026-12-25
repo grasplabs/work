@@ -378,7 +378,7 @@ const requireConnectionServes = async (
       "target.permissionId: Not the workflow's own active grant on a connection."
     );
   }
-  const [owner] = await env.CONNECT.connectionOwners([held.objectId]);
+  const [owner] = await env.CONNECT.connectionAccess([held.objectId]);
   if (owner === undefined || owner.status === "disconnected") {
     throw invalid("target.permissionId: Its connection isn't connected.");
   }

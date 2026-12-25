@@ -89,6 +89,12 @@ export const nativeClasses: ReadonlyMap<
   ])
 );
 
+/** What says a connection's tools' classes: its owner row, never its `ConnectionAccess`. */
+type ClassedOwner = Pick<
+  ConnectionOwner,
+  "id" | "source" | "provider" | "toolClasses"
+>;
+
 /**
  * The class connect and the release give the tool `action` of `owner`'s
  * connection: a connector's by the rules from its server's list, a native
@@ -96,7 +102,7 @@ export const nativeClasses: ReadonlyMap<
  * Undefined for one neither knows.
  */
 export const classOf = (
-  owner: Pick<ConnectionOwner, "source" | "provider" | "toolClasses">,
+  owner: ClassedOwner,
   action: string
 ): ToolClass | undefined =>
   owner.source === "connector"
@@ -127,10 +133,7 @@ const readClasses: ReadonlySet<ToolClass> = new Set([
 ]);
 
 /** Whether the tool `action` of `owner`'s connection only reads (`classOf`). */
-export const readsOnly = (
-  owner: Pick<ConnectionOwner, "source" | "provider" | "toolClasses">,
-  action: string
-): boolean => {
+export const readsOnly = (owner: ClassedOwner, action: string): boolean => {
   const toolClass = classOf(owner, action);
   return toolClass !== undefined && readClasses.has(toolClass);
 };
@@ -405,7 +408,7 @@ export interface ClassedCall {
  * doesn't offer (not allowed, or set to Never).
  */
 const offeredClassOf = (
-  owner: ConnectionOwner,
+  owner: ClassedOwner,
   action: string
 ): CompanyToolClass => {
   const toolClass =
@@ -492,7 +495,7 @@ export const checkedClassOf = (
  * grant without the right would fail at the provider.
  */
 const toolChoiceGate = (
-  owner: ConnectionOwner,
+  owner: ClassedOwner,
   action: string,
   choice: StandingToolChoice | undefined,
   on: readonly CompanyToolClass[],
@@ -597,7 +600,7 @@ export const withClassesOff = async (
   tools: ConnectionToolChoice[]
 ): Promise<ConnectionToolChoice[]> => {
   const [[owner], on] = await Promise.all([
-    env.CONNECT.connectionOwners([connectionId]),
+    env.CONNECT.connectionAccess([connectionId]),
     classesOn(env),
   ]);
   return tools.map((tool) => {
@@ -628,7 +631,7 @@ export const allowReadToolsAs = async (
     throw connectionErrors.create("connection.invalid");
   }
   const [[owner], on] = await Promise.all([
-    env.CONNECT.connectionOwners([parsed.data.connectionId]),
+    env.CONNECT.connectionAccess([parsed.data.connectionId]),
     classesOn(env),
   ]);
   const except =
@@ -668,7 +671,7 @@ export const setToolChoicesAs = async (
   }
   const { connectionId, choices } = parsed.data;
   const [[owner], on] = await Promise.all([
-    env.CONNECT.connectionOwners([connectionId]),
+    env.CONNECT.connectionAccess([connectionId]),
     classesOn(env),
   ]);
   const offClasses = Object.fromEntries(
@@ -690,7 +693,7 @@ export const setToolChoicesAs = async (
  */
 const requireToolClassOf = async (
   env: Env,
-  owner: ConnectionOwner,
+  owner: ClassedOwner,
   action: string,
   onHome = false
 ): Promise<ClassedCall> => {
@@ -725,20 +728,24 @@ export const requireToolClassOn = async (
   if (authority.subject.type !== "agent") {
     return {};
   }
-  const [owner] = await env.CONNECT.connectionOwners([connection.connectionId]);
-  if (owner === undefined) {
+  const [access] = await env.CONNECT.connectionAccess([
+    connection.connectionId,
+  ]);
+  if (access === undefined) {
     throw connectErrors.create("connect.connection_not_found");
   }
   // A connector's tools are classed from its server's list as it is now,
   // not as it was last kept.
-  const now =
-    owner.source === "connector"
-      ? {
-          ...owner,
-          toolClasses: await env.CONNECT.connectorToolClasses(owner.id),
-        }
-      : owner;
-  return await requireToolClassOf(env, now, action, onHome);
+  const classes =
+    access.source === "connector"
+      ? await env.CONNECT.connectorToolClasses(access.id)
+      : undefined;
+  return await requireToolClassOf(
+    env,
+    { ...access, toolClasses: classes },
+    action,
+    onHome
+  );
 };
 
 /** What the gate refuses a tool with, rather than failing. */

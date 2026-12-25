@@ -334,7 +334,7 @@ const requireUsableConnection = async (
   connectionId: string,
   principal: string
 ): Promise<void> => {
-  const [owner] = await env.CONNECT.connectionOwners([connectionId]);
+  const [owner] = await env.CONNECT.connectionAccess([connectionId]);
   if (
     owner === undefined ||
     owner.status === "disconnected" ||

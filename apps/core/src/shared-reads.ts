@@ -594,7 +594,7 @@ export const eraseBrainReads = async (
   if (!id.success) {
     throw connectionErrors.create("connection.invalid");
   }
-  const [owner] = await env.CONNECT.connectionOwners([id.data]);
+  const [owner] = await env.CONNECT.connectionAccess([id.data]);
   if (owner?.id !== id.data || owner.ownerUserId !== null) {
     throw connectionErrors.create("connection.invalid");
   }

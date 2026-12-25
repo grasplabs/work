@@ -3,7 +3,6 @@ import {
   brainConnectionIdSchema,
   connectionAudienceSchema,
   connectionErrors,
-  connectionOwnersMax,
 } from "@grasp-os/shared/connect";
 import type {
   ConnectionAudience,
@@ -26,6 +25,7 @@ import {
 } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { teamsOf } from "./auth/identity.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import {
   brainSyncSources,
   connectionAudiences,
@@ -150,19 +150,12 @@ export const activeAudiences = async <Row extends AudienceRow>(
   env: Pick<Env, "CONNECT">,
   audiences: readonly Row[]
 ): Promise<Row[]> => {
-  const pages: string[][] = [];
-  for (let start = 0; start < audiences.length; start += connectionOwnersMax) {
-    pages.push(
-      audiences
-        .slice(start, start + connectionOwnersMax)
-        .map(({ connectionId }) => connectionId)
-    );
-  }
-  const owners = await Promise.all(
-    pages.map(async (page) => await env.CONNECT.connectionOwners(page))
+  const access = await connectionAccessOf(
+    env,
+    audiences.map(({ connectionId }) => connectionId)
   );
   const active = new Set(
-    owners.flat().flatMap(({ id, status }) => (status === "active" ? [id] : []))
+    access.flatMap(({ id, status }) => (status === "active" ? [id] : []))
   );
   return audiences.filter(({ connectionId }) => active.has(connectionId));
 };
@@ -392,7 +385,7 @@ const requireOpenable = async (
   teamId: string | null
 ): Promise<void> => {
   const [[owner], team] = await Promise.all([
-    env.CONNECT.connectionOwners([connectionId]),
+    env.CONNECT.connectionAccess([connectionId]),
     teamId === null
       ? undefined
       : db

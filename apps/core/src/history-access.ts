@@ -41,7 +41,7 @@ import { recordAccess } from "./brain/record-access.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import { sharedFor } from "./connection-audiences.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { personErasures, teammates } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { refusedOr } from "./refused.ts";
@@ -606,7 +606,7 @@ const readableConnections = async (
   }
   // One the person may use themselves: shared, or their own personal one
   // (as `ConnectionsApi.list` decides it).
-  const owners = await connectionOwnersOf(env, [
+  const owners = await connectionAccessOf(env, [
     ...new Set(covered.map(({ connectionId }) => connectionId)),
   ]);
   const usable = new Set(
@@ -641,7 +641,7 @@ const readableUngrantedReads = async (
     return [];
   }
   const [owners, shared] = await Promise.all([
-    connectionOwnersOf(env, [
+    connectionAccessOf(env, [
       ...new Set(reads.map(({ connectionId }) => connectionId)),
     ]),
     sharedFor(env, scope.personId),

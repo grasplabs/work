@@ -1288,7 +1288,7 @@ describe("a disconnected connection", setUpTime, () => {
       ...env,
       CONNECT: new Proxy(env.CONNECT, {
         get: (target, method): unknown =>
-          method === "connectionOwners"
+          method === "connectionAccess"
             ? outOfReach
             : Reflect.get(target, method),
       }),
@@ -5162,7 +5162,7 @@ describe("forgetting a copy a choice retired or opened", setUpTime, () => {
                       return value;
                     }
                     return async (...args: unknown[]): Promise<unknown> => {
-                      if (property === "connectionOwners") {
+                      if (property === "connectionAccess") {
                         await hold();
                       }
                       const reply: unknown = await Reflect.apply(

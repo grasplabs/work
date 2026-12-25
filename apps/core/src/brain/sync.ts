@@ -2873,7 +2873,7 @@ const completeSyncErasures = async (
 // part. The ways it can go wrong, and what stops each:
 //
 // - A page applied for the wrong person: whose a place is comes from the
-//   connection, as connect says (`connectionOwners`), when its row is
+//   connection, as connect says (`connectionAccess`), when its row is
 //   added (`addBrainSource`), never from the page or an address its items
 //   name; a page whose owner isn't the connection's is rejected, and so is
 //   one whose parts disagree (`pagesOf`). Every page after must name the
@@ -3209,7 +3209,7 @@ const placeNamed = (page: BrainPage): SQL =>
 
 /**
  * Adds the row of `page`'s source, never due (connect reads it), as whose
- * connect says its connection is (`connectionOwners`), never as the page
+ * connect says its connection is (`connectionAccess`), never as the page
  * says: refused where the page names another owner than the connection's,
  * or one on a shared connection. On a shared connection, only at a place
  * (a page of the whole connection is refused), where that place is among
@@ -3234,7 +3234,7 @@ const addBrainSource = async (
   personal: ReadonlyMap<string, PersonalConnection>
 ): Promise<"added" | "refused"> => {
   spend(budget, 1);
-  const [owner] = await env.CONNECT.connectionOwners([page.connectionId]);
+  const [owner] = await env.CONNECT.connectionAccess([page.connectionId]);
   if (owner === undefined) {
     return "added";
   }

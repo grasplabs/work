@@ -72,7 +72,7 @@ import {
 import type { AskedConnection } from "./chat-connections.ts";
 import { connectionAudienceOf, sharedFor } from "./connection-audiences.ts";
 import { captureConsentOf, captureRead } from "./connection-capture.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf, connectionOwnersOf } from "./connection-owners.ts";
 import { channelConversation, conversation } from "./durable-objects.ts";
 import { endOfCompanyDay } from "./organization.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
@@ -243,14 +243,14 @@ export const connectionGrants = async (
   scope: Omit<AgentScope, "runId">
 ): Promise<(ConnectionGrant & { name: string; actions: string[] })[]> => {
   const grants = await bindingsIn(env, scope);
-  const [owners, audienced] = await Promise.all([
-    connectionOwnersOf(env, [
+  const [access, audienced] = await Promise.all([
+    connectionAccessOf(env, [
       ...new Set(grants.map(({ connection }) => connection.connectionId)),
     ]),
     sharedFor(env, scope.personId),
   ]);
   const outside = new Set(
-    owners.flatMap(({ id, ownerUserId }) =>
+    access.flatMap(({ id, ownerUserId }) =>
       ownerUserId === null && !audienced.has(id) ? [id] : []
     )
   );
@@ -715,7 +715,7 @@ export const markIfNotEveryones = async (
   scope: Omit<AgentScope, "runId">,
   connectionId: string
 ): Promise<void> => {
-  const [owner] = await connectionOwnersOf(env, [connectionId]);
+  const [owner] = await connectionAccessOf(env, [connectionId]);
   if (owner?.ownerUserId === null) {
     const audience = await connectionAudienceOf(env, connectionId);
     if (audience.kind === "everyone") {
