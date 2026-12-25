@@ -2108,6 +2108,35 @@ describe("teammates", () => {
     expect(saysColumns()).toBeTruthy();
   });
 
+  it("asks to leave only one mail in a request that holds those of two people", async () => {
+    const core = fakeCore();
+    const task =
+      "From: noa@buyer.example\nSubject: Desks\n\nWhat do desks cost?\n\nFrom: tom@other.example\nSubject: Invoice\n\nCan I pay later?";
+    core.change(idOf(1), {
+      failure: "prices",
+      reasons: ["missing", "conflict"],
+      task,
+      unmatched: [task],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(buttonsNamed("Change the request")).toHaveLength(1);
+    });
+    await press("Change the request");
+    const askAda = '[aria-label="Ask Ada for a draft"]';
+    await until(() => {
+      expect(document.querySelector(askAda)).not.toBeNull();
+    });
+    await act(async () => {
+      document.querySelector<HTMLElement>(askAda)?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(pageText()).toContain("mails from more than one person");
+    });
+    expect(core.asked).not.toContain("assign");
+  });
+
   it("keeps a routine being made in a Soul's chat as the rest of what is behind its name comes in", async () => {
     const core = fakeCore();
     const { promise, resolve } = Promise.withResolvers<Profile>();

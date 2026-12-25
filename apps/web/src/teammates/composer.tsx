@@ -1,4 +1,9 @@
-import { addressIn, subjectFrom, hasWords } from "@grasp-os/shared/pasted-mail";
+import {
+  addressIn,
+  hasWords,
+  holdsOtherMail,
+  subjectFrom,
+} from "@grasp-os/shared/pasted-mail";
 import type { Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import {
   Attachment,
@@ -262,6 +267,9 @@ const useTimes = ({
 const problemWith = ({ to, text }: Begun, name: string): string | undefined => {
   if (!hasWords(text)) {
     return tr`What should ${name} write? Paste the message, or say it in a few words.`;
+  }
+  if (holdsOtherMail(text)) {
+    return tr`This looks like mails from more than one person. Leave only the one to answer.`;
   }
   if (to.trim() === "") {
     return tr`Add the email address it goes to.`;

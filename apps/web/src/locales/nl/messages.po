@@ -29575,6 +29575,10 @@ msgstr "Deze lijst is te groot. Ik kan tot {peopleMost} mensen in maximaal {team
 msgid "This looks like it contains a password or key. Remove it before sharing."
 msgstr "Dit lijkt een wachtwoord of sleutel te bevatten. Haal die weg voordat je het deelt."
 
+#: src/teammates/composer.tsx
+msgid "This looks like mails from more than one person. Leave only the one to answer."
+msgstr "Dit lijken mails van meer dan één persoon. Laat alleen de mail staan die je wilt beantwoorden."
+
 #: src/workflows/insert-data.tsx
 msgid "This loop"
 msgstr "Deze lus"

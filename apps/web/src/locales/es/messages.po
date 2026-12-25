@@ -29575,6 +29575,10 @@ msgstr "Esta lista es demasiado grande. Puedo aceptar hasta {peopleMost} persona
 msgid "This looks like it contains a password or key. Remove it before sharing."
 msgstr "Parece que contiene una contraseña o una clave. Quítala antes de compartirlo."
 
+#: src/teammates/composer.tsx
+msgid "This looks like mails from more than one person. Leave only the one to answer."
+msgstr "Parecen correos de más de una persona. Deja solo el que quieres responder."
+
 #: src/workflows/insert-data.tsx
 msgid "This loop"
 msgstr "Este bucle"
