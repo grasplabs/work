@@ -13,10 +13,6 @@ export const holds = async (
   return held === 1;
 };
 
-/** `value NOT IN (...values)`, bound as one parameter, as `inList` is. */
-export const notInList = (value: SQLWrapper, values: readonly string[]): SQL =>
-  sql`${value} NOT IN (SELECT value FROM json_each(${JSON.stringify(values)}))`;
-
 /** Whether D1 refused a write for a unique index, however it was wrapped. */
 export const isUniqueViolation = (error: unknown): boolean =>
   error instanceof Error &&
@@ -65,7 +61,7 @@ const transientD1Error =
  * same call may be tried again: whether the failed try committed is
  * unknown.
  */
-export const isTransientD1Error = (error: unknown): boolean =>
+const isTransientD1Error = (error: unknown): boolean =>
   error instanceof Error &&
   (transientD1Error.test(error.message) || isTransientD1Error(error.cause));
 

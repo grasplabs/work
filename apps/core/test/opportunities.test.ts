@@ -7,7 +7,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { recordEvents } from "../src/brain/index.ts";
+import { recordEvents as recordBrainEvents } from "../src/brain/index.ts";
 import { eraseOwedOnboardingSources } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
@@ -22,6 +22,7 @@ import { publishApp } from "./app-definitions.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { intakesWith } from "./brain-intakes.ts";
+import { routinesReadAnew } from "./brain-routines.ts";
 import { consentCode } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -444,6 +445,12 @@ const assessing =
         minutes,
       })
     );
+
+/** Records `events`, seen by the next read of the routines. */
+const recordEvents: typeof recordBrainEvents = async (...events) => {
+  await recordBrainEvents(...events);
+  await routinesReadAnew();
+};
 
 const observedMail = async () => {
   const admin = await signedInApi(idp, "admin");
