@@ -1,3 +1,4 @@
+import { mailErrorCode, passingMailErrors } from "@grasp-os/mail/codes";
 import { clientAddress } from "@grasp-os/shared/client-address";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { platformMailSender } from "@grasp-os/shared/names";
@@ -207,9 +208,10 @@ const invitations = {
 
 /**
  * What became of one invitation email: `sent` when the mail service
- * acknowledged it, `failed` when it never left (no mail binding), and
- * `unconfirmed` when the call threw, timed out or its answer named no
- * message: the service may have accepted it, so it may still arrive.
+ * acknowledged it, `failed` when it never left (no mail binding, or the
+ * service refused it), and `unconfirmed` when the call failed without a
+ * refusal, timed out or its answer named no message: the service may have
+ * accepted it, so it may still arrive.
  */
 export type MailOutcome = "sent" | "failed" | "unconfirmed";
 
@@ -246,8 +248,11 @@ export const sendInvitation = async (
     return typeof answer?.messageId === "string" && answer.messageId !== ""
       ? "sent"
       : "unconfirmed";
-  } catch {
-    return "unconfirmed";
+  } catch (error) {
+    const code = mailErrorCode(error);
+    return code === undefined || passingMailErrors.has(code)
+      ? "unconfirmed"
+      : "failed";
   } finally {
     clearTimeout(timer);
   }

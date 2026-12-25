@@ -95,8 +95,8 @@ export interface ConnectCalls {
     request: Parameters<Env["CONNECT"]["personalConnections"]>[0]
   ) => Promise<unknown>;
   brainSyncStates: () => Promise<unknown>;
-  connectionOwners: (
-    request: Parameters<Env["CONNECT"]["connectionOwners"]>[0]
+  connectionAccess: (
+    request: Parameters<Env["CONNECT"]["connectionAccess"]>[0]
   ) => Promise<unknown>;
 }
 

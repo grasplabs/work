@@ -1,4 +1,5 @@
 import { runIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import {
   failedRunDays,
@@ -15,7 +16,7 @@ import type {
   RunStatus,
   WorkflowSummary,
 } from "@grasp-os/shared/workflows";
-import { and, desc, eq, gt, notExists, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -36,7 +37,7 @@ import {
   resourceDecisionPending,
   stillOpen,
 } from "../decisions/decisions.ts";
-import { queuedRuns } from "./admission.ts";
+import { aiWaitsByRun } from "./admission.ts";
 import {
   listOf,
   runView,
@@ -64,22 +65,23 @@ import { goesOn, queuedRun, shownStatus, unended } from "./runs.ts";
 //
 // A run that goes on without a decision to wait for, while a step of it is
 // held for a working AI provider key (ai-waits.ts), shows as queued
-// (admission.ts, `queuedRuns`), with the provider and since when. The
+// (admission.ts, `aiWaitsByRun`), with the provider and since when. The
 // Running filter lists it: it goes on by itself, not a failure.
 //
 // The queries are written for a D1 without statistics (a fresh one never
-// has them), where SQLite picks indexes by the query's shape alone. Each
-// list reads one index in the order it returns rows, and stops at a page:
-// runs newest first by `workflow_resource_runs_created_idx`, failed runs
-// by `workflow_resource_runs_status_ended_idx`, waiting runs from the open
-// decisions (`workflow_decisions_status_opened_idx`), runs that haven't
-// ended by status. A filter that must not pick an index of its own is
-// written `+column`, which SQLite never looks up by an index: so the list
-// of workflows someone sees never turns a page into a sort of every run of
-// them. A list of one workflow's runs is the exception: it looks them up by
-// that workflow (`workflow_resource_runs_newest_idx`), so a quiet one's are
-// found without walking a busy one's. workflow-overview.test.ts checks the
-// plans.
+// has them), where SQLite picks indexes by the query's shape alone. A
+// filter that must not pick an index of its own is written `+column`,
+// which SQLite never looks up by an index. Waiting runs are read from the
+// open decisions (`workflow_decisions_status_opened_idx`), runs that
+// haven't ended by status. An admin sees every run, so their lists walk one
+// index in the order they return rows and stop at a page: runs newest
+// first by `workflow_resource_runs_created_idx`, failed runs by
+// `workflow_resource_runs_status_ended_idx`. Anyone else may see few of all
+// those runs, and one workflow may have few of them, so those lists look up
+// each workflow's own page of runs (`pageOfEach`) and merge them: what they
+// read grows with the workflows someone sees, and with their own runs of
+// those they only use, never with everyone's runs.
+// workflow-overview.test.ts checks the plans.
 
 type Db = DrizzleD1Database;
 
@@ -104,9 +106,10 @@ type LatestRow = z.infer<typeof latestRunSchema>;
 
 /**
  * Each of the workflows `workflows`' latest run of those `by` sees: any
- * run of one they build, their own of one they use. One query, which looks
- * each up in `workflow_resource_runs_newest_idx` newest first and stops at
- * one, so it reads one run a workflow however many runs each has.
+ * run of one they build (`workflow_resource_runs_newest_idx`), their own of
+ * one they use (`workflow_resource_runs_principal_idx`). One query, which
+ * looks each up newest first and stops at one, so it reads one run a
+ * workflow however many runs each has.
  */
 const latestRuns = async (
   db: Db,
@@ -124,20 +127,21 @@ const latestRuns = async (
   const rows = await db.all(sql`
     SELECT latest.id, latest.workflow_resource_id AS workflow, latest.status,
       latest.created_at AS createdAt,
-      EXISTS (
-        SELECT 1 FROM ${workflowDecisions}
-        WHERE ${workflowDecisions.resourceRunId} = latest.id
-          AND ${resourceDecisionPending(now)}
-      ) AS waits
+      ${waits(now, sql`latest.id`)} AS waits
     FROM json_each(${wanted}) AS wanted
-    INNER JOIN ${runs} AS latest ON latest.id = (
-      SELECT id FROM ${runs}
-      WHERE workflow_resource_id = wanted.value ->> 0
-        AND (wanted.value ->> 1 IS NULL
-          OR principal_id = wanted.value ->> 1)
-      ORDER BY created_at DESC, id DESC
-      LIMIT 1
-    )`);
+    INNER JOIN ${runs} AS latest ON latest.id = CASE
+      WHEN wanted.value ->> 1 IS NULL THEN (
+        SELECT id FROM ${runs}
+        WHERE workflow_resource_id = wanted.value ->> 0
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+      ) ELSE (
+        SELECT id FROM ${runs}
+        WHERE workflow_resource_id = wanted.value ->> 0
+          AND principal_id = wanted.value ->> 1
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+      ) END`);
   return z.array(latestRunSchema).parse(rows);
 };
 
@@ -149,7 +153,7 @@ const latestByWorkflow = async (
   db: Db,
   rows: readonly LatestRow[]
 ): Promise<Map<string, LatestRun>> => {
-  const queues = await queuedRuns(
+  const queues = await aiWaitsByRun(
     db,
     rows.flatMap(({ id, status, waits: waiting }) =>
       goesOn(status) && waiting !== 1 ? [id] : []
@@ -426,25 +430,16 @@ const waitingRuns = (
           workflowDecisions.id
         ),
         // Its latest open decision alone, so each run comes once: of the
-        // same run, so pending as it is once it is open.
-        notExists(
-          db
-            .select({ one: sql`1` })
-            .from(later)
-            .where(
-              and(
-                eq(later.resourceRunId, workflowDecisions.resourceRunId),
-                stillOpen(later, now),
-                or(
-                  gt(later.openedAt, workflowDecisions.openedAt),
-                  and(
-                    eq(later.openedAt, workflowDecisions.openedAt),
-                    gt(later.id, workflowDecisions.id)
-                  )
-                )
-              )
-            )
-        )
+        // same run, so pending as it is once it is open. By the index
+        // named, as `waits` reads a run's decisions.
+        sql`NOT EXISTS (
+          SELECT 1 FROM ${workflowDecisions} AS ${later}
+            INDEXED BY workflow_decisions_resource_run_step_idx
+          WHERE ${later.resourceRunId} = ${workflowDecisions.resourceRunId}
+            AND ${stillOpen(later, now)}
+            AND (${later.openedAt}, ${later.id})
+              > (${workflowDecisions.openedAt}, ${workflowDecisions.id})
+        )`
       )
     )
     .orderBy(desc(workflowDecisions.openedAt), desc(workflowDecisions.id))
@@ -452,44 +447,71 @@ const waitingRuns = (
 };
 
 /**
+ * The IDs `page` finds in each of `workflows`, as one select: `page` reads
+ * the runs of one workflow, `wanted.value`, and stops at a page.
+ */
+const pageOfEach = (workflows: readonly string[], page: SQLWrapper): SQL =>
+  sql`SELECT found.id FROM json_each(${JSON.stringify(workflows)}) AS wanted
+    CROSS JOIN ${runs} AS found ON found.id IN ${page}`;
+
+/**
  * A status filter reads one group. Without a filter, read waiting runs,
  * failures and the rest in one D1 transaction so a run changing groups
- * cannot be skipped or repeated within a page. `only` is the one workflow
- * whose runs are asked for, with the reader's role in it, which `scope`
- * then holds alone.
+ * cannot be skipped or repeated within a page. `everyones` is whether
+ * `scope` holds every workflow there is.
  */
 const listedRuns = async (
   db: Db,
   scope: RunScope,
   now: Date,
-  only: WorkflowResource | undefined,
+  everyones: boolean,
   { status, after }: { status?: RunFilterStatus; after?: Place }
 ) => {
   const seen = seenBy(scope);
   if (seen === undefined) {
     return [];
   }
-  // One workflow's runs, looked up by it.
-  const mine =
-    only === undefined
-      ? seen
-      : and(
-          eq(runs.workflowResourceId, only.id),
-          only.role === "builder"
-            ? undefined
-            : eq(runs.principalId, scope.principal)
-        );
   const page = (
     where: SQL,
     group: "failed" | "rest" = "rest",
-    by: typeof runs.createdAt | typeof runs.endedAt = runs.createdAt
-  ) =>
-    db
-      .select({ ...listedColumns, ...placed(group, by, runs.id) })
-      .from(runs)
-      .where(and(mine, where, past(after, group, by, runs.id)))
-      .orderBy(desc(by), desc(runs.id))
+    at: SQLWrapper = runs.createdAt
+  ) => {
+    const listed = db
+      .select({ ...listedColumns, ...placed(group, at, runs.id) })
+      .from(runs);
+    const onward = past(after, group, at, runs.id);
+    if (everyones) {
+      return listed
+        .where(and(seen, where, onward))
+        .orderBy(desc(at), desc(runs.id))
+        .limit(pageAndOne);
+    }
+    const ofOne = (whose: SQL | undefined, matching: SQL) =>
+      db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(
+          and(
+            sql`${runs.workflowResourceId} = wanted.value`,
+            whose,
+            matching,
+            onward
+          )
+        )
+        .orderBy(desc(at), desc(runs.id))
+        .limit(pageAndOne);
+    return listed
+      .where(
+        sql`${runs.id} IN (${pageOfEach(scope.workflows, ofOne(undefined, where))}
+          UNION ALL ${pageOfEach(
+            scope.ownWorkflows,
+            // The person's own, by them: never a colleague's by status.
+            ofOne(eq(runs.principalId, scope.principal), sql`+(${where})`)
+          )})`
+      )
+      .orderBy(sql`+${at} DESC`, desc(runs.id))
       .limit(pageAndOne);
+  };
   const waiting = waitingRuns(db, seen, now, after);
   const failed = page(sql`${runs.status} = 'failed'`, "failed", runs.endedAt);
   if (status === "waiting") {
@@ -499,8 +521,12 @@ const listedRuns = async (
     return await failed;
   }
   if (status === "running") {
+    // Found by status (or, of a workflow they only use, among the person's
+    // own), not in a walk of the newest: few runs go on.
     return await page(
-      sql`${runs.status} IN ${listOf(unended)} AND NOT ${waits(now)}`
+      sql`${runs.status} IN ${listOf(unended)} AND NOT ${waits(now)}`,
+      "rest",
+      sql`+${runs.createdAt}`
     );
   }
   if (status === "done") {
@@ -581,7 +607,7 @@ export const listAllRuns = async (
     db,
     scope,
     now,
-    workflow === undefined ? undefined : workflows[0],
+    workflow === undefined && isAdmin(by.role),
     filter
   );
   const found = matched.slice(0, runsPageSize);
@@ -593,7 +619,7 @@ export const listAllRuns = async (
     answerableDecisions(env, db, by, waitingIds, now),
     // A run waiting for a decision says so; one that goes on otherwise
     // may be held for its AI provider.
-    queuedRuns(
+    aiWaitsByRun(
       db,
       found.flatMap((row) => (goesOn(row.status) ? [row.id] : []))
     ),
