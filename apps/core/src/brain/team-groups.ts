@@ -9,7 +9,8 @@ import {
 import type { Team, TeamGroup, TeamGroupInput } from "@grasp-os/shared/brain";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { asc, desc, sql } from "drizzle-orm";
+import { and, asc, desc, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -17,6 +18,7 @@ import { auditedBatch, outboxedWhere } from "../audit-outbox.ts";
 import { brainTeamGroupSaves, brainTeamGroups } from "../db/core/schema.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
 import { defaultModelOf, modelSettings, models } from "../models.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
 
 // The company's own groups of teams (GRA-1273): the brain's regions, the
 // prototype's `Workspace.teamGroups`. The kickoff's teams (GRA-528) carry
@@ -120,6 +122,7 @@ const keepGroups = async (
     detail,
     actor = { type: "system" },
     action = "brain.team_groups.arranged",
+    holds,
   }: {
     revision: string | null;
     before: readonly TeamGroup[];
@@ -127,6 +130,8 @@ const keepGroups = async (
     detail: Record<string, number>;
     actor?: AuditActor;
     action?: "brain.team_groups.arranged" | "brain.team_groups.saved";
+    /** What else must hold as it lands: that who saves is an admin. */
+    holds?: SQL;
   }
 ): Promise<boolean> => {
   const savedAt = Date.now();
@@ -151,7 +156,7 @@ const keepGroups = async (
         before: JSON.stringify(before),
         after: JSON.stringify(groups),
       },
-      sql`${latestSave} IS ${revision}`
+      and(sql`${latestSave} IS ${revision}`, holds)
     ),
     db.delete(brainTeamGroups).where(kept),
     db.insert(brainTeamGroups).select(
@@ -469,8 +474,10 @@ export const saveTeamGroups = async (
     detail: { teams: assigned.size },
     actor: actorOf(person),
     action: "brain.team_groups.saved",
+    holds: stillAdminSql(env, person),
   });
   if (!kept) {
+    await requireStillAdmin(env, person);
     throw brainErrors.create("brain.spaces_changed");
   }
   return groups;

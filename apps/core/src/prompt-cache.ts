@@ -19,6 +19,10 @@ import { z } from "zod";
 // a chat that builds reads what a plain chat cached, and one that writes a
 // connector what one that builds an App did.
 //
+// Once a question is answered, the last tool's breakpoint goes to the
+// newest one answered instead (`withQuestionCached`): the shared part's
+// covers the tools by then.
+//
 // OpenAI caches a prompt's prefix on its own, with no breakpoints: pi-ai
 // sends the conversation's session as `prompt_cache_key`, which keeps its
 // requests on one cache, so other chats reach that prefix only as far as
@@ -91,6 +95,106 @@ export const withSharedPrefixCached = (payload: unknown): unknown => {
       })),
       { ...block, text: own },
     ],
+  };
+};
+
+/**
+ * How the note on what a person has open beside the chat starts (agent.ts
+ * `viewingNoteText`): the last part of the newest question, and in no
+ * later turn's requests (chat-agent.ts `viewingShown`).
+ */
+export const viewingNoteStart = "As they ask this, the person has the ";
+
+const conversationSchema = z.looseObject({
+  tools: z.array(z.looseObject({ cache_control: z.unknown().optional() })),
+  messages: z.array(
+    z.looseObject({
+      role: z.string(),
+      content: z.union([
+        z.string(),
+        z.array(
+          z.looseObject({
+            type: z.string(),
+            text: z.unknown().optional(),
+            cache_control: z.unknown().optional(),
+          })
+        ),
+      ]),
+    })
+  ),
+});
+
+type SentMessage = z.infer<typeof conversationSchema>["messages"][number];
+
+/** Whether `message` holds what was asked, in parts, rather than what tools answered. */
+const isQuestion = ({ role, content }: SentMessage): boolean =>
+  role === "user" &&
+  typeof content !== "string" &&
+  content.length > 0 &&
+  content[0]?.type !== "tool_result";
+
+/** `question` with its one breakpoint where what later turns send of it ends: before the note, if it has one. */
+const markedAtEnd = (
+  question: SentMessage,
+  breakpoint: unknown
+): SentMessage => {
+  const { content } = question;
+  if (typeof content === "string") {
+    return question;
+  }
+  const last = content.at(-1)?.text;
+  const noted =
+    content.length > 1 &&
+    typeof last === "string" &&
+    last.startsWith(viewingNoteStart);
+  const end = content.length - (noted ? 2 : 1);
+  return {
+    ...question,
+    content: content.map(({ cache_control: _breakpoint, ...part }, index) =>
+      index === end ? { ...part, cache_control: breakpoint } : part
+    ),
+  };
+};
+
+/**
+ * `payload` with the conversation cached up to its newest question, where
+ * the next turn's requests can still read it: what a turn alone is told
+ * comes right after its question, and once it is gone nothing cached past
+ * it is found again. A question just asked has its breakpoint before that
+ * note. One answered gets the last tool's, as four is the most a request
+ * may have. A request that has neither goes as it is.
+ */
+export const withQuestionCached = (payload: unknown): unknown => {
+  const parsed = conversationSchema.safeParse(payload);
+  if (!parsed.success) {
+    return payload;
+  }
+  const { tools, messages } = parsed.data;
+  const answers = messages.findLastIndex(({ role }) => role === "assistant");
+  const answered = messages
+    .slice(0, Math.max(answers, 0))
+    .findLastIndex(isQuestion);
+  const breakpoint = tools.find(
+    ({ cache_control: marked }) => marked !== undefined
+  )?.cache_control;
+  const moved = answered !== -1 && breakpoint !== undefined;
+  return {
+    ...parsed.data,
+    tools: moved
+      ? tools.map(({ cache_control: _breakpoint, ...tool }) => tool)
+      : tools,
+    messages: messages.map((message, index) => {
+      if (moved && index === answered) {
+        return markedAtEnd(message, breakpoint);
+      }
+      const marked =
+        index > answers &&
+        isQuestion(message) &&
+        typeof message.content !== "string"
+          ? message.content.at(-1)?.cache_control
+          : undefined;
+      return marked === undefined ? message : markedAtEnd(message, marked);
+    }),
   };
 };
 

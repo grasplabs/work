@@ -51,7 +51,9 @@ interface UseForm {
  *   record, bind a mutation that takes its ID and its fields as optional
  *   (`.optional()`), start `defaultValues` from the record, and patch what
  *   the form sends: two people changing different fields both keep their
- *   changes.
+ *   changes. A field the person emptied is sent as null where it is
+ *   nullable, text otherwise as `""`; one whose schema takes neither shows
+ *   that it can't be empty.
  * - `useForm(schema, { defaultValues, onSubmit })`: a local form, checked
  *   by a native schema, `onSubmit` given its normalized output.
  * - `useForm(workflows.<wf>.decisions.<key>, { defaultValues, onSubmit })`:

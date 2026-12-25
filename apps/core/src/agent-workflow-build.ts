@@ -81,7 +81,10 @@ import {
   prepareWorkflowStart,
   workflowStarts,
 } from "./workflow-start-setup.ts";
-import type { PreparedStart, WorkflowStarts } from "./workflow-start-setup.ts";
+import type {
+  PreparedStart,
+  WorkflowStartSetup,
+} from "./workflow-start-setup.ts";
 import {
   candidateRunFor,
   startCandidateRun,
@@ -502,7 +505,7 @@ export class WorkflowBuildApi extends RunApi {
   async starts(
     workflow: unknown,
     connection?: unknown
-  ): Promise<WorkflowStarts> {
+  ): Promise<WorkflowStartSetup> {
     return await this.#build(
       "starts",
       async (by) => await workflowStarts(this.env, by, workflow, connection),

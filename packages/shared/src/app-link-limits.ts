@@ -34,9 +34,6 @@ export const linkLimits = {
   urlLength: 2048,
 } as const;
 
-/** How a link was asked for: a click in the frame, or the host's dialog. */
-export type LinkIntent = "activation" | "confirmation";
-
 /** Why a URL is no link to open. */
 export type LinkRefusal =
   | "invalid"

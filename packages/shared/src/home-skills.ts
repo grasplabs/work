@@ -267,9 +267,9 @@ const draftRules: readonly DraftRule[] = [
         "confidence",
         "A sure draft leaves no gap and asks nothing",
       ]),
-      medium: when((drafted && !gaps) || draft.missingDetail === null, [
+      medium: when(draft.missingDetail === null, [
         "missingDetail",
-        "A fairly sure draft names the missing details and marks gaps in its text",
+        "A fairly sure draft asks for what is missing",
       ]),
       low: when(draft.clarifyPrompt === null || drafted, [
         "clarifyPrompt",
