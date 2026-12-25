@@ -1312,7 +1312,8 @@ describe("the grant the declared calendar sync needs", () => {
       }),
     });
 
-    // 1. First scheduled daily relist through events.ts (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
+    // 1. First scheduled daily relist through brain-sources.ts
+    //   (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
     await makeRelistDue();
     await exports.default.syncBrainSources({
       connections: [connectionId],

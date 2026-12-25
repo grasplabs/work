@@ -2880,7 +2880,7 @@ const completeSyncErasures = async (
 
 // The Brain's pages of connectors' declared syncs of Brain items
 // (GRA-2311): connect reads them, a page a poll, at the places its rules
-// let it on the connections core names (connect's events.ts
+// let it on the connections core names (connect's brain-sources.ts
 // `syncBrainSources`), and keeps each in the Brain's own lane of its
 // outbox; core takes them (`takeBrainPages`), reads the content of what
 // they name by ID (connect's `readSyncContent`, which serves only what a
@@ -2942,7 +2942,7 @@ const completeSyncErasures = async (
 //   (`addBrainSource`), as connect never reads one (its brain-places.ts).
 // - Workflows and Apps: they read the Brain as no person, so never a
 //   person's own store (brain/code-recall.ts); connect never hands a workflow a
-//   page of the Brain's (its events.ts `laneOf`).
+//   page of the Brain's (its event-sources.ts `laneOf`).
 // - A page of a sync core doesn't take (left in the outbox by a stop that
 //   failed): rejected before a place is added for it or any content read.
 // - A reader wider than the source allows: a place picked on a shared

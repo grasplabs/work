@@ -16,7 +16,7 @@ import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // Which declared syncs a workflow's listener may have connect read
-// (events.ts `mayReadSync`), through connect's public path as core's
+// (event-listening.ts `mayReadSync`), through connect's public path as core's
 // clock drives it (`syncEventSources`), the apps faked at the network's
 // edge. The ways it can go wrong come first:
 //

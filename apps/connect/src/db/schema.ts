@@ -1024,7 +1024,7 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
 
 /**
  * Where connect listens for events a workflow's trigger waits for
- * (src/events.ts): one row per connection, event type and resource,
+ * (src/event-listening.ts): one row per connection, event type and resource,
  * while some App listens there. `resource` is the mailbox or drive a
  * permission names, or `''` for the account's own, which a permission on
  * the whole connection covers. `cursor` is where reading what changed
@@ -1033,22 +1033,22 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
  * read is claimed by. `failures` counts reads that
  * failed in a row, each waiting longer, back to none with each read kept,
  * but a sync's page other than its changes once they reached
- * `failedLimit` (src/events.ts `failuresKept`); `quiet`, a sync's polls in a row that
- * found nothing new, each waiting longer. `failing_told_at` is when the
- * audit log was told the source is failing (`connection.events.failed` or
- * `refused`: at `failedLimit` failures in a row, or for a sync's source at
+ * `failedLimit` (src/event-polling.ts `failuresKept`); `quiet`, a sync's polls
+ * in a row that found nothing new, each waiting longer. `failing_told_at` is
+ * when the audit log was told the source is failing (`connection.events.failed`
+ * or `refused`: at `failedLimit` failures in a row, or for a sync's source at
  * `syncFailedLimit`), until the stretch of failing ends: a read kept, or
- * for a sync's source, a page of its changes kept (src/events.ts
+ * for a sync's source, a page of its changes kept (src/event-polling.ts
  * `toldKept`), or the connection signed in to again; or, for a sync's
  * source, when its vendor's rate limit had held it for over a day.
  * `limited_since` is when a sync's source was first rate limited since a
  * read of it was last kept, or the connection signed in to again
- * (src/events.ts `waitedOutLimit`): a rate limit counts no failure, so
+ * (src/event-polling.ts `waitedOutLimit`): a rate limit counts no failure, so
  * this is what says how long the vendor has had it wait.
  * `leased_until` is the `poll_at` the last read to take the source set as
  * it took it: while the two are equal and ahead, that read holds it; any
- * other `poll_at` ahead is only when it is due (src/events.ts `heldSql`).
- * `read_at` is when the
+ * other `poll_at` ahead is only when it is due (src/event-sources.ts
+ * `heldSql`). `read_at` is when the
  * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
  * last lost its cursor, until it has one again; for a sync's source, when
@@ -1063,7 +1063,7 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
  * workflows that listen there (`workflows`, by core's listeners), or the
  * Brain (`brain`, a release's sync of Brain items on a connection core
  * names for it). Each consumer starts and stops only its own sources, and
- * takes and settles only their events (src/events.ts); the key leaves it
+ * takes and settles only their events (src/event-outbox.ts); the key leaves it
  * out, so the two never hold one place at once, nor its index.
  */
 export const eventSources = sqliteTable(
@@ -1107,7 +1107,7 @@ export const eventSources = sqliteTable(
  * disconnected one's are dropped. `triggered_at`, once core started its
  * triggers and put off its routing to waiting runs: from then on it is in
  * the second queue core takes from, so it never holds a trigger start
- * back (events.ts `takeConnectorEvents`), nor counts toward the room a
+ * back (event-outbox.ts `takeConnectorEvents`), nor counts toward the room a
  * read needs (`outboxHeld`): it leaves within a day, dropped by core.
  */
 export const connectorEvents = sqliteTable(
@@ -1125,7 +1125,8 @@ export const connectorEvents = sqliteTable(
   (table) => [
     uniqueIndex("connector_events_key_idx").on(table.key),
     // The first queue, in order, and what counts toward the outbox's room
-    // (events.ts `outboxHeld`): the events whose triggers haven't started.
+    // (event-outbox.ts `outboxHeld`): the events whose triggers haven't
+    // started.
     index("connector_events_fresh_idx")
       .on(table.retryAt)
       .where(sql`${table.triggeredAt} IS NULL`),

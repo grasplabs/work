@@ -32,7 +32,7 @@ import { McpError } from "./mcp.ts";
 
 // Events a release's connector declares (MCP's Events extension,
 // SEP-3415; runtime/connector's event.ts), listened for as connect's own
-// types are (events.ts). Each poll gets its own egress, like a call of
+// types are (event-listening.ts). Each poll gets its own egress, like a call of
 // the event's read action. The type of one is
 // `<connector>/<event>`: a connector's name has no `/`, nor has an event's.
 // Only the release's connectors declare events, so their manifests are
@@ -46,8 +46,8 @@ import { McpError } from "./mcp.ts";
 //   read-only action of the connector's own, none Grasp never runs). Core
 //   sends a listener only where the permission allows an action, and
 //   says which (`EventListener.action`): connect listens only where that
-//   is the event's (events.ts `mayListen`), on a native connection to the
-//   very connector that declares it, for its provider, with a resource
+//   is the event's (event-listening.ts `mayListen`), on a native connection to
+//   the very connector that declares it, for its provider, with a resource
 //   exactly where the action has one. Each event outboxed names the
 //   manifest's action, which core checks the permission against again as
 //   it delivers it. A connector made from a URL, kept in connect's own
@@ -74,31 +74,31 @@ import { McpError } from "./mcp.ts";
 //   is built on (runtime/connector's event.ts), not again here. An event
 //   ID answered twice in one page is passed on once; one longer than an
 //   event is delivered under is hashed, as connect's own types' are
-//   (events.ts `eventIdOf`).
+//   (event-polling.ts `eventIdOf`).
 // - One record that doesn't fit stopping its source for good: a refused
 //   answer keeps its cursor, so the next poll would answer the same
 //   record again. The connector's server leaves out an occurrence that
 //   isn't what its event declares, alone, and counts it in the answer
 //   (`droppedEventsMetaKey`, at most what the poll could answer); the
 //   rest is kept, its cursor too, and the count goes into the poll's
-//   audit event (events.ts `keepRead`). The count is the server's, which
+//   audit event (event-polling.ts `keepRead`). The count is the server's, which
 //   builds the answer itself: the vendor can't set it, only send records
 //   that don't fit, and connect bounds it either way (a whole number, at
 //   most what a poll answers with the events kept, none from no cursor).
 //   The owners of the source's triggers are told once its records begin
-//   to be left out (events.ts `keepRead`), so a connector that matches
+//   to be left out (event-polling.ts `keepRead`), so a connector that matches
 //   nothing, or someone outside who makes their own record unfit, is not
 //   left out unseen.
 // - A poll that never ends, or a connector that takes the sync: a poll has
 //   `pollTimeoutMs`, its isolate's egress closing with it; a sync polls
-//   only so many of a connector's sources at once (events.ts
+//   only so many of a connector's sources at once (event-polling.ts
 //   `connectorPollsAtOnce`), so others are polled beside it; and a sync
-//   starts no poll once its own time is spent (events.ts `syncTimeMs`).
+//   starts no poll once its own time is spent (event-polling.ts `syncTimeMs`).
 // - Its refusals: the vendor's rate limit waits as asked, from a minute
 //   to an hour, and counts as a failure, as connect's own types' 429s do;
 //   its refusal of the connection's access is a failure, read daily only
 //   after `failedLimit` in a row, as connect's own types' are; any other
-//   failure backs off. A sync's are held otherwise (events.ts
+//   failure backs off. A sync's are held otherwise (event-polling.ts
 //   `failSyncRead`): its rate limit counts no failure, and it is told
 //   failing and read only daily after `syncFailedLimit` failures in a
 //   row, refusals among them.
@@ -169,7 +169,7 @@ export const declaredSyncTypes = (): string[] =>
 /**
  * Whether `connection` reports the declared `event`: a native connection
  * to the connector that declares it, for its provider. Which listeners
- * connect listens for there is events.ts's to say.
+ * connect listens for there is event-listening.ts's to say.
  */
 export const reportsDeclared = (
   { connector }: DeclaredEvent,
@@ -192,7 +192,7 @@ export const declaredTypesOf = (name: string): string[] => {
  * How long a poll's call of its isolate may take, the isolate's requests
  * and all, its egress closing with it. Reading, and maybe refreshing, the
  * connection's credential comes before, outside it. A poll begun just
- * before a sync's time ends (events.ts `syncTimeMs`) overruns that by
+ * before a sync's time ends (event-polling.ts `syncTimeMs`) overruns that by
  * both.
  */
 export const pollTimeoutMs = 10_000;
@@ -214,7 +214,7 @@ const maxAnswerBytes = 2 * 1024 * 1024;
  * sends goes out through the egress, each request its own invocation of
  * it, at most as many as the isolate is loaded with
  * (`connectorIsolateRequests`): not counted here. What bounds a sync's
- * polls is its time (events.ts `syncTimeMs`) and `pollTimeoutMs`.
+ * polls is its time (event-polling.ts `syncTimeMs`) and `pollTimeoutMs`.
  */
 const requestsPerPoll = 2;
 
@@ -234,7 +234,7 @@ export const rateLimitWait = (data: unknown): number => {
  * connect's own types does; its refusal of the connection's access
  * (Forbidden) as a refused read, which counts, and which says so
  * (`accessDenied`) for its connection to be weighed as a refused call's
- * is (events.ts `markIfRefusedForRights`); a sync's checkpoint it
+ * is (event-polling.ts `markIfRefusedForRights`); a sync's checkpoint it
  * can't go on from (`restart`) as one the source has lost, which lists
  * again from the start (declared-syncs.ts); a host that is unavailable
  * and says for how long (`unavailable`, which a rate limit from a host the
@@ -244,8 +244,8 @@ export const rateLimitWait = (data: unknown): number => {
  * pauses a connection, but connect's egress pauses it for every caller
  * when the host the credential goes to answers a 403 or 503 with a wait
  * (pause.ts), whatever the isolate then says: the source waits that out
- * as a pause (events.ts `waitedOutPause`) or as the failure says. Nothing
- * the isolate says is logged but its code.
+ * as a pause (event-polling.ts `waitedOutPause`) or as the failure says.
+ * Nothing the isolate says is logged but its code.
  */
 const pollFailure = (error: unknown): unknown => {
   if (!(error instanceof McpError) || error.refusal === undefined) {

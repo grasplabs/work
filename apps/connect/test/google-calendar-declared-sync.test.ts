@@ -1547,7 +1547,8 @@ describe("what the declared calendar sync refuses", () => {
       }),
     });
 
-    // 1. First scheduled daily relist through events.ts (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
+    // 1. First scheduled daily relist through brain-sources.ts
+    //   (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
     await makeRelistDue();
     await brainSync(connectionId, [declaredType]);
     const firstPages = await exports.default.takeBrainPages();

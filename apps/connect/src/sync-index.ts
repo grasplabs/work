@@ -86,7 +86,7 @@ const erasedTables = Object.values(schema).filter(
 //   on from since it began (`standsAt`), so a read that outlived its
 //   lease never undoes a newer one's listing.
 // - Bound a listing's retries: a page that fails counts as a failed read
-//   of its source (connect's events.ts), and once its source has failed
+//   of its source (connect's event-polling.ts), and once its source has failed
 //   that often in a row that it alerts, `abandonListing(at)`.
 // - Hand out the deletions a finished listing found (`nextDeletions`)
 //   before reading on, and commit each page of them as any page, once the
@@ -99,7 +99,7 @@ const erasedTables = Object.values(schema).filter(
 //   `ReadPosition.source`), and `erase(source)` once the source ends (its
 //   place no longer listened to, its connection disconnected, its owner
 //   erased), before it is removed: its row is what lists the index to
-//   erase until then (events.ts `stopSource`, person-erasure.ts).
+//   erase until then (event-sources.ts `stopSource`, person-erasure.ts).
 //
 // The ways it can fail, and how each is closed:
 //
@@ -253,7 +253,7 @@ const erasedTables = Object.values(schema).filter(
 //   names (`relist_after`), deleting nothing. None moves the restart mark
 //   nor the changes. The caller reads no relist while the source's changes
 //   fail, and a relist touches none of the source's failures, wait or
-//   told mark (connect's events.ts).
+//   told mark (connect's event-polling.ts).
 // - [listed] `listed_at` changes only when a listing or relist finishes,
 //   to when its first page was read, on the caller's clock: the index
 //   reads no clock. The caller relists a source by it.
@@ -606,11 +606,11 @@ const relistMayRun = (tx: Tx): boolean =>
 /**
  * The stream of the page staged at the page committed last, waiting for
  * its commit, if one is: core may have taken it already, its commit
- * landing a moment later or lost (connect's events.ts `commitTakenPages`).
- * Until it is committed, replaced or discarded, no relist failure counts,
- * which would move the page committed last from under it, and no relist
- * reads while it is another stream's, whose page it would replace: either
- * way it would be read again under other event IDs ([turns]). A relist's
+ * landing a moment later or lost (connect's event-outbox.ts
+ * `commitTakenPages`). Until it is committed, replaced or discarded, no relist
+ * failure counts, which would move the page committed last from under it, and
+ * no relist reads while it is another stream's, whose page it would replace:
+ * either way it would be read again under other event IDs ([turns]). A relist's
  * own page is read again where it was, under the same event IDs.
  */
 const awaitedStream = (tx: Tx): string | null =>
