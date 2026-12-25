@@ -1,3 +1,4 @@
+import { nameTrouble } from "@grasp-os/shared/soul-names";
 import type { Profile } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
@@ -598,7 +599,7 @@ const useQuestions = (
     const [what, way] = rest;
     if (what === undefined) {
       return {
-        line: t`${name}, that’s a good name. What should ${name} do for you?`,
+        line: t`${name} it is. What should ${name} do for you?`,
         placeholder: t`Tell Stephen`,
         offers: jobs.map(({ about, starter }) => ({ words: about, starter })),
       };
@@ -695,6 +696,25 @@ const useSpeaking = (
       says(false);
     };
   }, [film, line, soul, there]);
+};
+
+/** What Stephen says to a name a Soul can't have; `again`, once he has said it. */
+const useNo = () => {
+  const { t } = useLingui();
+  return (
+    trouble: NonNullable<ReturnType<typeof nameTrouble>>,
+    again: boolean
+  ): string => {
+    if (trouble === "sentence") {
+      return t`That’s a whole sentence. Just a name is enough.`;
+    }
+    if (trouble === "nonsense") {
+      return t`Try calling that across the office. What’s a real name for it?`;
+    }
+    return again
+      ? t`Nice try. I’ll wait for one you’d say to a customer.`
+      : t`Not that one, it has to introduce itself to people. What else?`;
+  };
 };
 
 /** Everything that was said, the last of it just now. */
@@ -931,9 +951,13 @@ const Talk = ({
   const stuck = phase === "asks" && answers.length === ALL;
   const asks = phase === "asks" && !stuck;
   const look = lookFrom(key);
-  const said = useSaid(making, ask);
+  /** The names it can't have, each with what Stephen said to it: here alone, never in the chat it gets. */
+  const [refused, setRefused] = useState<readonly Said[]>([]);
+  const no = useNo();
+  const kept = useSaid(making, ask);
+  const said = kept.toSpliced(1, 0, ...refused);
   const talk = useRef<HTMLDivElement>(null);
-  const head = useLeaving(making, you, { said, text });
+  const head = useLeaving(making, you, { said: kept, text });
   useSpeaking(film, {
     there,
     line: phase === "hears" ? "" : (said.at(-1)?.words ?? ""),
@@ -955,6 +979,23 @@ const Talk = ({
     }
   };
   const naming = answers.length === 0;
+  const call = (words: string) => {
+    const called = nameIn(words);
+    const trouble = nameTrouble(called);
+    if (trouble === undefined || called === "") {
+      tell(called, starter);
+      return;
+    }
+    write("");
+    setRefused([
+      ...refused,
+      { by: "you", words: called },
+      {
+        by: "stephen",
+        words: no(trouble, refused.length > 0),
+      },
+    ]);
+  };
   const message = t`Message ${name}…`;
   return (
     <div
@@ -1025,7 +1066,11 @@ const Talk = ({
               label={lives ? message : question.line}
               onSend={(words) => {
                 if (asks) {
-                  tell(naming ? nameIn(words) : wordsIn(words), starter);
+                  if (naming) {
+                    call(words);
+                  } else {
+                    tell(wordsIn(words), starter);
+                  }
                 }
               }}
               onText={(words) => {

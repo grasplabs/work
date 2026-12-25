@@ -137,12 +137,11 @@ const sampleOf = async (
 /** Whether `setup` may write to `to`: `rehearse` refuses who it may not. */
 const mayAnswer = async (
   env: Env,
-  by: Identity,
   { outsideMail }: Input<"trial">["setup"],
   to: string
 ): Promise<boolean> => {
   try {
-    await targetOf(env, by, to, outsideMail);
+    await targetOf(env, to, outsideMail);
     return true;
   } catch (error) {
     if (teammateErrors.codeOf(error) === undefined) {
@@ -246,7 +245,7 @@ export const trialMailsOf = async (
     .slice(0, weighedMax);
   const read = await inTurns(latest, async (each) => {
     const sample = await sampleOf(reader, each.asked);
-    return sample !== undefined && (await mayAnswer(env, by, setup, sample.to))
+    return sample !== undefined && (await mayAnswer(env, setup, sample.to))
       ? [{ ...each, sample }]
       : [];
   });
