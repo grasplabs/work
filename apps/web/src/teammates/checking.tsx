@@ -21,6 +21,7 @@ import { Why } from "../why-tooltip.tsx";
 import { addedNumbers } from "./added-numbers.ts";
 import { askedFor, beforeOf, useAnew } from "./begun.ts";
 import { useCopied, useNoText } from "./draft-words.ts";
+import { useDoubts, useFactNotes } from "./fact-notes.ts";
 import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
 import { Going } from "./going.tsx";
 import { ofTeammate, useKept } from "./kept.ts";
@@ -193,34 +194,6 @@ const usePriceNotes = (card: DraftCard, name: string): string[] => {
   return notes;
 };
 
-/** What stands in the text that the company never gave the Soul. */
-const useFactNotes = (card: DraftCard, name: string): string[] => {
-  const { t } = useLingui();
-  const shownFor = (why: DraftCard["notes"][number]["why"]) =>
-    card.notes.flatMap((note) => (note.why === why ? [note.shown] : []));
-  const nowhere = shownFor("nowhere");
-  const outsider = shownFor("outsider");
-  const notes: string[] = [];
-  if (nowhere.length > 0) {
-    const items = formatList(nowhere);
-    notes.push(
-      t`Not in anything ${name} was given: ${items}. Check it before you use it.`
-    );
-  }
-  if (outsider.length > 0) {
-    const items = formatList(outsider);
-    notes.push(
-      t`Only someone outside your company says this: ${items}. Check it before you use it.`
-    );
-  }
-  for (const sentence of shownFor("done")) {
-    notes.push(
-      t`It says “${sentence}”. ${name} only writes, so make sure that really happened.`
-    );
-  }
-  return notes;
-};
-
 /** Whether what it still needs is asked, each with a place to answer: it can be written again with that. */
 const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
   missing !== null && body !== null && actions.includes("redraft");
@@ -253,7 +226,8 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   const { noReplyReason, reasons, failure, failureCode, lines } = card;
   const { timesUntil, slots } = card;
   const lacks = useLacks(card, name);
-  const factNotes = useFactNotes(card, name);
+  const factNotes = useFactNotes(card.notes, name);
+  const doubts = useDoubts();
   const priceNotes = usePriceNotes(card, name);
   const noText = useNoText(card);
   const notes: string[] = [];
@@ -280,7 +254,7 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   }
   // Of a quote's prices, what is in doubt is said above.
   if (reasons.includes("conflict") && failure !== "prices") {
-    notes.push(t`Two sources disagree. Check which one is right.`);
+    notes.push(doubts.conflict);
   }
   if (reasons.includes("availability")) {
     notes.push(
@@ -288,9 +262,7 @@ const useNotes = (card: DraftCard, name: string): string[] => {
     );
   }
   if (reasons.includes("lookup")) {
-    notes.push(
-      t`This couldn’t be looked up in your apps. Check the facts yourself.`
-    );
+    notes.push(doubts.lookup);
   }
   // Asked for a day after that, there are no times in it.
   if (timesUntil !== null && slots.length === 0) {

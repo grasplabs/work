@@ -1,0 +1,76 @@
+import { stripIgnorables } from "@grasp-os/shared/chat";
+import type { HomeWriter } from "@grasp-os/shared/home-preferences";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
+import { Text } from "@grasp-os/ui/components/text";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Trans } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
+
+import { SoulHead } from "../souls/soul-head.tsx";
+import { useDoubts, useFactNotes } from "../teammates/fact-notes.ts";
+import { layout } from "./home-mail-styles.ts";
+
+// A reply on Home that one of the person's own Souls wrote: who, over it,
+// and what to look at before it goes out, under it, in the words of the
+// Soul's own desk.
+
+const styles = stylex.create({
+  row: { gap: space["2"], paddingBlock: space["2"] },
+  notes: { gap: space["1"], paddingBlockStart: space["2"] },
+});
+
+/** Who wrote the reply under it; a press opens its page, where it is taught. */
+export const WrittenBy = ({
+  writer: { teammateId, name, hue, shape },
+}: {
+  writer: HomeWriter;
+}) => (
+  <div {...stylex.props(layout.row, layout.edge, styles.row)}>
+    <SoulHead look={{ hue, shape }} size="sm" />
+    <Text size="sm">
+      <TextLink asChild variant="plain">
+        <Link search={{ item: teammateId }} to="/teammates">
+          <Trans>Written by {name}</Trans>
+        </Link>
+      </TextLink>
+    </Text>
+  </div>
+);
+
+/** `text` as core reads it to find what to check (draft-facts.ts `seen`): "1.200 €" has another space in it as a rule. */
+const seen = (text: string) => stripIgnorables(text, "plain").normalize("NFKC");
+
+/** Whether `shown` may still stand in `text`: by its figures where it has any, as "9 March" does in "9 maart" once it is rewritten. */
+const stands = (text: string, shown: string): boolean => {
+  const figures = seen(shown).match(/\d+/gu);
+  const inText = new Set(seen(text).match(/\d+/gu));
+  return figures === null
+    ? seen(text).includes(seen(shown))
+    : figures.every((figure) => inText.has(figure));
+};
+
+/** What to check in `text`, the reply as it stands: words the person took out are not asked about. */
+export const WriterNotes = ({
+  writer: { name, notes, reasons },
+  text,
+}: {
+  writer: HomeWriter;
+  text: string;
+}) => {
+  const facts = useFactNotes(
+    notes.filter(({ shown }) => stands(text, shown)),
+    name
+  );
+  const doubts = useDoubts();
+  const lines = [...facts, ...reasons.map((reason) => doubts[reason])];
+  return lines.length === 0 ? null : (
+    <div {...stylex.props(layout.stack, layout.edge, styles.notes)}>
+      {lines.map((line) => (
+        <Text as="p" key={line} size="sm">
+          {line}
+        </Text>
+      ))}
+    </div>
+  );
+};

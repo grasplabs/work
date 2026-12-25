@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
-import type { HomeApi } from "@grasp-os/shared/home-preferences";
+import type { HomeApi, HomeWriter } from "@grasp-os/shared/home-preferences";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { modelErrors } from "@grasp-os/shared/models";
+import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -1143,6 +1144,93 @@ describe("Home's mail", () => {
       closeHome();
     }
     expect(shown).toStrictEqual([true, true, false, false]);
+  });
+
+  describe("a reply one of the person's Souls wrote", () => {
+    const writer: HomeWriter = {
+      teammateId: teammateIdSchema.parse(
+        "tm_0b5d2bd2-7b07-402d-8000-000000000001"
+      ),
+      name: "Ada",
+      hue: "violet",
+      shape: "orb",
+      notes: [
+        { shown: "9 March", why: "nowhere" },
+        { shown: "12 percent", why: "nowhere" },
+      ],
+      reasons: ["lookup"],
+    };
+    const mail = briefReply("1", "Reply today", {
+      prepared: preparedReply({
+        writer,
+        reply: "Hi Lena,\n\nWe come on 9 March.",
+        ask: "whether he may pay in three parts",
+      }),
+    });
+
+    it("says who wrote it with a way to its page, what is open, and what to check of what stands in it", async () => {
+      await openHome({ items: [mail], brief: canMake });
+      const by = [...staged().querySelectorAll("a")].find(
+        (link) => link.textContent === "Written by Ada"
+      );
+
+      expect(by?.getAttribute("href")).toContain(writer.teammateId);
+      expect(staged().textContent).toContain(
+        "Still open: whether he may pay in three parts"
+      );
+      // The desk's own words; none of what isn't in the text any more.
+      expect(staged().textContent).toContain(
+        "Not in anything Ada was given: 9 March. Check it before you use it."
+      );
+      expect(staged().textContent).toContain(
+        "This couldn’t be looked up in your apps. Check the facts yourself."
+      );
+      // Another day, though the old one's letters are in it.
+      await write("Hi Lena, we come on 19 March.");
+
+      expect(staged().textContent).not.toContain("9 March. Check it");
+    });
+
+    it("keeps what to check in sight however its spaces are written, and in another language", async () => {
+      const spaced: HomeWriter["notes"] = [
+        { shown: "1.200 €", why: "nowhere" },
+        { shown: "9 March", why: "nowhere" },
+      ];
+      await openHome({
+        items: [
+          briefReply("1", "Reply today", {
+            prepared: preparedReply({
+              writer: { ...writer, notes: spaced },
+              reply: "Hallo Lena,\n\n1.200\u00A0€, am 9.\u00A0März.",
+            }),
+          }),
+        ],
+        brief: canMake,
+      });
+
+      expect(staged().textContent).toContain(
+        "Not in anything Ada was given: 1.200 € and 9 March."
+      );
+    });
+
+    it("says it can't rewrite any more once it is gone, and keeps the words", async () => {
+      await openHome({
+        items: [mail],
+        brief: canMake,
+        rewriteDraft: async () =>
+          await Promise.reject(teammateErrors.create("teammate.not_found")),
+      });
+      await press(buttonIn(strip(), "Rewrite"));
+      await press(buttonIn(strip(), "Shorter"));
+
+      expect([
+        replyText(),
+        strip().querySelector("output")?.textContent,
+      ]).toStrictEqual([
+        "Hi Lena,\n\nWe come on 9 March.",
+        "Ada can’t rewrite this any more. You can still change it yourself.",
+      ]);
+    });
   });
 
   it("keeps the third draft and its focused editor when the first send finishes late", async () => {
