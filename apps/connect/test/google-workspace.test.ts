@@ -743,6 +743,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
             snippet:
               "Dear customer, please find attached invoice 2026-0041 for EUR 1,250.00",
             internalDate: String(Date.parse("2026-09-24T08:11:00.000Z")),
+            receivedAt: "2026-09-24T08:11:00.000Z",
             payload: {
               mimeType: "multipart/mixed",
               headers: [
@@ -930,6 +931,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
     expect(result).toMatchObject({
       output: {
         id: messageId(invoices, 1),
+        receivedAt: "2026-09-24T08:11:00.000Z",
         // The headers it was sent with, and nothing of its route.
         payload: {
           headers: [
@@ -1393,8 +1395,14 @@ describe("the Google Workspace connector's Gmail tools", () => {
     expect(read).toMatchObject({
       id: conversation,
       messages: [
-        { id: messageId(invoices, 2) },
-        { id: messageId(invoices, 1) },
+        {
+          id: messageId(invoices, 2),
+          receivedAt: "2026-09-23T08:12:00.000Z",
+        },
+        {
+          id: messageId(invoices, 1),
+          receivedAt: "2026-09-24T08:11:00.000Z",
+        },
       ],
     });
     const [asked, sent, drafted] = requests();

@@ -117,6 +117,28 @@ const listedMessage = v.object({
 });
 type ListedMessage = Infer<typeof listedMessage>;
 
+/**
+ * A message as a read answers it, with `internalDate` in ISO too: from
+ * milliseconds an agent can't tell which day "tomorrow" in a mail is.
+ */
+const datedMessage = listedMessage.extend({
+  receivedAt: v.string().optional(),
+});
+
+/**
+ * `read` with when Gmail received it, if Gmail says so. Never its Date
+ * header: that is its sender's word.
+ */
+const dated = <Read extends Pick<ListedMessage, "internalDate">>(
+  read: Read
+): Read & { receivedAt?: string } =>
+  /^\d{1,15}$/u.test(read.internalDate ?? "")
+    ? {
+        ...read,
+        receivedAt: new Date(Number(read.internalDate)).toISOString(),
+      }
+    : read;
+
 /** A message as Gmail gives it with all its parts. */
 const fullMessage = v.object({
   id: v.string(),
@@ -206,7 +228,7 @@ const messagesPage = async (
     );
     items.push(...read.filter((each) => each !== null));
   }
-  return { items, next: nextOf(listed.nextPageToken) };
+  return { items: items.map(dated), next: nextOf(listed.nextPageToken) };
 };
 
 /**
@@ -361,7 +383,7 @@ export const gmailTools = {
       maxResults: v.number().integer().min(1).max(25).optional(),
       pageToken: v.string().min(1).max(4096).optional(),
     },
-    returns: page(listedMessage),
+    returns: page(datedMessage),
     readOnly: true,
     mail: true,
     reach: "own",
@@ -393,7 +415,7 @@ export const gmailTools = {
       maxResults: v.number().integer().min(1).max(25).optional(),
       pageToken: v.string().min(1).max(4096).optional(),
     },
-    returns: page(listedMessage),
+    returns: page(datedMessage),
     readOnly: true,
     mail: true,
     reach: "own",
@@ -412,7 +434,7 @@ export const gmailTools = {
   "gmail.users.messages.get": tool({
     description: `Gets one message of a mailbox with its headers, its body as text (bodyType html for its HTML part), and its attachments' parts, names, types and sizes (read one with gmail.users.messages.attachments.get). The body is null when the message has no text or HTML body. ${mailboxNamed}`,
     args: { userId: userIdArg, id: idArg, bodyType: bodyType.optional() },
-    returns: listedMessage.extend({
+    returns: datedMessage.extend({
       body: v.object({ contentType: bodyType, content: v.string() }).nullable(),
       attachments: v.array(
         v.object({
@@ -453,7 +475,7 @@ export const gmailTools = {
               ),
             };
       return {
-        ...read,
+        ...dated(read),
         payload: {
           mimeType: payload?.mimeType,
           headers: payload?.headers?.filter(({ name }) =>
@@ -535,7 +557,7 @@ export const gmailTools = {
   "gmail.users.threads.get": tool({
     description: `Gets a conversation of a mailbox by its threadId: its messages, oldest first, with their metadata and no bodies (read one with gmail.users.messages.get). ${mailboxNamed}`,
     args: { userId: userIdArg, id: idArg },
-    returns: v.object({ id: v.string(), messages: v.array(listedMessage) }),
+    returns: v.object({ id: v.string(), messages: v.array(datedMessage) }),
     readOnly: true,
     mail: true,
     reach: "own",
@@ -552,7 +574,7 @@ export const gmailTools = {
           messages: v.array(listedMessage).optional(),
         }),
       });
-      return { id: read.id, messages: read.messages ?? [] };
+      return { id: read.id, messages: (read.messages ?? []).map(dated) };
     },
   }),
   "gmail.users.labels.list": tool({
