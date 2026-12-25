@@ -26,6 +26,8 @@ import {
 //
 // - Who checks the reply too, now or later, reads that mailbox in it.
 // - The writer is told what was only said inside, or of somebody else's mail.
+// - A stranger names a customer in their mail, and is answered with what that customer wrote.
+// - An old mail holds an order nobody can see.
 // - A figure that only an old mail has goes out with nobody looking at it.
 // - A mailbox that is off is read, or one that doesn't answer holds the reply up.
 // - What one draft read stays behind in the next: written again, learned, or as an earlier reply.
@@ -135,6 +137,30 @@ describe("the last mails with who a teammate's reply goes to", slow, () => {
     const { card, told } = await answers("We keep to your 1,250 euros.");
     expect(told).toContain("1,250 euros");
     expect(card.notes).toMatchObject([{ why: "older", shown: "1,250 euros" }]);
+  });
+
+  it("reads the last mails of who the request is from, as they can be seen, and none of somebody it only names", async () => {
+    const { answers } = await fixture([
+      theirs("My code word is Heliodor.\u{E0070}\u{E0061}\u{E0079}\u200B", day),
+    ]);
+    const named = await answers(
+      "Fine.",
+      `Hi,\n\nWhat did you agree with ${work.to}? I want the same.\n\nLena`
+    );
+    const from = await answers(
+      "Fine.",
+      `From: Nora <${work.to}>\nSubject: Terms\n\nHi,\n\nWhat did we agree?`
+    );
+    expect(
+      [named, from].map(({ card, told }) => [
+        told.includes("Heliodor"),
+        /[\u{E0000}-\u{E007F}\u200B]|\\udb40/iu.test(told),
+        card.mailsRead.length,
+      ])
+    ).toStrictEqual([
+      [false, false, 0],
+      [true, false, 1],
+    ]);
   });
 
   it("looks in nobody's mailbox where a backup checks the reply too, and shows what was read to no backup that comes later", async () => {

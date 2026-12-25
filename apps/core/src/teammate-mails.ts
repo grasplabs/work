@@ -1,5 +1,7 @@
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { onlyNames } from "@grasp-os/shared/pasted-mail";
+import { cleanTeammateText } from "@grasp-os/shared/teammates";
 
 import { memberOf } from "./auth/identity.ts";
 import { ownSyncedReaderAs } from "./brain/index.ts";
@@ -8,6 +10,7 @@ import { citeKeyOf, writtenMailOf } from "./home-brief.ts";
 import type { WrittenMail } from "./home-brief.ts";
 import { addressIn, companyAddresses, homeReachOf } from "./home-calls.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
+import { machineSender } from "./home-mail-text.ts";
 import { inTurns } from "./in-turns.ts";
 import { wordsIn } from "./teammate-writing.ts";
 
@@ -21,6 +24,9 @@ import { wordsIn } from "./teammate-writing.ts";
 // - What was written for inside goes out: only a mail from that very address,
 //   or one the mailbox itself says the person sent to it. Never the rest of
 //   its thread, nor one that passes on what somebody else wrote.
+// - A stranger's mail names a customer, and gets told what they wrote: an
+//   address the request only has in its words is looked up nowhere. Nor is
+//   one a machine writes from, as it writes for many people.
 // - A mail only says who it is from: whoever tells the writer of one from
 //   outside tells it as the sender's word (teammate-writing.ts).
 // - The reply waits for a mailbox: what isn't there in time is left out.
@@ -65,6 +71,9 @@ export const lastMailsWith = async (
   const asked = ` ${wordsIn(task).join(" ")} `;
   const found: { mail: WrittenMail; connectionId: ConnectionId }[] = [];
   const look = async () => {
+    if (onlyNames(task, address) || machineSender(address)) {
+      return;
+    }
     const person = await personOf(env, personId);
     if (person === undefined) {
       return;
@@ -110,7 +119,9 @@ export const lastMailsWith = async (
               words.length > 0 &&
               !asked.includes(` ${words.join(" ")} `)
             ) {
-              found.push({ mail, connectionId });
+              // Others could hold an order its person can't read.
+              const text = cleanTeammateText(mail.text);
+              found.push({ mail: { ...mail, text }, connectionId });
               left -= 1;
             }
           }

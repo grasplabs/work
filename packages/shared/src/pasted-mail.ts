@@ -314,6 +314,13 @@ export const addressIn = (
   return more.length === 0 ? one : undefined;
 };
 
+/**
+ * Whether `text` has `address` in it without its head saying the mail is from
+ * it. Whoever wrote it may only name somebody else there.
+ */
+export const onlyNames = (text: string, address: string): boolean =>
+  addressesOf(text).includes(address) && senderIn(newestIn(text)) !== address;
+
 /** What the newest message is about, in one short line. */
 export const subjectFrom = (text: string): string => {
   const newest = newestIn(text);
