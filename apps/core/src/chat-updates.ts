@@ -5,6 +5,7 @@ import type {
   ChatPartialUpdate,
   ChatProvenance,
   ChatQueued,
+  ChatReading,
   ChatStop,
   ChatToolEvent,
   ChatWaits,
@@ -26,6 +27,8 @@ export interface ChatState {
   stopped: ChatStop | null;
   /** Whether its last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
+  /** Whether what cut it off passes by itself (`TurnShown.passes`), never sent. */
+  passes: boolean;
   /** How often what waits changed, over the chat's life: what `waits` is read again on, never sent. */
   held: number;
   /** What the chat's agent worked on, the most recently first. */
@@ -40,6 +43,8 @@ export interface ChatState {
   checking: boolean;
   /** What its turn's model request waits on now, if anything. */
   waiting: ModelWait | null;
+  /** How far its call that reads many files is, if one does. */
+  reading: ChatReading | null;
 }
 
 /**
@@ -87,6 +92,7 @@ export const partialUpdate = (
     }),
     tools: now.tools,
     ...(now.thinkingMs === undefined ? {} : { thinkingMs: now.thinkingMs }),
+    ...(now.taskCall === true ? { taskCall: true } : {}),
   };
 };
 
@@ -169,6 +175,7 @@ export class ChatUpdates {
       waits,
       checking,
       waiting,
+      reading,
     } = state;
     // Each whole, and only when it isn't what the follower has.
     const workedNow = json(worked);
@@ -185,6 +192,7 @@ export class ChatUpdates {
       ...first,
       partial: partialUpdate(this.#shown, partial),
       ...(tools.length === 0 ? {} : { tools }),
+      ...(reading === null ? {} : { reading }),
       running,
       ...(queued.length === 0 ? {} : { queued }),
       stopped,

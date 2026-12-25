@@ -69,7 +69,7 @@ When the Brain doesn't have it either, ask your person to attach the file to thi
 - **Google Slides** come as the text on the slides. Charts, images and layout aren't in it: if a slide's point is in its picture, say you can't see it. Give the line of the argument, not a list of every slide, unless your person asks for one.
 - **Google Sheets** come as CSV, the first sheet only. For anything else use `spreadsheets.get`, as the `google-sheets` skill says.
 - **Plain text, Markdown and CSV files** come as they are.
-- **PDF and Office files** answer `not_text`. Reading one again as base64 doesn't help: this chat can't turn that into text. Look for them in the Brain, or ask your person to attach the file to the chat.
+- **PDF, Word and Excel files** answer `not_text`. Read one again as base64: its text comes back. A scan has none, and a file that still comes as base64, such as PowerPoint, can't be read here: say so.
 - **Folders, forms and shortcuts** have no content to read.
 - **Over 4 MiB** answers `too_large`. Ask which part matters, and for that part as a file of its own.
 - **Earlier versions** can't be read. To say what changed, you need both versions as files.

@@ -2612,6 +2612,34 @@
       "when": 1798084763607,
       "tag": "0372_talented_the_initiative",
       "breakpoints": true
+    },
+    {
+      "idx": 373,
+      "version": "6",
+      "when": 1798113193576,
+      "tag": "0373_teammate_variant",
+      "breakpoints": true
+    },
+    {
+      "idx": 374,
+      "version": "6",
+      "when": 1798126077243,
+      "tag": "0374_run_list_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 375,
+      "version": "6",
+      "when": 1798212209551,
+      "tag": "0375_webhook_deliveries_waiting",
+      "breakpoints": true
+    },
+    {
+      "idx": 376,
+      "version": "6",
+      "when": 1798213562108,
+      "tag": "0376_drop_app_data_policy",
+      "breakpoints": true
     }
   ]
 }

@@ -88,7 +88,6 @@ export const rpcParamNames: ParamNames = {
     "update": ["app","changes"],
   },
   "AuditRpc": {
-    "export": ["filter","format","options"],
     "lastVerification": [],
     "retention": [],
     "search": ["filter","before"],
@@ -129,7 +128,6 @@ export const rpcParamNames: ParamNames = {
     "closeGap": ["gapId"],
     "forget": ["target"],
     "forgetPreview": ["target"],
-    "openGaps": [],
     "read": [],
     "redactGapAnswer": ["gapId"],
     "saveTeamGroups": ["revision","groups"],
@@ -158,7 +156,6 @@ export const rpcParamNames: ParamNames = {
     "link": ["secret"],
     "list": [],
     "preview": ["secret"],
-    "reach": [],
     "unlink": ["id"],
   },
   "ChatsRpc": {
@@ -181,6 +178,7 @@ export const rpcParamNames: ParamNames = {
     "history": ["chatId","before"],
     "list": ["options"],
     "listForSubject": ["subject","options"],
+    "makeSoul": ["chatId","yes"],
     "markRead": ["chatId","upTo"],
     "offered": ["scope"],
     "people": [],
@@ -254,10 +252,6 @@ export const rpcParamNames: ParamNames = {
     "interview": [],
     "ping": [],
     "signInOptions": [],
-  },
-  "DataPolicyRpc": {
-    "classify": ["app","output","generation"],
-    "read": ["app"],
   },
   "DecisionsRpc": {
     "answer": ["decision","answer","confirmation"],
@@ -363,9 +357,6 @@ export const rpcParamNames: ParamNames = {
     "list": ["before"],
     "markRead": ["ids","upTo"],
   },
-  "OnboardingGateRpc": {
-    "view": [],
-  },
   "OnboardingRpc": {
     "behind": [],
     "campaign": [],
@@ -446,7 +437,7 @@ export const rpcParamNames: ParamNames = {
     "delivery": ["app","build"],
     "errors": ["app"],
     "open": ["app"],
-    "openLink": ["app","build","resource","url","intent"],
+    "openConfirmedLink": ["app","build","resource","url"],
     "opensApps": [],
     "renew": ["address"],
     "reviewDecision": ["app","build","run","decision","answer"],
@@ -476,12 +467,12 @@ export const rpcParamNames: ParamNames = {
   "RoutinesRpc": {
     "list": ["input"],
     "remove": ["input"],
+    "run": ["input"],
     "save": ["input"],
     "switch": ["input"],
   },
   "SessionRpc": {
     "backdrop": [],
-    "dictationSetUp": [],
     "setBackdrop": ["backdrop"],
     "setName": ["name"],
     "whoami": [],
@@ -508,7 +499,6 @@ export const rpcParamNames: ParamNames = {
     "waiting": [],
   },
   "StephenRequestsRpc": {
-    "billed": [],
     "week": [],
   },
   "Subscription": {
@@ -533,8 +523,10 @@ export const rpcParamNames: ParamNames = {
     "draft": ["input"],
     "erase": ["input"],
     "eraseContact": ["input"],
+    "facts": ["input"],
     "finishDraft": ["input"],
     "get": ["input"],
+    "learn": ["input"],
     "list": ["input"],
     "mailboxes": ["input"],
     "people": ["input"],
@@ -544,7 +536,10 @@ export const rpcParamNames: ParamNames = {
     "requests": ["input"],
     "resolveSend": ["input"],
     "savePlaybook": ["input"],
+    "suggest": ["input"],
+    "tell": ["input"],
     "threads": ["input"],
+    "trial": ["input"],
     "undoDraft": ["input"],
     "undoSend": ["input"],
     "update": ["input"],

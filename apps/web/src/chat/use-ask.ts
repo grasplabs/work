@@ -44,6 +44,7 @@ import {
 import { useFollowedChat } from "./chat-watch.ts";
 import type { Problem, StopNote } from "./dictation.ts";
 import {
+  changeDraftAt,
   draftFilesAt,
   draftFor,
   draftKeyOf,
@@ -451,14 +452,13 @@ const tookNewDraft = (
 };
 
 /**
- * Whether core took the question, and the thread's own copy is a moment
- * away, with the turn it starts: the box is busy until then, or Stop would
- * turn to Send and back as the answer starts.
+ * Whether question `here` is on its way, or core took it and the thread's
+ * own copy is a moment away, with the turn it starts. The box is busy until
+ * then: Stop would turn to Send and back as the answer starts, and what a
+ * page asks for next would go while this one still does, and be let go of.
  */
-const waitingForQuestion = (
-  here: PendingQuestion | undefined,
-  otherOnItsWay: boolean
-): boolean => otherOnItsWay || (here?.state === "sent" && !here.queues);
+const waitingForQuestion = (here: PendingQuestion | undefined): boolean =>
+  here?.state === "sending" || (here?.state === "sent" && !here.queues);
 
 const optionalOfferedFields = ({
   personalModels,
@@ -481,8 +481,9 @@ const optionalCredential = (credential: ChatQuestionCredential | undefined) =>
   credential === undefined ? {} : { credential };
 
 /**
- * What the box to ask in needs: the text, model and effort, and asking in
- * `chatId`, or in a new chat named after the question.
+ * What the box to ask in needs, but what is typed and picked for it
+ * (`useBoxDraft`): the model and effort, and asking in `chatId`, or in a new
+ * chat named after the question.
  */
 export const useAsk = (
   chatId: string | undefined,
@@ -508,8 +509,6 @@ export const useAsk = (
   const { busy, failure, run } = useCoreAction();
   const holdHeartbeat = useHoldHeartbeat();
   const holdAlive = useHoldAlive();
-  const [draft, changeDraft] = useDraft(identity.userId, chatId, slot);
-  const { text, mentions } = draft;
   // Why dictating into the text stopped on its own, kept with it: the box
   // it stopped in may have gone (dictation.ts).
   const [stopped, setStopped] = useState<Problem>();
@@ -517,7 +516,9 @@ export const useAsk = (
   // Each chat's draft has its files (drafts.ts): the personal chat's never
   // go to New app, nor an App's chat's to the personal one.
   const draftKey = draftKeyOf(identity.userId, chatId, slot);
-  const files = useDraftFiles(draftKey);
+  const changeDraft = (change: (now: Draft) => Draft): void => {
+    changeDraftAt(draftKey, change);
+  };
   // Two picker or editor changes can arrive before React draws either:
   // each starts from the files as the last left them.
   const changeFiles = (
@@ -831,7 +832,8 @@ export const useAsk = (
     carried: readonly PendingFile[],
     mentioned: readonly BoxMention[],
     source: Source,
-    planned: boolean
+    planned: boolean,
+    draftText: string
   ): Promise<boolean> => {
     if (sending.current || otherOnItsWay) {
       return false;
@@ -874,7 +876,7 @@ export const useAsk = (
       chatId: askedIn,
       userId: identity.userId,
       text: question,
-      draftText: fromBox ? text : question,
+      draftText,
       mentions: mentioned,
       files: carried,
       at: before?.key === key ? before.at : new Date().toISOString(),
@@ -897,7 +899,7 @@ export const useAsk = (
     if (fromBox) {
       // Clears the box only of what was sent from it: asking again sends
       // an earlier question, and a draft the person started stays.
-      changeDraft((now) => (now.text === text ? emptyDraft : now));
+      changeDraft((now) => (now.text === draftText ? emptyDraft : now));
       changeFiles((now) => now.filter((each) => !carried.includes(each)));
     }
     return await sendOnItsWay(asked, source, {
@@ -921,7 +923,9 @@ export const useAsk = (
     carried: readonly PendingFile[] = [],
     mentioned: readonly BoxMention[] = [],
     source: Source = "action",
-    planned: boolean = planMode
+    planned: boolean = planMode,
+    /** The box's own words for it (`PendingQuestion.draftText`). */
+    draftText: string = question
   ): Promise<boolean> => {
     // Let go of however it ends, a throw included (React Compiler takes
     // no `try` with a `finally` alone).
@@ -931,7 +935,8 @@ export const useAsk = (
       carried,
       mentioned,
       source,
-      planned
+      planned,
+      draftText
     ).finally(arrived);
   };
   /** Sends `question`, not sent, again as the same one. */
@@ -1113,7 +1118,8 @@ export const useAsk = (
   return {
     composer: {
       chatId,
-      text,
+      /** Where what is typed and picked is kept, which the box reads (`useBoxDraft`). */
+      draftKey,
       onText: (typed: string) => {
         changeDraft((now) => ({ ...now, text: typed }));
         // Changed since it failed to send: whatever is sent next is a new
@@ -1123,7 +1129,6 @@ export const useAsk = (
         }
       },
       stopNote,
-      mentions,
       onMentions: (named: readonly BoxMention[]) => {
         changeDraft((now) => ({ ...now, mentions: named }));
       },
@@ -1151,19 +1156,10 @@ export const useAsk = (
           effort: chosen,
         });
       },
-      busy: busy || waitingForQuestion(here, otherOnItsWay),
+      busy: busy || waitingForQuestion(here),
       failure: fileProblem ?? failure ?? returnedWhy,
       reconnecting,
-      files: files
-        .filter((each) => each.offset === undefined)
-        .map(({ id, file }) => ({
-          id,
-          name: file.name,
-          bytes: file.size,
-          file,
-        })),
       onAttach: attach,
-      inlineFiles: files.filter((each) => each.offset !== undefined),
       onInlineFiles: (next: readonly PendingFile[]) => {
         const current = draftFilesAt(draftKey);
         if (next.length === 0 && current.length === 0) {
@@ -1186,9 +1182,12 @@ export const useAsk = (
         changeFiles((now) => now.filter((each) => each.id !== id));
         discard(id);
       },
-      onSend: (question: string) => {
+      onSend: (
+        question: string,
+        { text, mentions, files }: Draft & { files: readonly PendingFile[] }
+      ) => {
         setFileProblem(undefined);
-        void ask(question, files, mentions, "box");
+        void ask(question, files, mentions, "box", planMode, text);
       },
       // Only in a chat: before there is one, nothing is answered to stop.
       ...(chatId === undefined
@@ -1228,5 +1227,39 @@ export const useAsk = (
     setMode,
     approve,
     askAgain,
+  };
+};
+
+/**
+ * `composer` with what the person typed and picked for it. Only what draws
+ * the box reads this: it changes with every key, and whatever reads it is
+ * drawn again each time, so `useAsk` itself, which the whole shell and the
+ * thread stand under (global-chat.tsx), leaves it out.
+ */
+export const useBoxDraft = <
+  C extends Pick<ReturnType<typeof useAsk>["composer"], "draftKey" | "onSend">,
+>(
+  composer: C
+) => {
+  const { text, mentions } = useDraft(composer.draftKey);
+  const files = useDraftFiles(composer.draftKey);
+  return {
+    ...composer,
+    text,
+    mentions,
+    files: files
+      .filter((each) => each.offset === undefined)
+      .map(({ id, file }) => ({
+        id,
+        name: file.name,
+        bytes: file.size,
+        file,
+      })),
+    inlineFiles: files.filter((each) => each.offset !== undefined),
+    // What goes, and is cleared, is what the box shows as it is sent: words
+    // another tab wrote meanwhile stay.
+    onSend: (question: string) => {
+      composer.onSend(question, { text, mentions, files });
+    },
   };
 };

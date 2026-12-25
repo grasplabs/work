@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
+import { frameChanged } from "../frame/frame-read.ts";
 import { useCore } from "../use-core.ts";
 import { useTabShown } from "../use-tab-shown.ts";
+import { pendingAsk } from "./asked-questions-data.ts";
 import { markedRead } from "./chat-watch.ts";
 import type { ChatView } from "./follow-chat.ts";
 
@@ -11,9 +13,30 @@ export interface ChatOpening {
   unreadOpen: number;
 }
 
+/** Below every answer's ID, and below the 0 of a chat with none. */
+const noAnswer = -1;
+
+/**
+ * Whether `view` asks its person something that Home keeps counting until
+ * answered (core's `asks:<chat>`): an open `askQuestions` call (skipping
+ * trailing tool results and refused calls) or a turn parked on a web search
+ * or routine decision.
+ */
+const asksIn = ({
+  messages,
+  running,
+  waits,
+}: Pick<ChatView, "messages" | "running"> & Partial<Pick<ChatView, "waits">>) =>
+  pendingAsk(messages, running) !== undefined ||
+  (!running &&
+    (waits?.waiting.some(
+      ({ kind }) => kind === "webSearch" || kind === "routine"
+    ) ??
+      false));
+
 /**
  * Core clears the sidebar dot on every device. Mark through the newest
- * message shown on opening and when an answer ends, never past what this
+ * message shown on opening and when a turn ends, never past what this
  * tab has received. A hidden tab or a closed dock counts as a new opening
  * when the person comes back. Only mounting the conversation or opening
  * the dock again chooses a new scroll position.
@@ -23,16 +46,18 @@ export const useMarkRead = (
   view: Pick<
     ChatView,
     "messages" | "running" | "loaded" | "stale" | "resuming" | "seenUpTo"
-  >,
+  > &
+    Partial<Pick<ChatView, "waits">>,
   seen: boolean
 ): ChatOpening => {
   const core = useCore();
   const looking = useTabShown() && seen;
   const current = view.loaded && view.stale !== true && view.resuming !== true;
   const upTo = view.messages.at(-1)?.id;
+  const asks = asksIn(view);
   const answer = view.running
     ? undefined
-    : view.messages.findLast(({ role }) => role === "assistant")?.id;
+    : (view.messages.findLast(({ role }) => role === "assistant")?.id ?? 0);
   // The watch outlives the page and the open dock. Decide once with the
   // full opening snapshot, before the effect advances the read position.
   const [opening, setOpening] = useState<{
@@ -62,24 +87,39 @@ export const useMarkRead = (
       unreadOpen: unread ? opening.unreadOpen + 1 : opening.unreadOpen,
     });
   }
-  const marked = useRef<{ chatId: string; answer: number } | undefined>(
-    undefined
-  );
+  const marked = useRef<
+    { chatId: string; answer: number; upTo: number; asks: boolean } | undefined
+  >(undefined);
 
   useEffect(() => {
     if (!looking || !current || chatId === undefined || upTo === undefined) {
       marked.current = undefined;
       return;
     }
+    const same = marked.current?.chatId === chatId;
     if (
-      marked.current?.chatId === chatId &&
-      (answer === undefined || answer <= marked.current.answer)
+      same &&
+      marked.current !== undefined &&
+      (answer === undefined ||
+        (answer <= marked.current.answer && upTo <= marked.current.upTo))
     ) {
+      if (answer === undefined) {
+        // Its turn's end is news with no new answer too: it stopped short.
+        marked.current.answer = noAnswer;
+      }
+      if (asks) {
+        marked.current.asks = true;
+      }
       return;
     }
+    const opened = !same;
+    const answered =
+      same &&
+      marked.current?.asks === true &&
+      (!asks || upTo > marked.current.upTo);
     // A stored reply can still be part of a running turn. Mark it again
     // when the turn ends and core updates the sidebar.
-    marked.current = { chatId, answer: answer ?? 0 };
+    marked.current = { chatId, answer: answer ?? noAnswer, upTo, asks };
     void (async () => {
       try {
         const previous = await core.withSession(
@@ -88,10 +128,15 @@ export const useMarkRead = (
           { repeatable: true }
         );
         markedRead(core, chatId, Math.max(upTo, previous ?? 0));
+        if (answered || (opened && previous !== null && previous < upTo)) {
+          // Home may have counted what the person now sees here, or the
+          // question they answered, which it counts until then.
+          frameChanged();
+        }
       } catch {
         // Still unread on core. Try again on the next answer or opening.
       }
     })();
-  }, [answer, chatId, core, current, looking, upTo]);
+  }, [answer, asks, chatId, core, current, looking, upTo]);
   return { unread: opening.unread, unreadOpen: opening.unreadOpen };
 };
