@@ -10,6 +10,7 @@ import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { blueprintIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Routine } from "@grasp-os/shared/routines";
+import type { ChatSkill } from "@grasp-os/shared/skills";
 import type {
   Card,
   Input,
@@ -36,6 +37,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { act } from "react";
@@ -50,6 +52,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { useSaidBefore } from "../chat/chat-soul.ts";
 import { draftKeyOf } from "../chat/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
@@ -665,6 +668,12 @@ const FinnsBar = () => (
   />
 );
 
+/** What was said as a Soul was made, as its chat's page gets it. */
+const SaidThere = () => {
+  const { chatId } = useParams({ strict: false });
+  return useSaidBefore(chatId)?.map(({ words }) => <p key={words}>{words}</p>);
+};
+
 /** Teammates at `search`, over `core`, with what `waits` on the person if core says. */
 const open = async (
   { teammates }: Pick<ReturnType<typeof fakeCore>, "teammates">,
@@ -675,7 +684,7 @@ const open = async (
       list: () => Promise<ListedConnection[]>;
       catalog: () => Promise<OfferedCatalog>;
     };
-    skills?: { forChat: () => Promise<[]> };
+    skills?: { forChat: () => Promise<ChatSkill[]> };
   }
 ) => {
   const core = tabOn({
@@ -711,6 +720,7 @@ const open = async (
   const chats = createRoute({
     getParentRoute: () => shell,
     path: "/chats/$chatId",
+    component: SaidThere,
   });
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([page, chat, chats])]),
@@ -734,6 +744,8 @@ const open = async (
   });
   return {
     address: () => router.state.location.href,
+    /** What the browser's history keeps of where the person is. */
+    kept: () => JSON.stringify(router.history.location.state),
     go: async (to: string) => {
       await act(async () => {
         await router.navigate({ href: `/teammates${to}` });
@@ -805,6 +817,12 @@ const seeks = () =>
 const asksName = "What shall we call your new Soul?";
 const asksWay =
   "How do you do that today? Tell it as you would to a new colleague.";
+
+/** The heads of whoever speaks as a Soul is made. */
+const speakers = () => [
+  ...document.querySelectorAll<HTMLElement>("[role=log] button[aria-label]"),
+];
+const names = () => speakers().map((each) => each.getAttribute("aria-label"));
 
 describe("teammates", () => {
   beforeEach(() => {
@@ -2132,6 +2150,51 @@ describe("teammates", () => {
     expect(buttonsNamed("Details")).toStrictEqual([]);
   });
 
+  it("asks its owner whether to always do as they corrected it, does as they say, and takes a yes back", async () => {
+    const core = fakeCore();
+    const { threads: work } = core.teammates;
+    const line = {
+      draftId: idOf(1),
+      rule: "Greet people by saying hi.",
+      replaces: "Use a formal tone.",
+    };
+    let asks = true;
+    const answers: Input<"learn">[] = [];
+    const teammates = {
+      ...core.teammates,
+      threads: async (input: Input<"threads">) => ({
+        ...((await work?.(input)) ?? { items: [], next: null }),
+        ...(asks && input.state !== "closed" && { lesson: line }),
+      }),
+      learn: async (input: Input<"learn">) => {
+        await Promise.resolve();
+        answers.push(input);
+        asks = false;
+      },
+    };
+    await open({ teammates }, at1);
+    await until(() => {
+      expect(pageText()).toContain("Should Ada always do this?");
+    });
+    const asked = pageText();
+    await press("Yes, always");
+    await until(() => {
+      expect(pageText()).toContain("Ada does this from now on.");
+    });
+    await press("Undo");
+    await until(() => {
+      expect(pageText()).toContain("Ada won’t ask this again.");
+    });
+    const answer = { teammateId, generation: 1, ...line };
+
+    expect(asked).toContain(line.rule);
+    expect(asked).toContain(`In place of: ${line.replaces}`);
+    expect(answers).toStrictEqual([
+      { ...answer, keep: true },
+      { ...answer, keep: false },
+    ]);
+  });
+
   it("names nobody as who checks a request where its teammate has lost its owner", async () => {
     const core = fakeCore();
     const { ownerId: _, ...nobodys } = finn;
@@ -2285,6 +2348,29 @@ describe("teammates", () => {
     await until(() => {
       expect(namesOf(list)).toStrictEqual(["Ada"]);
     });
+  });
+
+  it("says what a Soul is to someone who has none", async () => {
+    const none = fakeCore();
+    none.teammates.list = async () => await Promise.resolve(listOf([]));
+    await open(none, "");
+    await until(() => {
+      expect(pageText()).toContain("A Soul is a teammate with one job");
+    });
+  });
+
+  it("has giving a Soul work come first on its page", async () => {
+    await open(fakeCore(), `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("Give Ada work");
+    });
+    const first = [...document.querySelectorAll("a")].find(
+      ({ textContent }) => textContent === "Give Ada work"
+    );
+    expect(first?.nextElementSibling?.textContent).toBe("Chat with Ada");
+    expect(first?.getAttribute("href")).toBe(
+      `/teammates?item=${teammateId}&view=work`
+    );
   });
 
   it("shows Get to know them for someone without a Soul of their own and exposes its list role", async () => {
@@ -2465,10 +2551,24 @@ describe("teammates", () => {
       on: true,
       lastChatId: null,
     });
-    const { address } = await open(core, `?item=${teammateId}`);
+    const skill = { version: 1, description: "How we do it." };
+    const { address } = await open(core, `?item=${teammateId}`, undefined, {
+      skills: {
+        forChat: async () =>
+          await Promise.resolve([
+            { ...skill, id: "1", scope: "grasp", name: "chat-research" },
+            { ...skill, id: "2", scope: "company", name: "handle-refunds" },
+            { ...skill, id: "3", scope: "person", name: "my-weekly-notes" },
+          ]),
+      },
+    });
     await until(() => {
       expect(pageText()).toContain("Morning inbox");
+      expect(pageText()).toContain("Handle refunds");
     });
+    expect(pageText()).toContain("My weekly notes");
+    expect(pageText()).not.toContain("Chat research");
+    expect(pageText()).toContain("Can do4");
     expect(namesOf("main h2, section h2")).toStrictEqual([
       "What Ada already knows",
       "What Ada can do",
@@ -2760,13 +2860,43 @@ describe("teammates", () => {
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
+  it("shows who says what by their head, and the name of who is pressed", async () => {
+    wantStillness();
+    const core = fakeCore();
+    core.teammates.create = async ({ name }) =>
+      await Promise.resolve({ ...profile, name });
+    await open(core, "?view=new");
+    expect(names()).toStrictEqual(["Stephen"]);
+    await act(async () => {
+      speakers()[0]?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(document.querySelector("[role=tooltip]")?.textContent).toBe(
+        "Stephen"
+      );
+    });
+    await say(asksName, "Mila");
+    await say(
+      "Mila, that’s a good name. What should Mila do for you?",
+      "Answer my mail"
+    );
+    await say(asksWay, "Short and warm");
+    await say("One last thing. When should Mila ask you first?", "About money");
+    await until(() => {
+      expect(names().at(-1)).toBe("Mila");
+    });
+    // Once for each time they speak: twice in a row is one turn.
+    expect(names().filter((name) => name === "Mila")).toHaveLength(1);
+  });
+
   it("goes on in the Soul's own chat, with what was written there until then", async () => {
     vi.useFakeTimers();
     wantStillness();
     const core = fakeCore();
     core.teammates.create = async ({ name }) =>
       await Promise.resolve({ ...profile, name });
-    const { address } = await open(core, "?view=new");
+    const { address, kept } = await open(core, "?view=new");
     await say(asksName, "Mila");
     await say(
       "Mila, that’s a good name. What should Mila do for you?",
@@ -2786,6 +2916,12 @@ describe("teammates", () => {
       expect(address()).toContain("/chats/");
     });
     const chatId = address().replace("/chats/", "");
+    // What was said stands there, and not in the history, which stays after a sign-out.
+    await until(() => {
+      expect(pageText()).toContain("Short and warm");
+    });
+    expect(kept()).toContain(chatId);
+    expect(kept()).not.toContain("Short and warm");
     expect(
       localStorage.getItem(draftKeyOf(person.userId, chatId, "chat"))
     ).toContain("Good morning");

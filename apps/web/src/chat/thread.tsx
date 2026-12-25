@@ -6,6 +6,7 @@ import type {
   ChatMessage,
   ChatPartial,
   ChatQueued,
+  ChatReading,
   ShownMention,
   ChatToolCall,
   ChatToolEvent,
@@ -121,7 +122,7 @@ import { quoteOf } from "./quote.ts";
 import { QuotedOver } from "./quoted.tsx";
 import { OwnReaction, ReactionPicker, useReaction } from "./reactions.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
-import { readingStyles } from "./reading.stylex.ts";
+import { readingStyles, speaking } from "./reading.stylex.ts";
 import { recoveredSteps } from "./recovered.ts";
 import { RoutineLine } from "./routine-request.tsx";
 import { SavedMemoryLine } from "./saved-memory.tsx";
@@ -135,6 +136,7 @@ import { pendingSoul, SoulCard, soulOf } from "./soul-card.tsx";
 import { SoulLine, SoulLineRoom } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
+import { Speaker } from "./speaker.tsx";
 import { StarterTip } from "./starter-tip.tsx";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
@@ -278,6 +280,11 @@ const styles = stylex.create({
   // In a chat with a Soul, a reaction stands half over its bubble, and a row
   // clips what sticks out of it: some of its room below goes above, and with
   // larger letters more, as the reaction grows with them.
+  // Beside the head of whoever says it.
+  said: {
+    marginInlineStart: speaking.room,
+    width: `calc(100% - ${speaking.room})`,
+  },
   talk: {
     marginBlockStart: `calc(1.5rem - ${space["4"]})`,
     marginBlockEnd: `calc(-1 * ${space["2"]})`,
@@ -563,6 +570,8 @@ interface StepContext {
   held: ReadonlyMap<string, HeldStatus>;
   /** The calls of the chat's code, oldest first, each under the code step that made it. */
   tools: readonly ChatToolEvent[];
+  /** How far the call that reads many files now is (`ChatUpdate.reading`). */
+  reading: ChatReading | undefined;
   /** Whether the agent is working on the chat now. */
   running: boolean;
 }
@@ -705,6 +714,17 @@ const useAnswerSteps = (): ((
   const { t } = useLingui();
   const summary = useToolSummary();
   const callStep = useCallStep();
+  /** What a call says as it runs: how far it is, where it tells. */
+  const goingOf = (
+    call: ChatToolCall,
+    reading: ChatReading | undefined
+  ): string => {
+    if (reading?.callId !== call.callId) {
+      return summary(call, false);
+    }
+    const { read, of: count } = reading;
+    return t`${read} of ${count} files read`;
+  };
   /** The line over the answer names a search by its first question; its step, by all of them. */
   const searching = (input: Record<string, unknown>): string => {
     const [query] = queriesOf(input);
@@ -730,6 +750,7 @@ const useAnswerSteps = (): ((
           const finished =
             stepFinished(status) || status === "failed" || status === "waiting";
           if (step.kind === "tool") {
+            const going = goingOf(step.call, context.reading);
             return {
               id: callId,
               ...((step.call.tool === "connectionsSearch" ||
@@ -738,8 +759,8 @@ const useAnswerSteps = (): ((
                 ? { connection: step.call.input.connection }
                 : {}),
               kind: toolKinds[step.call.tool] ?? "tool",
-              label: summary(step.call, finished),
-              active: summary(step.call, false),
+              label: finished ? summary(step.call, true) : going,
+              active: going,
               ...(step.call.tool === "webSearch"
                 ? { now: searching(step.call.input) }
                 : {}),
@@ -1725,7 +1746,21 @@ const AnswerBody = ({
       {/* One response carries the stopped announcement, even before any words. */}
       {text === "" && status === "stopped" ? words : null}
       {says === null || actions === undefined ? null : (
-        <TalkBubble actions={actions}>{says}</TalkBubble>
+        <TalkBubble
+          actions={actions}
+          speaker={
+            context.soul === undefined ? null : (
+              <Speaker
+                look={context.soul}
+                name={context.soul.name}
+                outside
+                speaking={turn.live}
+              />
+            )
+          }
+        >
+          {says}
+        </TalkBubble>
       )}
       {actions === undefined ? says : null}
       {/* What comes with it, each once the last word is out. */}
@@ -2263,7 +2298,7 @@ const AnswerRow = ({
       status={status}
       style={talks && styles.talk}
     >
-      <MessageContent>
+      <MessageContent style={talks && styles.said}>
         <TaskSteps live={turn.live} results={turn.results} />
         <AnswerSteps
           elsewhere={elsewhere}
@@ -2926,6 +2961,7 @@ export const ChatThread = ({
   checking = false,
   modelWait = null,
   tools = noTools,
+  reading,
   onRetry,
   onContinue,
   cutOffWhy,
@@ -2976,6 +3012,8 @@ export const ChatThread = ({
    * The calls the chat's code made: what it reads, while it reads it.
    */
   tools?: readonly ChatToolEvent[];
+  /** How far the call that reads many files now is (`ChatUpdate.reading`). */
+  reading?: ChatReading | undefined;
   /** Asks the last question again; none while it can't be asked again. */
   onRetry: (() => void) | undefined;
   /**
@@ -3098,6 +3136,7 @@ export const ChatThread = ({
     recovered,
     held,
     tools,
+    reading,
     worked,
     thinkingControl,
     readOnly,

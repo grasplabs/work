@@ -23,6 +23,8 @@ import type { Writer } from "./checking.tsx";
 import { useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
 import { Foot } from "./foot.tsx";
+import { useLesson } from "./lesson.tsx";
+import type { Asked } from "./lesson.tsx";
 import { look } from "./look-styles.ts";
 import { OnItsWay, useUnder } from "./on-its-way.tsx";
 import { Unread, usePages } from "./pages.tsx";
@@ -178,7 +180,7 @@ export const Desk = ({
 }: {
   teammate: OpenTeammate;
   /** What waits to be checked or is being written, the newest first. */
-  threads: Listed<Thread>;
+  threads: Listed<Thread> & { lesson?: Asked | undefined };
   /** What was finished or dismissed, the newest first. */
   closed: Listed<Thread>;
   you: string;
@@ -232,6 +234,7 @@ export const Desk = ({
     go
   );
   const said = useReady(threads, under);
+  const lesson = useLesson(teammate, first.lesson);
   const named = threads.find(({ draftId }) => draftId === draft);
   // The address names it, or nothing does: then the newest that waits is.
   const linked = draft !== undefined && named === undefined;
@@ -343,6 +346,11 @@ export const Desk = ({
                   />
                 </MessageScrollerItem>
               ))}
+              {lesson === null ? null : (
+                <MessageScrollerItem messageId="lesson" style={styles.item}>
+                  {lesson}
+                </MessageScrollerItem>
+              )}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton />

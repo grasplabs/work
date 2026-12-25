@@ -597,7 +597,7 @@ const saysDone = new RegExp(
 export interface Given {
   /** The company's own: its evidence, the playbook, what a person asked for and the files they added to a draft. */
   ours: readonly string[];
-  /** What was sent to it: the mail it answers. */
+  /** What was sent to it: the mail it answers, with its files. */
   mail: readonly string[];
   /** The files that came with that mail, by the same word. No sum is reckoned with what only they say: a list of any length holds every number, and then any sum would add up. */
   files?: readonly string[];

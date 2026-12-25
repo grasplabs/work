@@ -24,6 +24,7 @@ import { flushSync } from "react-dom";
 import { ChatBar, chatPill } from "../chat/chat-bar.tsx";
 import { boxOf, chatColumn, Foot, Standing } from "../chat/chat-body.tsx";
 import { chatLink } from "../chat/chat-link.ts";
+import { keepSaid } from "../chat/chat-soul.ts";
 import type { Said } from "../chat/chat-soul.ts";
 import { starting } from "../chat/chat-starts.ts";
 import { Composer } from "../chat/composer.tsx";
@@ -94,6 +95,10 @@ const styles = stylex.create({
     colorScheme: "dark",
     "--damsko-background": "#110f33",
     "--damsko-card": "#1a1842",
+    "--damsko-muted-foreground": "#a9a6cf",
+    // The send button while there is nothing to send.
+    "--damsko-mint-deep": "#cfcaf5",
+    "--damsko-bubble-tinted": "#2d2a63",
     "--damsko-primary": "#f0ecff",
     "--damsko-primary-hover": "#fff",
     "--damsko-primary-disabled": "rgb(240 236 255 / 14%)",
@@ -352,6 +357,7 @@ const STAYS = 3400;
 
 /** What a chat of its own begins with, for who made it: everything that was said, and what they were writing. */
 const useOwnChat = (you: string) => {
+  const core = useCore();
   const navigate = useNavigate();
   return async (soul: Profile, said: readonly Said[], text: string) => {
     const chatId = crypto.randomUUID();
@@ -363,10 +369,11 @@ const useOwnChat = (you: string) => {
     if (text !== "") {
       keepDraft(you, chatId, "chat", { text, mentions: [] });
     }
+    keepSaid(core, chatId, said);
     await navigate({
       ...chatLink(chatId),
       replace: true,
-      state: { chatWith: { chatId, soul, said } },
+      state: { chatWith: { chatId, soul } },
     });
   };
 };
@@ -975,6 +982,7 @@ const Talk = ({
                   by={by}
                   fresh
                   key={nth}
+                  lasts={by === "you" ? 0 : words.split(" ").length * PACE}
                   name={speakerOf(said, nth, name)}
                   soul={look}
                 >

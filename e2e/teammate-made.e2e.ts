@@ -113,7 +113,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await main.getByRole("link", { name: "Back to Ada" }).click();
   await expect(page).toHaveURL(/teammates\?item=tm_/u);
   await expect(main.getByText("When a date is asked for")).toBeVisible();
-  await main.getByRole("link", { name: "Give Ada one" }).click();
+  await main.getByRole("link", { name: "Give Ada work" }).click();
   await expect(
     main.getByRole("heading", { name: "What’s the first one?" })
   ).toBeVisible();
@@ -136,7 +136,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await main.getByRole("tab", { name: "Company" }).click();
   await main.getByLabel("Search Souls or people").fill("Ada");
   await main.getByRole("link", { name: "Ada", exact: true }).and(hers).click();
-  await main.getByRole("link", { name: "Give Ada one" }).click();
+  await main.getByRole("link", { name: "Give Ada work" }).click();
   await expect(field("To")).toHaveValue("buyer@example.com");
   await box.press("Enter");
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
