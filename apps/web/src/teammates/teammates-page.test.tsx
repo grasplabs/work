@@ -566,6 +566,10 @@ const namesOf = (selector: string): string[] =>
   [...document.querySelectorAll(selector)].map(
     (each) => each.getAttribute("aria-label") ?? each.textContent
   );
+const linksTo = (name: string): HTMLElement[] =>
+  [...document.querySelectorAll<HTMLElement>("h3 a")].filter(
+    ({ textContent }) => textContent === name
+  );
 const press = async (name: string): Promise<void> => {
   await act(async () => {
     buttonsNamed(name)[0]?.click();
@@ -2624,6 +2628,32 @@ describe("teammates", () => {
     });
   });
 
+  it("opens the chat with a Soul of the company's from its card and its line, as on the person's own list", async () => {
+    const core = fakeCore();
+    const theirs = ["Mila", "Otis", "Noor"].map((name, n) => another(n, name));
+    core.teammates.list = async () =>
+      await Promise.resolve(listOf([ada, finn, ...theirs]));
+    const { address, go } = await open(core, "?view=company", undefined, {
+      chats: { listForSubject: async () => await Promise.resolve([]) },
+    });
+    const opensAt = async (n: number) => {
+      await until(() => {
+        expect(linksTo("Finn")).toHaveLength(2);
+      });
+      act(() => {
+        linksTo("Finn")[n]?.click();
+      });
+      await until(() => {
+        expect(address()).toMatch(/^\/chats\//u);
+      });
+    };
+    await opensAt(0);
+    await go("?view=company");
+    await opensAt(1);
+
+    expect(address()).toMatch(/^\/chats\//u);
+  });
+
   it("says once what a Soul does: in the role someone wrote, or in its job's words", async () => {
     const core = fakeCore();
     const mira = { ...ada, teammateId: another(4, "Mira").teammateId };
@@ -2750,7 +2780,6 @@ describe("teammates", () => {
     });
     expect(pageText()).toContain("My weekly notes");
     expect(pageText()).not.toContain("Chat research");
-    expect(pageText()).toContain("Can do4");
     expect(namesOf("main h2, section h2")).toStrictEqual([
       "What Ada already knows",
       "What Ada can do",

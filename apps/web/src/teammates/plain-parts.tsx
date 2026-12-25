@@ -295,7 +295,13 @@ export const Part = ({
 };
 
 /** Somebody's own words, which may run long: their beginning first. */
-export const OwnWords = ({ children }: { children: string }) => {
+export const OwnWords = ({
+  small = false,
+  children,
+}: {
+  small?: boolean;
+  children: string;
+}) => {
   const { all, setAll, onScroll } = useFold();
   const long = children.length > 480 || children.split("\n").length > 6;
   return (
@@ -304,7 +310,9 @@ export const OwnWords = ({ children }: { children: string }) => {
         onScroll={onScroll}
         {...stylex.props(styles.own, long && !all && styles.short)}
       >
-        <PlaybookWords size="message">{children}</PlaybookWords>
+        <PlaybookWords size={small ? "sm" : "message"}>
+          {children}
+        </PlaybookWords>
       </div>
       {long && !all ? (
         <button

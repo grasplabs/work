@@ -13,7 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { canBeAsked, useChatWith } from "../chat/chat-soul.ts";
+import { useOpensChat } from "../chat/chat-soul.ts";
 import { folded } from "../folded.ts";
 import { useMinute } from "../use-minute.ts";
 import { ranWhen } from "../workflows/runs-view.ts";
@@ -23,7 +23,7 @@ import { LineUp } from "./line-up.tsx";
 import type { Standing } from "./line-up.tsx";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
-import { isGoing } from "./message.ts";
+import { isGoing, isReady } from "./message.ts";
 import { Unread } from "./pages.tsx";
 import { QuietRow, QuietRows, QuietSection, SeeAll } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";
@@ -58,10 +58,6 @@ export interface Waits {
   /** More wait than are listed. */
   more: boolean;
 }
-
-/** Whether it is the person's turn: written, and not on its way out. */
-const isReady = ({ draft }: TeammateDraftItem): boolean =>
-  draft.state === "review" && !isGoing(draft);
 
 const toDraft = ({ teammateId, draftId }: TeammateDraftItem["draft"]) =>
   ({
@@ -186,10 +182,10 @@ export const Overview = ({
   sought: string;
 }) => {
   const { t } = useLingui();
-  const { chatWith } = useChatWith();
+  const opens = useOpensChat();
   const jobs = useJobs();
   const stands = useRequestStands();
-  const ready = waiting.items.filter(isReady);
+  const ready = waiting.items.filter(({ draft }) => isReady(draft));
   const of = (teammate: Teammate) =>
     ready.filter(({ draft }) => draft.teammateId === teammate.teammateId);
   // What its job is, in more words; a role someone wrote says it itself.
@@ -200,13 +196,6 @@ export const Overview = ({
     .toReversed()
     .toSorted((a, b) => Math.sign(of(b).length) - Math.sign(of(a).length));
 
-  /** The chat with it; one that can't be asked anything leads to its page. */
-  const opens = (teammate: Teammate) =>
-    canBeAsked(teammate)
-      ? () => {
-          void chatWith(teammate);
-        }
-      : undefined;
   /** What it is doing, where there is something to say of it. */
   const doing = (teammate: Teammate): string | undefined => {
     const count = of(teammate).length;

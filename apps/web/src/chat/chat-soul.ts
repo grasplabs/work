@@ -192,3 +192,14 @@ export const useChatWith = () => {
   };
   return { busy, chatWith };
 };
+
+/** What a press on a Soul in a list does: its chat; nothing of its own where it can't be asked anything. */
+export const useOpensChat = () => {
+  const { chatWith } = useChatWith();
+  return (soul: Soul): (() => void) | undefined =>
+    canBeAsked(soul)
+      ? () => {
+          void chatWith(soul);
+        }
+      : undefined;
+};
