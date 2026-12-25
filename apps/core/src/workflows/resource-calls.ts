@@ -1,3 +1,4 @@
+import { fromBase64 } from "@grasp-os/runtime/connector";
 import { jsonSchemaOf } from "@grasp-os/runtime/host";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
@@ -5,7 +6,7 @@ import {
   attachmentsProperty,
 } from "@grasp-os/shared/connector-attachments";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
-import { fromBase64, sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { connectionIdSchema, permissionIdSchema } from "@grasp-os/shared/ids";

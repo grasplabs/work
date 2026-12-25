@@ -2107,8 +2107,11 @@ test("a save core refuses again after the renewal tells the person so, saves not
 
   await appPage.getByRole("button", { name: "Save", exact: true }).click();
 
+  // The message itself: a tenth of a second later the page has the same words again, for screen readers.
   await expect(
-    page.getByText("The file wasn't saved. Try again.")
+    page
+      .getByRole("region", { name: "Notifications" })
+      .getByText("The file wasn't saved. Try again.")
   ).toBeVisible();
   await expect(page.locator('iframe[sandbox="allow-downloads"]')).toHaveCount(
     0

@@ -32,6 +32,12 @@ export const fromBase64Url = (text: string): Uint8Array<ArrayBuffer> => {
   return fromBase64(text.replaceAll("-", "+").replaceAll("_", "/"));
 };
 
+const encoder = new TextEncoder();
+
+/** How many bytes `text` is in UTF-8. */
+export const utf8Bytes = (text: string): number =>
+  encoder.encode(text).byteLength;
+
 /** Bytes as lowercase hex. */
 export const toHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");

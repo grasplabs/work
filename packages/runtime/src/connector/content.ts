@@ -35,7 +35,7 @@ export const toBase64 = (bytes: Uint8Array): string => {
 };
 
 /** Bytes from base64, or from base64url as some APIs send it. */
-export const fromBase64 = (base64: string): Uint8Array =>
+export const fromBase64 = (base64: string): Uint8Array<ArrayBuffer> =>
   bytesOfBase64(base64.replaceAll("-", "+").replaceAll("_", "/"));
 
 /** Refuses content past the read limit. */
