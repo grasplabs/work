@@ -676,6 +676,28 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     expect(text).toContain("There is no mail in that message");
   });
 
+  it("is asked for by itself where another customer's stands under it, and nothing of either is written", async () => {
+    const ann = await member(idp);
+    const finn = await finnOf(ann, {});
+    const other =
+      "From: Tom Bakker <tom@other.example>\nSubject: Invoice 2231\n\nHi,\n\nCan I pay later?\n\nTom";
+    const both = await hasAnswered(ann, finn, [`${pasted}\n\n${other}`]);
+    const since = await hasAnswered(
+      ann,
+      finn,
+      [`${pasted}\n\n${other}`, "Yes, answer the first"],
+      { input: { earlier: true } }
+    );
+
+    for (const { isError, text, given } of [both, since]) {
+      expect({ isError, given: given() }).toStrictEqual({
+        isError: true,
+        given: [],
+      });
+      expect(text).toContain("That message holds another mail");
+    }
+  });
+
   it("goes to nobody yet where it has no head and names two addresses, and keeps what was said through a redraft", async () => {
     const ann = await member(idp);
     const finn = await finnOf(ann, {});

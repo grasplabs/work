@@ -17,6 +17,7 @@ import {
   addressIn,
   hasWords,
   holdsMail,
+  holdsOtherMail,
   pastedIn,
   subjectFrom,
 } from "@grasp-os/shared/pasted-mail";
@@ -306,6 +307,9 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
 // - A mail, or a file, has the reply go to somebody else: the tool takes no
 //   address. Core reads the one the mail gives of itself, and leaves it open
 //   where it can't tell. Nothing is sent from here: a person checks it.
+// - Two customers' mails in one message make one reply, and the first reads
+//   what the second wrote: nothing is written then, and the person is asked
+//   for one mail at a time (`holdsOtherMail`).
 // - A customer's words pass for a colleague's: only what stands clearly over
 //   the mail and asks for an answer to it is theirs (`pastedIn`). It steers
 //   the reply only where its person checks the teammate's drafts, and no
@@ -444,7 +448,7 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
       name: "teammateWrite",
       callers: ["model"],
       description:
-        "Writes your reply to a mail or a request the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Always use it when they paste a mail to answer, rather than writing the reply here: it follows your playbook, checks each fact and price, and keeps the draft. It takes the person's own message as they typed it, so give it none of the text. It sends nothing. Say then in a line where the draft waits, and never what it says: you haven't read it.",
+        "Writes your reply to a mail or a request the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Always use it when they paste a mail to answer, rather than writing the reply here: it follows your playbook, checks each fact and price, and keeps the draft. It takes the person's own message as they typed it, so give it none of the text. Where that message holds mails of more than one person that are no answers to each other, don't call it: say whose they are, and ask for each in a message of its own. It sends nothing. Say then in a line where the draft waits, and never what it says: you haven't read it.",
       parameters: obj({
         earlier: opt(
           bool({
@@ -528,6 +532,15 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
                   : "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it with its From and Subject lines.",
               };
             }
+            const ours = await addressesOf(env, person);
+            if (holdsOtherMail(found.mail, ours)) {
+              return {
+                ok: false,
+                reason: "teammate.two_mails",
+                message:
+                  "That message holds another mail beside the first, so nothing was written: a reply may never tell one customer what another wrote. Say whose mails you see, and ask the person to paste each in a message of its own, the one to answer first now.",
+              };
+            }
             if (!(await cameWith(env, scope, fileIds, found.questions))) {
               return {
                 ok: false,
@@ -546,8 +559,7 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
               throw teammateErrors.create("teammate.invalid");
             }
             const { own, subject, task } = parsed.data;
-            const to =
-              addressIn(found.mail, await addressesOf(env, person)) ?? null;
+            const to = addressIn(found.mail, ours) ?? null;
             const { draftId, existing } = await teammateObject(
               env,
               teammateId

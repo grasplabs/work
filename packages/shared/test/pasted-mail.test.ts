@@ -4,6 +4,7 @@ import {
   addressIn,
   hasWords,
   holdsMail,
+  holdsOtherMail,
   pastedIn,
   subjectFrom,
   withoutGaps,
@@ -260,6 +261,157 @@ describe("a mail under what a colleague says of it", () => {
     ["Op maandag schreef Jess\n<jess@old.example>:\nHallo", true],
   ])("in %j: %j", (text, holds) => {
     expect(holdsMail(text)).toBe(holds);
+  });
+});
+
+/** One mail as Outlook heads it. */
+const outlook = (from: string, to: string, subject: string, said: string) =>
+  `From: ${from}\nSent: Monday, 21 December 2026 09:14\nTo: ${to}\nSubject: ${subject}\n\n${said}`;
+const outlookNl = (from: string, to: string, subject: string, said: string) =>
+  `Van: ${from}\nVerzonden: maandag 21 december 2026 09:14\nAan: ${to}\nOnderwerp: ${subject}\n\n${said}`;
+/** One mail as Gmail has it on a screen. */
+const gmailScreen = (from: string, to: string, said: string) =>
+  `${from}\n\t\nMon, Dec 21, 9:14 AM (3 days ago)\n\t\n${to}\n\n${said}`;
+
+const noa = "Noa Smit <noa@buyer.example>";
+const tom = "Tom Bakker <tom@other.example>";
+const sales = "Sales <sales@acme.example>";
+const broken = outlook(noa, sales, "Broken chair", "Hi,\n\nIt broke.\n\nNoa");
+
+describe("another mail beside the one to answer", () => {
+  it.each([
+    ["one mail", broken],
+    [
+      "an answer over ours, from Gmail",
+      "From: Noa Smit <noa@buyer.example>\nDate: Mon, Dec 21, 2026 at 9:14 AM\nSubject: Re: Chair\nTo: <sales@acme.example>\n\nYes please.\n\nOn Mon, Dec 21, 2026 at 8:02 AM Sales <sales@acme.example> wrote:\n\n> A new one?",
+    ],
+    [
+      "an answer over ours, from Gmail in Dutch, its quote marks lost",
+      "Van: Noa Smit <noa@buyer.example>\nDate: ma 21 dec 2026 om 09:14\nSubject: Re: Stoel\nTo: <sales@acme.example>\n\nGraag.\n\nOp ma 21 dec 2026 om 08:02 schreef Sales <sales@acme.example>:\n\nEen nieuwe?",
+    ],
+    [
+      "one forwarded from Gmail",
+      "From: Noa Smit <noa@buyer.example>\nDate: Mon, Dec 21, 2026 at 9:14 AM\nSubject: Fwd: Your order\nTo: <sales@acme.example>\n\nWhere is it?\n\n---------- Forwarded message ---------\nFrom: Shop <no-reply@shop.example>\nDate: Sun, Dec 20, 2026 at 9:14 AM\nSubject: Your order\nTo: <info@buyer.example>\n\nOn its way.",
+    ],
+    [
+      "a talk on Gmail's screen",
+      `Broken chair\nInbox\n\n${gmailScreen(noa, "to me", "It broke.")}\n${gmailScreen("Ann Bos <ann@acme.example>", "to Noa", "A new one?")}\n${gmailScreen(noa, "to me", "Yes please.")}`,
+    ],
+    [
+      "three in a row, from Outlook",
+      `${outlook(noa, sales, "RE: Broken chair", "Yes please.")}\n\n${outlook(sales, noa, "RE: Broken chair", "A new one?")}\n\n${broken}`,
+    ],
+    [
+      "three in a row, from Outlook in Dutch, with names alone",
+      `${outlookNl("Smit, Noa", "Verkoop", "RE: Stoel", "Graag.")}\n\n${outlookNl("Verkoop", "Smit, Noa; Bos, Ann", "Antw: Stoel", "Een nieuwe?")}\n\n${outlookNl("Smit, Noa", "Verkoop", "Stoel", "Hij is stuk.")}`,
+    ],
+    [
+      "an answer over ours, from Outlook on the web",
+      `${outlook(noa, sales, "[EXTERN] Re: Broken chair", "Yes please.")}\n________________________________\n${outlook(sales, noa, "Re: Broken chair", "A new one?")}`,
+    ],
+    [
+      "words without a head over ours",
+      `Yes please.\n\n${outlook(sales, noa, "RE: Broken chair", "A new one?")}\n\n${broken}`,
+    ],
+    [
+      "an answer over ours, from Apple Mail",
+      "From: Noa Smit <noa@buyer.example>\nSubject: Re: Chair\nDate: 21 December 2026 at 09:14:08 CET\nTo: Sales <sales@acme.example>\n\nYes please.\n\nOn 21 Dec 2026, at 08:02, Sales <sales@acme.example> wrote:\n\nA new one?",
+    ],
+    [
+      "one forwarded from Apple Mail in Dutch",
+      "Van: Noa Smit <noa@buyer.example>\nOnderwerp: Fwd: Je bestelling\nDatum: 21 december 2026 om 09:14:08 CET\nAan: Sales <sales@acme.example>\n\nWaar blijft hij?\n\nBegin doorgestuurd bericht:\n\nVan: Winkel <no-reply@shop.example>\nOnderwerp: Je bestelling\nDatum: 20 december 2026 om 09:14:08 CET\nAan: info@buyer.example\n\nOnderweg.",
+    ],
+    [
+      "an answer our help desk put its number in",
+      `${outlook(noa, sales, "RE: Broken chair [#4411]", "Yes please.")}\n\n${broken}`,
+    ],
+    [
+      "one a colleague sent on from a shared address",
+      `${outlook("Ben <ben@acme.example>", "Ann <ann@acme.example>", "FW: Broken chair", "Yours?")}\n\n${broken}`,
+    ],
+    [
+      "ours without an answer, over theirs",
+      `${outlook("ann@acme.example", noa, "RE: Broken chair", "Any news?")}\n\n${outlook(noa, "ann@acme.example", "Broken chair", "It broke.")}`,
+    ],
+    [
+      "an order that has lines like a head",
+      `${broken}\n\nVan: Amsterdam\nAan: Utrecht\nDatum: 3 januari`,
+    ],
+  ])("isn't there in %s", (_, text) => {
+    expect(
+      [text, `Answer this one:\n\n${text}`].map((each) =>
+        holdsOtherMail(each, ["ann@acme.example"])
+      )
+    ).toStrictEqual([false, false]);
+  });
+
+  it.each([
+    [
+      "two customers, from Outlook",
+      `${broken}\n\n${outlook(tom, sales, "Invoice 2231", "Can I pay later?")}`,
+    ],
+    [
+      "two customers, from Outlook in Dutch, with names alone",
+      `${outlookNl("Noa Smit", "Verkoop", "Stoel", "Stuk.")}\n\n${outlookNl("Tom Bakker", "Verkoop", "Factuur", "Later betalen?")}`,
+    ],
+    [
+      "two customers who write about the same",
+      `${outlook(noa, sales, "Re: Reminder", "Paid.")}\n\n${outlook(tom, sales, "Re: Reminder", "I can't pay.")}`,
+    ],
+    [
+      "two customers, a character nobody sees before each line of the second",
+      `${broken}\n\n${outlook(tom, sales, "Invoice 2231", "Can I pay later?").replaceAll(/^/gmu, "\u200B")}`,
+    ],
+    [
+      "two customers, from Outlook in Spanish, with names alone",
+      "De: Noa Smit\nEnviado el: lunes, 21 de diciembre de 2026 9:14\nPara: Ventas\nAsunto: Silla\n\nRota.\n\nDe: Tom Bakker\nEnviado el: lunes, 21 de diciembre de 2026 9:20\nPara: Ventas\nAsunto: Factura\n\n¿Puedo pagar luego?",
+    ],
+    [
+      "a customer's under one sent on about the same",
+      `${outlook(noa, sales, "Fwd: Reminder", "Paid.")}\n\n${outlook(tom, sales, "Reminder", "I can't pay.")}`,
+    ],
+    [
+      "a customer's under ours to another, from an address we share",
+      `${outlook(sales, noa, "Reminder", "Will you pay?")}\n\n${outlook(tom, sales, "Re: Reminder", "I can't pay.")}`,
+    ],
+    [
+      "two customers without a subject, from Apple Mail",
+      `From: ${noa}\nDate: 21 December 2026 at 09:14:08 CET\nTo: ${sales}\n\nIt broke.\n\nFrom: ${tom}\nDate: 22 December 2026 at 09:14:08 CET\nTo: ${sales}\n\nCan I pay later?`,
+    ],
+    [
+      "two customers on Gmail's screen",
+      `${gmailScreen(noa, "to me", "It broke.")}\n\n${gmailScreen(tom, "aan mij", "Can I pay later?")}`,
+    ],
+    [
+      "a customer under a line somebody drew",
+      `${broken}\n\n--- and this one ---\n\n${outlook(tom, sales, "Invoice", "Can I pay later?")}`,
+    ],
+    [
+      "a customer under a talk with the first",
+      `${outlook(noa, sales, "RE: Broken chair", "Yes please.")}\n\n${outlook(sales, noa, "RE: Broken chair", "A new one?")}\n\n${outlook(tom, sales, "Invoice", "Can I pay later?")}`,
+    ],
+    [
+      "words without a head over ours, and what we wrote to another",
+      `Yes please.\n\n${outlook(sales, noa, "RE: Reminder", "A new one?")}\n\nI can't.\n\n${outlook(sales, tom, "RE: Reminder", "Will you pay?")}`,
+    ],
+    [
+      "words without a head over ours, from Gmail, and another customer's",
+      `Yes please.\n\nOn Mon, Dec 21, 2026 at 8:02 AM Sales <sales@acme.example> wrote:\n\n> A new one?\n\n${outlook(tom, sales, "Invoice", "Can I pay later?")}`,
+    ],
+    [
+      "two customers through one contact form",
+      `${outlook("Form <form@acme.example>", sales, "New message", "Noa: it broke.")}\n\n${outlook("Form <form@acme.example>", sales, "New message", "Tom: can I pay later?")}`,
+    ],
+    [
+      "what we wrote to another",
+      `${broken}\n\n${outlook("ann@acme.example", tom, "Broken chair", "Yours is fine.")}`,
+    ],
+  ])("is there in %s", (_, text) => {
+    expect(
+      [text, `Answer this one:\n\n${text}`].map((each) =>
+        holdsOtherMail(each, ["ann@acme.example"])
+      )
+    ).toStrictEqual([true, true]);
   });
 });
 
