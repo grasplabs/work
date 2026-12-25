@@ -842,7 +842,7 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
         [
           "From: =?iso-8859-1?Q?Zo=EB_Smit?= <noa@buyer.example>",
           "To: Sales <sales@acme.example>",
-          "Subject: =?iso-8859-1?Q?Offerte_caf=E9tafels_=28co=F6peratie=29?=",
+          "Subject: =?iso-8859-1?Q?RE:_Offerte_caf=E9tafels_=28co=F6peratie=29?=",
           "Date: Thu, 24 Dec 2026 09:12:00 +0000",
           'Content-Type: text/html; charset="iso-8859-1"',
           "Content-Transfer-Encoding: quoted-printable",
@@ -850,11 +850,11 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
           "",
           "<html><body><p>Beste Finn,</p><p>Wat kosten 20 caf=E9tafels?</p><hr><p><b>V=",
           "an:</b> Sales &lt;sales@acme.example&gt;<br><b>Verzonden:</b> woensdag 23 de=",
-          "cember 2026 09:00<br><b>Aan:</b> Jo &lt;jo@old.example&gt;<br><b>Onderwerp:</b=",
-          "> Oud</p></body></html>",
+          "cember 2026 09:00<br><b>Aan:</b> Zo=EB Smit &lt;noa@buyer.example&gt;<br><b>Ond=",
+          "erwerp:</b> Offerte caf=E9tafels (co=F6peratie)</p></body></html>",
         ].join("\r\n")
       ),
-      subject: "Offerte cafétafels (coöperatie)",
+      subject: "RE: Offerte cafétafels (coöperatie)",
       request: "Beste Finn,\nWat kosten 20 cafétafels?",
     },
   ])(
@@ -1006,7 +1006,22 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       { input: { earlier: true } }
     );
 
-    for (const { isError, text, given } of [both, since]) {
+    const asFile = await hasAnswered(ann, finn, ["Answer this"], {
+      file: {
+        name: "mails.pdf",
+        bytes: new Uint8Array(
+          pdfWithText(
+            `BT /F1 12 Tf 0 1900 Td 16 TL ${`${pasted}\n${other}`
+              .split("\n")
+              .map((words) => `(${words}) Tj T*`)
+              .join(" ")} ET`
+          )
+        ),
+      },
+      isMail: true,
+    });
+
+    for (const { isError, text, given } of [both, since, asFile]) {
       expect({ isError, given: given() }).toStrictEqual({
         isError: true,
         given: [],

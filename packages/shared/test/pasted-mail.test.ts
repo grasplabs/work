@@ -482,12 +482,20 @@ describe("a line break of any kind", () => {
       to: addressIn(asked),
       older: addressIn(["Please move my account.", "", ...old].join(end)),
       about: subjectFrom(asked),
+      folded: withoutHead(old.join(end)),
+      another: holdsOtherMail(
+        [...old, "", "From: tom@other.example", "Subject: Late", "", "Hi"].join(
+          end
+        )
+      ),
     }).toStrictEqual({
       theirs: { own: "", mail: theirs.join(end) },
       asked: { own: "Answer this one:", mail: old.join("\n") },
       to: "jess@old.example",
       older: undefined,
       about: "Prices",
+      folded: "From: jess@old.example\n\nHello",
+      another: true,
     });
   });
 });
@@ -649,6 +657,10 @@ describe("another mail beside the one to answer", () => {
     [
       "two customers, from Outlook in Spanish, with names alone",
       "De: Noa Smit\nEnviado el: lunes, 21 de diciembre de 2026 9:14\nPara: Ventas\nAsunto: Silla\n\nRota.\n\nDe: Tom Bakker\nEnviado el: lunes, 21 de diciembre de 2026 9:20\nPara: Ventas\nAsunto: Factura\n\n¿Puedo pagar luego?",
+    ],
+    [
+      "two customers as Gmail prints them",
+      `${noa} 24 December 2026 at 10:12\nTo: sales@acme.example\nIt broke.\n${tom} 24 December 2026 at 11:12\nTo: sales@acme.example\nCan I pay later?`,
     ],
     [
       "a customer's under one sent on about the same",

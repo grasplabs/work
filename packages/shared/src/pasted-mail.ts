@@ -460,8 +460,8 @@ const overSenderMax = 3;
  * may be the newest message: all of it stays.
  */
 export const mailOfFile = (text: string): string => {
-  const lines = text
-    .split(/\r?\n/u)
+  const lines = stripIgnorables(text, "emoji")
+    .split(lineBreak)
     .filter((line) => !/^## Page \d+$/u.test(line));
   const at = lines.findIndex((_, each) => isShown(lines, each));
   const over = lines.slice(0, Math.max(at, 0)).filter((line) => line !== "");
@@ -495,7 +495,7 @@ export const withoutGaps = (text: string): string =>
 
 /** `text` as its beginning is shown: of the head of a mail in it only whom it is from, so that what they wrote comes right after. */
 export const withoutHead = (text: string): string => {
-  const lines = text.split(/\r?\n/u);
+  const lines = stripIgnorables(text, "emoji").split(lineBreak);
   const at = mailAt(lines);
   const mail = at === -1 ? [] : lines.slice(at);
   const head = headIn(mail);
@@ -680,7 +680,9 @@ const shownHeadIn = ([first, ...under]: readonly Filled[]):
     return undefined;
   }
   const stop = under.findIndex(
-    ({ line }) => isShownSenderLine(line) || headLine.test(line)
+    ({ line }) =>
+      isShownSenderLine(line) ||
+      (headLine.test(line) && !shownRecipient.test(line))
   );
   const window = under.slice(0, stop === -1 ? 4 : Math.min(4, stop));
   const to = window.find(({ line }) => shownRecipient.test(line));
