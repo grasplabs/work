@@ -259,6 +259,9 @@ const cutOffKey = "cutOff";
 /** Whether what cut it off passes by itself (`TurnShown.passes`). */
 const passesKey = "passes";
 
+/** Set as its person allows something while a turn runs, until that turn is over (`allowedMeanwhile`). */
+const allowedMeanwhileKey = "allowedMeanwhile";
+
 /**
  * Why its last turn stopped short (`ChatHost.show`, `ChatState.stopped`),
  * kept beside `cutOffKey` through a restart so opening the chat later (a
@@ -4171,27 +4174,37 @@ export class AgentConversation {
   }
 
   /**
-   * How `personId`'s own chat goes on by itself once they allowed, at `at`
-   * (ms), what its agent asked for: on the model, effort and payer of its
-   * last turn. None where a turn went on since, or was stopped or cut off,
-   * where it waits on them for something else (a change it held, a question
-   * it asked back), and in a chat a routine or another Soul asked in, whose
-   * turn had limits this one wouldn't.
+   * How `personId`'s own chat goes on by itself once they allowed what its
+   * agent asked for, as the note sent as `noteId` tells it: on the model,
+   * effort and payer of its last turn. None where a turn read that note or
+   * was stopped or cut off, where it waits on them for something else (a
+   * change it held, a question it asked back), and in a chat a routine or
+   * another Soul asked in, whose turn had limits this one wouldn't. None
+   * either while a turn runs: its end asks again (`allowedMeanwhile`), as
+   * it may be past reading the note.
    */
   async goesOnWith(
     personId: string,
-    at: number
+    noteId: string
   ): Promise<
     Pick<Question, "model" | "effort" | "credential" | "viewing"> | undefined
   > {
     await this.ownChat(personId);
-    const last = await this.work(async (harness) => await harness.lastTaken());
+    if ((await this.settled()) === "running") {
+      this.#ctx.storage.kv.put(allowedMeanwhileKey, true);
+      return undefined;
+    }
+    const { last, note } = await this.work(async (harness) => ({
+      last: await harness.lastTaken(),
+      note: await harness.noteAt(noteId),
+    }));
     if (
       last === undefined ||
+      note === undefined ||
       isRoutineKey(last.question.key) ||
       isAskedKey(last.question.key) ||
       this.write.get() !== undefined ||
-      !(await this.transcript.restsSince(at))
+      !(await this.transcript.restsBefore(note))
     ) {
       return undefined;
     }
@@ -4203,6 +4216,12 @@ export class AgentConversation {
       credential:
         modelKey.credential === "personal" ? "personal" : "organization",
     };
+  }
+
+  /** Whether its person allowed something while the turn that just ended ran (`goesOnWith`): once each time, after that turn is over. */
+  async allowedMeanwhile(): Promise<boolean> {
+    await this.live?.ended.promise;
+    return this.#ctx.storage.kv.delete(allowedMeanwhileKey);
   }
 
   /**

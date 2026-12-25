@@ -654,17 +654,17 @@ export class ChatTranscript {
     };
   }
 
-  /** Whether the chat rests on an answer its agent finished by `at` (ms), with nothing said, asked back or stopped since. */
-  async restsSince(at: number): Promise<boolean> {
+  /** Whether the chat rests on an answer its agent finished before message `before`, with nothing said, asked back or stopped since. */
+  async restsBefore(before: number): Promise<boolean> {
     let rests = false;
     await this.#each(
       "descending",
       {},
-      ({ shown: { message } }) => {
+      ({ id, shown: { message } }) => {
         rests =
           message.role === "assistant" &&
           message.stopReason === "stop" &&
-          shownAt(message) <= at;
+          id < before;
         return false;
       },
       1

@@ -17,6 +17,7 @@ import {
   readResult,
   says,
   toolResults,
+  toldAllowed,
   toolStep,
 } from "./agent-chat.ts";
 import { connectionRequestsOf, stepIn, waitsOf } from "./chat-follow.ts";
@@ -219,10 +220,10 @@ describe("a part of the work another Soul does", slow, () => {
     await settled(there);
     // Allowed something there, the Soul doesn't go on by itself.
     const before = provider.requests.length;
-    await workspace(env, personalWorkspaceId(ann.userId)).goOnAllowed(
+    await toldAllowed(
+      workspace(env, personalWorkspaceId(ann.userId)),
       toFinn.id,
-      ann.userId,
-      { id: crypto.randomUUID(), at: Date.now() }
+      ann.userId
     );
     await settled(there);
     const wentOn = provider.requests.length - before;

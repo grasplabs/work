@@ -88,7 +88,12 @@ import { turnNotedEvent } from "./brain/origins.ts";
 import { askedBySchema, asksMost, asksOfSchema } from "./chat-ask-soul.ts";
 import type { AskedBy, SoulAsk } from "./chat-ask-soul.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
-import { allowedKeyPrefix, askedKeyPrefix, ownTurnOf } from "./chat-entries.ts";
+import {
+  allowedKeyPrefix,
+  askedKeyPrefix,
+  isAllowedKey,
+  ownTurnOf,
+} from "./chat-entries.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
 import type { TurnCapture } from "./chat-harness.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
@@ -384,7 +389,8 @@ const passesKeyPrefix = "passes:";
 const asksKeyPrefix = "asks:";
 
 /**
- * A chat with a teammate its person asked in, whose end they haven't seen,
+ * A chat with a teammate its person asked in, or allowed what lets it go
+ * on by itself (`goOnAllowed`), whose end they haven't seen,
  * or which asks them something still, as `awaited:<chat>`: what their Home
  * tells of (`teammateChatNews`). Never for a routine's question, whose
  * routine tells of it, nor for another chat's (chat-ask-soul.ts), which has
@@ -459,6 +465,10 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
  */
 const shownInGrasp = (personId: string) =>
   and(eq(chats.personId, personId), notDeleting);
+
+/** What the note of how connection request `id` was decided is sent as. */
+const connectionNoteOf = (id: string, decision: "granted" | "denied"): string =>
+  `connection:${id}:${decision}`;
 
 /** What core asks a chat's agent once its person allowed what it asked for (`Workspace.goOnAllowed`): fixed, with no word of anyone's in it. */
 const goOnAllowedText =
@@ -1223,7 +1233,7 @@ export class Workspace extends CoreObject {
         this.#keepRequest("send", key, chat.id);
       }
       this.#settledAsk(chat.id, asked, true);
-      if (ownTurnOf(key) === undefined) {
+      if (ownTurnOf(key) === undefined || isAllowedKey(key)) {
         this.#awaitedByPerson(chat);
       }
     } catch (error) {
@@ -4492,28 +4502,30 @@ export class Workspace extends CoreObject {
       decision === "granted"
         ? `The connection you asked for as "${name}" was granted, in this chat only: \`tools.connectionsCall({ connection: "${name}", … })\` works now.`
         : `The connection you asked for as "${name}" was denied: this chat can't use it. Don't ask for it again unless the person says so.`,
-      `connection:${id}:${decision}`
+      connectionNoteOf(id, decision)
     );
   }
 
   /**
    * Has the agent of `personId`'s own chat go on with their work, as they
-   * decided the last of what it asked for and allowed request `id`, at `at`
-   * (ms): one turn, once by that ID, asked by core and shown as nobody's
-   * words. It counts as one nobody is there for (`ownTurnOf`), and may
-   * change no more than the turn before it. Nothing starts while a turn
-   * runs, which reads the notice, nor where `goesOnWith` gives none; one
-   * that can't start says why in the chat, and what they allowed stands.
+   * decided the last of what it asked for and allowed request `id`: one
+   * turn, once by that ID, asked by core and shown as nobody's words. It
+   * counts as one nobody is there for (`ownTurnOf`), and may change no more
+   * than the turn before it. Nothing starts where `goesOnWith` gives none,
+   * as while a turn runs, which reads the notice or has this asked again
+   * as it ends; one that can't start says why in the chat, and what they
+   * allowed stands.
    */
   async goOnAllowed(
     chatId: unknown,
     personId: string,
-    { id, at }: { id: string; at: number }
+    id: string
   ): Promise<void> {
     const chat = this.#writableChat(chatId, personId);
     const as = await this.#toSession(
       chat.id,
-      async (session) => await session.goesOnWith(personId, at)
+      async (session) =>
+        await session.goesOnWith(personId, connectionNoteOf(id, "granted"))
     );
     if (as === undefined) {
       return;

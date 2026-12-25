@@ -26,9 +26,11 @@ import {
   codeStep,
   conversationIn,
   pausedReply,
+  model,
   personalChatsOf,
   decidedHeld,
   says,
+  toldAllowed,
   toolStep,
   turnEnded,
   waitingOne,
@@ -402,13 +404,8 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const answer = await turnEnded({ ...chats, chat });
     // Told again, as after a restart lost that it was, and the object put
     // away between.
-    const decided = { id, binding: planted, decision: "granted" as const };
     await evictDurableObject(chatObjectOf(chats.stub, chat.id));
-    await chats.stub.connectionDecided(chat.id, person.userId, decided);
-    await chats.stub.goOnAllowed(chat.id, person.userId, {
-      id,
-      at: Date.now(),
-    });
+    await toldAllowed(chats.stub, chat.id, person.userId, id, planted);
     await turnEnded({ ...chats, chat });
 
     const { messages } = await openedChat(
@@ -441,7 +438,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       found: await resultAt(chats.stub, chat.id, 1),
       told: last.split("was granted, in this chat only").length - 1,
       asked: last.split("allowed what you asked for").length - 1,
-      models: new Set(sent.map(({ model }) => model)).size,
+      models: new Set(sent.map((body) => body.model)).size,
       remembers: sent.map(({ tools }) =>
         tools.some(({ name }) => name === "remember")
       ),
@@ -572,6 +569,94 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       ),
       requests: chats.provider.requests.length,
     }).toStrictEqual({ answer: "Found it.", read: true, requests: 4 });
+  });
+
+  it.each([
+    {
+      name: "goes on once with both allowed while it wrote its last words",
+      presses: ["grantConnection", "grantConnection"] as const,
+      meanwhile: "nothing" as const,
+      wentOn: 1,
+      last: "Went on.",
+    },
+    {
+      name: "goes on where one was allowed and one turned down while it wrote its last words",
+      presses: ["grantConnection", "denyConnection"] as const,
+      meanwhile: "nothing" as const,
+      wentOn: 1,
+      last: "Went on.",
+    },
+    {
+      name: "starts nothing where both were turned down while it wrote its last words",
+      presses: ["denyConnection", "denyConnection"] as const,
+      meanwhile: "nothing" as const,
+      wentOn: 0,
+      last: "Both wait for you.",
+    },
+    {
+      name: "starts nothing where the person stopped the turn after they allowed it",
+      presses: ["grantConnection", "grantConnection"] as const,
+      meanwhile: "stops" as const,
+      wentOn: 0,
+      last: "",
+    },
+    {
+      name: "answers what the person typed after they allowed it, and starts nothing beside that",
+      presses: ["grantConnection", "grantConnection"] as const,
+      meanwhile: "types" as const,
+      wentOn: 1,
+      last: "Went on.",
+    },
+  ])("$name", async ({ presses, meanwhile, wentOn, last }) => {
+    const person = await signedInApi(idp, "user");
+    const mail = await personalMail(person.userId);
+    const words = pausedReply(says("Both wait for you."), 4);
+    const chats = await personalChatsOf(
+      person.userId,
+      asks(mail.id, "ONE"),
+      asks(mail.id, "TWO", ["mail.send"]),
+      words.reply,
+      says("Went on."),
+      says("Once too often.")
+    );
+    const { chat, ask } = await chats.newChat();
+    const asking = ask("Find the invoice.");
+    await words.reached;
+    const waiting = await connectionRequestsOf(person.api.chats, chat.id);
+    await Promise.all(
+      presses.map(async (press, at) => {
+        await person.api.chats[press](chat.id, waiting[at]?.id ?? "");
+      })
+    );
+    const before = chats.provider.requests.length;
+    if (meanwhile === "stops") {
+      await person.api.chats.cancel(chat.id);
+    } else if (meanwhile === "types") {
+      await person.api.chats.send(chat.id, { text: "Only this year.", model });
+    }
+    words.release();
+    await asking;
+    await vi.waitFor(
+      () => {
+        expect(chats.provider.requests).toHaveLength(before + wentOn);
+      },
+      { timeout: 10_000, interval: 20 }
+    );
+    // Time for one turn too many to begin.
+    await turnEnded({ ...chats, chat });
+    await scheduler.wait(300);
+    const answer = await turnEnded({ ...chats, chat });
+
+    const read = JSON.stringify(chats.provider.requests.at(-1)?.body);
+    expect({
+      answer,
+      requests: chats.provider.requests.length - before,
+      asked: read.includes("allowed what you asked for"),
+    }).toStrictEqual({
+      answer: last,
+      requests: wentOn,
+      asked: wentOn === 1 && meanwhile === "nothing",
+    });
   });
 
   it("sends nothing by an Allow, though the model does as a stranger's mail says: one card at a time, each naming who gets it", async () => {

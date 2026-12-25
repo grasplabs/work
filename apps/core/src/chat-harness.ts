@@ -3921,6 +3921,21 @@ export class ChatHarness {
     await this.#conversation.submit(noteOf(text, requestId), context);
   }
 
+  /** Where the note sent as `requestId` stands among the chat's messages, by the ID one there would have; none before pi placed it. */
+  async noteAt(requestId: string): Promise<number | undefined> {
+    const note = await this.#conversation.commit(
+      async (tx) =>
+        await tx.submissionByRequest(
+          this.#conversation.id,
+          `${noteRequestPrefix}${requestId}`
+        ),
+      context
+    );
+    return note?.type === "write" && note.entry !== undefined
+      ? messageIdOf(note.entry, 0)
+      : undefined;
+  }
+
   /**
    * Its holder says what became of write `id` (`outcome`), decided outside
    * the chat's object (its card, the Inbox, a Teams card: connect, or the

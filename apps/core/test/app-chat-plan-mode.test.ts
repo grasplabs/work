@@ -17,6 +17,7 @@ import {
   returnedOf,
   says,
   toolResults,
+  toldAllowed,
   toolStep,
   turnEnded,
 } from "./agent-chat.ts";
@@ -240,10 +241,7 @@ describe("an App's chat in Plan mode", { timeout: 120_000 }, () => {
       about: { kind: "app", id: app.id },
       planMode: true,
     });
-    await chats.stub.goOnAllowed(chat.id, builder.userId, {
-      id: crypto.randomUUID(),
-      at: Date.now(),
-    });
+    await toldAllowed(chats.stub, chat.id, builder.userId);
     await turnEnded({ ...chats, chat });
 
     const [wrote] = await toolResults(chats.stub, chat.id);

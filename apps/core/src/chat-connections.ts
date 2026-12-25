@@ -523,9 +523,10 @@ export const chatRequests = async (
  * Has `chat`'s agent go on by itself once its person `personId` decided the
  * last of what it asked for, and allowed any of it (`goOnAllowed`): by the
  * last they allowed, so two decided at once start one turn. Read after the
- * decision is stored. A failure is logged: the decision stands.
+ * decision is stored, and again as a turn ends in which they allowed any
+ * (chat-session.ts). A failure is logged: the decision stands.
  */
-const goOnOnceDecided = async (
+export const goOnOnceDecided = async (
   env: Env,
   personId: string,
   chat: ChatRef
@@ -544,12 +545,11 @@ const goOnOnceDecided = async (
     ) {
       return;
     }
-    const allowed = { id: last.id, at: last.grantedAt.getTime() };
     await callObject(async () => {
       await workspace(env, chat.workspaceId).goOnAllowed(
         chat.chatId,
         personId,
-        allowed
+        last.id
       );
     });
   } catch (error) {
