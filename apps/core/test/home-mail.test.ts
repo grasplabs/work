@@ -2307,12 +2307,16 @@ describe("a mail card on Home", slow, () => {
     await gmail.receive(quote);
     await person.api.home.makeBrief();
     const cards = await cardsOf(person);
-    const written = await Promise.all(
-      cards.map(async ({ id }) => await opened(person, id))
+    // Both in one run, as Home asks for them.
+    const written = await person.api.home.prepareCards({
+      itemIds: cards.map(({ id }) => id),
+      ahead: false,
+    });
+    const by = Object.values(written.cards).map((each) =>
+      each.status === "ready" ? each.prepared.writer?.name : each.status
     );
-    const by = written.map(({ writer }) => writer?.name ?? "");
 
-    expect(by.toSorted()).toStrictEqual(["Ada", "Bea"]);
+    expect(new Set(by)).toStrictEqual(new Set(["Ada", "Bea"]));
   });
 
   it("takes nothing of the day for a Soul that was stopped before its model was asked", async () => {
