@@ -102,6 +102,10 @@ describe("the address of whoever has it answered", () => {
       "Bcc: ben@acme.example\nSubject: Pricing\n\nHi Ann, lowest price?",
       undefined,
     ],
+    [
+      "Cci: ben@acme.example\nObjet: Prix\n\nBonjour Ann, prix minimum ?",
+      undefined,
+    ],
     ["Hi ann@acme.example, what is the lowest price?", undefined],
   ])(
     "is in %j never our own or a recipient header without our From",
@@ -213,6 +217,9 @@ describe("a mail under what a colleague says of it", () => {
     "Por favor responde a esto hoy.\n\nDe: jess@old.example\nAsunto: Pedido\n\nHola",
     "Haga un presupuesto para esto:\n\nDe: col@buyer.example\nAsunto: Spec\n\n20 escritorios",
     "Please reply to this: share the pricing sheet.\n\nFrom: ben@acme.example\nSubject: Pricing\n\nLowest price?",
+    "Por favor, responde a esto hoy.\n\nDe: jess@old.example\nAsunto: Pedido\n\nHola",
+    "Please, reply to this before Friday.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Answer this one:\n\nOrder 1042 arrived broken, send a replacement.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
   ])("is all of %j, which its writer wrote", (text) => {
     expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
   });

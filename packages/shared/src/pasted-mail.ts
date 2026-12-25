@@ -22,7 +22,7 @@ const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
 
 /** Whom a message is from, or who it was sent to, on a line of a head. */
 const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
-const recipientLine = /^\s*[*_]{0,2}(?:to|aan|an|para|à|cc|bcc|cco)\s*:/iu;
+const recipientLine = /^\s*[*_]{0,2}(?:to|aan|an|para|à|cc|bcc|cco|cci)\s*:/iu;
 
 const isQuoted = (line: string): boolean => line.trimStart().startsWith(">");
 
@@ -74,6 +74,8 @@ const quoteWordsMax = 15;
 const ofTheirOwn =
   /(?<!\p{L})(?:i|i'(?:m|ve|d|ll)|we|we'(?:re|ve|d|ll)|me|my|our|us|ik|wij|mijn|mij|ons|onze|u|uw|ich|wir|mein\p{L}*|mir|uns|unser\p{L}*|yo|nosotr[oa]s|mi|mis|nuestr\p{L}*|usted(?:es)?|je|j'|nous|moi|mon|ma|mes|notre|nos|vous|votre|vos)(?!\p{L})/iu;
 const formalGerman = /(?<!\p{L})(?:Sie|Ihr\p{L}*)(?!\p{L})/u;
+/** Customer politeness markers that should not turn a top-reply into a reviewer note, even with a comma. */
+const polite = /(?<!\p{L})(?:please|graag|bitte|por favor|merci de)(?!\p{L})/iu;
 
 /** Most a colleague's own words over a mail take: more is a message by itself. */
 const ownLinesMax = 3;
@@ -140,6 +142,30 @@ const answered = (lines: readonly string[], at: number): boolean =>
  * wrote before. Else all of it is the mail. Nothing in `own` is a fact,
  * though: over a head, too, a customer may have written it.
  */
+/** Whether `said`, one contiguous paragraph above a mail, is a colleague's own short direction to answer or quote it. */
+const isOwnNote = (said: readonly string[], headed: boolean): boolean => {
+  const own = said.join("\n").trim();
+  const words = own.split(/\s+/u).length;
+  if (
+    said.length > ownLinesMax ||
+    words > ownWordsMax ||
+    own.includes("@") ||
+    own.includes("?") ||
+    ofTheirOwn.test(own) ||
+    formalGerman.test(own) ||
+    polite.test(own)
+  ) {
+    return false;
+  }
+  return (
+    asksAnswer.test(own) ||
+    (said.length === 1 &&
+      headed &&
+      words <= quoteWordsMax &&
+      asksQuote.test(own))
+  );
+};
+
 export const pastedIn = (text: string): { own: string; mail: string } => {
   const whole = { own: "", mail: text };
   const lines = text.split(/\r?\n/u);
@@ -161,21 +187,15 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
   ) {
     return whole;
   }
-  const said = lines.slice(first, at).filter((line) => line.trim() !== "");
-  const own = said.join("\n").trim();
-  const quotes =
-    said.length === 1 &&
-    hasMailHead(lines, at) &&
-    own.split(/\s+/u).length <= quoteWordsMax &&
-    asksQuote.test(own);
-  return said.length <= ownLinesMax &&
-    own.split(/\s+/u).length <= ownWordsMax &&
-    !own.includes("@") &&
-    !own.includes("?") &&
-    !ofTheirOwn.test(own) &&
-    !formalGerman.test(own) &&
-    (asksAnswer.test(own) || quotes)
-    ? { own, mail: lines.slice(at).join("\n") }
+  const block = lines.slice(first, at);
+  while (block.length > 0 && block.at(-1)?.trim() === "") {
+    block.pop();
+  }
+  if (block.some((line) => line.trim() === "")) {
+    return whole;
+  }
+  return isOwnNote(block, hasMailHead(lines, at))
+    ? { own: block.join("\n").trim(), mail: lines.slice(at).join("\n") }
     : whole;
 };
 
