@@ -290,26 +290,25 @@ const resizedTo = async (across: number, card?: number): Promise<void> => {
 const shelfAway = () =>
   document.querySelector("h1")?.closest("[inert]") !== null;
 
+/** The opened source's panel, if any: none as it closes, on its way out. */
+const openedPanel = (): Element | null => {
+  const opened = document.querySelector("[data-slot=side-panel]");
+  return opened?.closest("[inert]") === null ? opened : null;
+};
+
 /** Where the opened source stands: beside the page, in the card in the shelf's place, in a sheet over it, or nowhere. */
 const placed = (): "beside" | "card" | "sheet" | "none" => {
-  if (
-    document.querySelector(
-      "[data-slot=app-shell-page-panel] [data-slot=side-panel]"
-    ) !== null
-  ) {
+  const opened = openedPanel();
+  if (opened === null) {
+    return "none";
+  }
+  if (opened.closest("[data-slot=app-shell-page-panel]") !== null) {
     return "beside";
   }
-  if (
-    document.querySelector(
-      "[data-slot=app-shell-page-in-card] [data-slot=side-panel]"
-    ) !== null
-  ) {
+  if (opened.closest("[data-slot=app-shell-page-in-card]") !== null) {
     return "card";
   }
-  return document.querySelector('[role="dialog"] [data-slot=side-panel]') ===
-    null
-    ? "none"
-    : "sheet";
+  return opened.closest('[role="dialog"]') === null ? "none" : "sheet";
 };
 
 /**
@@ -1048,8 +1047,7 @@ const search = async (question: string): Promise<void> => {
 };
 
 /** The text of the opened source's panel. */
-const panel = (): string =>
-  document.querySelector("[data-slot=side-panel]")?.textContent ?? "";
+const panel = (): string => openedPanel()?.textContent ?? "";
 
 /** The open-version action of the search result whose source is titled `title`. */
 const resultButton = (title: string): HTMLButtonElement | null | undefined =>

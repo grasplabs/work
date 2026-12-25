@@ -1,3 +1,4 @@
+import { holdsKind } from "../common/descriptor-children.ts";
 import { descriptorOf } from "../common/sealed-descriptors.ts";
 import type {
   ValueDescriptor,
@@ -15,22 +16,8 @@ export interface CatalogAction {
 const byName = <Value>(map: ReadonlyMap<string, Value>): [string, Value][] =>
   [...map].toSorted(([a], [b]) => (a < b ? -1 : 1));
 
-/** Whether a value holds free-form JSON anywhere. */
-const holdsJson = (descriptor: ValueDescriptor): boolean => {
-  if (descriptor.kind === "json") {
-    return true;
-  }
-  if (descriptor.kind === "object") {
-    return Object.values(descriptor.fields).some(holdsJson);
-  }
-  if (descriptor.kind === "array") {
-    return holdsJson(descriptor.item);
-  }
-  if (descriptor.kind === "record") {
-    return holdsJson(descriptor.value);
-  }
-  return descriptor.kind === "union" && descriptor.members.some(holdsJson);
-};
+/** Free-form JSON. */
+const json: ReadonlySet<ValueDescriptor["kind"]> = new Set(["json"]);
 
 /**
  * The SDK's connector catalog (`connector-catalog.gen.ts`): the type of
@@ -53,7 +40,8 @@ export const connectorCatalogSource = (
   const imports = [...catalog.values()].some((actions) =>
     [...actions.values()].some(
       ({ input, output }) =>
-        holdsJson(descriptorOf(input)) || holdsJson(descriptorOf(output))
+        holdsKind(descriptorOf(input), json) ||
+        holdsKind(descriptorOf(output), json)
     )
   )
     ? 'import type { JsonValue } from "../common/value-descriptor.ts";\n\n'

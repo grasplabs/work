@@ -94,7 +94,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.name_unreleasable":
     "Only a deleted workflow's name can be freed up.",
   "workflow.name_pinned":
-    "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.",
+    "This name is still used by a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.",
   "workflow.name_busy":
     "Something kept changing while the name was being freed up. Try again in a moment.",
   "workflow.definition_invalid":
@@ -104,7 +104,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.version_not_live":
     "Only the published version of a workflow can be started.",
   "workflow.resource_bound":
-    "This workflow can't be deleted: another workflow or a trigger still uses it.",
+    "This workflow can't be deleted: a trigger, an App or a run still uses it.",
   "workflow.resource_busy":
     "Something changed this workflow while it was being deleted. Try again.",
   "workflow.resource_limit":
@@ -804,7 +804,7 @@ export interface WorkflowVersionBinding {
   kind: CatalogBindingKind;
   /** The contract key the definition named. */
   contractId: string;
-  /** The target version's contract hash. */
+  /** The catalog contract's fingerprint. */
   fingerprint: string;
 }
 
@@ -880,11 +880,15 @@ export interface WorkflowResourceVersion {
   /**
    * Why the version is refused, when it is: an earlier platform release
    * published it, in a format this one doesn't read (`version.outdated`),
-   * and it is to be published again. It
-   * never runs, starts, is reviewed or exported, so nothing of its build
-   * is shown.
+   * and it is to be published again; or what it stores is damaged
+   * (`workflow.version_corrupt`). It never runs, starts, is reviewed or
+   * exported, so nothing of its build is shown. A list checks the
+   * definition of the live version only; an older one's when it is opened.
    */
-  refused?: { code: "version.outdated"; message: string };
+  refused?: {
+    code: "version.outdated" | "workflow.version_corrupt";
+    message: string;
+  };
   author: string;
   createdAt: string;
 }
@@ -1323,8 +1327,8 @@ export interface WorkflowResourcesApi {
   /**
    * Releases the name of a deleted workflow, so a new workflow may take
    * it; for the organization's admins. Refused while anything still names
-   * a version of it (`workflow.name_pinned`). Its old contract keys stay
-   * unanswered: no workflow publishes a version it published.
+   * a version of it (`workflow.name_pinned`). No workflow then
+   * publishes a version it published.
    */
   releaseName: (name: string) => Promise<void>;
   /**

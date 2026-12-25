@@ -231,18 +231,6 @@ const storedEntry = async (
   return parsed.data;
 };
 
-/**
- * The secrets generation the router's map has for `hostname`, which the
- * router derives the secret it sends core from; null when it has none.
- */
-export const mappedGeneration = async (
-  hosts: RouterHosts,
-  hostname: string
-): Promise<number | null> => {
-  const entry = await storedEntry(hosts, routerHostKey(hostname));
-  return entry?.generation ?? null;
-};
-
 /** Throws unless `current` may be replaced by `entry`. */
 const checkReplaceable = (
   key: string,

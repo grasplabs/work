@@ -47,9 +47,9 @@
  * late write of its own, never leave it naming a lost id. No other
  * manifest is read: past a listing page per 1,000 releases of the month,
  * a publish asks the same of the bucket however many releases it holds.
- * It publishes only while the commit is main's head (--head, which CI
- * asks GitHub for right before): a re-run of a push main has moved past
- * publishes nothing, rather than an older commit under a newer id.
+ * It publishes only while the commit is the newest staging was given
+ * (--head, from newest-on-staging.sh right before): a re-run of an older
+ * push publishes nothing, rather than an older commit under a newer id.
  * Without it (Promote release) the release keeps the id it has.
  *
  * With --dry-run it verifies the release and says what it would upload,
@@ -84,9 +84,9 @@ import {
 } from "@grasp-os/shared/release-id";
 import { z } from "zod";
 
-import { stampReleaseId } from "./assign-lib.ts";
 import { REQUESTS_AT_ONCE, releasesBucketFromEnv } from "./bucket-lib.ts";
 import type { ReleasesBucket } from "./bucket-lib.ts";
+import { stableStringify } from "./hash-lib.ts";
 import { verifyRelease } from "./manifest-lib.ts";
 
 const HTTP_NOT_FOUND = 404;
@@ -109,7 +109,9 @@ if (args.release === undefined) {
   throw new Error("--release <dir> is required");
 }
 if (args["assign-id"] && !args["dry-run"] && args.head === undefined) {
-  throw new Error("--assign-id needs --head <main's head commit>");
+  throw new Error(
+    "--assign-id needs --head <the newest commit staging was given>"
+  );
 }
 const releaseDir = path.resolve(args.release);
 
@@ -534,7 +536,11 @@ const publishWithNextId = async (
   for (let attempt = 1; attempt <= MAX_ID_ATTEMPTS; attempt += 1) {
     const id = nextReleaseId(taken, now);
     taken.add(id);
-    const stamped = stampReleaseId(manifestBytes, id);
+    // The manifest as release `id`'s, written as the build writes it: only
+    // its id changes, from the local one it was built under (`dev-<time>`).
+    const stamped = Buffer.from(
+      stableStringify({ ...manifest, releaseId: id })
+    );
     const published = manifestKey(id);
     // The marker first, so the commit's manifest is only ever at the id
     // its marker names.
@@ -549,7 +555,7 @@ const publishWithNextId = async (
     markerTag = named.etag;
     // GitHub's proof for these bytes, before the manifest that claims the
     // id: a lost claim leaves it vouching for a manifest nobody publishes.
-    const manifestSha256 = sha256Hex(stamped.manifestBytes);
+    const manifestSha256 = sha256Hex(stamped);
     // oxlint-disable-next-line no-await-in-loop -- one id at a time, until one is ours
     const proof = await requestProof(manifestSha256);
     // oxlint-disable-next-line no-await-in-loop -- one id at a time, until one is ours
@@ -559,12 +565,8 @@ const publishWithNextId = async (
     // answer, or a build of the same commit, whose bytes may differ.
     const claimed =
       // oxlint-disable-next-line no-await-in-loop -- one id at a time, until one is ours
-      (await putIfAbsent(
-        bucket,
-        published,
-        stamped.manifestBytes,
-        "application/json"
-      )) === undefined ||
+      (await putIfAbsent(bucket, published, stamped, "application/json")) ===
+        undefined ||
       // oxlint-disable-next-line no-await-in-loop -- only when the id was taken
       (await isThisCommits(bucket, id));
     if (claimed) {
@@ -585,10 +587,10 @@ if (args["dry-run"]) {
       : `Dry run: release ${manifest.releaseId} verified; would upload whichever of its ${blobs.size} blobs R2 lacks, then ${manifestKey(manifest.releaseId)}`
   );
 } else if (args["assign-id"] && args.head !== manifest.commit) {
-  // Main has moved on since this run started: the newer push publishes
-  // its own release, which carries this commit's changes.
+  // Staging was given a newer commit, whose release carries this
+  // commit's changes.
   console.info(
-    `::notice::Not publishing ${manifest.commit}: main's head is ${String(args.head)} now, which publishes its own release`
+    `::notice::Not publishing ${manifest.commit}: staging was given ${String(args.head)}, which is newer`
   );
 } else {
   const bucket = releasesBucketFromEnv();

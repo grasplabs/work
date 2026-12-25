@@ -1014,10 +1014,24 @@ const teamSecrets = async () => {
       }
     ),
     {
-      "server/notes.ts": (secretFiles.files["server/notes.ts"] ?? "").replace(
+      "server/notes.ts": `${(
+        secretFiles.files["server/notes.ts"] ?? ""
+      ).replace(
         "export const tell = mutation({\n  args: { text: v.string() },",
         "export const tell = mutation({\n  args: { text: v.string(), team: v.string() },"
-      ),
+      )}
+export const newest = query({
+  args: {},
+  returns: v.string(),
+  handler: async (ctx) => {
+    const [secret] = await ctx.db.query("secrets").take(1);
+    if (secret === undefined) {
+      throw new AppError("secrets.none", "There are no secrets yet.");
+    }
+    return secret.text;
+  },
+});
+`,
     }
   );
   const opened = await openedApp(teamFiles);
@@ -1058,7 +1072,11 @@ const teamSecrets = async () => {
     opened.release,
     "notes.tell"
   );
-  return { opened, member, sales, support, memberFrame, secrets, tell };
+  const newest = referenceTo<Record<never, never>, string, "query">(
+    opened.release,
+    "notes.newest"
+  );
+  return { opened, member, sales, support, memberFrame, secrets, newest, tell };
 };
 
 /**
@@ -1124,6 +1142,34 @@ describe("live queries and a person's teams", { timeout: 180_000 }, () => {
         JSON.stringify(result).includes("Sales news")
       )
     ).toStrictEqual([false, true]);
+  });
+
+  it("pushes an error once, not again for each row the person's teams don't read", async () => {
+    const { opened, sales, support, memberFrame, newest, tell } =
+      await teamSecrets();
+    const received: Push[] = [];
+    await frameWatch(memberFrame, requestOf(newest, {}), (push: unknown) => {
+      received.push(pushSchema.parse(push));
+    });
+    await eventually(() => {
+      expect(received).toHaveLength(1);
+    });
+
+    const readAgain = await nextRead(opened);
+    const { client } = clientFor(opened.frame);
+    await client.mutation(tell, { text: "Support only", team: support });
+    await readAgain();
+    await client.mutation(tell, { text: "Sales news", team: sales });
+    await eventually(() => {
+      expect(received.at(-1)?.result).toStrictEqual({
+        ok: true,
+        value: "Sales news",
+      });
+    });
+
+    expect(
+      received.map(({ result }) => (result.ok ? "ok" : result.error.code))
+    ).toStrictEqual(["secrets.none", "ok"]);
   });
 
   it("never pushes what was read under a team the person has left, even a result that waited", async () => {

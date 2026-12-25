@@ -14,7 +14,6 @@ import type {
   PendingActionsApi,
   UnknownOutcomesApi,
 } from "./connect.ts";
-import type { DataPolicyApi } from "./data-policy.ts";
 import type { DecisionsApi } from "./decisions.ts";
 import type { DependenciesApi } from "./dependencies.ts";
 import type { DirectoryGroupsApi } from "./directory.ts";
@@ -26,7 +25,6 @@ import type { InterviewApi } from "./interview-links.ts";
 import type { MembersApi } from "./members.ts";
 import type { ModelsApi } from "./models.ts";
 import type { NotificationsApi } from "./notifications.ts";
-import type { OnboardingGateApi } from "./onboarding-gate.ts";
 import type { OnboardingApi } from "./onboarding.ts";
 import type { OpportunitiesApi } from "./opportunities.ts";
 import type { OrgSettingsApi } from "./org-settings.ts";
@@ -105,18 +103,6 @@ export interface SessionApi {
    * themselves; never a guest.
    */
   setBackdrop: (backdrop: BackdropKind) => Promise<void>;
-  /**
-   * Whether live transcription is set up for this deployment right now, so
-   * a page offers dictation only where core would listen
-   * (`GET /api/transcription`, @grasp-os/shared/voice): `false` where a
-   * dictation would be refused as `transcription.unavailable`. Every
-   * member reads it; it names no provider, model or key. It says nothing
-   * of the person's own minutes a day, which a dictation still answers
-   * with `transcription.limited`. Refused with `model.failed` while core
-   * can't read how its AI is set up: that is not `false`, and a page that
-   * gets it leaves the microphone in.
-   */
-  dictationSetUp: () => Promise<boolean>;
   /**
    * The person's chats with the organization's agent: their list, questions,
    * and each chat's messages as they stream in.
@@ -219,8 +205,6 @@ export interface SessionApi {
   readonly dependencies: DependenciesApi;
   /** Apps' pages: their builds, their servers and their error logs. */
   readonly pages: PagesApi;
-  /** What an App's data is to code Grasp didn't serve. */
-  readonly dataPolicy: DataPolicyApi;
   /** The organization's members: offboarding. Admins only. */
   readonly members: MembersApi;
   /** The directory's groups, mapped to teams. Admins only. */
@@ -236,11 +220,11 @@ export interface SessionApi {
    */
   readonly orgSettings: OrgSettingsApi;
   /**
-   * Stephen's requests outside Grasp: his week and this month's billed
-   * requests. Owners and admins only.
+   * Stephen's requests outside Grasp: his week. Owners and admins
+   * only.
    */
   readonly stephenRequests: StephenRequestsApi;
-  /** The audit log: search, export and chain verification. Admins only. */
+  /** The audit log: search and chain verification. Admins only. */
   readonly audit: AuditApi;
   /**
    * The model gateway's settings, which Grasp sets for the client, and this
@@ -270,8 +254,6 @@ export interface SessionApi {
    * anyone's words. Anyone signed in can check whether it is behind them.
    */
   readonly onboarding: OnboardingApi;
-  /** Whether the company may come in yet: Grasp's go. */
-  readonly onboardingGate: OnboardingGateApi;
 }
 
 /**

@@ -40,10 +40,11 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 //   approved per version, as catalog bindings. A mutation may still
 //   start the workflows the App holds a grant to start, or notify
 //   people, as the App does for anyone using it: on the App's own
-//   grants, which the data policy follows (data-policy.ts). A request or grant on an
-//   action is refused (app-function-bindings.ts, `requireAppFunction`),
-//   a publish turning a bound function into one is refused as a break,
-//   and a call that resolves to one anyway is refused before it runs.
+//   grants, which what it may hold follows (reach-widened.ts). A request or
+//   grant on an action is refused (app-function-bindings.ts,
+//   `requireAppFunction`), a publish turning a bound function into one is
+//   refused as a break, and a call that resolves to one anyway is refused
+//   before it runs.
 // - A later version of the workflow calling the function otherwise. The
 //   grant is the approval: it names one query or mutation of one App,
 //   for the `call` action, and is the workflow's, not one version's, so a
@@ -94,8 +95,8 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 //   for, under the App's own row rules and role access: they need a role
 //   in the App, checked before anything else of the App is touched. What
 //   the App's data
-//   reaches through the workflow, and the workflow's through the App, the
-//   data policy follows (data-policy.ts).
+//   reaches through the workflow, and the workflow's through the App,
+//   provenance follows (app-provenance.ts, reach-widened.ts).
 // - A team's Brain content reaching a run (GRA-1842). An App whose grant
 //   to read the Brain names teams may hold what only those teams may
 //   read; whoever follows a run isn't checked against that. So such an

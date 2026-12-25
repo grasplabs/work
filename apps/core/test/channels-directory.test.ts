@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { ChannelMessage } from "../src/channels/door.ts";
 import { says } from "./agent-chat.ts";
 import {
   connectedDirectory,
@@ -20,8 +21,12 @@ import {
   whoami,
 } from "./sign-in.ts";
 import {
+  handTo,
   kept,
+  mentionIn,
   messageFrom,
+  newGroup,
+  onGroupRoster,
   onRoster,
   post,
   reached,
@@ -119,6 +124,50 @@ describe("someone the directory holds", setUpTime, () => {
         },
       ],
     });
+  });
+
+  it("is answered on their first mention in a group chat, where nobody the directory holds is an outsider", async () => {
+    const [daan, lisa] = [crypto.randomUUID(), crypto.randomUUID()];
+    await directoryWith(
+      [directoryUser({ id: daan }), directoryUser({ id: lisa })],
+      "Hello Daan."
+    );
+    const people = { daan: teamsPerson(daan), lisa: teamsPerson(lisa) };
+    // Daan is a member by now, who never signed in; Lisa is one with this.
+    await post(messageFrom(people.daan, { text: "Hi" }));
+    const group = newGroup();
+    await onGroupRoster(group, [
+      { person: people.daan },
+      { person: people.lisa },
+    ]);
+    const handed: Pick<ChannelMessage, "userId" | "place">[] = [];
+    await handTo(
+      mentionIn(people.lisa, group, "What's new?"),
+      async ({ userId, place }) => {
+        handed.push({ userId, place });
+        await Promise.resolve();
+      }
+    );
+
+    const [made, asked] = [await usersWith(daan), await usersWith(lisa)];
+    const members = [...made, ...asked].map(({ userId }) => userId);
+    const [first] = handed;
+    expect({
+      times: handed.length,
+      userId: first?.userId,
+      members:
+        first?.place.kind === "direct"
+          ? null
+          : first?.place.audience.members.toSorted(),
+      outsiders:
+        first?.place.kind === "direct" ? null : first?.place.audience.outsiders,
+    }).toStrictEqual({
+      times: 1,
+      userId: asked[0]?.userId,
+      members: members.toSorted(),
+      outsiders: false,
+    });
+    expect(members).toHaveLength(2);
   });
 
   it("is that same member from their first Microsoft sign-in on, with their own address", async () => {
