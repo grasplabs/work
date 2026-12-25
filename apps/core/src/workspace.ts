@@ -7,7 +7,7 @@ import type {
 } from "@grasp-os/shared/audit";
 import { chatListPage, chatMakeKinds } from "@grasp-os/shared/chat";
 import type {
-  ChatListOptions,
+  SubjectChatsOptions,
   ChatListUpdate,
   ChatMake,
   ChatStart,
@@ -410,7 +410,8 @@ const asksOfKeyPrefix = "asksOf:";
 
 /**
  * A chat with a teammate its person asked something in themselves, as
- * `taken:<chat>`: it is theirs from then on, so no routine goes on with it.
+ * `taken:<chat>`: it is theirs from then on, so no routine goes on with it,
+ * and a press on the teammate leads to it (`chats` with `asked`).
  */
 const takenKeyPrefix = "taken:";
 
@@ -1776,17 +1777,20 @@ export class Workspace extends CoreObject {
    * those. With `about`, only those about that App or workflow, or with
    * that teammate (`ChatBinding.about`), as their own objects told last, by
    * the index on it (`chats_subject`), and none nothing was asked in: one
-   * whose first question was refused is no chat to carry on in. Without,
-   * those of the ordinary list (`ordinary`). Read by the index on the
-   * list's order: SQLite plans the page after `before` as `SEARCH chats
+   * whose first question was refused is no chat to carry on in. With a
+   * teammate and `asked`, only those their person took part in
+   * (`takenKeyPrefix`). Without `about`, those of the ordinary list
+   * (`ordinary`). Read by the index on the list's order: SQLite plans the
+   * page after `before` as `SEARCH chats
    * USING INDEX chats_person (person_id=? AND (last_at,id)<(?,?))`, in
    * the index's order, with no sort. So a page costs its rows and those it
-   * passes over between them (chats with a teammate, archived ones), not
+   * passes over between them (chats with a teammate, archived ones), and
+   * with `asked` the marks of all chats their person took part in, not
    * every chat there is.
    */
   chats(
     personId: string,
-    { archived = false, before }: ChatListOptions = {},
+    { archived = false, before, asked = false }: SubjectChatsOptions = {},
     about?: ChatAbout
   ): ChatSummary[] {
     return this.#db
@@ -1800,7 +1804,10 @@ export class Workspace extends CoreObject {
             : and(
                 eq(chats.subjectKind, about.kind),
                 eq(chats.subjectId, about.id),
-                isNotNull(chats.lastMessageId)
+                isNotNull(chats.lastMessageId),
+                asked && about.kind === "teammate"
+                  ? sql`${chats.id} in (select value from json_each(${this.#takenChats()}))`
+                  : undefined
               ),
           archived ? isNotNull(chats.archivedAt) : isNull(chats.archivedAt),
           before === undefined
@@ -1812,6 +1819,14 @@ export class Workspace extends CoreObject {
       .limit(chatListPage)
       .all()
       .map((chat) => this.#summaryOf(chat));
+  }
+
+  /** The IDs of the chats their person took part in (`takenKeyPrefix`), as JSON. */
+  #takenChats(): string {
+    const taken = this.ctx.storage.kv.list({ prefix: takenKeyPrefix });
+    return JSON.stringify(
+      Array.from(taken, ([key]) => key.slice(takenKeyPrefix.length))
+    );
   }
 
   /**
