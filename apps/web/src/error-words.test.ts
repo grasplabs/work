@@ -399,6 +399,7 @@ const settingsCodes: [string, string][] = [
     "teammate.file_limit": true,
     "teammate.excluded": true,
     "teammate.invalid": true,
+    "teammate.address_refused": true,
     "teammate.member_contact": true,
     "teammate.no_owner": true,
     "teammate.not_found": true,

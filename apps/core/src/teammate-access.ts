@@ -4,6 +4,7 @@ import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { blueprintIdSchema } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { isRudeName } from "@grasp-os/shared/soul-names";
 import {
   cleanTeammateText,
   soulDefinitionSchema,
@@ -52,6 +53,7 @@ export const refuse = (
     | "send_unknown"
     | "excluded"
     | "invalid"
+    | "address_refused"
     | "forbidden"
     | "not_found"
     | "copied_by_other"
@@ -835,6 +837,10 @@ export const changeProfile = async (
     "profile" in input
       ? input.profile
       : { ...row, outsideMail: row.outside_mail };
+  // The name it has already never keeps anybody from turning its mail off.
+  if (name !== row.name && isRudeName(name)) {
+    return refuse("invalid");
+  }
   if (
     (transfer && ownerId === row.owner_id) ||
     [

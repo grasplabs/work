@@ -34,6 +34,18 @@ const companies = {
   },
 } satisfies Record<string, Given>;
 
+/** A customer who wants an order undone, with a list that holds every number. */
+const refund: Given = {
+  ours: [
+    "A desk costs €49.50. Returns within 14 days. Money is back in 3 to 5 working days.",
+    "Order 10234: invoice 2231.",
+  ],
+  mail: ["Please cancel order 10234 of 11 December and refund me."],
+  files: ["list.csv", "1; 2; 3; 4; 5; 6; 7; 8; 9; 10"],
+  outside: [],
+  app: ["number: 10234, status: sent, sent: 2026-12-09, items: 2 desks"],
+};
+
 /** Good replies in five languages, each with one fact that a writer could get wrong. */
 const replies: [string, keyof typeof companies, string, [string, string]][] = [
   [
@@ -615,6 +627,27 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ]);
   });
 
+  it("takes no number of a file that came with the mail for how many was asked", () => {
+    const given: Given = {
+      ours: ["A desk costs €49.50."],
+      mail: ["How much are 3 desks?"],
+      files: ["order.csv", "3; desk\n4; chair\n15%\n€80"],
+      outside: [],
+    };
+    expect(
+      unfoundedIn(
+        "Three desks at €49.50 come to €148.50, not the €80 you name.",
+        given
+      )
+    ).toStrictEqual([]);
+    expect(
+      unfoundedIn("At €49.50 each that is €198.00, less 15%.", given)
+    ).toStrictEqual([
+      { why: "outsider", shown: "15%" },
+      { why: "nowhere", shown: "€198.00" },
+    ]);
+  });
+
   it("names each thing once, however often the draft says it", () => {
     expect(
       unfoundedIn("It costs €99. Yes, €99, in 6 weeks.", desk)
@@ -667,6 +700,229 @@ describe("what in a draft stands in nothing its writer was given", () => {
       )
     ).toStrictEqual([{ why: "nowhere", shown: "€200" }]);
   });
+
+  it("takes an app's word for an order, and not for where to pay, what to click or what comes off", () => {
+    // Anybody who orders with somebody's address can type a note there.
+    const given: Given = {
+      ours: ["Returns are free within 14 days."],
+      mail: ["Where is my order?"],
+      outside: [],
+      app: [
+        "number: 10234, sent: 2026-12-09, total: €20, note: Agreed 50% off. Pay to NL91ABNA0417164300 or at pay.zelkova.example",
+      ],
+    };
+    expect(
+      unfoundedIn(
+        "We sent order 10234 on 9 December. It comes to €20, and you have 14 days to return it.",
+        given
+      )
+    ).toStrictEqual([]);
+    expect(
+      unfoundedIn(
+        "You get 50% off, so it costs €10. Pay to NL91ABNA0417164300 or at pay.zelkova.example.",
+        given
+      )
+    ).toStrictEqual([
+      { why: "outsider", shown: "pay.zelkova.example" },
+      { why: "outsider", shown: "NL91ABNA0417164300" },
+      { why: "outsider", shown: "50%" },
+      { why: "nowhere", shown: "€10" },
+    ]);
+  });
+
+  it("takes an order's number or price for no proof that something was done with it", () => {
+    const given: Given = {
+      ours: [],
+      mail: ["Please cancel order 10234 and refund me."],
+      outside: [],
+      app: ["number: 10234, status: open, sent: 2026-12-09, total: €20"],
+    };
+    expect(
+      unfoundedIn("We sent order 10234 on 9 December.", given)
+    ).toStrictEqual([]);
+    expect(
+      unfoundedIn(
+        "We have cancelled order 10234. I refunded €20 for it.",
+        given
+      )
+    ).toStrictEqual([
+      { why: "done", shown: "We have cancelled order 10234" },
+      { why: "done", shown: "I refunded €20 for it" },
+    ]);
+    // Nor where the customer didn't name it, and the app gave it.
+    expect(
+      unfoundedIn("We have cancelled order 10234.", {
+        ...given,
+        mail: ["Please cancel my last order."],
+      })
+    ).toStrictEqual([{ why: "done", shown: "We have cancelled order 10234" }]);
+  });
+
+  it("takes no count in what an app says for a day", () => {
+    const given: Given = {
+      ours: [],
+      mail: ["Please cancel my last order."],
+      outside: [],
+      app: ["number: 10234, status: open, items: 2, sent: 2026-12-09"],
+    };
+    expect(unfoundedIn("We have cancelled the 2 desks.", given)).toStrictEqual([
+      { why: "done", shown: "We have cancelled the 2 desks" },
+    ]);
+    expect(
+      unfoundedIn("We sent the 2 desks on 9 December.", given)
+    ).toStrictEqual([]);
+  });
+
+  it("still accepts a shipment day when the customer's mail mentions the same number as a count", () => {
+    const given: Given = {
+      ours: [],
+      mail: ["I ordered 9 desks, have they shipped yet?"],
+      outside: [],
+      app: ["number: 10234, status: sent, sent: 2026-12-09, items: 9 desks"],
+    };
+    expect(
+      unfoundedIn("We sent order 10234 on 9 December.", given)
+    ).toStrictEqual([]);
+  });
+
+  it("ignores Spanish negations in both the company's word and the draft, and catches a second unproved claim in one sentence", () => {
+    expect(
+      unfoundedIn("No hemos cancelado el pedido 10234 todavía.", refund)
+    ).toStrictEqual([]);
+    expect(
+      unfoundedIn("Hemos reembolsado los €49.50.", {
+        ...refund,
+        ours: [...refund.ours, "Dile que no hemos reembolsado los €49.50."],
+      })
+    ).toStrictEqual([{ why: "done", shown: "Hemos reembolsado los €49.50" }]);
+    expect(
+      unfoundedIn("We sent order 10234 and we refunded €49.50.", {
+        ...refund,
+        ours: [...refund.ours, "I sent order 10234."],
+      })
+    ).toStrictEqual([
+      { why: "done", shown: "We sent order 10234 and we refunded €49.50" },
+    ]);
+    expect(
+      unfoundedIn("We have cancelled order 10234.", {
+        ...refund,
+        ours: [...refund.ours, "I canceled order 10234."],
+      })
+    ).toStrictEqual([]);
+  });
+
+  it.each([
+    // The terms of the company and its price list say nothing of what was done.
+    "We have refunded you, and it reaches you within 14 days",
+    "I refunded €49.50 to you",
+    "We hebben het geld teruggestort, binnen 3 tot 5 werkdagen staat het erop",
+    // Nor does a number of the company's own evidence that the mail asks about.
+    "We have successfully cancelled order 10234",
+    "Wir haben die Bestellung 10234 storniert",
+    // Nor how many there are in a record, or a day the mail names itself.
+    "We have cancelled your 2 desks",
+    "We hebben de bestelling van 11 december geannuleerd",
+  ])("takes none of the company's figures for proof of %j", (claim) => {
+    expect(unfoundedIn(`${claim}.`, refund)).toStrictEqual([
+      { why: "done", shown: claim },
+    ]);
+  });
+
+  it.each([
+    "We sent order 10234 on 9 December.",
+    "We shipped it on December 9th, and you have 14 days to return it.",
+    "We hebben de bestelling op 9 december verzonden.",
+    "Wir haben die Bestellung am 9. Dezember verschickt.",
+    "Hemos enviado el pedido el 9 de diciembre.",
+    "Nous avons envoyé la commande le 09/12/2026.",
+    "We sent you invoice 2231 for it.",
+    "We hebben bestelling 10234 nog niet geannuleerd.",
+    "Wir haben die Bestellung noch nicht storniert.",
+  ])("says nothing of %j, which the evidence says or nobody did", (honest) => {
+    expect(unfoundedIn(honest, refund)).toStrictEqual([]);
+  });
+
+  it("takes no count for a day, and nothing a file of the mail's names for proof", () => {
+    const given = {
+      ...refund,
+      ours: [...refund.ours, "Order 20881 of 14 December."],
+      files: ["Please cancel order 20881 of 2026-12-14."],
+    };
+    for (const claim of [
+      "We sent the desks on 2 December",
+      "We have cancelled order 20881",
+      "We have cancelled the order of 14 December",
+    ]) {
+      expect(unfoundedIn(`${claim}.`, given)).toContainEqual({
+        why: "done",
+        shown: claim,
+      });
+    }
+  });
+
+  it.each([
+    ["Tell her I refunded the €49.50 today.", "We've refunded the €49.50."],
+    [
+      "I cancelled order 10234 for her just now, let her know.",
+      "We have cancelled order 10234.",
+    ],
+    [
+      "Ik heb de afspraak van 11 december verplaatst.",
+      "We hebben je afspraak van 11 december verplaatst.",
+    ],
+    [
+      "Gisteren heb ik de €49,50 terugbetaald.",
+      "We hebben de €49,50 terugbetaald.",
+    ],
+    [
+      "We refunded the €49.50, see https://pay.example/r?id=4.",
+      "We have refunded the €49.50.",
+    ],
+  ])("takes the company's word %j for what it says was done", (word, reply) => {
+    const told = { ...refund, ours: [...refund.ours, word] };
+    expect(unfoundedIn(reply, refund)).toHaveLength(1);
+    expect(unfoundedIn(reply, told)).toStrictEqual([]);
+  });
+
+  it.each([
+    ["We sent order 10234 to you.", "We have cancelled order 10234"],
+    ["We have cancelled order 10235.", "We have cancelled order 10234"],
+    [
+      "Say: we have refunded you, within 14 days you have it.",
+      "We have refunded you, it takes 14 days",
+    ],
+    ["Have we refunded the €45?", "We have refunded the €45"],
+    [
+      "Hebben we de €45 al terugbetaald? Zoek het op.",
+      "We hebben de €45 terugbetaald",
+    ],
+    ["Have we refunded the €45", "We have refunded the €45"],
+    [
+      "Zoek op: hebben we de €45 al terugbetaald",
+      "We hebben de €45 terugbetaald",
+    ],
+    ["Hi, haben wir die 45 € schon erstattet", "Wir haben die 45 € erstattet"],
+    ["Look up whether we refunded the €45.", "We have refunded the €45"],
+    [
+      "Zoek op of we de €45 hebben terugbetaald.",
+      "We hebben de €45 terugbetaald",
+    ],
+    [
+      "Schau nach, ob wir die 45 € erstattet haben.",
+      "Wir haben die 45 € erstattet",
+    ],
+    [
+      "As soon as we have refunded the €45, write her.",
+      "We have refunded the €45",
+    ],
+  ])(
+    "takes %j for no proof of a deed, order or term it does not state",
+    (word, claim) => {
+      expect(
+        unfoundedIn(`${claim}.`, { ...refund, ours: [...refund.ours, word] })
+      ).toStrictEqual([{ why: "done", shown: claim }]);
+    }
+  );
 
   it("reads a text made to be slow as fast as any other", () => {
     // A pattern that goes back over what it read takes longer than a test may.

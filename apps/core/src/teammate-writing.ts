@@ -598,7 +598,6 @@ const givenIn = (
     setup.role,
     playbookFilledIn(cleanTeammateText(setup.playbook)),
     skill?.text,
-    ...(found === null ? [] : [linesOf(found)]),
     ...toldBy(evidence, false),
     ...saidIn(files.filter(({ added }) => added)),
   ].filter((text) => typeof text === "string"),
@@ -606,6 +605,7 @@ const givenIn = (
   mail: [subject, task],
   files: saidIn(files.filter(({ added }) => !added)),
   outside: toldBy(evidence, true),
+  app: found === null ? [] : [linesOf(found)],
   around: [
     to,
     ...(timesUntil === null ? [] : [timesUntil]),

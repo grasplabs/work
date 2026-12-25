@@ -2948,10 +2948,7 @@ describe("teammates", () => {
       );
     });
     await say(asksName, "Mila");
-    await say(
-      "Mila, that’s a good name. What should Mila do for you?",
-      "Answer my mail"
-    );
+    await say("Mila it is. What should Mila do for you?", "Answer my mail");
     await say(asksWay, "Short and warm");
     await say("One last thing. When should Mila ask you first?", "About money");
     await until(() => {
@@ -2959,6 +2956,28 @@ describe("teammates", () => {
     });
     // Once for each time they speak: twice in a row is one turn.
     expect(names().filter((name) => name === "Mila")).toHaveLength(1);
+  });
+
+  it("asks for another name where one can't be said to a customer, or is none, and goes on with the next", async () => {
+    wantStillness();
+    await open(fakeCore(), "?view=new");
+    await say(asksName, "Bitch");
+    await until(() => {
+      expect(pageText()).toContain("it has to introduce itself to people");
+    });
+    await say(asksName, "b1tch");
+    await until(() => {
+      expect(pageText()).toContain("I’ll wait for one");
+    });
+    await say(asksName, "asdf");
+    await until(() => {
+      expect(pageText()).toContain("across the office");
+    });
+    expect(pageText()).not.toContain("What should");
+    await say(asksName, "Joke");
+    await until(() => {
+      expect(pageText()).toContain("Joke it is. What should Joke do for you?");
+    });
   });
 
   it("goes on in the Soul's own chat, with what was written there until then", async () => {
@@ -2972,10 +2991,7 @@ describe("teammates", () => {
     };
     const { address, kept } = await open(core, "?view=new");
     await say(asksName, "Mila");
-    await say(
-      "Mila, that’s a good name. What should Mila do for you?",
-      "Answer my mail"
-    );
+    await say("Mila it is. What should Mila do for you?", "Answer my mail");
     await say(asksWay, "Short and warm");
     await say("One last thing. When should Mila ask you first?", "About money");
     await until(() => {
@@ -3016,7 +3032,7 @@ describe("teammates", () => {
     const { go } = await open(core, "?view=new");
     await say(asksName, "Mila\u2028van\nDijk");
     const asksWhat =
-      "Mila van Dijk, that’s a good name. What should Mila van Dijk do for you?";
+      "Mila van Dijk it is. What should Mila van Dijk do for you?";
     // The 120th letter of what it does is a pair.
     await say(asksWhat, `${"a".repeat(119)}😀😀`);
     await typeFor(asksWay, "Short and");
