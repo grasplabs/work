@@ -43,11 +43,9 @@ import {
 } from "./test-interview.ts";
 
 // The live interview with the ElevenLabs agent (live.ts, `joinAgent`),
-// with the SDK's start faked: their words as our own ear hears them stand
-// over the box while they talk, the agent's words for their turn take
-// their place, whatever our ear still hears of a turn taken up is dropped,
-// and what our ear heard that the agent never took up goes again. The
-// agent hanging up after his goodbye ends the interview; a drop does not.
+// with the SDK's start faked: the agent's guess at their words stands over
+// the box while they talk, and its words for their turn take its place.
+// The agent hanging up after his goodbye ends the interview; a drop does not.
 // Without sound, the conversation is started as text only, what they type
 // goes to him marked as typed, and nothing is muted or hushed. What the
 // agent writes down with its `note` tool goes to the loop as it sent it,
@@ -412,12 +410,9 @@ describe("the live interview with the ElevenLabs agent", () => {
     });
   });
 
-  it("never shows our own ear's words: only the agent's, which are the ones kept", async () => {
-    const { live, options, segments } = await joined();
+  it("shows the agent's guess at what they say, and keeps it when an empty one follows", async () => {
+    const { options, segments } = await joined();
     options.onMessage?.(lineOf("agent", "What do you do here?"));
-    live.overheard("I hand all", false);
-    live.overheard("I handle the invoices", true);
-    expect(shown(segments, "you-0")?.text ?? "").toBe("");
     const guess = (text: string) =>
       options.onIncomingEvent?.({
         type: "tentative_user_transcript",

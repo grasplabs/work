@@ -27188,10 +27188,6 @@ msgstr "Esa opción ya no está disponible. Elige otra."
 msgid "That code didn't work. Check it, or ask for a new one."
 msgstr "Ese código no funcionó. Revísalo o pide uno nuevo."
 
-#: src/error-words.ts
-msgid "That couldn't be written down. Say it once more, or type it."
-msgstr "No se ha podido escribir. Dilo otra vez o escríbelo."
-
 #: src/onboarding/ai-choice.tsx
 msgid "That didn’t go through. Try again."
 msgstr "No ha funcionado. Inténtalo de nuevo."
@@ -32007,16 +32003,8 @@ msgid "Voice conversation"
 msgstr "Conversación por voz"
 
 #: src/error-words.ts
-msgid "Voice input is used up for today. Type your answer; voice is back tomorrow."
-msgstr "La entrada por voz se ha agotado por hoy. Escribe tu respuesta; la voz vuelve mañana."
-
-#: src/error-words.ts
 msgid "Voice input is used up for today. Type your answers; voice is back tomorrow."
 msgstr "La entrada por voz se ha agotado por hoy. Escribe tus respuestas; la voz vuelve mañana."
-
-#: src/error-words.ts
-msgid "Voice input isn't set up for your company yet. Type your answer."
-msgstr "La entrada por voz todavía no está configurada para tu empresa. Escribe tu respuesta."
 
 #: src/error-words.ts
 msgid "Voice input isn't set up for your company yet. Type your answers."
