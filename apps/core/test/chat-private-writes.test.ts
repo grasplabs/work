@@ -365,6 +365,34 @@ describe("App writes held in one chat", () => {
     }
   );
 
+  it(
+    "holds an App write after a page the person named was opened, without a search",
+    slow,
+    async () => {
+      const notes = await notesChat((app, release) => [
+        toolStep("openPage", { page: "shop.example.com/prices" }),
+        writesNote(app, release, "Prices"),
+        says("It waits for you."),
+      ]);
+      const object = chatObjectOf(notes.chats.stub, notes.chat.id);
+      await chooseOwnAi();
+      const restore = await setObjectEnv(object, {
+        RUNTIME_PROFILE: "cloudflare",
+        CONNECT: testBinding("SEARCH_CONNECT"),
+      });
+      try {
+        await notes.ask("Note the prices on shop.example.com/prices");
+      } finally {
+        await restore();
+      }
+      const held = await heldCallsOf(notes.person.api.chats, notes.chat.id);
+      expect({
+        calls: held.map((call) => call.function),
+        written: await notes.titles(),
+      }).toStrictEqual({ calls: ["notes.create"], written: [] });
+    }
+  );
+
   it("keep the order asked, held in the same millisecond too: each later than the one before", async () => {
     const { userId } = await signedInApi(idp, "user");
     const chats = await personalChatsOf(userId);
