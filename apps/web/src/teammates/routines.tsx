@@ -45,12 +45,13 @@ import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
-import { chatLink } from "../chat/chat-link.ts";
+import { soulChatLink } from "../chat/chat-soul.ts";
 import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
+import type { Session } from "../core.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
@@ -82,26 +83,84 @@ const styles = stylex.create({
   failed: { paddingBlock: space["2"], paddingInline: space["4"] },
 });
 
+/** Has routine `id` ask now, where it is being changed once `save` kept that, and opens the chat it asked in. */
+const TryNow = ({
+  teammate,
+  id,
+  save,
+  lacks = false,
+  action: { busy, change },
+  onDone,
+}: {
+  teammate: Public;
+  id: string;
+  save?: (session: Session) => Promise<void>;
+  /** Whether there is nothing to ask yet. */
+  lacks?: boolean;
+  action: ReturnType<typeof useChange>;
+  onDone: () => void;
+}) => {
+  const navigate = useNavigate();
+  const [waits, setWaits] = useState(false);
+  const tryNow = async () => {
+    setWaits(false);
+    const chatId = await change(async (session) => {
+      await save?.(session);
+      return await session.teammates.routines.run({ id });
+    });
+    if (chatId === null) {
+      setWaits(true);
+    } else if (chatId !== undefined) {
+      onDone();
+      await navigate(soulChatLink(chatId, teammate));
+    }
+  };
+  return (
+    <div>
+      <Button
+        disabled={lacks || busy}
+        onClick={() => {
+          void tryNow();
+        }}
+        size="sm"
+        variant="outline"
+      >
+        <Trans>Try it now</Trans>
+      </Button>
+      <output>
+        {waits ? (
+          <Text color="muted" size="sm">
+            <Trans>
+              It hasn’t started yet. It keeps trying, and the answer shows on
+              Home.
+            </Trans>
+          </Text>
+        ) : null}
+      </output>
+    </div>
+  );
+};
+
 /** What a routine is to begin with. */
 const fresh = { name: "", task: "", days: "weekdays", time: "08:00" } as const;
 
-type Teammate = Pick<Public, "teammateId" | "name">;
-
 /** Makes a routine with ID `id`, or changes `routine`, which has it. */
 const RoutineForm = ({
-  teammate: { teammateId, name },
+  teammate,
   id,
   routine,
-  action: { busy, failure, change },
+  action,
   onDone,
 }: {
-  teammate: Teammate;
+  teammate: Public;
   id: string;
   routine: Routine | undefined;
   action: ReturnType<typeof useChange>;
   onDone: () => void;
 }) => {
   const { t, i18n } = useLingui();
+  const { teammateId, name } = teammate;
+  const { busy, failure, change } = action;
   const formId = useId();
   const [said, setSaid] = useState<
     Pick<Routine, "name" | "task" | "days" | "time">
@@ -111,18 +170,21 @@ const RoutineForm = ({
   };
   const lacks =
     said.name.trim() === "" || said.task.trim() === "" || said.time === "";
+  const keep = async ({ teammates }: Session) => {
+    await teammates.routines.save({
+      id,
+      teammateId,
+      name: said.name,
+      task: said.task,
+      days: said.days,
+      time: said.time,
+      // Changed on a journey, it stays on the time of where it was made.
+      timeZone: routine?.timeZone ?? ownTimeZone(),
+    });
+  };
   const save = async () => {
-    const saved = await change(async ({ teammates }) => {
-      await teammates.routines.save({
-        id,
-        teammateId,
-        name: said.name,
-        task: said.task,
-        days: said.days,
-        time: said.time,
-        // Changed on a journey, it stays on the time of where it was made.
-        timeZone: routine?.timeZone ?? ownTimeZone(),
-      });
+    const saved = await change(async (session) => {
+      await keep(session);
       return true;
     });
     if (saved === true) {
@@ -211,6 +273,14 @@ const RoutineForm = ({
             </Field>
           </div>
           <Failed why={failure} />
+          <TryNow
+            action={action}
+            id={id}
+            lacks={lacks}
+            onDone={onDone}
+            save={keep}
+            teammate={teammate}
+          />
         </Form>
       </DialogBody>
       <DialogFooter>
@@ -271,11 +341,13 @@ export const RoutineSwitch = ({
 
 /** One routine as it is: whether it is on, when it runs, and all that is asked. */
 const RoutineView = ({
+  teammate,
   routine,
   action,
   onEdit,
   onDone,
 }: {
+  teammate: Public;
   routine: Routine;
   action: ReturnType<typeof useChange>;
   onEdit: () => void;
@@ -326,7 +398,7 @@ const RoutineView = ({
                       label: t`Last time`,
                       value: (
                         <Link
-                          {...chatLink(lastChatId)}
+                          {...soulChatLink(lastChatId, teammate)}
                           onClick={onDone}
                           {...stylex.props(styles.link, focusRingText)}
                         >
@@ -345,6 +417,7 @@ const RoutineView = ({
             <Folded text={task} />
           </section>
           <Failed why={action.failure} />
+          <TryNow action={action} id={id} onDone={onDone} teammate={teammate} />
         </div>
       </DialogBody>
       <DialogFooter>
@@ -395,7 +468,7 @@ const RoutineRow = ({
 };
 
 /** The person's routines with `teammate`, and the dialog one is made and changed in. */
-export const useRoutines = (teammate: Teammate) => {
+export const useRoutines = (teammate: Public) => {
   const core = useCore();
   const action = useChange();
   const { teammateId } = teammate;
@@ -488,6 +561,7 @@ export const useRoutines = (teammate: Teammate) => {
                 show(shown, true);
               }}
               routine={shown}
+              teammate={teammate}
             />
           )}
         </DialogContent>

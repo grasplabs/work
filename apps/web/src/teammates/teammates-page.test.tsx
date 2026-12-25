@@ -377,6 +377,7 @@ const fakeCore = () => {
           its.on = on;
         }
       },
+      run: async () => await never,
       remove: async ({ id }) => {
         await Promise.resolve();
         routines.splice(
@@ -2052,6 +2053,54 @@ describe("teammates", () => {
     });
   });
 
+  it("tries a routine from its form: keeps it first, says when it hasn't started, and opens the chat it asked in", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    const answers = [null, chatIdSchema.parse("chat-tried")];
+    const tried: unknown[] = [];
+    core.teammates.routines.run = async ({ id }) => {
+      tried.push(
+        structuredClone(core.routines.find((routine) => routine.id === id))
+      );
+      return await Promise.resolve(answers.shift() ?? null);
+    };
+    const { address } = await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(buttonsNamed("New routine")).toHaveLength(1);
+    });
+    await press("New routine");
+    await writeIn(inputOf("Name"), "Morning inbox");
+    await press("Try it now");
+    expect({ kept: core.routines, tried }).toStrictEqual({
+      kept: [],
+      tried: [],
+    });
+
+    await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
+    await press("Try it now");
+    await until(() => {
+      expect(pageText()).toContain("It hasn’t started yet.");
+    });
+
+    await writeIn(areaOf("What should Finn do?"), "Sum up my day.");
+    await press("Try it now");
+    await until(() => {
+      expect(address()).toBe("/chats/chat-tried");
+    });
+    expect({ kept: core.routines, tried }).toMatchObject({
+      kept: [{ task: "Sum up my day." }],
+      tried: [{ task: "Sum up my mail." }, { task: "Sum up my day." }],
+    });
+    expect(core.routines).toHaveLength(1);
+  });
+
   it("says what a Soul works on: all of it to who checks it, and to a colleague what they asked of it", async () => {
     const core = fakeCore();
     const seenBy = (rights: Profile["rights"]) => async () =>
@@ -2093,6 +2142,48 @@ describe("teammates", () => {
       expect(pageText()).toContain(part);
     }
     expect(pageText()).not.toContain("Working on");
+  });
+
+  it("tries a routine from where its whole brief is read, and leaves it as it was", async () => {
+    const core = fakeCore();
+    const kept: Routine = {
+      id: "routine-1",
+      teammateId: finn.teammateId,
+      name: "Morning inbox",
+      task: "Sum up my mail.",
+      days: "weekdays",
+      time: "08:00",
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      on: false,
+      lastChatId: null,
+    };
+    core.routines.push(kept);
+    const tried: string[] = [];
+    core.teammates.routines.run = async ({ id }) => {
+      tried.push(id);
+      return await Promise.resolve(chatIdSchema.parse("chat-tried"));
+    };
+    const { address, kept: sentAlong } = await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Morning inbox");
+    });
+    await press("Morning inbox Weekdays at 08:00");
+    await until(() => {
+      expect(pageText()).toContain("Sum up my mail.");
+    });
+    await press("Try it now");
+    await until(() => {
+      expect(address()).toBe("/chats/chat-tried");
+    });
+    expect({ routines: core.routines, tried }).toStrictEqual({
+      routines: [kept],
+      tried: ["routine-1"],
+    });
+    // The chat is Finn's from the start, not Grasp's until core says whose it is.
+    expect(JSON.parse(sentAlong())).toMatchObject({
+      chatWith: { chatId: "chat-tried", soul: { teammateId: finn.teammateId } },
+    });
   });
 
   it("closes a routine view when opening its last answer in the same chat", async () => {
