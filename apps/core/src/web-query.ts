@@ -81,12 +81,31 @@ const opaque = (value: string) => {
   );
 };
 
-/** Whether `address` holds a token, as a link that signs in or confirms something does: opening one acts. */
-export const opaqueAddress = (address: string) => words(address).some(opaque);
+const uuid = String.raw`\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b`;
+/** A token as an address holds one: a UUID, or whatever its name says it is ("reset_token="). */
+const tokenIn = new RegExp(
+  String.raw`${uuid}|[?&#;](?:[\w.-]*[_-])?(?:token|secret|signature|sig|password|otp|api_?key)=[^&#]`,
+  "iu"
+);
+const mixed = (word: string) => /\p{L}/u.test(word) && /\p{N}/u.test(word);
+/**
+ * Whether `address` holds a token, as a link that signs in or confirms
+ * something does: opening one acts. A token's own "-" and "_" split it, so
+ * what mixes letters and figures in one part of an address counts together:
+ * the words of an article's title seldom do.
+ */
+export const opaqueAddress = (address: string) =>
+  tokenIn.test(address) ||
+  words(address).some(opaque) ||
+  address
+    .split(/[/?&=;#]/u)
+    .some((part) => words(part).filter(mixed).join("").length >= 20);
 
 // Match UUIDs and ticket/account IDs, while letting 4-digit years like AI-2027 pass.
-const identifier =
-  /\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|\b[A-Z]{2}-(?!(?:19|20)\d{2}\b)\d{4,}\b/giu;
+const identifier = new RegExp(
+  String.raw`${uuid}|\b[A-Z]{2}-(?!(?:19|20)\d{2}\b)\d{4,}\b`,
+  "giu"
+);
 
 // Public consumer email providers whose domains do not identify a company.
 const consumerDomains = new Set([

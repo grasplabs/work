@@ -194,15 +194,15 @@ const webSourcesOf = z.object({ webSources: z.array(webSourceSchema) });
 
 /**
  * What the web tools of the conversation gave so far: the highest citation
- * index (`wN`), each source by it, and which calls opened a page since the
- * latest question. Keeps short citation IDs strictly monotonic across
+ * index (`wN`), each source by it, the latest question and which calls opened
+ * a page since. Keeps short citation IDs strictly monotonic across
  * multiple searches, turns, and Durable Object restarts so an earlier turn's
  * ID can never be misattributed to a later turn's source.
  */
 const persistedWeb = async (conversation: Conversation) => {
   const sources = new Map<string, WebSource>();
   const opened: string[] = [];
-  let thisTurn = true;
+  let question: EntryRecord["id"] | undefined;
   let highest = 0;
   let total = 0;
   let cursor: Cursor | undefined;
@@ -215,7 +215,9 @@ const persistedWeb = async (conversation: Conversation) => {
       BACKGROUND_CONTEXT
     );
     for (const entry of page.items) {
-      thisTurn &&= entry.kind !== questionKind;
+      if (entry.kind === questionKind) {
+        question ??= entry.id;
+      }
       if (entry.kind !== "pi.tool-result") {
         continue;
       }
@@ -223,7 +225,7 @@ const persistedWeb = async (conversation: Conversation) => {
         if (message.role !== "toolResult" || !isWebTool(message.toolName)) {
           continue;
         }
-        if (thisTurn && message.toolName === "openPage") {
+        if (question === undefined && message.toolName === "openPage") {
           opened.push(message.toolCallId);
         }
         if (message.isError) {
@@ -242,12 +244,12 @@ const persistedWeb = async (conversation: Conversation) => {
     }
     cursor = page.next;
   } while (cursor !== undefined);
-  return { max: Math.max(highest, total), sources, opened };
+  return { max: Math.max(highest, total), sources, opened, question };
 };
 
 // Which of the pages it knows a chat opens can tell their owners a little of
-// what it read. So few a turn, each try counted, a refused one too.
-const pagesPerTurn = 3;
+// what it read. So few a question, each try counted, a refused one too.
+const pagesPerQuestion = 3;
 
 export const webFor = async (
   turn: CodeTurn,
@@ -285,7 +287,8 @@ export const webFor = async (
   // Until connect says a page may be opened under the organization's terms
   // too, only where the standard ones hold (`openWebPage`).
   const opens = policyRevision === "standard";
-  const openedNow = new Set<string>();
+  // By the question they were opened for: one sent meanwhile joins this turn.
+  const openedNow = new Map<string, EntryRecord["id"] | undefined>();
   // An address tells whoever owns the site what stands in it. So the model
   // never writes one: it names a page a search gave by its ID, or repeats an
   // address the person typed. Never a link on a page, which its author could
@@ -301,7 +304,7 @@ export const webFor = async (
           "The `id` of a search result (`w3`), or an address exactly as the person typed it in their latest message.",
       }),
     }),
-    description: `Open one public web page and read its text: a result of a search in this chat, or an address the person typed. For any other page, search first. It reads that page alone, without signing in, at most ${pagesPerTurn} tries for one question, and says when it left part of a long page out.`,
+    description: `Open one public web page and read its text: a result of a search in this chat, or an address the person typed. For any other page, search first. It reads that page alone, without signing in, at most ${pagesPerQuestion} tries for one question, and says when it left part of a long page out.`,
     outputLimits: resultLimits,
     execute: async ({ page: asked }, api, context) => {
       const { callId } = api;
@@ -324,8 +327,9 @@ export const webFor = async (
             return new Error(message);
           };
           const { typed } = await said();
-          const { max, sources, opened } = await persistedWeb(conversation);
-          openedNow.add(callId);
+          const { max, sources, opened, question } =
+            await persistedWeb(conversation);
+          openedNow.set(callId, question);
           const found = sources.get(asked);
           const isTyped =
             typedOf(typed, [asked]).length > 0 && !opaqueAddress(asked);
@@ -335,10 +339,16 @@ export const webFor = async (
               "Only a result of a search in this chat, by its `id`, or an address the person typed can be opened, and never one that signs in or confirms something. Search for the page first."
             );
           }
-          if (new Set([...opened, ...openedNow]).size > pagesPerTurn) {
+          const tried = new Set(opened);
+          for (const [id, askedBy] of openedNow) {
+            if (askedBy === question) {
+              tried.add(id);
+            }
+          }
+          if (tried.size > pagesPerQuestion) {
             throw await refuse(
               "web.pages_refused",
-              `${pagesPerTurn} pages were tried for this question already. Answer from what you have, and say what you didn't read.`
+              `${pagesPerQuestion} pages were tried for this question already. Answer from what you have, and say what you didn't read.`
             );
           }
           const input = {

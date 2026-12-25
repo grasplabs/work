@@ -8,6 +8,7 @@ import {
   connectedLabelsOf,
   groundedQueries,
   offersWebSearch,
+  opaqueAddress,
   queryGuard,
   webSourcesProgress,
 } from "../src/web-query.ts";
@@ -298,5 +299,26 @@ describe("web searches", () => {
       expect(batchQueryGuard([query], brief, typed)).toBe("refuse");
     }
     expect(queryGuard("AC-98231", brief, "Check AC-98231")).toBe("allow");
+  });
+
+  it.each([
+    "https://app.example.com/verify/0b5d2bd2-7b07-402d-8000-000000000021",
+    "https://app.example.com/magic?t=Ab3cD4eF5_gH6iJ7kL8-mN9oP0qR1",
+    "https://app.example.com/in/9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c",
+    "https://app.example.com/auth?token=k9mP2xQ7",
+    "https://app.example.com/reset?lang=nl&reset_token=abc",
+  ])("takes %s for a link that signs in or confirms something", (address) => {
+    expect(opaqueAddress(address)).toBeTruthy();
+  });
+
+  it.each([
+    "https://news.example.com/economie/6301234/prijzen-stijgen-met-10-procent-in-2026.html",
+    "https://blog.example.com/@ann/from-12-minutes-to-90-seconds-3f2a1b9c8d7e",
+    "https://shop.example.com/p/desk-120x80-oak-bk4512?color=oak&page=2",
+    "https://docs.example.com/rest/pulls?apiVersion=2026-11-28",
+    "https://hotel.example.com/nl/ann.html?checkin=2026-12-28&checkout=2026-12-30",
+    "https://example.com/blog/what-is-a-token",
+  ])("takes %s for an ordinary page", (address) => {
+    expect(opaqueAddress(address)).toBeFalsy();
   });
 });

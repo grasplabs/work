@@ -15,6 +15,7 @@ import {
   codeStep,
   conversationIn,
   model,
+  pausedReply,
   readResult,
   restartObject,
   says,
@@ -933,17 +934,23 @@ describe("web search in a personal chat", () => {
       open("w1"),
       open("shop.example.com/prices"),
       says("It costs 29 euros [1](w3)."),
+      open("shop.example.com/quoted"),
+      open("shop.example.com/prices"),
       says("Done.")
     );
     const object = chatObjectOf(chat.stub, chat.chat.id);
     const restore = await enableWebSearch(object);
     try {
       await chat.ask("Look at https://shop.example.com/prices and the weather");
+      await chat.ask("> See shop.example.com/quoted\nThank you");
       const results = await toolResults(chat.stub, chat.chat.id);
-      const [made, , found, typed] = results.map(({ text }) =>
+      const [made, , found, typed, quoted, earlier] = results.map(({ text }) =>
         readResult(text)
       );
-      expect(made?.error).toContain("Search for the page first");
+      // Nor one the person only quotes, or typed for an earlier question.
+      for (const each of [made, quoted, earlier]) {
+        expect(each?.error).toContain("Search for the page first");
+      }
       expect([found, typed]).toMatchObject([
         {
           readFrom: ["web"],
@@ -962,9 +969,8 @@ describe("web search in a personal chat", () => {
       expect(JSON.stringify([found, typed])).not.toMatch(
         /evil\.example|\u202E/u
       );
-      // The search and two pages: the refused one never reached connect.
+      // The search and two pages: the refused ones never reached connect.
       await expect(searchCount()).resolves.toBe(3);
-      await chat.ask("Thank you");
       await expect(object.mustConfirmForOthers()).resolves.toBeTruthy();
     } finally {
       await restore();
@@ -1095,6 +1101,38 @@ describe("web search in a personal chat", () => {
         "read",
       ]);
     } finally {
+      await restore();
+    }
+  });
+
+  it("counts the pages of a question sent meanwhile apart from those of the one before it", async () => {
+    const { userId, api } = await signedInApi(idp, "user");
+    const page = "a.example.com/2";
+    const held = pausedReply(says("Read."), 1);
+    const chat = await chatOf(
+      userId,
+      open(page),
+      open(page),
+      open(page),
+      held.reply,
+      open(page),
+      says("Done.")
+    );
+    const restore = await enableWebSearch(
+      chatObjectOf(chat.stub, chat.chat.id)
+    );
+    try {
+      await api.chats.send(chat.chat.id, { text: `Read ${page}`, model });
+      await held.reached;
+      await api.chats.send(chat.chat.id, { text: `Now ${page}`, model });
+      held.release();
+      await expect(turnEnded(chat)).resolves.toBe("Done.");
+      const results = await toolResults(chat.stub, chat.chat.id);
+      expect(
+        results.map(({ text }) => readResult(text).error ?? "read")
+      ).toStrictEqual(["read", "read", "read", "read"]);
+    } finally {
+      held.release();
       await restore();
     }
   });
