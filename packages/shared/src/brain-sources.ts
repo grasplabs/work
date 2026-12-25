@@ -185,7 +185,7 @@ export const bothEnds = (
     return text;
   }
   const half = Math.floor((max - 1) / 2);
-  return `${text.slice(0, half)}…${text.slice(-half)}`;
+  return `${text.slice(0, half)}…${text.slice(text.length - half)}`;
 };
 
 /** How many tokens a search's pack may hold (the Brain's own estimate). */

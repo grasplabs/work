@@ -2973,7 +2973,9 @@ describe("Desk review", () => {
       "below a thread": `${quoted}\n\n${question}`,
       "passed on": `Can you answer her?\n\n---------- Forwarded message ---------\n${story(2500, "crate")}\n\n${question}`,
       "above a footer": `${story(2500, "crate")}\n\n${question}\n\n${footer}`,
+      "passed on with many words": `${"So there we were, and it was not what it should have been. ".repeat(19)}\n\n---------- Forwarded message ---------\n${story(2500, "crate")}\n\n${question}`,
     };
+    const remarks = `${story(370, "crate")}\n\n${question}\n\n${story(550, "sofa")}`;
     const { api } = await signedInApi(idp, "user");
     const { teammateId, generation } = await api.teammates.create({
       ...setup,
@@ -2981,7 +2983,9 @@ describe("Desk review", () => {
     });
     const key = { teammateId, generation };
     const provider = await fakeProvider(
-      ...Object.keys(mails).map(() => answerFor("We do."))
+      ...Object.keys(mails).map(() => answerFor("We do.")),
+      answerFor("It came."),
+      answerFor("We do.")
     );
     try {
       for (const task of Object.values(mails)) {
@@ -2996,6 +3000,17 @@ describe("Desk review", () => {
         // oxlint-disable-next-line no-await-in-loop -- as above
         await reviewed(api.teammates, { ...key, draftId: draftId ?? "" });
       }
+      const { draftId } = await api.teammates.assign({
+        ...key,
+        ...work,
+        subject: story(200, "parcel").replaceAll("\n", " "),
+        task: "Did my parcel come?",
+        key: crypto.randomUUID(),
+      });
+      const draft = { ...key, draftId: draftId ?? "" };
+      const { revision } = await reviewed(api.teammates, draft);
+      await api.teammates.redraft({ ...draft, revision, instruction: remarks });
+      await reviewed(api.teammates, draft);
     } finally {
       // Other tests' requests would find it.
       await eraseSource(env, {
@@ -3008,12 +3023,15 @@ describe("Desk review", () => {
     const found = provider.requests.map(({ body }) =>
       firstInputOf(body).data.evidence.some(({ text }) => text === fact)
     );
+    const asked = [
+      ...Object.keys(mails),
+      "not at all",
+      "amid long remarks on a short mail",
+    ];
     expect(
-      Object.fromEntries(
-        Object.keys(mails).map((mail, at) => [mail, found[at]])
-      )
+      Object.fromEntries(asked.map((where, at) => [where, found[at]]))
     ).toStrictEqual(
-      Object.fromEntries(Object.keys(mails).map((mail) => [mail, true]))
+      Object.fromEntries(asked.map((where) => [where, where !== "not at all"]))
     );
   });
 

@@ -728,35 +728,37 @@ const toFollow = ({ note, instruction }: Writing): string | undefined =>
   [note, instruction].filter(Boolean).join("\n\n") || undefined;
 /**
  * What is asked in `task`, a mail or a request with one in it, within `room`:
- * a long one by how its own words open and close, without the conversation
- * it quotes. Short ones may lean on that ("yes, the second one") or only pass
- * a mail on, so they keep both its ends, and stand last: a search of a long
- * question leaves out its middle.
+ * a long one by how its own words open and close. What they leave of the room
+ * goes to both ends of the rest, as they may lean on the conversation they
+ * quote ("yes, the second one") or only pass a mail on. They stand last: a
+ * search of a long question leaves out its middle.
  */
 const mailWithin = (task: string, room: number): string => {
   if (task.length <= room) {
     return task;
   }
   const own = ownWordsOf(task);
-  return own.length > room / 2
-    ? bothEnds(own, room)
-    : `${bothEnds(task, room - own.length - 2)}\n\n${own}`;
+  const left = room - own.length - 2;
+  return left > 0
+    ? `${bothEnds(task.replace(own, "").trim(), left)}\n\n${own}`
+    : bothEnds(own, room);
 };
 /**
  * What the Brain is asked for a draft: no more than a search reads
- * (`asQuestion`). The instruction comes before the mail, and leaves it half
- * of that at least. The address comes last: the Brain finds a customer by
- * it, however little the mail says of who they are, but a search counts only
- * the first words of a question, and in front it would take the place of
- * others.
+ * (`asQuestion`). The instruction comes before the mail, in the room that
+ * leaves, or half of it all. The address comes last: the Brain finds a
+ * customer by it, however little the mail says of who they are, but a search
+ * counts only the first words of a question, and in front it would take the
+ * place of others.
  */
 const questionOf = (work: Writing) => {
   const { to, subject, task } = work;
   const told = [subject, toFollow(work)].filter(Boolean).join("\n\n");
-  const above = told && `${bothEnds(told, brainQuestionMaxLength / 2)}\n\n`;
   const about = to === null ? "" : `\n\n${to}`;
-  const room = brainQuestionMaxLength - above.length - about.length;
-  return above + mailWithin(task, room) + about;
+  const free = brainQuestionMaxLength - about.length;
+  const forTold = Math.max(free - task.length - 2, brainQuestionMaxLength / 2);
+  const above = told && `${bothEnds(told, forTold)}\n\n`;
+  return above + mailWithin(task, free - above.length) + about;
 };
 const draftInput = (
   work: Writing,
