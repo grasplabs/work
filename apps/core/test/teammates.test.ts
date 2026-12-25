@@ -3194,6 +3194,85 @@ describe("Desk review", () => {
     ]);
   });
 
+  it("asks no second time for what follows from the evidence a reply cites, nor for a figure a redraft was told to keep", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const readers = { kind: "everyone" } as const;
+    const { source } = await addSource(env, {
+      source: newSource(),
+      readers,
+      text: "Spodumene costs 9.50 euros a head.",
+      change: crypto.randomUUID(),
+    });
+    const body = "For 26 it is 247 euros, and 80 euros to bring it.";
+    const provider = await fakeProvider(
+      ...[
+        body,
+        body,
+        `${body} Thanks!`,
+        `${body} Thanks! Pay 33 euros now.`,
+        `${body} Thanks! Pay a part now.`,
+      ].map((reply) => answerFor(reply, "en", { cited: [1] }))
+    );
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      task: "What is Spodumene for 26 people?",
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    let seen = 0;
+    /** What the card says, and what each second request was told is nobody's. */
+    const written = async () => {
+      const { body: reply, notes } = await reviewed(api, draft);
+      const again = provider.requests
+        .slice(seen)
+        .flatMap(
+          ({ body: sent }) =>
+            /Nothing you were given says (?<what>\[[^\]]*\])/u
+              .exec(JSON.stringify(sent))
+              ?.groups?.what?.replaceAll("\\", "") ?? []
+        );
+      seen = provider.requests.length;
+      return { reply, notes: notes.map((note) => note.shown), again };
+    };
+    const first = await written();
+    const redraft = async (instruction: string) => {
+      const { revision } = await reviewed(api, draft);
+      await api.redraft({ ...draft, revision, instruction });
+      return await written();
+    };
+    const kept = await redraft("Say thanks.");
+    const more = await redraft("Name a deposit.");
+    // It would turn up beside other tests' requests.
+    await eraseSource(env, { source, readers, reason: "deleted" });
+
+    expect({ first, kept, more }).toStrictEqual({
+      // The 247 may follow, so it is only noted; the 80 is nobody's.
+      first: {
+        reply: body,
+        notes: ["247 euros", "80 euros"],
+        again: ['["80 euros"]'],
+      },
+      // It stays, as the writer is told, and so does the note on it.
+      kept: {
+        reply: `${body} Thanks!`,
+        notes: ["247 euros", "80 euros"],
+        again: [],
+      },
+      more: {
+        reply: `${body} Thanks! Pay a part now.`,
+        notes: ["247 euros", "80 euros"],
+        again: ['["33 euros"]'],
+      },
+    });
+  });
+
   it("gives a model that does all a hostile mail says no other reader, no hidden link and no tool, marks what it wrote, and tells the next customer nothing of it", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;

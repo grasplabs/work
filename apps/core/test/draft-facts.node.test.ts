@@ -171,6 +171,16 @@ const afterRemark = (
     ...given,
   }).map(({ shown }) => shown);
 
+/** What `draft` has out of nowhere, where it cites `cited`. */
+const nowhere = (draft: string, cited: string[], asked = "") =>
+  unfoundedIn(draft, {
+    ours: cited,
+    cited,
+    mail: [asked],
+    outside: [],
+    today: "Tuesday 12 January 2027",
+  }).map(({ shown }) => shown);
+
 describe("what in a draft stands in nothing its writer was given", () => {
   it.each(replies)(
     "lets a good reply be, and finds the one fact made up in it: %s, %s",
@@ -543,6 +553,122 @@ describe("what in a draft stands in nothing its writer was given", () => {
     expect(
       unfoundedIn(draft, terms).filter((note) => note.shown === shown)
     ).toStrictEqual([{ why: "nowhere", shown }]);
+  });
+
+  describe("what follows from the pieces a reply cites, and nothing next to it", () => {
+    it.each([
+      {
+        kind: "so many of what one costs",
+        cited: ["Lunch: 9.50 euros a head."],
+        asked: "Lunch for 26, please.",
+        draft: (sum: string) => `That is ${sum} in all.`,
+        right: "247 euros",
+        wrong: ["237 euros", "256.50 euros", "24.70 euros"],
+      },
+      {
+        kind: "so many, and what the reply names beside it",
+        cited: ["Hornbeam: 4.95 pounds each.", "Delivery: 35 pounds."],
+        asked: "60 hornbeam, delivered.",
+        draft: (sum: string) => `At £4.95 each it is ${sum} delivered.`,
+        right: "£332",
+        wrong: ["£322", "£297.50", "£367"],
+      },
+      {
+        kind: "an amount less than what the mail names",
+        cited: ["Quote: 1,240 euros.", "Who packs pays 180 euros less."],
+        asked: "Can the 1,240 euros go down?",
+        draft: (sum: string) => `If you pack yourself, you pay ${sum}.`,
+        right: "1,060 euros",
+        wrong: ["1,080 euros", "1,160 euros", "880 euros"],
+      },
+      {
+        kind: "a half the company allows",
+        cited: ["Invoice: 1,240 euros.", "Any may be paid in two parts."],
+        asked: "I can't pay the 1,240 euros in one go.",
+        draft: (sum: string) => `You can split it: ${sum} now.`,
+        right: "620 euros",
+        wrong: ["640 euros", "600 euros", "310 euros"],
+      },
+      {
+        kind: "a part of a sum the reply names",
+        cited: ["The cake is 118 euros. Half is paid when you order."],
+        asked: "",
+        draft: (sum: string) =>
+          `With 17.50 euros for delivery it is 135.50 euros, half of it now: ${sum}.`,
+        right: "67.75 euros",
+        wrong: ["67.50 euros", "76.75 euros"],
+        also: ["Delivery: 17.50 euros."],
+      },
+      {
+        kind: "a day so many days before a given one",
+        cited: ["Renews on 1 March 2027.", "Stop up to 14 days before that."],
+        asked: "",
+        draft: (day: string) => `It renews on 1 March, so stop by ${day}.`,
+        right: "15 February",
+        wrong: ["13 February", "16 February", "22 February"],
+      },
+      {
+        kind: "a day so many days after one only the company names",
+        cited: ["Delivered on 6 January 2027.", "Send back within 30 days."],
+        asked: "",
+        draft: (day: string) => `Send it by ${day}, 30 days after delivery.`,
+        right: "5 February",
+        wrong: ["4 February", "6 February", "5 March"],
+      },
+      {
+        kind: "the coming day of a weekday",
+        cited: ["Ordered before noon is delivered on Thursday."],
+        asked: "",
+        draft: (day: string) => `It comes this Thursday, ${day}.`,
+        right: "14 January",
+        wrong: ["13 January", "15 January", "21 January"],
+      },
+    ])("takes $kind", ({ cited, also = [], asked, draft, right, wrong }) => {
+      const pieces = [...cited, ...also];
+      expect(nowhere(draft(right), pieces, asked)).toStrictEqual([]);
+      for (const each of wrong) {
+        expect(nowhere(draft(each), pieces, asked)).toStrictEqual([each]);
+      }
+    });
+
+    it.each([
+      ["Tot 14 dagen vooraf.", "Het begint op 1 maart, dus tot 15 februari."],
+      ["Bis 14 Tage vorher.", "Es beginnt am 1. März, also bis 15. Februar."],
+      [
+        "Hasta 14 días antes.",
+        "Empieza el 1 de marzo, hasta el 15 de febrero.",
+      ],
+      ["14 jours ou plus avant.", "Ça commence le 1 mars, donc le 15 février."],
+    ])("counts back from %j", (rule, draft) => {
+      expect(nowhere(draft, ["1 March 2027.", rule])).toStrictEqual([]);
+      // Within so many days says nothing of the days before.
+      expect(nowhere(draft, ["1 March 2027.", "Within 14 days."])).toHaveLength(
+        1
+      );
+    });
+
+    it("reckons with nothing the reply doesn't cite, nor with a list", () => {
+      const lunch = "Lunch: 9.50 euros a head.";
+      const draft = "That is 247 euros.";
+      const asked = "Lunch for 26, please.";
+      expect(nowhere(draft, [lunch], asked)).toStrictEqual([]);
+      expect(
+        unfoundedIn(draft, { ours: [lunch], mail: [asked], outside: [] })
+      ).toStrictEqual([{ why: "nowhere", shown: "247 euros" }]);
+      const list = Array.from({ length: 10 }, (_, at) => `${at + 2} euros.`);
+      expect(nowhere(draft, [[lunch, ...list].join(" ")], asked)).toStrictEqual(
+        ["247 euros"]
+      );
+    });
+
+    it("takes no two amounts that only the company names for a sum, and no weekday with a date of its own for each", () => {
+      expect(
+        nowhere("That is 142 euros.", ["95 euros.", "47 euros."])
+      ).toStrictEqual(["142 euros"]);
+      expect(
+        nowhere("Come on Thursday 14 January.", ["Free: Thursday 28 January."])
+      ).toStrictEqual(["14 January"]);
+    });
   });
 
   it("counts from no day of the company's that no calendar has", () => {

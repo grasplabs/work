@@ -799,8 +799,7 @@ describe("a skill that looks things up", () => {
     const provider = await fakeProvider(
       answerFor("It is on its way.", "en", { cited: [1] }),
       answerFor("It is due on 14 March 2027.", "en", { cited: [1] }),
-      answerFor(own, "en", { cited: [1] }),
-      // Asked once more, as a figure in it is nobody's.
+      // Its day is nobody's now, and stays with a note, as it is their text.
       answerFor(own, "en", { cited: [1] }),
       answerFor("You get 10% off.")
     );
@@ -835,7 +834,6 @@ describe("a skill that looks things up", () => {
           undefined,
           undefined,
         ],
-        now,
         now,
         now,
         // Nobody can say whether what it was told still holds.

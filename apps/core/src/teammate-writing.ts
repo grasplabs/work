@@ -717,23 +717,43 @@ const nowhereIn = (notes: Note[]) =>
  * The writer's answer, and what its reviewer has to look at in it. One with
  * facts out of nowhere is asked for once more, by a call of its own rather
  * than a refusal in `answerTo`: a second answer that is no better, or that
- * never comes, leaves the first one standing.
+ * never comes, leaves the first one standing. A figure of `previous`, the
+ * reply it goes on from, stays as the writer was told: its reviewer let it
+ * stand, which is no proof, so the note on it stays too.
  */
 const grounded = async ({
   first,
   given,
+  evidence,
+  previous,
   ask: askAgain,
 }: {
   first: Answer;
   given: Given;
+  evidence: Evidence[];
+  previous: string | undefined;
   ask: (wrong: string) => Promise<{ output: Answer }>;
 }): Promise<{ output: Answer; notes: Note[] }> => {
-  const noted = (output: Answer) => ({
-    output,
-    notes: output.noReplyReason === null ? unfoundedIn(output.body, given) : [],
-  });
+  const noted = (output: Answer) => {
+    // Evidence is numbered first (`sourcesOf`).
+    const cited = toldBy(
+      evidence.filter((_, i) => output.cited.includes(i + 1)),
+      false
+    );
+    const isWritten = output.noReplyReason === null;
+    // What can follow from a piece it cites isn't asked for again, but stays
+    // noted: "40 euros off if they hesitate" gives a price nobody offered.
+    const nowhere = isWritten
+      ? nowhereIn(unfoundedIn(output.body, { ...given, cited }))
+      : [];
+    return {
+      output,
+      notes: isWritten ? unfoundedIn(output.body, given) : [],
+      madeUp: previous === undefined ? nowhere : addedIn([previous], nowhere),
+    };
+  };
   const written = noted(first);
-  const madeUp = nowhereIn(written.notes);
+  const { madeUp } = written;
   if (madeUp.length === 0) {
     return written;
   }
@@ -745,7 +765,7 @@ const grounded = async ({
   });
   const rewritten = again === null ? written : noted(again.output);
   return rewritten.output.noReplyReason === null &&
-    nowhereIn(rewritten.notes).length < madeUp.length
+    rewritten.madeUp.length < madeUp.length
     ? rewritten
     : written;
 };
@@ -957,6 +977,8 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const { output, notes } = await grounded({
     first,
     given: givenIn(work, evidence, found, input.context),
+    evidence,
+    previous: previous?.body,
     ask: async (wrong) =>
       await models(env).call({
         ...request,
