@@ -234,6 +234,16 @@ const firstInputOf = (body: unknown) => {
     .parse(JSON.parse(messages[0].content[0].text));
 };
 
+/** `length` characters of a story, no two sentences of it the same. */
+const story = (length: number, about: string) =>
+  Array.from(
+    { length: Math.ceil(length / 60) },
+    (_, at) =>
+      `On day ${at + 1} we moved ${about} number ${at + 1} upstairs before lunch.`
+  )
+    .join("\n")
+    .slice(0, length);
+
 describe("Teammates", () => {
   it("deduplicates creation, protects the book and keeps opt-out independent of existing work", async () => {
     const member = await signedInApi(idp, "user");
@@ -3683,6 +3693,89 @@ describe("Desk review", () => {
       outcome: fallback.outcome,
       today: utcDays.includes(inputs[3]?.context.today ?? ""),
     }).toStrictEqual({ outcome: "written", today: true });
+  });
+
+  it("finds what a long mail asks at its end, whatever thread, forward or footer stands around it", async () => {
+    const fact = "A cracked Jeremejevite lampshade is replaced for free.";
+    const source = { producer: "upload", id: crypto.randomUUID() } as const;
+    await addSource(env, {
+      source,
+      readers: { kind: "everyone" },
+      text: fact,
+      change: crypto.randomUUID(),
+    });
+    const question = "Who pays for my cracked Jeremejevite lampshade?";
+    const quoted = `On Mon, 7 Dec 2026 at 09:12, Desk <desk@shop.example> wrote:\n${story(3000, "sofa").replaceAll(/^/gmu, "> ")}`;
+    const footer =
+      "This message is confidential and meant for its addressee alone. Did it reach you by mistake, then delete it and tell the sender. ".repeat(
+        4
+      );
+    const mails = {
+      alone: `${story(2500, "crate")}\n\n${question}`,
+      "above a thread": `${story(2500, "crate")}\n\n${question}\n\n${quoted}`,
+      "short, above a thread": `${story(700, "crate")}\n\n${question}\n\n${quoted}`,
+      "below a thread": `${quoted}\n\n${question}`,
+      "passed on": `Can you answer her?\n\n---------- Forwarded message ---------\n${story(2500, "crate")}\n\n${question}`,
+      "above a footer": `${story(2500, "crate")}\n\n${question}\n\n${footer}`,
+    };
+    const remarks = `${story(370, "crate")}\n\n${question}\n\n${story(550, "sofa")}`;
+    const { api } = await signedInApi(idp, "user");
+    const { teammateId, generation } = await api.teammates.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const provider = await fakeProvider(
+      ...Object.keys(mails).map(() => answerFor("We do.")),
+      answerFor("It came."),
+      answerFor("We do.")
+    );
+    try {
+      for (const task of Object.values(mails)) {
+        // oxlint-disable-next-line no-await-in-loop -- the provider answers in order
+        const { draftId } = await api.teammates.assign({
+          ...key,
+          ...work,
+          subject: "The move",
+          task,
+          key: crypto.randomUUID(),
+        });
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await reviewed(api.teammates, { ...key, draftId: draftId ?? "" });
+      }
+      const { draftId } = await api.teammates.assign({
+        ...key,
+        ...work,
+        subject: story(200, "parcel").replaceAll("\n", " "),
+        task: "Did my parcel come?",
+        key: crypto.randomUUID(),
+      });
+      const draft = { ...key, draftId: draftId ?? "" };
+      const { revision } = await reviewed(api.teammates, draft);
+      await api.teammates.redraft({ ...draft, revision, instruction: remarks });
+      await reviewed(api.teammates, draft);
+    } finally {
+      // Other tests' requests would find it.
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+    }
+
+    const found = provider.requests.map(({ body }) =>
+      firstInputOf(body).data.evidence.some(({ text }) => text === fact)
+    );
+    const asked = [
+      ...Object.keys(mails),
+      "not at all",
+      "amid long remarks on a short mail",
+    ];
+    expect(
+      Object.fromEntries(asked.map((where, at) => [where, found[at]]))
+    ).toStrictEqual(
+      Object.fromEntries(asked.map((where) => [where, where !== "not at all"]))
+    );
   });
 
   it("sends the model nothing of evidence that is erased while the calendar is looked up", async () => {

@@ -2,6 +2,7 @@ import type { SkillLookup } from "@grasp-os/brain/skill-needs";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { stripIgnorables } from "@grasp-os/shared/chat";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -187,13 +188,17 @@ export const lookUp = async (
   }
 };
 
+/** The records of a lookup as one text, the same in whatever order. */
+const textOf = ({ records }: Found): string =>
+  canonicalJson(records.map((record) => canonicalJson(record)).toSorted());
+
 /** Whether two lookups found the same, in whatever order. */
-export const sameFound = (one: Found, other: Found): boolean => {
-  const [a, b] = [one, other].map(({ records }) =>
-    canonicalJson(records.map((record) => canonicalJson(record)).toSorted())
-  );
-  return a === b;
-};
+export const sameFound = (one: Found, other: Found): boolean =>
+  textOf(one) === textOf(other);
+
+/** What a lookup found, hashed: all that is kept of it where only `sameFound` is asked later (home-knowledge.ts). */
+export const saidIn = async (found: Found): Promise<string> =>
+  await sha256Hex(textOf(found));
 
 /**
  * Refuses a skill of `by`'s whose workflow isn't fit to look things up with:

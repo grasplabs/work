@@ -282,7 +282,14 @@ export const teammateInputs = {
     ownerId: person.optional(),
     backupId: person.optional(),
   }),
-  suggest: z.strictObject({ name, what: playbook, way: playbook.optional() }),
+  suggest: z.strictObject({
+    name,
+    what: playbook,
+    /** After the question it answers, where that was one of `suggest`'s own. */
+    way: playbook.optional(),
+    /** The language of the page, for words that could be of several: "mail". */
+    locale: interviewLocaleSchema.optional(),
+  }),
   rehearse: z.union([
     z.strictObject({ setup, sample }),
     z.strictObject({ setup, mail: trialMail }),
@@ -596,6 +603,11 @@ export type Card = Decision & {
   )[];
   updatedAt: string;
 };
+/** What a person who makes a Soul is asked next, and what they might answer. */
+export interface Suggested {
+  question: string;
+  suggestions: string[];
+}
 export interface List<T> {
   items: T[];
   next: string | null;
@@ -651,12 +663,12 @@ export interface TeammatesApi {
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
   /**
-   * At most three short answers that fit the next question about a Soul that
-   * is being made, from its name and what the person said it does (`what`):
-   * how they do that or, once they said so (`way`), when it asks them first.
-   * None where nothing fits, or none came in time.
+   * The next question about a Soul that is being made, and at most three
+   * short answers to it, from its name and what the person said it does
+   * (`what`): how it does that or, once they said so (`way`), when it asks
+   * them first. Null where nothing fits, or none came in time.
    */
-  suggest: (input: Input<"suggest">) => Promise<string[]>;
+  suggest: (input: Input<"suggest">) => Promise<Suggested | null>;
   /**
    * What `setup` would write, with nothing made, sent or kept: to a message
    * typed for it (`sample`), or to one of the person's own mails (`mail`,

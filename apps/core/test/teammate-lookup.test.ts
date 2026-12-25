@@ -25,13 +25,21 @@ import {
   setObjectEnv,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
-import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
+import {
+  cardsOf,
+  drafted,
+  homeModel,
+  ownGmail,
+  reachingOthers,
+  triaged,
+} from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema, settles } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { interruptedDb } from "./racing-db.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
+import { storeHomeSkills } from "./stored-skills.ts";
 import {
   answerFor,
   askedLine,
@@ -310,7 +318,7 @@ const pressed = ({ teammateId, generation, draftId, revision }: Card) => ({
   seenCopy: null,
 });
 
-const shown = ({ sources }: Card) =>
+const restsOn = ({ sources }: Card) =>
   sources.map(({ kind, index, cited }) => [kind, index, cited]);
 
 const outcomeOf = async (...asked: Parameters<typeof shared>) => {
@@ -708,6 +716,133 @@ describe("a skill that looks things up", () => {
       moved: "refused teammate.changed",
     });
     await expect(gmail.sent()).resolves.toStrictEqual([]);
+  });
+
+  it("sends a reply written on Home only while the app says the same, and shows none once its owner may not read that or its Soul forgot the customer", async () => {
+    const { builder, admin, backup } = await people();
+    const teamId = await newTeam(admin, [builder]);
+    await storeHomeSkills();
+    await reachingOthers(true);
+    const shopped = await shop(builder, admin, { audience: { teamId } });
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "euclases");
+    const { key } = await soulOf(builder, backup, "euclases");
+    const model = await homeModel({
+      triage: () => ({
+        cards: [
+          triaged("t1", {
+            consultSkills: [key.teammateId.replace("tm_", "soul-")],
+          }),
+        ],
+      }),
+      draft: () => drafted("Home wrote this."),
+      soul: () => ({
+        body: "Order 10234 is on its way.",
+        asks: [],
+        cited: [1],
+        language: "en",
+        lines: [],
+        noReplyReason: null,
+        uncounted: [],
+        usedSlots: [],
+      }),
+    });
+    const gmail = await ownGmail(builder, new Date());
+    const { home } = builder.api;
+    const asks = async (ago: number) => {
+      await gmail.receive({
+        thread: `t-euclases-${ago}`,
+        from: `Customer <${work.to}>`,
+        subject: "My euclases",
+        body: "Where are the euclases I ordered, and when do my euclases arrive?",
+        ago,
+      });
+      await home.makeBrief();
+    };
+    await asks(5);
+    const shown = async () => {
+      const [card] = await cardsOf(builder);
+      return { itemId: card?.id ?? "", prepared: card?.prepared ?? null };
+    };
+    /** Has it written, unless it stands already, while the app gives `answers` from now on. */
+    const written = async (...answers: unknown[]) => {
+      await shopped.app.answers({ FIND_ORDERS: answers });
+      const { itemId } = await shown();
+      await home.prepareCards({ itemIds: [itemId], ahead: false });
+    };
+    const send = async (known?: Awaited<ReturnType<typeof shown>>) => {
+      const { itemId, prepared } = known ?? (await shown());
+      return await outcome(
+        home.sendReply({
+          itemId,
+          revision: prepared?.revision ?? "",
+          body: prepared?.reply ?? "None",
+          declines: false,
+          anyway: false,
+        })
+      );
+    };
+    const stands = async () => {
+      const { prepared } = await shown();
+      return prepared?.writer?.name ?? null;
+    };
+    const shipped = finds(order("Shipped"));
+    const { lose, regain } = membership(teamId, builder.userId);
+
+    await written(shipped);
+    const mine = await stands();
+    await lose();
+    const notMine = await stands();
+    await regain();
+    await written(shipped, finds(order("Delivered")));
+    const moved = [await send(), await stands()];
+    await written(
+      shipped,
+      { content: [{ type: "text", text: "No" }], isError: true },
+      shipped
+    );
+    const silent = [await send(), await stands()];
+    const before = await gmail.sent();
+    // A Soul that is paused keeps what it wrote.
+    const { teammates } = builder.api;
+    const paused = await teammates.update({ ...key, state: "paused" });
+    const same = await send();
+    const { generation } = await teammates.update({
+      ...key,
+      generation: paused.generation,
+      state: "active",
+    });
+    // A page still open shows it as it was.
+    await asks(1);
+    await written(shipped, shipped);
+    const open = await shown();
+    await teammates.eraseContact({ ...key, generation, address: work.to });
+    const forgotten = [await send(open), await stands()];
+    const sent = await gmail.sent();
+
+    expect({
+      told: model.souls().map((asked) => asked.includes("Shipped")),
+      mine,
+      notMine,
+      moved,
+      silent,
+      before: before.length,
+      same,
+      again: open.prepared?.writer?.name,
+      forgotten,
+      sent: sent.length,
+    }).toStrictEqual({
+      told: [true, true, true, true],
+      mine: "Ada",
+      notMine: null,
+      moved: ["home.thread_moved", null],
+      silent: ["home.send_failed", "Ada"],
+      before: 0,
+      same: "ok",
+      again: "Ada",
+      forgotten: ["home.thread_moved", null],
+      sent: 1,
+    });
   });
 
   it("writes without it, and says so, where the app is silent, and goes on from no text that was told of it", async () => {
@@ -1499,8 +1634,8 @@ describe("a skill that looks things up", () => {
     await cleanupTeammates(env, new Date());
 
     expect({
-      first: shown(first),
-      second: shown(second),
+      first: restsOn(first),
+      second: restsOn(second),
       reasons: [first.reasons, second.reasons],
       known: sent.map((body) => body.includes("Carrier: Canoe Post")),
       blank: sent.map((body) => body.includes("Depot")),

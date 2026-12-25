@@ -32,8 +32,8 @@ import { toldTo } from "./teammate-lessons.ts";
 // - A mail they pasted passes for what they say. Of a message that holds one,
 //   only what they clearly say over it is theirs (`ownIn`), for the words it
 //   rests on and for each figure. A mail without a head, a greeting, a quoted
-//   line or an "Answer this:" over it can't be told from their words: there
-//   the card's yes decides.
+//   line, or an "Answer this:" or "Make a quote for this:" over it can't be
+//   told from their words: there the card's yes decides.
 // - Something of one customer becomes a rule for all, or reaches another. A
 //   rule that holds an address, or a figure that neither its owner nor the
 //   playbook gave, is refused, and what is about one person is read by their

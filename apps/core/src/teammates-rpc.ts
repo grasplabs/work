@@ -441,7 +441,10 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.facts,
       input,
-      async (desk, by, about) => await desk.facts(by.userId, about)
+      async (desk, by, about) => {
+        const kept = await desk.facts(by.userId, about);
+        return kept.map(({ text }) => text);
+      }
     );
   }
   async draft(input: Input<"draft">): ReturnType<TeammatesApi["draft"]> {
