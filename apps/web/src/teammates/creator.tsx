@@ -1,3 +1,4 @@
+import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
 import { nameTrouble } from "@grasp-os/shared/soul-names";
 import type { Profile } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
@@ -36,6 +37,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import { loadDrawing, usePlain } from "../souls/drawing.ts";
 import { PillHead } from "../souls/pill-head.tsx";
 import { useCoreAction } from "../use-core-action.ts";
+import { useKeepAlive } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
 import { flyUp } from "./go-up.ts";
@@ -391,7 +393,7 @@ const useOwnChat = (you: string) => {
 };
 
 const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const core = useCore();
   const page = useRef<HTMLDivElement>(null);
   const { failure, run } = useCoreAction();
@@ -414,6 +416,11 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   /** It was born: the night is over. */
   const [day, setDay] = useState(false);
   const design = designOf(lookOf(told));
+  // Core takes a while to write how it will work, and a connection that died
+  // without a word would never answer.
+  useKeepAlive(
+    told.answers.length === ALL && made === undefined && phase !== "asks"
+  );
   const setup = (all: Told) => {
     const { answers, ready: taken, key } = all;
     const [name = "", what = "", way = "", when = ""] = answers;
@@ -429,6 +436,9 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       outsideMail: "review" as const,
       fromAnswers:
         taken === undefined ? ("typed" as const) : ("picked" as const),
+      ...(taken === undefined
+        ? {}
+        : { locale: interviewLocaleSchema.safeParse(i18n.locale).data }),
       key,
       ...(owner.userId === you ? {} : { ownerId: owner.userId }),
     };
@@ -828,7 +838,10 @@ const useSaid = (
     return [...said, { by: "stephen", words }];
   }
   // Core is writing how it will work: that takes a while.
-  const words = made === undefined ? t`One moment` : t`${name}, are you ready?`;
+  const words =
+    made === undefined
+      ? t`I’m writing down how ${name} will work. One moment.`
+      : t`${name}, are you ready?`;
   return [...said, { by: "stephen", words }];
 };
 

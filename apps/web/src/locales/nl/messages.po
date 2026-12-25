@@ -14104,6 +14104,10 @@ msgstr "Ik wis je teams uit je Brein. Dat is nog niet klaar, en ik maak het zelf
 msgid "I’m ready"
 msgstr "Ik ben er klaar voor"
 
+#: src/teammates/creator.tsx
+msgid "I’m writing down how {name} will work. One moment."
+msgstr "Ik schrijf even op hoe {name} gaat werken. Momentje."
+
 #: src/activity/audit-event.tsx
 msgid "ID"
 msgstr "ID"
@@ -19259,7 +19263,6 @@ msgid "One mail folder"
 msgstr "Eén e-mailmap"
 
 #: src/interview/route.tsx
-#: src/teammates/creator.tsx
 msgid "One moment"
 msgstr "Even geduld"
 

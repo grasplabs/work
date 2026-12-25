@@ -1,0 +1,136 @@
+// @vitest-environment happy-dom
+import {
+  closePage,
+  comeIntoView,
+  openPage,
+  pass,
+} from "@grasp-os/souls/testing";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
+
+import { typeInPrompt } from "../chat/test-typing.ts";
+import { Creator } from "./creator.tsx";
+
+// The film in which a Soul is made, on a graphics card that takes everything
+// and draws nothing: whoever is made never waits for it for long.
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// Loaded before the first one renders: the test is the clock.
+await import("@grasp-os/souls/making");
+await import("@grasp-os/souls/draw");
+await import("@grasp-os/souls/loop");
+
+let root: Root | undefined;
+const letsGo = vi.fn<() => void>();
+const keepAlive = vi.fn<() => () => void>(() => letsGo);
+
+const opens = async () => {
+  const soul = { teammateId: "tm_1", name: "Mila", rights: [] };
+  const teammates = {
+    create: async () => await Promise.resolve(soul),
+    suggest: async () => await Promise.resolve([]),
+  };
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => <Creator owner={undefined} you="user_1" />,
+    }),
+    history: createMemoryHistory(),
+    context: {
+      core: {
+        keepAlive,
+        withSession: async (call: (session: unknown) => Promise<unknown>) =>
+          await call({ teammates }),
+      },
+    },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <SidebarProvider>
+          <RouterProvider router={router} />
+        </SidebarProvider>
+      </I18nProvider>
+    );
+    await router.load();
+  });
+};
+const goes = async (frames: number, until?: () => boolean) => {
+  await act(async () => {
+    await pass(frames, until === undefined ? {} : { until });
+  });
+};
+const box = () => document.querySelector('[role="textbox"]');
+const says = async (words: string) => {
+  await act(async () => {
+    const into = box();
+    if (into !== null) {
+      typeInPrompt(into, words);
+    }
+    await Promise.resolve();
+  });
+  await act(async () => {
+    box()?.closest("form")?.requestSubmit();
+    await Promise.resolve();
+  });
+  await goes(90);
+};
+const page = () => document.body.textContent;
+
+describe("making a Soul", () => {
+  beforeEach(() => {
+    openPage();
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  });
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    closePage();
+  });
+
+  it("goes on within seconds of its last answer, though no frame of the film comes any more", async () => {
+    await opens();
+    await goes(30);
+    comeIntoView();
+    // It is dark once the film has its first picture.
+    await goes(300, () => document.querySelector("[data-night]") !== null);
+    // As in a tab nobody looks at.
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    await says("Mila");
+    await says("Answer my mail");
+    await says("Short and warm");
+    await says("About money");
+    expect(document.querySelector("[data-night]")?.textContent).toContain(
+      "Mila, are you ready?"
+    );
+    expect(page()).not.toContain("Hi, I’m Mila.");
+    await goes(26 * 60);
+    expect(page()).toContain("Hi, I’m Mila.");
+    // The connection was checked for as long as core had something to answer.
+    expect(keepAlive).toHaveBeenCalledOnce();
+    expect(letsGo).toHaveBeenCalledOnce();
+  });
+});

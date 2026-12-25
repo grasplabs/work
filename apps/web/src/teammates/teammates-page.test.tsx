@@ -2761,7 +2761,7 @@ describe("teammates", () => {
     await go("");
     await go("?view=new");
     await until(() => {
-      expect(pageText()).toContain("One moment");
+      expect(pageText()).toContain("I’m writing down how Mila will work");
     });
     expect(pageText()).not.toContain("That didn’t work");
     await act(async () => {
@@ -2838,6 +2838,7 @@ describe("teammates", () => {
         role: "Quotes",
         starter: "quotes",
         fromAnswers: "picked",
+        locale: "en",
       },
     ]);
     await go("");

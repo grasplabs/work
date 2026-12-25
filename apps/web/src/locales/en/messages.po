@@ -14104,6 +14104,10 @@ msgstr "I’m erasing your teams from your Brain. It isn’t finished yet, and I
 msgid "I’m ready"
 msgstr "I’m ready"
 
+#: src/teammates/creator.tsx
+msgid "I’m writing down how {name} will work. One moment."
+msgstr "I’m writing down how {name} will work. One moment."
+
 #: src/activity/audit-event.tsx
 msgid "ID"
 msgstr "ID"
@@ -19259,7 +19263,6 @@ msgid "One mail folder"
 msgstr "One mail folder"
 
 #: src/interview/route.tsx
-#: src/teammates/creator.tsx
 msgid "One moment"
 msgstr "One moment"
 
