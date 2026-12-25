@@ -962,9 +962,8 @@ const scopeOf = (personId: string) => ({
 /**
  * Captures the message `id` (`subject`) read with
  * `gmail.users.messages.get` through `connectionId` for `personId`, as
- * connect answered it, through `withEnv`, its call sent now (its
- * connection's consent read first) and answered `at`: the key of
- * the source it is kept as, if it is.
+ * connect answered it, through `withEnv`, answered `at`: the key of the
+ * source it is kept as, if it is.
  */
 const capturedRead = async (
   personId: string,

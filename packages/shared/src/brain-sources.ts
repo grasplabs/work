@@ -390,15 +390,15 @@ export interface BrainSourcesApi {
    * later read of the same item by the same tool, through the same
    * connection, for them. Final: only disconnecting the account and
    * connecting it again, which makes a new connection, keeps the item
-   * again. Answers once it is
-   * erased; one that fails after it was recorded serves nothing of the
-   * source meanwhile and is finished without being asked again. What
-   * another tool or another connection read of the item, and what Brain
-   * sync copied of it, are other sources and stay. Safe to repeat, also
-   * once the connection was disconnected. `brain.forget_missing`, alike,
-   * for anything else, a source their own Brain doesn't hold and they never
-   * forgot included, and a source they never forgot of a connection already
-   * disconnected (its disconnect erases it). No page calls this yet.
+   * again. Answers once it is erased; one that fails after it was recorded
+   * serves nothing of the source meanwhile and is finished without being
+   * asked again. What another tool or another connection read of the item,
+   * and what Brain sync copied of it, are other sources and stay. Safe to
+   * repeat, also once the connection was disconnected.
+   * `brain.forget_missing`, alike, for anything else, a source their own
+   * Brain doesn't hold and they never forgot included, and a source they
+   * never forgot of a connection already disconnected (its disconnect
+   * erases it). No page calls this yet.
    */
   forgetCapture: (source: BrainSourceRef) => Promise<void>;
   /**
