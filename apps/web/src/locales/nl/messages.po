@@ -4730,6 +4730,10 @@ msgstr "Iedereen die het adres heeft, kan ernaartoe mailen. Automatische bericht
 msgid "Anything new it uses needs admin approval before it can run."
 msgstr "Voor nieuwe toegangsrechten is vóór de uitvoering goedkeuring van een beheerder nodig."
 
+#: src/teammates/checking.tsx
+msgid "Apart from what {name} was told, nothing about this was found in your company. Check the facts."
+msgstr "Behalve wat {name} te horen kreeg, is hierover niets in je bedrijf gevonden. Controleer de feiten."
+
 #: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "API key (HTTP header)"

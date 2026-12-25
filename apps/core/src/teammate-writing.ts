@@ -54,7 +54,7 @@ import { readableSlots } from "./home-calls.ts";
 import { namesAppointment } from "./home-mail-facts.ts";
 import { allInOrder } from "./in-order.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
-import { mayAllRead, refuse } from "./teammate-access.ts";
+import { lookupGone, mayAllRead, refuse } from "./teammate-access.ts";
 import type { Found, LookedUp } from "./teammate-lookup.ts";
 import { noQuote, quote, quoteLine } from "./teammate-quote.ts";
 import type { Quote } from "./teammate-quote.ts";
@@ -835,15 +835,8 @@ const guided = async (
       ...(skill && { skill: { name: skill.name, version: skill.version } }),
       ...(found && { found }),
     },
-    /**
-     * The text to go on from. One that was told of a lookup may be only with
-     * what that finds now, or it says as true what nobody asked again.
-     */
-    previous:
-      previous?.found === undefined ||
-      previous.found.workflow === found?.workflow
-        ? previous
-        : undefined,
+    /** The text to go on from. */
+    previous: lookupGone(previous?.found, found) ? undefined : previous,
   };
 };
 export const writeDraft = async (env: Env, work: Writing) => {

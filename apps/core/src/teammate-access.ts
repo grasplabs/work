@@ -484,6 +484,16 @@ export const mayAllRead = async (
   }
   return not.every(({ unchecked }) => unchecked) ? "unavailable" : "changed";
 };
+/**
+ * Whether what is written now was told nothing of the workflow that `was`
+ * looked up. The text told of it is not gone on from then, or it says as true
+ * what nobody asked again; and a remark on that text may quote it, while
+ * nobody asks any more who may read that.
+ */
+export const lookupGone = (
+  was: { workflow: string } | undefined,
+  now: { workflow: string } | null | undefined
+): boolean => was !== undefined && was.workflow !== now?.workflow;
 /** Who copied it last, as a card shows it. */
 export const copyOf = (
   draft: {
