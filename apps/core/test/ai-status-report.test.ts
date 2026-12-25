@@ -109,9 +109,9 @@ const heard = async (month: string, seconds: number): Promise<void> => {
     model: "mistral/voxtral-mini-transcribe-realtime-3",
     seconds,
     openMs: 60_000,
-    purpose: "onboarding.transcription",
-    trigger: { type: "system" },
-    work: { onboarding: true },
+    purpose: "chat.dictation",
+    trigger: newPerson(),
+    work: { platform: "dictation" },
   });
   await listening.heard(seconds, "answered");
 };

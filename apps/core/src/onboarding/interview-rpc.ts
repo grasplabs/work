@@ -84,7 +84,7 @@ import { closeVoice, openVoice } from "./voice.ts";
 //
 // - Recording or a model before they agreed to take part (T1): `participate`
 //   keeps the notice they read, its purpose and audience; every turn, story
-//   and live transcription is refused without it (the store's
+//   and live conversation is refused without it (the store's
 //   `#participating`).
 // - An edited fact keeping its approval (T2): `approve` names each fact's
 //   revision, a hash of exactly what was read back and kept; only a fact

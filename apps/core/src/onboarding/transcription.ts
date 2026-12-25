@@ -2,7 +2,6 @@ import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import type { CodedError } from "@grasp-os/shared/errors";
-import { interviewErrors } from "@grasp-os/shared/interview-links";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import {
@@ -28,32 +27,25 @@ import { jsonOf } from "../request-body.ts";
 import { sessionRecheckMs } from "../session-check.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
 import { platformTranscription, transcriptionModel } from "../transcription.ts";
-import { interviewCaller, sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
-import type { TranscriptionSessionNote } from "./store.ts";
-import type { Took } from "./usage.ts";
 
-// `GET /api/transcription` (`@grasp-os/shared/voice`): what someone says
-// on the onboarding's pages, or dictates into the chat's composer
-// (GRA-1998), written down as they say it. The page streams
-// its microphone to its own origin over a WebSocket, as `connect-src
-// 'self'` allows and nothing else; core relays it to live transcription
-// behind its interface (src/transcription.ts), which reaches the provider
-// fixed in src/platform-ai.ts, through connect with Grasp's own key.
-// No provider token or host ever reaches the browser (GRA-361, A2).
+// `GET /api/transcription` (`@grasp-os/shared/voice`): what a member dictates
+// into the chat's composer (GRA-1998), written down as they say it. The page
+// streams its microphone to its own origin over a WebSocket, as `connect-src
+// 'self'` allows and nothing else; core relays it to live transcription behind
+// its interface (src/transcription.ts), which reaches the provider fixed in
+// src/platform-ai.ts, through connect with Grasp's own key. No provider token
+// or host ever reaches the browser (GRA-361, A2).
 //
 // The socket's protocol, one session per socket:
 //
 // - Open: `GET /api/transcription`, `Upgrade: websocket`, from the
 //   deployment's own origin (426 without the upgrade, 403 from any other
 //   origin, or none). The URL carries nothing secret.
-// - The page's first frame, within `startWaitMs`, is text: `{"type":
-//   "start", "language", "sampleRate", "previousText"?, "interview"?:
-//   {}}` (`transcriptionStartSchema`). With `interview`, someone's
-//   own interview, for the account it belongs to, by the session cookie
-//   the upgrade carried (interview-caller.ts); without, whoever is signed
-//   in, by that cookie, dictating.
-// - Core answers `{"type": "ready", "session", "maxSeconds"}` once the
+// - The page's first frame, within `startWaitMs`, is text: `{"type": "start",
+//   "language", "sampleRate"}` (`transcriptionStartSchema`). Whoever is signed
+//   in dictates, by the session cookie the upgrade carried.
+// - Core answers `{"type": "ready", "maxSeconds"}` once the
 //   upstream is open, or an `error` frame and closes.
 // - Then the page sends binary frames of audio, 16-bit little-endian PCM,
 //   mono, at `sampleRate`, each at most `transcriptionFrameMaxBytes`, and
@@ -68,40 +60,28 @@ import type { Took } from "./usage.ts";
 //
 // What it must not do, and what stops it:
 //
-// - Listen for anyone (GRA-361, C4): only someone's own interview, for the
-//   account it belongs to, signed in, while it may be saved (the store's
-//   `transcriptionOnLink`, as a line said), or someone signed in. Someone
-//   with no interview and a removed person answer as at the speech
-//   endpoint. Nothing reaches the upstream before that, and nothing
-//   but `start` is read until it.
-// - Keep listening once that no longer holds (GRA-361, L7, L8): the
-//   interview and its session, or the session of whoever is signed in, is checked
-//   again every `sessionRecheckMs` while the socket is open (it carries
-//   audio all the while, so it is always in use, as a `/rpc` connection
-//   is while it is asked or sent something), and a socket ends once it
-//   fails, or once the check can't be made.
+// - Listen for anyone (GRA-361, C4): only for someone signed in. Nothing
+//   reaches the upstream before that, and nothing but `start` is read until
+//   it.
+// - Keep listening once that no longer holds (GRA-361, L7, L8): the session of
+//   whoever is signed in is checked again every `sessionRecheckMs` while the
+//   socket is open (it carries audio all the while, so it is always in use, as
+//   a `/rpc` connection is while it is asked or sent something), and a socket
+//   ends once it fails, or once the check can't be made.
 // - Lend someone's cookie to another site: browsers send cookies with
 //   any WebSocket upgrade, so the upgrade must come from the deployment's
 //   own origin (`isOwnOrigin`), as `/rpc`'s.
 // - Keep the audio (A1): each frame is passed on and dropped; only its
 //   length is counted. Nothing heard is logged, counted or audited.
-// - Run up the bill (C1): a socket hears at most `maxSessionSeconds` of
-//   audio, and is open at most `maxOpenMs`, then ends; each link and each
-//   person signed in has minutes a day (`heardBudgets`), which a socket
-//   holds as it opens (the store's `transcriptionOpened`), so sockets
-//   opened side by side share one budget; the router limits sockets
-//   opened per address (`VOICE_RATE_LIMIT`).
-//   The model gateway admits each socket as it opens, for the seconds it
-//   holds, before the upstream is opened (models.ts, `listen`), judged by
-//   the rules as any model call; once it closed, it is charged the
-//   seconds it heard, and audited as a model call, never with anything
-//   heard.
-// - Name someone in the company's records: a session in an interview is noted
-//   in the onboarding's own log, which only staff read; one of Grasp's
-//   staff is in the audit log, opened and closed, with its ID and
-//   seconds. The gateway's `model.call` for a session in an interview is
-//   the system's, as a line said in one is: it names neither the person nor
-//   the session.
+// - Run up the bill (C1): a socket hears at most `maxSessionSeconds` of audio,
+//   and is open at most `maxOpenMs`, then ends; each person has minutes a day
+//   (`heardBudget`), which a socket holds as it opens (the store's
+//   `transcriptionOpened`), so sockets opened side by side share one budget;
+//   the router limits sockets opened per address (`VOICE_RATE_LIMIT`). The
+//   model gateway admits each socket as it opens, for the seconds it holds,
+//   before the upstream is opened (models.ts, `listen`), judged by the rules
+//   as any model call; once it closed, it is charged the seconds it heard, and
+//   audited as a model call, never with anything heard.
 //
 // Every member may dictate (GRA-1998), where only admins could listen.
 // What that changes, and what holds it:
@@ -116,7 +96,7 @@ import type { Took } from "./usage.ts";
 //   (`auditStaffRoute`).
 // - One person running up Grasp's bill, which is every member's now, not
 //   a few admins': each person has the half hour a day an admin had
-//   (`heardBudgets.person`), counted by their user ID alone, so no role
+//   (`heardBudget`), counted by their user ID alone, so no role
 //   has two and a change of role starts none; held as a socket opens, so
 //   any number of sockets, tabs or devices side by side share it, and a
 //   socket whose close is never counted keeps what it held. The most a
@@ -126,13 +106,12 @@ import type { Took } from "./usage.ts";
 //   session on Grasp's key and a `model.call` in the audit log for none
 //   of the budget: a socket's close counts what the gateway charges, its
 //   seconds rounded up, and a second at least (the store's
-//   `transcriptionClosed`), on a link and for staff too. So a day's
+//   `transcriptionClosed`), for staff too. So a day's
 //   budget is at most as many sockets as it has seconds, 1,800 a person.
 // - Accepted, as decided: dictation is on Grasp's key, so it is in
 //   Grasp's own spend and never in the organization's spend overview or
 //   under its month's limit; what bounds it is the members times 1,800
-//   seconds a day. And someone signed in who has an interview has both
-//   budgets, the interview's and their own.
+//   seconds a day.
 // - Spending someone else's minutes: the budget is keyed by the session's
 //   user ID, never by anything the page sends. The start names no person.
 // - A member removed, erased or signed out while a socket is open: the
@@ -151,11 +130,8 @@ import type { Took } from "./usage.ts";
 //   (`actorOf`), for `chat.dictation`, with the seconds heard and their
 //   cost, never per frame and never anything heard; refused by the
 //   gateway, one `model.refused`. It is not the onboarding's: nothing is
-//   written as `onboarding.transcription.*`, and none of it counts in the
-//   onboarding's use. A start says only that it is for an interview, so
-//   core can't tell why an admin listens outside one: an admin is a member
-//   and theirs is dictation, as nothing of the onboarding's pages opens
-//   one outside an interview.
+//   written in the onboarding's name, and none of it counts in the
+//   onboarding's use.
 // - The words transcription listens out for (`listeningTerms`): a
 //   dictation gets the company's own, as an admin's did, never a team's
 //   names. They go to the provider as hints, and come back only when
@@ -165,30 +141,18 @@ import type { Took } from "./usage.ts";
 const startWaitMs = 10_000;
 
 /** The most audio one socket takes, in seconds: then the page opens another. */
-export const maxSessionSeconds = 15 * 60;
+const maxSessionSeconds = 15 * 60;
 
 /**
  * The longest one socket stays open, audio or not: twice the audio it may
  * hear, for the pauses of someone talking.
  */
-export const maxOpenMs = 2 * maxSessionSeconds * 1000;
+const maxOpenMs = 2 * maxSessionSeconds * 1000;
 
-/**
- * Seconds of audio heard a day: on someone's link, more than an hour's
- * interview has them talk; for a person signed in, whatever their role,
- * half an hour of dictation.
- */
-const heardBudgets = { link: 60 * 60, person: 30 * 60 } as const;
+/** Seconds of dictation heard a day for a person, whatever their role: half an hour. */
+const heardBudget = 30 * 60;
 
-/**
- * What the gateway is told a socket is for, and where it works: the
- * onboarding's, on a link; or a signed-in person's dictation, counted as
- * theirs and never as the onboarding's.
- */
-const onboardingListening = {
-  purpose: "onboarding.transcription",
-  work: { onboarding: true },
-} as const satisfies Pick<ListeningCall, "purpose" | "work">;
+/** What the gateway is told a socket is for: a person's dictation, counted as theirs. */
 const dictationListening = {
   purpose: "chat.dictation",
   work: { platform: "dictation" },
@@ -202,12 +166,6 @@ const gatewayRefusals: Partial<
   "model.not_allowed": "transcription.unavailable",
 };
 
-/** Refusals that leave the session as `limited`: the link's minutes, or a busy gateway. */
-const limitedCodes: ReadonlySet<string> = new Set([
-  "transcription.limited",
-  "transcription.busy",
-]);
-
 /** Bytes of one second of audio at `sampleRate`: 16-bit, mono. */
 const bytesPerSecond = (sampleRate: number): number => sampleRate * 2;
 
@@ -218,37 +176,10 @@ interface Hearer {
   who: string;
   /** Seconds heard under `who` today, before this session. */
   heard: number;
-  budget: number;
   by: AuditActor;
-  /** What the gateway is told it is for. */
-  listening: Pick<ListeningCall, "purpose" | "work">;
-  /**
-   * For a session of the onboarding's: what its seconds count as in the
-   * onboarding's use, and the person whose link it is on, for the
-   * onboarding's own log. A member's dictation has none.
-   */
-  onboarding?: { counted: Took["purpose"]; person?: string };
   /** Checks again that it may still listen: why not, or `undefined`. */
   still: () => Promise<CodedError | undefined>;
 }
-
-/**
- * Why someone's interview no longer lets them listen, or `undefined`:
- * their session, as the upgrade carried it, ended or is someone else's
- * (interview-caller.ts), or their interview no longer lets them.
- */
-const interviewStill = async (
-  env: Env,
-  headers: Headers,
-  account: string
-): Promise<CodedError | undefined> => {
-  const asking = await sessionCaller(env, headers);
-  if (asking === undefined || asking.account !== account) {
-    return interviewErrors.create("interview.sign_in");
-  }
-  const found = await onboardingStore(env).transcriptionStill(account);
-  return found.ok ? undefined : interviewErrors.create(found.code);
-};
 
 /**
  * Why someone signed in no longer may listen, or `undefined`: their
@@ -265,41 +196,7 @@ const signedInStill = async (
     : authErrors.create("auth.unauthenticated");
 };
 
-/** Whom a session in someone's interview is for, or why their interview refuses it. */
-const inInterview = async (
-  env: Env,
-  headers: Headers
-): Promise<Hearer | CodedError> => {
-  // The session the upgrade carried names whose interview it is
-  // (interview-caller.ts).
-  const asking = await interviewCaller(env, headers);
-  if (typeof asking === "string") {
-    return asking === "sign_in"
-      ? interviewErrors.create("interview.sign_in")
-      : requestErrors.create("request.forbidden");
-  }
-  const { account } = asking;
-  const found = await onboardingStore(env).transcriptionOnLink(account);
-  if (!found.ok) {
-    return interviewErrors.create(found.code);
-  }
-  const { who, heard, person } = found.value;
-  return {
-    who,
-    heard,
-    budget: heardBudgets.link,
-    // As a line said in an interview: by the system, never in anyone's name.
-    by: { type: "system" },
-    listening: onboardingListening,
-    onboarding: { counted: "interviews", person },
-    still: async () => await interviewStill(env, headers, account),
-  };
-};
-
-/**
- * Whom a session outside an interview is for, or why it is refused: someone
- * signed in, dictating, Grasp's staff included.
- */
+/** Whom a session is for, or why it is refused: someone signed in, Grasp's staff included. */
 const forSignedIn = async (
   env: Env,
   headers: Headers
@@ -315,9 +212,7 @@ const forSignedIn = async (
   return {
     who,
     heard,
-    budget: heardBudgets.person,
     by: actorOf(person),
-    listening: dictationListening,
     still: async () => await signedInStill(env, headers, person.userId),
   };
 };
@@ -338,18 +233,8 @@ const closeQuietly = (socket: WebSocket, code: number): void => {
   }
 };
 
-/** How a session ended, as the audit log and the onboarding's log name it. */
-type Ended = "page" | "upstream" | "failed" | "refused" | "limited" | "expired";
-
-/** The close code for how a session ended (`transcriptionCloseCodes`). */
-const closeCodeOf = (ended: Ended): number => {
-  if (ended === "refused" || ended === "limited") {
-    return transcriptionCloseCodes.refused;
-  }
-  return ended === "failed"
-    ? transcriptionCloseCodes.failed
-    : transcriptionCloseCodes.ended;
-};
+/** How a session ended, as its socket closes (`transcriptionCloseCodes`). */
+type Ended = keyof typeof transcriptionCloseCodes;
 
 /**
  * How a session the gateway admitted ended, as its audit entry says:
@@ -372,7 +257,6 @@ class Relay {
   readonly #socket: WebSocket;
   readonly #requestId: string;
   readonly #ctx: Pick<ExecutionContext, "waitUntil">;
-  readonly #id = crypto.randomUUID();
   #state: "waiting" | "starting" | "open" | "ended" = "waiting";
   #deadline: ReturnType<typeof setTimeout> | undefined = undefined;
   #session: TranscriptionSession | undefined = undefined;
@@ -410,10 +294,10 @@ class Relay {
       this.#heard(data);
     });
     this.#socket.addEventListener("close", () => {
-      this.#end("page");
+      this.#end("ended");
     });
     this.#socket.addEventListener("error", () => {
-      this.#end("page");
+      this.#end("ended");
     });
     this.#deadline = setTimeout(() => {
       this.#refuse(transcriptionErrors.create("transcription.invalid"));
@@ -447,10 +331,7 @@ class Relay {
     const start = parsed.data;
     let hearer: Hearer | CodedError;
     try {
-      hearer =
-        start.interview === undefined
-          ? await forSignedIn(this.#env, this.#headers)
-          : await inInterview(this.#env, this.#headers);
+      hearer = await forSignedIn(this.#env, this.#headers);
     } catch {
       log.error("transcription.check_failed", { requestId: this.#requestId });
       this.#fail(transcriptionErrors.create("transcription.failed"));
@@ -463,7 +344,7 @@ class Relay {
       this.#refuse(hearer);
       return;
     }
-    if (hearer.heard >= hearer.budget) {
+    if (hearer.heard >= heardBudget) {
       this.#refuse(transcriptionErrors.create("transcription.limited"));
       return;
     }
@@ -473,17 +354,13 @@ class Relay {
   async #open(start: Start, hearer: Hearer): Promise<void> {
     let held: { held: number; day: string };
     try {
-      const { by, onboarding } = hearer;
       held = await onboardingStore(this.#env).transcriptionOpened({
         who: hearer.who,
-        budget: hearer.budget,
+        budget: heardBudget,
         most: maxSessionSeconds,
-        ...(onboarding === undefined
-          ? {}
-          : { note: this.#note(by, onboarding) }),
       });
     } catch {
-      log.error("transcription.note_failed", { requestId: this.#requestId });
+      log.error("transcription.hold_failed", { requestId: this.#requestId });
       this.#fail(transcriptionErrors.create("transcription.failed"));
       return;
     }
@@ -497,7 +374,7 @@ class Relay {
     this.#day = held.day;
     if (this.#isEnded()) {
       // Ended while it was held, which `#end` couldn't give back yet.
-      this.#ctx.waitUntil(this.#count("page"));
+      this.#ctx.waitUntil(this.#count());
       return;
     }
     const listening = await this.#admitted(hearer, held.held);
@@ -507,16 +384,11 @@ class Relay {
     let session: TranscriptionSession;
     try {
       // The page names none: what to listen out for is the store's.
-      const keyterms = await onboardingStore(this.#env).listeningTerms(
-        hearer.onboarding?.person
-      );
+      const keyterms = await onboardingStore(this.#env).listeningTerms();
       session = await platformTranscription(listening).open({
         language: start.language,
         keyterms,
         sampleRate: start.sampleRate,
-        ...(start.previousText === undefined
-          ? {}
-          : { previousText: start.previousText }),
       });
     } catch (error) {
       const code = transcriptionErrors.codeOf(error) ?? "transcription.failed";
@@ -536,7 +408,6 @@ class Relay {
     this.#state = "open";
     tell(this.#socket, {
       type: "ready",
-      session: this.#id,
       maxSeconds: held.held,
     });
     const openedAt = Date.now();
@@ -563,7 +434,7 @@ class Relay {
         seconds,
         // Open at most `maxOpenMs`, ended by the check after it.
         openMs: maxOpenMs + sessionRecheckMs,
-        ...hearer.listening,
+        ...dictationListening,
         trigger: hearer.by,
         requestId: this.#requestId,
       });
@@ -574,11 +445,7 @@ class Relay {
         requestId: this.#requestId,
         code: modelCode ?? code,
       });
-      if (limitedCodes.has(code)) {
-        this.#refuse(transcriptionErrors.create(code));
-      } else {
-        this.#fail(transcriptionErrors.create(code));
-      }
+      this.#fail(transcriptionErrors.create(code));
       return undefined;
     }
     this.#listening = listening;
@@ -593,7 +460,7 @@ class Relay {
   /** Ends the session once it has been open too long, or may no longer listen. */
   async #checkAgain(hearer: Hearer, openedAt: number): Promise<void> {
     if (Date.now() - openedAt >= maxOpenMs) {
-      this.#end("expired", transcriptionErrors.create("transcription.expired"));
+      this.#end("ended", transcriptionErrors.create("transcription.expired"));
       return;
     }
     let why: CodedError | undefined;
@@ -633,7 +500,7 @@ class Relay {
         return;
       }
     }
-    this.#end("upstream");
+    this.#end("ended");
   }
 
   /** Whether the session ended, while an await gave the page time to end it. */
@@ -662,10 +529,7 @@ class Relay {
       if (this.#byBudget) {
         this.#refuse(transcriptionErrors.create("transcription.limited"));
       } else {
-        this.#end(
-          "expired",
-          transcriptionErrors.create("transcription.expired")
-        );
+        this.#end("ended", transcriptionErrors.create("transcription.expired"));
       }
       return;
     }
@@ -674,8 +538,7 @@ class Relay {
   }
 
   #refuse(error: CodedError): void {
-    const limited = limitedCodes.has(transcriptionErrors.codeOf(error) ?? "");
-    this.#end(limited ? "limited" : "refused", error);
+    this.#end("refused", error);
   }
 
   #fail(error: CodedError): void {
@@ -701,9 +564,9 @@ class Relay {
         message: error.message,
       });
     }
-    closeQuietly(this.#socket, closeCodeOf(ended));
+    closeQuietly(this.#socket, transcriptionCloseCodes[ended]);
     if (this.#hearer !== undefined) {
-      this.#ctx.waitUntil(this.#count(ended));
+      this.#ctx.waitUntil(this.#count());
     }
     if (this.#listening !== undefined) {
       this.#ctx.waitUntil(this.#charge(outcomeOf(ended, this.#session)));
@@ -723,43 +586,25 @@ class Relay {
     await this.#listening?.heard(this.#seconds(), outcome);
   }
 
-  async #count(ended: Ended): Promise<void> {
+  async #count(): Promise<void> {
     const hearer = this.#hearer;
     if (hearer === undefined) {
       return;
     }
-    const { by, onboarding } = hearer;
     try {
       await onboardingStore(this.#env).transcriptionClosed({
         who: hearer.who,
         seconds: this.#seconds(),
         held: this.#held,
         day: this.#day,
-        ...(onboarding === undefined
-          ? {}
-          : {
-              noted: {
-                note: this.#note(by, onboarding),
-                purpose: onboarding.counted,
-                ended,
-              },
-            }),
       });
     } catch {
       log.error("transcription.count_failed", { requestId: this.#requestId });
     }
   }
-
-  /** The session as the onboarding notes one of its own. */
-  #note(
-    by: AuditActor,
-    { person }: NonNullable<Hearer["onboarding"]>
-  ): TranscriptionSessionNote {
-    return { id: this.#id, by, ...(person === undefined ? {} : { person }) };
-  }
 }
 
-/** `GET /api/transcription`: a live transcription, for someone's link or whoever is signed in. */
+/** `GET /api/transcription`: a live transcription, for whoever is signed in. */
 export const transcriptionResponse = (
   request: Request,
   env: Env,

@@ -1,5 +1,4 @@
 import { toBase64 } from "@grasp-os/shared/encoding";
-import type { Roster } from "@grasp-os/shared/onboarding";
 import { transcriptionPath } from "@grasp-os/shared/voice";
 import type { TranscriptionStart } from "@grasp-os/shared/voice";
 import {
@@ -17,14 +16,6 @@ import type { RealtimeSocket } from "./ai-providers-fake.ts";
 import { allEvents, logHead, eventsAfter } from "./audit-events.ts";
 import { platformMistralKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  accountOf,
-  interviewOf,
-  openedAs,
-  participate,
-  signedInAs,
-} from "./interview-link.ts";
-import type { Device } from "./interview-link.ts";
 import { spentMicros } from "./model-usage.ts";
 import { closeWhenTestEnds } from "./open-sockets.ts";
 import {
@@ -53,28 +44,25 @@ import {
 // default (@grasp-os/shared/platform-ai), reached through connect, is the
 // outside system: a fake behind connect's fetch that answers the first
 // audio of a stretch with a delta, and each commit with a transcript
-// (test/ai-providers-fake.ts). Connect, the store, the interview's checks
-// and the audit log are real. The ways it can fail, tried here (GRA-361, C4 and
+// (test/ai-providers-fake.ts). Connect, the store and the audit
+// log are real. The ways it can fail, tried here (GRA-361, C4 and
 // A1):
 //
-// - A socket in an interview for someone signed in who has none, in the
-//   interview of someone who didn't agree to take part (GRA-329, T1), for
-//   nobody signed in, for Grasp's staff who aren't admins, from another
-//   site, or one that sends audio before it says who it is for.
+// - A socket for nobody signed in, for a session for an interview alone, for
+//   Grasp's staff while the organization keeps them out, from another site,
+//   or one that sends audio before its start.
 // - One side closing and the other left open, holding the upstream (and
 //   its bill) or the page's microphone.
 // - Audio kept anywhere: the store, the database, the audit log.
-// - Listening on after the interview or the member no longer may: the person
-//   taken off the list, the onboarding paused, the person withdrawing
-//   (GRA-329, T5) or signing out, the member removed.
-// - Sockets opened side by side in one interview, or by one member, each
+// - Listening on after the member no longer may: removed, or signed out.
+// - Sockets opened side by side by one member, each
 //   hearing a day's budget; a member hearing more than an admin did, or an
 //   admin twice; one member's dictation spending another's budget.
 // - Sockets opened and closed with nothing said, each an upstream session
 //   and a model call the gateway audits, costing nothing of the day's
 //   budget, so a loop of them never runs out.
 // - A member's dictation (GRA-1998) audited as the onboarding's, more than
-//   once, as the system's, or counted in the onboarding's use.
+//   once, or as the system's.
 // - Listening with a model the gateway or the rules don't let it use
 //   (GRA-1064). It is charged to Grasp's own key, never the
 //   deployment's.
@@ -85,12 +73,6 @@ import {
 //   up; or the question itself a model call, audited or charged.
 
 const idp = mockIdp();
-
-const dayMs = 24 * 60 * 60 * 1000;
-
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-
-/** What a session answers, as far as these tests read it: the device's key. */
 
 /** The realtime sockets Mistral's fake took while `run` ran, as they are now. */
 interface Upstream {
@@ -140,57 +122,10 @@ const upstreamClosed = async (): Promise<number | null> =>
     { timeout: 10_000, interval: 50 }
   );
 
-/**
- * An onboarding running since yesterday with two people in Ops, each
- * interview out and opened on a device of their own, who agreed to take
- * part unless `participating` is false: their interviews as their pages
- * hold them.
- */
-const openedTwo = async (participating = true) => {
-  const store = onboardingStore(env);
-  const ids = [`ada-${unique()}`, `bo-${unique()}`] as const;
-  const roster: Roster = {
-    teams: [{ id: "ops", name: "Ops", lead: null, does: "", off: false }],
-    people: ids.map((id) => ({
-      id,
-      name: `Person ${id}`,
-      team: "ops",
-      email: `${id}@acme.test`,
-      title: "",
-      away: false,
-    })),
-  };
-  const by = { type: "system" } as const;
-  await store.setPaused(false, by);
-  await store.saveRoster(roster, by);
-  await store.savePlan({ start: isoDay(Date.now() - dayMs), days: 14 }, by);
-  await store.setAgreements(
-    { processing: true, assessment: true, council: "none" },
-    by
-  );
-  await store.releaseDue();
-  const [ada, bo] = await Promise.all(
-    ids.map(async (person) => {
-      const { link: device } = await openedAs(
-        await signedInAs(`${person}@acme.test`)
-      );
-      if (participating) {
-        await participate(device);
-      }
-      return device;
-    })
-  );
-  if (ada === undefined || bo === undefined) {
-    throw new Error("Expected two interviews");
-  }
-  return { ada, bo, roster };
-};
-
 /** What core sends the page, as these tests read it. */
 const messageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("ready"),
-    session: z.string(),
     maxSeconds: z.number(),
   }),
   z.object({ type: z.literal("partial"), text: z.string() }),
@@ -241,19 +176,9 @@ const listen = async (headers: Record<string, string> = {}, coreEnv = env) => {
   return {
     socket,
     closed: closed.promise,
-    /**
-     * Sends the first frame: in the interview `link` holds, as the page
-     * sends it, its session gone with the upgrade (`listen`'s cookie).
-     */
-    start: ({
-      link,
-      ...start
-    }: (TranscriptionStart | Record<string, unknown>) & {
-      link?: Partial<Device>;
-    }) => {
-      socket.send(
-        JSON.stringify(link === undefined ? start : { ...start, interview: {} })
-      );
+    /** Sends the first frame. */
+    start: (start: TranscriptionStart | Record<string, unknown>) => {
+      socket.send(JSON.stringify(start));
     },
     /** The next message core sent; `undefined` once it closed with none left. */
     next: async (): Promise<Message | undefined> => {
@@ -298,10 +223,6 @@ const refusalOf = async (page: Awaited<ReturnType<typeof listen>>) => {
 /** Two seconds of 8 kHz audio: 32,000 bytes, a frame's most. */
 const twoSeconds = (): Uint8Array => new Uint8Array(32_000).fill(7);
 
-/** A start on `link`, its audio at 8 kHz. */
-const slowStart = (link: Device) =>
-  ({ type: "start", language: "en", sampleRate: 8000, link }) as const;
-
 /** What `seconds` heard cost, in micros: $0.60 an hour. */
 const heardMicros = (seconds: number): number =>
   Math.round(((seconds * 0.6) / 3600) * 1e6);
@@ -314,36 +235,26 @@ const graspSpend = async (month: string) =>
   await spentMicros(month, { credential: "platform" });
 
 /**
- * Holds `seconds` of an interview's day as a socket opened elsewhere would,
- * so the next socket on it holds only what is left.
+ * Holds `seconds` of a member's day as a socket opened elsewhere would, so
+ * the next one of theirs holds only what is left.
  */
-const holdOfDay = async (personId: string, seconds: number) => {
+const holdOfDay = async (userId: string, seconds: number) => {
   await onboardingStore(env).transcriptionOpened({
-    note: {
-      id: crypto.randomUUID(),
-      by: { type: "system" },
-      person: personId,
-    },
-    who: `link:${personId}:heard`,
-    budget: 60 * 60,
+    who: `user:${userId}:heard`,
+    budget: 30 * 60,
     most: seconds,
   });
 };
 
-/** Seconds of audio the onboarding counted as heard for `purpose`. */
-const heardCounted = async (purpose: string): Promise<number> => {
-  const rows = await onboardingStore(env).usage();
-  return rows
-    .filter((row) => row.purpose === purpose && row.model === "transcription")
-    .reduce((sum, { seconds }) => sum + seconds, 0);
-};
-
-/** A member's start: no link, the session the upgrade carried says who. */
+/** A member's start: the session the upgrade carried says who. */
 const memberStart = {
   type: "start",
   language: "en",
   sampleRate: 16_000,
 } as const;
+
+/** A start whose audio is at 8 kHz. */
+const slowStart = { ...memberStart, sampleRate: 8000 } as const;
 
 /** Whether dictation is set up, as the page behind `cookie` is told. */
 const dictationSetUp = async (cookie: string, coreEnv = env) => {
@@ -356,32 +267,16 @@ const dictationSetUp = async (cookie: string, coreEnv = env) => {
   }
 };
 
-/** The purposes the gateway is told a live transcription is for. */
-const livePurposes: ReadonlySet<unknown> = new Set([
-  "chat.dictation",
-  "onboarding.transcription",
-]);
-
-/** What the audit log holds after `head` of live transcription, oldest first. */
-const transcriptionAudited = async (head: number) => {
+/** The model calls the audit log holds after `head`, oldest first. */
+const modelCallsAudited = async (head: number) => {
   const events = await eventsAfter(head);
   return events
-    .filter(
-      ({ action, detail }) =>
-        action.startsWith("onboarding.transcription.") ||
-        (action === "model.call" && livePurposes.has(detail?.purpose))
-    )
-    .map(({ actor, action, detail }) => ({
+    .filter(({ action }) => action === "model.call")
+    .map(({ actor, detail }) => ({
       actor,
-      action,
       purpose: detail?.purpose,
       platform: detail?.platform,
       seconds: detail?.seconds,
-      // What an entry of the onboarding's holds, by name.
-      keys:
-        action === "model.call"
-          ? undefined
-          : Object.keys(detail ?? {}).toSorted(),
     }));
 };
 
@@ -425,18 +320,18 @@ const everythingStored = async (): Promise<string> => {
 };
 
 describe("live transcription relayed through core", { timeout: 60_000 }, () => {
-  it("relays an interview's audio, resampled for the session, and hears it back as partial and final transcripts", async () => {
-    const { ada } = await openedTwo();
-    const before = await heardCounted("interviews");
+  it("relays a member's audio, resampled for the session, and hears it back as partial and final transcripts", async () => {
+    const { session: cookie } = await signedInWithRole(idp, "user");
+    const store = onboardingStore(env);
+    const { setup } = await store.stephen();
+    await store.saveStephen(
+      { ...setup, terms: ["Periwinkle"] },
+      { type: "system" }
+    );
 
     const { upstream, result } = await relaying(async () => {
-      const page = await listen({ cookie: ada.cookie });
-      page.start({
-        type: "start",
-        language: "nl",
-        sampleRate: 16_000,
-        link: ada,
-      });
+      const page = await listen({ cookie });
+      page.start({ ...memberStart, language: "nl" });
       const ready = await page.next();
       page.socket.send(tenthOfASecond());
       const partial = await page.next();
@@ -463,10 +358,8 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       authorization: opened?.authorization,
       format: session.audio_format,
       language: session.language,
-      // What to listen out for is the store's: the team, and its people.
-      keyterms: ["Ops", "Person"].every((term) =>
-        JSON.stringify(opened?.session).includes(term)
-      ),
+      // What to listen out for is the store's: the company's own words.
+      keyterms: JSON.stringify(opened?.session).includes("Periwinkle"),
       events: opened?.events,
       // A tenth of a second at 16 kHz, as the session takes it.
       audio: opened?.audioBytes,
@@ -488,21 +381,14 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       audio: 3198 + 15_360,
       samples: Array.from({ length: 8 }, () => 0x07_07),
     });
-    // A tenth of a second heard, counted once the socket closed.
-    await expect(heardCounted("interviews")).resolves.toBeCloseTo(before + 0.1);
   });
 
   it("answers a commit with nothing said since the last with an empty final, in its place", async () => {
-    const { ada } = await openedTwo();
+    const { session } = await signedInWithRole(idp, "user");
 
     const { upstream, result } = await relaying(async () => {
-      const page = await listen({ cookie: ada.cookie });
-      page.start({
-        type: "start",
-        language: "en",
-        sampleRate: 16_000,
-        link: ada,
-      });
+      const page = await listen({ cookie: session });
+      page.start(memberStart);
       await page.next();
       page.socket.send(tenthOfASecond());
       await page.next();
@@ -532,36 +418,23 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
   });
 
   it.each([
+    ["nobody signed in", "none", "auth.unauthenticated"],
     [
-      "an interview, signed in as someone who has none",
-      "other",
-      "interview.not_found",
-    ],
-    ["an interview, signed in as nobody", "signedOut", "interview.sign_in"],
-    [
-      "an interview whose person didn't agree to take part",
-      "unagreed",
-      "interview.not_participating",
-    ],
-    ["nobody signed in, outside an interview", "none", "auth.unauthenticated"],
-    [
-      "a session for an interview alone, outside it",
+      "a session for an interview alone",
       "interviewOnly",
       "auth.unauthenticated",
     ],
     [
-      "Grasp's staff while the organization keeps them out, no interview",
+      "Grasp's staff while the organization keeps them out",
       "staff",
       "auth.unauthenticated",
     ],
-    ["audio before it says whose it is", "audio", "transcription.invalid"],
+    ["audio before its start", "audio", "transcription.invalid"],
     ["a start the relay doesn't take", "invalid", "transcription.invalid"],
   ] as const)(
     "refuses a socket for %s, opening nothing upstream",
     async (_, kind, refusal) => {
-      const { ada } = await openedTwo(kind !== "unagreed");
       const headers: Record<string, string> = {};
-      const coreEnv = env;
       if (kind === "staff") {
         // Signed in, then kept out by the organization's admin.
         headers.cookie = await signedIn(idp, "grasp-staff", staffPerson());
@@ -576,38 +449,19 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
           .bind(member.userId)
           .run();
         headers.cookie = member.session;
-      } else if (kind === "other") {
-        headers.cookie = await signedInAs(`someone-${unique()}@acme.test`);
-      } else if (kind !== "none" && kind !== "signedOut") {
-        headers.cookie = ada.cookie;
+      } else if (kind !== "none") {
+        const member = await signedInWithRole(idp, "user");
+        headers.cookie = member.session;
       }
 
       const { upstream, result } = await relaying(async () => {
-        const page = await listen(headers, coreEnv);
+        const page = await listen(headers);
         if (kind === "audio") {
           page.socket.send(tenthOfASecond());
         } else if (kind === "invalid") {
-          page.start({
-            type: "start",
-            language: "en",
-            sampleRate: 1234,
-            link: ada,
-          });
+          page.start({ ...memberStart, sampleRate: 1234 });
         } else {
-          const link = {
-            other: ada,
-            signedOut: ada,
-            unagreed: ada,
-            none: undefined,
-            interviewOnly: undefined,
-            staff: undefined,
-          }[kind];
-          page.start({
-            type: "start",
-            language: "en",
-            sampleRate: 16_000,
-            ...(link === undefined ? {} : { link }),
-          });
+          page.start(memberStart);
         }
         return await refusalOf(page);
       });
@@ -650,16 +504,11 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       { upstream: 1011, page: 1011, errors: ["transcription.failed"] },
     ],
   ] as const)("closes both sides when %s", async (_, side, closes) => {
-    const { ada } = await openedTwo();
+    const { session } = await signedInWithRole(idp, "user");
 
     const { result } = await relaying(async () => {
-      const page = await listen({ cookie: ada.cookie });
-      page.start({
-        type: "start",
-        language: "en",
-        sampleRate: 16_000,
-        link: ada,
-      });
+      const page = await listen({ cookie: session });
+      page.start(memberStart);
       await page.next();
       if (side === "page") {
         page.socket.close(1000, "Done");
@@ -682,109 +531,25 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     expect(result).toStrictEqual(closes);
   });
 
-  it("shares one budget between sockets opened side by side in an interview, and gives back what a socket didn't hear", async () => {
-    const { ada } = await openedTwo();
-    const start = {
-      type: "start",
-      language: "en",
-      sampleRate: 16_000,
-      link: ada,
-    } as const;
-
-    const { result } = await relaying(async () => {
-      // A day's hour on the link: four sockets of fifteen minutes.
-      const pages = await Promise.all(
-        Array.from(
-          { length: 4 },
-          async () => await listen({ cookie: ada.cookie })
-        )
-      );
-      for (const page of pages) {
-        page.start(start);
-      }
-      const ready = await Promise.all(
-        pages.map(async (page) => await page.next())
-      );
-      const fifth = await listen({ cookie: ada.cookie });
-      fifth.start(start);
-      const spent = await refusalOf(fifth);
-      // One socket hears a tenth of a second and leaves: the rest is back.
-      const [first] = pages;
-      first?.socket.send(tenthOfASecond());
-      await first?.next();
-      first?.socket.close(1000, "Done");
-      await first?.ended();
-      const page = await listen({ cookie: ada.cookie });
-      page.start(start);
-      const again = await page.next();
-      return {
-        ready: ready.map((message) =>
-          message?.type === "ready" ? message.maxSeconds : message?.type
-        ),
-        spent,
-        again: again?.type === "ready" ? again.maxSeconds : again?.type,
-      };
-    });
-
-    expect(result).toStrictEqual({
-      ready: [900, 900, 900, 900],
-      spent: { errors: ["transcription.limited"], code: 1008 },
-      again: 899,
-    });
-  });
-
   it.each([
-    ["the person is taken off the list", "removed", "interview.not_found"],
-    ["the onboarding is paused", "paused", "interview.paused"],
-    ["the person withdraws", "withdrawn", "interview.withdrawn"],
-    ["the person signs out", "signed_out", "interview.sign_in"],
-    ["the member is removed", "member_removed", "auth.unauthenticated"],
-    ["the member signs out", "member_signed_out", "auth.unauthenticated"],
+    ["the member is removed", "removed", "auth.unauthenticated"],
+    ["the member signs out", "signed_out", "auth.unauthenticated"],
   ] as const)(
     "stops listening, upstream too, once %s while the socket is open",
     async (_, change, refusal) => {
-      const { ada, roster } = await openedTwo();
-      const member =
-        change === "member_removed" || change === "member_signed_out"
-          ? await signedInWithRole(idp, "user")
-          : undefined;
-      const store = onboardingStore(env);
-      const by = { type: "system" } as const;
+      const { session, userId } = await signedInWithRole(idp, "user");
 
       const { result } = await relaying(async () => {
-        const page = await listen({
-          cookie: member === undefined ? ada.cookie : member.session,
-        });
-        page.start({
-          type: "start",
-          language: "en",
-          sampleRate: 16_000,
-          ...(member === undefined ? { link: ada } : {}),
-        });
+        const page = await listen({ cookie: session });
+        page.start(memberStart);
         await page.next();
-        if (change === "removed") {
-          // Ada leaves; Bo stays.
-          await store.saveRoster(
-            { ...roster, people: roster.people.slice(1) },
-            by
-          );
-        } else if (change === "paused") {
-          await store.setPaused(true, by);
-        } else if (change === "withdrawn") {
-          await interviewOf(ada).withdraw();
-        } else if (change === "signed_out") {
-          await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
-            .bind(await accountOf(ada))
-            .run();
-        } else if (change === "member_removed") {
-          await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
-            .bind(member?.userId ?? "")
-            .run();
-        } else {
-          await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
-            .bind(member?.userId ?? "")
-            .run();
-        }
+        await env.DB.prepare(
+          change === "removed"
+            ? "DELETE FROM members WHERE user_id = ?"
+            : "DELETE FROM sessions WHERE user_id = ?"
+        )
+          .bind(userId)
+          .run();
         const [ended, upstreamCode] = await Promise.all([
           refusalOf(page),
           upstreamClosed(),
@@ -801,11 +566,10 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
   );
 
   it.each(["user", "builder", "admin"] as const)(
-    "relays for a member signed in as %s, audited once as their own dictation, never in the onboarding's name or use",
+    "relays for a member signed in as %s, audited once as their own dictation, never in the onboarding's name",
     async (role) => {
       const { session, userId } = await signedInWithRole(idp, role);
       const head = await logHead();
-      const before = await heardCounted("reading");
 
       const { result, upstream } = await relaying(async () => {
         const page = await listen({ cookie: session });
@@ -818,25 +582,21 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
         return [ready?.type, partial?.type];
       });
 
-      await expect(transcriptionAudited(head)).resolves.toStrictEqual([
+      await expect(modelCallsAudited(head)).resolves.toStrictEqual([
         {
           actor: { type: "person", userId },
-          action: "model.call",
           purpose: "chat.dictation",
           platform: "dictation",
           // Whole seconds, rounded up, as the gateway charges.
           seconds: 1,
-          keys: undefined,
         },
       ]);
       expect({
         result,
         upstreams: upstream.opened.length,
-        onboarding: (await heardCounted("reading")) - before,
       }).toStrictEqual({
         result: ["ready", "partial"],
         upstreams: 1,
-        onboarding: 0,
       });
     }
   );
@@ -899,11 +659,7 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
   it("counts each socket a member opens against their day as the gateway charges it, a second at least, until none is left", async () => {
     const { session, userId } = await signedInWithRole(idp, "user");
     // Three seconds left of their day.
-    await onboardingStore(env).transcriptionOpened({
-      who: `user:${userId}:heard`,
-      budget: 30 * 60,
-      most: 30 * 60 - 3,
-    });
+    await holdOfDay(userId, 30 * 60 - 3);
     const head = await logHead();
 
     const { result } = await relaying(async () => {
@@ -923,7 +679,7 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
         await page.ended();
       }
       // Each is a model call of theirs, however little it heard.
-      const { length: calls } = await transcriptionAudited(head);
+      const { length: calls } = await modelCallsAudited(head);
       const fourth = await listen({ cookie: session });
       fourth.start(memberStart);
       return { left, calls, spent: await refusalOf(fourth) };
@@ -991,11 +747,7 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
 
   it("still tells a member whose day is spent that dictation is set up", async () => {
     const { session, userId } = await signedInWithRole(idp, "user");
-    await onboardingStore(env).transcriptionOpened({
-      who: `user:${userId}:heard`,
-      budget: 30 * 60,
-      most: 30 * 60,
-    });
+    await holdOfDay(userId, 30 * 60);
 
     const { result } = await relaying(async () => {
       const page = await listen({ cookie: session });
@@ -1042,11 +794,10 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     expect(result).toStrictEqual(["ready", "partial"]);
   });
 
-  it("relays for Grasp's staff as an admin's dictation, on record as theirs, never in the onboarding's name or use", async () => {
+  it("relays for Grasp's staff as an admin's dictation, on record as theirs, never in the onboarding's name", async () => {
     const session = await signedIn(idp, "grasp-staff", staffPerson());
     const { userId } = await whoami(session);
     const head = await logHead();
-    const before = await heardCounted("reading");
 
     await relaying(async () => {
       const page = await listen({ cookie: session });
@@ -1058,91 +809,63 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       return await page.ended();
     });
 
-    await expect(transcriptionAudited(head)).resolves.toStrictEqual([
+    await expect(modelCallsAudited(head)).resolves.toStrictEqual([
       {
         actor: { type: "staff", userId },
-        action: "model.call",
         purpose: "chat.dictation",
         platform: "dictation",
         seconds: 1,
-        keys: undefined,
       },
     ]);
-    expect((await heardCounted("reading")) - before).toBe(0);
   });
 
   it("keeps nothing of the audio: not in the store, the database or the audit log", async () => {
-    const { ada } = await openedTwo();
     const { session } = await signedInWithRole(idp, "user");
     // Audio that reads as text, so it shows wherever it might be written.
     const sentinel = `Periwinkle abacus ${unique()} `.repeat(40);
     const audio = new TextEncoder().encode(
       sentinel.length % 2 === 0 ? sentinel : `${sentinel} `
     );
-    const before = await heardCounted("interviews");
 
     await relaying(async () => {
-      const starts: {
-        link?: typeof ada;
-        headers: Record<string, string>;
-      }[] = [
-        { link: ada, headers: { cookie: ada.cookie } },
-        { headers: { cookie: session } },
-      ];
-      for (const start of starts) {
-        // oxlint-disable-next-line no-await-in-loop -- one session after another
-        const page = await listen(start.headers);
-        page.start({
-          type: "start",
-          language: "en",
-          sampleRate: 16_000,
-          ...(start.link === undefined ? {} : { link: start.link }),
-        });
-        // oxlint-disable-next-line no-await-in-loop -- one session after another
-        await page.next();
-        page.socket.send(audio);
-        page.socket.send(JSON.stringify({ type: "commit" }));
-        // oxlint-disable-next-line no-await-in-loop -- one session after another
-        await page.next();
-        page.socket.close(1000, "Done");
-        // oxlint-disable-next-line no-await-in-loop -- one session after another
-        await page.ended();
-      }
+      const page = await listen({ cookie: session });
+      page.start(memberStart);
+      await page.next();
+      page.socket.send(audio);
+      page.socket.send(JSON.stringify({ type: "commit" }));
+      await page.next();
+      page.socket.close(1000, "Done");
+      await page.ended();
     });
-    await expect(heardCounted("interviews")).resolves.toBeGreaterThan(before);
 
     const stored = await everythingStored();
     const marker = sentinel.trim().slice(0, 40);
     expect({
-      // What it holds of the sessions, so the scan reads where they went.
-      noted: ["transcription.closed", "chat.dictation"].map((what) =>
-        stored.includes(what)
-      ),
+      // What it holds of the session, so the scan reads where it went.
+      noted: stored.includes("chat.dictation"),
       kept: [
         marker,
         toBase64(new TextEncoder().encode(marker)).slice(0, 24),
       ].filter((needle) => stored.includes(needle)),
-    }).toStrictEqual({ noted: [true, true], kept: [] });
+    }).toStrictEqual({ noted: true, kept: [] });
   });
 
-  it("charges transcription to Grasp's own key, never to the deployment's spend, and shows staff what it heard by purpose", async () => {
-    const { ada, bo, roster } = await openedTwo();
-    const [adaPerson, boPerson] = roster.people.map(({ id }) => id);
-    // A minute left on each link today: each socket holds a minute.
-    await holdOfDay(adaPerson ?? "", 59 * 60);
-    await holdOfDay(boPerson ?? "", 59 * 60);
+  it("charges transcription to Grasp's own key, never to the deployment's spend", async () => {
+    const ada = await signedInWithRole(idp, "user");
+    const bo = await signedInWithRole(idp, "user");
+    // A minute left of each one's day: each socket holds a minute.
+    await holdOfDay(ada.userId, 29 * 60);
+    await holdOfDay(bo.userId, 29 * 60);
     const month = newMonth();
     const minute = heardMicros(60);
-    const head = await logHead();
-    const before = await heardCounted("interviews");
     const { upstream, result } = await relaying(
       async () => {
-        const first = await listen({ cookie: ada.cookie });
-        first.start(slowStart(ada));
+        const first = await listen({ cookie: ada.session });
+        first.start(slowStart);
         const ready = await first.next();
         // Bo's minute opens beside Ada's.
-        const second = await listen({ cookie: bo.cookie });
-        second.start(slowStart(bo));
+        const second = await listen({ cookie: bo.session });
+        second.start(slowStart);
         const alsoReady = await second.next();
         // Ada talks for her whole minute, and leaves; Bo leaves saying nothing.
         for (let frame = 0; frame < 30; frame += 1) {
@@ -1162,41 +885,24 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       { month }
     );
 
-    const events = await eventsAfter(head);
-    const refused = events.filter(
-      ({ action, detail }) =>
-        action === "model.refused" &&
-        detail?.purpose === "onboarding.transcription"
-    );
-    // What the onboarding counts heard for interviews, Ada's socket counted.
-    const heard = (await heardCounted("interviews")) - before;
     expect({
       ...result,
       upstreams: upstream.opened.length,
-      refused: refused.length,
-      heard,
     }).toStrictEqual({
       ready: "ready",
       alsoReady: "ready",
       charged: minute,
       deployment: 0,
       upstreams: 2,
-      refused: 0,
-      heard: 60,
     });
   });
 
   it("listens at Mistral's own host, in the European Union", async () => {
-    const { ada } = await openedTwo();
+    const { session } = await signedInWithRole(idp, "user");
 
     const { upstream, result } = await relaying(async () => {
-      const page = await listen({ cookie: ada.cookie });
-      page.start({
-        type: "start",
-        language: "en",
-        sampleRate: 16_000,
-        link: ada,
-      });
+      const page = await listen({ cookie: session });
+      page.start(memberStart);
       const ready = await page.next();
       page.socket.close(1000, "Done");
       return ready?.type;
