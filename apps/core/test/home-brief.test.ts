@@ -6103,7 +6103,7 @@ describe("a person's Home brief", slow, () => {
 
   it("puts off one whose object breaks off, and refreshes everyone else", async () => {
     await briefing(() => plainAnswer);
-    const broken = await dueSince(60);
+    const broken = await dueSince(3);
     const other = await dueSince(1);
     const at = new Date();
     await drainDueHomeBriefs(
@@ -6132,6 +6132,43 @@ describe("a person's Home brief", slow, () => {
     await expect(other.home()).resolves.toStrictEqual({
       refreshed: true,
       due: null,
+    });
+  });
+
+  it("tries one whose refresh fails again, later each time, until it goes through", async () => {
+    const minute = 60_000;
+    const failing = await dueSince(0);
+    await briefing(() => ({
+      status: 400,
+      errorType: "invalid_request_error",
+    }));
+    const drainAt = async (minutes: number) => {
+      await drainDueHomeBriefs(
+        env,
+        () => new Date(failing.at + minutes * minute)
+      );
+      const { refreshed, due } = await failing.home();
+      return {
+        refreshed,
+        due: due === null ? null : (due - failing.at) / minute,
+      };
+    };
+    const failed = [
+      await drainAt(1),
+      await drainAt(6),
+      await drainAt(12),
+      await drainAt(100),
+    ];
+    await briefing(() => plainAnswer);
+
+    expect({ failed, after: await drainAt(130) }).toStrictEqual({
+      failed: [
+        { refreshed: false, due: 6 },
+        { refreshed: false, due: 12 },
+        { refreshed: false, due: 24 },
+        { refreshed: false, due: 130 },
+      ],
+      after: { refreshed: true, due: null },
     });
   });
 

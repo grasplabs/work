@@ -3,7 +3,7 @@ import type { Address } from "@grasp-os/runtime/connector/mail-addresses";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { auditEventSchema } from "@grasp-os/shared/audit";
-import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { readAtMost } from "@grasp-os/shared/http";
 import {
   inboundRecipientOf,
@@ -626,7 +626,7 @@ const readMessage = async (
     message.setReject("The message can't be read.");
     return undefined;
   }
-  const id = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", raw)));
+  const id = await sha256HexOfBytes(raw);
   return { raw, read, id };
 };
 

@@ -451,7 +451,9 @@ const readingAccountsOf = (
  * membership (brain/readers.ts `memberGroupsOf`): through the person the
  * daily read tied to them (`directory_people.user_id`), while their
  * directory account is on, each with when the read that listed them
- * started.
+ * started. The provider is unary-plussed off the tables' own keys, which
+ * it leads: SQLite would otherwise read every group's members to find the
+ * one person's.
  */
 export const directoryGroupsRead = (db: DrizzleD1Database, userId: string) =>
   db
@@ -471,7 +473,7 @@ export const directoryGroupsRead = (db: DrizzleD1Database, userId: string) =>
     )
     .where(
       and(
-        eq(directoryPeople.provider, entra.provider),
+        sql`+${directoryPeople.provider} = ${entra.provider}`,
         eq(directoryPeople.userId, userId),
         // A deleted account is kept as one turned off.
         eq(directoryPeople.enabled, true)

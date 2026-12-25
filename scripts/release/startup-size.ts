@@ -472,20 +472,20 @@ const placeOf = (source: string): string => {
 
 /**
  * What `module` of `worker` holds, from its source map: the packages and
- * folders it names the most sources of.
+ * folders it names the most sources of; undefined without one.
  */
 const heldBy = (
   { manifest, blobs }: VerifiedRelease,
   worker: string,
   module: string
-): string => {
+): string | undefined => {
   const map = manifest.workers[worker]?.modules.find(
     ({ name, type }) => name === `${module}.map` && type === "sourcemap"
   );
   const bytes =
     map === undefined ? undefined : blobs.get(moduleKey(map.sha256));
   if (bytes === undefined) {
-    return "no source map";
+    return undefined;
   }
   const counts = new Map<string, number>();
   for (const source of sourceMapSchema.parse(
@@ -501,6 +501,17 @@ const heldBy = (
     .join(", ");
 };
 
+/** JavaScript that must load before something works, held to a budget in bytes. */
+interface Budget {
+  what: string;
+  parts: { name: string; size: number }[];
+  budget: number;
+  /** How to get back under it. */
+  advice: string;
+}
+
+const bytesOf = (size: number): string => `${size.toLocaleString("en")} bytes`;
+
 if (import.meta.main) {
   const { positionals } = parseArgs({ allowPositionals: true });
   const [releaseDir] = positionals;
@@ -512,133 +523,76 @@ if (import.meta.main) {
     sessionAreasSource,
     readFileSync(sessionAreasSource, "utf-8")
   );
-  const atStartup = startupModules(release, "core");
-  const size = atStartup.reduce((sum, module) => sum + module.size, 0);
-  const all = (release.manifest.workers.core?.modules ?? [])
-    .filter(({ type }) => type === "esm")
-    .reduce((sum, module) => sum + module.size, 0);
-  console.info(
-    `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, in ${atStartup.length} modules, of ${all.toLocaleString("en")} it ships (budget ${startupSizeBudget.toLocaleString("en")}).`
-  );
-  const staticFile = staticFileModules(release, "core");
-  const staticFileSize = staticFile.reduce(
-    (sum, module) => sum + module.size,
-    0
-  );
-  console.info(
-    `Core imports ${staticFileSize.toLocaleString("en")} bytes of JavaScript to answer one of the frontend's files, in ${staticFile.length} modules (budget ${staticFileSizeBudget.toLocaleString("en")}).`
-  );
-  const connection = connectionModules(release, "core");
-  const connectionSize = connection.reduce(
-    (sum, module) => sum + module.size,
-    0
-  );
-  console.info(
-    `Core imports ${connectionSize.toLocaleString("en")} bytes of JavaScript to open a browser's connection, in ${connection.length} modules (budget ${connectionSizeBudget.toLocaleString("en")}).`
-  );
-  const firstSession = firstSessionModules(release, "core");
-  const firstSessionSize = firstSession.reduce(
-    (sum, module) => sum + module.size,
-    0
-  );
-  console.info(
-    `Core imports ${firstSessionSize.toLocaleString("en")} bytes of JavaScript for a signed-in connection's first round, in ${firstSession.length} modules (budget ${firstSessionSizeBudget.toLocaleString("en")}).`
-  );
+  /** A module or file, its size and what it mostly holds, on a line of its own. */
+  const lineOf = ({ name, size }: Budget["parts"][number]): string => {
+    const held = heldBy(release, "core", name);
+    return `  ${name}: ${bytesOf(size)}${held === undefined ? "" : `, mostly ${held}`}`;
+  };
   const page = pageStartupFiles(release, "core");
-  const pageSize = page.reduce((sum, file) => sum + file.size, 0);
-  console.info(
-    `The app's page loads ${pageSize.toLocaleString("en")} bytes of JavaScript as it starts, in ${page.length} files (budgets ${pageStartupSizeBudget.toLocaleString("en")} bytes, ${pageStartupFilesBudget} files).`
-  );
+  const budgets: Budget[] = [
+    {
+      what: "Core imports, as it starts",
+      parts: startupModules(release, "core"),
+      budget: startupSizeBudget,
+      advice:
+        "Move a heavy import that only some requests need behind `await import()` where it's used, so it loads in a chunk of its own when a request needs it.",
+    },
+    {
+      what: "Core imports, to answer one of the frontend's files",
+      parts: staticFileModules(release, "core"),
+      budget: staticFileSizeBudget,
+      advice:
+        "What answers every request (apps/core/src/entry.ts, frontend.ts) imports only what the frontend's files need: import anything else in routes.ts, which loads for a request that needs it.",
+    },
+    {
+      what: "Core imports, to open a browser's connection",
+      parts: connectionModules(release, "core"),
+      budget: connectionSizeBudget,
+      advice:
+        "A connection's own code (apps/core/src/rpc.ts) and what each copy starts (isolate-start.ts) reach the objects they start and the session check alone: import what a signed-in session uses in session-rpc.ts, which loads only for one.",
+    },
+    {
+      what: "Core imports, for a signed-in connection's first round",
+      parts: firstSessionModules(release, "core"),
+      budget: firstSessionSizeBudget,
+      advice:
+        "A session (apps/core/src/session-rpc.ts) loads each area at the first call into it, and the onboarding area (onboarding/rpc.ts) imports what only some of its methods use where they use it: import an area's code in its entry of `sessionAreas`, or a heavy part of the onboarding's in the method that needs it.",
+    },
+    {
+      what: "The app's page loads, as it starts",
+      parts: page,
+      budget: pageStartupSizeBudget,
+      advice:
+        "A route's loader, its checks and what stands in its place (loading, failed, not found) come with the app (apps/web/vite.config.ts): import nothing heavy there. A skeleton draws with Skeleton and plain parts, never with what it stands in for, which comes with the page.",
+    },
+  ];
   const failures: string[] = [];
   if (eager.length > 0) {
     failures.push(
       `apps/core/src/session-rpc.ts imports ${eager.join(", ")} as it is evaluated, which it also loads at the first call into an area: that area loads with every session. Import its types alone there (\`import type\`).`
     );
   }
-  if (size > startupSizeBudget) {
-    const largest = atStartup
-      .toSorted((a, b) => b.size - a.size)
-      .slice(0, 5)
-      .map(
-        ({ name, size: bytes }) =>
-          `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
+  for (const { what, parts, budget, advice } of budgets) {
+    const size = parts.reduce((sum, part) => sum + part.size, 0);
+    const found = `${what}: ${bytesOf(size)} of JavaScript in ${parts.length} files`;
+    console.info(`${found} (budget ${bytesOf(budget)}).`);
+    if (size > budget) {
+      const largest = parts.toSorted((a, b) => b.size - a.size).slice(0, 5);
+      failures.push(
+        `${found}, over its budget of ${bytesOf(budget)} (scripts/release/startup-size.ts). The largest:`,
+        ...largest.map(lineOf),
+        advice
       );
-    failures.push(
-      `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, over its budget of ${startupSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
-      "The largest modules it imports as it starts:",
-      ...largest,
-      "Move a heavy import that only some requests need behind `await import()` where it's used, so it loads in a chunk of its own when a request needs it."
-    );
+    }
   }
-  if (staticFileSize > staticFileSizeBudget) {
-    const largest = staticFile
-      .toSorted((a, b) => b.size - a.size)
-      .slice(0, 5)
-      .map(
-        ({ name, size: bytes }) =>
-          `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
-      );
-    failures.push(
-      `Core imports ${staticFileSize.toLocaleString("en")} bytes of JavaScript to answer one of the frontend's files, over its budget of ${staticFileSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
-      "The largest modules it imports for one:",
-      ...largest,
-      "What answers every request (apps/core/src/entry.ts, frontend.ts) imports only what the frontend's files need: import anything else in routes.ts, which loads for a request that needs it."
-    );
-  }
-  if (connectionSize > connectionSizeBudget) {
-    const largest = connection
-      .toSorted((a, b) => b.size - a.size)
-      .slice(0, 5)
-      .map(
-        ({ name, size: bytes }) =>
-          `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
-      );
-    failures.push(
-      `Core imports ${connectionSize.toLocaleString("en")} bytes of JavaScript to open a browser's connection, over its budget of ${connectionSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
-      "The largest modules it imports for one:",
-      ...largest,
-      "A connection's own code (apps/core/src/rpc.ts) and what each copy starts (isolate-start.ts) reach the objects they start and the session check alone: import what a signed-in session uses in session-rpc.ts, which loads only for one."
-    );
-  }
-  if (firstSessionSize > firstSessionSizeBudget) {
-    const largest = firstSession
-      .toSorted((a, b) => b.size - a.size)
-      .slice(0, 5)
-      .map(
-        ({ name, size: bytes }) =>
-          `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
-      );
-    failures.push(
-      `Core imports ${firstSessionSize.toLocaleString("en")} bytes of JavaScript for a signed-in connection's first round, over its budget of ${firstSessionSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
-      "The largest modules it imports for one:",
-      ...largest,
-      "A session (apps/core/src/session-rpc.ts) loads each area at the first call into it, and the onboarding area (onboarding/rpc.ts) imports what only some of its methods use where they use it: import an area's code in its entry of `sessionAreas`, or a heavy part of the onboarding's in the method that needs it."
-    );
-  }
+  console.info(
+    `The app's page may load ${pageStartupFilesBudget} files as it starts, and loads ${page.length}.`
+  );
   if (page.length > pageStartupFilesBudget) {
     failures.push(
-      `The app's page loads ${page.length} files of JavaScript as it starts, over its budget of ${pageStartupFilesBudget} (scripts/release/startup-size.ts).`,
-      "The files it loads as it starts:",
-      ...page.map(
-        ({ name, size: bytes }) =>
-          `  ${name}: ${bytes.toLocaleString("en")} bytes`
-      ),
+      `The app's page loads ${page.length} files of JavaScript as it starts, over its budget of ${pageStartupFilesBudget} (scripts/release/startup-size.ts):`,
+      ...page.map(lineOf),
       "Its start comes in the files apps/web/vite.config.ts groups it into (`startChunks`): a module the start runs that no group takes gets a file of its own."
-    );
-  }
-  if (pageSize > pageStartupSizeBudget) {
-    const largest = page
-      .toSorted((a, b) => b.size - a.size)
-      .slice(0, 5)
-      .map(
-        ({ name, size: bytes }) =>
-          `  ${name}: ${bytes.toLocaleString("en")} bytes`
-      );
-    failures.push(
-      `The app's page loads ${pageSize.toLocaleString("en")} bytes of JavaScript as it starts, over its budget of ${pageStartupSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
-      "The largest files it loads as it starts:",
-      ...largest,
-      "A route's loader, its checks and what stands in its place (loading, failed, not found) come with the app (apps/web/vite.config.ts): import nothing heavy there. A skeleton draws with Skeleton and plain parts, never with what it stands in for, which comes with the page."
     );
   }
   if (failures.length > 0) {

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { sealRelease } from "../src/app-releases.ts";
 import { buildPages, versionPages } from "../src/builds.ts";
-import { savedBuild } from "../src/save-builds.ts";
+import { checkedBuild } from "../src/draft-check-builds.ts";
 import { commitApp } from "./apps.ts";
 import { holdingBuilds } from "./build-holds.ts";
 import { gateVerdict } from "./draft-verdicts.ts";
@@ -15,7 +15,7 @@ import { makeLive } from "./live-version.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // A draft's builds as its App's gate reports them (app-gate.ts,
-// save-builds.ts `savedBuild`): whoever wrote (an agent, most of all)
+// draft-check-builds.ts `checkedBuild`): whoever wrote (an agent, most of all)
 // hears what doesn't build, where and of which kind, in the same call. A
 // build never fails the write, and one that can't finish is reported as
 // such within a bound.
@@ -55,7 +55,7 @@ const saved = async (
   const app = appIdSchema.parse(crypto.randomUUID());
   const source = { app, version: 0, files: { ...files } };
   return {
-    pages: await savedBuild(
+    pages: await checkedBuild(
       "pages",
       source,
       buildFiles,
@@ -137,7 +137,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     // The warning says why, not only what kind of error.
     expect(warned.mock.calls).toContainEqual([
       expect.objectContaining({
-        event: "app.save_build_failed",
+        event: "app.draft_check_build_failed",
         kind: "pages",
         errorName: "Error",
         errorMessage: "The compiler is unreachable",
