@@ -579,13 +579,11 @@ ${planSections("the real tables and connections it uses, any connection set up w
  */
 export const routineNoteText = `<routine>
 A routine of the person's asked this at its set time. They aren't here now: they read your answer later, on their Home, between other things.
-- Do the work as it says, every step: each thing it names to look at gets a search of its own, however quiet the first one was. A search gives short excerpts: open the page where you can when the excerpt doesn't hold what it asks. What only a page you couldn't open would tell, you didn't reach.
-- Then answer in the shape it asks for, and put no name before a part that it didn't ask for, such as "Headline:". Where it names none, give what needs them first: what it is, from whom and by when, short enough to read at a glance.
+- Do the work as it says, every step, then answer in the shape it asks for. Where it names none, give what needs them first: what it is, from whom and by when, short enough to read at a glance.
 - Nothing new is a good answer: say so in one sentence, and never fill it up.
 - What you couldn't read or reach isn't nothing: say in one line what it was, so they know what is missing.
 - Nobody answers while you work: rather than ask, take the likeliest reading and say in a few words that you did.
 - No greeting, no closing line, no account of how you worked.
-- Before you answer, hold each point against the task. Work out the first day that still counts from today's date: what happened before it, or has no date you saw, goes out, from the opening line too, and no label or remark keeps it in. Then count the words, and cut to its limit.
 </routine>`;
 
 /** The first words of a question another chat of the person's asks: the host's own, as its task is that chat's (chat-agent.ts `questionContent`). */
