@@ -831,7 +831,9 @@ const ownerBatches = <Node extends string>(
 /**
  * An earlier page can go stale before a later one resolves. Recheck
  * ownership and status together in Connect, treating changed or missing
- * sources as unresolved. Never upgrade a page from the later read.
+ * sources as unresolved. Never upgrade a page from the later read. One call,
+ * so one snapshot, and only the owner and status, which the connect of every
+ * release answers (`connectionAccessOf`).
  */
 const verifiedOwners = async (
   env: ProvenanceEnv,

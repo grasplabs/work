@@ -1,9 +1,12 @@
 import type { TeammatesApi, Input, Key } from "@grasp-os/shared/teammates";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
 import { teammateObject } from "../src/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { instructions } from "../src/teammate-lessons.ts";
+import type { Hold } from "../src/teammate-tries.ts";
 import { says } from "./agent-chat.ts";
 import type { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -47,6 +50,13 @@ export const answerFor = (
       ...more,
     })
   );
+/** Whether the model is asked what a correction teaches, not for a reply. */
+export const isLook = (body: unknown) =>
+  JSON.stringify(body).includes(instructions.slice(0, 60));
+/** The model's answer to that: nothing. */
+export const teachesNothing = says(
+  JSON.stringify({ rule: null, replaces: null, from: [] })
+);
 /** A quote's line as the model proposes it, priced by a row of these cells. */
 export const lineFor = (
   asked: string,
@@ -65,15 +75,93 @@ export const lineFor = (
   others: [],
 });
 
-export const reviewed = async (api: TeammatesApi, key: Input<"draft">) =>
+export const reviewed = async (
+  api: TeammatesApi,
+  key: Input<"draft">,
+  timeout = 30_000
+) =>
   await vi.waitFor(
     async () => {
       const card = await api.draft(key);
       expect(card.state).toBe("review");
       return card;
     },
-    { timeout: 30_000 }
+    { timeout }
   );
+/** Has a reply written again, as `instruction` says. */
+export const rewrite = async (
+  api: TeammatesApi,
+  key: Input<"draft">,
+  instruction: string
+) => {
+  const { revision } = await api.draft(key);
+  await api.redraft({ ...key, revision, instruction });
+  await reviewed(api, key);
+};
+/** Copies a reply, as it was written or `changed`. */
+export const copyOut = async (
+  api: TeammatesApi,
+  key: Input<"draft">,
+  changed?: string
+) => {
+  const { body, revision, copied } = await api.draft(key);
+  const now = { ...key, revision, seenCopy: copied?.at ?? null };
+  const { text } = await api.copyDraft({ ...now, body: changed ?? body ?? "" });
+  return await api.confirmCopy({ ...now, text });
+};
+/** Has `askedLine` wait for what the teammate does once it has answered. */
+export const watched = async ({ teammateId }: Pick<Key, "teammateId">) => {
+  await runInDurableObject(teammateObject(env, teammateId), (_soul, state) => {
+    vi.spyOn(state, "waitUntil");
+  });
+};
+/** What the teammate (`watched`) asks its owner, once it looks at nothing any more. */
+export const askedLine = async (
+  api: TeammatesApi,
+  key: Pick<Key, "teammateId" | "generation">
+) => {
+  await runInDurableObject(
+    teammateObject(env, key.teammateId),
+    async (_soul, state) => {
+      // The one that `watched` put there.
+      const after = vi.spyOn(state, "waitUntil");
+      await Promise.all(after.mock.calls.flat());
+    }
+  );
+  const { lesson } = await api.threads(key);
+  return lesson;
+};
+/** Waits until the draft of `key` stands still, as nobody answers. */
+export const heldUp = async (api: TeammatesApi, key: Input<"draft">) => {
+  await vi.waitFor(async () => {
+    await expect(api.draft(key)).resolves.toMatchObject({
+      state: "writing",
+      failureCode: "model.provider_unavailable",
+    });
+  });
+};
+/** Lets `ms` go by for what the teammate still has to write, and wakes it. */
+export const afterMs = async (
+  teammateId: Parameters<typeof teammateObject>[1],
+  ms: number
+) => {
+  const desk = teammateObject(env, teammateId);
+  await runInDurableObject(desk, (_instance, { storage }) => {
+    const hold = storage.kv.get<Hold>("hold");
+    if (hold !== undefined) {
+      storage.kv.put<Hold>("hold", {
+        ...hold,
+        since: hold.since - ms,
+        until: Math.max(hold.until - ms, Date.now() - 1000),
+      });
+    }
+    storage.sql.exec(
+      "update drafts set updated_at=updated_at-? where state='writing'",
+      ms
+    );
+  });
+  await runDurableObjectAlarm(desk);
+};
 /** What a chat of `userId`'s with a teammate is told became of its work this week. */
 export const tallyFor = async (userId: string, key: Key) => {
   const { tally } = await teammateObject(env, key.teammateId).threadsForChat(

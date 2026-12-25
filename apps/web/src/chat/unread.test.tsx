@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { useFrameRead } from "../frame/frame-read.ts";
 import { useMarkRead } from "./unread.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -35,6 +36,33 @@ const answer = (id: number): ChatMessage => ({
   at: "2026-11-25T09:01:00.000Z",
 });
 
+const asking = (id: number, callId: string): ChatMessage => ({
+  id,
+  role: "assistant",
+  text: "",
+  code: [],
+  tools: [],
+  asked: {
+    callId,
+    questions: [{ kind: "boolean", id: "vat", label: "With VAT?" }],
+  },
+  end: "done",
+  at: "2026-11-25T09:01:00.000Z",
+});
+
+const askResult = (
+  id: number,
+  callId: string,
+  failed = false
+): ChatMessage => ({
+  id,
+  role: "result",
+  callId,
+  text: failed ? "askQuestions refused" : "Asked.",
+  failed,
+  at: "2026-11-25T09:01:01.000Z",
+});
+
 interface View {
   seenUpTo: number | null;
   stale?: boolean;
@@ -42,6 +70,7 @@ interface View {
   messages: ChatMessage[];
   running: boolean;
   loaded: boolean;
+  waits?: Parameters<typeof useMarkRead>[1]["waits"];
 }
 
 /** Whether the tab is shown, as the page reads it. */
@@ -55,10 +84,11 @@ const showTab = (shown: boolean) => {
 
 /** The chat's view as the page shows it now, whether it is in front of the person, and who reads it. */
 const shownChat: {
-  state: { view: View; seen: boolean };
+  state: { chatId: string; view: View; seen: boolean };
   listeners: Set<() => void>;
 } = {
   state: {
+    chatId: "chat-1",
     view: { messages: [], running: false, loaded: false, seenUpTo: null },
     seen: true,
   },
@@ -72,18 +102,29 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-/** Chat `chat-1` open with what the page shows of it. */
+/** What Home counts, as the frame beside the chat reads it. */
+const homeCount = {
+  name: "home-count",
+  read: vi.fn<() => Promise<number>>().mockResolvedValue(1),
+};
+
+/** Chat open with what the page shows of it. */
 const Page = () => {
-  const { view, seen } = useSyncExternalStore(subscribe, () => shownChat.state);
-  useMarkRead("chat-1", view, seen);
+  useFrameRead(homeCount);
+  const { chatId, view, seen } = useSyncExternalStore(
+    subscribe,
+    () => shownChat.state
+  );
+  useMarkRead(chatId, view, seen);
   return null;
 };
 
-const opened = async (view: View, seen = true) => {
-  shownChat.state = { view, seen };
+const opened = async (view: View, seen = true, seenBefore = 0) => {
+  shownChat.state = { chatId: "chat-1", view, seen };
+  homeCount.read.mockClear();
   const markRead = vi
     .fn<(chatId: string, upTo?: number) => Promise<number | null>>()
-    .mockResolvedValue(0);
+    .mockResolvedValue(seenBefore);
   const session = { chats: { markRead } };
   const core = {
     withSession: async <T,>(
@@ -104,7 +145,9 @@ const opened = async (view: View, seen = true) => {
   });
   return {
     markRead,
-    show: async (next: Partial<{ view: View; seen: boolean }>) => {
+    show: async (
+      next: Partial<{ chatId: string; view: View; seen: boolean }>
+    ) => {
       shownChat.state = { ...shownChat.state, ...next };
       await act(async () => {
         for (const listener of shownChat.listeners) {
@@ -151,6 +194,131 @@ describe("where the person has read a chat to", () => {
       ["chat-1", 2],
       ["chat-1", 4],
     ]);
+  });
+
+  it("has Home counted again once an unread answer is opened, not at each answer after it", async () => {
+    const chat = await opened(view);
+    expect(homeCount.read).toHaveBeenCalledTimes(2);
+    await chat.show({ view: writing });
+    await chat.show({ view: answered });
+    expect(chat.markRead).toHaveBeenCalledTimes(2);
+    expect(homeCount.read).toHaveBeenCalledTimes(2);
+  });
+
+  it("has Home counted again once a question the person had seen is answered", async () => {
+    const asks = {
+      ...view,
+      messages: [question(1), asking(2, "call-1"), askResult(3, "call-1")],
+    };
+    const chat = await opened(asks, true, 3);
+    const counts = { opened: homeCount.read.mock.calls.length };
+    const messages = [...asks.messages, question(4)];
+    await chat.show({ view: { ...asks, messages, running: true } });
+    // Another question in the reply: counted once for answering the first, never in a loop.
+    const asksAgain = [
+      ...messages,
+      asking(5, "call-2"),
+      askResult(6, "call-2"),
+    ];
+    await chat.show({ view: { ...asks, messages: asksAgain } });
+    await chat.show({ view: { ...asks, messages: asksAgain } });
+    const afterFirst = homeCount.read.mock.calls.length;
+    // Answering the second question, even if the turn stops short of a reply, counts once more.
+    const stopped = [...asksAgain, question(7)];
+    await chat.show({ view: { ...asks, messages: stopped, running: true } });
+    await chat.show({ view: { ...asks, messages: stopped } });
+    const afterStopped = homeCount.read.mock.calls.length;
+    // Normal replies after that cause no extra Home read.
+    const later = [...stopped, question(8)];
+    await chat.show({ view: { ...asks, messages: later, running: true } });
+    await chat.show({ view: { ...asks, messages: [...later, answer(9)] } });
+    const afterNormal = homeCount.read.mock.calls.length;
+    // A refused askQuestions call does not count as an open question.
+    const refused = [
+      ...later,
+      answer(9),
+      asking(10, "call-3"),
+      askResult(11, "call-3", true),
+    ];
+    await chat.show({ view: { ...asks, messages: refused } });
+    const afterRefused = [...refused, question(12)];
+    await chat.show({
+      view: { ...asks, messages: afterRefused, running: true },
+    });
+    await chat.show({
+      view: { ...asks, messages: [...afterRefused, answer(13)] },
+    });
+    expect({
+      ...counts,
+      afterFirst,
+      afterStopped,
+      afterNormal,
+      afterRefused: homeCount.read.mock.calls.length,
+      marked: chat.markRead.mock.calls.length,
+    }).toStrictEqual({
+      opened: 1,
+      afterFirst: 2,
+      afterStopped: 3,
+      afterNormal: 3,
+      afterRefused: 3,
+      marked: 6,
+    });
+  });
+
+  it("has Home counted again once a waiting web search or routine question is decided", async () => {
+    const waiting = {
+      ...view,
+      waits: {
+        at: 1_764_061_260_000,
+        waiting: [
+          {
+            kind: "webSearch" as const,
+            item: {
+              id: "search-1",
+              callId: "call-1",
+              queries: ["VAT rate"],
+            },
+          },
+        ],
+        more: {},
+        refused: [],
+      },
+    };
+    const chat = await opened(waiting, true, 2);
+    expect(homeCount.read).toHaveBeenCalledOnce();
+    const clear = { ...view, waits: { ...waiting.waits, waiting: [] } };
+    await chat.show({ view: { ...clear, running: true } });
+    await chat.show({
+      view: { ...clear, messages: [...view.messages, answer(3)] },
+    });
+    expect(chat.markRead).toHaveBeenCalledTimes(2);
+    expect(homeCount.read).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not treat switching from an asking chat to another cached chat as an answer", async () => {
+    const chat = await opened(
+      {
+        ...view,
+        messages: [question(1), asking(2, "call-1"), askResult(3, "call-1")],
+      },
+      true,
+      3
+    );
+    expect(homeCount.read).toHaveBeenCalledOnce();
+    // Switching directly to an already-read cached chat causes no extra Home read.
+    chat.markRead.mockResolvedValueOnce(2);
+    await chat.show({ chatId: "chat-2", view });
+    expect(homeCount.read).toHaveBeenCalledOnce();
+    // Switching directly to an unread cached chat counts as a new opening.
+    chat.markRead.mockResolvedValueOnce(0);
+    await chat.show({ chatId: "chat-3", view });
+    expect(homeCount.read).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves Home's count as it is on opening a chat that was read", async () => {
+    const chat = await opened(view, true, 2);
+    expect(chat.markRead).toHaveBeenCalledOnce();
+    expect(homeCount.read).toHaveBeenCalledOnce();
   });
 
   it("reads only through the question on opening while its answer is being written", async () => {

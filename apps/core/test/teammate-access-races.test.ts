@@ -9,7 +9,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { Input, TeammatesApi } from "@grasp-os/shared/teammates";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
@@ -105,6 +105,10 @@ const desk = async () => {
     DB: db,
   });
   onTestFinished(restore);
+  // What it does once it has answered, for `rested` to wait for.
+  await runInDurableObject(teammateObject(env, teammateId), (_desk, state) => {
+    vi.spyOn(state, "waitUntil");
+  });
   const customer = await emailHashOf(env, work.to);
   // No two answers are the same, so a new text shows, and one says when it was
   // given the source that closes.
@@ -155,6 +159,17 @@ const desk = async () => {
     );
     return all.every(
       ({ settled, waits }) => settled === 1 || (holds && waits === 1)
+    );
+  };
+  /** Until it is done with what it does once it has answered, with trips of its own. */
+  const rested = async () => {
+    await runInDurableObject(
+      teammateObject(env, teammateId),
+      async (_desk, state) => {
+        // The one that was put there above.
+        const after = vi.spyOn(state, "waitUntil");
+        await Promise.all(after.mock.calls.flat());
+      }
     );
   };
   /** Has what waits begun again now, as once the hold is over, until all is quiet. */
@@ -237,6 +252,7 @@ const desk = async () => {
     losses,
     other,
     owner,
+    rested,
     revision,
   };
 };
@@ -323,12 +339,13 @@ const eachOf = async (
   }
 };
 
-/** What a new owner may ask of a draft, and what that says of it; `at`: the revision it was done at. */
+/** What a new owner may ask of a draft that says `written`, and what that says of it; `at`: the revision it was done at. */
 const asks: [
   string,
   (
     api: TeammatesApi,
-    draft: Input<"dismissDraft">
+    draft: Input<"dismissDraft">,
+    written: string
   ) => Promise<{ said: string | null; at?: number }>,
 ][] = [
   [
@@ -348,8 +365,9 @@ const asks: [
   ],
   [
     "notes a copy of it, never shown it",
-    async (api, draft) => {
-      const words = { text: "Edited.", seenCopy: null };
+    async (api, draft, written) => {
+      // Of other words it goes on to learn, with trips once this is answered.
+      const words = { text: written, seenCopy: null };
       const card = await api.confirmCopy({ ...draft, ...words });
       return { said: card.body };
     },
@@ -559,6 +577,7 @@ describe("A teammate whose rights end midway", () => {
           ...receipt,
           text: `Edited for ${name}.`,
         });
+        await own.rested();
         const { tries, whole } = await landing(
           own,
           losses[name],
@@ -582,7 +601,7 @@ describe("A teammate whose rights end midway", () => {
     "gives nothing written for an owner before, erased meanwhile, to a new one who %s",
     async (how, ask) => {
       const own = await desk();
-      const { asker, drafts, key, losses, other, owner, revision } = own;
+      const { asker, drafts, kept, key, losses, other, owner, revision } = own;
       const api = as(other);
       let asked = false;
       const { tries, whole } = await landing(
@@ -608,8 +627,9 @@ describe("A teammate whose rights end midway", () => {
             await api.draft(draft);
           }
           const now = { ...draft, revision: await revision() };
+          const { kept: found } = await kept();
           asked = true;
-          return await ask(api, now).finally(() => {
+          return await ask(api, now, found.texts.at(-1) ?? "").finally(() => {
             asked = false;
           });
         },

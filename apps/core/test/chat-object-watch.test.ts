@@ -27,6 +27,7 @@ import {
 } from "./agent-chat.ts";
 import { followChat as follow, followedChat } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
@@ -103,6 +104,94 @@ const askedChat = async () => {
     chatId: chatIdSchema.parse(chat.id),
   });
   return { userId, object, ask, chats, chatId: chat.id };
+};
+
+/** The last of a page's frames with what waits. */
+const lastWaits = ({ frames }: { frames: readonly Frame[] }) =>
+  frames.findLast(({ waits }) => waits !== undefined);
+
+/** The connection requests `frame` says wait, by ID; none while they aren't read. */
+const connectionsIn = (frame: Frame | undefined): string[] | undefined => {
+  const read = frame?.waits && waitingOf(frame.waits, "connection");
+  return read && "found" in read ? read.found.map(({ id }) => id) : undefined;
+};
+
+/** The read of a chat's connection requests (chat-connections.ts `chatRequests`). */
+const connectionsRead = /from "permissions" where .*"chat_id".*order by/su;
+
+/**
+ * A chat with a page on it, each read of it `matches` from then on kept,
+ * as the database had it, until it is let go (`release`).
+ */
+const slowlyReadChat = async (matches: RegExp) => {
+  const { userId, object, chats, chatId } = await askedChat();
+  const opened = async () => await followedChat(object, userId);
+  const page = await opened();
+  await vi.waitFor(() => {
+    expect(lastWaits(page)).toBeDefined();
+  }, carried);
+  const reads: { released: boolean }[] = [];
+  const restore = await setObjectEnv(object, {
+    DB: steppedDb([
+      [
+        matches,
+        async (run) => {
+          const found = await run();
+          const turn = { released: false };
+          reads.push(turn);
+          while (!turn.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(10);
+          }
+          return found;
+        },
+      ],
+    ]),
+  });
+  onTestFinished(async () => {
+    for (const turn of reads) {
+      turn.released = true;
+    }
+    await restore();
+  });
+  return {
+    page,
+    opened,
+    reads,
+    /** Lets the read at `index` in `reads` go, once it was made. */
+    release: async (index: number) => {
+      const turn = await vi.waitFor(() => {
+        const made = reads[index];
+        if (made === undefined) {
+          throw new Error("Not read yet");
+        }
+        return made;
+      }, carried);
+      turn.released = true;
+    },
+    /** Tells the chat that what waits changed. */
+    changed: async () => {
+      await object.heldChanged(userId);
+    },
+    /** Asks for a connection in the chat: the request's ID. */
+    ask: async () => {
+      const id = crypto.randomUUID();
+      await env.DB.prepare(
+        "INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, workspace_id, chat_id, personal) VALUES (?, 'agent', 'assistant', 'connection', ?, '[\"mail.search\"]', 'MAIL', 'requested', ?, ?, ?, ?, 1)"
+      )
+        .bind(id, crypto.randomUUID(), userId, Date.now(), chats.id, chatId)
+        .run();
+      return id;
+    },
+    /** Declines request `id`. */
+    answer: async (id: string) => {
+      await env.DB.prepare(
+        "UPDATE permissions SET status = 'revoked' WHERE id = ?"
+      )
+        .bind(id)
+        .run();
+    },
+  };
 };
 
 describe("a chat followed on its own object", () => {
@@ -353,13 +442,13 @@ describe("a chat followed on its own object", () => {
       await object.codeRunOf(userId, run, app);
       // What waits, read once each page followed, then again on the
       // change, alone.
-      const lastWaits = () =>
+      const lastOfEach = () =>
         pages.map(({ frames }) =>
           waitsAt(frames.findLast(({ waits }) => waits !== undefined))
         );
       const before = await vi.waitFor(() => {
-        expect(lastWaits().every((at) => at >= 0)).toBeTruthy();
-        return lastWaits();
+        expect(lastOfEach().every((at) => at >= 0)).toBeTruthy();
+        return lastOfEach();
       }, carried);
       await object.heldChanged(userId);
       await vi.waitFor(() => {
@@ -1128,6 +1217,158 @@ describe("a chat followed on its own object, while it reads", () => {
         }
       }
       expect(flickers).toStrictEqual([]);
+    }
+  );
+
+  it(
+    "sends a page a new card while another part of what waits is slow, never one after the other",
+    slow,
+    async () => {
+      const { page, changed, ask, reads } = await slowlyReadChat(
+        /"dependency_requests"/u
+      );
+      const before = waitsAt(lastWaits(page));
+      await changed();
+      // The first time, the others wait a while for it.
+      await vi.waitFor(() => {
+        expect(waitsAt(lastWaits(page))).toBeGreaterThan(before);
+      }, carried);
+
+      const card = await ask();
+      await changed();
+      // Sooner than a slow part is waited for.
+      await vi.waitFor(
+        () => {
+          expect(connectionsIn(lastWaits(page))).toStrictEqual([card]);
+        },
+        { timeout: 4500, interval: 50 }
+      );
+      expect(reads).toHaveLength(1);
+    }
+  );
+
+  it(
+    "sends a page a slow part of what waits once it is read, in a chat that goes on changing",
+    slow,
+    async () => {
+      const { page, changed, ask, reads, release } =
+        await slowlyReadChat(connectionsRead);
+      const before = waitsAt(lastWaits(page));
+      const card = await ask();
+      await changed();
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(1);
+      }, carried);
+      await changed();
+      // Slower than the others wait for it.
+      await vi.waitFor(() => {
+        expect(waitsAt(lastWaits(page))).toBeGreaterThan(before);
+      }, carried);
+      await release(0);
+
+      // Though what waits changed since, and its next read is slow again.
+      await vi.waitFor(() => {
+        expect(connectionsIn(lastWaits(page))).toStrictEqual([card]);
+        expect(reads).toHaveLength(2);
+      }, carried);
+    }
+  );
+
+  it(
+    "never sends a page that opens what was read before of a part that is slow, as it may be held back since",
+    slow,
+    async () => {
+      const { page, changed, ask, answer, reads, release, opened } =
+        await slowlyReadChat(connectionsRead);
+      const before = waitsAt(lastWaits(page));
+      const card = await ask();
+      await changed();
+      // Slower than the others wait for it.
+      await vi.waitFor(() => {
+        expect(waitsAt(lastWaits(page))).toBeGreaterThan(before);
+      }, carried);
+      await release(0);
+      await vi.waitFor(() => {
+        expect(connectionsIn(lastWaits(page))).toStrictEqual([card]);
+      }, carried);
+
+      // Gone, and the chat isn't told: as what an erasure takes.
+      await answer(card);
+      const later = await opened();
+      await vi.waitFor(() => {
+        expect(lastWaits(later)).toBeDefined();
+        expect(reads).toHaveLength(2);
+      }, carried);
+      const meanwhile = connectionsIn(lastWaits(later));
+      await release(1);
+      await vi.waitFor(() => {
+        expect(connectionsIn(lastWaits(page))).toStrictEqual([]);
+      }, carried);
+
+      expect({
+        meanwhile,
+        ever: later.frames.flatMap((frame) => connectionsIn(frame) ?? []),
+      }).toStrictEqual({ meanwhile: undefined, ever: [] });
+    }
+  );
+
+  it(
+    "never brings back a card answered while a slow part of what waits was read, once a page opened since",
+    slow,
+    async () => {
+      const { page, changed, ask, answer, reads, release, opened } =
+        await slowlyReadChat(connectionsRead);
+      const card = await ask();
+      await changed();
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(1);
+      }, carried);
+      // Read with the card in it, and answered before that read is.
+      await answer(card);
+      await changed();
+      const later = await opened();
+      await release(0);
+      await release(1);
+
+      await vi.waitFor(() => {
+        expect(connectionsIn(lastWaits(later))).toStrictEqual([]);
+        expect(connectionsIn(lastWaits(page))).toStrictEqual([]);
+      }, carried);
+      expect(
+        [...page.frames, ...later.frames].flatMap(
+          (frame) => connectionsIn(frame) ?? []
+        )
+      ).toStrictEqual([]);
+    }
+  );
+
+  it(
+    "sends a page the last change though the first try to send it failed, with nothing changing after",
+    slow,
+    async () => {
+      const { userId, object } = await askedChat();
+      const page = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(
+          waitsAt(page.frames.findLast(({ waits }) => waits !== undefined))
+        ).toBeGreaterThan(-1);
+      }, carried);
+      const before = waitsAt(
+        page.frames.findLast(({ waits }) => waits !== undefined)
+      );
+      const read = vi
+        .spyOn(ChatTranscript.prototype, "frameAfter")
+        .mockRejectedValueOnce(new Error("Network connection lost."));
+      onTestFinished(() => {
+        read.mockRestore();
+      });
+      await object.heldChanged(userId);
+
+      await vi.waitFor(() => {
+        expect(
+          waitsAt(page.frames.findLast(({ waits }) => waits !== undefined))
+        ).toBeGreaterThan(before);
+      }, carried);
     }
   );
 });

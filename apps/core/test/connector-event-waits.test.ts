@@ -1025,10 +1025,10 @@ describe("waits on a connection's events", () => {
       const asked: string[] = [];
       const connect = new Proxy(env.CONNECT, {
         get: (target, key): unknown => {
-          if (key === "connectionOwners") {
+          if (key === "connectionAccess") {
             return async (ids: readonly string[]) => {
               asked.push(...ids);
-              return await target.connectionOwners(ids);
+              return await target.connectionAccess(ids);
             };
           }
           const value: unknown = Reflect.get(target, key);

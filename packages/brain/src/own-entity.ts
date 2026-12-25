@@ -92,14 +92,14 @@ const profileRows = (sql: SqlStorage, entity: number, subject: string) => {
   return null;
 };
 
-const profileCandidates = (bounded: boolean) => `
+const profileCandidates = (bounded: boolean, type: "fact" | "preference") => `
 SELECT m.row, m.statement FROM memories m
 ${bounded ? "NOT INDEXED" : "INDEXED BY memories_writer_idx"}
 WHERE m.writer_subject = ?5
 ${bounded ? "AND m.row IN (SELECT value FROM json_each(?6))" : ""}
 AND m.entity = ?1 AND m.object IS NULL AND m.source IS NULL
 AND m.writer = ?2 AND m.speaker ->> 'kind' = 'internal' AND m.speaker ->> 'person' = ?2
-AND m.type IN ('fact','preference') AND m.attribute IS NOT 'instruction'
+AND m.type = '${type}' AND m.attribute IS NOT 'instruction'
 AND m.learned_at <= ?3 AND NOT ${retiredSql("m", "?3")}
 AND (m.valid_from IS NULL OR m.valid_from <= ?4)
 AND (m.valid_until IS NULL OR m.valid_until > ?4)
@@ -115,7 +115,11 @@ const profileSql = memoriesSql({
   order: "m.learned_at DESC, m.id DESC",
 });
 
-/** Whole current statements in the reader's own word, stopping at the first that won't fit. */
+/**
+ * Whole current statements in the reader's own word: what they asked for
+ * within half the budget, so newer facts never push it out, then facts, then
+ * what they asked for that is left. Each stops at the first that won't fit.
+ */
 export const readProfile = (
   sql: SqlStorage,
   {
@@ -139,12 +143,16 @@ export const readProfile = (
   if (!own) {
     return { memories };
   }
-  let left = tokens;
+  const held = new Set<number>();
+  let left = 0;
   // Check a batch as soon as its statements could fill the budget.
   // Superseded or hidden rows may leave room for the next batch.
   let pending = 0;
   const batch: number[] = [];
   const collect = () => {
+    const asked = JSON.stringify(batch);
+    batch.length = 0;
+    pending = 0;
     for (const row of memoryRowsAt(
       sql,
       profileSql,
@@ -153,37 +161,52 @@ export const readProfile = (
       reader,
       learned,
       -1,
-      JSON.stringify(batch)
+      asked
     )) {
       const cost = tokensOf(row.statement);
       if (cost > left) {
         return false;
       }
       memories.push(memoryOf(row));
+      held.add(row.row);
       left -= cost;
     }
-    batch.length = 0;
-    pending = 0;
     return left > 0;
   };
   const rows = profileRows(sql, own.entity, subject);
-  for (const { row, statement } of sql.exec<{ row: number; statement: string }>(
-    profileCandidates(rows !== null),
-    own.entity,
-    reader.person,
-    learned,
-    at,
-    subject,
-    ...(rows === null ? [] : [JSON.stringify(rows)])
-  )) {
-    batch.push(row);
-    pending += tokensOf(statement);
-    if ((pending >= left || batch.length === profileBatchSize) && !collect()) {
-      return { memories };
+  /** Whether every statement of `type` not held yet fits, with `room` more. */
+  const take = (type: "fact" | "preference", room: number): boolean => {
+    left += room;
+    for (const { row, statement } of sql.exec<{
+      row: number;
+      statement: string;
+    }>(
+      profileCandidates(rows !== null, type),
+      own.entity,
+      reader.person,
+      learned,
+      at,
+      subject,
+      ...(rows === null ? [] : [JSON.stringify(rows)])
+    )) {
+      if (held.has(row)) {
+        continue;
+      }
+      batch.push(row);
+      pending += tokensOf(statement);
+      if (
+        (pending >= left || batch.length === profileBatchSize) &&
+        !collect()
+      ) {
+        return false;
+      }
     }
-  }
-  if (batch.length) {
-    collect();
+    return batch.length === 0 || collect();
+  };
+  const whole = take("preference", tokens / 2);
+  take("fact", tokens / 2);
+  if (!whole) {
+    take("preference", 0);
   }
   return { memories };
 };

@@ -289,13 +289,16 @@ interface Control {
 }
 
 /**
- * What a text field holds as the person types `text`: left out once they
- * empty a field the schema lets them leave out, so an optional value that
- * must be well formed (an email) never goes as empty text; the text
- * otherwise, empty or not.
+ * What a text field holds as the person types `text`: once they empty it,
+ * null where the schema allows it, or nothing where it may be left out, so
+ * an optional value that must be well formed (an email) never goes as empty
+ * text; the text otherwise, empty or not.
  */
-const typedText = (control: Control, text: string): string | undefined =>
-  text === "" && control.descriptor?.presence === "optional" ? undefined : text;
+const typedText = (control: Control, text: string): string | null | undefined =>
+  text === "" &&
+  (control.empty === null || control.descriptor?.presence === "optional")
+    ? control.empty
+    : text;
 
 /** What every field takes. */
 interface FieldProps<Values, Name> {

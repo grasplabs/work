@@ -208,22 +208,34 @@ const readsOnly = /^\s*select\b/iu;
 
 /**
  * Whether `sent` writes: holds any statement but a `select`. A check reads
- * in a batch too (app-access.ts `appRoleReads`): only the write races.
+ * in a batch too (app-access.ts `appRoleReads`): only the write races. Nor
+ * is the drain an earlier write started in the background one
+ * (`isDrainQuery`), which lands whenever it does.
  */
 export const writes = (sent: Sent): boolean =>
-  sent.some((each) => !readsOnly.test(queryOf(each)));
+  sent.some((each) => {
+    const query = queryOf(each);
+    return !(readsOnly.test(query) || isDrainQuery(query));
+  });
 
 /**
  * Core's database, with `first` run just before each batch that writes: a
- * change made by someone else between a check and the write it allowed. A
- * write sent alone goes through: only a batch holds what must land together.
+ * change made by someone else between a check and the write it allowed.
+ * `after` runs once it landed. A write sent alone goes through: only a batch
+ * holds what must land together.
  */
-export const racingDb = (first: (db: D1Database) => unknown): D1Database =>
+export const racingDb = (
+  first: (db: D1Database) => unknown,
+  after?: () => unknown
+): D1Database =>
   aroundD1(env.DB, async (sent, send, { batched }) => {
-    if (batched && writes(sent)) {
-      await Promise.resolve(first(env.DB));
+    if (!(batched && writes(sent))) {
+      return await send();
     }
-    return await send();
+    await Promise.resolve(first(env.DB));
+    const answered = await send();
+    await Promise.resolve(after?.());
+    return answered;
   });
 
 /** What the audit log does in the background: core's drain, and its own look at who was erased (audit-log.ts). */
