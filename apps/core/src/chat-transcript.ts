@@ -6,18 +6,22 @@ import type {
   ChatRating,
   ShownMention,
 } from "@grasp-os/shared/chat";
+import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import { chatAboutSchema } from "@grasp-os/shared/subject";
 import { eq } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { proposeRoutineName } from "./agent-messages.ts";
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
+import { firstPagesIn, typedKeysOf } from "./chat-addresses.ts";
 import { questionText } from "./chat-agent.ts";
-import { isSecretAnswer } from "./chat-entries.ts";
+import { isCardAnswer } from "./chat-entries.ts";
 import {
   chatMessageOf,
   planNameOf,
   proposedOf,
+  replyOf,
   savedOf,
 } from "./chat-messages.ts";
 import type { CardStates, ShownBody, ShownBuilt } from "./chat-messages.ts";
@@ -70,9 +74,11 @@ export interface TranscriptAnswer {
   text: string;
   /** Whether it has its whole answer: false while the turn still goes on. */
   ended: boolean;
+  /** Set for a question sent while a turn ran, which answered it too. */
+  queued?: true;
 }
 
-/** A message one of pi's entries shows the person (chat-harness.ts `shownOf`). */
+/** A message one of pi's entries shows the person (chat-shown.ts `shownOf`). */
 export interface ShownMessage {
   /** The entry it shows. */
   entryId: number;
@@ -86,6 +92,8 @@ export interface ShownMessage {
   key?: string;
   /** For a question its person didn't type all of: what of it they did (routines.ts). */
   typed?: string;
+  /** For a question another chat of its person's asked: the run its words rest on (chat-ask-soul.ts). */
+  handed?: string;
   /** For a response as it was just shown: how long it thought, as core timed it. */
   thinkingMs?: number;
   /** A question queued into its turn. */
@@ -211,6 +219,8 @@ export const chatListedSchema = z.strictObject({
   lastAnswerId: z.int().positive().nullable(),
   /** In ms since the epoch. */
   lastAt: z.int(),
+  /** Whether that answer asks its person something (`asksPerson`). */
+  asks: z.boolean(),
   /**
    * What a plan in an answer shown since the list was last told names the
    * chat (chat-messages.ts `planNameOf`), the newest such, until told.
@@ -222,16 +232,20 @@ export type ChatListed = z.infer<typeof chatListedSchema>;
 /**
  * What a chat's own object tells its person's list of its turn
  * (`Workspace.chatChanged`): whether one runs, whether it waits on its
- * person's decision on a change instead, whether the last one ended cut
- * off (`ChatState.cutOff`), and a title for its first
- * question with the seed it replaces; and what the chat is about (null for
- * nothing in particular, left out until that is decided) and whether it is
- * in Plan mode (chat-binding.ts).
+ * person's decision on a change instead, whether it waits on another
+ * answer of theirs (`AskKind`), which no other list of what waits on them
+ * holds, whether the last one ended cut off (`ChatState.cutOff`), by what
+ * passes by itself (`TurnShown.passes`) or not, and a
+ * title for its first question with the seed it replaces; and what the chat
+ * is about (null for nothing in particular, left out until that is decided)
+ * and whether it is in Plan mode (chat-binding.ts).
  */
 export const turnToldSchema = z.strictObject({
   running: z.boolean().optional(),
   waiting: z.boolean().optional(),
+  asks: z.boolean().optional(),
   cutOff: z.boolean().optional(),
+  passes: z.boolean().optional(),
   title: z
     .strictObject({ seed: z.string(), title: z.string().min(1) })
     .optional(),
@@ -321,6 +335,14 @@ export const answeredAtIn = async (
     : undefined;
 };
 
+/** What a person typed of a question, by its message ID, as its files name it. */
+export interface Typed {
+  question: number;
+  text: string;
+  /** The draft its answer made or changed, of a mail pasted in the chat; none where the person checks none. */
+  draftId?: string;
+}
+
 /**
  * What reads of the whole chat need, kept in memory as the object runs
  * and extended from the last message it folded (`through`): pi's entries
@@ -329,9 +351,11 @@ export const answeredAtIn = async (
 interface Folded {
   /** The last message folded; 0 for none. */
   through: number;
-  /** What the people wrote, a part each (`said`), and whether the last response asked. */
-  said: string[];
+  /** What the people wrote, a part each (`said`), typed for a routine's question or not, and whether the last response asked. */
+  said: { text: string; isRoutine: boolean }[];
   latest?: string;
+  /** What the person typed of each question, in order (`typed`); empty for one whose words aren't theirs. */
+  typed: Typed[];
   asked: boolean;
   /** The IDs of each run's shown results (`resultsOf`). */
   results: Map<string, number[]>;
@@ -373,24 +397,79 @@ const foldAnswer = (
   }
 };
 
+/** Whether an answer of the agent's asks its person something back, which ended its turn. */
+const asksPerson = (
+  message: Extract<Shown["shown"]["message"], { role: "assistant" }>
+): boolean =>
+  message.content.some(
+    (part) => part.type === "toolCall" && part.name === "askQuestions"
+  );
+
+/** The brief a person just said yes to in this turn (`proposeRoutine`), so its first run may search by it. */
+const agreedRoutineTask = (
+  message: Extract<Shown["shown"]["message"], { role: "toolResult" }>
+): string | undefined => {
+  if (message.toolName !== proposeRoutineName || message.isError) {
+    return undefined;
+  }
+  const answer = routineAnswerSchema.safeParse(message.details);
+  if (
+    !answer.success ||
+    !answer.data.yes ||
+    (answer.data.act !== "make" && answer.data.act !== "change")
+  ) {
+    return undefined;
+  }
+  return answer.data.routine.task;
+};
+
+/**
+ * How many addresses of one message count as typed. A mail its person
+ * pasted can list one for every answer: which of them the chat visits would
+ * tell its sender what the chat read. Any other waits for their yes.
+ */
+const addressesPerMessage = 3;
+
 /** `folded` with message `id`, `shown`, folded into it. */
 const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
-  if (isSecretAnswer(shown.key)) {
+  if (isCardAnswer(shown.key)) {
     folded.latest = "";
+    folded.typed.push({ question: id, text: "" });
     folded.through = id;
     return;
   }
   if (message.role === "assistant") {
-    folded.asked = message.content.some(
-      (part) => part.type === "toolCall" && part.name === "askQuestions"
-    );
+    folded.asked = asksPerson(message);
   } else if (message.role === "user") {
     if (!folded.asked) {
-      folded.said.push(shown.typed ?? questionText(message));
+      folded.said.push({
+        text: shown.typed ?? questionText(message),
+        isRoutine: shown.typed !== undefined,
+      });
     }
-    folded.latest = folded.asked ? "" : questionText(message);
+    // A routine's brief counts whole: its person said yes to it, or wrote it.
+    // Another chat's task doesn't: a model wrote it, and nobody saw it.
+    const ignore = folded.asked || shown.handed !== undefined;
+    folded.latest = ignore ? "" : questionText(message);
+    folded.typed.push({
+      question: id,
+      text: ignore ? "" : (shown.typed ?? questionText(message)),
+    });
     folded.asked = false;
+  } else if (message.role === "toolResult") {
+    const task = agreedRoutineTask(message);
+    if (task !== undefined) {
+      folded.latest =
+        folded.latest !== undefined && folded.latest !== ""
+          ? `${folded.latest}\n${task}`
+          : task;
+    }
+    const draftId = replyOf(message, true).reply?.draftId;
+    const question = folded.typed.at(-1);
+    if (question !== undefined && typeof draftId === "string") {
+      question.draftId = draftId;
+    }
   }
   const run = runOf(message);
   if (run !== undefined) {
@@ -409,6 +488,7 @@ export class ChatTranscript {
   readonly #fold: Folded = {
     through: 0,
     said: [],
+    typed: [],
     asked: false,
     results: new Map(),
   };
@@ -570,17 +650,23 @@ export class ChatTranscript {
   async listed(): Promise<ChatListed | undefined> {
     let last: { id: number; at: number } | undefined;
     let answer: number | null = null;
+    let asks = false;
     // Back from the last: stops at the first answer, most often a step
     // or two back.
     await this.#each(
       "descending",
       {},
       ({ id, shown }) => {
+        // Hidden from the page (`render`), so never its last shown message.
+        if (isCardAnswer(shown.key)) {
+          return true;
+        }
         last ??= { id, at: shownAt(shown.message) };
         if (shown.message.role !== "assistant") {
           return true;
         }
         answer = id;
+        asks = asksPerson(shown.message);
         return false;
       },
       4
@@ -593,8 +679,27 @@ export class ChatTranscript {
       lastMessageId: last.id,
       lastAnswerId: answer,
       lastAt: last.at,
+      asks,
       ...(named === undefined ? {} : { named }),
     };
+  }
+
+  /** Whether the chat rests on an answer its agent finished before message `before`, with nothing said, asked back or stopped since. */
+  async restsBefore(before: number): Promise<boolean> {
+    let rests = false;
+    await this.#each(
+      "descending",
+      {},
+      ({ id, shown: { message } }) => {
+        rests =
+          message.role === "assistant" &&
+          message.stopReason === "stop" &&
+          id < before;
+        return false;
+      },
+      1
+    );
+    return rests;
   }
 
   /** The ID of the last message the chat shows, 0 for none. */
@@ -631,7 +736,7 @@ export class ChatTranscript {
           return false;
         }
         read += 1;
-        const text = isSecretAnswer(shown.key) ? "" : saidOf(shown.message);
+        const text = isCardAnswer(shown.key) ? "" : saidOf(shown.message);
         if (text !== "") {
           said.push({ id, text });
           chars += text.length;
@@ -679,10 +784,7 @@ export class ChatTranscript {
   }> {
     let opening: Shown | undefined;
     await this.#each("descending", { before: after + 1 }, (each) => {
-      if (
-        each.shown.message.role !== "user" ||
-        isSecretAnswer(each.shown.key)
-      ) {
+      if (each.shown.message.role !== "user" || isCardAnswer(each.shown.key)) {
         return true;
       }
       opening = each;
@@ -696,7 +798,7 @@ export class ChatTranscript {
     for (const row of rows) {
       const { message } = row.shown;
       const group = groups.at(-1);
-      if (isSecretAnswer(row.shown.key)) {
+      if (isCardAnswer(row.shown.key)) {
         continue;
       }
       if (message.role === "user") {
@@ -731,6 +833,7 @@ export class ChatTranscript {
           askedAt: said === undefined ? Date.now() : shownAt(said),
           text: group.text,
           ended: over,
+          ...(group.question?.shown.queued === true ? { queued: true } : {}),
         },
       ];
     });
@@ -787,22 +890,60 @@ export class ChatTranscript {
   /**
    * What the people of the chat wrote in it, their messages' text in order,
    * one a line, never the model's: what a chat app's write is traced to
-   * (channels/stephen-rules.ts) and the web addresses they typed
-   * (chat-addresses.ts). Of a question a routine asked, the words they typed
-   * alone (`ShownMessage.typed`). Left out: the message after the agent asked its
-   * questions (`askQuestions`), which the page writes from the model's own
-   * questions and options (asked-questions.tsx `answersText`), or the
-   * person typed while they waited; holding it out only asks more.
+   * (channels/stephen-rules.ts). Of a question a routine asked, the words
+   * they typed alone (`ShownMessage.typed`). Left out: the message after the
+   * agent asked its questions (`askQuestions`), which the page writes from
+   * the model's own questions and options (asked-questions.tsx
+   * `answersText`), or the person typed while they waited; holding it out
+   * only asks more.
    */
   async said(): Promise<string> {
     const { said } = await this.#folded();
-    return said.join("\n");
+    return said.map(({ text }) => text).join("\n");
   }
 
-  /** A search may rely only on the latest question, excluding generated answers just as said does. */
+  /**
+   * The web addresses in `said` that count as typed, by their keys
+   * (chat-addresses.ts): of each message the first few
+   * (`addressesPerMessage`), of a routine's question all its person typed.
+   */
+  async typedAddresses(): Promise<Set<string>> {
+    const { said } = await this.#folded();
+    const typed = await Promise.all(
+      said.map(async ({ text, isRoutine }) => {
+        if (isRoutine) {
+          return [...typedKeysOf(text)];
+        }
+        const pages = await firstPagesIn(text, addressesPerMessage);
+        // As they wrote it too: a chat passes "müller.de" on as it stands.
+        return [...pages].flatMap(([key, page]) => [key, ...typedKeysOf(page)]);
+      })
+    );
+    return new Set(typed.flat());
+  }
+
+  /**
+   * What a web search may rely on: the latest question alone, excluding
+   * generated answers just as `said` does. Of a routine it is the whole
+   * brief its person keeps (or just said yes to in this turn), not what they
+   * typed of it alone: the names in it are what it is to look up, and its
+   * search goes to no address of its own.
+   */
   async latestSaid(): Promise<string> {
     const { latest } = await this.#folded();
     return latest ?? "";
+  }
+
+  /** What the person themselves typed of the latest question (`opaque` / `identifier` guard). */
+  async latestTyped(): Promise<string> {
+    const { typed } = await this.#folded();
+    return typed.at(-1)?.text ?? "";
+  }
+
+  /** What the person themselves typed of each question, the latest last; empty where an agent wrote the words. */
+  async typed(): Promise<Typed[]> {
+    const { typed } = await this.#folded();
+    return [...typed];
   }
 
   /**
@@ -971,7 +1112,7 @@ export class ChatTranscript {
   /** Message `id`: pi's, or a question a stop withdrew; `undefined` for none. */
   async message(id: number): Promise<ShownBody | undefined> {
     const shown = await this.#one(id);
-    return isSecretAnswer(shown?.key) ? undefined : shown?.message;
+    return isCardAnswer(shown?.key) ? undefined : shown?.message;
   }
 
   /** When answer `id` was said, in ms; `undefined` for a message that is no answer. */
@@ -1004,11 +1145,13 @@ export class ChatTranscript {
   /**
    * The chat's last question, in the person's words (`questionText`), with
    * what of it they typed where they didn't type it all, and what Build it
-   * made where it is that: what a turn that continues it, or asks it again,
-   * goes on from. None before any, or for one of no words.
+   * made where it is that, and the run it rests on where another chat asked
+   * it: what a turn that continues it, or asks it again, goes on from. None
+   * before any, or for one of no words.
    */
   async lastQuestion(): Promise<
-    { text: string; typed?: string; built?: ShownBuilt } | undefined
+    | { text: string; typed?: string; handed?: string; built?: ShownBuilt }
+    | undefined
   > {
     const asked = await this.#askedBefore();
     const text = asked === undefined ? "" : wordsOf(asked);
@@ -1017,28 +1160,31 @@ export class ChatTranscript {
       : {
           text,
           ...(asked?.typed === undefined ? {} : { typed: asked.typed }),
+          ...(asked?.handed === undefined ? {} : { handed: asked.handed }),
           ...(asked?.built === undefined ? {} : { built: asked.built }),
         };
   }
 
   /**
    * The person's words of the last question before message `before` (of
-   * all, without it), trimmed; none for none, or one of no words.
+   * all, without it), trimmed; none for none, for one of no words, and for
+   * one another chat of theirs asked, whose words are none of the person's.
    */
   async #questionBefore(before?: number): Promise<string | undefined> {
     const asked = await this.#askedBefore(before);
-    const question = asked === undefined ? "" : wordsOf(asked);
+    const question =
+      asked === undefined || asked.handed !== undefined ? "" : wordsOf(asked);
     return question === "" ? undefined : question;
   }
 
-  /** The last question before message `before` (of all, without it), but a secret card's answer. */
+  /** The last question before message `before` (of all, without it), but a card's answer. */
   async #askedBefore(before?: number): Promise<ShownMessage | undefined> {
     let asked: ShownMessage | undefined;
     await this.#each(
       "descending",
       before === undefined ? {} : { before },
       ({ shown }) => {
-        if (shown.message.role !== "user" || isSecretAnswer(shown.key)) {
+        if (shown.message.role !== "user" || isCardAnswer(shown.key)) {
           return true;
         }
         asked = shown;
@@ -1253,7 +1399,7 @@ export class ChatTranscript {
             .map((row) => [row.messageId, row] as const)
     );
     return shown.flatMap(({ id, shown: each }) => {
-      if (isSecretAnswer(each.key)) {
+      if (isCardAnswer(each.key)) {
         return [];
       }
       const run = runOf(each.message);
@@ -1274,6 +1420,9 @@ export class ChatTranscript {
       if (message === undefined) {
         return [];
       }
+      if (message.role === "user" && each.handed !== undefined) {
+        return [{ ...message, fromChat: true }];
+      }
       if (
         (message.role === "user" || message.role === "unanswered") &&
         each.mentions !== undefined
@@ -1289,6 +1438,11 @@ export class ChatTranscript {
 
   /** The IDs of the shown results of `runs`, of the whole chat, in order. */
   async resultsOf(runs: readonly string[]): Promise<number[]> {
+    // Asked of no run each time a page comes back to a chat that withholds
+    // nothing: answered without reading the whole chat.
+    if (runs.length === 0) {
+      return [];
+    }
     const { results } = await this.#folded();
     return runs
       .flatMap((run) => results.get(run) ?? [])

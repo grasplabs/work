@@ -104,9 +104,10 @@ import {
   readConnectionAudiences,
   recheckConnectionSources,
   setConnectionAudience,
+  sharedFor,
 } from "./connection-audiences.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { adminReaches } from "./console-signed.ts";
 import {
   accounts,
@@ -115,6 +116,7 @@ import {
   users,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { errorResponse } from "./errors.ts";
 import { entryKey, hiddenAmong, hiddenEntries } from "./hidden-connectors.ts";
 import { nativeTenants } from "./native-tool-classes.gen.ts";
@@ -122,6 +124,11 @@ import {
   relayedAuthorizationUrl,
   startOAuthConnection,
 } from "./oauth-relay.ts";
+import {
+  requireStillAdmin,
+  stillAdmin,
+  stillAdminSql,
+} from "./organization-admin.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
@@ -323,7 +330,7 @@ const eraseCapturesSoon = async (
   connectionId: string
 ): Promise<void> => {
   try {
-    const [owner] = await connectionOwnersOf(env, [connectionId]);
+    const [owner] = await connectionAccessOf(env, [connectionId]);
     if (owner !== undefined && mayHoldCapturesOf(owner, person.userId)) {
       await eraseCaptures(env, person.userId, connectionId);
     }
@@ -663,26 +670,28 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     const ids = [
       ...new Set(listed.flatMap(({ connectedBy }) => connectedBy ?? [])),
     ];
-    const people =
+    const sharedIds = listed.flatMap(({ id, ownerUserId }) =>
+      ownerUserId === null ? [id] : []
+    );
+    const [people, holdingShared, inAudience] = await Promise.all([
       ids.length === 0
         ? []
-        : await drizzle(this.#env.DB)
+        : drizzle(this.#env.DB)
             .select({ id: users.id, name: users.name })
             .from(users)
-            .where(inList(users.id, ids));
+            .where(inList(users.id, ids)),
+      // A shared connection the Brain may hold reads of (shared-reads.ts):
+      // its disconnect erases them, so the page says so, as for a person's
+      // own (`mayHoldCapturesOf`). Said to admins alone, who disconnect and
+      // erase it: a member outside its audience learns nothing of it.
+      isAdmin(person.role)
+        ? mayHoldReadsOf(this.#env, sharedIds)
+        : new Set<string>(),
+      sharedIds.length === 0
+        ? new Set<string>()
+        : sharedFor(this.#env, person.userId),
+    ]);
     const names = new Map(people.map(({ id, name }) => [id, name]));
-    // A shared connection the Brain may hold reads of (shared-reads.ts):
-    // its disconnect erases them, so the page says so, as for a person's
-    // own (`mayHoldCapturesOf`). Said to admins alone, who disconnect and
-    // erase it: a member outside its audience learns nothing of it.
-    const holdingShared = isAdmin(person.role)
-      ? await mayHoldReadsOf(
-          this.#env,
-          listed.flatMap(({ id, ownerUserId }) =>
-            ownerUserId === null ? [id] : []
-          )
-        )
-      : new Set<string>();
     return listed.map((connection) => ({
       ...connection,
       connectedByName:
@@ -692,6 +701,9 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       ...(mayHoldCapturesOf(connection, person.userId) ||
       holdingShared.has(connection.id)
         ? { keepsReads: true as const }
+        : {}),
+      ...(connection.ownerUserId === null && inAudience.has(connection.id)
+        ? { inAudience: true as const }
         : {}),
     }));
   }
@@ -890,6 +902,11 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       return await refuse(
         connectionErrors.create("connection.provider_unavailable")
       );
+    }
+    // Read again after the build, right before connect takes core's word
+    // for the role: one demoted meanwhile adds nothing.
+    if (!(await stillAdmin(this.#env, person.userId))) {
+      return await refuse(roleErrors.create("role.forbidden"));
     }
     return await this.#env.CONNECT.addConnector({
       person,
@@ -1191,7 +1208,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   async disconnect(connectionId: string): Promise<{ revoked: boolean }> {
     const person = await this.#person();
     // Whose it is, read before connect stops it (it keeps its owner).
-    const [owner] = await connectionOwnersOf(this.#env, [connectionId]);
+    const [owner] = await connectionAccessOf(this.#env, [connectionId]);
     // A revocation never waits on the Brain: connect stops it first, and
     // what the Brain kept through it goes in the background
     // (`eraseCapturesSoon`), so a slow store never holds the answer up.
@@ -1301,23 +1318,29 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         eq(hiddenConnectors.source, entry.source),
         eq(hiddenConnectors.connectorId, entry.id)
       );
-      await (entry.offered
+      const admin = stillAdminSql(this.#env, identity);
+      const [changed] = await (entry.offered
         ? auditedBatch(this.#env, db, [
-            db.delete(hiddenConnectors).where(thisEntry),
+            db.delete(hiddenConnectors).where(and(thisEntry, admin)),
             event,
           ])
         : auditedBatch(this.#env, db, [
-            db
-              .insert(hiddenConnectors)
-              .values({
+            insertWhere(
+              db,
+              hiddenConnectors,
+              {
                 source: entry.source,
                 connectorId: entry.id,
                 hiddenBy: identity.userId,
                 hiddenAt: new Date(),
-              })
-              .onConflictDoNothing(),
+              },
+              admin
+            ).onConflictDoNothing(),
             event,
           ]));
+      if (changed.meta.changes === 0) {
+        await requireStillAdmin(this.#env, identity);
+      }
     });
   }
 

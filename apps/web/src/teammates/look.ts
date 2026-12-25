@@ -7,8 +7,8 @@ export type { Hue as Colour, Shape } from "@grasp-os/shared/teammates";
 
 // What a Soul can look like.
 
-/** The eight shapes: each is a figure of its own (packages/souls). */
-export const shapes: readonly Shape[] = [
+/** The eight shapes to choose from: each is a figure of its own (packages/souls). */
+export const shapes = [
   "orb",
   "oval",
   "squircle",
@@ -17,7 +17,8 @@ export const shapes: readonly Shape[] = [
   "hex",
   "cloud",
   "drop",
-];
+] as const satisfies readonly Shape[];
+export type DrawnShape = (typeof shapes)[number];
 
 /** The ten colours it can be drawn in. */
 export const colours: readonly Hue[] = [
@@ -35,8 +36,8 @@ export const colours: readonly Hue[] = [
 
 /**
  * The look a Soul gets that nobody picked one for: one of them all, by
- * `seed` (the ID of the chat it is made in), so the same in every tab and
- * after a reload.
+ * `seed` (the ID of the chat it is made in, or the key it is made by), so
+ * the same in every tab and after a reload.
  */
 export const lookFrom = (seed: string): Look => {
   const hash = hashOf(seed);

@@ -1048,6 +1048,7 @@ export const startAction = "workflow.start";
 
 /** A workflow Stephen offers to start, as the person sees it first. */
 export interface StartOfferCard {
+  platform: string;
   locale: ChannelLocale;
   /** Its id in `chat_workflow_offers`, which the press names. */
   offerId: string;
@@ -1066,6 +1067,7 @@ export interface StartOfferCard {
  * from it.
  */
 export const startOfferCard = ({
+  platform,
   locale,
   offerId,
   workflow,
@@ -1077,7 +1079,10 @@ export const startOfferCard = ({
   const shown = values.map((each) => {
     const label = fit(each.label, maxLabelChars, room);
     const value = fit(each.value, Number.POSITIVE_INFINITY, room);
-    whole &&= label.whole && value.whole;
+    whole &&=
+      label.whole &&
+      value.whole &&
+      fieldWhole(platform, label.text, value.text);
     return { label: label.text, value: value.text };
   });
   const card = (

@@ -21,7 +21,7 @@ export type DiagramApp =
   | { kind: "app"; title: string }
   | ({ kind: "teammate" } & Pick<
       Public,
-      "teammateId" | "name" | "hue" | "shape"
+      "teammateId" | "name" | "hue" | "shape" | "variant"
     >);
 
 /** One task, as declared, with the scopes it holds. */

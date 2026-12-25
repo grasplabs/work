@@ -30,7 +30,7 @@ const hex = (bytes: ArrayBuffer): string =>
   ).join("");
 
 /** Slack's signature of `body` at `timestamp`, under `secret`. */
-export const signature = async (
+const signature = async (
   body: string,
   timestamp: number,
   secret: string = slackApp.signingSecret

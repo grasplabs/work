@@ -442,18 +442,21 @@ describe("a workflow started from Slack", () => {
 });
 
 describe("a workflow offered in Slack", () => {
-  it("is offered without Start where the card can't show a field in full once it is escaped, and with it where it can", async () => {
+  it("is offered without Start where the card can't show a field in full, its name once it is escaped or its value past what Slack shows, and with it where it can", async () => {
     // Keys of `<&>`: 30 characters as written, 130 on the card as
     // `&lt;&amp;&gt;` (inert.ts), past the 100 a label takes; and 21, 91
     // on the card, which fit.
     const cut = "<&>".repeat(10);
     const fits = "<&>".repeat(7);
+    // Slack cuts a field at 2,000 characters.
+    const long = "Ada ".repeat(500);
     const { userId, slackUser } = await linkedPerson(idp);
     await askableWorkflow(userId, anyNamesOf());
     await fakeProvider(
       codeStep(
         `const [first] = await tools.workflowsAskable();
   await tools.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(cut)}: "Ada" } });
+  await tools.workflowsOffer({ workflow: first.id, args: { name: ${JSON.stringify(long)} } });
   return await tools.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(fits)}: "Ada" } });`
       ),
       says("There are cards for it.")
@@ -475,6 +478,7 @@ describe("a workflow offered in Slack", () => {
         line: blocks.includes(say("startTooLong", "en")),
       }))
     ).toStrictEqual([
+      { start: false, line: true },
       { start: false, line: true },
       { start: true, line: false },
     ]);

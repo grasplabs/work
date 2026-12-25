@@ -2163,7 +2163,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         shown = {
           card:
             "refused" in action
-              ? action.refused.code
+              ? action.refused?.code
               : action.found.map(({ input }) => input),
           step:
             "found" in step
