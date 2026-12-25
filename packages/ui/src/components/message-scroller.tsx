@@ -1,6 +1,10 @@
 // Message scroller: the scrolling transcript of a chat, in StyleX. With `autoScroll` it follows the
 // end while an answer streams, gliding as the words come (lib/stick-to-bottom.ts), until the person
-// scrolls up or presses a key X
+// scrolls up or presses a key up; then it stays put, and "Jump to latest" appears under it. A newly sent turn
+// (`scrollAnchor`) goes to the top with room kept under it for the answer. What came last and is taller than the
+// view opens where it says it is read from (`data-read-from`), and the log lets go. New rows fade in, once;
+// the ones there when it opened do not. No virtualiser: each row is skipped by the browser while it
+// is out of view (`content-visibility: auto`).
 //
 //   <MessageScrollerProvider autoScroll>
 //     <MessageScroller>
