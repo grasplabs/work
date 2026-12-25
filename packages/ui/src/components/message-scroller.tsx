@@ -1,7 +1,8 @@
 // Message scroller: the scrolling transcript of a chat, in StyleX. With `autoScroll` it follows the
 // end while an answer streams, gliding as the words come (lib/stick-to-bottom.ts), until the person
 // scrolls up or presses a key up; then it stays put, and "Jump to latest" appears under it. A newly sent turn
-// (`scrollAnchor`) goes to the top with room kept under it for the answer. New rows fade in, once;
+// (`scrollAnchor`) goes to the top with room kept under it for the answer. What came last and is taller than the
+// view opens where it says it is read from (`data-read-from`), and the log lets go. New rows fade in, once;
 // the ones there when it opened do not. No virtualiser: each row is skipped by the browser while it
 // is out of view (`content-visibility: auto`).
 //
@@ -646,6 +647,29 @@ const toEnd = (
   }
 };
 
+/** How far below the top a row brought into view stands: the scroll padding, computed in pixels ("64px"). */
+const paddingOf = (element: HTMLElement) =>
+  // oxlint-disable-next-line unicorn/prefer-number-coercion -- Number() reads no unit
+  Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0;
+
+/** The scroll that brings `row` to where a row brought into view stands. */
+const placeFor = (element: HTMLElement, row: Element) =>
+  row.getBoundingClientRect().top -
+  element.getBoundingClientRect().top +
+  element.scrollTop -
+  paddingOf(element);
+
+/** Where the last turn is read from: its last `data-read-from`, if it has one. */
+const readFrom = (element: HTMLElement): number | undefined => {
+  const marks = element.querySelectorAll<HTMLElement>(
+    "[data-read-from], [data-scroll-anchor='true']"
+  );
+  const last = marks.item(marks.length - 1);
+  return last === null || last.dataset.readFrom === undefined
+    ? undefined
+    : placeFor(element, last);
+};
+
 /** Puts the log at its opening position. */
 const open = (follow: Follow, position: MessageScrollerPosition) => {
   const { viewport: element, stick } = follow;
@@ -656,22 +680,18 @@ const open = (follow: Follow, position: MessageScrollerPosition) => {
     ":scope > * > [data-scroll-anchor='true']"
   );
   const last = anchors.item(anchors.length - 1);
-  if (position === "last-anchor" && last !== null) {
-    const top =
-      last.getBoundingClientRect().top -
-      element.getBoundingClientRect().top +
-      element.scrollTop;
-    // The turn does not fit: its anchor stands at the top, where a sent turn stands.
-    if (element.scrollHeight - top > element.clientHeight) {
-      stick.release();
-      // The scroll padding is a computed length, in pixels ("64px").
-      // oxlint-disable-next-line unicorn/prefer-number-coercion -- Number() reads no unit
-      const padding = Number.parseFloat(
-        getComputedStyle(element).scrollPaddingTop
-      );
-      element.scrollTop = top - padding;
-      return;
-    }
+  // A turn that does not fit: its anchor stands at the top, where a sent turn stands.
+  const anchored = position === "last-anchor" && last !== null;
+  const top = anchored ? placeFor(element, last) : readFrom(element);
+  // What is read from its head never has that under the room kept at the top.
+  const room = anchored ? paddingOf(element) : 0;
+  if (
+    top !== undefined &&
+    element.scrollHeight - top - room > element.clientHeight
+  ) {
+    element.scrollTop = top;
+    stick.release();
+    return;
   }
   toEnd(follow);
 };
@@ -740,6 +760,7 @@ export const MessageScrollerProvider = ({
     createStickToBottom({
       initial: defaultScrollPosition === "end",
       threshold: scrollEdgeThreshold,
+      readFrom,
     })
   );
   // oxlint-disable-next-line react/hook-use-state -- a store made once, never replaced

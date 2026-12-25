@@ -68,6 +68,8 @@ import {
   deliveryOf,
   editOf,
   editorOf,
+  signatureOf,
+  signerOf,
   isLocked,
   mailOf,
   messageOf,
@@ -262,14 +264,21 @@ const requireRedraft = (card: Card | undefined, found: Check) => {
 /** Whether whoever's access `draft` was written with is `gone`: what was written is, with them. */
 const ownerGone = (draft: Draft, gone: Gone) =>
   behind(proofOf(draft)).some((id) => gone.has(id));
-/** `draft` without its edit where whoever made it is `gone`, as the clean-up leaves it. */
+/** `draft` without its edit and its signature where whoever they are of is `gone`, as the clean-up leaves it. */
 const unedited = (draft: Draft, gone: Gone): Draft => {
   const mail = mailOf(draft);
-  if (mail === null || !gone.has(editorOf(draft))) {
+  if (mail === null) {
     return draft;
   }
-  const { edit: _, ...rest } = mail;
-  return { ...draft, mail: JSON.stringify(rest) };
+  const { edit, signature, ...rest } = mail;
+  return {
+    ...draft,
+    mail: JSON.stringify({
+      ...rest,
+      ...(gone.has(editorOf(draft)) ? {} : { edit }),
+      ...(gone.has(signerOf(draft)) ? {} : { signature }),
+    }),
+  };
 };
 /**
  * Whom what a chat reads of a draft is about, `also` of whoever's access or
@@ -304,7 +313,7 @@ const joined =
 // Never the request's files, up to 512 KB of text: who shows or writes from
 // them reads them (`#files`).
 const fields = `select d.*,m.suggest_times,m.body task,${joined}`;
-const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,json_extract(d.proof,'$.reader') reader,${became} became,${joined}`;
+const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit','$.signature') mail,d.mail_due,d.decided_by,json_extract(d.proof,'$.reader') reader,${became} became,${joined}`;
 /**
  * That the address, subject and request of a `summary` hold each word of a
  * JSON list between them, wherever each stands: "Jan Smit" is in
@@ -592,7 +601,7 @@ export class Teammate extends CoreObject {
     const { gone } = await live(this.env, user, key, "review", active, {
       parties: draft,
       acting,
-      wrote: [...behind(proofOf(draft)), editorOf(draft)],
+      wrote: [...behind(proofOf(draft)), editorOf(draft), signerOf(draft)],
     });
     return { gone, found };
   }
@@ -872,6 +881,7 @@ export class Teammate extends CoreObject {
   /**
    * Its owner's answer to the line it asked about, or the taking back of one
    * they kept: only of that very line. With a yes, what waits stays as it is.
+   * A question that rests on a line taken back goes with it, no other does.
    */
   async learn(
     by: Identity,
@@ -938,6 +948,11 @@ export class Teammate extends CoreObject {
               Number(keep)
             );
             answered();
+            const asked = keep ? undefined : this.#asks();
+            if (asked !== undefined && learned(body, asked) === null) {
+              // It would take the place of what just went: no yes can count.
+              this.#unask();
+            }
           }
         );
         if (!keep) {
@@ -1763,7 +1778,7 @@ export class Teammate extends CoreObject {
     ]);
     if (keepWriting) {
       this.#sql.exec(
-        "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),lease_until=null,job=json_set(iif(json_extract(job,'$.redraft') is null,job,json_set(job,'$.redraft.keeps',json('false'))),'$.tries',max(0,coalesce(json_extract(job,'$.tries'),0)-iif(lease_until is not null,1,0))),revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
+        "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit','$.signature'),lease_until=null,job=json_set(iif(json_extract(job,'$.redraft') is null,job,json_set(job,'$.redraft.keeps',json('false'))),'$.tries',max(0,coalesce(json_extract(job,'$.tries'),0)-iif(lease_until is not null,1,0))),revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
         this.#version(),
         now,
         now,
@@ -1773,7 +1788,7 @@ export class Teammate extends CoreObject {
       return;
     }
     this.#sql.exec(
-      "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
+      "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit','$.signature'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
       this.#version(),
       now,
       now,
@@ -2126,6 +2141,7 @@ export class Teammate extends CoreObject {
       body: draft.body,
       ...editOf(draft),
       ...deliveryOf(draft, people),
+      ...signatureOf(draft),
       ...Teammate.#written(proof),
       reasons,
       failure: draft.failure,
@@ -2502,7 +2518,13 @@ export class Teammate extends CoreObject {
     decidedBy: string | null
   ) {
     const now = Date.now();
-    const { edited, edit } = mailOf(draft) ?? {};
+    const before = mailOf(draft);
+    const { edited, edit } = before ?? {};
+    const signature =
+      before?.state === "queued"
+        ? before.mailbox?.signature
+        : before?.signature;
+    const mayBeOut = ["sending", "unknown", "sent"].includes(next.state);
     // An approval says itself what was edited; what follows only keeps it.
     const mail: Mail =
       next.state === "queued"
@@ -2511,6 +2533,7 @@ export class Teammate extends CoreObject {
             ...next,
             ...(edited ? { edited } : {}),
             ...(edit ? { edit } : {}),
+            ...(mayBeOut && signature !== undefined ? { signature } : {}),
           };
     const due: Partial<Record<Mail["state"], number>> = {
       queued: now + undoMs,
@@ -2541,7 +2564,7 @@ export class Teammate extends CoreObject {
     by: Identity,
     key: Key,
     draft: Draft,
-    chosen: Pick<Mailbox, "connectionId" | "from">,
+    chosen: Omit<Mailbox, "provider">,
     text: string
   ): Promise<Mailbox> {
     const check = async () =>
@@ -2594,6 +2617,11 @@ export class Teammate extends CoreObject {
         await this.#requireFound(row, approved);
       }),
     ]);
+    // A signature counts as no edit, so nothing else may stand in its place.
+    const { signatureStands } = await import("./teammate-mail.ts");
+    if (!(await signatureStands(this.env, userId, mailbox))) {
+      return refuse("conflict");
+    }
     const queued = await this.#serial(async () => {
       const row = await live(this.env, userId, key, "review", true);
       const draft = this.#draft(key.draftId);
@@ -2691,7 +2719,7 @@ export class Teammate extends CoreObject {
       const { gone } = await live(this.env, by.userId, key, need, false, {
         parties: draft,
         acting: false,
-        wrote: [...behind(proofOf(draft)), editorOf(draft)],
+        wrote: [...behind(proofOf(draft)), editorOf(draft), signerOf(draft)],
       });
       const next = {
         undone: { state: "draft" },
@@ -3248,10 +3276,10 @@ export class Teammate extends CoreObject {
                 // What was copied are the words of whoever copied it.
                 `update drafts set decided_by=null,mail=iif(json_extract(mail,'$.copied'),mail,case json_extract(mail,'$.state')
                  when 'draft' then null
-                 when 'queued' then json_set(json_remove(mail,'$.edit'),'$.mailbox',null)
-                 when 'sending' then json_set(json_remove(mail,'$.edit'),'$.receipt',null)
-                 when 'unknown' then json_set(json_remove(mail,'$.edit'),'$.receipt',null)
-                 else json_remove(mail,'$.edit') end) where id=? and decided_by=?`,
+                 when 'queued' then json_set(json_remove(mail,'$.edit','$.signature'),'$.mailbox',null)
+                 when 'sending' then json_set(json_remove(mail,'$.edit','$.signature'),'$.receipt',null)
+                 when 'unknown' then json_set(json_remove(mail,'$.edit','$.signature'),'$.receipt',null)
+                 else json_remove(mail,'$.edit','$.signature') end) where id=? and decided_by=?`,
                 item.id,
                 lookup
               );
@@ -3308,7 +3336,7 @@ export class Teammate extends CoreObject {
               lookup
             );
             this.#sql.exec(
-              "update drafts set mail=json_remove(mail,'$.edit'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,lesson=null,failure=null,failure_code=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
+              "update drafts set mail=json_remove(mail,'$.edit','$.signature'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,lesson=null,failure=null,failure_code=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
               JSON.stringify([
                 "changed",
                 item.audience === "outside" ? "outside" : "internal",

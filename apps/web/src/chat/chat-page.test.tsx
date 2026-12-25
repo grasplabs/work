@@ -3918,8 +3918,48 @@ const typesOther = async (value: string) => {
   });
 };
 
+/** Whether the thread says that the Soul works. */
+const works = () => threadLog().textContent.includes("Thinking");
+
 describe("a chat with a Soul", () => {
   afterEach(leaves);
+
+  it("says it works from the moment it goes on under its own last answer, and no more once its last word is in", async () => {
+    const { push } = await talk("goes-on", twoTurns.slice(0, 2));
+    const runs = async (
+      messages: ChatMessage[],
+      partial: ChatUpdate["partial"] = null
+    ) => {
+      act(() => {
+        push({ ...answering([]), partial, messages });
+      });
+      await settled();
+      return works();
+    };
+    const before = works();
+
+    expect({
+      before,
+      // Once its person allowed what it asked for: nobody asked anew.
+      goesOn: await runs([]),
+      lastWord: await runs([message(4, "assistant")]),
+      // Allowed as it wrote that: the next turn follows with no pause seen.
+      again: await runs([], {
+        from: 0,
+        text: "",
+        code: [],
+        tools: [],
+        reasoning: { from: 0, text: "" },
+      }),
+      lastWordAgain: await runs([message(6, "assistant")]),
+    }).toStrictEqual({
+      before: false,
+      goesOn: true,
+      lastWord: false,
+      again: true,
+      lastWordAgain: false,
+    });
+  });
 
   it("asks in the Soul's own bubble, the box under it, and sends the choice that is pressed", async () => {
     const { asked } = await talk("asks", askingBack("Sure.", [which]));

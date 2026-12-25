@@ -149,7 +149,11 @@ export const Head = ({
   outside?: boolean;
   end: ReactNode;
 }) => (
-  <div {...stylex.props(layout.row, layout.edge, styles.head)}>
+  // A draft taller than the page opens here: whom it goes to is read first.
+  <div
+    data-read-from=""
+    {...stylex.props(layout.row, layout.edge, styles.head)}
+  >
     <SoulHead look={soul} size="md" />
     <div {...stylex.props(look.stack, look.grow, styles.names)}>
       <Heading level={2} size="2xs">

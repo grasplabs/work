@@ -394,6 +394,60 @@ describe("a line a correction teaches", () => {
     await expect(outcome(copyOut(api, before))).resolves.toBe("ok");
   });
 
+  const hi = "Greet people by saying hi.";
+
+  it.each([
+    {
+      asked: { rule: "Greet people by their first name.", replaces: hi },
+      stays: false,
+    },
+    {
+      asked: { rule: "Never use exclamation marks.", replaces: null },
+      stays: true,
+    },
+    {
+      asked: {
+        rule: "Ask for the order number.",
+        replaces: "Ask for missing details.",
+      },
+      stays: true,
+    },
+  ])(
+    "asks on after a line is taken back, but not what would take that line's place: $asked.rule",
+    async ({ asked, stays }) => {
+      const owner = await signedInApi(idp, "user");
+      const api = owner.api.teammates;
+      const line = { rule: hi, replaces: "Use a formal tone." };
+      const next = { rule: "Say when it ships.", replaces: null };
+      await teaching(line, asked, next);
+      const key = await soulOf(owner);
+      const teach = async (to: string) => {
+        const { draftId } = await asks(api, key, { to });
+        await rewrite(api, { ...key, draftId }, "Less stiff, please.");
+        await copyOut(api, { ...key, draftId });
+        return { ...key, draftId, lesson: await askedLine(api, key) };
+      };
+      const { lesson: _, ...taught } = await teach("a@example.com");
+      await api.learn({ ...taught, ...line, keep: true });
+      const { lesson: open, ...waits } = await teach("b@example.com");
+      await api.learn({ ...taught, ...line, keep: false });
+      const after = await askedLine(api, key);
+      const yes = await outcome(api.learn({ ...waits, ...asked, keep: true }));
+      const { items } = await api.playbook(key);
+      // Free to ask about what it is taught next.
+      const { lesson: later } = await teach("c@example.com");
+
+      expect({ open, after, yes, later }).toMatchObject({
+        open: asked,
+        after: stays ? asked : undefined,
+        yes: stays ? "ok" : "teammate.conflict",
+        later: next,
+      });
+      expect(items[0]?.body.includes(asked.rule)).toBe(stays);
+      expect(items[0]?.body).toContain("Use a formal tone.");
+    }
+  );
+
   it("writes on through a yes, and forgets the question with whoever wrote the mail", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;

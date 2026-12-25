@@ -2216,7 +2216,14 @@ describe(ChatThread, () => {
       ...searchOf(2, { query: "Amsterdam weather" }, []),
       ...searchOf(4, { queries: ["river levels"] }, []),
       ...searchOf(6, { queries: ["Rutte today", "NATO summit", "Kyiv"] }, []),
-      answerBy(8, "Done."),
+      // Of one that Grasp kept a query back of, what went out.
+      ...searchOf(8, { queries: ["Celeste news", "tides today"] }, []).map(
+        (message) =>
+          message.role === "result"
+            ? { ...message, webQueries: ["tides today"] }
+            : message
+      ),
+      answerBy(10, "Done."),
     ]);
     await openSteps();
 
@@ -2228,6 +2235,7 @@ describe(ChatThread, () => {
       "Searched the web for Amsterdam weather",
       "Searched the web for river levels",
       "Searched the web for Rutte today, NATO summit, and Kyiv",
+      "Searched the web for tides today",
     ]);
   });
 

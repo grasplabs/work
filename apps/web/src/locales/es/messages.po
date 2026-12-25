@@ -8619,6 +8619,10 @@ msgstr "Crea y edita imágenes, vídeos y audio"
 msgid "Create and manage business proposals"
 msgstr "Crea y gestiona propuestas comerciales"
 
+#: src/teammates/routines.tsx
+msgid "Create and try it"
+msgstr "Crear y probar"
+
 #: src/connections/descriptions.ts
 msgid "Create content for AI search visibility"
 msgstr "Crea contenido para ganar visibilidad en la búsqueda con IA"

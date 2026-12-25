@@ -230,6 +230,11 @@
     "since": "2026-12-24"
   },
   {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "A row can say where it is read from (`data-read-from`): taller than the view, it opens there and the log lets go, instead of at its foot.",
+    "since": "2026-12-25"
+  },
+  {
     "path": "src/components/message.stylex.ts",
     "reason": "A stopped message is announced to screen readers without reserving a visible status row.",
     "since": "2026-12-15"
