@@ -1,15 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
+import { CoreTimeoutError } from "../core.ts";
 import type { Session } from "../core.ts";
 import { codeOf } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { tellDesks } from "./sync.ts";
 
 /**
- * What `work` gives, once every page has read again what it shows; read
- * again too where core refused it because the teammate is another by now.
- * After any other failure the page stays as it is, with what they wrote.
+ * What `work` gives, once every page has read again what it shows. Where
+ * core refused it because the teammate is another by now, the next try is
+ * on what was read again; any other failure shows while the pages still read.
+ * With core out of reach they stay as they are: a read would fail as well,
+ * and take what the person wrote along with the page.
  */
 const thenRead = async <T>(work: Promise<T>): Promise<T> => {
   let done: T;
@@ -18,6 +21,8 @@ const thenRead = async <T>(work: Promise<T>): Promise<T> => {
   } catch (error) {
     if (codeOf(error) === "teammate.conflict") {
       await tellDesks();
+    } else if (!(error instanceof CoreTimeoutError)) {
+      void tellDesks();
     }
     throw error;
   }
@@ -28,7 +33,8 @@ const thenRead = async <T>(work: Promise<T>): Promise<T> => {
 /**
  * Changes something of a teammate itself, its name, its owner, whether it
  * runs: the page shows it only as core has it, so the change is over once
- * it is read again.
+ * it is read again. One that failed may have gone through in part, so the
+ * page is read again then too.
  */
 export const useChange = () => {
   const { t } = useLingui();

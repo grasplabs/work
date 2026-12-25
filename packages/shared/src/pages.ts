@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import type { LinkIntent } from "./app-link-limits.ts";
 import type { LinkDecision } from "./app-links.ts";
 import type {
   DecisionAnswerInput,
@@ -28,8 +27,7 @@ export const artifactSchema = z.string().regex(/^[0-9a-f]{64}$/u);
  * Whether code gets an App's data now: `open`; `revoked` once an admin
  * revoked the release it runs; `blocked` once a code package that release
  * uses was revoked as harmful; `unreviewed` for code Grasp didn't serve
- * (no mark of a build core made) while the App's data isn't `ordinary`
- * (@grasp-os/shared/data-policy). Core decides it again on every call and
+ * (no mark of a build core made). Core decides it again on every call and
  * every push.
  */
 export type PageDelivery = "open" | "unreviewed" | "revoked" | "blocked";
@@ -454,9 +452,8 @@ export interface SubscriptionApi {
  * address's cookie names. Each call is decided on that build alone:
  * every call that reaches the App's data is refused with `page.revoked`
  * once the release that build runs was revoked, or with `page.unreviewed`
- * when it names no build core marked and the App's data isn't
- * `ordinary`, read before the call, before its answer and before each
- * push.
+ * when it names no build core marked, read before the call, before its
+ * answer and before each push.
  */
 export interface PageFrameApi {
   /**
@@ -543,12 +540,11 @@ export interface PagesApi {
     answer: DecisionAnswerInput
   ) => Promise<DecisionConfirmation>;
   /**
-   * Answers the decision `decision` of one of the runs the App started,
-   * as the person, by the decision's own rules: only
-   * someone it is from, and never the run's starter unless it names
-   * exactly them, with the one-use confirmation the page minted once the
-   * person confirmed exactly this answer (`DecisionsApi.confirm`); the
-   * page never has it. Audited as answered on a page (`via: "page"`).
+   * Answers the decision `decision` of one of the runs the App started, as
+   * the person, by the decision's own rules: only someone it is from, and
+   * never the run's starter, with the one-use confirmation the page minted
+   * once the person confirmed exactly this answer (`DecisionsApi.confirm`);
+   * the page never has it. Audited as answered on a page (`via: "page"`).
    */
   decide: (
     app: string,
@@ -569,8 +565,8 @@ export interface PagesApi {
   /**
    * Whether `url` may open through the App's links resource `resource`
    * (spec 10.7.7), for the page's frame running `build`, before the page
-   * asks the person (core's page-links.ts): the URL to open, its origin,
-   * and whether the person must confirm it.
+   * asks the person (core's page-links.ts): the URL to open, and its
+   * origin.
    */
   checkLink: (
     app: string,
@@ -579,16 +575,14 @@ export interface PagesApi {
     url: string
   ) => Promise<LinkDecision>;
   /**
-   * The same, as the person asked for it (`intent`: their click in the
-   * frame, or the page's dialog), recorded in the audit log as opened:
-   * what core answers is what the page opens.
+   * The same, once the person confirmed it in the page's dialog, recorded
+   * in the audit log as opened: what core answers is what the page opens.
    */
-  openLink: (
+  openConfirmedLink: (
     app: string,
     build: PageBuild,
     resource: string,
-    url: string,
-    intent: LinkIntent
+    url: string
   ) => Promise<LinkDecision>;
   /**
    * Where Grasp's page saves file `file` of the App's files resource
@@ -640,11 +634,8 @@ export const pageErrors = defineErrorFamily({
     "This page asks for too much at once. Try again in a moment.",
   "page.answer_too_large":
     "This App tried to show more data than fits on one page. Tell the person who built it.",
-  "page.unreviewed":
-    "An admin hasn't approved this version of the App to use its data yet.",
+  "page.unreviewed": "Grasp couldn't check this page. Try again.",
   "page.revoked": "An admin turned off this version of the App.",
-  "page.review_outdated":
-    "This App changed since you opened it. Reload the page.",
   "page.reload_required": "This page is out of date. Reload it to go on.",
   "page.access_changed":
     "Your access to this App changed, so what it shows is being updated.",

@@ -1,9 +1,9 @@
 # A Playwright browser for the journeys, on the runner itself: restored
 # from the cache by the installed Playwright's version and the runner's
 # image, else downloaded. Chromium as its headless shell, whose system
-# packages the image has; Firefox's and WebKit's the job installs (e2e-browsers
-# in ci.yml). Only a job that says so saves it: e2e-build for Chromium,
-# which runs before every part.
+# packages the image has; Firefox's the job installs (e2e-browsers in
+# ci.yml), and WebKit on a Mac needs none. Only a job that says so saves
+# it: e2e-build for Chromium, which runs before every part.
 name: Playwright browser
 description: Restore or install one of Playwright's browsers
 
@@ -34,7 +34,7 @@ runs:
     - id: cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ~/.cache/ms-playwright
+        path: ${{ runner.os == 'macOS' && '~/Library/Caches/ms-playwright' || '~/.cache/ms-playwright' }}
         key: ${{ steps.version.outputs.key }}
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
@@ -50,5 +50,5 @@ runs:
     - if: steps.cache.outputs.cache-hit != 'true' && inputs.save == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ~/.cache/ms-playwright
+        path: ${{ runner.os == 'macOS' && '~/Library/Caches/ms-playwright' || '~/.cache/ms-playwright' }}
         key: ${{ steps.version.outputs.key }}

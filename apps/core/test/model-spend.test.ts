@@ -31,6 +31,7 @@ import {
   usageRows,
 } from "./model-usage.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
+import { setup } from "./teammate-review.ts";
 
 // Model spend, recorded after each response (src/model-usage.ts): the
 // request goes straight to the provider, and once it answered, what it
@@ -710,7 +711,7 @@ describe("model spend", { timeout: 60_000 }, () => {
   it("sum a month's spend in the overview: the total across every caller, chat's with its titles, and each workflow's apart", async () => {
     const invoices = `workflow-${crypto.randomUUID()}`;
     const orders = `workflow-${crypto.randomUUID()}`;
-    const { call, month } = withProvider(times(6, pricedAnswer));
+    const { call, month } = withProvider(times(7, pricedAnswer));
     const step = async (workflowId: string) =>
       await call(
         hello({
@@ -726,10 +727,11 @@ describe("model spend", { timeout: 60_000 }, () => {
     );
     await step(orders);
     // A new person: the total counts every caller, in this month, and
-    // chat's spend its turns and its titles.
+    // chat's spend its turns, its titles and the files it read one by one.
     await call(hello());
     await call(hello({ purpose: "chat.title" }));
-    await recordedUsage(month, 6);
+    await call(hello({ purpose: "chat.read_alone" }));
+    await recordedUsage(month, 7);
     const spend = await monthSpend(env, month);
 
     expect({
@@ -742,14 +744,68 @@ describe("model spend", { timeout: 60_000 }, () => {
       ]),
       more: spend.more,
     }).toStrictEqual({
-      total: 6 * pricedMicros,
-      chat: 2 * pricedMicros,
+      total: 7 * pricedMicros,
+      chat: 3 * pricedMicros,
       workflows: [
         [null, invoices, 3 * pricedMicros],
         [null, orders, pricedMicros],
       ],
       more: false,
     });
+  });
+
+  it("lists a Soul and a workflow only once they cost something, so none that didn't takes a place", async () => {
+    const { api, userId } = await signedInApi(idp, "user");
+    const [paid, free] = await Promise.all(
+      Array.from({ length: 2 }, async () => {
+        const { teammateId } = await api.teammates.create({
+          ...setup,
+          key: crypto.randomUUID(),
+        });
+        return teammateId;
+      })
+    );
+    const month = "2025-02";
+    const row = (
+      cost: number,
+      by: Pick<typeof modelUsage.$inferInsert, "agentId" | "workflowId">
+    ): typeof modelUsage.$inferInsert => ({
+      id: crypto.randomUUID(),
+      period: month,
+      personId: userId,
+      triggerType: "teammate",
+      model: mistral,
+      purpose: "teammate.draft",
+      credential: "organization",
+      inputTokens: 100,
+      outputTokens: 50,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      cost,
+      estimated: false,
+      createdAt: new Date(`${month}-01T12:00:00Z`),
+      ...by,
+    });
+    await inTurn(
+      [
+        row(2, { agentId: paid }),
+        row(0, { agentId: free }),
+        row(3, { workflowId: "invoices" }),
+        row(0, { workflowId: "orders" }),
+      ].map(
+        (values) => async () =>
+          await drizzle(env.DB).insert(modelUsage).values(values)
+      )
+    );
+
+    const { souls, workflows } = await monthSpend(env, month);
+    expect({
+      souls: souls.map(({ teammateId, amount }) => [teammateId, amount]),
+      workflows: workflows.map(({ workflowId, amount }) => [
+        workflowId,
+        amount,
+      ]),
+    }).toStrictEqual({ souls: [[paid, 2]], workflows: [["invoices", 3]] });
   });
 
   it("separates a member's personal and workspace spend while excluding platform features and other members", async () => {
