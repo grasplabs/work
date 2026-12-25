@@ -412,7 +412,7 @@ export const createStickToBottom = ({
   /** Lets go of the end. */
   const letGo = (element: HTMLElement) => {
     stop();
-    left = false;
+    left = endOf(element) - element.scrollTop > threshold;
     set(false);
     pin(element);
   };
@@ -507,6 +507,7 @@ export const createStickToBottom = ({
     },
     connect: (element) => {
       scroller = element;
+      tall = element.scrollHeight;
       // The browser's own anchoring would move it as well: the two together moved it twice as far.
       element.style.setProperty("overflow-anchor", "none");
       const view = element.ownerDocument.defaultView ?? window;
@@ -677,7 +678,9 @@ export const createStickToBottom = ({
     },
     release: () => {
       stop();
-      left = false;
+      left =
+        scroller !== undefined &&
+        endOf(scroller) - scroller.scrollTop > threshold;
       set(false);
       if (scroller !== undefined) {
         pin(scroller);

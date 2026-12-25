@@ -244,4 +244,36 @@ describe("a draft in a talk", () => {
 
     expect(talk?.scrollTop).toBe(100);
   });
+
+  it("opens at a draft's head even when scroll-padding-top is unset", async () => {
+    document.querySelector("style")?.remove();
+    tall = 1700;
+    await show();
+
+    expect(log()?.scrollTop).toBe(head);
+  });
+
+  it("follows again once the person scrolls straight to the end after stopping at the head, and lets go on wheel up while growing", async () => {
+    tall = 900;
+    await show();
+    await grows(1700);
+    const talk = log();
+    expect(talk?.scrollTop).toBe(head - bar);
+    // Scrolling straight to the bottom resumes following immediately.
+    if (talk !== null) {
+      talk.scrollTop = 1100;
+    }
+    talk?.dispatchEvent(new Event("scroll"));
+    await frames();
+    await grows(1900);
+    const followed = talk?.scrollTop;
+    // Scrolling up via wheel while growing lets go at once.
+    talk?.dispatchEvent(new WheelEvent("wheel", { deltaY: -80 }));
+    await grows(2100);
+
+    expect({ followed, afterWheelUp: talk?.scrollTop }).toStrictEqual({
+      followed: 1300,
+      afterWheelUp: 1300,
+    });
+  });
 });

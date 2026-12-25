@@ -650,7 +650,7 @@ const toEnd = (
 /** How far below the top a row brought into view stands: the scroll padding, computed in pixels ("64px"). */
 const paddingOf = (element: HTMLElement) =>
   // oxlint-disable-next-line unicorn/prefer-number-coercion -- Number() reads no unit
-  Number.parseFloat(getComputedStyle(element).scrollPaddingTop);
+  Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0;
 
 /** The scroll that brings `row` to where a row brought into view stands. */
 const placeFor = (element: HTMLElement, row: Element) =>
@@ -689,8 +689,8 @@ const open = (follow: Follow, position: MessageScrollerPosition) => {
     top !== undefined &&
     element.scrollHeight - top - room > element.clientHeight
   ) {
-    stick.release();
     element.scrollTop = top;
+    stick.release();
     return;
   }
   toEnd(follow);
