@@ -462,10 +462,12 @@ export interface Note {
   /**
    * nowhere: it stands in nothing the writer was given. outsider: only
    * someone outside the company says so. done: it says that something was
-   * done, and whoever wrote it only writes.
+   * done, and whoever wrote it only writes. price: a quote names it from
+   * the company's own words, with no row of a list to hold it against.
+   * customer: the list has a price of the quote for this customer.
    */
-  why: "nowhere" | "outsider" | "done";
-  /** The words of the draft it is about. */
+  why: "nowhere" | "outsider" | "done" | "price" | "customer";
+  /** The words of the draft it is about, or the customer as the list names it. */
   shown: string;
 }
 export type Card = Decision & {
@@ -490,7 +492,8 @@ export type Card = Decision & {
   lines: {
     asked: string;
     item: string;
-    quantity: number;
+    /** None where the request asks what it costs, and not for how many. */
+    quantity: number | null;
     file: number;
     row: string;
   }[];
@@ -502,7 +505,7 @@ export type Card = Decision & {
      * missing: no row fits them. several: more than one does. unit: the row
      * is for a pack, a size or a number that wasn't asked for. price: its
      * price isn't clear. repeated: asked for twice. currency: not the
-     * currency of the other lines.
+     * currency of the other lines, or with VAT where they are without.
      */
     why:
       | "unread"

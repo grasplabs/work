@@ -2874,6 +2874,10 @@ msgctxt "what a workflow input takes"
 msgid "A person or team, optional"
 msgstr "Een persoon of team, optioneel"
 
+#: src/teammates/checking.tsx
+msgid "A price in this quote is meant for {items}. Check that this mail is really from them."
+msgstr "Een prijs in deze offerte is bedoeld voor {items}. Controleer of deze mail echt van hen komt."
+
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
 msgstr "Een privélink, alleen voor jou, per e-mail."
@@ -17883,6 +17887,10 @@ msgstr "Nog geen pagina's"
 #: src/teammates/checking.tsx
 msgid "No price found for: {items}"
 msgstr "Geen prijs gevonden voor: {items}"
+
+#: src/teammates/checking.tsx
+msgid "No price list says this: {items}. Check that it is the price for this customer."
+msgstr "Dit staat in geen prijslijst: {items}. Controleer of het de prijs voor deze klant is."
 
 #: src/teammates/checking.tsx
 msgid "No prices could be read from {files}."

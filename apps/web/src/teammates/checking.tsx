@@ -214,6 +214,20 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
       t`Only someone outside your company says this: ${items}. Check it before you use it.`
     );
   }
+  const told = shownFor("price");
+  if (told.length > 0) {
+    const items = formatList(told);
+    notes.push(
+      t`No price list says this: ${items}. Check that it is the price for this customer.`
+    );
+  }
+  const customers = shownFor("customer");
+  if (customers.length > 0) {
+    const items = formatList(customers);
+    notes.push(
+      t`A price in this quote is meant for ${items}. Check that this mail is really from them.`
+    );
+  }
   for (const sentence of shownFor("done")) {
     notes.push(
       t`It says “${sentence}”. ${name} only writes, so make sure that really happened.`
@@ -311,8 +325,8 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   }
   for (const { asked, item, quantity } of lines) {
     // Never broken apart at the end of a line.
-    const times = `×\u00A0${quantity}`;
-    notes.push(t`Read “${asked}” as ${item} ${times}`);
+    const times = quantity === null ? "" : `×\u00A0${quantity}`;
+    notes.push(t`Read “${asked}” as ${item} ${times}`.trim());
   }
   return [...new Set(notes)];
 };
