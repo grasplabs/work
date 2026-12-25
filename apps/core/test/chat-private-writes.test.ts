@@ -273,7 +273,9 @@ const heldNote = async ({
 /** The App writes `waits` lists, by ID, or the code that refused their read. */
 const writes = (waits: ChatWaits): string[] | string => {
   const read = waitingOf(waits, "appWrite");
-  return "found" in read ? read.found.map(({ id }) => id) : read.refused.code;
+  return "found" in read
+    ? read.found.map(({ id }) => id)
+    : (read.refused?.code ?? "");
 };
 
 /** `notes`' person confirming `held`, exactly as it was shown to them: how it went. */

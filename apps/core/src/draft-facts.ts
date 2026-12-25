@@ -366,7 +366,7 @@ const saysDone = new RegExp(
     String.raw`(?:I|we)(?:['’]ve| have)?(?:\s+(?:just|already|now|also|successfully|fully)){0,2}\s+(?:refunded|credited|issued|processed|paid|sent|shipped|emailed|booked|scheduled|cancell?ed|changed|updated|added|ordered|reserved|registered|transferred|moved|created|fixed|arranged)`,
     String.raw`(?:ik heb|heb ik|we hebben|wij hebben|hebben we|hebben wij)${between}[\s,]+(?:terugbetaald|teruggestort|teruggeboekt|betaald|overgemaakt|verstuurd|verzonden|opgestuurd|gestuurd|gemaild|opgezegd|geboekt|ingepland|geannuleerd|gewijzigd|aangepast|toegevoegd|besteld|gereserveerd|ingeschreven|verplaatst|geregeld|aangemaakt)`,
     String.raw`(?:ich habe|habe ich|wir haben|haben wir)${between}[\s,]+(?:erstattet|zurückerstattet|zurückgezahlt|bezahlt|überwiesen|gesendet|versendet|geschickt|verschickt|gekündigt|gebucht|eingeplant|storniert|geändert|angepasst|hinzugefügt|bestellt|reserviert|angemeldet|verschoben|erledigt|angelegt)`,
-    String.raw`(?<!(?<!\p{L})(?:no|nunca|tampoco)(?:\s+\p{L}+){0,2}\s+)(?:he|hemos)\s+(?:devuelto|reembolsado|pagado|transferido|enviado|reservado|programado|cancelado|cambiado|modificado|añadido|pedido|registrado|movido|arreglado|creado)`,
+    String.raw`(?<!(?<!\p{L})(?:no|nunca|tampoco)(?:\s+(?:me|te|se|nos|os|l[aeo]s?)){0,2}\s+)(?:he|hemos)\s+(?:devuelto|reembolsado|pagado|transferido|enviado|reservado|programado|cancelado|cambiado|modificado|añadido|pedido|registrado|movido|arreglado|creado)`,
     String.raw`(?:j['’]ai|nous avons)(?:\s+(?:déjà|bien|aussi))?\s+(?:remboursé|payé|viré|envoyé|réservé|planifié|annulé|changé|modifié|ajouté|commandé|inscrit|déplacé|réglé|créé)`,
   ]
     .map((language) => String.raw`(?<!\p{L})(?:${language})(?!\p{L})`)
@@ -486,6 +486,23 @@ export const addedIn = (before: readonly string[], after: string): string[] => {
   ];
 };
 
+/**
+ * A day as somebody asks about it, where `daysIn` reads none: "9/12" or
+ * "9-12", with the day first or last, "am 9.12.", "the 9th", "de 9e", "am 9.",
+ * "el 9", "le 9". Never a
+ * count, as in "9 desks".
+ */
+const saidDay =
+  /(?<![\p{L}\d]|\d[.,/-])(?:(?<one>\d{1,2})(?:[/-](?<other>\d{1,2})|\.\d{1,2}\.)|(?<nth>\d{1,2})(?:st|nd|rd|th|e|den?)(?!\p{L})|(?:am|vom|zum)\s(?<german>\d{1,2})\.|(?:el|el día|le)\s(?<alone>\d{1,2})(?!\s?[%\p{Sc}]))(?![/-]?\d|[.,]\d)/giu;
+const daysAskedIn = (text: string): string[] => [
+  ...daysIn(text),
+  ...[...seen(text).matchAll(saidDay)].flatMap(({ groups = {} }) =>
+    Object.values(groups).flatMap((day) =>
+      day === undefined ? [] : [numberKey(day)]
+    )
+  ),
+];
+
 /** What in `draft` its writer wasn't given by the company, each once, as it stands there. */
 export const unfoundedIn = (
   draft: string,
@@ -555,7 +572,7 @@ export const unfoundedIn = (
   // ("Tell her I refunded the €45"), all but that small number does count.
   const asked = knownIn([...mail, ...files]);
   // Only actual dates in the mail or its files count as asked days, not quantities or times.
-  const askedDays = new Set([...mail, ...files].flatMap(daysIn));
+  const askedDays = new Set([...mail, ...files].flatMap(daysAskedIn));
   const days = new Set([...ours, ...app].flatMap(daysIn));
   const provesDay = (day: string) => days.has(day) && !askedDays.has(day);
   const proves = (fact: Fact) =>

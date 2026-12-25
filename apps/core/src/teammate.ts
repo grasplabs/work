@@ -270,6 +270,7 @@ const writtenBy = (draft: Draft) => {
   const proof = proofOf(draft);
   return [
     proof?.reader,
+    ...(proof?.readers ?? []),
     ...(proof?.asked ?? []).flatMap(({ by, added }) => (added ? [by] : [])),
   ].filter((person) => typeof person === "string");
 };
@@ -281,6 +282,7 @@ const withoutText = ({
   bookVersion,
   role,
   reader,
+  readers,
   asked,
   stood,
 }: Proof): Proof => ({
@@ -292,6 +294,7 @@ const withoutText = ({
   bookVersion,
   role,
   reader,
+  readers,
   asked: asked?.map((each) => ({ ...each, fileless: true })),
   stood,
 });
@@ -806,7 +809,7 @@ export class Teammate extends CoreObject {
           each.copied_by,
           each.decided_by,
           ...editorsOf(each),
-          proof?.reader,
+          ...writtenBy(each),
           ...(proof?.asked ?? []).map((wish) => wish.by),
         ];
       }),
@@ -1892,7 +1895,8 @@ export class Teammate extends CoreObject {
   }
   /**
    * Removes what was written for `owner`, who left: their access found what
-   * it rests on. Answers whether more is left.
+   * it rests on. What a later owner had written on from it stays, as their
+   * own access found it too. Answers whether more is left.
    */
   async #ownerLeft(owner: string): Promise<boolean> {
     const drafts = this.#sql
@@ -3364,12 +3368,11 @@ export class Teammate extends CoreObject {
               request_key: string;
               author: string | null;
               target: string | null;
-              reader: string | null;
-              rewrote: number;
+              behind: number;
               job_by: string | null;
               audience: Draft["audience"];
             }>(
-              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') reader,exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1 and json_extract(value,'$.added') is not null) rewrote,json_extract(d.job,'$.by') job_by,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.mail,'$.editors') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
+              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') is ?1 or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1 and json_extract(value,'$.added') is not null) behind,json_extract(d.job,'$.by') job_by,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.mail,'$.editors') where value=?1) or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
               lookup
             )
             .toArray();
@@ -3433,7 +3436,7 @@ export class Teammate extends CoreObject {
               if (item.author !== lookup && item.target !== lookup) {
                 // Written with their access, it rests on what they could read;
                 // made from their own rewriting, it has their words.
-                if (item.reader === lookup || item.rewrote === 1) {
+                if (item.behind === 1) {
                   this.#removeText(
                     item,
                     "erased",
