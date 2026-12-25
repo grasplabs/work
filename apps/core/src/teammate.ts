@@ -229,6 +229,9 @@ const unwritten = {
 };
 const proofOf = ({ proof }: Draft): Proof | null =>
   proof === null ? null : stored<Proof>(proof, "object");
+/** Whose access found what is in the text of `proof`: erasing one of them takes it. */
+const behind = (proof: Proof | null): string[] =>
+  proof === null ? [] : [proof.reader, ...(proof.readers ?? [])];
 /**
  * `draft` without what was written, for whoever may not read what it was
  * written from. It stays stored, for whoever may.
@@ -260,7 +263,7 @@ const requireRedraft = (card: Card | undefined, found: Check) => {
 };
 /** Whether whoever's access `draft` was written with is `gone`: what was written is, with them. */
 const ownerGone = (draft: Draft, gone: Gone) =>
-  gone.has(proofOf(draft)?.reader ?? null);
+  behind(proofOf(draft)).some((id) => gone.has(id));
 /** `draft` without its edit and its signature where whoever they are of is `gone`, as the clean-up leaves it. */
 const unedited = (draft: Draft, gone: Gone): Draft => {
   const mail = mailOf(draft);
@@ -598,7 +601,7 @@ export class Teammate extends CoreObject {
     const { gone } = await live(this.env, user, key, "review", active, {
       parties: draft,
       acting,
-      wrote: [proofOf(draft)?.reader, editorOf(draft), signerOf(draft)],
+      wrote: [...behind(proofOf(draft)), editorOf(draft), signerOf(draft)],
     });
     return { gone, found };
   }
@@ -727,7 +730,7 @@ export class Teammate extends CoreObject {
         return [
           each.copied_by,
           each.decided_by,
-          proof?.reader,
+          ...behind(proof),
           ...(proof?.asked ?? []).map((wish) => wish.by),
         ];
       }),
@@ -1289,7 +1292,7 @@ export class Teammate extends CoreObject {
         { teammateId },
         redraft ? "review" : "public",
         true,
-        { parties: draft, acting: true, wrote: [kept?.reader] }
+        { parties: draft, acting: true, wrote: behind(kept) }
       );
       if (draft.audience === "outside" && row.outside_mail !== "review") {
         refuse("outside_off");
@@ -1743,7 +1746,7 @@ export class Teammate extends CoreObject {
           ...shown,
           workflow: shown.workflow ?? proof?.found?.workflow ?? null,
         },
-        proof?.reader,
+        ...behind(proof),
         card.edit === undefined ? null : editorOf(shown)
       ),
       pins: proof?.pins ?? [],
@@ -1809,7 +1812,8 @@ export class Teammate extends CoreObject {
   }
   /**
    * Removes what was written for `owner`, who left: their access found what
-   * it rests on. Answers whether more is left.
+   * it rests on. What a later owner had written on from it stays, as their
+   * own access found it too. Answers whether more is left.
    */
   async #ownerLeft(owner: string): Promise<boolean> {
     const drafts = this.#sql
@@ -2709,7 +2713,7 @@ export class Teammate extends CoreObject {
       const { gone } = await live(this.env, by.userId, key, need, false, {
         parties: draft,
         acting: false,
-        wrote: [proofOf(draft)?.reader, editorOf(draft), signerOf(draft)],
+        wrote: [...behind(proofOf(draft)), editorOf(draft), signerOf(draft)],
       });
       const next = {
         undone: { state: "draft" },
@@ -3235,11 +3239,11 @@ export class Teammate extends CoreObject {
               request_key: string;
               author: string | null;
               target: string | null;
-              reader: string | null;
+              behind: number;
               job_by: string | null;
               audience: Draft["audience"];
             }>(
-              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') reader,json_extract(d.job,'$.by') job_by,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
+              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') is ?1 or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) behind,json_extract(d.job,'$.by') job_by,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
               lookup
             )
             .toArray();
@@ -3296,7 +3300,7 @@ export class Teammate extends CoreObject {
               }
               if (item.author !== lookup && item.target !== lookup) {
                 // Written with their access, it rests on what they could read.
-                if (item.reader === lookup) {
+                if (item.behind === 1) {
                   this.#removeText(
                     item,
                     "erased",
