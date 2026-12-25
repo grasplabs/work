@@ -677,6 +677,51 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     expect(text).toContain("There is no mail in that message");
   });
 
+  it("is asked for by itself where another customer's stands under it, and nothing of either is written", async () => {
+    const ann = await member(idp);
+    const finn = await finnOf(ann, {});
+    const other =
+      "From: Tom Bakker <tom@other.example>\nSubject: Invoice 2231\n\nHi,\n\nCan I pay later?\n\nTom";
+    const both = await hasAnswered(ann, finn, [`${pasted}\n\n${other}`]);
+    const since = await hasAnswered(
+      ann,
+      finn,
+      [`${pasted}\n\n${other}`, "Yes, answer the first"],
+      { input: { earlier: true } }
+    );
+
+    for (const { isError, text, given } of [both, since]) {
+      expect({ isError, given: given() }).toStrictEqual({
+        isError: true,
+        given: [],
+      });
+      expect(text).toContain("That message holds another mail");
+    }
+    const headlessOther = await hasAnswered(
+      ann,
+      finn,
+      [pasted, "Hi,\nCan I pay invoice 2231 later?\nTom <tom@other.example>"],
+      { input: { earlier: true } }
+    );
+    expect({
+      isError: headlessOther.isError,
+      given: headlessOther.given(),
+    }).toStrictEqual({ isError: true, given: [] });
+    expect(headlessOther.text).toContain("That message holds another mail");
+    const screenOther =
+      "Tom Bakker <tom@other.example>\nMon, Dec 21, 9:20 AM\nto me\n\nCan I pay invoice 2231 later?";
+    const separate = await hasAnswered(ann, finn, [pasted, screenOther], {
+      input: { earlier: true },
+    });
+    expect(separate.isError).toBeFalsy();
+    await vi.waitFor(() => {
+      expect(separate.given()).toMatchObject([
+        { data: { request: screenOther } },
+      ]);
+    }, 20_000);
+    expect(separate.given()[0]?.context.note).toBeUndefined();
+  });
+
   it("goes to nobody yet where it has no head and names two addresses, and keeps all that was said through each redraft, with no figure over the mail for the reviewer's own", async () => {
     const ann = await member(idp);
     const finn = await finnOf(ann, {});

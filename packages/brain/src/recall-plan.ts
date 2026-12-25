@@ -1,4 +1,5 @@
 import { questionMaxLength } from "@grasp-os/shared/brain-contract";
+import { bothEnds } from "@grasp-os/shared/brain-sources";
 import { withinTime } from "@grasp-os/shared/deadline";
 import {
   shownEscape,
@@ -30,16 +31,6 @@ export const recallHistoryLimit = 6;
 /** The same input bound for explicit searches and automatic recall. */
 export const asQuestion = (text: string): string =>
   text.trim().slice(0, questionMaxLength).toWellFormed();
-
-// Keep how a long text opens and how it closes: the subject and the offer a
-// short reply may accept, or a pasted mail and what is asked above or under it.
-const bothEnds = (text: string): string => {
-  if (text.length <= questionMaxLength) {
-    return text;
-  }
-  const half = Math.floor((questionMaxLength - 1) / 2);
-  return `${text.slice(0, half)}…${text.slice(-half)}`;
-};
 
 /**
  * `text` in parts of as many words as a search counts (`maxTerms`), filled

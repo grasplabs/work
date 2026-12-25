@@ -12,7 +12,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { imageEnded, imageHeaderOf } from "@grasp-os/shared/image-header";
 import type { ImageHeader } from "@grasp-os/shared/image-header";
 import { log } from "@grasp-os/shared/log";
-import { runFileErrors } from "@grasp-os/shared/run-files";
+import { isZip, runFileErrors } from "@grasp-os/shared/run-files";
 import { uploadErrors, uploadNameSchema } from "@grasp-os/shared/uploads";
 import { z } from "zod";
 
@@ -167,33 +167,119 @@ const fileAnswerSchema = z.looseObject({
 });
 
 /**
- * `output`, what a connection's tool answered a chat, with the text of the
- * PDF, Word or Excel file it holds in place of its base64, which no model
- * can read: a mail's attachment or a file of a drive, read as an attached
- * file is. What it is, its bytes say, never the name or type its sender
- * gave it. Anything else is `output` as it came. Refused as a file
- * attached to the chat is when its text can't be read or it has none.
+ * Most base64 characters that can decode to {@link chatFileMaxBytes}: checked
+ * before `fromBase64` so a large MCP answer isn't expanded in core's 128 MB
+ * isolate only to be refused past `uploadMaxBytes`.
  */
-export const withFileText = async (
-  env: LocalExtractorEnv,
+const maxFileBase64Chars = Math.ceil(chatFileMaxBytes / 3) * 4;
+
+/**
+ * The first six bytes `base64` decodes to, read from its opening alone so
+ * non-document binaries and oversized answers aren't decoded whole in core.
+ */
+const base64Head = (base64: string): Uint8Array | undefined => {
+  let head = "";
+  for (let at = 0; at < base64.length && head.length < 8; at += 1) {
+    const char = base64[at] ?? "";
+    if (
+      char !== " " &&
+      char !== "\t" &&
+      char !== "\n" &&
+      char !== "\r" &&
+      char !== "\f"
+    ) {
+      head += char;
+    }
+  }
+  if (head.length < 8) {
+    return undefined;
+  }
+  try {
+    return fromBase64(head);
+  } catch {
+    return undefined;
+  }
+};
+
+/** Whether `base64` has more non-whitespace characters than fit `chatFileMaxBytes`. */
+const exceedsBase64Limit = (base64: string): boolean => {
+  if (base64.length <= maxFileBase64Chars) {
+    return false;
+  }
+  let chars = 0;
+  for (let at = 0; at < base64.length; at += 1) {
+    const code = base64.codePointAt(at);
+    if (
+      code !== 0x20 &&
+      code !== 0x09 &&
+      code !== 0x0a &&
+      code !== 0x0d &&
+      code !== 0x0c
+    ) {
+      chars += 1;
+      if (chars > maxFileBase64Chars) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+type PreparedFileAnswer =
+  | { kind: "keep" }
+  | {
+      kind: "extract";
+      rest: Readonly<Record<string, unknown>>;
+      type: ExtractedType;
+      bytes: Uint8Array;
+    };
+
+const prepareFileAnswer = async (
   output: unknown
-): Promise<unknown> => {
+): Promise<PreparedFileAnswer> => {
   const answer = fileAnswerSchema.safeParse(output);
   if (!answer.success) {
-    return output;
+    return { kind: "keep" };
+  }
+  const head = base64Head(answer.data.content);
+  if (head === undefined) {
+    return { kind: "keep" };
+  }
+  const isPdf = signatures.pdf(head);
+  if (!isPdf && !isZip(head)) {
+    return { kind: "keep" };
+  }
+  if (exceedsBase64Limit(answer.data.content)) {
+    if (isPdf) {
+      throw uploadErrors.create("upload.too_large");
+    }
+    return { kind: "keep" };
   }
   let bytes: Uint8Array;
   try {
     bytes = fromBase64(answer.data.content);
   } catch {
     // Any server may say "base64" of what isn't: its answer as it came.
-    return output;
+    return { kind: "keep" };
   }
   const shown = await runFileTypeShown(bytes, null);
   const type = extractedTypes.find((each) => chatFileTypes[each] === shown);
   if (type === undefined) {
-    return output;
+    return { kind: "keep" };
   }
+  if (bytes.byteLength > chatFileMaxBytes) {
+    throw uploadErrors.create("upload.too_large");
+  }
+  const { content: _base64, ...rest } = answer.data;
+  return { kind: "extract", rest, type, bytes };
+};
+
+const extractFileAnswer = async (
+  env: LocalExtractorEnv,
+  rest: Readonly<Record<string, unknown>>,
+  type: ExtractedType,
+  bytes: Uint8Array
+): Promise<Record<string, unknown>> => {
   // Nobody attached it, so nobody is told to attach it again.
   const text = await extractedText(env, `file.${type}`, type, bytes, () =>
     runFileErrors.create("file.read_busy")
@@ -201,7 +287,35 @@ export const withFileText = async (
   if (!hasText(text)) {
     throw uploadErrors.create("upload.no_text");
   }
-  return { ...answer.data, encoding: "text", content: text };
+  return { ...rest, encoding: "text", content: text };
+};
+
+/**
+ * `answer.output`, what a connection's tool answered a chat, with the text of
+ * the PDF, Word or Excel file it holds in place of its base64, which no model
+ * can read: a mail's attachment or a file of a drive, read as an attached
+ * file is. What it is, its bytes say, never the name or type its sender
+ * gave it. Anything else is `answer.output` as it came. Refused as a file
+ * attached to the chat is when its text can't be read or it has none.
+ *
+ * Passed in a mutable box so the raw base64 answer can be dropped before
+ * awaiting the sandbox, leaving only the decoded bytes live in memory.
+ */
+export const withFileText = async (
+  env: LocalExtractorEnv,
+  answer: { output: unknown }
+): Promise<unknown> => {
+  const prepared = await prepareFileAnswer(answer.output);
+  if (prepared.kind === "keep") {
+    return answer.output;
+  }
+  answer.output = undefined;
+  return await extractFileAnswer(
+    env,
+    prepared.rest,
+    prepared.type,
+    prepared.bytes
+  );
 };
 
 /**
