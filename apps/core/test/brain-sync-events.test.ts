@@ -122,7 +122,7 @@ describe("events from a person's own OneDrive", () => {
       const read = await appliedOf(connectionId);
       // A day on, its relist reads it again.
       later(24 * 60 * 60 * 1000);
-      offer(files, [], true);
+      offer(files, [], { listing: true });
       await run(box);
 
       expect({

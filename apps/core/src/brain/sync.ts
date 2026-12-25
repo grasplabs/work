@@ -85,7 +85,6 @@ import { hiddenAmong } from "../hidden-connectors.ts";
 import { hasMailHistory, mailBodyMax } from "../home-mail-text.ts";
 import { nativeBrainSyncs } from "../native-tool-classes.gen.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
-import { brainCallsPerTick } from "../shared-reads.ts";
 import {
   erasureBegan,
   inDomains,
@@ -154,12 +153,13 @@ import type { SourceReaders, SourceRef } from "./index.ts";
 //   ID, title or readers.
 
 /**
- * Most subrequests one run of the clock spends on Brain sync: the same
- * as the shared store's erasures (shared-reads.ts `brainCallsPerTick`,
- * which states the limit the admin sets and how the share is sized).
- * What is left waits for the next run.
+ * Most subrequests one run of the clock spends on Brain sync: half of
+ * Cloudflare's default for an invocation, 10,000, which the erasures and
+ * the clock's other tasks share (shared-reads.ts `brainCallsPerTick`).
+ * A new mail takes about six, so a run keeps some 800 at most. What is
+ * left waits for the next run.
  */
-export const syncCallsPerTick = brainCallsPerTick;
+export const syncCallsPerTick = 5000;
 
 /**
  * How long a run holds a source: the clock's own lease on a task, past
@@ -4262,7 +4262,8 @@ const applyOutboxedBrainPages = async (
  * of a person's own connection at a place, of a shared connection as a
  * whole, or of a source connect replaced since, as rejected. A page of which not every part is taken yet waits for the
  * next take. Until no page is left, or `budget` is spent: what was
- * applied is settled first.
+ * applied is settled first. Returns whether a source has more to read,
+ * which connect reads only now that its page is settled.
  */
 const applyBrainPages = async (
   env: Env,
@@ -4270,13 +4271,14 @@ const applyBrainPages = async (
   budget: Budget,
   leaseId: string,
   atConnect: AtConnect
-): Promise<void> => {
+): Promise<boolean> => {
+  let more = false;
   for (;;) {
     spend(budget, 1);
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack
     const outboxed = await env.CONNECT.takeBrainPages();
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack
-    const { settled } = await applyOutboxedBrainPages(
+    const { settled, appliedWithMore } = await applyOutboxedBrainPages(
       env,
       db,
       budget,
@@ -4285,8 +4287,9 @@ const applyBrainPages = async (
       outboxed,
       true
     );
+    more ||= appliedWithMore;
     if (settled === 0 || outboxed.length < connectorEventsTakeMax) {
-      return;
+      return more;
     }
   }
 };
@@ -4372,14 +4375,19 @@ export const syncPersonalHomeDelta = async (
  * One run on core's clock. Finish owed erasures, reconcile sources and
  * picks with connect, then apply and acknowledge pages, each page that
  * changes a person's own mail or calendar marking their Home due as it
- * commits (`marksHomeDue`). Erasures take at most half of what the run may
- * spend, so one of a large drive, many runs long, never holds up the pages,
- * which also take away what people may no longer read.
+ * commits (`marksHomeDue`). Connect reads a source's next page only once
+ * core settled the one before, so while pages say more follows, the run
+ * asks connect again, but starts no round once it has run for a minute, the
+ * clock's period: a first import isn't held to a page a minute. Erasures
+ * take at most half of what the run may spend, so one of a large drive,
+ * many runs long, never holds up the pages, which also take away what
+ * people may no longer read.
  */
 export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
   const budget = granted ?? { left: syncCallsPerTick };
   const db = drizzle(env.DB);
   const leaseId = crypto.randomUUID();
+  const until = Date.now() + pollMs;
   let share = Math.floor(budget.left / 2);
   /** Runs an erasure on what is left of its share, charged to the run. */
   const erasing = async (
@@ -4399,9 +4407,15 @@ export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
   await asFarAsItGoes(async () => {
     const personal = await refreshPersonal(env, db, budget);
     await dropErasedPlaces(db, budget);
-    const atConnect = await syncAtConnect(env, db, budget, personal);
-    if (atConnect !== undefined) {
+    let more = true;
+    while (more && Date.now() < until) {
+      // oxlint-disable-next-line no-await-in-loop -- a source's next page is read once this one is settled
+      const atConnect = await syncAtConnect(env, db, budget, personal);
+      if (atConnect === undefined) {
+        return;
+      }
       if (atConnect.erasable.size > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- before any page is applied
         await erasing(async (own) => {
           await completeDroppedPlaces(
             env,
@@ -4412,7 +4426,8 @@ export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
           );
         });
       }
-      await applyBrainPages(env, db, budget, leaseId, atConnect);
+      // oxlint-disable-next-line no-await-in-loop -- settles what the next round reads on from
+      more = await applyBrainPages(env, db, budget, leaseId, atConnect);
     }
   });
 };
