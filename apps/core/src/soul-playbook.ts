@@ -1,6 +1,7 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { NAMED } from "@grasp-os/shared/interviewers/stephen";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { modelErrors } from "@grasp-os/shared/models";
 import { playbookParts } from "@grasp-os/shared/playbook-parts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
@@ -45,8 +46,9 @@ import { skillFor } from "./teammate-skill.ts";
 //   left out of a Soul that is shared (`playbookToShare`), and only its owner
 //   reads a playbook. A Soul an admin makes for a colleague is given none, as
 //   what the admin may read isn't always theirs to.
-// - There is no Soul, as no model answered. It then works by the answers as
-//   they were given.
+// - It holds only the answers again, and nobody says so. One that can't be
+//   written, also asked once more, makes no Soul: the page says that it didn't
+//   work, keeps what was said and offers to try again.
 
 /** What an excellent playbook holds: for whoever writes one, from a few answers (below) or in a chat (agent-propose-soul.ts). */
 export const playbookGuide = `The playbook is what somebody new would need to do this work as well as its owner's best colleague. The Soul drafts, for its owner to check, from a request, the files with it and what the company knows, so no step has it send, book, pay or change anything itself.
@@ -126,13 +128,7 @@ const onlySaid = (playbook: string, said: string): string => {
 /** What it is made of. The playbook comes last, as the model writes in this order and what it writes follows from the kind of work. */
 const answer = soulDefinitionSchema
   .pick({ role: true, starter: true, playbook: true })
-  .extend({
-    role: soulDefinitionSchema.shape.role.meta({ maxLength: 120 }),
-    playbook: soulDefinitionSchema.shape.playbook.refine((playbook) => {
-      const { notes, skills } = playbookParts(playbook);
-      return notes && skills;
-    }, "Write a part `## Use when ` for each usual request, and a part `## Good to know`, with these words in English"),
-  });
+  .extend({ role: soulDefinitionSchema.shape.role.meta({ maxLength: 120 }) });
 type Made = z.output<typeof answer>;
 
 /**
@@ -141,6 +137,8 @@ type Made = z.output<typeof answer>;
  * also to be asked once more.
  */
 const writeMs = 45_000;
+/** The same, where it is written once more: a quick model has the time. */
+const againMs = 15_000;
 
 const write = async (
   env: Env,
@@ -162,47 +160,86 @@ const write = async (
   const company = found.filter(
     ({ pin }) => !fromOutside(pin) && !pin.contested
   );
-  const pins = company.map(({ pin }) => pin);
-  const stands = async () => {
-    if ((await verifyCompanyEvidence(env, by.userId, pins)) !== "current") {
-      throw teammateErrors.create("teammate.changed");
-    }
-  };
-  const told = company.map((piece) => {
-    const { about, text } = toldOf(piece);
-    return { about, text };
-  });
   const { models } = await import("./models.ts");
-  const { output } = await models(env).call({
-    system,
-    input: {
-      name,
-      picked: picked ? starter : null,
-      language: picked && locale ? NAMED[locale] : null,
-      said,
-      company: told,
-      skill: skill && { name: skill.name, text: skill.text },
-    },
-    schema: answer,
-    // The guide has thought it through; the person is waiting.
-    effort: "low",
-    purpose: "teammate.playbook",
-    trigger: actorOf(by),
-    work: { platform: "teammate", person: by.userId },
-    provenance: pins.map(companyEvidenceRead),
-    reauthorize: stands,
-    timeoutMs: writeMs,
-  });
-  await stands();
-  return {
-    // What they pressed stays theirs.
-    role:
-      picked || nowhereIn(output.role, said).length > 0 ? role : output.role,
-    starter: picked ? starter : output.starter,
-    playbook: soulDefinitionSchema.shape.playbook.parse(
-      onlySaid(output.playbook, said)
-    ),
+  const writeFrom = async (
+    pieces: typeof company,
+    timeoutMs: number
+  ): Promise<Made> => {
+    const pins = pieces.map(({ pin }) => pin);
+    const stands = async () => {
+      if ((await verifyCompanyEvidence(env, by.userId, pins)) !== "current") {
+        throw teammateErrors.create("teammate.changed");
+      }
+    };
+    // One that misses a part is asked for once more, and still good where no
+    // better one comes. Without the notes' heading, what the company knows
+    // could stand in what is shared.
+    let good: Made | undefined;
+    const schema = answer.refine((made) => {
+      const { notes, skills } = playbookParts(made.playbook);
+      if (notes || (skills && pieces.length === 0)) {
+        good = made;
+      }
+      return notes && skills;
+    }, "In playbook, write a part `## Use when ` for each usual request, and a part `## Good to know`, with these words in English");
+    const call = models(env).call({
+      system,
+      input: {
+        name,
+        picked: picked ? starter : null,
+        language: picked && locale ? NAMED[locale] : null,
+        said,
+        company: pieces.map((piece) => {
+          const { about, text } = toldOf(piece);
+          return { about, text };
+        }),
+        skill: skill && { name: skill.name, text: skill.text },
+      },
+      schema,
+      // The guide has thought it through; the person is waiting.
+      effort: "low",
+      purpose: "teammate.playbook",
+      trigger: actorOf(by),
+      work: { platform: "teammate", person: by.userId },
+      provenance: pins.map(companyEvidenceRead),
+      reauthorize: stands,
+      timeoutMs,
+    });
+    let output: Made;
+    try {
+      ({ output } = await call);
+    } catch (error) {
+      if (good === undefined) {
+        throw error;
+      }
+      output = good;
+    }
+    await stands();
+    return {
+      // What they pressed stays theirs.
+      role:
+        picked || nowhereIn(output.role, said).length > 0 ? role : output.role,
+      starter: picked ? starter : output.starter,
+      playbook: soulDefinitionSchema.shape.playbook.parse(
+        onlySaid(output.playbook, said)
+      ),
+    };
   };
+  try {
+    return await writeFrom(company, writeMs);
+  } catch (error) {
+    // Only what may come out well another time: with no provider that
+    // answers, the person waits for nothing.
+    if (
+      teammateErrors.codeOf(error) !== "teammate.changed" &&
+      modelErrors.codeOf(error) !== "model.invalid_output"
+    ) {
+      throw error;
+    }
+    log.warn("teammate.playbook_again", errorFields(error));
+    // Without what the company knows, which may have changed meanwhile.
+    return await writeFrom([], againMs);
+  }
 };
 
 const writing = new Map<string, SharedRun<Made>>();
@@ -210,8 +247,9 @@ const writing = new Map<string, SharedRun<Made>>();
 /**
  * `input` as the Soul `by` makes with it is to be, whose own playbook holds
  * only what they answered: with a whole one, and the role and kind of work
- * where they typed what it does; `input` itself, where none could be written.
- * Asked again by the same `key` meanwhile, it is the same one.
+ * where they typed what it does. Refused where none could be written, with the
+ * model's own reason if it has one. Asked again by the same `key` meanwhile, it
+ * is the same one.
  */
 export const madeFromAnswers = async (
   env: Env,
@@ -229,7 +267,10 @@ export const madeFromAnswers = async (
     return { ...input, ...made };
   } catch (error) {
     log.warn("teammate.playbook_unwritten", errorFields(error));
-    return input;
+    // What the model says of it tells what helps, such as a provider to set up: trying again alone wouldn't.
+    throw modelErrors.codeOf(error) === undefined
+      ? teammateErrors.create("teammate.unavailable")
+      : error;
   }
 };
 

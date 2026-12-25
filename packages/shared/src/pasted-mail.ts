@@ -12,7 +12,7 @@ const subjectMax = 80;
 
 /** A mail program's own line for the subject, in the languages Grasp speaks. */
 const subjectLine =
-  /^[^\S\n]*[*_]{0,2}(?:subject|betreff|onderwerp|asunto|objet)[*_]{0,2}[^\S\n]*:[*_]{0,2}[^\S\n]*(?<about>\S.*)$/imu;
+  /^[^\S\r\n\u2028\u2029]*[*_]{0,2}(?:subject|betreff|onderwerp|asunto|objet)[*_]{0,2}[^\S\r\n\u2028\u2029]*:[*_]{0,2}[^\S\r\n\u2028\u2029]*(?<about>\S.*)$/imu;
 
 /** A line of a mail's head, as mail programs print it over a message. */
 const headField =
@@ -143,6 +143,8 @@ const ownWordsMax = 25;
 /** A sender as a mail on a screen begins, "Noa <noa@buyer.example>", optionally followed by a timestamp (never arbitrary prose). */
 const shownSender =
   /^\s*(?<name>[^<>@:!?;]{0,80})<[^<>\s]+@[^<>\s]+>(?<tail>.*)$/u;
+const shownSenderTail =
+  /^(?:via\s+\S+|unsubscribe|afmelden|abmelden|darse de baja|se d[ée]sabonner)(?:\s+(?:unsubscribe|afmelden|abmelden|darse de baja|se d[ée]sabonner))?$/iu;
 const isShownSenderLine = (line: string): boolean => {
   if (
     headLine.test(line) ||
@@ -156,7 +158,7 @@ const isShownSenderLine = (line: string): boolean => {
     return false;
   }
   const tail = (match.groups.tail ?? "").trim();
-  if (tail !== "" && !/\d/u.test(tail)) {
+  if (tail !== "" && !/\d/u.test(tail) && !shownSenderTail.test(tail)) {
     return false;
   }
   const name = (match.groups.name ?? "").trim();
@@ -293,13 +295,22 @@ const headIn = (lines: readonly string[], start = 0): string[] => {
   return head;
 };
 
+/** Trims trailing sentence punctuation in O(N) without regex backtracking. */
+const trimSentenceEnd = (word: string): string => {
+  let end = word.length;
+  while (end > 0 && ".!?".includes(word[end - 1] ?? "")) {
+    end -= 1;
+  }
+  return word.slice(0, end);
+};
+
 /** Every address in `text`, once. */
 const addressesOf = (text: string): string[] => [
   ...new Set(
     text
       .split(/[\s<>()[\]",;:]+/u)
       .filter((word) => word.includes("@"))
-      .map((word) => word.replace(/[.!?]+$/u, "").toLowerCase())
+      .map((word) => trimSentenceEnd(word).toLowerCase())
       .filter((word) => recipientEmailSchema.safeParse(word).success)
   ),
 ];
@@ -573,6 +584,23 @@ const shownHeadIn = ([first, ...under]: readonly Filled[]):
   };
 };
 
+const isContiguousFold = (
+  filled: readonly Filled[],
+  each: number,
+  lines: readonly string[]
+): boolean => {
+  const prev = filled[each - 1];
+  const curr = filled[each];
+  return (
+    each > 0 &&
+    lines.length > 0 &&
+    prev !== undefined &&
+    curr !== undefined &&
+    curr.at === prev.at + 1 &&
+    /^[ \t]+\S/u.test(curr.line)
+  );
+};
+
 /** The lines of one head that `filled` begins with, joining label-only lines (`From:\nNoa <...>`) and unfolding folded continuations. */
 const headBlockIn = (
   filled: readonly Filled[]
@@ -608,7 +636,7 @@ const headBlockIn = (
       each += 1;
       continue;
     }
-    if (each > 0 && lines.length > 0 && /^[ \t]+\S/u.test(line)) {
+    if (isContiguousFold(filled, each, lines)) {
       lines[lines.length - 1] = `${lines.at(-1) ?? ""} ${line.trim()}`;
       each += 1;
       continue;
@@ -711,9 +739,8 @@ export const holdsMail = (text: string): boolean => {
   if (
     lines.some(
       (line, at) =>
-        (((headLine.test(line) &&
-          (at === 0 || !headLine.test(lines[at - 1] ?? ""))) ||
-          divider.test(line)) &&
+        (headLine.test(line) &&
+          (at === 0 || !headLine.test(lines[at - 1] ?? "")) &&
           hasMailHead(lines, at)) ||
         introducesMail(lines, at)
     )
@@ -915,15 +942,26 @@ const matchesThread = (
   const participants = participantsOf(head);
   if (isHeaded) {
     // Name-only Outlook head where neither side is recognized as internal (e.g. "Van: Verkoop / Aan: Noa Smit"):
-    // a later mail to "Verkoop" must also come from a known participant ("Noa Smit"), not a second customer.
+    // a later mail to/cc "Verkoop" must come from a known participant ("Noa Smit"), and one from "Verkoop" must
+    // still go to a known recipient ("Noa Smit"), never to a second customer.
     if (
       first.from.address === undefined &&
       first.to.length > 0 &&
-      !first.to.some(isOurs) &&
-      head.to.some((each) => isSame(each, first.from))
+      !first.to.some(isOurs)
     ) {
-      const known = participantsOf(first);
-      if (!has(known, head.from)) {
+      const headRecipients = [...head.to, ...head.cc];
+      const firstRecipients = [...first.to, ...first.cc];
+      if (
+        headRecipients.some((each) => isSame(each, first.from)) &&
+        !has(participantsOf(first), head.from)
+      ) {
+        return false;
+      }
+      if (
+        isSame(head.from, first.from) &&
+        head.to.length > 0 &&
+        !headRecipients.some((each) => has(firstRecipients, each))
+      ) {
         return false;
       }
     }
@@ -1084,9 +1122,8 @@ export const hasOtherInNote = (
   }
   if (followUp !== undefined && followUp.trim() !== "") {
     const lines = linesOf(followUp);
-    const first = lines.find((line) => line.trim() !== "") ?? "";
     const hasBlankBreak = /\n[^\S\n]*\n/u.test(lines.join("\n").trim());
-    if (greeting.test(first) || hasBlankBreak) {
+    if (lines.some((line) => greeting.test(line)) || hasBlankBreak) {
       return true;
     }
   }

@@ -465,6 +465,7 @@ const writersGiven = (requests: readonly SentRequest[]) =>
               .object({
                 context: z.object({
                   instruction: z.string().optional(),
+                  earlier: z.array(z.string()).optional(),
                   note: z.string().optional(),
                 }),
                 data: z.object({
@@ -721,12 +722,14 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     expect(separate.given()[0]?.context.note).toBeUndefined();
   });
 
-  it("goes to nobody yet where it has no head and names two addresses, and keeps what was said through a redraft", async () => {
+  it("goes to nobody yet where it has no head and names two addresses, and keeps all that was said through each redraft, with no figure over the mail for the reviewer's own", async () => {
     const ann = await member(idp);
     const finn = await finnOf(ann, {});
     const mail =
       "Hi,\n\nWhat do 20 desks cost?\n\nNoa, noa@buyer.example\nOr send it to eve@other.example";
-    const asked = await hasAnswered(ann, finn, [`Keep it short:\n\n${mail}`]);
+    const asked = await hasAnswered(ann, finn, [
+      `Keep it short, 10% off:\n\n${mail}`,
+    ]);
     const { draftId, to } = asked.written();
     const card = await checkedBy(ann, finn, draftId);
     const { teammates } = ann.api;
@@ -743,14 +746,29 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
         })
       )
     ).resolves.not.toBe("ok");
-    const provider = await answeringProvider(() => answerFor("Shorter."));
+    const own = "Take 10% off, Noa.";
+    const provider = await answeringProvider((requests) =>
+      answerFor(
+        writersGiven(requests).at(-1)?.context.instruction === "Warmer"
+          ? own
+          : "Shorter."
+      )
+    );
     await teammates.redraft({ ...decision(card), instruction: "No greeting" });
     const again = await checkedBy(ann, finn, draftId);
+    await teammates.redraft({
+      ...decision(again),
+      instruction: "Warmer",
+      body: own,
+    });
+    const last = await checkedBy(ann, finn, draftId);
 
+    const note = "Keep it short, 10% off:";
     expect({
       to,
       card: { to: card.to, outside: card.outside, actions: card.actions },
       again: { to: again.to, body: again.body },
+      last: { body: last.body, notes: last.notes },
       told: writersGiven(provider.requests).map(({ context }) => context),
     }).toStrictEqual({
       to: null,
@@ -760,7 +778,11 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
         actions: ["dismissDraft", "redraft", "copyDraft"],
       },
       again: { to: null, body: "Shorter." },
-      told: [{ note: "Keep it short:", instruction: "No greeting" }],
+      last: { body: own, notes: [{ why: "outsider", shown: "10%" }] },
+      told: [
+        { note, instruction: "No greeting" },
+        { note, earlier: ["No greeting"], instruction: "Warmer" },
+      ],
     });
   });
 

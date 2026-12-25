@@ -274,7 +274,7 @@ const fakeCore = () => {
   const held = new Map<Call, Promise<null>>();
   const redrafts: Pick<
     Parameters<TeammatesApi["redraft"]>[0],
-    "draftId" | "files" | "removeFiles"
+    "body" | "draftId" | "files" | "removeFiles"
   >[] = [];
   /** The person's own mailboxes, off where none may send, and what they had core send. */
   let own: readonly Mailbox[] | "off" = boxes;
@@ -450,9 +450,9 @@ const fakeCore = () => {
       await called("finishDraft");
       return settle(draftId, anna);
     },
-    redraft: async ({ draftId, files, removeFiles }) => {
+    redraft: async ({ body, draftId, files, removeFiles }) => {
       await called("redraft");
-      redrafts.push({ draftId, files, removeFiles });
+      redrafts.push({ body, draftId, files, removeFiles });
       const { revision } = cardOf(draftId);
       return change(draftId, {
         state: "writing",
@@ -1096,6 +1096,16 @@ describe("teammates", () => {
       expect(field()?.value).toBe("Good day Liv");
     });
 
+    const putBack = buttonsNamed("Put my text back").length;
+
+    // Emptied, there is no text of theirs to go on with.
+    await write("");
+    await press("Redraft");
+    await press("Write it again");
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+
     expect({
       reloaded,
       edited,
@@ -1103,7 +1113,8 @@ describe("teammates", () => {
       ownPutBack,
       putBackValue,
       colleague,
-      putBack: buttonsNamed("Put my text back").length,
+      putBack,
+      sent: core.redrafts.map(({ body }) => body),
     }).toStrictEqual({
       reloaded: { said: true, behind: false, order: ["Done", "Copy"] },
       edited: { behind: true, order: ["Copy", "Done"] },
@@ -1112,6 +1123,8 @@ describe("teammates", () => {
       putBackValue: "Dear Jess",
       colleague: { said: true, behind: false, order: ["Done", "Copy"] },
       putBack: 0,
+      // Their own text goes along, and not a colleague's as it stands.
+      sent: ["Dear Jess", undefined, undefined],
     });
   });
 
@@ -1224,6 +1237,19 @@ describe("teammates", () => {
     await press("Send");
     await until(() => {
       expect(core.sends).toStrictEqual([sent, { ...sent, revision: 5 }]);
+    });
+
+    // Their text alone goes along to be written on from, without what stands under it.
+    await press("Undo");
+    await until(() => {
+      expect(field()?.value).toBe("Dear Jess");
+    });
+    await press("Redraft");
+    await press("Write it again");
+    await until(() => {
+      expect(core.redrafts.map(({ body }) => body)).toStrictEqual([
+        "Dear Jess",
+      ]);
     });
   });
 
@@ -1719,6 +1745,21 @@ describe("teammates", () => {
     );
   });
 
+  it("names three of what the company never gave the Soul, and how many more there are", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      notes: ["14 January", "10%", "€1,150", "€85", "5 working"].map(
+        (shown) => ({ why: "nowhere" as const, shown })
+      ),
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Not in anything Ada was given: 14 January, 10%, €1,150, and 2 more. Check it before you use it."
+      );
+    });
+  });
+
   it("asks on top what a Soul couldn’t know, and has it written again with the answers given", async () => {
     const core = fakeCore();
     const redrafts: Input<"redraft">[] = [];
@@ -1927,6 +1968,7 @@ describe("teammates", () => {
     });
     expect(core.redrafts).toStrictEqual([
       {
+        body: undefined,
         draftId: idOf(1),
         removeFiles: [1],
         files: [
@@ -2954,7 +2996,7 @@ describe("teammates", () => {
     });
   });
 
-  it("says what a Soul does in the person's own words where those are its job, and in the job's words where not", async () => {
+  it("says what a Soul does in its job's words, and where it has a job of its own only how that is written down", async () => {
     const core = fakeCore();
     const answers = "customer’s question";
     core.teammates.playbook = async () =>
@@ -2970,9 +3012,11 @@ describe("teammates", () => {
     await open(core, `?item=${teammateId}`);
     await until(() => {
       expect(pageText()).toContain(
-        "Customer questions. I answer what customers ask. Nothing goes out before you have checked it."
+        "Customer questions. Nothing goes out before you have checked it."
       );
     });
+    // Its own words are for the Soul: under how it works, and nowhere else.
+    expect(pageText().split("I answer what customers ask")).toHaveLength(2);
     // Its headings and lists are drawn, never their marks.
     expect(pageText()).toContain("Good to know");
     expect(pageText()).not.toMatch(/##|- Write/u);

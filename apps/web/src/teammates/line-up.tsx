@@ -69,8 +69,11 @@ const words = [96, 156] as const;
 /** So much of its room each keeps where they stand behind each other. */
 const BEHIND = 0.6;
 /** On a phone: how large they stand, in px of that room, and what is between them. */
-const PHONE = 30;
-const PHONE_AIR = 28;
+const PHONE = 4;
+const PHONE_AIR = 6;
+
+/** Of that room, in px, what Stephen takes while he stands alone: what comes under him shows too. */
+const ALONE = 8;
 
 /** From `small` px to `large`, by how much room there is. */
 const between = (small: number, large: number): string =>
@@ -395,7 +398,7 @@ export const LineUp = ({
         role="list"
         {...stylex.props(
           styles.line(
-            `clamp(0px, (100cqw - ${least}px) / ${more.toFixed(3)}, ${ROOM}px)`,
+            `clamp(0px, (100cqw - ${least}px) / ${more.toFixed(3)}, ${souls.length === 0 ? ALONE : ROOM}px)`,
             widths
               .map(({ large }) => `minmax(0, ${Math.round(large)}fr)`)
               .join(" "),

@@ -366,6 +366,10 @@ describe("another mail beside the one to answer", () => {
       "a Gmail screen thread with stacked Inbox and External chips",
       `Broken chair\nInbox\nExternal\n\n${gmailScreen(noa, "to me", "It broke.")}`,
     ],
+    [
+      "a reply thread whose body starts with leading spaces after a blank line",
+      `From: ${noa}\nTo: ${sales}\nSubject: Re: Broken chair\n\n  Yes please, send a new one.\n\nFrom: ${sales}\nTo: ${noa}\nSubject: Broken chair\n\n  A new one?`,
+    ],
   ])("isn't there in %s", (_, text) => {
     expect(
       [text, `Answer this one:\n\n${text}`].map((each) =>
@@ -422,6 +426,22 @@ describe("another mail beside the one to answer", () => {
     [
       "name-only shared mailbox as first sender with another customer replying to it",
       `${outlookNl("Verkoop", "Noa Smit", "Re: Herinnering", "Betaalt u?")}\n\n${outlookNl("Tom Bakker", "Verkoop", "Re: Herinnering", "Kan niet betalen.")}`,
+    ],
+    [
+      "name-only shared mailbox sending to two different customers",
+      `${outlookNl("Verkoop", "Noa Smit", "Re: Herinnering", "Betaalt u?")}\n\n${outlookNl("Verkoop", "Tom Bakker", "Re: Herinnering", "Betaalt u?")}`,
+    ],
+    [
+      "name-only shared mailbox CC'd on another customer's reply",
+      `${outlookNl("Verkoop", "Noa Smit", "Re: Herinnering", "Betaalt u?")}\n\nVan: Tom Bakker\nAan: Administratie\nCc: Verkoop\nOnderwerp: Re: Herinnering\n\nKan niet betalen.`,
+    ],
+    [
+      "indented body line after blank line must not fold into To header",
+      `From: ${sales}\nSubject: Re: Reminder\nTo: ${noa}\n\n  , please ask tom@other.example\n\n${outlook(tom, sales, "Re: Reminder", "Can I pay later?")}`,
+    ],
+    [
+      "two customers on Gmail's screen with via and Unsubscribe inline tails",
+      `${noa} via mailer.example\nMon, Dec 21, 9:14 AM\nto me\n\nIt broke.\n\n${tom} Unsubscribe\nMon, Dec 21, 9:20 AM\nto me\n\nCan I pay later?`,
     ],
     [
       "two subjectless Apple Mail external contact-form mails",
@@ -572,40 +592,49 @@ describe("another mail beside the one to answer", () => {
 
   it("checks follow-up notes for another customer's mail without rejecting colleague or same-customer addresses", () => {
     const ours = ["ann@acme.example"];
-    expect(
-      hasOtherInNote(
+    expect({
+      twoAddresses: hasOtherInNote(
         broken,
         "Hi,\nCan I pay invoice 2231 later? CC finance@other.example please.\nTom <tom@other.example>",
         ours
-      )
-    ).toBeTruthy();
-    expect(
-      hasOtherInNote(broken, "Cc: tom@other.example\nHi, pay later?", ours)
-    ).toBeTruthy();
-    expect(
-      hasOtherInNote(
+      ),
+      ccOnly: hasOtherInNote(
+        broken,
+        "Cc: tom@other.example\nHi, pay later?",
+        ours
+      ),
+      greetingAndBlank: hasOtherInNote(
         broken,
         "Hi,\n\nCan I pay invoice 2231 later?\n\nBest,\nTom",
         ours,
         "Hi,\n\nCan I pay invoice 2231 later?\n\nBest,\nTom"
-      )
-    ).toBeTruthy();
-    expect(
-      hasOtherInNote(
+      ),
+      noteOverGreeting: hasOtherInNote(
+        broken,
+        "Also answer this:\nHi,\nCan I pay invoice 2231 later?\nBest,\nTom",
+        ours,
+        "Also answer this:\nHi,\nCan I pay invoice 2231 later?\nBest,\nTom"
+      ),
+      colleagueMention: hasOtherInNote(
         broken,
         "Yes, tell them to reach out to ben@acme.example",
         ours,
         "Yes, tell them to reach out to ben@acme.example"
-      )
-    ).toBeFalsy();
-    expect(
-      hasOtherInNote(
+      ),
+      sameCustomerMention: hasOtherInNote(
         broken,
         "Mention noa@buyer.example's previous order",
         ours,
         "Mention noa@buyer.example's previous order"
-      )
-    ).toBeFalsy();
+      ),
+    }).toStrictEqual({
+      twoAddresses: true,
+      ccOnly: true,
+      greetingAndBlank: true,
+      noteOverGreeting: true,
+      colleagueMention: false,
+      sameCustomerMention: false,
+    });
   });
 
   it("allows a single polite colleague note above a reply thread", () => {
@@ -616,11 +645,21 @@ describe("another mail beside the one to answer", () => {
   });
 
   it("handles huge repetitive line inputs in linear time", () => {
-    expect(pastedIn("a <a@b.c>\n".repeat(10_000)).own).toBe("");
-    expect(holdsMail("foo <a@b>:\n".repeat(10_000))).toBeFalsy();
-    expect(
-      holdsOtherMail(`${"a:\n".repeat(5000)}${"\n".repeat(5000)}`)
-    ).toBeFalsy();
+    expect({
+      angles: pastedIn("a <a@b.c>\n".repeat(10_000)).own,
+      colons: holdsMail("foo <a@b>:\n".repeat(10_000)),
+      underscores: holdsMail("__________\n".repeat(20_000)),
+      dashes: holdsMail("--- a ---\n\n".repeat(10_000)),
+      dots: addressIn(`a@${".".repeat(50_000)}x`),
+      blanks: holdsOtherMail(`${"a:\n".repeat(5000)}${"\n".repeat(5000)}`),
+    }).toStrictEqual({
+      angles: "",
+      colons: false,
+      underscores: false,
+      dashes: false,
+      dots: undefined,
+      blanks: false,
+    });
   });
 });
 
