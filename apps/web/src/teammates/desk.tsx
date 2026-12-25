@@ -1,4 +1,3 @@
-import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import { Heading } from "@grasp-os/ui/components/heading";
 import {
@@ -24,16 +23,18 @@ import type { Writer } from "./checking.tsx";
 import { useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
 import { Foot } from "./foot.tsx";
+import { useLesson } from "./lesson.tsx";
+import type { Asked } from "./lesson.tsx";
 import { look } from "./look-styles.ts";
 import { OnItsWay, useUnder } from "./on-its-way.tsx";
 import { Unread, usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { useSending } from "./sending.ts";
 import type { Sending } from "./sending.ts";
-import { BAR_ROOM, useStage } from "./soul-stage.tsx";
+import { WorkTop } from "./work-top.tsx";
 import { ClosedWork, LinkedWork, ListedWork } from "./work.tsx";
 
-// One teammate and its work, as a conversation: what was asked of it, the
+// The work of one teammate, as a conversation: what was asked of it, the
 // oldest first, what it wrote to each, and the box to give it more. One
 // piece of work is open at a time, in its own place; the others are a line.
 
@@ -176,19 +177,16 @@ export const Desk = ({
   you,
   draft,
   details,
-  blueprint,
 }: {
   teammate: OpenTeammate;
   /** What waits to be checked or is being written, the newest first. */
-  threads: Listed<Thread>;
+  threads: Listed<Thread> & { lesson?: Asked | undefined };
   /** What was finished or dismissed, the newest first. */
   closed: Listed<Thread>;
   you: string;
   /** The piece of work the address names. */
   draft: string | undefined;
   details: ReactNode;
-  /** What the person can get their own of, where it is shared with them. */
-  blueprint: BlueprintId | undefined;
 }) => {
   const navigate = useNavigate();
   const { teammateId, generation, name, state } = teammate;
@@ -220,7 +218,10 @@ export const Desk = ({
   const go = (to?: string) => {
     void navigate({
       to: "/teammates",
-      search: { item: teammateId, ...(to === undefined ? {} : { draft: to }) },
+      search: {
+        item: teammateId,
+        ...(to === undefined ? { view: "work" } : { draft: to }),
+      },
       replace: true,
     });
   };
@@ -233,6 +234,7 @@ export const Desk = ({
     go
   );
   const said = useReady(threads, under);
+  const lesson = useLesson(teammate, first.lesson);
   const named = threads.find(({ draftId }) => draftId === draft);
   // The address names it, or nothing does: then the newest that waits is.
   const linked = draft !== undefined && named === undefined;
@@ -255,13 +257,8 @@ export const Desk = ({
   }, [unnamed]);
   // oxlint-disable-next-line react/hook-use-state -- as it was opened, never told anew
   const [opened] = useState(draft);
-  // It keeps to its newest work once some is opened or asked for, never away from the stage by itself.
+  // It keeps to its newest work once some is opened or asked for, never by itself.
   const [follows, setFollows] = useState(draft !== undefined);
-  const { stage, bar } = useStage({
-    teammate,
-    blueprint,
-    detailed: details !== null,
-  });
   const empty =
     threads.length === 0 &&
     under.length === 0 &&
@@ -270,20 +267,18 @@ export const Desk = ({
     closed.whole;
   return (
     <>
-      {bar}
+      <WorkTop detailed={details !== null} teammate={teammate} />
       <output {...stylex.props(visuallyHidden)}>{said}</output>
       <MessageScrollerProvider
         autoScroll={follows}
-        // On its stage, unless the address names a piece of its work.
+        // From the top, unless the address names a piece of its work.
         defaultScrollPosition={opened === undefined ? "start" : "end"}
         key={teammateId}
-        scrollMargin={BAR_ROOM}
       >
         <ToWork draft={draft === inView ? undefined : draft} />
         <MessageScroller style={styles.scroller}>
           <MessageScrollerViewport aria-label={name}>
             <MessageScrollerContent>
-              {stage}
               {empty ? <First teammate={teammate} /> : null}
               <Missing closed={closed} open={pages} />
               {threads.map((thread) => (
@@ -351,6 +346,11 @@ export const Desk = ({
                   />
                 </MessageScrollerItem>
               ))}
+              {lesson === null ? null : (
+                <MessageScrollerItem messageId="lesson" style={styles.item}>
+                  {lesson}
+                </MessageScrollerItem>
+              )}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton />

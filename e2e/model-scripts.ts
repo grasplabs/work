@@ -774,6 +774,7 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
   ) {
     return says(
       JSON.stringify({
+        asks: [{ ask: "Subscription details", sources: [], open: true }],
         language: "en",
         body: "Which subscription do you want to move?",
         cited: [],
@@ -781,7 +782,24 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
         lines: [],
         uncounted: [],
         noReplyReason: null,
-        missing: "Subscription details",
+      })
+    );
+  }
+
+  if (JSON.stringify(body)?.includes("You set up a new Soul")) {
+    return says(
+      JSON.stringify({
+        role: "Customer questions",
+        starter: "answers",
+        playbook: [
+          "I answer customer questions. Quotes I leave to others.",
+          "- Write short and friendly.",
+          "- Ask me first when a date is asked for. Meanwhile answer the rest.",
+          "## Use when somebody wants to change their subscription",
+          "1. Ask which subscription it is.",
+          "## Good to know",
+          "- Which subscriptions there are:",
+        ].join("\n"),
       })
     );
   }

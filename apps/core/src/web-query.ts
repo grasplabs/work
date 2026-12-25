@@ -333,42 +333,52 @@ const matchesLine = (
   return false;
 };
 
-/** Best-effort defense against copying private reads, not a proof of
- * information flow. Every successful search still permanently marks the
- * chat with web provenance. Only new terms require a read scan. */
-export const queryGuard = (query: string, said: string) => {
-  if (query.length > webQueryMaxLength) {
-    return "refuse";
-  }
-  const normalized = query.normalize("NFKC");
+/** What tells whether `text` copies what was read, beyond the words `said`:
+ * its names and, with `phrases`, two ordinary words together. `typed` holds
+ * what the person actually typed (never a model-written routine brief):
+ * opaque tokens and identifiers need `typed`. */
+export const copyGuard = (
+  text: string,
+  said: string,
+  { typed = said, phrases }: { typed?: string; phrases: boolean }
+) => {
+  const normalized = text.normalize("NFKC");
   const terms = words(normalized);
   if (!terms.length || credential.test(normalized)) {
     return "refuse";
   }
-  const typed = new Set(words(said).map((word) => word.toLowerCase()));
+  const allowed = new Set(words(said).map((word) => word.toLowerCase()));
+  const typedWords = new Set(words(typed).map((word) => word.toLowerCase()));
   const unseen = new Set<string>();
+  const untyped = new Set<string>();
   for (const term of terms) {
     const lower = term.toLowerCase();
-    if (!typed.has(lower)) {
+    if (!typedWords.has(lower)) {
       if (opaque(term)) {
         return "refuse";
       }
+      untyped.add(foldAccents(lower));
+    }
+    if (!allowed.has(lower)) {
       unseen.add(foldAccents(lower));
+    }
+  }
+  for (const [id] of normalized.matchAll(identifier)) {
+    if (
+      words(id).some((term) => untyped.has(foldAccents(term.toLowerCase())))
+    ) {
+      return "refuse";
     }
   }
   if (unseen.size === 0) {
     return "allow";
-  }
-  for (const [id] of normalized.matchAll(identifier)) {
-    if (words(id).some((term) => unseen.has(foldAccents(term.toLowerCase())))) {
-      return "refuse";
-    }
   }
   const pairs = new Set<string>();
   const lower = terms.map((term) => foldAccents(term.toLowerCase()));
   for (const [index, term] of lower.entries()) {
     const next = lower[index + 1];
     if (
+      phrases &&
       next !== undefined &&
       phraseWord(term) &&
       phraseWord(next) &&
@@ -377,13 +387,21 @@ export const queryGuard = (query: string, said: string) => {
       pairs.add(`${term} ${next}`);
     }
   }
-  return (text: string, options?: { wholeFieldIsName?: boolean }) =>
-    text
+  return (read: string, options?: { wholeFieldIsName?: boolean }) =>
+    read
       .split("\n")
       .some((line) =>
         matchesLine(line, unseen, pairs, options?.wholeFieldIsName)
       );
 };
+
+/** Best-effort defense against copying private reads, not a proof of
+ * information flow. Every successful search still permanently marks the
+ * chat with web provenance. Only new terms require a read scan. */
+export const queryGuard = (query: string, said: string, typed = said) =>
+  query.length > webQueryMaxLength
+    ? "refuse"
+    : copyGuard(query, said, { typed, phrases: true });
 
 export type QueryMatcher = (
   text: string,
@@ -397,7 +415,8 @@ export type QueryMatcher = (
  */
 export const batchQueryGuard = (
   queries: readonly string[],
-  said: string
+  said: string,
+  typed = said
 ): "refuse" | { queries: string[]; matches: "allow" | QueryMatcher } => {
   if (queries.length === 0 || queries.length > webQueriesMax) {
     return "refuse";
@@ -406,7 +425,7 @@ export const batchQueryGuard = (
   const normalized: string[] = [];
   const seen = new Set<string>();
   for (const raw of queries) {
-    const checked = queryGuard(raw, said);
+    const checked = queryGuard(raw, said, typed);
     if (checked === "refuse") {
       return "refuse";
     }

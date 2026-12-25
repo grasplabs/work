@@ -1,11 +1,16 @@
 import { defineTool } from "@earendil-works/pi-durable";
 import { obj, oneOf, str } from "@earendil-works/pi-schema";
-import { soulProposalSchema, teammateErrors } from "@grasp-os/shared/teammates";
+import {
+  soulProposalSchema,
+  teammateErrors,
+  trialDays,
+} from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
 import { proposeSoulName } from "./agent-messages.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { resultLimits } from "./code-mode.ts";
+import { kindsOfWork, playbookGuide } from "./soul-playbook.ts";
 import { rightsOf } from "./teammate-access.ts";
 
 // A new Soul, made by asking for one in a chat of one's own in Grasp. The
@@ -45,13 +50,11 @@ const parameters = obj({
     description: "Its job in a few words.",
   }),
   starter: oneOf(["answers", "quotes", "demos"], {
-    description:
-      "`quotes`: prices from a price list. `demos`: replies that offer free times. `answers`: any other reply.",
+    description: kindsOfWork,
   }),
   playbook: str({
     maxLength: 20_000,
-    description:
-      "How it works: what to do, the tone, what always goes in, what it never promises, when it asks first. In the person's language and, where you can, their own words. Only what they said or gave you, never a customer's details or a password.",
+    description: playbookGuide,
   }),
 });
 
@@ -62,8 +65,7 @@ export const proposeSoulTool = (env: Env, scope: Omit<AgentScope, "runId">) =>
     // The model's own: a script never calls it.
     callers: ["model"],
     outputLimits: resultLimits,
-    description:
-      "Proposes a Soul: a colleague of the person's own, who drafts one kind of reply for them to check and whom they can talk with. Use it when they want someone to take such work over. First ask, one question at a time, only what you can't tell: what it does, how they do that themselves, when it must ask them first, its name. It is shown whole, on a card, and Grasp makes it once they say yes there. To change it, propose it again, whole. Call it on its own, as the last thing in your response.",
+    description: `Proposes a Soul: a colleague of the person's own, who drafts one kind of reply for them to check and whom they can talk with. Use it when they want someone to take such work over. First look at what is there already: what the company knows of this work, its skill for it, how the person answered such mail where a connected app shows it, only mail from more than ${trialDays} days ago: they can try the Soul on the newer ones. Then ask at most one question, about what you can't find and can't go on without. Then propose it, whole: what they said, what you found and how such work is done well, and a blank for what nobody knows. They correct that rather than answer more. Say in a sentence what you filled in yourself. It is shown whole, on a card, and Grasp makes it once they say yes there. To change it, propose it again, whole. Call it on its own, as the last thing in your response.`,
     parameters,
     prepareArguments: (args) => {
       const soul = soulProposalSchema.safeParse(args);

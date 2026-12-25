@@ -134,11 +134,13 @@ const styles = stylex.create({
 });
 
 /** The way to the rest of what a section begins, at its heading's end. */
-export const SeeAll = ({ to }: { to: Leads }) => {
+export const SeeAll = ({ to, of }: { to: Leads; of?: string }) => {
   const { t } = useLingui();
   return (
     <Link
       {...to}
+      // Several on a page are told apart by what they are of.
+      aria-label={of === undefined ? undefined : t`See all: ${of}`}
       {...stylex.props(look.small, look.medium, styles.all, focusRingText)}
     >
       {t`See all`}

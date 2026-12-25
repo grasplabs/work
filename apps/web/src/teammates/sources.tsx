@@ -7,7 +7,13 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
-import { BrainIcon, Icon, PaperclipIcon } from "@grasp-os/ui/lib/icons";
+import {
+  BrainIcon,
+  Icon,
+  PaperclipIcon,
+  SearchIcon,
+  ZapIcon,
+} from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -67,6 +73,8 @@ const icons = {
   passage: BookOpen02Icon,
   memory: BrainIcon,
   reference: PaperclipIcon,
+  found: SearchIcon,
+  skill: ZapIcon,
 } as const satisfies Record<Preview["kind"], unknown>;
 
 export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
@@ -75,6 +83,7 @@ export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
     passage: t`Company document`,
     memory: t`The Brain`,
     reference: t`Attached file`,
+    found: t`Looked up in your apps`,
   };
   // Of what it found by itself, only what it used; of what it was given, all, and which it left.
   const shown = sources
@@ -88,7 +97,8 @@ export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
       {...stylex.props(look.list, styles.list)}
     >
       {shown.map(({ index, kind, name, excerpt, cited }) => {
-        const source = name ?? kinds[kind];
+        const source =
+          kind === "skill" ? t`Skill: ${name}` : (name ?? kinds[kind]);
         const says = cited ? source : t`${source}, not used`;
         return (
           <li key={index} {...stylex.props(styles.one)}>
@@ -114,7 +124,9 @@ export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
                 <PopoverHeader>
                   <PopoverTitle>{says}</PopoverTitle>
                   <PopoverDescription>
-                    <span {...stylex.props(styles.excerpt)}>{excerpt}</span>
+                    <span {...stylex.props(styles.excerpt)}>
+                      {excerpt === "" ? t`Nothing was found.` : excerpt}
+                    </span>
                   </PopoverDescription>
                 </PopoverHeader>
               </PopoverContent>

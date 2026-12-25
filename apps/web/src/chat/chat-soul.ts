@@ -1,11 +1,13 @@
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
+import type { HeadDesign, Look } from "@grasp-os/souls/design";
 import { toast } from "@grasp-os/ui/components/toast";
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { connectionStore } from "../connection-store.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
 import { codeOf } from "../error-words.ts";
@@ -23,11 +25,35 @@ import { usePending } from "./pending-question.ts";
 // first question makes (chat-starts.ts). The way there says whom it is with,
 // so the chat is that Soul's from the start, before core has said so.
 
+/** What was said while a Soul was made, before anything is asked in its chat (made-talk.tsx). */
+export interface Said {
+  by: "soul" | "stephen" | "you";
+  words: string;
+}
+
 declare module "@tanstack/react-router" {
   interface HistoryState {
     chatWith?: { chatId: string; soul: Soul };
   }
 }
+
+/**
+ * What was said while the Soul of a chat was made, by that chat's ID: in this
+ * tab's memory alone, never along in the browser's history, which outlives a
+ * sign-out.
+ */
+const saidBefore = connectionStore<ReadonlyMap<string, readonly Said[]>>(
+  new Map()
+);
+
+/** Keeps what was `said` as its Soul was made for chat `chatId`, to stand there before its first question. */
+export const keepSaid = (
+  core: CoreConnection,
+  chatId: string,
+  said: readonly Said[]
+): void => {
+  saidBefore.change(core, (was) => new Map(was).set(chatId, said));
+};
 
 const styles = stylex.create({
   tint: (colour: string) => ({
@@ -35,9 +61,11 @@ const styles = stylex.create({
   }),
 });
 
-/** What the person says to a Soul stands on a wash of that Soul's own colour. */
-export const soulTint = (soul: Soul | undefined) =>
-  soul === undefined ? undefined : styles.tint(designOf(soul).colours[2]);
+/** What a Soul says stands on a wash of its own colour. */
+export const tintOf = ({ colours }: Pick<HeadDesign, "colours">) =>
+  styles.tint(colours[2]);
+export const soulTint = (soul: Look | undefined) =>
+  soul === undefined ? undefined : tintOf(designOf(soul));
 
 /**
  * The ID of the Soul chat `chatId` is with, as core says it; before core has,
@@ -102,6 +130,14 @@ export const useSentTo = (chatId: string | undefined): Soul | undefined => {
   const sent = useLocation({ select: ({ state }) => state.chatWith });
   return sent?.chatId === chatId ? sent?.soul : undefined;
 };
+
+/** What was said in chat `chatId` as its Soul was made, where somebody comes from there. */
+export const useSaidBefore = (
+  chatId: string | undefined
+): readonly Said[] | undefined =>
+  saidBefore.usePart((kept) =>
+    chatId === undefined ? undefined : kept.get(chatId)
+  );
 
 /** Soul `id`, whom chat `chatId` is with, as it is now; none for a chat with none, or one gone. */
 export const useChatSoul = (

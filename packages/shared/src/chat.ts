@@ -373,10 +373,10 @@ export type ChatFileType = keyof typeof chatFileTypes;
 export const chatFileMaxBytes = 10 * 1024 * 1024;
 
 /** Most files one question carries. */
-export const chatFilesPerQuestionMax = 5;
+export const chatFilesPerQuestionMax = 50;
 
 /** Most files one chat keeps, sent or waiting for their question. */
-export const chatFilesMax = 20;
+export const chatFilesMax = 200;
 
 const fileExtension = /\.(?<extension>[A-Za-z]+)$/u;
 
@@ -1130,15 +1130,14 @@ export type ChatAsk = z.infer<typeof chatAskSchema>;
  * (`proposePlan`): a page the team opens (an App), something that runs on
  * its own (a workflow), or both, each with a name and one plain sentence,
  * the connections each needs, and who gets it. Nothing new is made until
- * the person says Build it (`ChatsApi.build`). A Soul it asks a little
- * more about, one question at a time and {@link chatMakeLimits.soulQuestions}
- * in all (what it does, how the person does that, when it asks them first,
- * its name), then proposes it (`proposeSoul`), and makes it on a yes
- * (`ChatsApi.makeSoul`).
+ * the person says Build it (`ChatsApi.build`). Of a Soul it looks
+ * first at what the company has, asks {@link chatMakeLimits.soulQuestions}
+ * question at most, then proposes it whole (`proposeSoul`), and makes it on
+ * a yes (`ChatsApi.makeSoul`).
  */
 export const chatMakeLimits = {
   questions: 2,
-  soulQuestions: 4,
+  soulQuestions: 1,
   nameLength: 100,
   sentenceLength: 300,
   whoLength: 100,
@@ -1486,6 +1485,11 @@ export type ChatMessage =
        */
       planMode?: true;
       /**
+       * Another chat of the person's asked it, for a part of its work: none
+       * of its words are theirs, which the thread says over it.
+       */
+      fromChat?: true;
+      /**
        * The key the page sent it with (`ChatQuestion.key`): the page drew
        * it under that key the moment it was sent, and knows it by it.
        */
@@ -1648,6 +1652,13 @@ export const webSourceSchema = z.object({
   icon: webIconTokenSchema.optional(),
 });
 export type WebSource = z.infer<typeof webSourceSchema>;
+
+/** How far a call that reads many files is (`readAlone`), once it has read one. */
+export interface ChatReading {
+  callId: string;
+  read: number;
+  of: number;
+}
 
 /** What the agent is writing now, before it is stored. */
 export interface ChatPartial {
@@ -1910,6 +1921,8 @@ export interface ChatUpdate {
    * there are none.
    */
   tools?: ChatToolEvent[];
+  /** How far the call that reads many files now is; left out while there is none. */
+  reading?: ChatReading;
   /** Whether the agent is working on a question. */
   running: boolean;
   /**

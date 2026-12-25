@@ -32,7 +32,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { useRequestStands, useStands } from "../teammates/draft-words.ts";
 import { Routines } from "../teammates/routines.tsx";
-import { useReadAgain, writingMs } from "../teammates/sync.ts";
+import { useReadAgain, writingPace } from "../teammates/sync.ts";
 import { useCore } from "../use-core.ts";
 import { ChatBar, chatPill } from "./chat-bar.tsx";
 import { ChatMoreMenu, SoulMoreMenu } from "./chat-more.tsx";
@@ -159,9 +159,7 @@ const useWork = (soul: Soul): { work: Work[] | undefined; unread: boolean } => {
   const [read, setRead] = useState<Awaited<ReturnType<typeof readWork>>>();
   const [unread, setUnread] = useState(false);
   const { threads = [], requests = [] } = read ?? {};
-  const writing = [...threads, ...requests].some(
-    ({ state }) => state === "writing"
-  );
+  const everyMs = writingPace([...threads, ...requests]);
   useReadAgain(
     async (signal) => {
       const answer = await loadFromCore(
@@ -177,7 +175,7 @@ const useWork = (soul: Soul): { work: Work[] | undefined; unread: boolean } => {
         setRead(answer.data);
       }
     },
-    { onReturn: true, everyMs: writing ? writingMs : undefined },
+    { onReturn: true, everyMs },
     soul.teammateId
   );
   return {

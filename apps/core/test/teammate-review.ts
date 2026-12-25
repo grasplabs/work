@@ -1,9 +1,11 @@
 import type { TeammatesApi, Input, Key } from "@grasp-os/shared/teammates";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
 import { teammateObject } from "../src/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { instructions } from "../src/teammate-lessons.ts";
 import { says } from "./agent-chat.ts";
 import type { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -36,17 +38,24 @@ export const answerFor = (
 ) =>
   says(
     JSON.stringify({
+      asks: [],
       body,
       language,
       cited: [],
       usedSlots: [],
       lines: [],
       uncounted: [],
-      missing: null,
       noReplyReason: null,
       ...more,
     })
   );
+/** Whether the model is asked what a correction teaches, not for a reply. */
+export const isLook = (body: unknown) =>
+  JSON.stringify(body).includes(instructions.slice(0, 60));
+/** The model's answer to that: nothing. */
+export const teachesNothing = says(
+  JSON.stringify({ rule: null, replaces: null, from: [] })
+);
 /** A quote's line as the model proposes it, priced by a row of these cells. */
 export const lineFor = (
   asked: string,
@@ -74,6 +83,49 @@ export const reviewed = async (api: TeammatesApi, key: Input<"draft">) =>
     },
     { timeout: 30_000 }
   );
+/** Has a reply written again, as `instruction` says. */
+export const rewrite = async (
+  api: TeammatesApi,
+  key: Input<"draft">,
+  instruction: string
+) => {
+  const { revision } = await api.draft(key);
+  await api.redraft({ ...key, revision, instruction });
+  await reviewed(api, key);
+};
+/** Copies a reply, as it was written or `changed`. */
+export const copyOut = async (
+  api: TeammatesApi,
+  key: Input<"draft">,
+  changed?: string
+) => {
+  const { body, revision, copied } = await api.draft(key);
+  const now = { ...key, revision, seenCopy: copied?.at ?? null };
+  const { text } = await api.copyDraft({ ...now, body: changed ?? body ?? "" });
+  return await api.confirmCopy({ ...now, text });
+};
+/** Has `askedLine` wait for what the teammate does once it has answered. */
+export const watched = async ({ teammateId }: Pick<Key, "teammateId">) => {
+  await runInDurableObject(teammateObject(env, teammateId), (_soul, state) => {
+    vi.spyOn(state, "waitUntil");
+  });
+};
+/** What the teammate (`watched`) asks its owner, once it looks at nothing any more. */
+export const askedLine = async (
+  api: TeammatesApi,
+  key: Pick<Key, "teammateId" | "generation">
+) => {
+  await runInDurableObject(
+    teammateObject(env, key.teammateId),
+    async (_soul, state) => {
+      // The one that `watched` put there.
+      const after = vi.spyOn(state, "waitUntil");
+      await Promise.all(after.mock.calls.flat());
+    }
+  );
+  const { lesson } = await api.threads(key);
+  return lesson;
+};
 /** What a chat of `userId`'s with a teammate is told became of its work this week. */
 export const tallyFor = async (userId: string, key: Key) => {
   const { tally } = await teammateObject(env, key.teammateId).threadsForChat(
@@ -87,9 +139,9 @@ export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
   const api = owner.api.teammates;
   const answer = says(
     JSON.stringify({
+      asks: [{ ask: "Order details", sources: [], open: true }],
       language: "en",
       body: "Could you share your order details?",
-      missing: "Order details",
       cited: [],
       usedSlots: [],
       lines: [],

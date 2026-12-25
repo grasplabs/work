@@ -1447,6 +1447,7 @@ export class ChatSession extends ConversationObject {
       waiting: !running && (holds || asks),
       asks: !running && !holds && asks,
       cutOff: conversation.shown.cutOff,
+      passes: conversation.shown.passes,
       ...(about === undefined ? {} : { about }),
       planMode: conversation.binding.mode() === "plan",
     };
@@ -1639,16 +1640,18 @@ export class ChatSession extends ConversationObject {
    * Picks up `personId`'s own chat's last turn where it was cut off, with
    * `model` at its effort (`AgentConversation.continueTurn`): resolves
    * once pi has it, as `send` does, and goes on as a question's turn does.
+   * With a routine's `key` nobody is there.
    */
   async continueTurn(
     personId: string,
     listed: TurnListed,
-    model: Pick<Question, "model" | "effort" | "credential">
+    model: Pick<Question, "model" | "effort" | "credential">,
+    key?: string
   ): Promise<void> {
     await this.conversation.ownChat(personId);
     const chat = await this.conversation.turnChat(personId);
     await this.#startBuildFirst();
-    await this.conversation.continueTurn(chat, listed, model);
+    await this.conversation.continueTurn(chat, listed, model, key);
   }
 
   /**

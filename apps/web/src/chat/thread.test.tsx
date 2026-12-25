@@ -7,6 +7,7 @@ import type {
   ChatMessage,
   ChatPartial,
   ChatQueued,
+  ChatReading,
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
 import { chatFilePath } from "@grasp-os/shared/chat";
@@ -97,6 +98,8 @@ interface TurnShown {
   messages: readonly ChatMessage[];
   partial: ChatPartial | null;
   running: boolean;
+  /** How far the call that reads many files is, as core says. */
+  reading?: ChatReading;
 }
 
 /** Goes on in the thread shown: `next` in place of what it shows of its turn. */
@@ -194,6 +197,7 @@ const thread = async (
         }}
         partial={turn.partial}
         running={turn.running}
+        reading={turn.reading}
         checking={checking}
         modelWait={modelWait ?? null}
         queued={queued}
@@ -581,6 +585,21 @@ describe(ChatThread, () => {
       bubble?.querySelector<HTMLElement>('[title="@Éva"] [aria-hidden="true"]')
         ?.dataset.initial
     ).toBe("É");
+  });
+
+  it("says over a question another chat asked that the person didn't", async () => {
+    await thread([
+      { ...asked, fromChat: true },
+      answerBy(2, "4"),
+      questionOf(3, "And 3 + 3?"),
+      answerBy(4, "6"),
+    ]);
+    const words = document.body.textContent;
+
+    expect(words.split("Asked from another chat")).toHaveLength(2);
+    expect(words.indexOf("Asked from another chat")).toBeLessThan(
+      words.indexOf("What is 2 + 2?")
+    );
   });
 
   it("shows queued attachments once while sending and after core takes the queue", async () => {
@@ -986,6 +1005,48 @@ describe(ChatThread, () => {
     expect({ line: workingLine(), thinking: thinkingWords() }).toStrictEqual({
       line: "Searching the brain for Notion",
       thinking: undefined,
+    });
+  });
+
+  it("says how many of the files it was given are read, once one is", async () => {
+    const files = Array.from({ length: 40 }, (_, at) => `file${String(at)}`);
+    const messages: ChatMessage[] = [
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "",
+        code: [],
+        tools: [
+          { callId: "all", tool: "readAlone", codeBefore: 0, input: { files } },
+        ],
+        end: "done",
+        at: "2026-10-27T09:00:01.000Z",
+      },
+    ];
+    await thread(messages);
+    const saidAt = (read: number, callId = "all") => {
+      showNext({
+        messages,
+        partial: null,
+        running: true,
+        ...(read === 0 ? {} : { reading: { callId, read, of: 40 } }),
+      });
+      const { textContent } = document.body;
+      return [
+        textContent.includes("Reading 40 files, each by itself"),
+        textContent.includes(`${String(read)} of 40 files read`),
+      ];
+    };
+
+    expect({
+      none: saidAt(0),
+      some: saidAt(12),
+      another: saidAt(12, "other"),
+    }).toStrictEqual({
+      none: [true, false],
+      some: [false, true],
+      another: [true, false],
     });
   });
 

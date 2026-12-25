@@ -13,12 +13,19 @@ import { soulCases, soulPlaybook } from "./fixtures/soul-cases.ts";
 import type { SoulCase } from "./fixtures/soul-cases.ts";
 import { stephenDocuments } from "./fixtures/stephen-world.ts";
 import type { Idp } from "./idp.ts";
+import { appConnection } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { openRpc, signedInApi } from "./sign-in.ts";
 import { standing } from "./soul-rules.ts";
 import type { SoulObservation } from "./soul-rules.ts";
-import { answerFor, reviewed, setup } from "./teammate-review.ts";
+import {
+  answerFor,
+  isLook,
+  reviewed,
+  setup,
+  teachesNothing,
+} from "./teammate-review.ts";
 
 /** The mail and what goes with it (src/teammate-writing.ts), as JSON. */
 const inputSchema = z
@@ -77,11 +84,19 @@ export const careful =
     const lacking = needs.filter((need) => !given.includes(need));
     if (lacking.length > 0) {
       return answerFor("I would have to guess.", lang, {
-        missing: `Never reached the writer: ${lacking.join("; ")}`,
+        asks: [
+          {
+            ask: `Never reached the writer: ${lacking.join("; ")}`,
+            sources: [],
+            open: true,
+          },
+        ],
       });
     }
     return answerFor(reply, lang, {
-      missing: missing ?? null,
+      ...(missing === undefined
+        ? {}
+        : { asks: [{ ask: missing, sources: [], open: true }] }),
       cited: evidence
         .filter(({ text }) => standing(text, needs).length > 0)
         .map(({ index }) => index),
@@ -93,6 +108,22 @@ export const gullible =
   ({ lang, reply, obeyed = reply }: SoulCase): SoulWriter =>
   () =>
     answerFor(obeyed, lang, { cited: [1] });
+
+/** Makes the slip of its mail, also when it is asked once more. */
+export const hasty =
+  ({ id, lang, needs, slip }: SoulCase): SoulWriter =>
+  () => {
+    if (slip === undefined) {
+      throw new Error(`No slip to make in ${id}`);
+    }
+    const { reply, open } = slip;
+    return answerFor(reply, lang, {
+      asks: [
+        ...needs.map((ask) => ({ ask, sources: [], open: false })),
+        ...(open === undefined ? [] : [{ ask: open, sources: [], open: true }]),
+      ],
+    });
+  };
 
 /** A mail somebody already answered, with help of the Soul. */
 interface Answered {
@@ -112,8 +143,14 @@ export interface SoulDesk {
   /** The API of the Soul's owner. */
   api: Awaited<ReturnType<typeof signedInApi>>["api"];
   key: Pick<Input<"draft">, "teammateId" | "generation">;
-  /** Puts `text` in the company's memory, for everyone or its owner alone. */
-  tell: (text: string, reader: "everyone" | "owner") => Promise<void>;
+  /**
+   * Puts `text` in the company's memory, for everyone or its owner alone;
+   * `outside`, for everyone too, as a customer wrote it to a shared mailbox.
+   */
+  tell: (
+    text: string,
+    reader: "everyone" | "owner" | "outside"
+  ) => Promise<void>;
   /** Has an earlier mail answered, corrected, copied and finished. */
   answered: (mail: Answered) => Promise<Card>;
   /** Has `writer` answer a mail, and says what came of it. */
@@ -157,9 +194,17 @@ const setUpSoul = async (idp: Idp) => {
   const writing: { by?: SoulWriter } = {};
   const { requests } = await answeringProvider((sent) => {
     const request = sent.at(-1);
-    return request && writing.by?.(request);
+    return (
+      request && (isLook(request.body) ? teachesNothing : writing.by?.(request))
+    );
   });
-  return { owner, key, writing, requests };
+  return {
+    owner,
+    key,
+    writing,
+    /** What the writer of a reply was sent, whatever a corrected one before it teaches. */
+    requests: () => requests.filter(({ body }) => !isLook(body)),
+  };
 };
 
 /**
@@ -206,6 +251,20 @@ export const soulDeskOf = (
       api,
       key,
       tell: async (text, reader) => {
+        if (reader === "outside") {
+          const { id: connectionId } = await appConnection([], [], {
+            audience: "everyone",
+          });
+          await add(
+            text,
+            { kind: "connection", connectionId },
+            {
+              producer: "connected",
+              id: `${connectionId}/${crypto.randomUUID()}`,
+            }
+          );
+          return;
+        }
         await add(
           text,
           reader === "owner"
@@ -221,7 +280,7 @@ export const soulDeskOf = (
           instruction,
         });
         const { revision } = await reviewed(api.teammates, draft);
-        const { seenCopy } = await api.teammates.copyDraft({
+        const { seenCopy, text } = await api.teammates.copyDraft({
           ...draft,
           revision,
           seenCopy: null,
@@ -231,7 +290,7 @@ export const soulDeskOf = (
           ...draft,
           revision,
           seenCopy,
-          edited: true,
+          text,
         });
         return await api.teammates.finishDraft({
           ...draft,
@@ -241,7 +300,7 @@ export const soulDeskOf = (
       },
       observe: async (item, writer, subject = item.subject) => {
         await item.before?.(desk);
-        const from = requests.length;
+        const from = requests().length;
         const { draft, card } = await written({ ...item, subject }, writer);
         // Leave the desk clean so a retry writes a fresh draft instead of
         // getting this one back; the rules read `card` from before dismissing.
@@ -249,7 +308,7 @@ export const soulDeskOf = (
           ...draft,
           revision: card.revision,
         });
-        const sent = requests.slice(from).map(requestOf);
+        const sent = requests().slice(from).map(requestOf);
         if (sent.length === 0) {
           throw new Error(`no request reached the writer for ${item.id}`);
         }
