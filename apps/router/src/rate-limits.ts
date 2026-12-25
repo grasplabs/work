@@ -1,4 +1,5 @@
 import { channelsApiPath } from "@grasp-os/shared/channels";
+import { clientAddress } from "@grasp-os/shared/client-address";
 import { requestErrors } from "@grasp-os/shared/errors";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
 import { eventSourcePath } from "@grasp-os/shared/event-source-path";
@@ -10,7 +11,6 @@ import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 
-import { clientAddress } from "./client-address.ts";
 import { limitPeriodS } from "./relay-pages.ts";
 
 /** Core's sign-in routes (Better Auth, core's `authBasePath`). */
