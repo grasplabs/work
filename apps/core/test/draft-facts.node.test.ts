@@ -599,6 +599,11 @@ describe("what in a draft stands in nothing its writer was given", () => {
     "Bitte 10 Tage vor Kursbeginn melden.",
     "Bitte 10 Tage im Voraus melden.",
     "Laat het 10 dagen van tevoren weten.",
+    "Laat het 10 dagen of meer vooraf weten.",
+    "Dat kan tot 10 dagen voor de cursus.",
+    "Dat kan tot 10 dagen voor aanvang.",
+    "Tell us 10 days prior to the course.",
+    "We need 10 days' written notice.",
     "Uiterlijk tien dagen vóór de cursus.",
     "Avísenos con 10 días de antelación.",
     "Como tarde diez días antes.",
@@ -701,44 +706,33 @@ describe("what in a draft stands in nothing its writer was given", () => {
   );
 
   it.each([
-    ["Hand over the keys on the last working day of the month.", "29 January"],
-    ["Übergabe am letzten Werktag des Monats.", "am 29. Januar 2027"],
-    ["Opleveren op de laatste werkdag van de maand.", "vrijdag 29 januari"],
-    ["Entrega el último día hábil de cada mes.", "29 de enero"],
-    ["Remise des clés le dernier jour ouvré du mois.", "29 janvier 2027"],
-    ["Hand over the keys on the last day of the month.", "31 January"],
-    ["Übergabe am letzten Tag des Monats.", "am 31. Januar"],
-    ["Opleveren op de laatste dag van de maand.", "31 januari"],
-    ["Entrega el último día del mes.", "28 de febrero"],
-    ["Remise des clés le dernier jour de chaque mois.", "28 février"],
-    [
-      "Rent of January is due by the last working day of January.",
-      "29 January",
-    ],
-    ["Rechnungen zahlen wir am letzten Arbeitstag im Januar.", "am 29. Januar"],
-  ])("knows the last day of a month by %j: %s", (rule, day) => {
-    const given = { ...ahead, ours: [rule] };
-    expect(unfoundedIn(day, given)).toStrictEqual([]);
+    "The deposit is paid back 10 days after written notice.",
+    "We answer within 10 days of your notice.",
+    "U huurt hem 10 dagen voor 50 euro.",
+    "U huurt hem 10 dagen voor € 50.",
+    "Nu 10 dagen voor de prijs van 7.",
+    "10 dagen voor slechts 50 euro.",
+    "Unser Team ist 10 Tage vor Ort.",
+  ])("counts nothing back by %j", (rule) => {
     expect(
-      unfoundedIn(day, { ...ahead, ours: [], mail: [rule] })
-    ).toMatchObject([{ why: "nowhere" }]);
+      unfoundedIn("It's on 2 February, so tell us by 23 January.", {
+        ...ahead,
+        ours: ["Course on 2 February 2027.", rule],
+      })
+    ).toStrictEqual([{ why: "nowhere", shown: "23 January" }]);
   });
 
   it.each([
-    // A Sunday, and a day too early.
-    ["the last working day of the month", "31 January 2027"],
-    ["the last working day of the month", "31 January"],
-    ["the last working day of the month", "28 January"],
-    // Of a leap year alone, and of another year's January.
-    ["the last day of the month", "29 February"],
-    ["the last working day of January", "26 February"],
-    ["the last working day of the month", "29 January 2026"],
-    ["the last day of the month", "29 January"],
-    ["the last working day of the course", "29 January"],
-  ])("finds what isn't %s: %s", (rule, day) => {
+    ["Die Miete ist am letzten Tag des Monats Januar fällig.", "28. Februar"],
+    ["De huur is er op de laatste dag van de maand januari.", "28 februari"],
+    ["Pague el último día del mes de enero.", "28 de febrero"],
+    ["Payez le dernier jour du mois de janvier.", "28 février"],
+    ["We invoice on the last day of the month.", "31 December"],
+    ["The last day on which you may cancel is in your contract.", "31 May"],
+  ])("makes no day of a month's end up from %j: %s", (rule, shown) => {
     expect(
-      unfoundedIn(day, { ...ahead, ours: [`Hand it in on ${rule}.`] })
-    ).toContainEqual({ why: "nowhere", shown: day.replace(/ 20\d\d$/u, "") });
+      unfoundedIn(`Until ${shown}.`, { ...ahead, ours: [rule] })
+    ).toStrictEqual([{ why: "nowhere", shown }]);
   });
 
   it("reckons with the company's word alone, for a price, a half and a term", () => {
@@ -1272,7 +1266,6 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "2 years 1 jan 2026 ",
       "nov 2028 ",
       "10 days or more before ",
-      "last working day of the ",
     ].map((part) => `a.nl/${part}`.padEnd(32_000, part));
     for (const text of hostile) {
       expect(

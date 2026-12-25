@@ -535,14 +535,13 @@ const term = new RegExp(
     .join("|")})(?!\p{L})`,
   "giu"
 );
-/** One that says it counts back: "10 days ahead", "10 days or more before the course". */
+/**
+ * One the company says to lie before something: "10 days ahead", "10 days or
+ * more before the course". Only before what a day is: "10 dagen voor 50 euro"
+ * and "10 Tage vor Ort" count nothing back.
+ */
 const termAhead = new RegExp(
-  String.raw`${term.source}(?=['’]?(?:\s\p{L}+){0,2}?\s(?:ahead|before(?:hand)?|prior|in\sadvance|notice|vor(?:her)?|im\svoraus|voor(?:af)?|vóór|van\stevoren|antes|(?:antel|anticip)ación|avant|à\sl['’]avance)(?!\p{L}))`,
-  "giu"
-);
-/** The last day of the month, or its last working day: of any, or of the one it names. */
-const monthEnd = new RegExp(
-  String.raw`(?<!\p{L})(?:last|letzte[mnrs]?|laatste|último|dernier)\s(?:(?<working>${termUnits[0]?.[0]})|${termUnits[1]?.[0]})(?:\s\p{L}+){1,3}?\s(?:(?:month|monate?s|(?:kalender)?maand|mes|mois)(?!\p{L})|(?<month>${month}))`,
+  String.raw`${term.source}(?=['’]?(?:\s(?:written|(?:or|oder|of|o|ou)\s(?:more|mehr|meer|más|plus)))?\s(?:ahead|before(?:hand)?|prior\sto|in\sadvance|notice|vor(?:her)?(?!\sort(?!\p{L}))|im\svoraus|vooraf|voor(?=\s(?:de(?!\sprijs)|het|uw|je|aanvang|aankomst|vertrek)(?!\p{L}))|vóór|van\stevoren|antes|de\s(?:antel|anticip)ación|avant|à\sl['’]avance)(?!\p{L}))`,
   "giu"
 );
 /** A term as it is known: "2 years" and "24 months" are one. */
@@ -550,11 +549,9 @@ const termKey = (count: number, unit: keyof typeof endOf) => `${count} ${unit}`;
 /** The terms `text` names, such as "5 working days", each the same in any language: the number it says, and the day one ends, or began when counted back. */
 const termsIn = (
   text: string,
-  pattern = term
-): Map<
-  string,
-  { said: number; ends: (from: string, way?: 1 | -1) => string }
-> =>
+  pattern = term,
+  way: 1 | -1 = 1
+): Map<string, { said: number; ends: (from: string) => string }> =>
   new Map(
     [...seen(text).matchAll(pattern)].flatMap(({ groups = {} }) => {
       const word = groups.count?.toLowerCase() ?? "";
@@ -570,10 +567,7 @@ const termsIn = (
       return [
         [
           termKey(count, unit),
-          {
-            said,
-            ends: (from: string, way = 1) => endOf[unit](from, count * way),
-          },
+          { said, ends: (from: string) => endOf[unit](from, count * way) },
         ] as const,
       ];
     })
@@ -806,14 +800,10 @@ export const unfoundedIn = (
   // term there would be a day for most that a model can make up. That may be
   // before a day of the customer's own: "your course of 15 January".
   const ourTerms = new Map(ours.flatMap((text) => [...termsIn(text)]));
-  const ourTermsAhead = ours.flatMap((text) => [
-    ...termsIn(text, termAhead).values(),
-  ]);
-  const ourMonthEnds = ours.flatMap((text) => [
-    ...seen(text).matchAll(monthEnd),
-  ]);
+  const ourTermsAhead = new Map(
+    ours.flatMap((text) => [...termsIn(text, termAhead, -1)])
+  );
   const isNamed = (said: Dated) =>
-    said.day !== undefined &&
     facts.some(
       ({ date }) =>
         date?.day === said.day &&
@@ -831,30 +821,14 @@ export const unfoundedIn = (
             date !== undefined && isNamed(date) ? isoOf(date, day) : []
           );
         const from = new Set([day, ...next, ...namedIn(given)]);
+        const before = new Set(namedIn([...given, ...mailed]));
         return [
           ...next,
           ...[...from].flatMap((start) =>
             [...ourTerms.values()].map(({ ends: endsFrom }) => endsFrom(start))
           ),
-          ...[...new Set(namedIn([...given, ...mailed]))].flatMap((start) =>
-            ourTermsAhead.map(({ ends: endsFrom }) => endsFrom(start, -1))
-          ),
-          // "On the last working day of the month", in a month the reply has a day of.
-          ...facts.flatMap(({ date }) =>
-            date?.day === undefined
-              ? []
-              : isoOf({ ...date, day: 1 }, day).flatMap((first) =>
-                  ourMonthEnds
-                    .filter(({ groups }) =>
-                      [0, date.month].includes(monthOf(groups?.month ?? ""))
-                    )
-                    .map(({ groups }) =>
-                      endOf[groups?.working === undefined ? "day" : "working"](
-                        addMonths(first, 1),
-                        -1
-                      )
-                    )
-                )
+          ...[...before].flatMap((start) =>
+            [...ourTermsAhead.values()].map(({ ends: began }) => began(start))
           ),
         ];
       })
