@@ -715,6 +715,133 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual([]);
   });
 
+  // A company that lists its prices, and a customer who names counts of their own.
+  const prices: Given = {
+    ours: [
+      "Excluding 20% VAT. Window cleaned: €68. Large window: €115. Roof light of 8 feet: €190. Call-out: €55 a visit. Key kept: €6. Night watch: €24, with a dog €15 more. A deposit of 30% holds the day. New customers get 10% off, or €20.",
+    ],
+    mail: ["We have 2 windows and 1 roof light, 7 nights, 9 people."],
+    outside: [],
+  };
+
+  it.each([
+    // Three parts or more, the total before or after them, in a line or a list.
+    "It's €251: €190 roof light, €55 call-out, €6 key.",
+    "€190 for the roof light, €55 call-out and €6 for the key. That makes €251.",
+    "Our price:\n- Roof light: €190\n- Call-out: €55\n- Key: €6\n\nTotal: €251",
+    // Counted, which an "8 foot" beside a price is not.
+    "2 × €68 and one €55: €191.",
+    "€68 x 2, €55 and €6: €197.",
+    "It's €197: two windows at €68, €55 call-out and €6 for the key.",
+    "Dat is € 197: twee ramen van € 68, € 55 voorrijden en € 6 voor de sleutel.",
+    "Das sind 197 €: 2 Fenster zu 68 €, 55 € Anfahrt und 6 € für den Schlüssel.",
+    "Son 197 €: dos ventanas a 68 €, 55 € de visita y 6 € por la llave.",
+    "Cela fait 197 € : deux fenêtres à 68 €, 55 € de visite et 6 € pour la clé.",
+    "It's €251: an 8 foot roof light at €190, €55 call-out, €6 key.",
+    // A share on top, also by its name alone, and one off.
+    "€115 plus €55 call-out, so €170, plus 20% VAT makes €204.",
+    "It's €301.20: €190, €55 and €6, plus 20% VAT.",
+    "It's €170 plus VAT (€204): €115 and €55 call-out.",
+    "€190, €55 and €6 is €251, less 10%: €225.90.",
+    // An amount off.
+    "€190, €55 and €6, less €20 discount: €231.",
+    // A total in the next one: so many nights, their deposit, one part more.
+    "€190, €55 and €6 is €251, 30% deposit €75.30.",
+    "€115 and €55 is €170, with the key at €6 that makes €176.",
+    // Each part in a sentence of its own.
+    "The roof light is €190. Call-out is €55. A key is €6. So €251.",
+  ])("takes a total for given with its parts beside it: %j", (draft) => {
+    expect(unfoundedIn(draft, prices)).toStrictEqual([]);
+  });
+
+  it.each([
+    // Next to right, or with a part left out or counted once.
+    ["It's €250: €190 roof light, €55 call-out, €6 key.", "€250"],
+    ["It's €261: €190 roof light, €55 call-out, €6 key.", "€261"],
+    ["It's €311: €190, €115, €55 and €6.", "€311"],
+    ["It's €129: two windows at €68, €55 call-out and €6 key.", "€129"],
+    ["€68 each for three windows, €55 and €6: €129.", "€129"],
+    ["€190, €55 and €6, less €20 discount: €271.", "€271"],
+    ["It's €300.20: €190, €55 and €6, plus 20% VAT.", "€300.20"],
+    ["7 nights × €39 (€24 and €15) is €274.", "€274"],
+    // Parts the reply doesn't say.
+    ["It's €251 in all.", "€251"],
+    // One forgotten, also from another sentence or a list.
+    ["Roof light €190. Call-out €55, window €68, key €6: €129.", "€129"],
+    [
+      "It's €264:\n- Window: €68\n- Roof: €190\n- Call-out: €55\n- Key: €6",
+      "€264",
+    ],
+    // The tax twice, or a total with it that is without.
+    ["€190, €55 and €6: €301.20 with VAT, so €361.44.", "€361.44"],
+    ["It's €251 with 20% VAT: €190, €55 and €6.", "€251"],
+    // A part nobody gave.
+    ["€17 for parking, €190, €55 and €6: €251.", "€251"],
+    ["It's €268: €190, €55, €6 and €17 for parking.", "€268"],
+    // A share that isn't the company's.
+    ["It's €303.71: €190, €55 and €6, plus 21% VAT.", "€303.71"],
+  ])("finds the total that isn't its parts in %j: %s", (draft, shown) => {
+    expect(
+      unfoundedIn(draft, prices).filter((note) => note.shown === shown)
+    ).toStrictEqual([{ why: "nowhere", shown }]);
+  });
+
+  const parts = "Roof light €190. Call-out €55. Key €6.";
+
+  it.each([
+    ["Prices exclude 20% VAT.", []],
+    ["Prijzen excl. 20% btw.", []],
+    ["Alle Preise netto, zzgl. 20 % MwSt.", []],
+    ["Prix hors taxes, TVA 20 % en sus.", []],
+    ["Precios sin IVA (20 %).", []],
+    // Included, or nothing said of it.
+    ["All prices including 20% VAT.", ["€301.20"]],
+    ["Without assembly, incl. 20% VAT.", ["€301.20"]],
+    ["Prices exclude 20% VAT. For homes they include 20% VAT.", ["€301.20"]],
+    ["VAT is 20%.", ["€301.20"]],
+  ])("puts a tax on top only where the company says so: %s", (says, marked) => {
+    const draft = "€190, €55 and €6, plus VAT: €301.20.";
+    expect(
+      unfoundedIn(draft, {
+        ours: [`${says} ${parts}`],
+        mail: [],
+        outside: [],
+      }).map(({ shown }) => shown)
+    ).toStrictEqual(marked);
+  });
+
+  it("adds up no price that the mail names too: it can be the customer's word for it", () => {
+    const given = { ours: [parts], outside: [] };
+    const noted = (mail: string[]) =>
+      unfoundedIn("€190, €55 and €6: €251.", { ...given, mail });
+    expect(noted([])).toStrictEqual([]);
+    expect(noted(["You said €6 for a key."])).toHaveLength(1);
+  });
+
+  it("reads no account number in a list of prices", () => {
+    const draft =
+      "The total is £365 including VAT: £290 skip, £30 permit, £45.";
+    expect(
+      unfoundedIn(draft, {
+        ours: ["Skip £290. Permit £30. Delivery £45."],
+        mail: [],
+        outside: [],
+      })
+    ).toStrictEqual([]);
+  });
+
+  it("adds up nothing with a part or a tax that only the mail says", () => {
+    const { ours } = prices;
+    const mail = ["You said €17 for parking, and 25% VAT."];
+    expect(
+      unfoundedIn("€190, €55, €6 and €17: €268. With 25% VAT €335.", {
+        ours,
+        mail,
+        outside: [],
+      }).map(({ shown }) => shown)
+    ).toStrictEqual(["25%", "€268", "€335"]);
+  });
+
   it("counts a guarantee from the company's own day and by its own years", () => {
     const draft = "It's under guarantee until November 2028.";
     const day = "Delivered on 3 November 2026.";
