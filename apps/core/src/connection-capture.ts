@@ -226,17 +226,14 @@ const asksText = (input: unknown): boolean =>
   input.as === "text";
 
 /**
- * Whether capturing a call of `action` on `provider` with `input` would read
- * `result.output` (an item-reading tool that isn't a base64 file read).
+ * Whether capturing a call of `action` with `input` could read `result.output`
+ * (an item-reading tool that isn't a base64 file read).
  */
-export const keepsOutputOf = (
-  provider: string,
-  action: string,
-  input: unknown
-): boolean => {
-  const itemRead = itemReadOf(provider, action);
-  return itemRead !== undefined && !(itemRead === "file" && !asksText(input));
-};
+export const keepsOutputOf = (action: string, input: unknown): boolean =>
+  Object.values(nativeItemReads).some((tools) => {
+    const kind = Object.hasOwn(tools, action) ? tools[action] : undefined;
+    return kind !== undefined && !(kind === "file" && !asksText(input));
+  });
 
 /**
  * A tool's answer; the consent of its connection seen just before core

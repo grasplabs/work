@@ -1423,11 +1423,7 @@ export class ConnectionsApi extends RunApi {
       // Drop the raw JSON string when capture won't read it (non-kept calls
       // and base64 file reads), so it doesn't sit in memory beside decoded
       // file bytes while the sandbox runs.
-      if (
-        result.keep !== true ||
-        shape === undefined ||
-        !keepsOutputOf(shape.provider, request.action, input)
-      ) {
+      if (result.keep !== true || !keepsOutputOf(request.action, input)) {
         result = { ...result, output: "" };
       }
       output = await withFileText(this.env, answer);
