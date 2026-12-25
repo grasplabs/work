@@ -17,6 +17,7 @@ import {
   usableApp,
 } from "./apps.ts";
 import { auditedBatch, outboxedEventWhere } from "./audit-outbox.ts";
+import { actingNow } from "./auth/identity.ts";
 import { apps } from "./db/core/schema.ts";
 
 // An App's own link (GRA-533, as the prototype's publish dialog gives one,
@@ -82,7 +83,7 @@ export const setAppLink = async (
       db
         .update(apps)
         .set({ link: wanted })
-        .where(and(eq(apps.id, found.id), stillEditableSql(found.id, by)))
+        .where(and(eq(apps.id, found.id), stillEditableSql(env, found.id, by)))
         .returning(appColumns),
       outboxedEventWhere(db, event, sql`changes() > 0`),
     ]);
@@ -96,7 +97,7 @@ export const setAppLink = async (
     throw error;
   }
   // Archived, or their role taken away, since it was read: refused as such.
-  await appKind.editable(env, by, found.id);
+  await appKind.editable(env, await actingNow(env, by), found.id);
   throw appErrors.create("app.conflict");
 };
 

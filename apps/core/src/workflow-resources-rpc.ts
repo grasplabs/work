@@ -297,11 +297,7 @@ export class WorkflowResourcesRpc
               { type: "person", person },
               id,
               input,
-              undefined,
-              undefined,
-              undefined,
-              undefined,
-              lastDecision
+              { lastDecision }
             )
         )
     );

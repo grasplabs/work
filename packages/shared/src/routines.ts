@@ -65,6 +65,7 @@ export const routineInputs = {
   list: routineSchema.pick({ teammateId: true }),
   save: routineSchema,
   switch: z.strictObject({ id: idSchema, on: z.boolean() }),
+  run: z.strictObject({ id: idSchema }),
   remove: z.strictObject({ id: idSchema }),
 };
 
@@ -87,6 +88,8 @@ const keptSchema = routineSchema.strip();
 export const routineAskSchema = z.strictObject({
   id: idSchema,
   act: z.enum(routineActs),
+  /** Whether its card may fold none of the brief away (`goalOf`). */
+  whole: z.literal(true).optional(),
   /** The Soul's name, asked for anywhere but in the chat with it. */
   soul: z.string().optional(),
   /** As it is now, of one to change: its card shows what differs. */
@@ -103,6 +106,9 @@ export const routineAnswerSchema = routineAskSchema.extend({
   yes: z.boolean(),
 });
 export type RoutineAnswer = z.infer<typeof routineAnswerSchema>;
+
+/** What a brief opens with, which is all its card shows of a new one until a press. */
+export const goalOf = (task: string): string => task.split("\n\n", 1)[0] ?? "";
 
 /** Whether two say the same: what to ask, by which name, and when. */
 export const saysTheSame = (
@@ -154,5 +160,10 @@ export interface RoutinesApi {
   /** Makes it, or changes the one with its ID; one that is off stays off. */
   save: (input: RoutineInput) => Promise<void>;
   switch: (input: z.infer<typeof routineInputs.switch>) => Promise<void>;
+  /**
+   * Asks now, as it is kept and also while off; its next time stays. The
+   * chat it asked in, or null where it couldn't yet: it is tried again.
+   */
+  run: (input: z.infer<typeof routineInputs.run>) => Promise<ChatId | null>;
   remove: (input: z.infer<typeof routineInputs.remove>) => Promise<void>;
 }

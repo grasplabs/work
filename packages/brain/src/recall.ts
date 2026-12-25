@@ -459,7 +459,7 @@ page AS (
   JOIN chunks ON chunks.row = scored.row
   JOIN source_versions ON source_versions.row = chunks.version_row
   ORDER BY ${wordOrder}
-  LIMIT ?4
+  LIMIT +?4
 ),
 listed AS (
   SELECT page.*, row_number() OVER (ORDER BY ${wordOrder}) AS seq

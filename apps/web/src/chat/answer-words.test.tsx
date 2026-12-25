@@ -269,6 +269,16 @@ describe(AnswerLinks, () => {
     });
   });
 
+  it("keeps the lines of a mail it shows", async () => {
+    await shown(
+      "I'd write:\n\n> Hi Priya,\n>\n> Yes, you can.\n>\n> Kind regards,\n> Femi"
+    );
+
+    const signed = [...document.querySelectorAll("blockquote p")].at(-1);
+    expect(signed?.querySelectorAll("br")).toHaveLength(1);
+    expect(signed?.textContent).toBe("Kind regards,Femi");
+  });
+
   it("draws nothing of raw HTML", async () => {
     await shown(
       'Before <script>alert(1)</script><img src="https://example.com/t.png"> after\n\n<iframe src="https://example.com"></iframe>\n\n<a href="https://example.com">raw</a>'

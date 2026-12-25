@@ -497,6 +497,31 @@ describe("a form editing a record", () => {
     ]);
   });
 
+  it("leaves out what a reset emptied, so one form creates record after record", async () => {
+    const { client, sent } = host(() => ({ value: record }));
+    const { binding, form } = formOf(client, api.notes.update, {
+      defaultValues: { id: record._id },
+    });
+    form.setFieldValue("title", "First");
+    form.setFieldValue("body", "Notes");
+    await binding.submit();
+    binding.reset();
+    form.setFieldValue("title", "Second");
+    await binding.submit();
+    // Emptied by the person, not a reset: sent.
+    form.setFieldValue("title", "Third");
+    form.setFieldValue("body", "More notes");
+    await binding.submit();
+    form.setFieldValue("body", undefined);
+    await binding.submit();
+    expect(sent.map(({ input }) => input)).toStrictEqual([
+      { id: record._id, title: "First", body: "Notes" },
+      { id: record._id, title: "Second" },
+      { id: record._id, title: "Third", body: "More notes" },
+      { id: record._id, body: "" },
+    ]);
+  });
+
   it("shows a save of a record that is gone as the form's own data.conflict, keeping the person's values", async () => {
     const { client } = host(() => ({
       failed: "data.conflict",
