@@ -629,9 +629,8 @@ describe("what in a draft stands in nothing its writer was given", () => {
     // Its reader can't see what it is counted from.
     ["Tell us by 23 January.", "23 January"],
     ["It's on 2 February, so tell us by 8 February.", "8 February"],
-    // From today, or a day only the mail has.
+    // From today.
     ["You told us on 2 January.", "2 January"],
-    ["He is away on 25 January, so tell us by 15 January.", "15 January"],
     // What comes within a term comes after.
     ["It's on 2 February. It comes on 12 January.", "12 January"],
     ["It's on 18 February. It came on 28 January.", "28 January"],
@@ -642,6 +641,64 @@ describe("what in a draft stands in nothing its writer was given", () => {
       )
     ).toStrictEqual([{ why: "nowhere", shown }]);
   });
+
+  // The customer's own day, by the company's term.
+  const theirDay: Given = {
+    ours: ["Moving is free up to 10 days ahead. We answer within 3 weeks."],
+    mail: ["I'm on the course of 15 January 2027. Can I still move it?"],
+    outside: [],
+    today: "Monday 28 December 2026",
+  };
+
+  it.each([
+    "You're on the course of 15 January, so tell us by 5 January.",
+    "Until 5 January you can move the course of 15 January 2027.",
+    "Je cursus is op 15-01-2027: verzetten kan tot en met 5 januari.",
+  ])("counts back from a day of the customer's own: %j", (draft) => {
+    expect(unfoundedIn(draft, theirDay)).toStrictEqual([]);
+    // By the company's term alone, and from a day in the mail itself.
+    const [rule = ""] = theirDay.ours;
+    const [asked = ""] = theirDay.mail;
+    for (const given of [
+      { ...theirDay, ours: [], mail: [asked, rule] },
+      { ...theirDay, ours: [], app: [rule] },
+      { ...theirDay, mail: [], files: [asked] },
+      { ...theirDay, mail: [], outside: [asked] },
+      { ...theirDay, mail: [] },
+    ]) {
+      expect(
+        unfoundedIn(draft, given).map(({ shown }) => shown.toLowerCase())
+      ).toContainEqual(expect.stringMatching(/^5 januar[iy]$/u));
+    }
+  });
+
+  it.each([
+    [
+      "You're on the course of 15 January, so tell us by 6 January.",
+      "6 January",
+    ],
+    // The reply doesn't say what it is counted from, or another day.
+    ["You can move it until 5 January.", "5 January"],
+    ["Your course is on 16 January, so tell us by 6 January.", "6 January"],
+    // Only back, and only by what lies before something.
+    [
+      "You're on the course of 15 January; we answer by 5 February.",
+      "5 February",
+    ],
+    ["You're on the course of 15 January, moved by 25 January.", "25 January"],
+    [
+      "You're on the course of 15 January; we wrote on 25 December.",
+      "25 December",
+    ],
+  ])(
+    "finds what doesn't follow from the customer's day in %j: %s",
+    (draft, shown) => {
+      expect(unfoundedIn(draft, theirDay)).toContainEqual({
+        why: "nowhere",
+        shown,
+      });
+    }
+  );
 
   it.each([
     ["Hand over the keys on the last working day of the month.", "29 January"],

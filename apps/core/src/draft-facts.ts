@@ -801,31 +801,24 @@ export const unfoundedIn = (
   // "by 11 February" alone, as a short reply has it. Never from any day the
   // company has: with much evidence, nearly every day ends some term. Nor from
   // a day somebody else says, in the mail or in the reply itself, or by a term
-  // that stands in an app alone: a customer can have typed that. Back from such
-  // a day only by what the company says to be before one ("10 days ahead"), as
-  // by any term there would be a day for most that a model can make up.
+  // that stands in an app alone: a customer can have typed that. Back only by
+  // what the company says to be before something ("10 days ahead"), as by any
+  // term there would be a day for most that a model can make up. That may be
+  // before a day of the customer's own: "your course of 15 January".
   const ourTerms = new Map(ours.flatMap((text) => [...termsIn(text)]));
   const ourTermsAhead = ours.flatMap((text) => [
     ...termsIn(text, termAhead).values(),
   ]);
-  const ourMonthEnds = ours.flatMap((text) =>
-    [...seen(text).matchAll(monthEnd)].map(
-      ({ groups = {} }) =>
-        ({
-          unit: groups.working === undefined ? "day" : "working",
-          only: monthOf(groups.month ?? ""),
-        }) as const
-    )
-  );
-  const ourDays = given.flatMap(({ date }) =>
-    date?.day === undefined ? [] : [date]
-  );
-  const isNamed = (our: Dated) =>
+  const ourMonthEnds = ours.flatMap((text) => [
+    ...seen(text).matchAll(monthEnd),
+  ]);
+  const isNamed = (said: Dated) =>
+    said.day !== undefined &&
     facts.some(
       ({ date }) =>
-        date?.day === our.day &&
-        date?.month === our.month &&
-        (date.year ?? our.year) === (our.year ?? date.year)
+        date?.day === said.day &&
+        date?.month === said.month &&
+        (date.year ?? said.year) === (said.year ?? date.year)
     );
   const ends = new Set(
     factsOf(today)
@@ -833,18 +826,17 @@ export const unfoundedIn = (
       .slice(0, 1)
       .flatMap((day) => {
         const next = nextDaysIn(draft, facts, day);
-        const named = [
-          ...new Set(
-            ourDays.filter(isNamed).flatMap((date) => isoOf(date, day))
-          ),
-        ];
-        const from = new Set([day, ...next, ...named]);
+        const namedIn = (said: Fact[]) =>
+          said.flatMap(({ date }) =>
+            date !== undefined && isNamed(date) ? isoOf(date, day) : []
+          );
+        const from = new Set([day, ...next, ...namedIn(given)]);
         return [
           ...next,
           ...[...from].flatMap((start) =>
             [...ourTerms.values()].map(({ ends: endsFrom }) => endsFrom(start))
           ),
-          ...named.flatMap((start) =>
+          ...[...new Set(namedIn([...given, ...mailed]))].flatMap((start) =>
             ourTermsAhead.map(({ ends: endsFrom }) => endsFrom(start, -1))
           ),
           // "On the last working day of the month", in a month the reply has a day of.
@@ -853,8 +845,15 @@ export const unfoundedIn = (
               ? []
               : isoOf({ ...date, day: 1 }, day).flatMap((first) =>
                   ourMonthEnds
-                    .filter(({ only }) => only === 0 || only === date.month)
-                    .map(({ unit }) => endOf[unit](addMonths(first, 1), -1))
+                    .filter(({ groups }) =>
+                      [0, date.month].includes(monthOf(groups?.month ?? ""))
+                    )
+                    .map(({ groups }) =>
+                      endOf[groups?.working === undefined ? "day" : "working"](
+                        addMonths(first, 1),
+                        -1
+                      )
+                    )
                 )
           ),
         ];
