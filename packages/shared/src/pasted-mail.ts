@@ -12,11 +12,13 @@ const subjectMax = 80;
 
 /** A mail program's own line for the subject, in the languages Grasp speaks. */
 const subjectLine =
-  /^[^\S\n]*[*_]{0,2}(?:subject|betreff|onderwerp|asunto|objet)[*_]{0,2}[^\S\n]*:[*_]{0,2}[^\S\n]*(?<about>\S.*)$/imu;
+  /^[^\S\n]*[*_]{0,2}(?:subject|betreff|onderwerp|asunto|objet|sujet)[*_]{0,2}[^\S\n]*:[*_]{0,2}[^\S\n]*(?<about>\S.*)$/imu;
 
+/** Whom a copy went to, as heads call it: Apple Mail and Thunderbird write it out ("Kopie (CC)", "Copie à"). */
+const copyField = "(?:b?cc|cc[io]|kopie(?: \\(cc\\))?|copie à)";
+const toField = `(?:to|aan|an|para|à|pour|${copyField})`;
 /** A line of a mail's head, as mail programs print it over a message. */
-const headField =
-  "(?:from|van|von|de|sent|verzonden(?: op)?|gesendet(?: am)?|enviado(?: el)?|envoy[ée](?: le)?|date|datum|fecha|to|aan|an|para|à|b?cc|cc[io]|reply-to|antwoord aan|antwort an|r[eé]pondre [àa]|responder a|subject|betreff|onderwerp|asunto|objet)";
+const headField = `(?:from|van|von|de|sent|verzonden(?: op)?|gesendet(?: am)?|enviado(?: el)?|envoy[ée](?: le)?|date|datum|fecha|${toField}|reply-to|antwoord aan|antwort an|r[eé]pondre [àa]|responder a|subject|betreff|onderwerp|asunto|objet|sujet)`;
 const headLine = new RegExp(
   `^\\s*[*_]{0,2}${headField}[*_]{0,2}\\s*:[*_]{0,2}\\s*\\S`,
   "iu"
@@ -30,13 +32,28 @@ const headLabelOnly = new RegExp(
 export const sentLine =
   /^[^\S\n]*[*_]{0,2}(?:sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha)[^\S\n]*:[^\d\n]*\d{1,2}(?:[./-]\d{1,2}[./-]|,[^\S\n]?|\.?[^\S\n](?:de[^\S\n])?\p{L}{3,10}\.?,?[^\S\n](?:de[^\S\n])?)20\d{2}[^\d\n]{1,12}\d{1,2}[:.]\d{2}(?::\d{2})?(?!\d)/gimu;
 
+/** What mail programs call a mail over which they print its head. */
+const olderMail =
+  "(?:forwarded message|original message|begin forwarded message|doorgestuurd bericht|oorspronkelijk bericht|begin doorgestuurd bericht|weitergeleitete nachricht|ursprüngliche nachricht|anfang der weitergeleiteten nachricht|(?:début du )?message (?:transféré|réexpédié|transmis|d['’]origine)|mensaje (?:reenviado|original)|inicio del mensaje reenviado)";
+/** The line a mail program puts between its writer's words and the head of an older mail: never a line of a person's own, such as "--- and this one ---". */
+const programDivider = new RegExp(
+  `^\\s*(?:-{2,}\\s*${olderMail}\\s*-{2,}|${olderMail}\\s*:)\\s*$`,
+  "iu"
+);
 /** A line that only divides, or says that a mail is sent on, as Apple Mail does: what stands under it is an older message. */
-const divider =
-  /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,}|(?:begin forwarded message|begin doorgestuurd bericht|anfang der weitergeleiteten nachricht|début du message (?:réexpédié|transféré)|inicio del mensaje reenviado)\s*:)\s*$/iu;
+const divider = new RegExp(
+  `^\\s*(?:-{2,}[^-].*[^-]-{2,}|${olderMail}\\s*:|_{10,})\\s*$`,
+  "iu"
+);
 
+/** Whom a message went to, on a line of a head. */
+const recipientLine = new RegExp(
+  `^\\s*[*_]{0,2}${toField}[*_]{0,2}\\s*:[*_]{0,2}`,
+  "iu"
+);
 /** Whom a message went to, in a head or as Gmail shows an open one ("to me, bob@other.example"): not who wrote it. */
 const recipientPrefix =
-  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])[*_]{0,2}(?<sep>\s*:|\s+)(?<rest>.*)$/iu;
+  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])[*_]{0,2}(?:\s*:|\s+)(?<rest>.*)$/iu;
 const recipientAddress =
   /^(?:[^@\s]+@[^@\s]+|[^<>@:]+<[^<>@\s]+@[^<>@\s]+>|(?:me|mij|mich|mí|moi))$/u;
 const nameParticle = /^(?:van|de|den|der|von|la|el|du|des|da|dos|del|di)$/u;
@@ -72,27 +89,22 @@ const isRecipientEntry = (entry: string): boolean => {
 const namesOnly = (text: string): boolean =>
   splitRecipients(text.trim()).every(isRecipientEntry);
 const isRecipientLine = (line: string): boolean => {
-  const match = recipientPrefix.exec(line);
-  if (match?.groups === undefined) {
-    return false;
-  }
-  if ((match.groups.sep ?? "").includes(":")) {
-    return true;
-  }
-  return line.includes("@") && namesOnly(match.groups.rest ?? "");
+  const rest = recipientPrefix.exec(line)?.groups?.rest;
+  return (
+    recipientLine.test(line) ||
+    (rest !== undefined && line.includes("@") && namesOnly(rest))
+  );
 };
-/** A line that explicitly introduces a forwarded message. */
-const forwardIntro =
-  /^\s*(?:begin (?:forwarded message|doorgestuurd bericht)|forwarded message|doorgestuurd bericht|weitergeleitete nachricht|mensaje reenviado|message transf[ée]r[ée]|original message|oorspronkelijk bericht)/iu;
 
-/** Whom a message is from, or who it was sent to, on a line of a head. */
+/** Whom a message is from, on a line of a head. */
 const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)[*_]{0,2}\s*:[*_]{0,2}/iu;
 /** Where its sender would have the answer go, on a line of a head. */
 const replyToLine =
   /^\s*[*_]{0,2}(?:reply-to|antwoord aan|antwort an|r[eé]pondre [àa]|responder a)[*_]{0,2}\s*:[*_]{0,2}/iu;
-const recipientLine =
-  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])[*_]{0,2}\s*:[*_]{0,2}/iu;
-const ccLine = /^\s*[*_]{0,2}(?:b?cc|cc[io])[*_]{0,2}\s*:[*_]{0,2}/iu;
+const ccLine = new RegExp(
+  `^\\s*[*_]{0,2}${copyField}[*_]{0,2}\\s*:[*_]{0,2}`,
+  "iu"
+);
 
 /** Where a line ends for whoever reads it: also at the breaks other programs leave, such as Word's. */
 const lineBreak = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/u;
@@ -134,7 +146,7 @@ const introduces = (lines: readonly string[], at: number): boolean => {
 
 /** "On Monday Jo <jo@example.com> wrote:", in the languages Grasp speaks: who wrote what stands under it. */
 const wroteLine =
-  /^(?=.*(?<!\p{L})(?:wrote|schreef|schrieb|escribió|a écrit)(?!\p{L}))[^<>]*<(?<address>[^<>@\s]+@[^<>@\s]+)>[^<>]*:/iu;
+  /^(?=.*(?<!\p{L})(?:wrote|schreef|geschreven|schrieb|escribió|a écrit)(?!\p{L}))[^<>]*<(?<address>[^<>@\s]+@[^<>@\s]+)>[^<>]*:/iu;
 
 /** A sender as Gmail shows an open message, copied with it: "Jo <jo@example.com>", and when, after it or under it, or whom it is to: "to me". */
 const shownLine = /^[^<>@:]+<(?<address>[^<>@\s]+@[^<>@\s]+)>(?<rest>[^<>]*)$/u;
@@ -575,8 +587,9 @@ const underWordsIn = (text: string): string | undefined => {
     begins(lines, first) ||
     over.includes("@") ||
     over.split(/\s+/u).length > ownWordsMax ||
-    introduces(lines, at) ||
-    isShown(lines, at)
+    // "Yes please" over "On Monday Jo wrote:" answers Jo's mail: only a line that asks for an answer, and says nothing else, doesn't.
+    ((introduces(lines, at) || isShown(lines, at)) &&
+      !onlyAsksAnswer(over, true))
     ? undefined
     : lines.slice(at).join("\n");
 };
@@ -958,10 +971,7 @@ const hasForwardMarker = (
   lines: readonly string[],
   fromAt: number,
   toAt: number
-): boolean =>
-  lines
-    .slice(fromAt + 1, toAt)
-    .some((line) => divider.test(line) || forwardIntro.test(line));
+): boolean => lines.slice(fromAt + 1, toAt).some((line) => divider.test(line));
 
 const participantsOf = ({ from, replyTo, to, cc }: Head): Who[] => [
   from,
@@ -1019,7 +1029,7 @@ const hasOtherAbove = (
   const aboveLines = lines
     .slice(0, first.at)
     .map((line) => line.trim())
-    .filter((line) => line !== "");
+    .filter((line) => line !== "" && !programDivider.test(line));
   const aboveExternal = addressesOf(aboveLines.join("\n")).filter(
     (addr) => !isInternalAddress(addr)
   );
