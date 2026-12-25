@@ -28,9 +28,9 @@ export interface Listed<T> extends List<T> {
  * something of the whole page is thrown on: core out of reach, the session
  * or the role changed, its teammate gone.
  */
-export const listed = async <T,>(
-  read: Promise<List<T>>
-): Promise<Listed<T>> => {
+export const listed = async <L extends List<unknown>>(
+  read: Promise<L & Pick<Listed<never>, "unread">>
+): Promise<(L & Pick<Listed<never>, "unread">) | Listed<never>> => {
   try {
     return await read;
   } catch (error) {

@@ -553,7 +553,7 @@ export const HomePage = ({
   }, [leaving]);
   return (
     <div {...stylex.props(homeStyles.screen)}>
-      <div {...stylex.props(homeStyles.pane)}>
+      <div data-scrolls-page {...stylex.props(homeStyles.pane)}>
         <div {...stylex.props(homeStyles.frame)}>
           <div {...stylex.props(homeStyles.page)}>
             <div

@@ -39,24 +39,32 @@ export interface DraftRead {
   put: (card: DraftCard) => void;
 }
 
+/** A draft, and its Soul's generation, where the page knows it: a chat doesn't. */
+type Known = Omit<Input<"draft">, "generation"> &
+  Partial<Pick<Input<"draft">, "generation">>;
+
 /**
  * The draft as its Soul has it, by the generation known here. Where the Soul
  * is at another by now (an owner, a backup), under that, once `changed` is told.
  */
 const readDraft = async (
   session: Session,
-  { teammateId, generation, draftId }: Input<"draft">,
+  { teammateId, generation, draftId }: Known,
   changed: () => void
 ): Promise<DraftCard> => {
   try {
-    return await session.teammates.draft({ teammateId, generation, draftId });
+    if (generation !== undefined) {
+      return await session.teammates.draft({ teammateId, generation, draftId });
+    }
   } catch (error) {
     if (errorCodeOf(error) !== "teammate.conflict") {
       throw error;
     }
   }
   const now = await session.teammates.get({ teammateId });
-  changed();
+  if (generation !== undefined) {
+    changed();
+  }
   return await session.teammates.draft({
     teammateId,
     generation: now.generation,
@@ -71,7 +79,7 @@ export const useDraft = (
     draftId,
     state,
     delivery,
-  }: Input<"draft"> &
+  }: Known &
     /** What the page says of it already, before it is first read. */
     Partial<Pick<DraftCard, "delivery" | "state">>,
   /** Finished or dismissed while it was open here, in another window or by someone else. */
@@ -120,7 +128,10 @@ export const useDraft = (
             {
               teammateId,
               // The page may never hear of its Soul's next one, as of a reply Home lists no more.
-              generation: Math.max(generation, card?.generation ?? 0),
+              generation:
+                card === undefined
+                  ? generation
+                  : Math.max(generation ?? 0, card.generation),
               draftId,
             },
             () => {
