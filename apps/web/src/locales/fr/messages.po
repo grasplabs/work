@@ -13624,10 +13624,17 @@ msgstr "Bonjour {name}, avez-vous quelques minutes\n"
 msgid "Hi everyone,"
 msgstr "Bonjour à tous,"
 
-#: src/chat/chat-body.tsx
-#: src/teammates/creator.tsx
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. {does}"
+msgstr "Bonjour, je suis {name}. {does}"
+
+#: src/chat/soul-start.ts
 msgid "Hi, I’m {name}. What can I help you with?"
 msgstr "Bonjour, je suis {name}. Comment puis-je vous aider ?"
+
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. What I do: {does}"
+msgstr "Bonjour, je suis {name}. Ce que je fais : {does}"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
@@ -24981,6 +24988,10 @@ msgstr "Afficher moins"
 #: src/home/home-preferences-dialog.tsx
 msgid "Show me"
 msgstr "Me montrer"
+
+#: src/chat/chat-body.tsx
+msgid "Show me what you’d write to my last three mails that are for you"
+msgstr "Montrez-moi ce que vous écririez à mes trois derniers e-mails qui sont pour vous"
 
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
