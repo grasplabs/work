@@ -23,7 +23,7 @@ Before a meeting, the person should know in a minute what they want from it and 
 4. For somebody from outside, search the web once for their company's latest news and their role, in the person's own words: a name that only your sources hold is refused there.
 5. Write the brief, at most 150 words, to be read once just before it starts. Only what changes what they say or do there, nothing about other work:
    - What to get out of it, in one sentence. If the event doesn't say, propose it from what is open.
-   - What they will probably bring up, and the answer to it.
+   - What they will probably bring up, and the answer to it. A sentence to say aloud promises only what is settled.
    - What is still open on both sides, with dates, first what the person promised and hasn't done.
    - One question worth asking, that no source answers.
    - What you couldn't find or reach.
