@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { keepRead } from "../frame/frame-read.ts";
+import { readNow } from "../frame/frame-read.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { HomePage } from "../home/home-page.tsx";
 import { HomePending } from "../home/home-pending.tsx";
@@ -37,12 +37,20 @@ export const Route = createFileRoute("/_shell/inbox")({
   // (navigation.ts): its read marks what it shows read.
   preload: false,
   loader: async ({ context: { core, identity } }) => {
-    const waiting = await readWaiting(core, identity);
-    // The sidebar's Home row counts this very read, so the two agree.
-    if (waiting.state === "ready") {
-      keepRead(core, waitingFor(identity.role), waiting.data.feed);
-    }
-    return { waiting };
+    const reading = readWaiting(core, identity);
+    // The sidebar's Home row counts this very read, so the two agree and
+    // core is asked once.
+    void readNow(core, {
+      ...waitingFor(identity.role),
+      read: async () => {
+        const waiting = await reading;
+        if (waiting.state !== "ready") {
+          throw new Error("What waits couldn't be read.");
+        }
+        return waiting.data.feed;
+      },
+    });
+    return { waiting: await reading };
   },
   component: Home,
 });

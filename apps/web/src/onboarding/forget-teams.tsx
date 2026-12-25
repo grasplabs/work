@@ -21,13 +21,15 @@ import { TopError } from "../frame/top-error.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 
 const styles = stylex.create({
-  // On the column's middle, under the centred words.
+  // Under the welcome's centred words, on the same middle.
   forget: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     gap: space[2],
+    textAlign: "center",
   },
+  said: { display: "block", textAlign: "center" },
 });
 
 // The admin erases the company's teams from the Brain (GRA-1748): every
@@ -74,8 +76,8 @@ export const ForgetTeams = ({
   // what core says now holds, and the erase is offered again.
   if (erased && teamsInBrain === null) {
     return (
-      <output aria-live="polite">
-        <Text as="span">
+      <output aria-live="polite" {...stylex.props(styles.said)}>
+        <Text as="span" size="lg">
           {t`Erased. Your Brain keeps nothing of your teams until you confirm them again.`}
         </Text>
       </output>
@@ -83,8 +85,8 @@ export const ForgetTeams = ({
   }
   if (teamsInBrain === "erasing") {
     return (
-      <output aria-live="polite">
-        <Text as="span">
+      <output aria-live="polite" {...stylex.props(styles.said)}>
+        <Text as="span" size="lg">
           {t`I’m erasing your teams from your Brain. It isn’t finished yet, and I finish it by myself.`}
         </Text>
       </output>

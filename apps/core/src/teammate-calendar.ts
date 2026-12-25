@@ -315,8 +315,10 @@ export const stillCovered = async (
   if (owner === null || !ids.length) {
     return false;
   }
-  const rows = await activeGrants(env, key, owner);
-  const on = await classesOn(env);
+  const [rows, on] = await Promise.all([
+    activeGrants(env, key, owner),
+    classesOn(env),
+  ]);
   return (
     ids.length === rows.length &&
     ids.every((id) => rows.some((row) => row.id === id)) &&
