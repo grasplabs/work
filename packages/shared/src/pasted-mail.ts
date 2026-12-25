@@ -147,7 +147,7 @@ const ownWordsMax = 25;
 const shownSender =
   /^\s*(?<name>[^<>@:!?;]{0,80})<[^<>\s]+@[^<>\s]+>(?<tail>.*)$/u;
 const shownSenderTail =
-  /^(?:(?:via|[üu]ber|par|a\s+trav[ée]s\s+de)\s+\S+\.\S+|unsubscribe|afmelden|abmelden|darse de baja|se d[ée]sabonner)(?:\s+(?:unsubscribe|afmelden|abmelden|darse de baja|se d[ée]sabonner))?$/iu;
+  /^(?:(?:via|[üu]ber|par|a\s+trav[ée]s\s+de)\s+[^\s.]+\.\S+|unsubscribe|afmelden|abmelden|darse de baja|se d[ée]sabonner)(?:\s+(?:unsubscribe|afmelden|abmelden|darse de baja|se d[ée]sabonner))?$/iu;
 const isShownSenderLine = (line: string): boolean => {
   if (
     headLine.test(line) ||
@@ -978,10 +978,11 @@ const matchesThread = (
     );
   }
   const all = participantsOf(first);
+  const headRecipients = [...head.to, ...head.cc];
   const fromMatches = has(all, head.from) || isOurs(head.from);
   const toMatches =
-    head.to.length === 0 ||
-    head.to.some(
+    headRecipients.length === 0 ||
+    headRecipients.some(
       (each) => has(all, each) || has(customers, each) || isOurs(each)
     );
   return (

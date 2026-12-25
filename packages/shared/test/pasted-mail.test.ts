@@ -460,6 +460,10 @@ describe("another mail beside the one to answer", () => {
       `${outlookNl("Verkoop", "Noa Smit", "Re: Herinnering", "Betaalt u?")}\n\nVan: Verkoop\nCc: Tom Bakker\nOnderwerp: Re: Herinnering\n\nBetaalt u?`,
     ],
     [
+      "unheaded top reply over unrecognized mailbox sending CC-only to a second customer",
+      `Yes please.\n\nFrom: Support <support@acme.zendesk.com>\nTo: ${noa}\nSubject: Re: Hi\n\nNoa secret\n\nFrom: Support <support@acme.zendesk.com>\nCc: ${tom}\nSubject: Re: Hi\n\nTom secret`,
+    ],
+    [
       "two subjectless Apple Mail external contact-form mails",
       `From: Form <forms@typeform.example>\nDate: Mon\nTo: ${sales}\n\nNoa: it broke.\n\nFrom: Form <forms@typeform.example>\nDate: Tue\nTo: ${sales}\n\nTom: can I pay later?`,
     ],
@@ -662,6 +666,7 @@ describe("another mail beside the one to answer", () => {
 
   it("handles huge repetitive line inputs in linear time", () => {
     const fakeForward = `From: ${noa}\nTo: ${sales}\nSubject: Fwd: Invoice\n\n--${"forwarded ".repeat(8000)}x\n\nFrom: ${tom}\nTo: Billing <billing@other.example>\nSubject: Invoice\n\nHi`;
+    const dotTail = `${noa} via ${"a.".repeat(20_000)} x\nto me\n\nHi`;
     expect({
       angles: pastedIn("a <a@b.c>\n".repeat(10_000)).own,
       colons: holdsMail("foo <a@b>:\n".repeat(10_000)),
@@ -670,6 +675,7 @@ describe("another mail beside the one to answer", () => {
       dots: addressIn(`a@${".".repeat(50_000)}x`),
       blanks: holdsOtherMail(`${"a:\n".repeat(5000)}${"\n".repeat(5000)}`),
       forwardDivider: holdsOtherMail(fakeForward, ["ann@acme.example"]),
+      relayTail: holdsOtherMail(dotTail, ["ann@acme.example"]),
     }).toStrictEqual({
       angles: "",
       colons: false,
@@ -678,6 +684,7 @@ describe("another mail beside the one to answer", () => {
       dots: undefined,
       blanks: false,
       forwardDivider: true,
+      relayTail: false,
     });
   });
 });
