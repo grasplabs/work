@@ -310,11 +310,18 @@ describe("web searches", () => {
     "https://app.example.com/?lang=nl&reset_token=abc",
     "https://app.example.com/?utm_source=mail&accessToken=abc",
     "https://app.example.com/open%3Ftoken%3Dabc",
-    // By the step it stands behind.
+    // By the step it stands behind, whatever stands around that.
     "https://app.example.com/verify/0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/password-reset/0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/verifyEmail?c=0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/verify.php?code=0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/verify?utm_source=email&code=k9mP2xQ7vL4n",
     "https://app.example.com/magic/k9mP2xQ7vL4nR8wT",
     "https://app.example.com/confirm-email?c=ABC-1x2_Yz9-Qw8eR7",
     "https://app.example.com/login?code=4%2F0AeaYSHB-x9Kq2Lm7",
+    // By the token itself: one word beside it is no title.
+    "https://app.example.com/in/tok_9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c",
+    "https://files.example.com/dl/9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c.pdf",
   ])("takes %s for a link that signs in or confirms something", (address) => {
     expect(opaqueAddress(address)).toBeTruthy();
   });
@@ -331,6 +338,9 @@ describe("web searches", () => {
     "https://fr.example.com/wiki/Pr%C3%A9sentation_g%C3%A9n%C3%A9rale",
     "https://de.example.com/wiki/Kraftfahrzeughaftpflichtversicherung",
     "https://help.example.com/reset/how-do-i-reset-my-password?lang=nl",
+    "https://help.example.com/password-reset/how-to-reset-it",
+    "https://news.example.com/2026/12/20/ai-act/?guce_referrer_sig=AQAAAKk3Lm9Qr2Tv7Wz5Bc1Df4Gh",
+    "https://de.example.com/suche?guenstig=1&seite=2",
     "https://example.com/blog/what-is-a-token",
   ])("takes %s for an ordinary page", (address) => {
     expect(opaqueAddress(address)).toBeFalsy();
