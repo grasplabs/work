@@ -4,7 +4,6 @@ import type {
 } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { compare } from "@grasp-os/ui/components/diff-viewer-diff";
-import type { Line } from "@grasp-os/ui/components/diff-viewer-diff";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { useI18n } from "@grasp-os/ui/lib/i18n";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -46,33 +45,29 @@ const styles = stylex.create({
   },
 });
 
-/** The lines of both sentences, with what changed in them; none where a mark would stand within a word, as only Latin script is compared by the word. */
-const changesOf = (before: string, after: string) => {
-  const { lines } = compare(before, after);
-  return lines.some(({ pieces = [] }) =>
-    /[\p{L}\p{M}\p{N}]\n[\p{L}\p{M}\p{N}]/u.test(
-      pieces.map(({ text }) => text).join("\n")
-    )
-  )
-    ? []
-    : lines;
-};
-
-/** One of the two sentences, exactly as it is saved, with what only it has marked; plain where they are too little alike to compare. */
+/** One of the two sentences, exactly as it is saved, with what only it has marked; plain where they are too little alike, or where a mark would cut a word, as only Latin script is compared by the word. */
 const Marked = ({
-  text: whole,
-  lines,
+  before,
+  after,
   only,
 }: {
-  text: string;
-  lines: Line[];
+  before: string;
+  after: string;
   only: "added" | "removed";
 }) => {
   const { diffViewer: words } = useI18n();
   const Tag = only === "added" ? "ins" : "del";
-  const pieces = lines.find(({ text }) => text === whole)?.pieces ?? [
-    { text: whole, changed: false },
-  ];
+  const whole = only === "added" ? after : before;
+  const { lines } = compare(before, after);
+  const cut = lines.some(({ pieces = [] }) =>
+    /[\p{L}\p{M}\p{N}\p{Join_C}]\n[\p{L}\p{M}\p{N}\p{Join_C}]/u.test(
+      pieces.map(({ text }) => text).join("\n")
+    )
+  );
+  const pieces = lines.find(({ text }) => text === whole)?.pieces;
+  if (cut || pieces === undefined) {
+    return whole;
+  }
   return pieces.map(({ text, changed }, index) =>
     changed ? (
       // A piece has no id; its place in the sentence is its key, and pieces never reorder.
@@ -109,11 +104,8 @@ export const useLesson = (
     return null;
   }
   const { draftId, rule, replaces } = lesson;
-  const lines = replaces === null ? [] : changesOf(replaces, rule);
-  const replaced =
-    replaces === null ? null : (
-      <Marked lines={lines} only="removed" text={replaces} />
-    );
+  const before = replaces ?? rule;
+  const replaced = <Marked after={rule} before={before} only="removed" />;
   const say = async (keep: boolean) => {
     await change(async ({ teammates }) => {
       await teammates.learn({
@@ -148,9 +140,9 @@ export const useLesson = (
         <Trans>Should {name} always do this?</Trans>
       </Heading>
       <p {...stylex.props(look.small, styles.rule)}>
-        <Marked lines={lines} only="added" text={rule} />
+        <Marked after={rule} before={before} only="added" />
       </p>
-      {replaced === null ? null : (
+      {replaces === null ? null : (
         <p {...stylex.props(look.small, look.muted, styles.rule)}>
           <Trans>In place of: {replaced}</Trans>
         </p>
