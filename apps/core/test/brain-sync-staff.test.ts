@@ -10,6 +10,7 @@ import type {
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
+import { env } from "cloudflare:workers";
 import {
   afterEach,
   beforeEach,
@@ -165,6 +166,16 @@ describe("sync as Grasp's staff see it", () => {
       });
     }
   );
+
+  it("counts each sync's items from an index alone, never reading the items", async () => {
+    const { results } = await env.DB.prepare(
+      "EXPLAIN QUERY PLAN SELECT connection_id, feed, count(*) FROM brain_sync_items WHERE store IS NOT NULL GROUP BY connection_id, feed"
+    ).all<{ detail: string }>();
+
+    expect(results.map(({ detail }) => detail)).toStrictEqual([
+      "SCAN brain_sync_items USING COVERING INDEX brain_sync_items_store_idx",
+    ]);
+  });
 
   it("shows nothing to a signed-in admin of the company without the admin's signature, and records nothing", async () => {
     const person = await signedInApi(idp, "admin");

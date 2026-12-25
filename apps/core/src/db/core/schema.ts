@@ -3008,7 +3008,13 @@ export const brainSyncItems = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.itemId] }),
-    index("brain_sync_items_store_idx").on(table.connectionId, table.store),
+    // How many items of each sync are held, answered from the index alone
+    // (brain/sync.ts `syncForStaff`).
+    index("brain_sync_items_store_idx").on(
+      table.connectionId,
+      table.feed,
+      table.store
+    ),
     index("brain_sync_items_leaving_idx").on(
       table.connectionId,
       table.feed,
