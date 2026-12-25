@@ -69,6 +69,7 @@ import {
 } from "./pending-question.ts";
 import type { PendingQuestion } from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
+import { useBoxDraft } from "./use-ask.ts";
 
 // What Grasp's chat is about, and which chat shows beside an App, in the
 // person's own words and presses, against core's chats faked at the
@@ -244,12 +245,17 @@ const settled = async (): Promise<void> => {
 };
 
 /** Grasp's one chat as the page last drew it. */
-const seen: { chat?: GlobalChat } = {};
+const seen: {
+  chat?: GlobalChat;
+  box?: ReturnType<typeof useBoxDraft>;
+} = {};
 
 const Probe = () => {
   const chat = useGlobalChat();
+  const draft = useBoxDraft(chat.composer);
   useEffect(() => {
     seen.chat = chat;
+    seen.box = draft;
   });
   return null;
 };
@@ -627,7 +633,7 @@ const filesHere = () => ({
   shown: ["for-the-app.csv", "for-me.csv"].filter((name) =>
     wordsIn('[role="textbox"]').includes(name)
   ),
-  sends: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+  sends: seen.box?.inlineFiles.map(({ file }) => file.name),
 });
 
 /** Whether Ada says hello. */
@@ -1813,13 +1819,13 @@ describe("what Grasp's chat is about", () => {
       await Promise.resolve();
     });
     await go("/apps/invoices");
-    const inApp = seen.chat?.composer.files.length;
+    const inApp = seen.box?.files.length;
     await press("Back to your chat");
 
     expect({
       inApp,
       slot: seen.chat?.slot,
-      files: seen.chat?.composer.files.map(({ name }) => name),
+      files: seen.box?.files.map(({ name }) => name),
     }).toStrictEqual({ inApp: 0, slot: "chat", files: ["for-me.csv"] });
   });
 });
