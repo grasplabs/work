@@ -42,7 +42,9 @@ import {
   versionTree,
 } from "./apps.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import {
   apps,
   appVersions,
@@ -480,8 +482,8 @@ const readBlueprintCode = async (
  * App's first version, and requests for what it
  * declares. All of it lands in one batch, or none of it (the files,
  * stored first, are only named once it lands), and only while the
- * blueprint is still there and, for a marked one, `by` still has a role
- * in its App.
+ * blueprint is still there, `by` still builds and, for a marked one,
+ * still has a role in its App.
  *
  * `by` passes that App's check once, before anything is read, what it
  * read included (`appFor`). The batch's guard repeats the role, not what
@@ -581,7 +583,7 @@ export const createFromBlueprint = async (
   }
   const starts = workflowStartRequests(by, app, workflows, blueprint.id);
 
-  const now = new Date();
+  const createdAt = new Date();
   const appRow: typeof apps.$inferSelect = {
     id: app,
     name,
@@ -596,7 +598,7 @@ export const createFromBlueprint = async (
     currentVersion: null,
     archivedAt: null,
     archivedBy: null,
-    createdAt: now,
+    createdAt,
     link: null,
     removedAt: null,
     removedBy: null,
@@ -616,18 +618,18 @@ export const createFromBlueprint = async (
     definitionHash: tree.definition.hash,
     files: files.size,
     authorId: by.userId,
-    createdAt: now,
+    createdAt,
     pages: hasPages(files),
     label: null,
     publishedManifestHash: null,
     picture: null,
   };
   const db = drizzle(env.DB);
-  // The App, only while the blueprint is still there and, for a marked
-  // one, `by` still has a role in its App (`stillOpenTo`), selected from
-  // its row: unmarked or unshared since they were read above, nothing is
-  // inserted, the version's row can't name an App that isn't there, and
-  // the whole batch is refused.
+  // The App, only while the blueprint is still there, `by` still builds
+  // and, for a marked one, still has a role in its App (`stillOpenTo`),
+  // selected from its row: unmarked, demoted or unshared since they were
+  // read above, nothing is inserted, the version's row can't name an App
+  // that isn't there, and the whole batch is refused.
   // The insert names its columns, and drizzle refuses fields that aren't
   // the table's, by name and in order.
   const appFromBlueprint = db
@@ -662,7 +664,8 @@ export const createFromBlueprint = async (
       and(
         appKind,
         eq(blueprints.id, blueprint.id),
-        source ? stillOpenTo(by, source.id) : undefined
+        activeMember(env, by.userId, ["builder", "admin"]),
+        source ? stillOpenTo(env, by, source.id) : undefined
       )
     );
   const statements = [
@@ -706,7 +709,7 @@ export const createFromBlueprint = async (
           workflowResourceVersion: version,
           status: "active",
           boundBy: by.userId,
-          boundAt: now,
+          boundAt: createdAt,
           removedBy: null,
           removedAt: null,
         }),
@@ -730,9 +733,12 @@ export const createFromBlueprint = async (
     if (!(await blueprintRow(env, blueprintIdSchema.parse(blueprint.id)))) {
       throw appErrors.create("app.blueprint_not_found");
     }
+    // Refused, as for any call, when they no longer build, or lost their
+    // role in the App.
+    const now = await actingNow(env, by);
+    requireBuilder(now);
     if (source) {
-      // Refused, as for any call, when they lost their role in the App.
-      await appFor(env, by, source.id, "user");
+      await appFor(env, now, source.id, "user");
     }
     throw error;
   }
