@@ -73,7 +73,6 @@ import {
   keepAuditEvent,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
-import { activeMember } from "./auth/auth.ts";
 import { orgSettings, providerHealth } from "./db/core/schema.ts";
 import { catalogModelsOf, parseModelRef } from "./model-catalog.ts";
 import { canStart, quoteModel } from "./model-meter.ts";
@@ -82,6 +81,7 @@ import { graspAiMonth, spendMonth } from "./model-spend.ts";
 import { healthKeyOf, keyReplaced, providerHealthOf } from "./model-usage.ts";
 import type { ProviderHealth } from "./model-usage.ts";
 import { models } from "./models.ts";
+import { stillAdminSql } from "./organization-admin.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -139,7 +139,7 @@ const requireOwnAdmin = (by: Identity): void => {
 /** Choosing Grasp AI remains possible when staff have revoked access to shared keys. */
 const mayManageProviders = (env: Env, by: Identity, useGrasp = false) =>
   and(
-    activeMember(env, by.userId, ["admin"]),
+    stillAdminSql(env, by),
     useGrasp ? undefined : organizationAiAllowed(env)
   );
 

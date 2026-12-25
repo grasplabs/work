@@ -3,7 +3,7 @@
 // models of pi's catalog: our own small catalog, as pi's has no voice
 // models. Each speech model is ElevenLabs's, priced per character it is
 // asked to say, which is how it bills speech. Each transcription
-// model is OpenAI's or Mistral's, priced per second it hears, at a price never below
+// model is Mistral's, priced per second it hears, at a price never below
 // what the provider bills for it. A conversation with Grasp's ElevenLabs
 // agent is priced per second it is expected to last. Grasp pays for these on its own keys:
 // what each cost is recorded for Grasp's spend overview (model-usage.ts).
@@ -23,9 +23,6 @@ const elevenLabsDollarsPer1000Chars = {
   eleven_v3: 0.08,
   eleven_flash_v2_5: 0.04,
 } as const;
-
-/** The providers that write down speech: OpenAI and Mistral (platform-ai.ts). */
-const transcriptionProviders = ["openai", "mistral"] as const;
 
 /** A speech model the gateway offers: ElevenLabs says every line (platform-ai.ts). */
 export interface VoiceRef {
@@ -55,75 +52,42 @@ export const speechCostOf = (ref: VoiceRef, characters: number): number =>
   (characters * elevenLabsDollarsPer1000Chars[ref.id] * 1000) / 1_000_000;
 
 /**
- * OpenAI's prices for speech to text, in US dollars per hour of audio.
- * Whisper is billed per minute, $0.006. The GPT-4o transcription models
- * are billed per token: audio in ($6 a million, about $0.006 a minute; $3
- * for mini) and the text written out ($10 a million; $5 for mini), live
- * over the realtime socket as from a recording (OpenAI's pricing page,
- * read on 2026-10-29). A minute of speech writes out at most 300 tokens,
- * $0.003 (mini $0.0015): charged $0.01 a minute ($0.005 for mini), above
- * both together, and the prompt of words to listen out for with them.
- */
-const openAiDollarsPerHour = {
-  "gpt-4o-transcribe": 0.6,
-  "gpt-4o-mini-transcribe": 0.3,
-  "whisper-1": 0.36,
-} as const;
-
-/**
  * Mistral's prices for speech to text, in US dollars per hour of audio.
  * Voxtral Mini Transcribe Realtime is billed per minute heard, $0.006
  * (Mistral's launch of Voxtral Realtime, read on 2026-11-26): charged
- * $0.01 a minute, above it, as OpenAI's are.
+ * $0.01 a minute, above it.
  */
 const mistralDollarsPerHour = {
   "voxtral-mini-transcribe-realtime-3": 0.6,
 } as const;
 
-/** Each transcription provider's models, with their prices. */
-const hearingPrices = {
-  openai: openAiDollarsPerHour,
-  mistral: mistralDollarsPerHour,
-} as const;
-
-const dollarsPerHour = { ...openAiDollarsPerHour, ...mistralDollarsPerHour };
-
 /** A transcription model the gateway offers. */
 export interface HearingRef {
-  provider: (typeof transcriptionProviders)[number];
-  id: keyof typeof dollarsPerHour;
+  provider: "mistral";
+  id: keyof typeof mistralDollarsPerHour;
 }
 
-/** Whether `id` is one of `provider`'s transcription models. */
-const isHearingModel = (
-  provider: HearingRef["provider"],
-  id: string
-): id is HearingRef["id"] => Object.hasOwn(hearingPrices[provider], id);
-
-const isTranscriptionProvider = (
-  provider: string
-): provider is HearingRef["provider"] =>
-  transcriptionProviders.some((one) => one === provider);
+const isHearingModel = (id: string): id is HearingRef["id"] =>
+  Object.hasOwn(mistralDollarsPerHour, id);
 
 /**
  * A transcription model as the gateway names it, `<provider>/<model>`,
- * such as `openai/gpt-4o-transcribe`; `undefined` for any other, a speech
+ * such as `mistral/voxtral-mini-transcribe-realtime-3`; `undefined` for any other, a speech
  * model too: each takes calls of its own kind only.
  */
 export const parseHearingRef = (ref: string): HearingRef | undefined => {
   const [provider, id, ...rest] = ref.split("/");
-  return provider !== undefined &&
-    isTranscriptionProvider(provider) &&
+  return provider === "mistral" &&
     id !== undefined &&
     rest.length === 0 &&
-    isHearingModel(provider, id)
+    isHearingModel(id)
     ? { provider, id }
     : undefined;
 };
 
 /** What hearing `seconds` seconds costs on `ref`, in US dollars. */
 export const hearingCostOf = ({ id }: HearingRef, seconds: number): number =>
-  (seconds * dollarsPerHour[id]) / 3600;
+  (seconds * mistralDollarsPerHour[id]) / 3600;
 
 /**
  * ElevenLabs's price for a conversation with one of its agents

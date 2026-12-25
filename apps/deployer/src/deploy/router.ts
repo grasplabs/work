@@ -30,7 +30,7 @@ export interface RouterHosts {
  * How long the smoke check goes on trying, how long it waits between
  * tries, and how long each may take. Core itself is reached only as its
  * `CoreAddress` says: through the dispatch namespace
- * (src/core-address.ts).
+ * (`@grasp-os/shared/deployer/core-address`).
  */
 export interface SmokeOptions {
   /** How long it goes on trying; tests pass less. */
@@ -229,18 +229,6 @@ const storedEntry = async (
     );
   }
   return parsed.data;
-};
-
-/**
- * The secrets generation the router's map has for `hostname`, which the
- * router derives the secret it sends core from; null when it has none.
- */
-export const mappedGeneration = async (
-  hosts: RouterHosts,
-  hostname: string
-): Promise<number | null> => {
-  const entry = await storedEntry(hosts, routerHostKey(hostname));
-  return entry?.generation ?? null;
 };
 
 /** Throws unless `current` may be replaced by `entry`. */

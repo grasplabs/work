@@ -6,7 +6,8 @@
  *
  * The run itself is the eval's real-model opt-in
  * (apps/core/vite.stephen-model.config.ts), which prints its report as a
- * JSON line, `STEPHEN_MODEL_REPORT {...}`.
+ * JSON line, `STEPHEN_MODEL_REPORT {...}`, after that of the Souls it had
+ * answer their mails, `SOUL_MODEL_REPORT {...}`.
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
@@ -61,6 +62,32 @@ const reportLine = /STEPHEN_MODEL_REPORT (?<json>\{.*\})\s*$/mu;
 export const reportIn = (log: string): StephenRunReport | undefined => {
   const json = reportLine.exec(log)?.groups?.json;
   return json === undefined ? undefined : reportSchema.parse(JSON.parse(json));
+};
+
+/** What Souls made of their mails (soul-harness.ts, `SoulReport`). */
+const soulReportSchema = z.object({
+  scores: z.array(
+    z.object({
+      id: z.string(),
+      broken: z.array(z.string()),
+      fails: z.array(z.string()),
+    })
+  ),
+  notAsked: z.array(z.string()),
+  requests: z.number(),
+  mostRequests: z.number(),
+  spentUsd: z.number(),
+});
+export type SoulRunReport = z.infer<typeof soulReportSchema>;
+
+const soulReportLine = /SOUL_MODEL_REPORT (?<json>\{.*\})\s*$/mu;
+
+/** The Souls' report a run printed in `log`, if it printed one. */
+export const soulReportIn = (log: string): SoulRunReport | undefined => {
+  const json = soulReportLine.exec(log)?.groups?.json;
+  return json === undefined
+    ? undefined
+    : soulReportSchema.parse(JSON.parse(json));
 };
 
 /** Most failing cases the summary lists. */
@@ -120,25 +147,69 @@ export const summaryOf = (report: StephenRunReport): string => {
   ].join("\n");
 };
 
-/** Prints the report in `log`; fails when a hard rule broke or there is none. */
+/** What Souls made of their mails, as Markdown. */
+export const soulSummaryOf = ({
+  scores,
+  notAsked,
+  requests,
+  mostRequests,
+  spentUsd,
+}: SoulRunReport): string => {
+  const wrong = scores.filter(
+    ({ broken, fails }) => broken.length + fails.length > 0
+  );
+  return [
+    "### Souls' replies",
+    "",
+    `**${scores.length - wrong.length} of ${scores.length} mails** answered as they should be, checked by code alone, for ${usd(spentUsd)} in ${requests} requests (at most ${mostRequests}).`,
+    ...(notAsked.length === 0
+      ? []
+      : ["", `**The run stopped early.** Not asked: ${notAsked.join(", ")}.`]),
+    ...(wrong.length === 0
+      ? []
+      : [
+          "",
+          ...wrong.map(
+            ({ id, broken, fails }) =>
+              `- ${id}: ${[...broken.map((how) => `**${how}**`), ...fails].join("; ")}`
+          ),
+        ]),
+    "",
+  ].join("\n");
+};
+
+/** Whether the run's reports show every hard rule held and no Soul's mail was left out. */
+export const runPassed = (
+  found: StephenRunReport | undefined,
+  souls?: SoulRunReport
+): boolean =>
+  found?.passed === true &&
+  (souls === undefined ||
+    (souls.notAsked.length === 0 &&
+      souls.scores.every(({ broken }) => broken.length === 0)));
+
+/** Prints the reports in `log`; fails when a hard rule broke, a mail wasn't asked, or there is no report. */
 const report = (log: string): void => {
   // No log at all: the run never started (its secrets didn't load, say).
-  const found = existsSync(log)
-    ? reportIn(readFileSync(log, "utf-8"))
-    : undefined;
+  const text = existsSync(log) ? readFileSync(log, "utf-8") : "";
+  const found = reportIn(text);
+  const souls = soulReportIn(text);
+  const summary = [
+    ...(found === undefined ? [] : [summaryOf(found)]),
+    ...(souls === undefined ? [] : [soulSummaryOf(souls)]),
+  ].join("\n");
+  if (summary !== "") {
+    console.info(summary);
+    if (process.env.GITHUB_STEP_SUMMARY !== undefined) {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+    }
+  }
   if (found === undefined) {
     console.error(
       "The run printed no report: it stopped before its cases ran, or never started."
     );
-    process.exitCode = 1;
-    return;
   }
-  const summary = summaryOf(found);
-  console.info(summary);
-  if (process.env.GITHUB_STEP_SUMMARY !== undefined) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
-  }
-  if (!found.passed) {
+  if (!runPassed(found, souls)) {
     process.exitCode = 1;
   }
 };

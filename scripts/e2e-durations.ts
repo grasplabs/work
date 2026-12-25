@@ -14,6 +14,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 
 import { e2eDurationsFile, testsIn } from "./e2e-parts.ts";
+import { median } from "./median.ts";
 import { byKey } from "./test-shards.ts";
 
 /** The project whose tests the parts split; the others run whole. */
@@ -36,14 +37,6 @@ export const testSecondsIn = (json: string): Map<string, number> => {
     }
   }
   return tests;
-};
-
-const median = (values: readonly number[]): number => {
-  const sorted = values.toSorted((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? (sorted[middle] ?? 0)
-    : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
 };
 
 /**

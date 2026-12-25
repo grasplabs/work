@@ -44,7 +44,7 @@ import {
   provisionProbePurpose,
 } from "@grasp-os/shared/provision-probe";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { routed } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
@@ -71,11 +71,12 @@ const adminCalls = [
 
 const body = JSON.stringify({ sentAt: new Date().toISOString() });
 
-/** `body`, posted to `path` with `signature`. */
+/** `sent`, posted to `path` with `signature`. */
 const post = async (
   path: string,
   signature: string,
-  coreEnv: Env
+  coreEnv: Env,
+  sent = body
 ): Promise<Response> => {
   const response = await routed(
     path,
@@ -85,7 +86,7 @@ const post = async (
         "content-type": "application/json",
         [platformUpdateSignatureHeader]: signature,
       },
-      body,
+      body: sent,
     },
     coreEnv
   );
@@ -93,15 +94,16 @@ const post = async (
   return response;
 };
 
-/** `body`'s signature with the key `secret` gives for `purpose`. */
+/** `sent`'s signature with the key `secret` gives for `purpose`. */
 const signatureOf = async (
   purpose: string,
-  secret: string
+  secret: string,
+  sent = body
 ): Promise<string> => {
   const key = await hkdfHmacKey(secret, purpose, ["sign"]);
   return toHex(
     new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
+      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(sent))
     )
   );
 };
@@ -202,4 +204,44 @@ describe("the secrets core checks signed requests against", () => {
       )
     ).resolves.toBeFalsy();
   });
+});
+
+describe("the company's staff access switch", () => {
+  const sentAt = new Date().toISOString();
+  const staff = { email: "sam@grasp.example" };
+
+  it.each([
+    [aiStatusReportPath, aiStatusReportPurpose, { sentAt }],
+    [onboardingSummaryPath, onboardingSummaryPurpose, { sentAt }],
+    [brainReportPath, brainReportPurpose, { sentAt, staff }],
+    [
+      brainActionPath,
+      brainActionPurpose,
+      { sentAt, staff, action: { type: "rebuild_words" } },
+    ],
+    [
+      brainErasurePath,
+      brainErasurePurpose,
+      { sentAt, staff, lookup: { kind: "person", id: crypto.randomUUID() } },
+    ],
+  ])(
+    "leaves %s answering while it is off: how Grasp runs the service, naming nobody",
+    async (path, purpose, asks) => {
+      onTestFinished(async () => {
+        await env.DB.prepare(
+          "DELETE FROM org_settings WHERE kind = 'staff_access'"
+        ).run();
+      });
+      await env.DB.prepare(
+        "INSERT INTO org_settings (kind, value, updated_at) VALUES ('staff_access', '{\"on\":false}', 0)"
+      ).run();
+      const sent = JSON.stringify(asks);
+      const signature = await signatureOf(purpose, adminCallSecret(), sent);
+
+      await expect(post(path, signature, env, sent)).resolves.toHaveProperty(
+        "status",
+        200
+      );
+    }
+  );
 });

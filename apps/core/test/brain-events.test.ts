@@ -27,6 +27,7 @@ import { allEvents } from "./audit-events.ts";
 import { namespaceFailing, storeCallHeld } from "./brain-erasures-failing.ts";
 import { newTeam, sharedStore } from "./brain-leaks-harness.ts";
 import { inStoreOf } from "./brain-out-reads.ts";
+import { countingQueries } from "./counting-queries.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { runClockTask, runMinuteTasks } from "./maintenance.ts";
@@ -661,5 +662,25 @@ describe("the Brain's events", setUpTime, () => {
       kept: await stepsOf(five),
       mostBound: Math.max(...bound) < 10,
     }).toStrictEqual({ kept: ["deals.update"], mostBound: true });
+  });
+
+  it("asks the database as often for a batch of many people as for one", async () => {
+    const [first = "", ...others] = await membersOf(minTeamShown);
+    const five = await newTeam(first, ...others);
+    const one = countingQueries();
+    await recordEvents({ ...env, DB: one.db }, [stepBy(first, "deals.update")]);
+    const many = countingQueries();
+    await recordEvents(
+      { ...env, DB: many.db },
+      others.map((person) => stepBy(person, "deals.read"))
+    );
+
+    expect({
+      kept: await stepsOf(five),
+      asked: many.queries(),
+    }).toStrictEqual({
+      kept: ["deals.update", ...others.map(() => "deals.read")],
+      asked: one.queries(),
+    });
   });
 });

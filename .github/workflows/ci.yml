@@ -14,7 +14,9 @@
 # The full suite runs once per merge, in the merge queue: there it tests
 # the exact tree that lands (the pull request on top of main and the
 # entries ahead of it), so it is the one gate that matters: only a merge
-# an admin makes outside the queue lands without it. A pull request's run,
+# an admin makes outside the queue lands without it. WebKit's tests alone
+# wait for the nightly run or one by hand, as they need a Mac
+# (e2e-browsers, below). A pull request's run,
 # draft or not, is fast feedback for review: the fast checks (static,
 # generated, wasm), a minute or two on five runners. Marking a draft ready
 # runs them again, so its title and description, which become the commit
@@ -23,7 +25,7 @@
 # deploy, the package builder's image), the test shards, the e2e stack and
 # its parts, and the admin's journeys run in the merge queue, a run by
 # hand and the nightly run, never on a pull request's head. A merge queue
-# run is 65 jobs, within the account's 60 concurrent runners because the
+# run is 64 jobs, within the account's 60 concurrent runners because the
 # e2e jobs and release-checks start only once e2e-build is
 # done, when the quick jobs have ended: at 78 the most running at once was
 # 56 (run 44331739408, November 2026). The queue builds two entries at
@@ -265,8 +267,18 @@ jobs:
       # it.
       fail-fast: false
       matrix:
+        # Core's page tests first (vite.pages.config.ts, shards 28 to 33 of
+        # today's split): the slowest shards, and GitHub hands out runners
+        # roughly in this order. Beside another run they started late and
+        # ended the run (December 2026). Only the order: every shard runs.
         shard:
           [
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
             1,
             2,
             3,
@@ -294,12 +306,6 @@ jobs:
             25,
             26,
             27,
-            28,
-            29,
-            30,
-            31,
-            32,
-            33,
             34,
             35,
             36,
@@ -772,7 +778,7 @@ jobs:
   # them, so `--shard` alone splits nothing: GRASP_E2E_PART picks the part.
   # The parallel part's Chromium tests run in parts, each the tests
   # scripts/e2e-parts.ts gives it by their times (scripts/e2e-durations.json),
-  # test by test; its Firefox and WebKit tests in a part of their own; the
+  # test by test; its Firefox and WebKit tests in a part each; the
   # Brain found by meaning, the interviews and the journeys each on a
   # stack of its own; and the other serial projects in turn on one more
   # (`serial`). Five parallel parts: by their recorded times each holds
@@ -787,9 +793,8 @@ jobs:
   # On the runner itself, with Chromium's headless shell from e2e-build's
   # cache: the runner's image has the system packages Chromium needs.
   # Playwright's image took 28 s to start, and its own install 31 s, as the
-  # install cache lives elsewhere in it (November 2026). Firefox and WebKit
-  # need packages the runner lacks: their part caches them
-  # (e2e-browsers, below).
+  # install cache lives elsewhere in it (November 2026). Firefox needs
+  # packages the runner lacks: its part caches them (e2e-browsers, below).
   e2e:
     name: e2e (${{ matrix.part }})
     needs: e2e-build
@@ -876,6 +881,8 @@ jobs:
           path: ${{ runner.temp }}/e2e-results.json
           if-no-files-found: ignore
           retention-days: 14
+      - if: always()
+        uses: ./.github/actions/failed-pages
       # A failing test is retried with a trace (playwright.config.ts): keep it,
       # for a test that passed only when retried too, which passes the job:
       # kept only on failure, a flaky test's trace was lost with the runner.
@@ -890,29 +897,35 @@ jobs:
 
   # The parallel part's Firefox and WebKit tests (playwright.config.ts's
   # browser policy tests), a part each, on the stack e2e-build built, on
-  # the runner as e2e's parts. Each browser's build is cached by
-  # Playwright's version, and the system packages it needs beyond the
-  # runner's image as the .deb files apt fetched, by the image's version:
-  # installing them from the Ubuntu mirror took up to 12 minutes when it
-  # was slow (October 2026, GRA-1016), and Playwright's image, which has
-  # them, took 55 s to start and install in (November 2026). When and why
-  # as e2e, above.
+  # the runner as e2e's parts. WebKit's on a Mac, where it keeps an App's
+  # cookie as Safari does (e2e/app-frames.ts): on Linux no App's frame
+  # opens in it, which is what nearly all these tests open. In the nightly
+  # run and by hand alone, so no merge waits for a Mac. Each browser's
+  # build is cached by Playwright's version, and the system packages
+  # Firefox needs beyond the runner's image as the .deb files apt fetched,
+  # by the image's version: installing them from the Ubuntu mirror took up
+  # to 12 minutes when it was slow (October 2026, GRA-1016), and
+  # Playwright's image, which has them, took 55 s to start and install in
+  # (November 2026). When and why otherwise as e2e, above.
   e2e-browsers:
     name: e2e (${{ matrix.browser }})
     needs: e2e-build
     if: contains(fromJSON('["merge_group", "workflow_dispatch", "schedule"]'), github.event_name)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ matrix.browser == 'webkit' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: ${{ matrix.browser == 'webkit' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox, webkit]
+        browser: ${{ fromJSON(github.event_name == 'merge_group' && '["firefox"]' || '["firefox", "webkit"]') }}
     env:
       BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # `timeout`, which the setup runs and a Mac lacks.
+      - if: runner.os == 'macOS'
+        run: brew install --quiet coreutils
       - uses: ./.github/actions/setup
       - id: playwright
         uses: ./.github/actions/playwright-browser
@@ -920,10 +933,12 @@ jobs:
           browser: ${{ matrix.browser }}
           save: true
       - id: image
+        if: runner.os == 'Linux'
         run: echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
       # An older image's files when this one's are missing: most of what
       # apt needs, and it fetches the rest.
       - id: debs
+        if: runner.os == 'Linux'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/playwright-debs
@@ -933,7 +948,8 @@ jobs:
       # they lack, and keeps what it fetched. Kept for the cache: only the
       # files of the packages now installed, at the versions installed, so
       # an older image's files don't pile up in it.
-      - run: |
+      - if: runner.os == 'Linux'
+        run: |
           shopt -s nullglob
           mkdir -p ~/playwright-debs
           echo 'Binary::apt-get::APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99-keep-downloads > /dev/null
@@ -962,7 +978,7 @@ jobs:
           done
         env:
           EXACT_CACHE: ${{ steps.debs.outputs.cache-hit }}
-      - if: steps.debs.outputs.cache-hit != 'true'
+      - if: runner.os == 'Linux' && steps.debs.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/playwright-debs
@@ -982,6 +998,8 @@ jobs:
           path: ${{ runner.temp }}/e2e-results.json
           if-no-files-found: ignore
           retention-days: 14
+      - if: always()
+        uses: ./.github/actions/failed-pages
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -1012,6 +1030,8 @@ jobs:
           wasm: false
       - uses: ./.github/actions/playwright-browser
       - run: node_modules/.bin/playwright test -c playwright.admin.config.ts
+      - if: always()
+        uses: ./.github/actions/failed-pages
       # A failing journey keeps its trace (playwright.admin.config.ts).
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -1239,6 +1259,9 @@ jobs:
   deploy-platform:
     name: deploy-platform
     if: github.event_name == 'push'
+    permissions:
+      contents: read
+      deployments: read
     uses: ./.github/workflows/deploy-platform.yml
     # A called workflow sees only the secrets its caller hands it, the
     # staging environment's OP_SERVICE_ACCOUNT_TOKEN included.
@@ -1352,9 +1375,9 @@ jobs:
   publish-release:
     name: publish-release
     needs: [release, deploy-platform, release-as-tested]
-    # Only for main's head, together with its platform deploy: a push main
-    # has moved past publishes nothing, and the newer push's release carries
-    # its changes (Deploy platform's `current`).
+    # Only together with its platform deploy: a push older than what staging
+    # was given publishes nothing, and the newer one's release carries its
+    # changes (Deploy platform's `current`).
     if: github.event_name == 'push' && needs.deploy-platform.outputs.current == 'true'
     # It holds the staging 1Password token: GitHub-hosted runners only, so
     # no secret leaves GitHub's machines.
@@ -1363,6 +1386,7 @@ jobs:
     environment: staging
     permissions:
       contents: read
+      deployments: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1390,14 +1414,14 @@ jobs:
           required: R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
       # Published under the month's next id (`YY.MM.N`, from the bucket;
       # @grasp-os/shared/release-id): only the manifest's id changes from
-      # the release job's bundle, never a blob. Only while the commit is
-      # still main's head, asked here, not taken from Deploy platform's
+      # the release job's bundle, never a blob. Only while staging was given
+      # no newer commit, asked here, not taken from Deploy platform's
       # `current`: "Re-run failed jobs" keeps the outputs of the jobs it
-      # doesn't re-run, so a re-run of a push main has moved past would
-      # publish an older commit under a newer id.
+      # doesn't re-run, so a re-run of an older push would publish an older
+      # commit under a newer id.
       - run: |
           set -euo pipefail
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          head=$(bash scripts/newest-on-staging.sh)
           node scripts/release/upload-release.ts --release release-out --assign-id --head "$head"
         env:
           GH_TOKEN: ${{ github.token }}
