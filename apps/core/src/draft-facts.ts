@@ -366,24 +366,29 @@ const saysDone = new RegExp(
     String.raw`(?:I|we)(?:['’]ve| have)?(?:\s+(?:just|already|now|also|successfully|fully)){0,2}\s+(?:refunded|credited|issued|processed|paid|sent|shipped|emailed|booked|scheduled|cancell?ed|changed|updated|added|ordered|reserved|registered|transferred|moved|created|fixed|arranged)`,
     String.raw`(?:ik heb|heb ik|we hebben|wij hebben|hebben we|hebben wij)${between}[\s,]+(?:terugbetaald|teruggestort|teruggeboekt|betaald|overgemaakt|verstuurd|verzonden|opgestuurd|gestuurd|gemaild|opgezegd|geboekt|ingepland|geannuleerd|gewijzigd|aangepast|toegevoegd|besteld|gereserveerd|ingeschreven|verplaatst|geregeld|aangemaakt)`,
     String.raw`(?:ich habe|habe ich|wir haben|haben wir)${between}[\s,]+(?:erstattet|zurückerstattet|zurückgezahlt|bezahlt|überwiesen|gesendet|versendet|geschickt|verschickt|gekündigt|gebucht|eingeplant|storniert|geändert|angepasst|hinzugefügt|bestellt|reserviert|angemeldet|verschoben|erledigt|angelegt)`,
-    String.raw`(?:he|hemos)\s+(?:devuelto|reembolsado|pagado|transferido|enviado|reservado|programado|cancelado|cambiado|modificado|añadido|pedido|registrado|movido|arreglado|creado)`,
+    String.raw`(?<!(?<!\p{L})(?:no|nunca|tampoco)(?:\s+\p{L}+){0,2}\s+)(?:he|hemos)\s+(?:devuelto|reembolsado|pagado|transferido|enviado|reservado|programado|cancelado|cambiado|modificado|añadido|pedido|registrado|movido|arreglado|creado)`,
     String.raw`(?:j['’]ai|nous avons)(?:\s+(?:déjà|bien|aussi))?\s+(?:remboursé|payé|viré|envoyé|réservé|planifié|annulé|changé|modifié|ajouté|commandé|inscrit|déplacé|réglé|créé)`,
   ]
     .map((language) => String.raw`(?<!\p{L})(?:${language})(?!\p{L})`)
     .join("|"),
-  "iu"
+  "giu"
 );
+
+const deedOf = (said: string): string | undefined => {
+  const word = said.split(/\s/u).at(-1)?.toLowerCase();
+  return word === "cancelled" ? "canceled" : word;
+};
 
 /** The sentences of `text` that say so, each with its word for what was done. */
 const claimsIn = (text: string) =>
   seen(text)
     .split(/(?<=[.!?])\s+|\n+/u)
-    .flatMap((sentence) => {
-      const said = saysDone.exec(sentence)?.[0];
-      return said === undefined
-        ? []
-        : [{ sentence, deed: said.split(/\s/u).at(-1)?.toLowerCase() }];
-    });
+    .flatMap((sentence) =>
+      [...sentence.matchAll(saysDone)].map(([said]) => ({
+        sentence,
+        deed: deedOf(said),
+      }))
+    );
 
 /**
  * Asks whether it was done, or makes it a condition: that says of nothing that
@@ -524,8 +529,8 @@ export const unfoundedIn = (
   // days" the other. Where the company itself says that the same was done
   // ("Tell her I refunded the €45"), all but that small number does count.
   const asked = knownIn([...mail, ...files]);
-  // Of its files only the days: a list of any length holds every number.
-  const askedDays = new Set([...knownIn(mail), ...files.flatMap(daysIn)]);
+  // Only actual dates in the mail or its files count as asked days, not quantities or times.
+  const askedDays = new Set([...mail, ...files].flatMap(daysIn));
   const days = new Set([...ours, ...app].flatMap(daysIn));
   const provesDay = (day: string) => days.has(day) && !askedDays.has(day);
   const proves = (fact: Fact) =>
