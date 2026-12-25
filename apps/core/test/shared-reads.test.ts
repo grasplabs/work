@@ -360,6 +360,7 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
     const memberRows = await listedFor(member.api);
     const listed = await admin.api.connections.list();
     const memberListed = await member.api.connections.list();
+    const outsiderListed = await outsider.api.connections.list();
 
     expect({
       member: memberRows.map(({ lastReadAt, ...row }) => ({
@@ -373,6 +374,13 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
       outsider: await listedFor(outsider.api),
       admin: await listedFor(admin.api),
       keepsReads: listed.find(({ id }) => id === connectionId)?.keepsReads,
+      // Only a person whose audience holds the shared connection gets inAudience.
+      inAudience: {
+        member: memberListed.find(({ id }) => id === connectionId)?.inAudience,
+        outsider: outsiderListed.find(({ id }) => id === connectionId)
+          ?.inAudience,
+        admin: listed.find(({ id }) => id === connectionId)?.inAudience,
+      },
       // Said to admins alone: a member, in its audience or not, isn't told.
       memberKeepsReads: memberListed
         .filter(({ id }) => id === connectionId)
@@ -391,6 +399,11 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
       outsider: [],
       admin: [],
       keepsReads: true,
+      inAudience: {
+        member: true,
+        outsider: undefined,
+        admin: undefined,
+      },
       memberKeepsReads: [false],
     });
   });

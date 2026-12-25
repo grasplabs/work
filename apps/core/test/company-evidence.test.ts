@@ -8,7 +8,7 @@ import type { NewMemory } from "@grasp-os/brain/contract";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   addSource,
@@ -22,6 +22,7 @@ import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import {
   checkCompanyEvidence,
   readCompanyEvidence,
+  toldOf,
   verifyCompanyEvidence,
 } from "../src/company-evidence.ts";
 import type { Evidence } from "../src/company-evidence.ts";
@@ -35,6 +36,7 @@ import {
 import { killStore } from "./brain-store-copy.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection } from "./mail-connection.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
 const idp = mockIdp();
@@ -160,6 +162,107 @@ describe("company evidence", () => {
       state: "current",
       evidence,
     });
+  });
+
+  it("finds only what was known at a moment and still stands", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const kept = await add("Rhodonite ships on Monday.");
+    const replaced = await add("Rhodonite costs €20.");
+    const added = Date.now();
+    await vi.waitUntil(() => Date.now() > added);
+    const asOf = new Date();
+    await vi.waitUntil(() => Date.now() > asOf.getTime());
+    await add("Rhodonite costs €25.", everyone, replaced.source);
+    await add("Rhodonite comes in blue.");
+    const then = await readCompanyEvidence(env, userId, "Rhodonite", {
+      asOf,
+    });
+    expect(then.map(({ text }) => text)).toStrictEqual([
+      "Rhodonite ships on Monday.",
+    ]);
+    expect(then[0]?.pin).toMatchObject({ source: kept });
+    await expect(stateOf(userId, then)).resolves.toBe("current");
+  });
+
+  it("finds what a mail asks last, after all that a search counts, however it is written", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const answer = "A rattling grinder usually has a stone between its discs.";
+    await add(answer);
+    await Promise.all(
+      Array.from(
+        { length: recallLimit },
+        async (_, i) => await add(`Harbour stairs, machines, driver ${i}`)
+      )
+    );
+    const said = [
+      "Last week your driver carried both machines up the narrow stairs of our new branch near the harbour",
+      "Everybody there loves the coffee, and Louise made cappuccinos the same afternoon",
+      "One more thing: the old grinder keeps rattling",
+    ];
+    const found = await Promise.all(
+      [". ", ", "].map(async (then) => await read(userId, said.join(then)))
+    );
+    // What the first words find stays, and nothing is given twice.
+    expect(
+      found.map((evidence) => evidence.map(({ text }) => text).toSorted())
+    ).toStrictEqual(
+      found.map(() => [
+        answer,
+        ...Array.from(
+          { length: recallLimit },
+          (_, i) => `Harbour stairs, machines, driver ${i}`
+        ),
+      ])
+    );
+  });
+
+  it("gives no part of a passage beside the whole, and asks the embedder once, however long the mail", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const guide = Array.from(
+      { length: 36 },
+      (_, i) => `The grinder keeps rattling at setting ${i}.`
+    ).join(" ");
+    await Promise.all(
+      [1, 2, 3, 4, 5, 6].map(async (i) => await add(`Guide ${i}. ${guide}`))
+    );
+    let embedded = 0;
+    let outcomes = 0;
+    const host = {
+      ...env,
+      EMBEDDER: namespaceFailing(env.EMBEDDER, "embedMany", () => {
+        embedded += 1;
+        return false;
+      }),
+      BRAIN_STORE: namespaceFailing(
+        env.BRAIN_STORE,
+        "noteRecallOutcome",
+        () => {
+          outcomes += 1;
+          return false;
+        }
+      ),
+    };
+    const found = await readCompanyEvidence(
+      host,
+      userId,
+      [
+        "The grinder keeps rattling.",
+        "Hello, thank you for the friendly visit last week, the team enjoyed the tasting and the barista explained everything clearly.",
+        "Our branch in Utrecht opens on Monday and we expect around sixty guests every morning.",
+        "The espresso machine arrived, but its steam pipe leaks a little and the drip tray was missing from the box.",
+        "Could you tell me when a mechanic can visit, and whether the warranty covers the pipe?",
+        "Besides that, Louise wants to order decaf beans in bigger bags, preferably organic, delivered before Christmas.",
+        "What would a monthly subscription cost for twenty kilos, and can invoices be sent to our bookkeeper in Amersfoort instead?",
+        "Finally, the old grinder keeps rattling whenever somebody uses the coarse setting.",
+        "Is that dangerous, and should we stop using it until your colleague has inspected it properly?",
+      ].join(" ")
+    );
+    const places = found.map(({ pin: { source, position } }) =>
+      JSON.stringify([source, position])
+    );
+    expect(places.length).toBeGreaterThanOrEqual(3);
+    expect(places).toStrictEqual([...new Set(places)]);
+    expect({ embedded, outcomes }).toStrictEqual({ embedded: 1, outcomes: 1 });
   });
 
   it("distinguishes a read failure from a newer version and permanent erasure", async () => {
@@ -290,6 +393,187 @@ describe("company evidence", () => {
     });
     const evidence = await read(userId, "Borealis");
     expect(evidence.filter(({ pin }) => pin.contested)).toHaveLength(2);
+    await expect(check(userId, evidence)).resolves.toStrictEqual({
+      state: "current",
+      evidence,
+    });
+  });
+
+  it("strips invisible characters before choosing a title, and leaves an empty name out", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const unseen = "\u{E0070}\u{E0061}\u{E0079}\u200B";
+    await add(
+      `${unseen}\nKunzite price${unseen} list\nKunzite costs${unseen} €30.`
+    );
+    await saveStatus(`Kunzite${unseen}`, "Renewing", {
+      kind: "writer",
+      writer: "crm",
+    });
+    await sharedStore().addMemories({
+      reader,
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [{ key: "customer", kind: "customer", names: [unseen] }],
+      memories: [
+        {
+          about: "customer",
+          type: "fact",
+          statement: "Kunzite invisible name fact",
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: "crm" },
+        },
+      ],
+    });
+    const evidence = await read(userId, "Kunzite");
+
+    expect(
+      evidence.map(({ title, about, text }) => ({ title, about, text }))
+    ).toStrictEqual(
+      expect.arrayContaining([
+        {
+          title: "Kunzite price list",
+          about: undefined,
+          text: " Kunzite price list Kunzite costs €30.",
+        },
+        {
+          title: undefined,
+          about: "Kunzite",
+          text: "Kunzite is Renewing",
+        },
+        {
+          title: undefined,
+          about: undefined,
+          text: "Kunzite invisible name fact",
+        },
+      ])
+    );
+    const hiddenName = evidence.find(
+      ({ text }) => text === "Kunzite invisible name fact"
+    );
+    expect(hiddenName && toldOf(hiddenName).about).toBeNull();
+    // Read again by its pin: the digest is of the text as it was added.
+    await expect(check(userId, evidence)).resolves.toStrictEqual({
+      state: "current",
+      evidence,
+    });
+  });
+
+  it("never carries an outsider's name onto a company fact about the same subject", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { id: connectionId } = await appConnection([], [], {
+      audience: "everyone",
+    });
+    const mail = await add(
+      "Sphene gets a special discount.",
+      { kind: "connection", connectionId },
+      { producer: "connected", id: `${connectionId}/${crypto.randomUUID()}` }
+    );
+    const email = {
+      type: "email" as const,
+      value: `sphene-${crypto.randomUUID()}@example.test`,
+    };
+    const outside = await sharedStore().addMemories({
+      reader,
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [
+        {
+          key: "customer",
+          kind: "customer",
+          names: ["Outsider Alias"],
+          identifiers: [email],
+        },
+      ],
+      memories: [
+        {
+          about: "customer",
+          type: "fact",
+          statement: "Sphene asked for a special discount",
+          speaker: { kind: "outside" },
+          basis: {
+            kind: "source",
+            source: sourceKeyOf(mail.source),
+            version: mail.version,
+            quote: "special discount",
+          },
+        },
+      ],
+    });
+    await sharedStore().addMemories({
+      reader: {
+        person: null,
+        groups: ["company", `connection:${connectionId}`],
+      },
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [
+        {
+          key: "customer",
+          id: outside.entities.customer,
+          kind: "customer",
+          names: [],
+        },
+      ],
+      memories: [
+        {
+          about: "customer",
+          type: "fact",
+          statement: "Sphene standard terms apply",
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: "crm" },
+        },
+      ],
+    });
+    await sharedStore().addMemories({
+      reader,
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [
+        {
+          key: "customer",
+          kind: "customer",
+          names: ["Sphene BV"],
+          identifiers: [email],
+        },
+      ],
+      memories: [
+        {
+          about: "customer",
+          type: "fact",
+          statement: "Sphene pays within 30 days",
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: "crm" },
+        },
+      ],
+    });
+
+    const evidence = await read(userId, "Sphene");
+    const memories = evidence
+      .filter(({ pin }) => pin.kind === "memory")
+      .map(toldOf);
+
+    expect(memories).toStrictEqual(
+      expect.arrayContaining([
+        {
+          about: "Outsider Alias",
+          outside: true,
+          contested: false,
+          text: "Sphene asked for a special discount",
+        },
+        {
+          about: null,
+          outside: false,
+          contested: false,
+          text: "Sphene standard terms apply",
+        },
+        {
+          about: "Sphene BV",
+          outside: false,
+          contested: false,
+          text: "Sphene pays within 30 days",
+        },
+      ])
+    );
     await expect(check(userId, evidence)).resolves.toStrictEqual({
       state: "current",
       evidence,

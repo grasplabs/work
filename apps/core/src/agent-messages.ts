@@ -29,9 +29,19 @@ export const proposeAddMcpName = "proposeAddMcp";
  */
 export const proposeConnectAppName = "proposeConnectApp";
 
+/** The tool that reads several of the chat's files, each by itself (agent-read-alone.ts). */
+export const readAloneName = "readAlone";
+
 /** The tools of a Soul's chat for its person's routines with it (chat-routines.ts). */
 export const listRoutinesName = "listRoutines";
 export const proposeRoutineName = "proposeRoutine";
+/** And the tool of a routine's own turn, for what it answered the time before. */
+export const answerBeforeName = "answerBefore";
+
+/** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts). */
+export const askSoulName = "askSoul";
+/** The tool by which a Soul proposes what to keep for its replies (chat-teammate-notes.ts). */
+export const proposeNoteName = "proposeNote";
 
 /**
  * The tool by which a turn in Plan mode writes its plan of a change to an
@@ -41,10 +51,20 @@ export const proposeRoutineName = "proposeRoutine";
 export const writeAppPlanName = "writeAppPlan";
 
 /**
+ * The tools of work that takes a while (agent-task.ts): the steps it
+ * shows as it does them, and the document it ends in.
+ */
+export const showStepsName = "showSteps";
+export const writeDocumentName = "writeDocument";
+
+/**
  * The tool that proposes a Soul (agent-propose-soul.ts): the chat shows its
  * call as a card with a yes, never as a line.
  */
 export const proposeSoulName = "proposeSoul";
+
+/** Has a Soul answer a mail pasted in its chat (chat-teammate-tools.ts). */
+export const teammateWriteName = "teammateWrite";
 
 /**
  * The agent's tools for what it does most (agent-tools.ts) and its docs
@@ -59,6 +79,7 @@ export const dedicatedToolNames = [
   "searchFiles",
   "searchBrain",
   "webSearch",
+  "openPage",
   "connectionsList",
   "connectionsSearch",
   "connectionsDescribe",
@@ -68,10 +89,15 @@ export const dedicatedToolNames = [
   "editWorkflow",
   "searchDocs",
   "readDocs",
+  readAloneName,
   "teammateDesk",
   "teammateDraft",
+  teammateWriteName,
   listRoutinesName,
   proposeRoutineName,
+  answerBeforeName,
+  askSoulName,
+  proposeNoteName,
   rememberName,
   proposeAddMcpName,
   proposeConnectAppName,

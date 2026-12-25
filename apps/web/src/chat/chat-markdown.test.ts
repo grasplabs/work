@@ -321,6 +321,127 @@ describe(chatMarkdown, () => {
       ].join("\n\n")
     );
   });
+
+  it("includes each answer's written documents in place, with latest revisions and expanded citations", () => {
+    const exported = chatMarkdown({
+      title: "Suppliers",
+      messages: [
+        asked(1, "Compare them."),
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [
+            {
+              callId: "s1",
+              tool: "webSearch",
+              input: { queries: ["suppliers"] },
+              codeBefore: 0,
+            },
+          ],
+          end: "done",
+          calls: true,
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "s1",
+          text: "ok",
+          failed: false,
+          at,
+          webSources: [
+            {
+              title: "Supplier C",
+              url: "https://supplier-c.example/prices",
+              host: "supplier-c.example",
+              id: "w1",
+            },
+          ],
+        },
+        {
+          id: 4,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [],
+          documents: [
+            {
+              callId: "d1",
+              title: "Suppliers compared",
+              markdown: "# Suppliers compared\n\nDraft.",
+            },
+          ],
+          end: "done",
+          calls: true,
+          at,
+        },
+        {
+          id: 5,
+          role: "result",
+          callId: "d1",
+          text: "Written.",
+          failed: false,
+          at,
+        },
+        {
+          id: 6,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [],
+          documents: [
+            {
+              callId: "d2",
+              title: "Suppliers compared",
+              markdown: "# Suppliers compared\n\nC is cheapest [1](w1).",
+            },
+            {
+              callId: "d3",
+              title: "Refused draft",
+              markdown: "Should not appear.",
+            },
+          ],
+          end: "done",
+          calls: true,
+          at,
+        },
+        {
+          id: 7,
+          role: "result",
+          callId: "d2",
+          text: "Written.",
+          failed: false,
+          at,
+        },
+        {
+          id: 8,
+          role: "result",
+          callId: "d3",
+          text: "Refused.",
+          failed: true,
+          at,
+        },
+        answered(9, "Take C."),
+        asked(10, "Thanks."),
+        answered(11, "You're welcome."),
+      ],
+      provenance: none,
+      names: new Map(),
+      i18n,
+    });
+
+    expect(exported).toBe(
+      [
+        "# Suppliers",
+        "**You:**\n\nCompare them.",
+        "**Grasp:**\n\nTake C.\n\n## Suppliers compared\n\nC is cheapest [1](https://supplier-c.example/prices).",
+        "**You:**\n\nThanks.",
+        "**Grasp:**\n\nYou're welcome.",
+      ].join("\n\n")
+    );
+  });
 });
 
 describe(plainText, () => {

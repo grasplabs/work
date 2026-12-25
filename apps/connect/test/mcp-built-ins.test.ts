@@ -694,11 +694,16 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     await disconnect(
       {
         ...env,
-        DB: racingRead(/from "connection_tokens"/iu, async () => {
-          moved = true;
-          await startLinear("linear", someone());
-          await connectLinear("linear", anna, "personal", linearItself);
-        }),
+        DB: racingRead(
+          /from "connection_tokens"/iu,
+          async () => {
+            moved = true;
+            await startLinear("linear", someone());
+            await connectLinear("linear", anna, "personal", linearItself);
+          },
+          // The first read only notes which tokens it is about to revoke.
+          { skip: 1 }
+        ),
       },
       { person: anna, connectionId: annas }
     );
