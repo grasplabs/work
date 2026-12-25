@@ -115,6 +115,7 @@ import type { FileHolder, FileReader } from "./file-host.ts";
 import { liveRuns } from "./live-runs.ts";
 import {
   assertTimeout,
+  attemptsExhausted,
   backoffMs,
   consumerFor,
   defaultBudgetMs,
@@ -4965,7 +4966,7 @@ export class StoreHost {
               undeliverable:
                 consumer === undefined
                   ? "outbox.no_consumer"
-                  : "outbox.attempts_exhausted",
+                  : attemptsExhausted,
             }
           : {
               attempts: failed,

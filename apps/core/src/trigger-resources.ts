@@ -322,6 +322,22 @@ const requireMappingFits = (
 };
 
 /**
+ * `input`, a trigger's mapping, as it is kept: canonical JSON, once it fits
+ * the input of `workflow`'s live version (`requireMappingFits`). Before the
+ * first is published it may name inputs the draft has yet to have.
+ */
+const mappingFor = async (
+  env: Env,
+  workflow: TriggerWorkflow,
+  input: InputMapping
+): Promise<string> => {
+  if (workflow.currentVersion !== null) {
+    requireMappingFits(await inputDescriptorOf(env, workflow), input);
+  }
+  return canonicalJson(input);
+};
+
+/**
  * Checks that `principal` may have a connector trigger hear connection
  * `connectionId`: it exists in connect, isn't disconnected, and, if
  * personal, is their own, whom the trigger's runs act for. One that
@@ -369,6 +385,7 @@ const fitsPart = (
 const connectorFieldsOf = async (
   env: Env,
   { connection, event, input }: ConnectorTriggerConfig,
+  workflow: TriggerWorkflow,
   principal: string
 ): Promise<KindFields> => {
   await requireUsableConnection(env, connection.connectionId, principal);
@@ -404,7 +421,7 @@ const connectorFieldsOf = async (
     eventDescription: heard.description,
     connectionId: connection.connectionId,
     connectionResource: connection.resource ?? null,
-    inputMapping: canonicalJson(input),
+    inputMapping: await mappingFor(env, workflow, input),
   };
 };
 
@@ -477,7 +494,12 @@ const kindFieldsOf = async (
   switch (created.kind) {
     case "connector": {
       return {
-        fields: await connectorFieldsOf(env, created.config, principal),
+        fields: await connectorFieldsOf(
+          env,
+          created.config,
+          workflow,
+          principal
+        ),
       };
     }
     case "webhook": {
@@ -488,7 +510,7 @@ const kindFieldsOf = async (
       return {
         fields: {
           ...noKindFields,
-          inputMapping: canonicalJson(input),
+          inputMapping: await mappingFor(env, workflow, input),
           label: name ?? null,
         },
       };
@@ -638,7 +660,9 @@ const creationRefusal = (error: unknown): unknown => {
  * admin grants it its event's read on its connection, which it asks for
  * beside it. A person has at most the quota limits'
  * `triggerResourcesPerPerson` live triggers (`workflow.trigger_limit`),
- * counted in the insert; the workflow must be live as it lands. One a
+ * counted in the insert; the workflow must be live as it lands. Its mapping
+ * must fit the version live as it is asked for (`mappingFor`): a publish
+ * meanwhile leaves what one right after would. One a
  * Grasp staff member adds runs as them while the organization lets staff
  * in (each start checks it), its runs on record as staff.
  */
@@ -1293,9 +1317,7 @@ const configIn = <T extends z.ZodType>(
  * mapping, or an email trigger's name. What a grant of the trigger names
  * must be as it is (a connector trigger's connection, part and event; a
  * webhook trigger's source and type): another needs a trigger, and an
- * approval, of its own. A mapping must fit the input of the version live;
- * before the first is published it may name inputs the draft has yet to
- * have.
+ * approval, of its own.
  */
 const changedFieldsOf = async (
   env: Env,
@@ -1304,12 +1326,6 @@ const changedFieldsOf = async (
   config: unknown,
   now: Date
 ): Promise<{ fields: Partial<KindFields>; firstAt?: Date }> => {
-  const mappingOf = async (input: InputMapping): Promise<string> => {
-    if (workflow.currentVersion !== null) {
-      requireMappingFits(await inputDescriptorOf(env, workflow), input);
-    }
-    return canonicalJson(input);
-  };
   switch (row.kind) {
     case "connector": {
       const { connection, event, input } = configIn(
@@ -1325,7 +1341,9 @@ const changedFieldsOf = async (
           "config: A trigger keeps its connection and event. Add another trigger for a different one."
         );
       }
-      return { fields: { inputMapping: await mappingOf(input) } };
+      return {
+        fields: { inputMapping: await mappingFor(env, workflow, input) },
+      };
     }
     case "webhook": {
       const { source, type } = configIn(webhookTriggerConfigSchema, config);
@@ -1339,7 +1357,10 @@ const changedFieldsOf = async (
     case "email": {
       const { input, name } = configIn(emailTriggerConfigSchema, config);
       return {
-        fields: { inputMapping: await mappingOf(input), label: name ?? null },
+        fields: {
+          inputMapping: await mappingFor(env, workflow, input),
+          label: name ?? null,
+        },
       };
     }
     case "schedule": {
