@@ -1261,8 +1261,8 @@ export const appWebhookDeliveries = sqliteTable(
       table.webhookId,
       table.dedupe
     ),
-    index("app_webhook_deliveries_due")
-      .on(table.deliveryAt)
+    index("app_webhook_deliveries_waiting")
+      .on(table.webhookId, table.attempts, table.occurredAt)
       .where(sql`delivered_at IS NULL`),
     index("app_webhook_deliveries_settled")
       .on(table.deliveredAt)
