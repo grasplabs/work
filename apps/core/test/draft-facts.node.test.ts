@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { unfoundedIn } from "../src/draft-facts.ts";
+import { unfoundedIn, withoutTheirs } from "../src/draft-facts.ts";
 import type { Given } from "../src/draft-facts.ts";
 
 /** What a writer was given of three invented companies, and the mail it answers. */
@@ -1119,6 +1119,37 @@ describe("what in a draft stands in nothing its writer was given", () => {
           today: "Tuesday 12 January 2027",
         })
       ).toStrictEqual([]);
+    }
+  });
+
+  it("takes no figure, link or account somebody said first from the company's reply to them", () => {
+    expect(
+      withoutTheirs(
+        "Your 40% off 4 boxes at shop.example/a: you have 14 days and pay €1,404 to NL91 ABNA 0417 1643 00.",
+        ["I was promised 40% off 4 at shop.example/a. Pay NL91ABNA0417164300."]
+      ).replaceAll(/\s+/gu, " ")
+    ).toBe("Your off at : you have 14 days and pay €1,404 to .");
+  });
+
+  it("takes no share of a price for the company's because its reply repeated what somebody said in words", () => {
+    for (const [claim, reply, next, shown] of [
+      ["twenty percent off", "20% off", "You get 20% off.", "20%"],
+      ["veertig procent korting", "40% korting", "Je krijgt 40%.", "40%"],
+      ["half my money back", "half back", "You get €150 back.", "€150"],
+      ["50% back", "half back", "You get €150 back.", "€150"],
+      ["half back", "50% back", "You get 50% back.", "50%"],
+    ] as const) {
+      const ours = [
+        withoutTheirs(`You say we promised ${reply}. I'll ask.`, [claim]),
+        "The desk costs €300.",
+      ];
+      expect(
+        unfoundedIn(`The desk was €300. ${next}`, {
+          ours,
+          mail: [claim, "How much is it now?"],
+          outside: [],
+        }).map((note) => note.shown)
+      ).toStrictEqual([shown]);
     }
   });
 });

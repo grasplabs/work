@@ -88,6 +88,7 @@ import {
 } from "./teammate-tries.ts";
 import type { Hold } from "./teammate-tries.ts";
 import type {
+  Earlier,
   previews,
   Proof,
   Reference,
@@ -96,7 +97,7 @@ import type {
 
 // These columns are written only after validating the corresponding model result
 // or bounded extraction. The SQLite schema also enforces JSON validity.
-const stored = <T extends Proof | Reference[] | Reason[] | Taught>(
+const stored = <T extends Proof | Reference[] | Reason[] | string[] | Taught>(
   text: string,
   shape: T extends unknown[] ? "array" : "object"
 ): T =>
@@ -232,9 +233,14 @@ const unwritten = {
 };
 const proofOf = ({ proof }: Draft): Proof | null =>
   proof === null ? null : stored<Proof>(proof, "object");
-/** Whose access found what is in the text of `proof`: erasing one of them takes it. */
-const behind = (proof: Proof | null): string[] =>
-  proof === null ? [] : [proof.reader, ...(proof.readers ?? [])];
+/** Those whose access or words are in what was written: it goes once one of them is erased. */
+const behind = (proof: Proof | null) =>
+  proof ? [proof.reader, ...(proof.readers ?? [])] : [];
+/** All that has to stand for what was written to stand. */
+const restsOf = (proof: Proof | null) => [
+  ...(proof?.pins ?? []),
+  ...(proof?.rests ?? []),
+];
 /**
  * `draft` without what was written, for whoever may not read what it was
  * written from. It stays stored, for whoever may.
@@ -264,8 +270,8 @@ const requireRedraft = (card: Card | undefined, found: Check) => {
     refuse("unavailable");
   }
 };
-/** Whether whoever's access `draft` was written with is `gone`: what was written is, with them. */
-const ownerGone = (draft: Draft, gone: Gone) =>
+/** Whether whoever's access or words `draft` was written with is `gone`: what was written is, with them. */
+const sourceGone = (draft: Draft, gone: Gone) =>
   behind(proofOf(draft)).some((id) => gone.has(id));
 /** `draft` without its edit and its signature where whoever they are of is `gone`, as the clean-up leaves it. */
 const unedited = (draft: Draft, gone: Gone): Draft => {
@@ -335,7 +341,7 @@ const joined = `t.contact,t.contact_hash,t.subject,${audience},t.person_id parti
 // Never the request's files, up to 512 KB of text: who shows or writes from
 // them reads them (`#files`).
 const fields = `select d.*,m.suggest_times,m.body task,(select value->>'text' from json_each(m.files) where value->>'note') note,${joined}`;
-const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit','$.signature') mail,d.mail_due,d.decided_by,json_extract(d.proof,'$.reader') reader,${became} became,${joined}`;
+const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit','$.signature') mail,d.mail_due,d.decided_by,json_extract(d.proof,'$.reader') reader,json_extract(d.proof,'$.readers') readers,${became} became,${joined}`;
 /**
  * That the address, subject and request of a `summary` hold each word of a
  * JSON list between them, wherever each stands: "Jan Smit" is in
@@ -365,14 +371,23 @@ export type Summary = Parties &
     | "workflow"
   > & { became: Became | null; waiting: boolean; written: number };
 type SummaryRow = Omit<Summary, "waiting"> &
-  Record<string, SqlStorageValue> & { queued: number; reader: string | null };
+  Record<string, SqlStorageValue> & {
+    queued: number;
+    reader: string | null;
+    readers: string | null;
+  };
+/** `behind` of a listed draft. */
+const behindRow = ({ reader, readers }: SummaryRow) => [
+  reader,
+  ...(readers === null ? [] : stored<string[]>(readers, "array")),
+];
 /** What became of `row`, once anyone whose work it rests on is `gone`. */
 const becameOf = (row: SummaryRow, gone: Set<string | null>): Became | null => {
   if (row.became === null || row.became === "unwritten") {
     return row.became;
   }
   if (
-    gone.has(row.reader) ||
+    behindRow(row).some((id) => gone.has(id)) ||
     (gone.has(row.copied_by) &&
       row.state === "done" &&
       mailOf(row)?.state !== "sent")
@@ -479,6 +494,61 @@ export class Teammate extends CoreObject {
   #draft(id: string) {
     const [row] = this.#sql.exec<Draft>(`${fields} where d.id=?`, id).toArray();
     return row ?? refuse("not_found");
+  }
+  /**
+   * The newest that came in before `draft` for the same person at the same
+   * address, and what went out to them. What a workflow asked for is only in
+   * its own drafts, as not every reader may read its data. What its reviewer
+   * turned away tells nothing: it may be forged. What somebody asked for to
+   * their own address is a try, as one customer and then another, so it is
+   * given nothing and given to nobody. A reply that rests on what an app
+   * said that day is left out: it may say otherwise now, and not everyone
+   * may read it. Whoever is erased is left out, also before the clean-up ran.
+   */
+  async #earlier(draft: Draft): Promise<Earlier[]> {
+    if (draft.workflow === null && draft.participant === draft.author) {
+      return [];
+    }
+    const rows = this.#sql
+      .exec<Draft>(
+        `${fields} where t.contact_hash=? and t.person_id is ? and ((m.workflow is null and (t.person_id is null or t.person_id is not m.person_id)) or m.workflow=?) and d.state!='dismissed' and m.body not in ('',?) and d.created_at<? order by d.created_at desc limit 3`,
+        draft.contact_hash,
+        draft.participant,
+        draft.workflow,
+        draft.task,
+        draft.created_at
+      )
+      .toArray();
+    const whose = (row: Draft) => [editorOf(row), ...behind(proofOf(row))];
+    const gone = await this.#gone(
+      ...rows.flatMap((row) => [row.author, ...whose(row)])
+    );
+    return rows
+      .filter(({ author }) => !gone.has(author))
+      .map((row) => {
+        const out =
+          row.state === "done" &&
+          proofOf(row)?.found === undefined &&
+          !whose(row).some((id) => gone.has(id))
+            ? wentOut(row, proofOf(row)?.block ?? "")
+            : undefined;
+        return {
+          at: row.created_at,
+          subject: row.subject,
+          request: row.task,
+          claims: [
+            row.subject,
+            row.task,
+            ...this.#files(row).flatMap(({ added, name, text }) =>
+              added ? [] : [name, text]
+            ),
+          ],
+          reply: out?.text ?? null,
+          pins: out === undefined ? [] : restsOf(proofOf(row)),
+          author: row.author,
+          people: out === undefined ? [] : whose(row),
+        };
+      });
   }
   /** The files of the request a draft answers. */
   #files({ message_id }: Pick<Draft, "message_id">) {
@@ -694,7 +764,7 @@ export class Teammate extends CoreObject {
       task,
       files: this.#files(draft),
       found: proof.found,
-      pins: proof.pins,
+      pins: restsOf(proof),
       typed,
       written: messageOf({ ...draft, block: proof.block }).text,
       sent: out.text,
@@ -1345,7 +1415,7 @@ export class Teammate extends CoreObject {
     const book = this.#book();
     const kept =
       redraft?.keeps === true && draft.body !== null ? proofOf(draft) : null;
-    const authority = async () => {
+    const authority = async (wrote: (string | null)[]) => {
       // It holds that the owner, whom this is written for, may act too.
       const row = await live(
         this.env,
@@ -1353,7 +1423,7 @@ export class Teammate extends CoreObject {
         { teammateId },
         redraft ? "review" : "public",
         true,
-        { parties: draft, acting: true, wrote: behind(kept) }
+        { parties: draft, acting: true, wrote }
       );
       if (draft.audience === "outside" && row.outside_mail !== "review") {
         refuse("outside_off");
@@ -1362,7 +1432,7 @@ export class Teammate extends CoreObject {
     };
     let trigger: AuditActor = { type: "system" };
     try {
-      const row = await authority();
+      const row = await authority(behind(kept));
       const { owner_id: reader } = row;
       if (reader === null) {
         throw teammateErrors.create("teammate.no_owner");
@@ -1376,13 +1446,19 @@ export class Teammate extends CoreObject {
         throw teammateErrors.create("teammate.changed");
       }
       // What was written with the access of someone erased is no text to go on
-      // with. Erased while this is written: the next try starts without it.
+      // with, nor to be told of. Erased while this is written: the next try
+      // starts without it.
       const previous = row.gone.size === 0 ? kept : null;
+      const earlier = await this.#earlier(draft);
+      const told = [
+        ...behind(previous),
+        ...earlier.flatMap(({ author, people }) => [author, ...people]),
+      ];
       const address = draft.contact;
       const check = async () => {
-        const current = await authority();
+        const current = await authority(told);
         if (
-          (previous !== null && current.gone.size > 0) ||
+          current.gone.size > 0 ||
           current.owner_id !== reader ||
           current.role !== row.role ||
           !this.#underWay(draft, signal) ||
@@ -1417,6 +1493,7 @@ export class Teammate extends CoreObject {
         task: draft.task,
         audience: draft.audience,
         files: this.#files(draft),
+        earlier,
         suggestTimes: draft.suggest_times === 1,
         // A workflow that asks for a draft hands over what it found itself.
         lookUp:
@@ -1624,7 +1701,7 @@ export class Teammate extends CoreObject {
         JSON.stringify(ids)
       )
       .toArray()
-      .map(({ queued, reader: _reader, ...row }) => ({
+      .map(({ queued, reader: _reader, readers: _readers, ...row }) => ({
         ...row,
         waiting: this.#waiting({ state: row.state, queued }),
       }));
@@ -1686,7 +1763,9 @@ export class Teammate extends CoreObject {
         items.flatMap((row) => [row.author, row.copied_by, row.decided_by])
       ),
       key.state === "closed"
-        ? this.#gone(...items.flatMap((row) => [row.reader, row.copied_by]))
+        ? this.#gone(
+            ...items.flatMap((row) => [...behindRow(row), row.copied_by])
+          )
         : new Set<string | null>(),
       live(this.env, user, key, "review"),
     ]);
@@ -1811,7 +1890,7 @@ export class Teammate extends CoreObject {
         ...behind(proof),
         card.edit === undefined ? null : editorOf(shown)
       ),
-      pins: proof?.pins ?? [],
+      pins: restsOf(proof),
     };
   }
   /**
@@ -1951,7 +2030,7 @@ export class Teammate extends CoreObject {
     ]);
     const { stateOf } = await import("./company-evidence.ts");
     const { gone, found } = await this.#look(user, key, draft);
-    const left = ownerGone(draft, gone);
+    const left = sourceGone(draft, gone);
     const checked = stands === null ? null : stateOf([stands, found]);
     const state = left ? "erased" : checked;
     if (state === "unavailable") {
@@ -2005,13 +2084,13 @@ export class Teammate extends CoreObject {
       await import("./company-evidence.ts");
     if (!sources) {
       return {
-        state: await verifyCompanyEvidence(this.env, user, proof.pins),
+        state: await verifyCompanyEvidence(this.env, user, restsOf(proof)),
         from: noSources,
       };
     }
     const { skillShown } = await import("./teammate-skill.ts");
     const [{ state, evidence }, skill] = await Promise.all([
-      checkCompanyEvidence(this.env, user, proof.pins),
+      checkCompanyEvidence(this.env, user, proof.pins, proof.rests),
       skillShown(this.env, user, proof.skill),
     ]);
     return {
@@ -2075,7 +2154,7 @@ export class Teammate extends CoreObject {
   ): Card {
     const draft = this.#draft(id);
     const key = `${user} ${id}`;
-    const erased = ownerGone(draft, gone);
+    const erased = sourceGone(draft, gone);
     const hidden = erased || found !== "current";
     const seen = !hidden && this.#shown.get(key) === revision;
     if (hidden) {
@@ -2267,7 +2346,7 @@ export class Teammate extends CoreObject {
         true,
         false
       );
-      if (ownerGone(draft, gone)) {
+      if (sourceGone(draft, gone)) {
         return refuse("changed");
       }
       if (found !== "current") {
@@ -2323,7 +2402,7 @@ export class Teammate extends CoreObject {
       if (
         state === "withdrawn" ||
         state === "erased" ||
-        (!isShown && (ownerGone(current, gone) || found === "withdrawn"))
+        (!isShown && (sourceGone(current, gone) || found === "withdrawn"))
       ) {
         return refuse("conflict");
       }
@@ -2684,7 +2763,7 @@ export class Teammate extends CoreObject {
       const around = await this.#around(key, row, draft, userId);
       const look = await this.#look(userId, key, draft, true);
       this.#inReview(key);
-      if (!around.fresh || ownerGone(draft, look.gone)) {
+      if (!around.fresh || sourceGone(draft, look.gone)) {
         return refuse("changed");
       }
       if (look.found !== "current") {
@@ -2877,7 +2956,7 @@ export class Teammate extends CoreObject {
               current.revision !== revision ||
               current.decided_by !== user ||
               !this.#stands(proofOf(current)?.bookVersion) ||
-              ownerGone(current, gone)
+              sourceGone(current, gone)
             ) {
               refuse("changed");
             }
@@ -3367,7 +3446,7 @@ export class Teammate extends CoreObject {
                 stopped.push(item.id);
               }
               if (item.author !== lookup && item.target !== lookup) {
-                // Written with their access, it rests on what they could read.
+                // Written with their access or words, it rests on what they could read or wrote.
                 if (item.behind === 1) {
                   this.#removeText(
                     item,
