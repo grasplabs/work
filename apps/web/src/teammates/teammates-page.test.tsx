@@ -389,7 +389,7 @@ const fakeCore = () => {
       await called("capabilities");
       return { canCreate: true };
     },
-    suggest: async () => await Promise.resolve([]),
+    suggest: async () => await Promise.resolve(null),
     list: async ({ view }) => {
       await called("list");
       return listOf(view === "mine" ? [ada] : [ada, finn]);
@@ -553,6 +553,15 @@ const buttonsNamed = (name: string): HTMLButtonElement[] =>
   [...document.querySelectorAll("button")].filter(
     (button) => button.textContent.trim() === name
   );
+/** What a card with a question on it has stand out. */
+const standsOut = (): string[] =>
+  [
+    "Write it with this",
+    "Send",
+    "Copy",
+    "Write it again",
+    "Add a price list",
+  ].filter((name) => buttonsNamed(name)[0]?.dataset.variant === "default");
 /** Whether Send is there and can be pressed. */
 const canSend = (): boolean =>
   buttonsNamed("Send").some(
@@ -1788,6 +1797,40 @@ describe("teammates", () => {
       expect(redrafts).toMatchObject([
         { instruction: "whether we pay the taxi: Yes, with the receipt" },
       ]);
+    });
+  });
+
+  it("has answering what a Soul couldn’t know come before Send, until the reply itself was put right", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      actions: sendable,
+      missing: "whether we pay the taxi",
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(standsOut()).toStrictEqual(["Write it with this"]);
+    });
+    // While they say what else should change, that is what they came for.
+    await press("Redraft");
+    expect(standsOut()).toStrictEqual(["Write it again"]);
+    await press("Cancel");
+    await writeIn(field(), "Yes, we pay the taxi.");
+    await until(() => {
+      expect(standsOut()).toStrictEqual(["Send"]);
+    });
+  });
+
+  it("has a price list come before what else a Soul couldn’t know, where a quote has no total without one", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      failure: "prices",
+      reasons: ["missing"],
+      missing: "whether we pay the taxi",
+      unmatched: ["2 desks"],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(standsOut()).toStrictEqual(["Add a price list"]);
     });
   });
 
@@ -3369,14 +3412,18 @@ describe("teammates", () => {
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
-  it("suggests answers only once it is clear what the Soul is for, made from what was said", async () => {
+  it("asks on about what was said, with answers to pick from, once it is clear what the Soul is for", async () => {
     wantStillness();
     const core = fakeCore();
     const asked: Input<"suggest">[] = [];
+    const whatFirst = "What does a good quote for desks look like?";
+    const whoDecides = "When is a quote for desks yours to decide?";
     core.teammates.suggest = async (input) => {
       asked.push(input);
       return await Promise.resolve(
-        input.way === undefined ? ["As short as we can"] : ["Above ten desks"]
+        input.way === undefined
+          ? { question: whatFirst, suggestions: ["As short as we can"] }
+          : { question: whoDecides, suggestions: ["Above ten desks"] }
       );
     };
     const made: Input<"create">[] = [];
@@ -3396,26 +3443,31 @@ describe("teammates", () => {
     });
     // A press fills the box, and sends nothing: they go on where it ends.
     await press("As short as we can");
-    expect(boxFor(asksWay)?.textContent).toBe("As short as we can");
-    expect(document.activeElement).toBe(boxFor(asksWay));
-    await say(asksWay, ", with a drawing");
+    expect(boxFor(whatFirst)?.textContent).toBe("As short as we can");
+    expect(document.activeElement).toBe(boxFor(whatFirst));
+    await say(whatFirst, ", with a drawing");
     await until(() => {
       expect(buttonsNamed("Above ten desks")).toHaveLength(1);
     });
     expect(buttonsNamed("As short as we can")).toHaveLength(0);
     await press("Above ten desks");
-    await say("One last thing. When should Mila ask you first?", "");
+    await say(whoDecides, "");
     await until(() => {
       expect(made).toHaveLength(1);
     });
-    expect(asked).toStrictEqual([
-      { name: "Mila", what: "Quotes for desks" },
-      {
-        name: "Mila",
-        what: "Quotes for desks",
-        way: "As short as we can, with a drawing",
-      },
-    ]);
+    // Each answer goes along with the question it was given to.
+    expect({ asked, playbook: made[0]?.playbook }).toStrictEqual({
+      asked: [
+        { name: "Mila", what: "Quotes for desks", locale: "en" },
+        {
+          name: "Mila",
+          what: "Quotes for desks",
+          way: `${whatFirst} As short as we can, with a drawing`,
+          locale: "en",
+        },
+      ],
+      playbook: `Quotes for desks\n${whatFirst} As short as we can, with a drawing\n${whoDecides} Above ten desks`,
+    });
   });
 
   it("has a ready-made Soul born at a press, and keeps one half made for later", async () => {
@@ -3662,8 +3714,12 @@ describe("teammates", () => {
   it("takes any answer as core can keep it, keeps one half written, and begins anew where core won't have it", async () => {
     wantStillness();
     const core = fakeCore();
+    const asksMore = "And what else is there to know?";
     core.teammates.suggest = async () =>
-      await Promise.resolve(["When it is about money"]);
+      await Promise.resolve({
+        question: asksMore,
+        suggestions: ["When it is about money"],
+      });
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       await Promise.resolve();
@@ -3677,22 +3733,27 @@ describe("teammates", () => {
       "Mila van Dijk it is. What should Mila van Dijk do for you?",
       `${"a".repeat(119)}😀😀`
     );
-    await typeFor(asksWay, "Short and");
+    await until(() => {
+      expect(boxFor(asksMore)).toBeDefined();
+    });
+    await typeFor(asksMore, "Short and");
     await go("");
     await go("?view=new");
     await until(() => {
-      expect(boxFor(asksWay)?.textContent).toBe("Short and");
+      expect(boxFor(asksMore)?.textContent).toBe("Short and");
     });
-    await say(asksWay, "\u0000 warm");
+    await say(asksMore, "\u0000 warm");
     // Begun in their own words, which stay as a suggestion is added.
-    const asksLast = "One last thing. When should Mila van Dijk ask you first?";
-    await typeFor(asksLast, "Always for a discount");
+    await until(() => {
+      expect(boxFor(asksMore)?.textContent).toBe("");
+    });
+    await typeFor(asksMore, "Always for a discount");
     await until(() => {
       expect(buttonsNamed("When it is about money")).toHaveLength(1);
     });
     await press("When it is about money");
     expect(buttonsNamed("When it is about money")[0]?.disabled).toBeTruthy();
-    await say(asksLast, "");
+    await say(asksMore, "");
     await until(() => {
       expect(buttonsNamed("Start over")).toHaveLength(1);
     });
@@ -3700,7 +3761,7 @@ describe("teammates", () => {
       {
         name: "Mila van Dijk",
         role: `${"a".repeat(119)}😀`,
-        playbook: `${"a".repeat(119)}😀😀\nHow we do it: Short and warm\nAsk me first: Always for a discount\nWhen it is about money`,
+        playbook: `${"a".repeat(119)}😀😀\n${asksMore} Short and warm\n${asksMore} Always for a discount\nWhen it is about money`,
       },
     ]);
     expect(document.activeElement?.getAttribute("role")).toBe("textbox");
