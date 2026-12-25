@@ -27,6 +27,7 @@ import {
   profileOf,
   publicOf,
   refuse,
+  requireCreator,
   rightsOf,
 } from "./teammate-access.ts";
 import type { Row } from "./teammate-access.ts";
@@ -181,8 +182,8 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         "setup" in key
           ? {
               may: async () => {
-                const { canCreate } = await rightsOf(this.#env, by.userId);
-                return canCreate ? key.setup : refuse("forbidden");
+                await requireCreator(this.#env, by.userId);
+                return key.setup;
               },
               book: async () => await Promise.resolve(key.setup.playbook),
             }
@@ -229,7 +230,17 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         starter,
         playbook: await asked.book(),
       };
-      const { sample } = key;
+      const mail = async () => {
+        if ("sample" in key) {
+          return { sample: key.sample, provenance: [] };
+        }
+        const { trialMailOf } = await import("./teammate-trial.ts");
+        return await trialMailOf(this.#env, by, key.mail);
+      };
+      const { sample, provenance, asOf } = {
+        asOf: undefined,
+        ...(await mail()),
+      };
       const target = async () =>
         await targetOf(this.#env, by, sample.to, setup.outsideMail);
       const { audience, hash } = await target();
@@ -239,6 +250,8 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         ]);
       }
       const check = async () => {
+        // One of their own mails: gone, or its mailbox switched off meanwhile.
+        await mail();
         const current = await target();
         if (current.audience !== audience) {
           refuse("changed");
@@ -251,7 +264,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         const { proof, reasons, sources } = await writeDraft(this.#env, {
           reader: by.userId,
           trigger: actorOf(by),
-          provenance: [],
+          provenance,
           setup,
           to: sample.to,
           task: sample.message,
@@ -259,6 +272,10 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           audience,
           files: [],
           sample: true,
+          ...(asOf === undefined ? {} : { asOf }),
+          reviewers: [],
+          // A trial (on a sample or a person's own mail) looks nothing up in apps.
+          lookUp: null,
           bookVersion: 0,
           suggestTimes: setup.starter === "demos",
           check,
@@ -286,6 +303,19 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         };
       }
     });
+  }
+  async trial(input: Input<"trial">): ReturnType<TeammatesApi["trial"]> {
+    return await this.#run(
+      teammateInputs.trial,
+      input,
+      async (by, { setup }) => {
+        await requireCreator(this.#env, by.userId);
+        const { trialMailsOf } = await import("./teammate-trial.ts");
+        const mails = await trialMailsOf(this.#env, by, setup);
+        await requireCreator(this.#env, by.userId);
+        return mails;
+      }
+    );
   }
   async mailboxes(
     input: Input<"mailboxes">
@@ -388,6 +418,11 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       input,
       async (desk, by, key) => await desk.savePlaybook(by, key)
     );
+  }
+  async learn(input: Input<"learn">): ReturnType<TeammatesApi["learn"]> {
+    await this.#ask(teammateInputs.learn, input, async (desk, by, key) => {
+      await desk.learn(by, key);
+    });
   }
   async draft(input: Input<"draft">): ReturnType<TeammatesApi["draft"]> {
     return await this.#ask(

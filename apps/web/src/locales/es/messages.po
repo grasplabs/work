@@ -1503,6 +1503,10 @@ msgstr "{name} no llegó a tiempo"
 msgid "{name} didn’t run"
 msgstr "{name} no se ejecutó"
 
+#: src/teammates/lesson.tsx
+msgid "{name} does this from now on."
+msgstr "{name} lo hará así a partir de ahora."
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} doesn't contain {against}"
 msgstr "{name} no contiene {against}"
@@ -1747,6 +1751,10 @@ msgstr "{name} estaba en pausa en ese momento."
 #: src/home/home-item-text.ts
 msgid "{name} was switched off"
 msgstr "{name} se ha desactivado"
+
+#: src/teammates/lesson.tsx
+msgid "{name} won’t ask this again."
+msgstr "{name} no volverá a preguntarlo."
 
 #: src/teammates/draft-body.tsx
 msgid "{name} writes this as soon as that is resolved."
@@ -2020,6 +2028,10 @@ msgstr "{questions, plural, one {# pregunta} other {# preguntas}}"
 #: src/brain/interviews.tsx
 msgid "{quiet, plural, one {# quiet team} other {# quiet teams}}"
 msgstr "{quiet, plural, one {# equipo en silencio} other {# equipos en silencio}}"
+
+#: src/chat/thread.tsx
+msgid "{read} of {count} files read"
+msgstr "{read} de {count} archivos leídos"
 
 #: src/connections/connection-tools.tsx
 msgid "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
@@ -2934,6 +2946,10 @@ msgstr "un Soul"
 msgctxt "a workflow step"
 msgid "A Soul"
 msgstr "Un Soul"
+
+#: src/teammates/overview.tsx
+msgid "A Soul is a teammate with one job, such as answering customers’ questions. It writes the replies, and nothing goes out before you have checked it."
+msgstr "Un Soul es un miembro del equipo con una sola tarea, como responder a las preguntas de los clientes. Escribe las respuestas y nada sale sin que lo hayas revisado."
 
 #: ../research/client/interview.tsx
 msgid "A spoken interview about your work"
@@ -12316,10 +12332,6 @@ msgstr "Dale a {name} la pregunta de un cliente. Busca la información y escribe
 msgid "Give {name} a request for a demo. It finds free times and writes the reply."
 msgstr "Dale a {name} una petición de demo. Busca huecos libres y escribe la respuesta."
 
-#: src/teammates/soul-page.tsx
-msgid "Give {name} one"
-msgstr "Encargarle algo a {name}"
-
 #: src/teammates/details.tsx
 msgid "Give {name} to {whom}?"
 msgstr "¿Dar {name} a {whom}?"
@@ -12329,6 +12341,7 @@ msgid "Give {name} what a customer wants. It works out the quote from your price
 msgstr "Dale a {name} lo que quiere un cliente. Calcula el presupuesto con tus precios."
 
 #: src/teammates/composer.tsx
+#: src/teammates/soul-page.tsx
 msgid "Give {name} work"
 msgstr "Dar trabajo a {name}"
 
@@ -14161,6 +14174,7 @@ msgid "In one chat only, for {requester}"
 msgstr "Solo en un chat, para {requester}"
 
 #: src/chat/saved-memory.tsx
+#: src/teammates/lesson.tsx
 msgid "In place of: {replaced}"
 msgstr "En lugar de: {replaced}"
 
@@ -16070,6 +16084,10 @@ msgstr "Buscó el servidor MCP de una app por su sitio web"
 msgid "Looked in the brain"
 msgstr "Se consultó el cerebro"
 
+#: src/teammates/sources.tsx
+msgid "Looked up in your apps"
+msgstr "Consultado en tus aplicaciones"
+
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
 msgstr "Consultó si algo se borró del Cerebro"
@@ -17397,6 +17415,7 @@ msgstr "Ahora conectemos las herramientas donde tu equipo guarda archivos e info
 #: src/chat/approval-parts.tsx
 #: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
+#: src/teammates/lesson.tsx
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
@@ -18826,6 +18845,10 @@ msgstr "Aún no hay nada que ejecutar"
 #: src/apps/app-data.tsx
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "No se ha añadido nada. Corrige estas filas e inténtalo de nuevo."
+
+#: src/teammates/sources.tsx
+msgid "Nothing was found."
+msgstr "No se encontró nada."
 
 #: src/pages/call-failed.tsx
 msgid "Nothing was sent or changed: it's a draft."
@@ -24703,6 +24726,10 @@ msgstr "Acorta enlaces y consulta sus clics"
 msgid "Shorter"
 msgstr "Más breve"
 
+#: src/teammates/lesson.tsx
+msgid "Should {name} always do this?"
+msgstr "¿Debe {name} hacerlo siempre así?"
+
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
 msgid "Show"
@@ -29012,6 +29039,10 @@ msgstr "Esto le cuesta dinero a tu empresa."
 msgid "This couldn't be exported. Try again."
 msgstr "No se ha podido exportar. Vuelve a intentarlo."
 
+#: src/teammates/checking.tsx
+msgid "This couldn’t be looked up in your apps. Check the facts yourself."
+msgstr "No se pudo consultar en tus aplicaciones. Comprueba los datos tú mismo."
+
 #: src/teammates/pages.tsx
 msgid "This couldn’t be read just now."
 msgstr "Ahora no se ha podido leer esto."
@@ -29796,6 +29827,10 @@ msgstr "Esta configuración ha finalizado. Abre un nuevo chat."
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
 msgstr "Este uso compartido se retiró o se sustituyó. Vuelve a compartirlo si todavía quieres."
 
+#: src/error-words.ts
+msgid "This skill can't look things up with this workflow. It has to be live in the version the skill names, only read from your apps, take an address and answer with records."
+msgstr "Esta skill no puede consultar nada con este flujo de trabajo. Tiene que estar activo en la versión que indica la skill, solo leer de tus aplicaciones, recibir una dirección y responder con registros."
+
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/app/skills.tsx
 msgid "This skill has no instructions yet."
@@ -29804,6 +29839,10 @@ msgstr "Esta skill aún no tiene instrucciones."
 #: src/error-words.ts
 msgid "This skill or version no longer exists."
 msgstr "Esta skill o versión ya no existe."
+
+#: src/error-words.ts
+msgid "This skill's workflow found something for an address that nobody has. It may only answer with what belongs to exactly the address it is given."
+msgstr "El flujo de trabajo de esta skill encontró algo para una dirección que nadie tiene. Solo puede responder con lo que pertenece exactamente a la dirección indicada."
 
 #: src/workflows/soul-picker.tsx
 msgid "This Soul doesn't take work now. Choose another."
@@ -30957,6 +30996,7 @@ msgstr "Según tu acuerdo anterior, también puedes eliminar solo el audio. Esto
 #: src/settings/workspace-name.tsx
 #: src/teammates/draft-body.tsx
 #: src/teammates/going.tsx
+#: src/teammates/lesson.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Undo"
 msgstr "Deshacer"
@@ -33856,6 +33896,10 @@ msgstr "Sí o no, según una regla"
 msgctxt "what a workflow input takes"
 msgid "Yes or no, optional"
 msgstr "Sí o no, opcional"
+
+#: src/teammates/lesson.tsx
+msgid "Yes, always"
+msgstr "Sí, siempre"
 
 #: src/interview/words.ts
 msgid "Yes, that’s correct."

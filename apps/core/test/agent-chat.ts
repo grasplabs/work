@@ -603,7 +603,7 @@ export const turnEnded = async (chat: AskedChat): Promise<string> => {
 /** A message as a chat's objects keep it (pi's), by its role. */
 export type StoredMessage = { role: string } & Record<string, unknown>;
 
-/** The kind of pi entry a stored message of each role is (chat-harness.ts `shownOf`). */
+/** The kind of pi entry a stored message of each role is (chat-shown.ts `shownOf`). */
 const kindOf: Record<string, string> = {
   user: questionKind,
   assistant: "pi.assistant",

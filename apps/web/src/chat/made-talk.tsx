@@ -1,18 +1,14 @@
 import type { Look } from "@grasp-os/souls/design";
 import { stephen } from "@grasp-os/souls/design";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
-import {
-  colors,
-  duration,
-  font,
-  media,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { soulTint, tintOf } from "./chat-soul.ts";
 import type { Said } from "./chat-soul.ts";
+import { Speaker, speakerRoom } from "./speaker.tsx";
 
 // What was said while a Soul was made (teammates/creator.tsx): Stephen asks,
 // the person answers, and in the end the Soul speaks for itself. It stands over
@@ -45,15 +41,21 @@ const styles = stylex.create({
     animationTimingFunction: duration.ease,
     animationFillMode: "backwards",
   },
-  who: {
-    marginBlockEnd: space["1"],
-    paddingInlineStart: space["4"],
-    fontFamily: font.sans,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    color: colors.mutedForeground,
-  },
 });
+
+/** Whether it is still being said, `ms` long from when it first stands there. */
+const useSpeaks = (ms: number): boolean => {
+  const [speaks, setSpeaks] = useState(ms > 0);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSpeaks(false);
+    }, ms);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [ms]);
+  return speaks;
+};
 
 /** One thing somebody said. */
 export const MadeBubble = ({
@@ -61,30 +63,39 @@ export const MadeBubble = ({
   name,
   soul,
   fresh = false,
+  lasts = 0,
   children,
 }: {
   by: Said["by"];
-  /** Whoever says it, over the first of theirs. */
+  /** Whoever says it, by their head before the first of what they say in a row. */
   name?: string | undefined;
   /** How the one who was made looks. */
   soul: Look;
   /** It has just been said. */
   fresh?: boolean;
+  /** So long it takes to say, in ms. */
+  lasts?: number;
   children: ReactNode;
 }) => {
   const own = by === "you";
+  const speaks = useSpeaks(lasts);
   return (
     <div
       data-said=""
       {...stylex.props(
         styles.one,
+        !own && speakerRoom,
         (own || name !== undefined) && styles.turn,
         fresh && styles.comes,
         by === "soul" ? soulTint(soul) : tintOf(stephen)
       )}
     >
       {name === undefined ? null : (
-        <span {...stylex.props(styles.who)}>{name}</span>
+        <Speaker
+          look={by === "soul" ? soul : "stephen"}
+          name={name}
+          speaking={speaks}
+        />
       )}
       <Bubble
         align={own ? "end" : "start"}
@@ -109,14 +120,14 @@ export const MadeRows = ({
   </div>
 );
 
-/** Whoever says what is said there, where they hadn't said anything yet; the person's own is known by its side. */
+/** Whoever says what is said there, where somebody else spoke before; the person's own is known by its side. */
 export const speakerOf = (
   said: readonly Said[],
   nth: number,
   name: string
 ): string | undefined => {
   const by = said[nth]?.by;
-  if (by === "you" || said.findIndex((each) => each.by === by) !== nth) {
+  if (by === "you" || said[nth - 1]?.by === by) {
     return undefined;
   }
   return by === "soul" ? name : "Stephen";

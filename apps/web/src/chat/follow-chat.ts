@@ -7,6 +7,7 @@ import type {
   ChatPartial,
   ChatProvenance,
   ChatQueued,
+  ChatReading,
   ChatStop,
   ChatToolEvent,
   ChatUpdate,
@@ -36,6 +37,8 @@ export interface ChatView {
   partial: ChatPartial | null;
   /** The calls the chat's code made, oldest first: the latest core keeps. */
   tools: ChatToolEvent[];
+  /** How far the call that reads many files now is, if one does. */
+  reading?: ChatReading | undefined;
   running: boolean;
   /** The questions sent while it runs that its agent hasn't taken yet, oldest first. */
   queued: ChatQueued[];
@@ -150,6 +153,7 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
           ],
     partial: applyPartial(view.partial, update.partial),
     tools: mergedTools(view.tools, update.tools),
+    reading: update.reading,
     running: update.running,
     queued: update.queued ?? [],
     // Sent first, then only when it changes.

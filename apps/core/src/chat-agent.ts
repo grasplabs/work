@@ -38,6 +38,7 @@ import type {
   Extension,
   Harness,
   HookApi,
+  HookRegistration,
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
@@ -167,6 +168,8 @@ export interface ChatAgent {
   teammate?: () => Promise<string | undefined>;
   /** The tool that reads several of the chat's files, each by itself (agent-read-alone.ts), where it may carry some. */
   readAlone?: ToolRegistration;
+  /** What the tools above do as a call of theirs settles, after what every call's run does (`codeRunHooks`). */
+  toolHooks: readonly HookRegistration[];
   /** The tool that shows the turn's thinking in a card in its answer (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
   web?: { prompt: string; tool: ToolRegistration } | undefined;
@@ -1598,6 +1601,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           apis,
           ended: (callId) => sandbox.ended(callId),
         }),
+        ...agent.toolHooks,
         hook(GenerationTask, {
           // Each section of the system prompt given only where it was
           // given last, so a stale one (memory a person lost) never
