@@ -9,7 +9,7 @@ import type { Json } from "@grasp-os/shared/json";
 import type { Connection } from "./connections.ts";
 import type { eventSources } from "./db/schema.ts";
 
-// What an event type is to connect (events.ts), and how its sources are
+// What an event type is to connect (event-sources.ts), and how its sources are
 // polled: the types each provider's events module (graph-events.ts,
 // google-events.ts) implements.
 //
@@ -21,7 +21,7 @@ import type { eventSources } from "./db/schema.ts";
 // read on from (`truncated`). The request and the answer are plain data,
 // so a poll can later run somewhere else than in connect's own code; what
 // it reaches the provider with is separate (`PollContext`). Where a source
-// stands is kept by events.ts, which alone decides when to poll.
+// stands is kept by event-polling.ts, which alone decides when to poll.
 
 /** A source's row. */
 export type EventSource = typeof eventSources.$inferSelect;
@@ -106,12 +106,12 @@ export interface PollRequest {
  * Or `truncated`: the cursor can no longer be read on from, so events
  * since it may be lost. The SEP's answer then carries a fresh cursor, a
  * position the poll can serve from, and the events after the skip, if
- * any. events.ts keeps that cursor as a poll that succeeded (no failure
+ * any. event-polling.ts keeps that cursor as a poll that succeeded (no failure
  * counted, no wait beyond the usual, at once with `hasMore`), passes the
  * events on, and records the possible gap in the audit log. Only a
  * connector's own poll gives one (declared-events.ts). None of connect's
  * own types has a position to give at that point, so each answers with a
- * `null` cursor and no events, and events.ts takes that as a failed poll
+ * `null` cursor and no events, and event-polling.ts takes that as a failed poll
  * whose cursor is gone (`SourceError.resync`): the source loses its
  * cursor, waits as after a failure, and is then polled without one
  * (`PollRequest.cursor`). `reason`, connect's own and not the SEP's, says
@@ -119,10 +119,10 @@ export interface PollRequest {
  *
  * Connect's own types answer in typed code, so their answers aren't
  * checked. An answer from an isolate is outside input, checked before
- * events.ts reads it (declared-events.ts). Only such an answer has
+ * event-polling.ts reads it (declared-events.ts). Only such an answer has
  * `dropped`: how many occurrences the connector's server left out, each
  * not what its event declares; the rest of the answer is kept as any
- * other's, and events.ts records the count in the audit log.
+ * other's, and event-polling.ts records the count in the audit log.
  */
 export type PollAnswer =
   | {
@@ -209,7 +209,7 @@ export interface EventKind {
   /**
    * Whether the provider can only read on from a position, not from a
    * time: a poll with a `null` cursor takes where it stands as it is
-   * asked. events.ts primes such a source, polling it with `null`, as
+   * asked. event-polling.ts primes such a source, polling it with `null`, as
    * soon as it starts, so a first poll that comes late still reads
    * everything since; and again once it has lost its cursor, after the
    * wait of the failed poll that lost it (`failRead`: a minute at least).
@@ -250,15 +250,15 @@ export class SourceError extends Error {
    * The provider refused the service itself, one not switched on for the
    * deployment's OAuth client (its connector's `isServiceOff`): no
    * connection fixes it, so the source is never held as refused, and is
-   * tried again hourly, primed or not (events.ts).
+   * tried again hourly, primed or not (event-polling.ts).
    */
   readonly serviceOff: boolean;
   /**
    * The source failed outright, not once more in a row: a sync's source,
    * the only kind that fails so, is told failing and read only daily at
-   * once, as after `syncFailedLimit` failures (events.ts `failSyncRead`).
-   * A sync's second `restart` before it read changes since its first, and
-   * each after it, or a listing that comes back to a checkpoint it
+   * once, as after `syncFailedLimit` failures (event-polling.ts
+   * `failSyncRead`). A sync's second `restart` before it read changes since its
+   * first, and each after it, or a listing that comes back to a checkpoint it
    * already reached (declared-syncs.ts).
    */
   readonly failsSource: boolean;
@@ -274,7 +274,7 @@ export class SourceError extends Error {
    * Forbidden says (declared-events.ts): its own mark, never read from a
    * status, which a rate limit or a pause may share. Such a refusal marks
    * the connection for connecting again where its grant lacks the poll's
-   * rights (events.ts `markIfRefusedForRights`).
+   * rights (event-polling.ts `markIfRefusedForRights`).
    */
   readonly accessDenied: boolean;
 
@@ -311,7 +311,7 @@ export class SourceError extends Error {
    * Whether no connection fixes the failure: a service not switched on for
    * Grasp (`serviceOff`), or one the company's own settings switched off
    * (`orgBlocked`). Such a source is never refused, and waits an hour at
-   * least between tries (events.ts).
+   * least between tries (event-polling.ts).
    */
   get noConnectionFixes(): boolean {
     return this.serviceOff || this.orgBlocked;
@@ -350,7 +350,7 @@ export const maxWaitMs = 60 * 60_000;
 
 /**
  * The wait after `failures` failures in a row: a minute, doubling, to an
- * hour. A source's (events.ts) and a reader-groups read's rate-limited
+ * hour. A source's (event-polling.ts) and a reader-groups read's rate-limited
  * turns (reader-groups.ts).
  */
 export const backoffMs = (failures: number): number =>
@@ -508,7 +508,7 @@ export const errorFailureOf = async (
     errors === undefined ? undefined : errors.code(await errorJsonOf(response));
   const rateLimited = errors?.isThrottled?.(status, code) === true;
   // Told before throttling: a service not switched on that also asks to
-  // wait keeps its hour between tries (events.ts `failedWait`).
+  // wait keeps its hour between tries (event-polling.ts `failedWait`).
   const serviceOff =
     status === 403 && errors?.isServiceOff?.(status, code) === true;
   const orgBlocked =
@@ -520,7 +520,7 @@ export const errorFailureOf = async (
   if (status === 429 || status === 503 || rateLimited || paused) {
     // The provider's own wait, if it names one: the pause holds every
     // caller back (the next read included) and, when it names none, a
-    // source's own wait still grows with each failure (events.ts
+    // source's own wait still grows with each failure (event-polling.ts
     // `failRead`).
     const seconds = retryAfterOf(response);
     return new SourceError(`${name} is throttling reads`, {

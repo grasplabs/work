@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { brainListings } from "../src/db/schema.ts";
-import { pollIntervalMs } from "../src/events.ts";
+import { pollIntervalMs } from "../src/event-polling.ts";
 import {
   connectAccount,
   heldPicks,

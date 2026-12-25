@@ -13,13 +13,14 @@ import { declaredSyncOf, declaredSyncTypes } from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
 
 // Where the Brain may read, as one rule in SQL (`brainMayRead`), checked
-// in the statement of every step a Brain source's page takes: the
-// sources connect wants for the Brain and the insert that starts one
-// (events.ts `brainSourcesOf`, `reconcile`), each poll (`dueSources`),
-// keeping what a read found (`keepRead`), core's take (`takeBrainPages`)
-// and its content reads (declared-syncs.ts `readSyncContent`). So a place
-// an admin unpicks, or a sync a release no longer declares as one the
-// Brain reads there, stops at once, at every step, before the next sync's
+// in the statement of every step a Brain source's page takes: the sources
+// connect wants for the Brain and the insert that starts one
+// (brain-sources.ts `brainSourcesOf`, event-listening.ts `reconcile`),
+// each poll (event-polling.ts `dueSources`), keeping what a read found
+// (`keepRead`), core's take (event-outbox.ts `takeBrainPages`) and its
+// content reads (declared-syncs.ts `readSyncContent`). So a place an
+// admin unpicks, or a sync a release no longer declares as one the Brain
+// reads there, stops at once, at every step, before the next sync's
 // reconcile stops its source and drops its waiting pages (`stopSource`).
 // What it allows, and why:
 //

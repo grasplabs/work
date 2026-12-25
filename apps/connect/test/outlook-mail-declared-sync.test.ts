@@ -987,7 +987,8 @@ describe("an item's content, read by its ID", () => {
       }),
     });
 
-    // 3. First scheduled daily relist through events.ts (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
+    // 3. First scheduled daily relist through brain-sources.ts
+    //   (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
     await makeRelistDue(true);
     await exports.default.syncBrainSources({
       connections: [connectionId],

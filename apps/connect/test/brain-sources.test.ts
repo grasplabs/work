@@ -23,12 +23,8 @@ import {
 import { z } from "zod";
 
 import { declaredSyncTypes } from "../src/declared-events.ts";
-import {
-  maxDeliveryAttempts,
-  outboxMax,
-  pollIntervalMs,
-  syncTimeMs,
-} from "../src/events.ts";
+import { maxDeliveryAttempts, outboxMax } from "../src/event-outbox.ts";
+import { pollIntervalMs, syncTimeMs } from "../src/event-polling.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import {
   addConnection,
@@ -45,10 +41,10 @@ import {
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
-// The Brain's sources (events.ts `syncBrainSources`, `takeBrainPages`,
-// `ackBrainPages`), through connect's public path as core's clock will
-// drive it, the app faked at the network's edge. The ways it can go wrong
-// come first:
+// The Brain's sources (brain-sources.ts `syncBrainSources`,
+// event-outbox.ts `takeBrainPages`, `ackBrainPages`), through connect's
+// public path as core's clock will drive it, the app faked at the
+// network's edge. The ways it can go wrong come first:
 //
 // - The Brain reading where connect's rules don't let it: a sync that
 //   isn't one of Brain items, one whose read reaches others, a place no
