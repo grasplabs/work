@@ -154,11 +154,7 @@ const mentionOf = async (
   return await mentionedMember(env, by, id);
 };
 
-/**
- * Resolve in order. Only core's names ever reach the model or history.
- * `building`: the question makes its chat one about an App or a workflow,
- * so a skill is found among those the picker offered there (`chatSkills`).
- */
+/** What `mentions` name, in order. Only core's names ever reach the model or history. */
 export const mentionsOf = async (
   env: Env,
   by: Identity,

@@ -104,7 +104,7 @@ const routerSecret: DerivedSecret = {
 
 /**
  * What the admin's calls to core are signed from (core's
- * src/console-signed.ts, `adminSigned`), and nothing else: 64 hex
+ * src/console-signed.ts, `adminAsked`), and nothing else: 64 hex
  * characters. Under `ADMIN_KEY`, so the admin signs its calls without
  * `CLIENT_KEY`, which every other secret of core's derives from.
  */

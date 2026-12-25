@@ -1,5 +1,6 @@
 import { clientOfAppLabel } from "@grasp-os/shared/app-addresses";
 import { channelsApiPath } from "@grasp-os/shared/channels";
+import { clientAddress } from "@grasp-os/shared/client-address";
 import { requestErrors } from "@grasp-os/shared/errors";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
 import { eventSourcePath } from "@grasp-os/shared/event-source-path";
@@ -45,7 +46,6 @@ import {
 } from "@grasp-os/shared/router";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 
-import { clientAddress } from "./client-address.ts";
 import { expiringCache } from "./expiring-cache.ts";
 import { answerFont, approvalFontAt } from "./microsoft-approval-fonts.ts";
 import { answerApproval, isApprovalPath } from "./microsoft-approval.ts";

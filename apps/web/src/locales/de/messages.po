@@ -728,10 +728,6 @@ msgstr "{count, plural, one {# Workflow dient ihm} other {# Workflows dienen ihm
 msgid "{count, plural, one {#+ memory} other {#+ memories}}"
 msgstr "{count, plural, one {#+ Erinnerung} other {#+ Erinnerungen}}"
 
-#: src/onboarding/place-picker.tsx
-msgid "{count, plural, one {Add # document} other {Add # documents}}"
-msgstr "{count, plural, one {# Dokument hinzufügen} other {# Dokumente hinzufügen}}"
-
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Adding up the hours of # piece of work} other {Adding up the hours of # pieces of work}}"
 msgstr "{count, plural, one {Zähle die Stunden von # Tätigkeit zusammen} other {Zähle die Stunden von # Tätigkeiten zusammen}}"
@@ -6289,10 +6285,6 @@ msgstr "Kann Dateien, die Personen lesen dürfen, an ihre Workflows weitergeben.
 msgid "Can this go ahead?"
 msgstr "Darf es weitergehen?"
 
-#: src/onboarding/place-picker.tsx
-msgid "Can’t be read"
-msgstr "Nicht lesbar"
-
 #: src/chat/picture-view.tsx
 #: src/workflows/kept-state.tsx
 msgid "Can't be shown right now."
@@ -6341,7 +6333,6 @@ msgstr "Kann erst laufen, wenn ein Admin genehmigt, was er verwendet"
 #: src/interview/transcript.tsx
 #: src/link-confirmation.tsx
 #: src/onboarding/people-add.tsx
-#: src/onboarding/place-picker.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-provider-list.tsx
 #: src/settings/ai-providers.tsx
@@ -7299,10 +7290,6 @@ msgstr "Datum auswählen"
 msgid "Choose dates"
 msgstr "Daten wählen"
 
-#: src/onboarding/place-picker.tsx
-msgid "Choose documents"
-msgstr "Dokumente auswählen"
-
 #: src/frame/ui-words.tsx
 msgid "Choose every {one} shown"
 msgstr "Jede angezeigte {one} auswählen"
@@ -7894,7 +7881,6 @@ msgid "Connect {systems} first."
 msgstr "Verbinden Sie zuerst {systems}."
 
 #: src/connections/app/words.ts
-#: src/onboarding/place-picker.tsx
 msgid "Connect again"
 msgstr "Erneut verbinden"
 
@@ -12252,17 +12238,9 @@ msgstr "Aus einem Organisationseintrag, Version {version}"
 msgid "From an upload, version {version}"
 msgstr "Aus einem Upload, Version {version}"
 
-#: src/onboarding/place-picker.tsx
-msgid "From Google Drive. I read only the files you add."
-msgstr "Aus Google Drive. Ich lese nur die Dateien, die Sie hinzufügen."
-
 #: src/brain/memory-words.tsx
 msgid "From how a team works, version {version}"
 msgstr "Aus der Arbeitsweise eines Teams, Version {version}"
-
-#: src/onboarding/place-picker.tsx
-msgid "From SharePoint or OneDrive. I read only the files you add."
-msgstr "Aus SharePoint oder OneDrive. Ich lese nur die Dateien, die Sie hinzufügen."
 
 #: src/home/home-meeting-body.tsx
 msgid "From the Brain"
@@ -14041,10 +14019,6 @@ msgstr "Ich konnte die Spalten nicht finden. Die erste Zeile sollte sie benennen
 #: src/onboarding/company-step.tsx
 msgid "I could not keep it. Try again in a moment."
 msgstr "Ich konnte es nicht speichern. Versuchen Sie es gleich noch einmal."
-
-#: src/onboarding/place-picker.tsx
-msgid "I could not open this just now. Try again in a moment."
-msgstr "Ich konnte das gerade nicht öffnen. Versuchen Sie es gleich noch einmal."
 
 #: src/onboarding/company-step.tsx
 msgid "I could not reach {signIn} just now. Try again in a moment, or use a staff list."
@@ -15948,7 +15922,6 @@ msgstr "Geladen"
 #: src/brain/learned-section.tsx
 #: src/chat/pinned-souls.tsx
 #: src/frame/ui-words.tsx
-#: src/onboarding/place-picker.tsx
 msgid "Loading"
 msgstr "Wird geladen"
 
@@ -18860,10 +18833,6 @@ msgstr "Noch nichts verbunden"
 msgid "Nothing fills in {fields}, so it can't start a run. Edit it to choose what does."
 msgstr "Nichts füllt diese Angaben aus: {fields}. Daher kann er keine Ausführung starten. Bearbeiten Sie ihn, um auszuwählen, womit sie gefüllt werden."
 
-#: src/onboarding/place-picker.tsx
-msgid "Nothing found"
-msgstr "Nichts gefunden"
-
 #: src/teammates/soul-does.ts
 msgid "Nothing goes out before you have checked it."
 msgstr "Nichts geht raus, bevor du es geprüft hast."
@@ -18879,10 +18848,6 @@ msgstr "Bisher ist nichts passiert."
 #: src/routes/_shell.workflows.runs.tsx
 msgid "Nothing has run yet."
 msgstr "Bisher wurde nichts ausgeführt."
-
-#: src/onboarding/place-picker.tsx
-msgid "Nothing here"
-msgstr "Hier ist nichts"
 
 #: src/connections/connection-tools.tsx
 msgid "Nothing here can be used in chats yet: every tool is Off until you allow it."
@@ -19023,10 +18988,6 @@ msgstr "Keine passenden Daten zum Einfügen."
 #: src/chat/mention-panel.tsx
 msgid "Nothing to mention here yet"
 msgstr "Hier gibt es noch nichts zu erwähnen"
-
-#: src/error-words.ts
-msgid "Nothing to pick documents from is connected yet."
-msgstr "Es ist noch nichts verbunden, aus dem Dokumente ausgewählt werden können."
 
 #: src/pages/frame-failure.tsx
 msgid "Nothing to run yet"
@@ -20791,10 +20752,6 @@ msgstr "Aufbewahrung anordnen"
 #: src/settings/directory-placement.tsx
 msgid "Placed by hand"
 msgstr "Von Hand zugeordnet"
-
-#: src/onboarding/place-picker.tsx
-msgid "Places"
-msgstr "Orte"
 
 #: src/workflows/connected-action.tsx
 msgid "Plain text"
@@ -23841,10 +23798,6 @@ msgstr "{label} durchsuchen"
 msgid "Search {many}"
 msgstr "{many} durchsuchen"
 
-#: src/onboarding/place-picker.tsx
-msgid "Search {name}"
-msgstr "{name} durchsuchen"
-
 #: src/brain/brain-overview.tsx
 msgid "Search all spaces"
 msgstr "Alle Bereiche durchsuchen"
@@ -25075,7 +25028,6 @@ msgstr "Zeig mir, was du auf meine letzten drei Mails schreiben würdest, die f�
 #: src/frame/ui-words.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-meeting-body.tsx
-#: src/onboarding/place-picker.tsx
 #: src/teammates/pages.tsx
 msgid "Show more"
 msgstr "Mehr anzeigen"
@@ -28272,10 +28224,6 @@ msgstr "Der Dienst hat den Zugriff von Grasp nicht verlängert. Versuchen Sie es
 msgid "The service didn't respond, so it couldn't be read just now. Try again in a few minutes."
 msgstr "Der Dienst hat nicht geantwortet, deshalb konnte er gerade nicht gelesen werden. Versuchen Sie es in ein paar Minuten erneut."
 
-#: src/error-words.ts
-msgid "The service didn't respond. Try again in a few minutes."
-msgstr "Der Dienst hat nicht geantwortet. Versuchen Sie es in ein paar Minuten erneut."
-
 #: src/home/home-item-details.ts
 msgid "The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it."
 msgstr "Der Dienst bittet Grasp seit mehr als einem Tag bei jedem Lesen zu warten, deshalb kommt von dort vorerst nichts Neues. Grasp wartet so lange, wie er bittet, und liest dann von selbst weiter. Erneutes Verbinden ändert daran nichts."
@@ -28283,10 +28231,6 @@ msgstr "Der Dienst bittet Grasp seit mehr als einem Tag bei jedem Lesen zu warte
 #: src/error-words.ts
 msgid "The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes."
 msgstr "Der Dienst begrenzt, wie oft Grasp ihn lesen kann, deshalb konnte er gerade nicht gelesen werden. Versuchen Sie es in ein paar Minuten erneut."
-
-#: src/error-words.ts
-msgid "The service is limiting how often Grasp can read it. Try again in a few minutes."
-msgstr "Der Dienst begrenzt, wie oft Grasp ihn lesen kann. Versuchen Sie es in ein paar Minuten erneut."
 
 #: src/error-words.ts
 msgid "The service said: {said}"
@@ -28621,10 +28565,6 @@ msgstr "Diese Anmeldedaten sind nicht verfügbar. Fordern Sie sie erneut an."
 #: src/error-words.ts
 msgid "These files are too long together. Use fewer or shorter ones."
 msgstr "Diese Dateien sind zusammen zu lang. Nimm weniger oder kürzere."
-
-#: src/error-words.ts
-msgid "These files aren't in the account your company signs in to Grasp with."
-msgstr "Diese Dateien liegen nicht in dem Konto, mit dem sich Ihr Unternehmen bei Grasp anmeldet."
 
 #: src/error-words.ts
 msgid "These instructions are too long. Shorten them."
@@ -29206,10 +29146,6 @@ msgstr "Diese Verbindung muss neu eingerichtet werden, bevor sie funktioniert. J
 msgid "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening."
 msgstr "Diese Verbindung ist eine Weile pausiert, deshalb wurde nichts gesendet. Versuchen Sie es später erneut, oder verbinden Sie sie erneut, wenn das weiterhin passiert."
 
-#: src/onboarding/place-picker.tsx
-msgid "This connection needs to be connected again."
-msgstr "Diese Verbindung muss erneut hergestellt werden."
-
 #: src/error-words.ts
 msgid "This connection no longer exists, or can no longer be read this way."
 msgstr "Diese Verbindung gibt es nicht mehr, oder sie kann nicht mehr auf diese Weise gelesen werden."
@@ -29217,10 +29153,6 @@ msgstr "Diese Verbindung gibt es nicht mehr, oder sie kann nicht mehr auf diese 
 #: src/error-words.ts
 msgid "This connection no longer exists, or it can't be used here."
 msgstr "Diese Verbindung gibt es nicht mehr, oder sie kann hier nicht genutzt werden."
-
-#: src/error-words.ts
-msgid "This connection no longer exists. Reload the page."
-msgstr "Diese Verbindung gibt es nicht mehr. Laden Sie die Seite neu."
 
 #: src/workflows/trigger-readiness.ts
 msgid "This connection no longer reports this event as it did when this was set up. If the connection still offers the event, add it again. Then delete this one."
@@ -29464,10 +29396,6 @@ msgid "This file's text is too long to keep. Split it into smaller files and upl
 msgstr "Der Text dieser Datei ist zu lang zum Aufbewahren. Teilen Sie sie in kleinere Dateien auf und laden Sie diese hoch."
 
 #: src/error-words.ts
-msgid "This folder or file is no longer there."
-msgstr "Dieser Ordner oder diese Datei ist nicht mehr vorhanden."
-
-#: src/error-words.ts
 msgid "This has the same changes as a version that was turned off, so it can't be published. Ask Grasp in the chat to change it."
 msgstr "Das enthält dieselben Änderungen wie eine Version, die abgeschaltet wurde, daher kann es nicht veröffentlicht werden. Bitten Sie Grasp im Chat, es zu ändern."
 
@@ -29564,10 +29492,6 @@ msgstr "Das hast du darin geschrieben:"
 #: src/apps/app-workspace.tsx
 msgid "This is your new App."
 msgstr "Das ist Ihre neue App."
-
-#: src/error-words.ts
-msgid "This isn't a file Grasp can read."
-msgstr "Das ist keine Datei, die Grasp lesen kann."
 
 #: src/error-words.ts
 msgid "This isn’t here any more. Go back to Souls."
