@@ -635,6 +635,8 @@ describe("web search", () => {
             "https://user@docs.example.com/",
             "https://127.0.0.1/",
             "https://169.254.169.254/",
+            "https://1.1.1.1/",
+            "https://acme.joingrasp.app/",
             "https://[::1]/",
             "https://db.internal/",
           ].map(openRequest)

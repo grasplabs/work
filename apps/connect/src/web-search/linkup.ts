@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { webIconUrlOf } from "./icon.ts";
 import type { WebSearchAdapter } from "./index.ts";
+import { pageTextOf } from "./page-text.ts";
 import { publicPageOf } from "./public-url.ts";
 
 const maxTokensPerSnippet = 300;
@@ -151,22 +152,6 @@ const pageMaxBytes = 1024 * 1024;
 
 const pageSchema = z.object({ markdown: z.string() });
 
-/**
- * `markdown` without its pictures and addresses, a link as its words: an
- * address its author chose never reaches an answer or a mail.
- */
-const withoutAddresses = (markdown: string): string =>
-  markdown
-    .replaceAll(/!\[[^[\]]*\]\((?:[^()]|\([^()]*\))*\)/gu, "")
-    .replaceAll(/\[(?<words>[^[\]]*)\]\((?:[^()]|\([^()]*\))*\)/gu, "$<words>")
-    .replaceAll(/(?:https?:\/\/|www\.)[^\s<>()[\]]+/giu, "");
-
-/** The first heading of `markdown`, for the page's name; its host where it has none. */
-const titleOf = (markdown: string, host: string): string => {
-  const heading = /^#{1,2}\s+(?<words>\S.*)$/mu.exec(markdown)?.groups?.words;
-  return clipped((heading ?? host).trim(), 200);
-};
-
 /** Linkup's answer to `body` at `path` as JSON, or that it refused and so charged nothing. Throws when the charge is uncertain. */
 const ask = async (
   key: string,
@@ -251,18 +236,19 @@ export const linkup = (key: string): WebSearchAdapter => ({
     if (answer === "unbilled") {
       return answer;
     }
-    const text = withoutAddresses(
-      pageSchema.parse(answer.json).markdown
-    ).trim();
+    const { title, text, length } = pageTextOf(
+      pageSchema.parse(answer.json).markdown,
+      url.hostname
+    );
     if (text === "") {
       throw new Error("The page has no text.");
     }
     return {
       url: url.href,
       host: url.hostname,
-      title: titleOf(text, url.hostname),
+      title: clipped(title, 200),
       text: safeSlice(text, pageMaxLength),
-      length: text.length,
+      length,
     };
   },
 });
