@@ -11,7 +11,7 @@ import type {
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
 import type { ShownBody } from "../src/chat-messages.ts";
@@ -1007,6 +1007,10 @@ describe("the card of a change a page is sent", setUpTime, () => {
         }
       }),
     });
+    onTestFinished(async () => {
+      gate.open = true;
+      await restore();
+    });
     await chat.ask("Send Ben the mail.");
     const page = await followedChat(object, person.userId);
     const sent = () => page.frames.flatMap(({ waits }) => waits ?? []);
@@ -1027,7 +1031,6 @@ describe("the card of a change a page is sent", setUpTime, () => {
       },
       { timeout: 30_000, interval: 50 }
     );
-    await restore();
 
     expect(
       sent().map((waits) => [

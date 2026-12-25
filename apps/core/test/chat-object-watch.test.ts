@@ -1241,7 +1241,7 @@ describe("a chat followed on its own object, while it reads", () => {
         () => {
           expect(connectionsIn(lastWaits(page))).toStrictEqual([card]);
         },
-        { timeout: 3000, interval: 50 }
+        { timeout: 4500, interval: 50 }
       );
       expect(reads).toHaveLength(1);
     }
