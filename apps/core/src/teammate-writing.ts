@@ -388,7 +388,7 @@ const price = new RegExp(
 );
 /** This many words of a playbook or a skill in a row are its own, not an answer that follows it. */
 const revealingWords = 20;
-const wordsIn = (text: string) =>
+export const wordsIn = (text: string): string[] =>
   cleanTeammateText(text)
     .toLowerCase()
     .match(/[\p{L}\p{N}]+/gu) ?? [];

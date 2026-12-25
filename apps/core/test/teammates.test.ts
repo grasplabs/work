@@ -61,10 +61,12 @@ import {
 } from "./sign-in.ts";
 import {
   answerFor,
+  isLook,
   lineFor,
   reviewAssignment,
   reviewed,
   setup,
+  teachesNothing,
   work,
 } from "./teammate-review.ts";
 
@@ -1917,6 +1919,9 @@ describe("Desk review", () => {
     // €80 is made up, and 40% only the customer's word.
     const made = "You get 40% off, so it is €80.";
     const provider = await answeringProvider((sent) => {
+      if (isLook(sent.at(-1)?.body)) {
+        return teachesNothing;
+      }
       const { context, data } = firstInputOf(sent.at(-1)?.body);
       const given = context.earlier === undefined ? "" : " And 10% off.";
       return answerFor(
@@ -1939,7 +1944,10 @@ describe("Desk review", () => {
       const from = provider.requests.length;
       await api.redraft({ ...key, revision, ...change });
       const { body, notes } = await reviewed(api, key);
-      const { context, data } = firstInputOf(provider.requests[from]?.body);
+      const { context, data } = firstInputOf(
+        provider.requests.slice(from).find(({ body: sent }) => !isLook(sent))
+          ?.body
+      );
       return {
         earlier: context.earlier,
         previous: data.previous,
