@@ -68,11 +68,16 @@ const kindBy = (says: string): "start" | "skill" | undefined => {
   }
   return useWhen.test(says) ? "skill" : undefined;
 };
-/** Whether `line` stands below a first chat that has all its lines. What somebody types there counts for every reply. */
-const isPast = ({ kind, lines }: Part, line: string): boolean =>
+/** Whether `line` ends a first chat: any heading below it, or a line past its three. What somebody types there counts for every reply. */
+const endsStart = (
+  { kind, lines }: Part,
+  line: string,
+  deep: number
+): boolean =>
   kind === "start" &&
-  line.trim() !== "" &&
-  lines.filter((each) => each.trim() !== "").length === firstChatLines;
+  (deep > 0 ||
+    (line.trim() !== "" &&
+      lines.filter((each) => each.trim() !== "").length === firstChatLines));
 const partsIn = (playbook: string): Part[] => {
   let part: Part = { kind: "rules", heading: [], lines: [] };
   // How deep the heading of the notes or the skill is; 0 within the rules.
@@ -90,8 +95,9 @@ const partsIn = (playbook: string): Part[] => {
     const kind = notes === undefined ? kindBy(says) : "notes";
     const opens: Part["kind"] | undefined =
       part.kind === "notes" && (inside || level > depth) ? undefined : kind;
-    // Another heading ends the notes or the skill, unless it stands below it.
-    const ends: boolean = (deep > 0 && deep <= depth) || isPast(part, line);
+    // Another heading ends the notes or the skill, unless it stands below it; any heading ends the first chat.
+    const ends: boolean =
+      (deep > 0 && deep <= depth) || endsStart(part, line, deep);
     if (opens !== undefined || ends) {
       part = { kind: opens ?? "rules", heading: [line], lines: [] };
       depth = opens === undefined ? 0 : level;
@@ -180,7 +186,8 @@ export const playbookFirstChat = (
   return says.length > 200 ||
     /^[-#>+]/u.test(says) ||
     /[*_`[]/u.test([says, ...asks].join(" ")) ||
-    asks.length !== firstChatLines - 1
+    asks.length !== firstChatLines - 1 ||
+    new Set(asks.map((ask) => ask.toLowerCase())).size !== asks.length
     ? undefined
     : { says, asks };
 };

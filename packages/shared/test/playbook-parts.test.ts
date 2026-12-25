@@ -165,12 +165,29 @@ describe("A playbook in parts", () => {
       "## First chat\nI write.\n- Who paid?\n- one two three four five six seven eight nine",
     ],
     ["marks in it", "## First chat\n**I write.**\n- Who paid?\n- Write one"],
+    ["the same ask twice", "## First chat\nI write.\n- Write one\n- write one"],
     [
       "a heading in its notes",
       "## Good to know\n### First chat\nI write.\n- Who paid?\n- Write one",
     ],
   ])("opens no first chat with %s", (_, text) => {
     expect(playbookFirstChat(text)).toBeUndefined();
+  });
+
+  it("ends an unfinished first chat at any heading below it", () => {
+    const text =
+      "Be kind.\n## First chat\nI write your reminders.\n### Discounts\nNever offer a discount.";
+    expect({
+      rules: playbookParts(text).rules,
+      filled: playbookFilledIn(text),
+      start: playbookRead(text).start,
+      opens: playbookFirstChat(text),
+    }).toStrictEqual({
+      rules: "Be kind.\n### Discounts\nNever offer a discount.",
+      filled: "Be kind.\n### Discounts\nNever offer a discount.",
+      start: "I write your reminders.",
+      opens: undefined,
+    });
   });
 
   it("names the requests its skills are for, each once, and none where it has no skills", () => {
