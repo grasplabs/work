@@ -696,6 +696,29 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       });
       expect(text).toContain("That message holds another mail");
     }
+    const headlessOther = await hasAnswered(
+      ann,
+      finn,
+      [pasted, "Hi,\nCan I pay invoice 2231 later?\nTom <tom@other.example>"],
+      { input: { earlier: true } }
+    );
+    expect({
+      isError: headlessOther.isError,
+      given: headlessOther.given(),
+    }).toStrictEqual({ isError: true, given: [] });
+    expect(headlessOther.text).toContain("That message holds another mail");
+    const screenOther =
+      "Tom Bakker <tom@other.example>\nMon, Dec 21, 9:20 AM\nto me\n\nCan I pay invoice 2231 later?";
+    const separate = await hasAnswered(ann, finn, [pasted, screenOther], {
+      input: { earlier: true },
+    });
+    expect(separate.isError).toBeFalsy();
+    await vi.waitFor(() => {
+      expect(separate.given()).toMatchObject([
+        { data: { request: screenOther } },
+      ]);
+    }, 20_000);
+    expect(separate.given()[0]?.context.note).toBeUndefined();
   });
 
   it("goes to nobody yet where it has no head and names two addresses, and keeps what was said through a redraft", async () => {

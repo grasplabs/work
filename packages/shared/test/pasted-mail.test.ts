@@ -337,6 +337,26 @@ describe("another mail beside the one to answer", () => {
       "an order that has lines like a head",
       `${broken}\n\nVan: Amsterdam\nAan: Utrecht\nDatum: 3 januari`,
     ],
+    [
+      "a reply thread with a polite colleague note above it",
+      `Please answer this:\n\n${outlook(noa, sales, "Re: Broken chair", "Yes please.")}\n\n${outlook("Ann <ann@acme.example>", noa, "Re: Broken chair", "A new one?")}`,
+    ],
+    [
+      "a B2B colleague CC'd on the same reply thread",
+      `From: ${noa}\nTo: ${sales}\nCc: Eva <eva@buyer.example>\nSubject: Re: Broken chair\n\nYes please.\n\n${outlook("Eva <eva@buyer.example>", sales, "Broken chair", "It broke.")}`,
+    ],
+    [
+      "a colleague forwarding to the same shared mailbox",
+      `${outlook("Ben <ben@acme.example>", sales, "FW: Broken chair", "Yours?")}\n\n${broken}`,
+    ],
+    [
+      "a wrapped two-line Gmail quote intro over an older Outlook head",
+      `Yes please.\n\nOp ma 21 dec 2026 om 08:02 schreef Sales\n<sales@acme.example>:\n\n> A new one?\n\n${outlook(sales, noa, "RE: Broken chair", "A new one?")}`,
+    ],
+    [
+      "a colleague-initiated Gmail screen thread",
+      `${gmailScreen("Ben <ben@acme.example>", "to Noa", "Any news?")}\n\n${gmailScreen(noa, "to me", "All good.")}`,
+    ],
   ])("isn't there in %s", (_, text) => {
     expect(
       [text, `Answer this one:\n\n${text}`].map((each) =>
@@ -351,8 +371,40 @@ describe("another mail beside the one to answer", () => {
       `${broken}\n\n${outlook(tom, sales, "Invoice 2231", "Can I pay later?")}`,
     ],
     [
+      "headless first customer mail over a headed second customer mail",
+      `Hi,\n\nMy chair broke.\n\nBest,\nNoa <noa@buyer.example>\n\n${outlook(tom, sales, "Invoice 2231", "Can I pay later?")}`,
+    ],
+    [
+      "headless first customer mail without an address over a Gmail screen mail",
+      `Hi,\n\nMy chair broke.\n\nBest,\nNoa\n\n${gmailScreen(tom, "to me", "Can I pay later?")}`,
+    ],
+    [
       "two customers, from Outlook in Dutch, with names alone",
       `${outlookNl("Noa Smit", "Verkoop", "Stoel", "Stuk.")}\n\n${outlookNl("Tom Bakker", "Verkoop", "Factuur", "Later betalen?")}`,
+    ],
+    [
+      "two customers, from Outlook in French, with names alone",
+      "De : Noa Smit\nEnvoyé le : lundi 21 décembre 2026 09:14\nÀ : Ventes\nObjet : Chaise\n\nCassée.\n\nDe : Tom Bakker\nEnvoyé le : lundi 21 décembre 2026 09:20\nÀ : Ventes\nObjet : Facture\n\nPayer plus tard ?",
+    ],
+    [
+      "two customers, from Outlook in German, with names alone",
+      "Von: Noa Smit\nGesendet am: Montag, 21. Dezember 2026 09:14\nAn: Vertrieb\nBetreff: Stuhl\n\nKaputt.\n\nVon: Tom Bakker\nGesendet am: Montag, 21. Dezember 2026 09:20\nAn: Vertrieb\nBetreff: Rechnung\n\nSpäter zahlen?",
+    ],
+    [
+      "two customers with bold Markdown headers",
+      "**From:** Noa Smit\n**Subject:** Broken chair\n\nIt broke.\n\n**From**: Tom Bakker\n**Subject**: Invoice 2231\n\nCan I pay later?",
+    ],
+    [
+      "two contact-form mails with different Reply-To headers",
+      `From: Form <form@acme.example>\nReply-To: ${noa}\nSubject: Re: New message\n\nIt broke.\n\nFrom: Form <form@acme.example>\nReply-To: ${tom}\nSubject: New message\n\nCan I pay later?`,
+    ],
+    [
+      "two customers with Bcc and folded To display names",
+      "From: Noa Smit\nTo: Sales Team\n  Ann Bos <ann@acme.example>\nBcc: Archive\nSubject: Broken chair\n\nIt broke.\n\nFrom: Tom Bakker\nSubject: Invoice 2231\n\nCan I pay later?",
+    ],
+    [
+      "two customers with multi-line From headers",
+      `From:\n${noa}\nSubject: Broken chair\n\nIt broke.\n\nFrom:\n${tom}\nSubject: Invoice 2231\n\nCan I pay later?`,
     ],
     [
       "two customers who write about the same",
@@ -363,6 +415,10 @@ describe("another mail beside the one to answer", () => {
       `${broken}\n\n${outlook(tom, sales, "Invoice 2231", "Can I pay later?").replaceAll(/^/gmu, "\u200B")}`,
     ],
     [
+      "two customers separated by Unicode line separators",
+      `${broken}\u2028\u2028${outlook(tom, sales, "Invoice 2231", "Can I pay later?").replaceAll("\n", "\u2028")}`,
+    ],
+    [
       "two customers, from Outlook in Spanish, with names alone",
       "De: Noa Smit\nEnviado el: lunes, 21 de diciembre de 2026 9:14\nPara: Ventas\nAsunto: Silla\n\nRota.\n\nDe: Tom Bakker\nEnviado el: lunes, 21 de diciembre de 2026 9:20\nPara: Ventas\nAsunto: Factura\n\n¿Puedo pagar luego?",
     ],
@@ -371,8 +427,28 @@ describe("another mail beside the one to answer", () => {
       `${outlook(noa, sales, "Fwd: Reminder", "Paid.")}\n\n${outlook(tom, sales, "Reminder", "I can't pay.")}`,
     ],
     [
+      "a customer's to another company mailbox under a Fwd without a forward divider",
+      `${outlook(noa, sales, "Fwd: Invoice", "Paid.")}\n\n${outlook(tom, "ann@acme.example", "Invoice", "I can't pay.")}`,
+    ],
+    [
+      "a customer's under a bracketed tag [TR] subject",
+      `${outlook(noa, sales, "[TR] Invoice", "Paid.")}\n\n${outlook(tom, "ann@acme.example", "Invoice", "I can't pay.")}`,
+    ],
+    [
+      "a second customer's mail after a colleague-forwarded customer mail",
+      `${outlook("Ben <ben@acme.example>", sales, "FW: Broken chair", "Yours?")}\n\n${broken}\n\n${outlook(tom, sales, "Broken chair", "Mine too.")}`,
+    ],
+    [
       "a customer's under ours to another, from an address we share",
       `${outlook(sales, noa, "Reminder", "Will you pay?")}\n\n${outlook(tom, sales, "Re: Reminder", "I can't pay.")}`,
+    ],
+    [
+      "a customer's Re: reply under our shared mailbox Re: reply to another customer",
+      `${outlook(sales, noa, "Re: Reminder", "Will you pay?")}\n\n${outlook(tom, sales, "Re: Reminder", "I can't pay.")}`,
+    ],
+    [
+      "a second customer introduced by a Gmail wrote line under a fresh mail",
+      `${broken}\n\nOn Mon, Dec 21, 2026 at 9:20 AM ${tom} wrote:\n> Can I pay invoice 2231 later?`,
     ],
     [
       "two customers without a subject, from Apple Mail",
@@ -381,6 +457,22 @@ describe("another mail beside the one to answer", () => {
     [
       "two customers on Gmail's screen",
       `${gmailScreen(noa, "to me", "It broke.")}\n\n${gmailScreen(tom, "aan mij", "Can I pay later?")}`,
+    ],
+    [
+      "two customers on Gmail's screen with space-separated timestamps and extra lines",
+      `${noa} Mon, Dec 21, 9:14 AM\nvia mailer.example\nUnsubscribe\nto me\n\nIt broke.\n\n${tom} Mon, Dec 21, 9:20 AM\nto me\n\nCan I pay later?`,
+    ],
+    [
+      "two external contact-form mails on Gmail's screen",
+      `${gmailScreen("Form <forms@typeform.example>", "to me", "Noa: it broke.")}\n\n${gmailScreen("Form <forms@typeform.example>", "to me", "Tom: can I pay later?")}`,
+    ],
+    [
+      "two customers sharing a first name or surname in Outlook headers",
+      `${outlook("Sales <sales@acme.example>", "Smit, Noa", "Re: Reminder", "Will you pay?")}\n\n${outlook("Sales <sales@acme.example>", "Smit, Tom", "Re: Reminder", "Will you pay?")}`,
+    ],
+    [
+      "an addressed sender and a different person with the same first name",
+      `${outlook("Jan <jan@a.example>", sales, "Re: Reminder", "Paid.")}\n\n${outlook("Jan Bakker", sales, "Re: Reminder", "Cannot pay.")}`,
     ],
     [
       "a customer under a line somebody drew",
@@ -412,6 +504,10 @@ describe("another mail beside the one to answer", () => {
         holdsOtherMail(each, ["ann@acme.example"])
       )
     ).toStrictEqual([true, true]);
+  });
+
+  it("recognizes a Gmail screen mail in holdsMail", () => {
+    expect(holdsMail(gmailScreen(noa, "to me", "It broke."))).toBeTruthy();
   });
 });
 

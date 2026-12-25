@@ -448,7 +448,7 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
       name: "teammateWrite",
       callers: ["model"],
       description:
-        "Writes your reply to a mail or a request the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Always use it when they paste a mail to answer, rather than writing the reply here: it follows your playbook, checks each fact and price, and keeps the draft. It takes the person's own message as they typed it, so give it none of the text. Where that message holds mails of more than one person that are no answers to each other, don't call it: say whose they are, and ask for each in a message of its own. It sends nothing. Say then in a line where the draft waits, and never what it says: you haven't read it.",
+        "Writes your reply to a mail or a request the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Always use it when they paste a mail to answer, rather than writing the reply here: it follows your playbook, checks each fact and price, and keeps the draft. It takes the person's own message as they typed it, so give it none of the text. Where that message holds more than one mail that are no answers to each other, don't call it and write neither reply here: say whose they are, and ask for each in a message of its own. It sends nothing. Say then in a line where the draft waits, and never what it says: you haven't read it.",
       parameters: obj({
         earlier: opt(
           bool({
@@ -533,7 +533,12 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
               };
             }
             const ours = await addressesOf(env, person);
-            if (holdsOtherMail(found.mail, ours)) {
+            if (
+              holdsOtherMail(found.mail, ours) ||
+              (found.own !== "" &&
+                (addressIn(found.own, ours) !== undefined ||
+                  holdsOtherMail(`${found.mail}\n\n${found.own}`, ours)))
+            ) {
               return {
                 ok: false,
                 reason: "teammate.two_mails",
