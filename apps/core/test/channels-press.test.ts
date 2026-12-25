@@ -1336,7 +1336,7 @@ describe("the person's own press", setUpTime, () => {
           CONNECT: new Proxy(env.CONNECT, {
             get: (target, name): unknown => {
               const value: unknown = Reflect.get(target, name);
-              return name === "connectionOwners" && typeof value === "function"
+              return name === "connectionAccess" && typeof value === "function"
                 ? failingOnce((...args) => Reflect.apply(value, target, args))
                 : value;
             },

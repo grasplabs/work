@@ -9,7 +9,6 @@ import {
   strictTransportSecurity,
 } from "@grasp-os/shared/http";
 import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
-import { interviewHearPath } from "@grasp-os/shared/interview-hear";
 import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -373,10 +372,9 @@ const limitFor = (pathname: string): LimitBinding | undefined => {
   if (pathname.startsWith(`${channelsApiPath}/`)) {
     return "CHANNELS_RATE_LIMIT";
   }
-  // An interview's recording, written down (core's src/onboarding/hear.ts),
-  // and its page's farewell (src/onboarding/leave.ts), the same; core
-  // checks the session of the account it belongs to.
-  if (pathname === interviewHearPath || pathname === interviewLeavePath) {
+  // An interview page's farewell (core's src/onboarding/leave.ts), the
+  // same; core checks the session of the account it belongs to.
+  if (pathname === interviewLeavePath) {
     return "INTERVIEW_RATE_LIMIT";
   }
   // Core's connection (src/entry.ts), which anyone can open; core reads

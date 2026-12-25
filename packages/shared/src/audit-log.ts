@@ -128,6 +128,7 @@ const typeRules: readonly {
   { action: "teammate.created", type: "config" },
   { action: "teammate.changed", type: "config" },
   { action: "teammate.playbook.saved", type: "config" },
+  { action: "teammate.fact.changed", type: "config" },
   { action: "teammate.erased", type: "config" },
   { action: "teammate.assigned", type: "action" },
   { action: "teammate.draft.copied", type: "action" },
@@ -365,6 +366,8 @@ const typeRules: readonly {
   { action: "agent.call", type: "read" },
   { action: "web.search", type: "read" },
   { action: "web.search_failed", type: "read" },
+  { action: "web.open", type: "read" },
+  { action: "web.open_failed", type: "read" },
   { action: "model", type: "model_call" },
   { action: "permission", type: "permission" },
   // A staff member signing in to the deployment.
@@ -382,8 +385,7 @@ const typeRules: readonly {
   { action: "app.people.read", type: "read" },
   { action: "app.people.refused", type: "permission" },
   // Code refused an App's data (core's src/page-delivery.ts): a page
-  // of a revoked release, or a call with no build mark while the App's data
-  // isn't `ordinary`.
+  // of a revoked release, or a call with no build mark.
   { action: "app.artifact.refused", type: "action" },
   // An App's webhooks (core's src/app-webhooks.ts): an admin letting its
   // data go to one's URL, a delivery given up, and connect sending one
@@ -463,7 +465,6 @@ const typeRules: readonly {
   { action: "app.notification.refused", type: "config" },
   { action: "app.notification.abandoned", type: "config" },
   { action: "app.notify_intent.unreadable", type: "config" },
-  { action: "app.output.classified", type: "config" },
   { action: "app.webhook.added", type: "config" },
   { action: "app.webhook.removed", type: "config" },
   { action: "app.resource_binding.approved", type: "config" },

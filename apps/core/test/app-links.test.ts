@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { revokeRelease } from "../src/release-retention.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
-import { commitApp, ordinaryData } from "./apps.ts";
+import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
@@ -17,13 +17,13 @@ import { openRpc, signedInApi } from "./sign-in.ts";
 
 // An App's external links (spec 10.7.7, 32.3), as Grasp's page around a
 // running App's frame asks core over the tab's own connection
-// (`PagesApi.checkLink`, `openLink`; core's page-links.ts): which URL may
-// open through the App's `binding.links` declaration, for whom, through
-// which build, and the record of each opened. From the threat model on
-// GRA-762: adversarial URLs (userinfo, Unicode names and punycode, ports,
-// trailing dots, schemes, private networks, redirects through an allowed
-// origin), a revoked permission or build, another site
-// or another person asking, and what the record keeps.
+// (`PagesApi.checkLink`, `openConfirmedLink`; core's page-links.ts): which URL
+// may open through the App's `binding.links` declaration, for whom, through
+// which build, and the record of each opened. From the threat model on GRA-762:
+// adversarial URLs (userinfo, Unicode names and punycode, ports, trailing dots,
+// schemes, private networks, redirects through an allowed origin), a revoked
+// permission or build, another site or another person asking, and what the
+// record keeps.
 
 const idp = mockIdp();
 
@@ -81,11 +81,8 @@ const pageOf = async (person: Person, app: string, coreEnv?: Env) => {
   const channel = {
     check: async (resource: string, url: string) =>
       await pages.checkLink(app, build, resource, url),
-    open: async (
-      resource: string,
-      url: string,
-      intent: "activation" | "confirmation"
-    ) => await pages.openLink(app, build, resource, url, intent),
+    open: async (resource: string, url: string) =>
+      await pages.openConfirmedLink(app, build, resource, url),
   };
   return { build, channel };
 };
@@ -94,21 +91,10 @@ const pageOf = async (person: Person, app: string, coreEnv?: Env) => {
  * A builder's App declaring links, current and published (a draft is its
  * builders' alone), open in their page.
  */
-const openedApp = async (
-  files = linkedFiles(),
-  {
-    ordinary = true,
-  }: {
-    /** Whether an admin classified the App's data `ordinary`. */
-    ordinary?: boolean;
-  } = {}
-) => {
+const openedApp = async (files = linkedFiles()) => {
   const builder = await personApi("builder");
   const { id } = await builder.api.apps.create({ name: "Notes" });
   const version = await released(builder, id, files);
-  if (ordinary) {
-    await ordinaryData(id);
-  }
   return {
     app: id,
     version,
@@ -165,7 +151,7 @@ const pausedAtTrust = (app: string) => {
       if (property === "prepare") {
         return (query: string): D1PreparedStatement => {
           const statement = target.prepare(query);
-          return query.includes("screen_policies")
+          return query.includes("sdk_release_manifests")
             ? held(statement)
             : statement;
         };
@@ -214,7 +200,7 @@ describe("an App's external links", { timeout: 120_000 }, () => {
     const url = "https://help.example.com/guide?customer=ada#billing";
 
     const checked = await page.channel.check("links", url);
-    const opened = await page.channel.open("links", url, "activation");
+    const opened = await page.channel.open("links", url);
 
     expect({
       checked,
@@ -224,9 +210,8 @@ describe("an App's external links", { timeout: 120_000 }, () => {
       checked: {
         url,
         origin: "https://help.example.com",
-        confirm: false,
       },
-      opened: { url, origin: "https://help.example.com", confirm: false },
+      opened: { url, origin: "https://help.example.com" },
       recorded: [
         {
           actor: { type: "person", userId: builder.userId },
@@ -234,7 +219,6 @@ describe("an App's external links", { timeout: 120_000 }, () => {
             resource: "links",
             origin: "https://help.example.com",
             version,
-            intent: "activation",
           },
         },
       ],
@@ -292,7 +276,6 @@ describe("an App's external links", { timeout: 120_000 }, () => {
       punycode: {
         url: "https://xn--bcher-kva.example/katalog",
         origin: "https://xn--bcher-kva.example",
-        confirm: false,
       },
       // Checking records nothing.
       recorded: [],
@@ -304,7 +287,7 @@ describe("an App's external links", { timeout: 120_000 }, () => {
     const fetched = vi.spyOn(globalThis, "fetch");
     const url = "https://help.example.com/out?to=https://evil.test/";
     try {
-      const opened = await page.channel.open("links", url, "confirmation");
+      const opened = await page.channel.open("links", url);
       expect({
         opened: opened.url,
         fetched: fetched.mock.calls.filter(([target]) =>
@@ -370,7 +353,7 @@ describe("an App's external links", { timeout: 120_000 }, () => {
     await builder.api.apps.archive(app);
     const archived = {
       check: await outcomeOf(page.channel.check("links", url)),
-      open: await outcomeOf(page.channel.open("links", url, "activation")),
+      open: await outcomeOf(page.channel.open("links", url)),
     };
     await builder.api.apps.restore(app);
     const restored = await outcomeOf(page.channel.check("links", url));
@@ -408,9 +391,7 @@ describe("an App's external links", { timeout: 120_000 }, () => {
 
     expect({
       check: await across(async (channel) => await channel.check("links", url)),
-      open: await across(
-        async (channel) => await channel.open("links", url, "activation")
-      ),
+      open: await across(async (channel) => await channel.open("links", url)),
     }).toStrictEqual({ check: "app.archived", open: "app.archived" });
   });
 
@@ -424,35 +405,9 @@ describe("an App's external links", { timeout: 120_000 }, () => {
     );
 
     await expect(
-      outcomeOf(
-        page.channel.open("links", "https://help.example.com/", "activation")
-      )
+      outcomeOf(page.channel.open("links", "https://help.example.com/"))
     ).resolves.toBe("page.revoked");
     await expect(linksOpened(app)).resolves.toStrictEqual([]);
-  });
-
-  it("opens links of an App whose data isn't ordinary only once the person confirmed each, the whole URL shown", async () => {
-    const { app, page } = await openedApp(linkedFiles(), { ordinary: false });
-    const url = "https://help.example.com/?q=what-the-page-read";
-
-    const checked = await page.channel.check("links", url);
-    const clicked = await outcomeOf(
-      page.channel.open("links", url, "activation")
-    );
-    const confirmed = await page.channel.open("links", url, "confirmation");
-    const recorded = await linksOpened(app);
-
-    expect({
-      checked,
-      clicked,
-      confirmed: confirmed.url,
-      recorded: recorded.map(({ detail }) => detail),
-    }).toStrictEqual({
-      checked: { url, origin: "https://help.example.com", confirm: true },
-      clicked: "link.confirmation_required",
-      confirmed: url,
-      recorded: [expect.objectContaining({ intent: "confirmation" })],
-    });
   });
 
   it("refuses a person's checks past their burst of requests, before reading anything", async () => {

@@ -254,9 +254,9 @@ const sortedSecrets = (secrets: readonly Secret[]): [string, string][] =>
  * A fingerprint of `secrets` alone, names and values: HMAC-SHA256 under a
  * key HKDF derives from `key` (`CLIENT_KEY`) for this purpose alone, so it
  * tells nothing about the values and never passes for another MAC. Of a
- * Worker's secrets: two versions with the same one may share traffic
- * (src/rollout/workflow.ts). Of its shared secrets: whether a version
- * runs the ones in Secrets Store now (src/rollout/shared-secrets.ts).
+ * Worker's secrets: part of its upload's fingerprint
+ * (`uploadFingerprint`). Of its shared secrets: whether a version runs
+ * the ones in Secrets Store now (src/rollout/shared-secrets.ts).
  */
 export const secretsFingerprint = async (
   key: string,
