@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e98ff9d7-dd04-4bbf-b892-fece23456aab",
-  "prevId": "6ce22e88-6d6d-4be5-b566-cf4004e6805c",
+  "id": "33aa0ca6-7574-4629-8863-06d4f2298308",
+  "prevId": "a5f4f069-4d01-4d8f-a97d-c5933acb7eca",
   "tables": {
     "access_revocations": {
       "name": "access_revocations",
@@ -1410,6 +1410,60 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "app_pointers": {
+      "name": "app_pointers",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "resources": {
+          "name": "resources",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "who": {
+          "name": "who",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "teams": {
+          "name": "teams",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "changed_by": {
+          "name": "changed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "app_release_stores": {
       "name": "app_release_stores",
       "columns": {
@@ -1432,6 +1486,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "store_version": {
+          "name": "store_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "schema_hash": {
@@ -2177,10 +2238,12 @@
           ],
           "isUnique": true
         },
-        "app_webhook_deliveries_due": {
-          "name": "app_webhook_deliveries_due",
+        "app_webhook_deliveries_waiting": {
+          "name": "app_webhook_deliveries_waiting",
           "columns": [
-            "delivery_at"
+            "webhook_id",
+            "attempts",
+            "occurred_at"
           ],
           "isUnique": false,
           "where": "delivered_at IS NULL"
@@ -3475,6 +3538,54 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "brain_sync_catch_ups": {
+      "name": "brain_sync_catch_ups",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "feed": {
+          "name": "feed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "place": {
+          "name": "place",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "item_id": {
+          "name": "item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "brain_sync_catch_ups_connection_id_feed_place_item_id_pk": {
+          "columns": [
+            "connection_id",
+            "feed",
+            "place",
+            "item_id"
+          ],
+          "name": "brain_sync_catch_ups_connection_id_feed_place_item_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "brain_sync_disconnects": {
       "name": "brain_sync_disconnects",
       "columns": {
@@ -3868,6 +3979,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "cursor": {
+          "name": "cursor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "listing": {
           "name": "listing",
           "type": "integer",
@@ -3877,6 +3995,13 @@
         },
         "listing_open": {
           "name": "listing_open",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "due_at": {
+          "name": "due_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -3931,6 +4056,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "relist_cursor": {
+          "name": "relist_cursor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "relisting": {
           "name": "relisting",
           "type": "integer",
@@ -3945,11 +4077,25 @@
           "notNull": true,
           "autoincrement": false
         },
+        "relist_since": {
+          "name": "relist_since",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "leaves_owed": {
           "name": "leaves_owed",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "dropped": {
@@ -3959,15 +4105,51 @@
           "notNull": true,
           "autoincrement": false
         },
+        "relist_catch_up": {
+          "name": "relist_catch_up",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seen_in": {
+          "name": "seen_in",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "last_error_at": {
           "name": "last_error_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "picks_version": {
+          "name": "picks_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "throttled": {
+          "name": "throttled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         }
       },
       "indexes": {
+        "brain_sync_sources_due_idx": {
+          "name": "brain_sync_sources_due_idx",
+          "columns": [
+            "due_at"
+          ],
+          "isUnique": false
+        },
         "brain_sync_sources_person_idx": {
           "name": "brain_sync_sources_person_idx",
           "columns": [
@@ -4179,6 +4361,76 @@
         }
       }
     },
+    "business_store_versions": {
+      "name": "business_store_versions",
+      "columns": {
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "schema_hash": {
+          "name": "schema_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "function_manifest_hash": {
+          "name": "function_manifest_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_tree_hash": {
+          "name": "source_tree_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "business_store_versions_definition": {
+          "name": "business_store_versions_definition",
+          "columns": [
+            "store_id",
+            "schema_hash",
+            "function_manifest_hash"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "business_store_versions_store_id_version_pk": {
+          "columns": [
+            "store_id",
+            "version"
+          ],
+          "name": "business_store_versions_store_id_version_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "business_stores": {
       "name": "business_stores",
       "columns": {
@@ -4191,6 +4443,13 @@
         },
         "owner_id": {
           "name": "owner_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "physical_namespace_role": {
+          "name": "physical_namespace_role",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -5596,6 +5855,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "requested_via": {
+          "name": "requested_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "requested_in": {
@@ -7890,6 +8156,13 @@
         "revision": {
           "name": "revision",
           "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "assessed_at": {
+          "name": "assessed_at",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false

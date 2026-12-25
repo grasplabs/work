@@ -8858,6 +8858,10 @@ msgstr "Cut"
 msgid "Daily at {time}"
 msgstr "Daily at {time}"
 
+#: src/workflows/workflow-settings.tsx
+msgid "Damaged: contact Grasp support"
+msgstr "Damaged: contact Grasp support"
+
 #: src/apps/app-settings.tsx
 msgid "Danger zone"
 msgstr "Danger zone"
@@ -27177,10 +27181,6 @@ msgstr "That choice is no longer available. Choose again."
 msgid "That code didn't work. Check it, or ask for a new one."
 msgstr "That code didn't work. Check it, or ask for a new one."
 
-#: src/error-words.ts
-msgid "That couldn't be written down. Say it once more, or type it."
-msgstr "That couldn't be written down. Say it once more, or type it."
-
 #: src/onboarding/ai-choice.tsx
 msgid "That didn’t go through. Try again."
 msgstr "That didn’t go through. Try again."
@@ -31988,16 +31988,8 @@ msgid "Voice conversation"
 msgstr "Voice conversation"
 
 #: src/error-words.ts
-msgid "Voice input is used up for today. Type your answer; voice is back tomorrow."
-msgstr "Voice input is used up for today. Type your answer; voice is back tomorrow."
-
-#: src/error-words.ts
 msgid "Voice input is used up for today. Type your answers; voice is back tomorrow."
 msgstr "Voice input is used up for today. Type your answers; voice is back tomorrow."
-
-#: src/error-words.ts
-msgid "Voice input isn't set up for your company yet. Type your answer."
-msgstr "Voice input isn't set up for your company yet. Type your answer."
 
 #: src/error-words.ts
 msgid "Voice input isn't set up for your company yet. Type your answers."

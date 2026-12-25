@@ -63,6 +63,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   getTableColumns,
   inArray,
   isNotNull,
@@ -97,6 +98,7 @@ import {
   workflowStateWrites,
 } from "./db/core/schema.ts";
 import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import type { DraftState } from "./draft-store.ts";
 import type { DraftKind } from "./drafts.ts";
@@ -107,8 +109,9 @@ import { triggersDeleted } from "./triggers-deleted.ts";
 import {
   isOutdated,
   readContract,
+  storedInput,
   readWorkflowDefinition,
-  readWorkflowRow,
+  readWorkflowBuild,
   readWorkflowVersion,
 } from "./versions.ts";
 import type {
@@ -589,51 +592,6 @@ export const createWorkflowResource = async (
   );
 };
 
-/**
- * Sets the name people see for workflow `id` to `input`
- * (`workflowTitleSchema`), or clears it with null or an empty one, for its
- * builders, as its business process is set: it names nobody and grants
- * nothing, and `name`, which everything references, stays. The change and
- * its audit event are one batch; setting what is set changes and records
- * nothing. The event has the title and the one before, as the business
- * process's has: everyone with a role reads a title in place of the name,
- * and two workflows may share one, so what it was called when is on
- * record.
- */
-export const setWorkflowTitle = async (
-  env: Env,
-  by: Acting,
-  id: unknown,
-  input: unknown
-): Promise<WorkflowResource> => {
-  const workflow = await requireWorkflowRole(env, by, id, "builder");
-  const title = titleOf(input);
-  if (title !== workflow.title) {
-    const db = drizzle(env.DB);
-    await auditedBatch(env, db, [
-      db
-        .update(workflowResources)
-        .set({ title })
-        .where(eq(workflowResources.id, workflow.id)),
-      outboxed(
-        db,
-        entry(by, "workflow.title_set", workflow.id, {
-          title,
-          previousTitle: workflow.title,
-        })
-      ),
-    ]);
-  }
-  const [process, paused] = await Promise.all([
-    processOf(env, workflow.id),
-    pausedAmong(env, [workflow.id]),
-  ]);
-  return resourceOf({ ...workflow, title }, workflow.role, {
-    process,
-    paused: paused.has(workflow.id),
-  });
-};
-
 /** Workflow `id`, for anyone with a role in it. */
 export const getWorkflowResource = async (
   env: Env,
@@ -652,10 +610,61 @@ export const getWorkflowResource = async (
 };
 
 /**
+ * Sets the name people see for workflow `id` to `input`
+ * (`workflowTitleSchema`), or clears it with null or an empty one, for its
+ * builders, as its business process is set: it names nobody and grants
+ * nothing, and `name`, which everything references, stays. The change and
+ * its audit event are one batch, the event stored first, while the title
+ * before is there to read; setting what is set, or one of a workflow
+ * deleted meanwhile, changes and records nothing. The event has the title
+ * and the one before, as the business
+ * process's has: everyone with a role reads a title in place of the name,
+ * and two workflows may share one, so what it was called when is on
+ * record.
+ */
+export const setWorkflowTitle = async (
+  env: Env,
+  by: Acting,
+  id: unknown,
+  input: unknown
+): Promise<WorkflowResource> => {
+  const workflow = await requireWorkflowRole(env, by, id, "builder");
+  const title = titleOf(input);
+  const changes = and(
+    eq(workflowResources.id, workflow.id),
+    isNull(workflowResources.deletedAt),
+    sql`${workflowResources.title} IS NOT ${title}`
+  );
+  const db = drizzle(env.DB);
+  await auditedBatch(env, db, [
+    outboxedEventWithDetailWhere(
+      db,
+      createAuditEvent(
+        entry(by, "workflow.title_set", workflow.id, { title }),
+        "core"
+      ),
+      {
+        previousTitle: sql`(SELECT ${workflowResources.title}
+          FROM ${workflowResources} WHERE ${workflowResources.id} = ${workflow.id})`,
+      },
+      exists(
+        db
+          .select({ id: workflowResources.id })
+          .from(workflowResources)
+          .where(changes)
+      )
+    ),
+    db.update(workflowResources).set({ title }).where(changes),
+  ]);
+  return await getWorkflowResource(env, by, workflow.id);
+};
+
+/**
  * Sets the business process workflow `id` serves to `input`
  * (`businessProcessSchema`), or clears it with null, for its builders. The
- * change and its audit event are one batch; setting what is set changes
- * and records nothing.
+ * change and its audit event are one batch, as a title's are
+ * (`setWorkflowTitle`); setting what is set, or one of a workflow deleted
+ * meanwhile, changes and records nothing.
  */
 export const setWorkflowProcess = async (
   env: Env,
@@ -669,41 +678,40 @@ export const setWorkflowProcess = async (
     businessProcessSchema.nullable(),
     input
   );
-  const before = await processOf(env, workflow.id);
-  if (process !== before) {
-    const db = drizzle(env.DB);
-    const processes = workflowResourceProcesses;
-    await auditedBatch(env, db, [
-      process === null
-        ? db
-            .delete(processes)
-            .where(eq(processes.workflowResourceId, workflow.id))
-        : db
-            .insert(processes)
-            .values({
-              workflowResourceId: workflow.id,
-              process,
-              setBy: by.userId,
-              setAt: new Date(),
-            })
-            .onConflictDoUpdate({
-              target: processes.workflowResourceId,
-              set: { process, setBy: by.userId, setAt: new Date() },
-            }),
-      outboxed(
-        db,
-        entry(by, "workflow.process_set", workflow.id, {
-          process,
-          previousProcess: before,
-        })
+  const processes = workflowResourceProcesses;
+  const before = sql`(SELECT ${processes.process} FROM ${processes}
+    WHERE ${processes.workflowResourceId} = ${workflow.id})`;
+  const changes = sql`${before} IS NOT ${process} AND EXISTS (
+    SELECT 1 FROM ${workflowResources}
+    WHERE ${workflowResources.id} = ${workflow.id}
+      AND ${workflowResources.deletedAt} IS NULL)`;
+  const set = { setBy: by.userId, setAt: new Date() };
+  const db = drizzle(env.DB);
+  await auditedBatch(env, db, [
+    outboxedEventWithDetailWhere(
+      db,
+      createAuditEvent(
+        entry(by, "workflow.process_set", workflow.id, { process }),
+        "core"
       ),
-    ]);
-  }
-  const paused = await pausedAmong(env, [workflow.id]);
-  return resourceOf(workflow, workflow.role, {
-    process,
-    paused: paused.has(workflow.id),
-  });
+      { previousProcess: before },
+      changes
+    ),
+    process === null
+      ? db
+          .delete(processes)
+          .where(and(eq(processes.workflowResourceId, workflow.id), changes))
+      : insertWhere(
+          db,
+          processes,
+          { workflowResourceId: workflow.id, ...set, process },
+          changes
+        ).onConflictDoUpdate({
+          target: processes.workflowResourceId,
+          set: { ...set, process },
+        }),
+  ]);
+  return await getWorkflowResource(env, by, workflow.id);
 };
 
 /** The live workflows `by` has a role in, by name. */
@@ -1711,8 +1719,15 @@ const steeringReview = async (
   return mergedWrites(tasks.flatMap(taskWrites));
 };
 
-/** A version's row as a listing reads it: all of it but its contract. */
-type ListedVersionRow = Omit<WorkflowVersionRow, "contract">;
+/** A version's row as a listing reads it: not its definition or contract. */
+type ListedVersionRow = Omit<WorkflowVersionRow, "contract" | "definition">;
+
+/** The columns of a `ListedVersionRow`. */
+const {
+  contract: _contract,
+  definition: _definition,
+  ...listedVersionColumns
+} = getTableColumns(workflowResourceVersions);
 
 /**
  * The tasks version `row`'s build seals, for its review (GRA-727): read
@@ -1737,9 +1752,49 @@ const versionTasksOf = async (
   );
 };
 
+/** A version's contract: its args, returns and parameters. */
+export type VersionContract = StoredContract;
+
 /**
- * Whether version `version` of workflow `id` is outdated
- * (versions.ts, `readWorkflowVersion`): its draft is then published
+ * The contract of `read`, a version read (versions.ts), checked against
+ * its hash (`workflow.version_corrupt` otherwise; versions.ts
+ * `readContract`), its input one this release reads (`storedInput`): what
+ * a start, a form and a new version go by. A run under way took its input
+ * already, and reads its contract without this.
+ */
+export const checkedContract = async ({
+  row,
+}: WorkflowVersionRead): Promise<VersionContract> => {
+  const contract = await readContract(row);
+  storedInput(JSON.stringify(contract.args));
+  return contract;
+};
+
+/**
+ * The contract of version `version` of workflow `id`, read
+ * (`readWorkflowVersion`) and checked (`checkedContract`); undefined for
+ * a version it never published.
+ */
+export const versionContract = async (
+  env: Env,
+  id: string,
+  version: number
+): Promise<VersionContract | undefined> => {
+  let read: WorkflowVersionRead;
+  try {
+    read = await readWorkflowVersion(env, id, version);
+  } catch (error) {
+    if (workflowResourceErrors.codeOf(error) === "workflow.version_not_found") {
+      return undefined;
+    }
+    throw error;
+  }
+  return await checkedContract(read);
+};
+
+/**
+ * Whether version `version` of workflow `id` is outdated, its contract's
+ * input included (`versionContract`): its draft is then published
  * unchanged, the same definition sealed as a new version on this release
  * (`PublishSteps.outdated`).
  */
@@ -1749,7 +1804,7 @@ export const versionOutdated = async (
   version: number
 ): Promise<boolean> => {
   try {
-    await readWorkflowVersion(env, id, version);
+    await versionContract(env, id, version);
     return false;
   } catch (error) {
     if (isOutdated(error)) {
@@ -1760,16 +1815,32 @@ export const versionOutdated = async (
 };
 
 /**
- * A version's row, as the registry answers it, read (versions.ts,
- * `readWorkflowRow`): one an earlier Grasp stored is listed as refused
- * (`version.outdated`), with nothing of its build, where its run, start,
- * review and export are refused.
+ * Why a version that `error` ended the read of is listed as refused: an
+ * earlier Grasp stored it, or what it stores is damaged. Undefined for any
+ * other error.
+ */
+const refusalOf = (error: unknown): WorkflowResourceVersion["refused"] => {
+  const code = isOutdated(error)
+    ? "version.outdated"
+    : workflowResourceErrors.codeOf(error);
+  return code === "version.outdated" || code === "workflow.version_corrupt"
+    ? { code, message: messageOf(error) }
+    : undefined;
+};
+
+/**
+ * A version's row, as the registry answers it: one an earlier Grasp stored,
+ * or a damaged one, is listed as refused, with nothing of its build, where
+ * its run, start, review and export are refused. So one version never hides
+ * the others. Read `whole` (`versionContract`), that covers its definition and
+ * contract; else its build alone (versions.ts, `readWorkflowBuild`).
  */
 const versionOf = async (
   env: Env,
   lookup: CatalogLookup,
   row: ListedVersionRow,
-  bindings: WorkflowVersionBinding[]
+  bindings: WorkflowVersionBinding[],
+  whole: boolean
 ): Promise<WorkflowResourceVersion> => {
   const listed = {
     kind: "workflow" as const,
@@ -1784,27 +1855,25 @@ const versionOf = async (
     author: row.authorId,
     createdAt: row.createdAt.toISOString(),
   };
-  let read: WorkflowVersionRead<ListedVersionRow>;
   try {
-    read = await readWorkflowRow(row);
+    if (whole) {
+      await versionContract(env, row.workflowResourceId, row.version);
+    }
+    const build = await readWorkflowBuild(row);
+    const sealedBindings = sealedBindingsOf(row);
+    const modelSteeredWrites = await steeringReview(
+      lookup,
+      sealedBindings,
+      await versionTasksOf(env, row, sealedBindings)
+    );
+    return { ...listed, modelSteeredWrites, build: buildSummary(build) };
   } catch (error) {
-    if (!isOutdated(error)) {
+    const refused = refusalOf(error);
+    if (refused === undefined) {
       throw error;
     }
-    return {
-      ...listed,
-      modelSteeredWrites: [],
-      build: null,
-      refused: { code: "version.outdated", message: messageOf(error) },
-    };
+    return { ...listed, modelSteeredWrites: [], build: null, refused };
   }
-  const sealedBindings = sealedBindingsOf(row);
-  const modelSteeredWrites = await steeringReview(
-    lookup,
-    sealedBindings,
-    await versionTasksOf(env, row, sealedBindings)
-  );
-  return { ...listed, modelSteeredWrites, build: buildSummary(read.build) };
 };
 
 /** The bindings of the versions of `id` (only `versions`', if given), by version. */
@@ -1839,40 +1908,6 @@ export const versionBindingsOf = async (
     byVersion.set(row.resourceVersion, list);
   }
   return byVersion;
-};
-
-/** A version's contract: its args, returns and parameters. */
-export type VersionContract = StoredContract;
-
-/**
- * The contract of `read`, a version read (versions.ts), checked against
- * its hash (`workflow.version_corrupt` otherwise): versions.ts
- * `readContract`.
- */
-export const checkedContract = async ({
-  row,
-}: WorkflowVersionRead): Promise<VersionContract> => await readContract(row);
-
-/**
- * The contract of version `version` of workflow `id`, read
- * (`readWorkflowVersion`) and checked (`checkedContract`); undefined for
- * a version it never published.
- */
-export const versionContract = async (
-  env: Env,
-  id: string,
-  version: number
-): Promise<VersionContract | undefined> => {
-  let read: WorkflowVersionRead;
-  try {
-    read = await readWorkflowVersion(env, id, version);
-  } catch (error) {
-    if (workflowResourceErrors.codeOf(error) === "workflow.version_not_found") {
-      return undefined;
-    }
-    throw error;
-  }
-  return await checkedContract(read);
 };
 
 /** The number of workflow `id`'s latest version; 0 while it has none. */
@@ -2265,12 +2300,8 @@ export const workflowVersions = async (
           z.int().min(1),
           before
         );
-  // Every column but the contract, which no listing reads.
-  const { contract: _contract, ...listedColumns } = getTableColumns(
-    workflowResourceVersions
-  );
   const rows = await drizzle(env.DB)
-    .select(listedColumns)
+    .select(listedVersionColumns)
     .from(workflowResourceVersions)
     .where(
       and(
@@ -2289,10 +2320,18 @@ export const workflowVersions = async (
   );
   // One lookup for the whole listing: each contract read once.
   const lookup = catalogOnce(env);
+  // The live version whole, as it is the one that runs: checking every
+  // older one's definition would cost each visit to the workflow's page.
   return await Promise.all(
     rows.map(
       async (row) =>
-        await versionOf(env, lookup, row, bindings.get(row.version) ?? [])
+        await versionOf(
+          env,
+          lookup,
+          row,
+          bindings.get(row.version) ?? [],
+          row.version === workflow.currentVersion
+        )
     )
   );
 };
@@ -2308,7 +2347,7 @@ export const workflowVersion = async (
   const row =
     typeof version === "number" && Number.isSafeInteger(version)
       ? await drizzle(env.DB)
-          .select()
+          .select(listedVersionColumns)
           .from(workflowResourceVersions)
           .where(
             and(
@@ -2326,7 +2365,8 @@ export const workflowVersion = async (
     env,
     catalogOnce(env),
     row,
-    bindings.get(row.version) ?? []
+    bindings.get(row.version) ?? [],
+    true
   );
 };
 

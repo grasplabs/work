@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6ce22e88-6d6d-4be5-b566-cf4004e6805c",
+  "id": "a5f4f069-4d01-4d8f-a97d-c5933acb7eca",
   "prevId": "d61ad117-5845-4a93-b0f9-00f71704a39f",
   "tables": {
     "access_revocations": {
@@ -2238,10 +2238,12 @@
           ],
           "isUnique": true
         },
-        "app_webhook_deliveries_due": {
-          "name": "app_webhook_deliveries_due",
+        "app_webhook_deliveries_waiting": {
+          "name": "app_webhook_deliveries_waiting",
           "columns": [
-            "delivery_at"
+            "webhook_id",
+            "attempts",
+            "occurred_at"
           ],
           "isUnique": false,
           "where": "delivered_at IS NULL"
@@ -8450,6 +8452,51 @@
       },
       "indexes": {},
       "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "screen_policies": {
+      "name": "screen_policies",
+      "columns": {
+        "app_id": {
+          "name": "app_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "output": {
+          "name": "output",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "generation": {
+          "name": "generation",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "screen_policies_app_id_apps_id_fk": {
+          "name": "screen_policies_app_id_apps_id_fk",
+          "tableFrom": "screen_policies",
+          "tableTo": "apps",
+          "columnsFrom": [
+            "app_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
