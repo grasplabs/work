@@ -81,7 +81,11 @@ import {
 } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
 import { isOutside, targetOf, pageOf, unaddressed } from "./teammate-input.ts";
-import type { Corrected, Taught } from "./teammate-lessons.ts";
+import type {
+  Corrected,
+  Taught,
+  withTakenOut as WithTakenOut,
+} from "./teammate-lessons.ts";
 import { became, ofWorkflows, openOf, tallyOf } from "./teammate-tally.ts";
 import {
   failureCodeOf,
@@ -399,6 +403,9 @@ const notedOf = (own: string, task: string, checks: boolean) => {
     ? { note: own, asked: task }
     : { note: null, asked: `${own}\n\n${task}` };
 };
+/** All that was asked for with `draft`: the mail, below what stood over it. */
+const askedIn = ({ note, task }: Draft) =>
+  note === null ? task : `${note}\n\n${task}`;
 const isClosed = ({ state }: Draft) =>
   state === "done" || state === "dismissed";
 const actor = (row: Row) =>
@@ -778,17 +785,19 @@ export class Teammate extends CoreObject {
     ) {
       return undefined;
     }
-    const { id, contact, subject, task } = draft;
+    const { id, contact, subject } = draft;
     return {
       id,
       contact,
       subject,
-      task,
+      // What stood over a pasted mail may be the customer's too.
+      task: askedIn(draft),
       files: this.#files(draft),
       found: proof.found,
       pins: proof.pins,
       typed,
       textless: asked.flatMap(({ text, textGone }) => (textGone ? [text] : [])),
+      out: asked.flatMap((each) => each.out ?? []),
       written: messageOf({ ...draft, block: proof.block }).text,
       sent: out.text,
     };
@@ -2313,7 +2322,7 @@ export class Teammate extends CoreObject {
       to: draft.contact,
       outside,
       subject: draft.subject,
-      task: draft.note === null ? draft.task : `${draft.note}\n\n${draft.task}`,
+      task: askedIn(draft),
       body: draft.body,
       ...editOf(draft),
       ...deliveryOf(draft, people),
@@ -2515,9 +2524,15 @@ export class Teammate extends CoreObject {
    */
   #keepAsked(
     id: string,
-    { by, text }: { by: string; text: string },
+    { by, text, now }: { by: string; text: string; now?: string },
     rewritten: string | undefined,
-    linesOf: (found: NonNullable<Proof["found"]>) => string
+    {
+      linesOf,
+      withTakenOut,
+    }: {
+      linesOf: (found: NonNullable<Proof["found"]>) => string;
+      withTakenOut: typeof WithTakenOut;
+    }
   ) {
     const draft = this.#draft(id);
     const proof = proofOf(draft);
@@ -2553,7 +2568,11 @@ export class Teammate extends CoreObject {
               ],
               [rewritten]
             );
-      const asked = [...(proof.asked ?? []), { by, text, added }];
+      const asked = withTakenOut(
+        [...(proof.asked ?? []), { by, text, added }],
+        body,
+        now ?? body
+      );
       this.#sql.exec(
         "update drafts set proof=? where id=?",
         JSON.stringify({
@@ -2595,6 +2614,7 @@ export class Teammate extends CoreObject {
     };
     const { keptWith, linesOf, references, validateReferences } =
       await import("./teammate-writing.ts");
+    const { withTakenOut } = await import("./teammate-lessons.ts");
     const added = await references(
       this.env,
       redraft ? (key.files ?? []) : [],
@@ -2682,9 +2702,13 @@ export class Teammate extends CoreObject {
             // Before a file goes, and what was written with it.
             this.#keepAsked(
               draft.id,
-              { by: by.userId, text: key.instruction ?? "" },
+              {
+                by: by.userId,
+                text: key.instruction ?? "",
+                now: key.body,
+              },
               rewritten,
-              linesOf
+              { linesOf, withTakenOut }
             );
           } else if (draft.state === "writing") {
             // Brought back, it is one that wasn't written.
