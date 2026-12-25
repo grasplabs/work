@@ -8,6 +8,7 @@ import {
   connectedLabelsOf,
   groundedQueries,
   offersWebSearch,
+  opaqueAddress,
   queryGuard,
   queryRefusal,
   webSourcesProgress,
@@ -337,5 +338,50 @@ describe("web searches", () => {
       ]);
     }
     expect(queryGuard("AC-98231", brief, "Check AC-98231")).toBe("allow");
+  });
+
+  it.each([
+    "https://app.example.com/in/9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c",
+    "https://app.example.com/open?t=Ab3cD4eF5_gH6iJ7kL8-mN9oP0qR1",
+    "https://example.com/wp-login.php?action=rp&key=Ab3cD4eF5gH6iJ7kL8mN&login=ann",
+    // By the name of a value, written in any way.
+    "https://app.example.com/?token=k9mP2xQ7",
+    "https://app.example.com/?lang=nl&reset_token=abc",
+    "https://app.example.com/?utm_source=mail&accessToken=abc",
+    "https://app.example.com/open%3Ftoken%3Dabc",
+    // By the step it stands behind, whatever stands around that.
+    "https://app.example.com/verify/0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/password-reset/0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/verifyEmail?c=0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/verify.php?code=0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/verify?utm_source=email&code=k9mP2xQ7vL4n",
+    "https://app.example.com/magic/k9mP2xQ7vL4nR8wT",
+    "https://app.example.com/confirm-email?c=ABC-1x2_Yz9-Qw8eR7",
+    "https://app.example.com/login?code=4%2F0AeaYSHB-x9Kq2Lm7",
+    // By the token itself: one word beside it is no title.
+    "https://app.example.com/in/tok_9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c",
+    "https://files.example.com/dl/9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c.pdf",
+  ])("takes %s for a link that signs in or confirms something", (address) => {
+    expect(opaqueAddress(address)).toBeTruthy();
+  });
+
+  it.each([
+    "https://news.example.com/economie/6301234/prijzen-stijgen-met-10-procent-in-2026.html",
+    "https://news.example.com/article/ai-act-europe-0e5c1bd2a2b5f2d9e1a0f3c4b5d6e7f8",
+    "https://news.example.com/ai-act?utm_source=x&fbclid=IwZXh0bgNhZW0CMTEAAR0x9Kq2Lm7Tz3Rw8Vb1Nc5Yd",
+    "https://jobs.example.com/acme/0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f/apply",
+    "https://shop.example.com/p/HP-ProBook-450-G10-i5-1335U-16GB-512GB-SSD-W11P",
+    "https://shop.example.com/nl/p/9300000155123456/?color=oak&page=2",
+    "https://docs.example.com/rest/pulls?apiVersion=2026-11-28",
+    "https://hotel.example.com/nl/ann.html?checkin=2026-12-28&checkout=2026-12-30",
+    "https://fr.example.com/wiki/Pr%C3%A9sentation_g%C3%A9n%C3%A9rale",
+    "https://de.example.com/wiki/Kraftfahrzeughaftpflichtversicherung",
+    "https://help.example.com/reset/how-do-i-reset-my-password?lang=nl",
+    "https://help.example.com/password-reset/how-to-reset-it",
+    "https://news.example.com/2026/12/20/ai-act/?guce_referrer_sig=AQAAAKk3Lm9Qr2Tv7Wz5Bc1Df4Gh",
+    "https://de.example.com/suche?guenstig=1&seite=2",
+    "https://example.com/blog/what-is-a-token",
+  ])("takes %s for an ordinary page", (address) => {
+    expect(opaqueAddress(address)).toBeFalsy();
   });
 });

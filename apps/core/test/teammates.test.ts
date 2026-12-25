@@ -2651,6 +2651,38 @@ describe("Desk review", () => {
     }).toStrictEqual({ before: undefined, after: undefined, stored: false });
   });
 
+  it("answers a mail to whoever has it answered, at their own address", async () => {
+    const owner = await signedInApi(idp, "user");
+    const email = String(owner.person.email);
+    await env.DB.prepare("update users set email_verified=1 where id=?")
+      .bind(owner.userId)
+      .run();
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    await answeringProvider(() => answerFor("The blue desk is yours."));
+    const { draftId } = await api.assign({
+      teammateId,
+      generation,
+      ...work,
+      to: email,
+      key: crypto.randomUUID(),
+    });
+    const card = await reviewed(api, {
+      teammateId,
+      generation,
+      draftId: draftId ?? "",
+    });
+
+    expect(card).toMatchObject({
+      to: email.toLowerCase(),
+      outside: false,
+      body: "The blue desk is yours.",
+    });
+  });
+
   it("keeps a draft shown to a colleague when it is copied as it stands", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");
@@ -3474,7 +3506,14 @@ describe("Desk review", () => {
       change: crypto.randomUUID(),
     });
     const provider = await fakeProvider(
-      answerFor("It costs €80.", "en", { cited: [1, 2, 3] })
+      answerFor("It costs €80.", "en", {
+        cited: [1, 2, 3],
+        asks: [
+          { ask: "the price", sources: [1, 2, 3, 4], open: false },
+          { ask: "a discount; how much", sources: [1, 2, 3, 4], open: true },
+          { ask: "the day it comes", sources: [], open: true },
+        ],
+      })
     );
     const { draftId } = await api.assign({
       ...key,
@@ -3483,7 +3522,10 @@ describe("Desk review", () => {
       files: [attachment(`Hiddenite${unseen},EUR,80`)],
       key: crypto.randomUUID(),
     });
-    const { sources } = await reviewed(api, { ...key, draftId: draftId ?? "" });
+    const { sources, missing } = await reviewed(api, {
+      ...key,
+      draftId: draftId ?? "",
+    });
     // Their plain words would turn up beside other tests' requests.
     await eraseSource(env, {
       source: mail.source,
@@ -3543,11 +3585,20 @@ describe("Desk review", () => {
     ).toStrictEqual(
       expect.arrayContaining([
         { name: "Our discount", excerpt: theirs },
-        { name: "Price list", excerpt: ours },
+        // Its file's name once.
+        { name: "Price list", excerpt: "Hiddenite costs €80, for everyone." },
         { name: "Hiddenite Ltd", excerpt: kept },
         { name: "prices.csv", excerpt: "Hiddenite,EUR,80" },
       ])
     );
+    // And beside what is still open, the company's own word alone.
+    expect({
+      missing,
+      says: sources.filter(({ open }) => open),
+    }).toMatchObject({
+      missing: "a discount, how much; the day it comes",
+      says: [{ name: "Price list", open: ["a discount, how much"] }],
+    });
   });
 
   it("knows whom it answers and what day it is, and finds what the company knows of them, however long their mail", async () => {

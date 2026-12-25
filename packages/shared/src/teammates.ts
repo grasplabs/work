@@ -393,6 +393,8 @@ export interface Preview {
   kind: "passage" | "memory" | "reference" | "found" | "skill";
   excerpt: string;
   cited: boolean;
+  /** What is still open (`missing`) that it says something about, where it is the company's own word. */
+  open?: string[];
 }
 /**
  * Why a reviewer has to look at a draft.
@@ -431,7 +433,8 @@ export type Request = Pick<
   "teammateId" | "name" | "hue" | "shape" | "variant" | "starter"
 > & {
   id: string;
-  to: string;
+  /** Null where the mail didn't say whom the reply goes to. */
+  to: string | null;
   subject: string;
   at: string;
   state: "writing" | "checking" | "done" | "dismissed" | "failed";

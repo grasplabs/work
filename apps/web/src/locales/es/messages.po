@@ -110,6 +110,7 @@ msgid "{0, plural, one {# page} other {# pages}}"
 msgstr "{0, plural, one {# página} other {# páginas}}"
 
 #. placeholder {0}: ready.length
+#: src/chat/soul-ready.tsx
 #: src/teammates/soul-page.tsx
 msgid "{0, plural, one {# reply is ready for you to check} other {# replies are ready for you to check}}"
 msgstr "{0, plural, one {# respuesta está lista para que la revises} other {# respuestas están listas para que las revises}}"
@@ -1438,6 +1439,10 @@ msgstr "{name} puede consultar cosas aquí en un chat contigo."
 #: src/teammates/checking.tsx
 msgid "{name} can suggest times up to {date}."
 msgstr "{name} puede proponer horas hasta el {date}."
+
+#: src/teammates/soul-apps.tsx
+msgid "{name} can use it in a chat with you, as far as its settings allow."
+msgstr "{name} puede usarlo en un chat contigo, hasta donde permitan sus ajustes."
 
 #: src/teammates/files.ts
 msgid "{name} can’t be read. In Excel, save it as CSV UTF-8 and add that."
@@ -6229,10 +6234,6 @@ msgctxt "a tool Grasp can reach once connected"
 msgid "Can be connected"
 msgstr "Se puede conectar"
 
-#: src/teammates/soul-page.tsx
-msgid "Can do"
-msgstr "Sabe hacer"
-
 #: src/apps/draft-changes.tsx
 msgid "Can hand files people can read to its workflows."
 msgstr "Puede pasar a sus flujos de trabajo archivos que las personas pueden leer."
@@ -8559,6 +8560,10 @@ msgstr "No se pudo borrar un archivo subido del Cerebro"
 #: src/chat/more-chats.tsx
 msgid "Couldn't load more. Try again"
 msgstr "No se pudieron cargar más. Vuelve a intentarlo"
+
+#: src/activity/audit-words.ts
+msgid "Couldn’t open a web page"
+msgstr "No se pudo abrir una página web"
 
 #: src/activity/audit-words.ts
 msgid "Couldn't read a notification an App asked to send"
@@ -19809,6 +19814,10 @@ msgid "Opened a link from an App's page"
 msgstr "Abrió un enlace desde la página de una aplicación"
 
 #: src/activity/audit-words.ts
+msgid "Opened a web page"
+msgstr "Abrió una página web"
+
+#: src/activity/audit-words.ts
 msgid "Opened Grasp to the whole company"
 msgstr "Abrió Grasp a toda la empresa"
 
@@ -21412,6 +21421,10 @@ msgstr "Se leyó una skill"
 msgid "Read a snapshot of the workspace"
 msgstr "Leyó una instantánea del espacio de trabajo"
 
+#: src/chat/thread.tsx
+msgid "Read a web page"
+msgstr "Leyó una página web"
+
 #: src/connections/descriptions.ts
 msgid "Read and log tracked time"
 msgstr "Lee y registra el tiempo trabajado"
@@ -21642,6 +21655,10 @@ msgstr "Leyendo un borrador"
 #: src/chat/thread.tsx
 msgid "Reading a skill"
 msgstr "Leyendo una skill"
+
+#: src/chat/thread.tsx
+msgid "Reading a web page"
+msgstr "Leyendo una página web"
 
 #: src/chat/thread.tsx
 msgid "Reading files, each by itself"
@@ -25393,6 +25410,10 @@ msgstr "Algunos eventos ahí no encajaban con lo que espera el conector de la co
 #: src/home/home-greeting.tsx
 msgid "Some items may be missing."
 msgstr "Puede que falten algunos elementos."
+
+#: src/teammates/soul-page.tsx
+msgid "Some lines are still empty. <0>Fill in what you know.</0>"
+msgstr "Algunas líneas siguen vacías. <0>Completa lo que sepas.</0>"
 
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -34665,6 +34686,11 @@ msgstr "Tu empresa no ofrece esta conexión. Un administrador puede ofrecerla."
 #: src/apps/apps-overview.tsx
 msgid "Your company has no apps here yet."
 msgstr "Tu empresa todavía no tiene apps aquí."
+
+#: src/teammates/checking.tsx
+#: src/teammates/open-questions.tsx
+msgid "Your company has this about it: “{words}”"
+msgstr "Esto es lo que sabe tu empresa sobre ello: «{words}»"
 
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."

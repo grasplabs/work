@@ -136,7 +136,10 @@ const routineOf = (message: ToolResultMessage): { routine?: RoutineAnswer } => {
 };
 
 const webPagesOf = (message: ToolResultMessage) => {
-  if (message.toolName !== "webSearch" || message.isError) {
+  if (
+    (message.toolName !== "webSearch" && message.toolName !== "openPage") ||
+    message.isError
+  ) {
     return {};
   }
   const pages = z

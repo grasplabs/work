@@ -469,6 +469,9 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "skillsRead": {
         return done ? t`Read a skill` : t`Reading a skill`;
       }
+      case "openPage": {
+        return done ? t`Read a web page` : t`Reading a web page`;
+      }
       default: {
         return deskLineOf(call, done);
       }
@@ -610,6 +613,7 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   searchFiles: "search",
   searchBrain: "search",
   webSearch: "search",
+  openPage: "read",
   searchDocs: "search",
 };
 
@@ -1559,6 +1563,8 @@ interface AnswerContext extends StepContext {
   workingLabel: string;
   /** Grasp checks the drafts it wrote, past its answer. */
   checking: boolean;
+  /** The last message before the turn that runs (`ChatView.ranAfter`). */
+  ranAfter: number | undefined;
   /**
    * The model's request waits (its provider's rate limit, another model
    * answering instead): the line says so, not what Grasp does.
@@ -1828,10 +1834,12 @@ const AnswerBody = ({
  * that would bring another (an empty `done` reply without calls was sent back
  * to go on). It is saved a moment before the turn is
  * said to be over, and a working line kept until then stood over the answer it
- * had waited for.
+ * had waited for. Never one from before the turn (`ranAfter`): once its person
+ * allowed what it asked for, Grasp goes on under its own last answer.
  */
-const isLastWord = (reply: Answer | undefined): boolean =>
+const isLastWord = (reply: Answer | undefined, ranAfter = 0): boolean =>
   reply !== undefined &&
+  reply.id > ranAfter &&
   (reply.end !== "done" || (reply.calls !== true && reply.text.trim() !== ""));
 
 /** The reply being written still thinks: its thoughts come, nothing else yet. */
@@ -2043,7 +2051,8 @@ const useWorkOf = (): ((
     const thoughtMs = thoughtMsOf(replies, partial);
     const workedMs =
       firstId === undefined ? undefined : context.worked.get(firstId);
-    const saidLast = partial === null && isLastWord(replies.at(-1));
+    const saidLast =
+      partial === null && isLastWord(replies.at(-1), context.ranAfter);
     // Grasp works with nothing else to show for it: it thinks, checks,
     // waits on its model, or is between two replies.
     const busy =
@@ -2986,6 +2995,7 @@ export const ChatThread = ({
   messages,
   partial,
   running,
+  ranAfter,
   queued = noQueued,
   onSendNow,
   checking = false,
@@ -3027,6 +3037,8 @@ export const ChatThread = ({
   partial: ChatPartial | null;
   /** Whether the agent is working on the chat now. */
   running: boolean;
+  /** The last message there was as that work began (`ChatView.ranAfter`). */
+  ranAfter?: number | undefined;
   /** The questions sent meanwhile that it hasn't taken yet, oldest first. */
   queued?: readonly ChatQueued[];
   /** Has the agent take the queued questions at once, while it works. */
@@ -3177,6 +3189,7 @@ export const ChatThread = ({
     opening: false,
     workingLabel: "",
     checking: false,
+    ranAfter: undefined,
     modelWaits: false,
     onRetry: undefined,
     onContinue: undefined,
@@ -3202,6 +3215,7 @@ export const ChatThread = ({
       ...pureThought(doing, liveThinking !== undefined),
       workingLabel,
       checking: turn.live && checking,
+      ranAfter: turn.live ? ranAfter : undefined,
       modelWaits: turn.live && modelWait !== null,
       onRetry:
         answersLastHere && (lastFailed || onContinue === undefined)

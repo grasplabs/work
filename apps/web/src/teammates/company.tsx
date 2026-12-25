@@ -4,6 +4,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
+import { useOpensChat } from "../chat/chat-soul.ts";
 import { folded } from "../folded.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { GetSoul } from "./get-soul.tsx";
@@ -66,7 +67,7 @@ const teamsWith = (
     : [];
 };
 
-/** One of them: it leads to its page, and can be got where it is shared. */
+/** One of them: a press opens its chat, and it can be got where it is shared. */
 export const CompanySoul = ({
   teammate,
   meta,
@@ -79,6 +80,7 @@ export const CompanySoul = ({
   canGet: boolean;
 }) => {
   const { teammateId, name, shared } = teammate;
+  const opens = useOpensChat();
   return (
     <QuietRow
       action={
@@ -89,6 +91,7 @@ export const CompanySoul = ({
       meta={meta}
       mood={mood}
       name={name}
+      onOpen={opens(teammate)}
       roomy
       soul={teammate}
       to={{ to: "/teammates", search: { item: teammateId } }}

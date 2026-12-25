@@ -16,12 +16,13 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { useOpensChat } from "../chat/chat-soul.ts";
 import { useRail } from "../frame/use-rail.tsx";
 import { SoulFigure } from "../souls/soul-figure.tsx";
 import { useCore } from "../use-core.ts";
 import { GetSoul } from "./get-soul.tsx";
 import { look } from "./look-styles.ts";
-import { QuietSection } from "./quiet-rows.tsx";
+import { pressed, QuietSection } from "./quiet-rows.tsx";
 import { take, useReady } from "./ready.ts";
 
 // Rows of Souls, each a card in its own colours, the same in light and dark:
@@ -224,11 +225,13 @@ const SoulCard = ({
   canGet: boolean;
 }) => {
   const { teammateId, name, ownerName, shared } = teammate;
+  const opens = useOpensChat();
   return (
     <Card soul={teammate}>
       <div {...stylex.props(look.stack)}>
         <h3 {...stylex.props(look.line, look.medium, styles.name)}>
           <Link
+            onClick={pressed(opens(teammate))}
             search={{ item: teammateId }}
             to="/teammates"
             {...stylex.props(styles.link)}

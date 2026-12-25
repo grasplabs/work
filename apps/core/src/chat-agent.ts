@@ -90,7 +90,7 @@ import type {
 } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
 import { answerBeforeApi, routinesApi } from "./chat-routines.ts";
-import { teammateApi } from "./chat-teammate-tools.ts";
+import { teammateApi, teammateWriteApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
@@ -172,7 +172,7 @@ export interface ChatAgent {
   toolHooks: readonly HookRegistration[];
   /** The tool that shows the turn's thinking in a card in its answer (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
-  web?: { prompt: string; tool: ToolRegistration } | undefined;
+  web?: { prompt: string; tools: ToolRegistration[] } | undefined;
   /**
    * The tool that keeps what the person said worth keeping
    * (agent-remember.ts): only in their own chat, in a turn they started.
@@ -1482,9 +1482,21 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
   );
 };
 
-/** The APIs of the teammate the chat is with: its desk, for who checks its drafts, and the person's routines. */
-const soulApis = ({ reviews, routines, routine }: TurnContext): AgentApi[] => [
+/**
+ * The APIs of the teammate the chat is with: its desk, for who checks its
+ * drafts, the one that has it answer a mail, for everyone, where they are
+ * there and alone with it, as for a routine, and the person's routines.
+ */
+const soulApis = ({
+  asked,
+  reviews,
+  routines,
+  routine,
+}: TurnContext): AgentApi[] => [
   ...(reviews === undefined ? [] : [teammateApi(reviews)]),
+  ...(routines === undefined || routines === "theirs" || asked === true
+    ? []
+    : [teammateWriteApi(routines)]),
   ...(routines === undefined ? [] : [routinesApi(routines)]),
   ...(routine === true ? [answerBeforeApi] : []),
 ];
@@ -1545,7 +1557,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const code = codeParts(sandbox);
   const tools: ToolRegistration[] = [
     ...(code.tools ?? []),
-    ...(web ? [web.tool] : []),
+    ...(web ? web.tools : []),
     ...(agent.context.builds === true
       ? [searchDocs(assets), readDocs(assets)]
       : []),

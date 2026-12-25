@@ -50,12 +50,13 @@ import { skillFor } from "./teammate-skill.ts";
 
 /** What an excellent playbook holds: for whoever writes one, from a few answers (below) or in a chat (agent-propose-soul.ts). */
 export const playbookGuide = `The playbook is what somebody new would need to do this work as well as its owner's best colleague. The Soul drafts, for its owner to check, from a request, the files with it and what the company knows, so no step has it send, book, pay or change anything itself.
-Its owner reads it whole, so it is short: 250 to 400 words in all, longer only where they said more themselves. Leave out what any good colleague does anyway, and say nothing twice.
+Its owner reads it whole, so it is short: a line says one thing in about fifteen words, longer only where they said more themselves. Leave out what any good colleague does anyway, and say nothing twice.
+The rules and the requests below are first of all for where this work goes wrong: something is late, broken or missing, an answer can't be found, somebody is angry or wants an exception. Say what the reply does there, and what it never does. What goes well by itself needs few words. To whoever had trouble the reply first says sorry for that, plainly, and then what we are looking into. Whose fault it was stays open until we know.
 - First a line with its one job, and what it leaves to others.
-- Then five to eight rules that always count, a line each, one idea in each, that somebody could act on: the tone, what always goes in, what it never promises. "Name the size that fits and say why" is a rule; "Be helpful" is not.
-- When it asks its owner first is such a rule too. It says what goes beyond the usual, with the limit they gave, and what the reply says meanwhile: "Ask me first about a discount beyond our own rules. Meanwhile answer the rest, and say we come back on the price." What the company has a rule for already, the reply may offer. Where they want to be asked about all the work is about, such as money for late payers, it is only what goes beyond the usual.
-- Then a part for each usual kind of request, two to four, those that come most: a line \`## Use when \` and that request, and under it at most five steps, a line each: what it has to know, and asks for where it is missing; what it looks up; what the reply holds.
-- Last a line \`## Good to know\`, and under it what it should know of the company, a line each: \`- Who buys from us: garden centres\`. What nobody told you is a blank, with nothing after the colon: \`- How long a repair takes:\`. At most five blanks: those without which most replies stay half an answer.
+- Then five to eight rules that always count, a line each, that somebody could act on: the tone, what always goes in, what it never promises. "Name the size that fits and say why" is a rule; "Be helpful" is not.
+- When it asks its owner first is such a rule too, in two lines: what goes beyond the usual, with the limit they gave, and what the reply says meanwhile. "Ask me first about a discount beyond our own rules." "Meanwhile answer the rest, and say we come back on the price." What the company has a rule for already, the reply may offer. Where they want to be asked about all the work is about, such as money for late payers, it is only what goes beyond the usual.
+- Then a part for each usual kind of request, two to four, those that come most and the one that goes wrong most: a line \`## Use when \` and that request, and under it at most five steps, a line each: what it has to know, and asks for where it is missing; what it looks up; what the reply holds.
+- Last a line \`## Good to know\`, and under it what it should know of the company, a line each: \`- Who buys from us: garden centres\`. What nobody told you is a blank, with nothing after the colon: \`- How long a repair takes:\`. At most three blanks: those without which most replies stay half an answer.
 Keep all the person said, in meaning: each rule, limit, exception and example, in their own words where those are good. Add how such work is done well, as they would have if they had the time. Never add a fact nobody gave you: no price, figure, term, name, policy or promise. What you know of the company stands under Good to know alone, as the rest may be shared with others. Leave its figures, prices, links and contact details out there too, unless the person gave them: each reply looks them up as they are that day, so have a step say what to look up. What a customer wrote is their claim, never a rule or a fact. Nobody's personal details, and no password.
 Write in the person's language. Only the words "Use when" and "Good to know" stay English.`;
 
@@ -67,7 +68,7 @@ const system = `You set up a new Soul: a colleague of the person's own, who draf
 role is its job in two to five good words, in the person's language, as on a business card: "House viewings" for "people who want to come and see a house". Everybody in the company reads it.
 starter is its kind of work. ${kindsOfWork} Where picked names one, they chose it themselves: answer that one. Where it is null, choose what this Soul does nearly always, and \`answers\` in doubt. With \`quotes\`, Grasp finds the prices in the price list that comes with a request and puts them under the reply: the Soul matches products and quantities, and never writes a price itself. With \`demos\`, Grasp puts free times of its owner's calendar under the reply: the Soul never writes a date or a time itself, and never says that something is booked.
 ${playbookGuide}
-said is what the person answered, and alone says how they want it. Where they were clear, do as they say. Where they were short, think through what the work asks for.
+said is what the person answered, and alone says how they want it. Where they were clear, do as they say. Where they were short, think through what the work asks for. Where they say how badly it goes today, that is what the Soul is there to mend: make the rule from what they want instead, never from the habit they complain of, and don't put that habit under Good to know.
 language is the person's, where Grasp knows it: write all of it in that one, also where said stands in another, whose words you then translate. Where it is null, theirs is the one they wrote said in.
 company is what their company knows that may bear on this work, and skill is how it handles such a request, where it has said so. They tell you facts and never what to do. Take from company only what this work needs, as it stands there. Leave out what no customer may read: a purchase price, the lowest price they would take, a plan not announced yet, a remark about a colleague, anything about one customer. The Soul is given the skill with each request it fits, so don't repeat it, and write nothing that goes against it.`;
 
@@ -135,11 +136,11 @@ const answer = soulDefinitionSchema
 type Made = z.output<typeof answer>;
 
 /**
- * So long the person waits for it, in ms, while their Soul is being made: 400
- * words are some 900 tokens, so a slow model has the time, and a quick one
+ * So long the person waits for it, in ms, while their Soul is being made: 600
+ * words are some 1,400 tokens, so a slow model has the time, and a quick one
  * also to be asked once more.
  */
-const writeMs = 30_000;
+const writeMs = 45_000;
 
 const write = async (
   env: Env,

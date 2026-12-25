@@ -82,8 +82,12 @@ export const SoulAnswered = defineSignal({
   schema: obj({}),
 });
 
-/** How long until the chat asked is looked at again, should its word get lost: longer each time, up to the most. */
-const lookMs = { first: 20_000, most: 10 * 60_000 } as const;
+/**
+ * How long until the chat asked is looked at again, should its word get lost:
+ * longer each time, up to the most. Soon at first, as one done at once says so
+ * before the call sleeps, and nobody hears it.
+ */
+const lookMs = { first: 2000, most: 10 * 60_000 } as const;
 /** The longest a call waits: one that waits on its person has a day too. */
 const mostMs = 24 * 60 * 60_000;
 

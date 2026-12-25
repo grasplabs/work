@@ -1,3 +1,4 @@
+import { withoutGaps } from "@grasp-os/shared/pasted-mail";
 import type { Card, Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
@@ -36,7 +37,6 @@ import { Folded } from "./folded.tsx";
 import { look } from "./look-styles.ts";
 import { isLocked } from "./message.ts";
 import { Face } from "./parts.tsx";
-import { withoutGaps } from "./request-words.ts";
 import { tellDesks } from "./sync.ts";
 import { useDraft } from "./use-draft.ts";
 
@@ -149,7 +149,11 @@ export const Head = ({
   outside?: boolean;
   end: ReactNode;
 }) => (
-  <div {...stylex.props(layout.row, layout.edge, styles.head)}>
+  // A draft taller than the page opens here: whom it goes to is read first.
+  <div
+    data-read-from=""
+    {...stylex.props(layout.row, layout.edge, styles.head)}
+  >
     <SoulHead look={soul} size="md" />
     <div {...stylex.props(look.stack, look.grow, styles.names)}>
       <Heading level={2} size="2xs">

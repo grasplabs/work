@@ -155,7 +155,7 @@ export const useApps = (
       id: provider,
       name: called,
       leads: key,
-      about: t`${name} can look things up here in a chat with you.`,
+      about: t`${name} can use it in a chat with you, as far as its settings allow.`,
       app: { id: provider, name: called, logo },
     });
   }

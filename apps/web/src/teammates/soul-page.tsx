@@ -1,4 +1,5 @@
 import type { BlueprintId } from "@grasp-os/shared/ids";
+import { playbookFilledIn } from "@grasp-os/shared/playbook-parts";
 import { nextRoutineTime } from "@grasp-os/shared/routines";
 import type { ChatSkill } from "@grasp-os/shared/skills";
 import { skillTitleOf } from "@grasp-os/shared/skills";
@@ -142,13 +143,34 @@ const skillsInChat: FrameRead<Loaded<ChatSkill[]>> = {
     await loadFromCore(core, async (session) => await session.skills.forChat()),
 };
 
+/** Asks for what nobody told it yet: each reply is written without the lines left empty. */
+const StillEmpty = () => {
+  const { show } = usePagePanelShown();
+  return (
+    <span {...stylex.props(look.small, look.muted)}>
+      <Trans>
+        Some lines are still empty.{" "}
+        <button
+          onClick={() => {
+            show(true);
+          }}
+          type="button"
+          {...stylex.props(wordsButton)}
+        >
+          Fill in what you know.
+        </button>
+      </Trans>
+    </span>
+  );
+};
+
 const useKnows = (
   teammate: OpenTeammate,
   playbook: string | undefined,
   playbookUnread: boolean
 ) => {
   const { t } = useLingui();
-  const { starter } = teammate;
+  const { starter, rights } = teammate;
   const lines: Line[] = [];
   if (playbookUnread) {
     lines.push({
@@ -161,6 +183,11 @@ const useKnows = (
       id: "how",
       name: t`How to work`,
       about: <OwnWords>{playbook}</OwnWords>,
+      foot:
+        rights.includes("savePlaybook") &&
+        playbookFilledIn(playbook) !== playbook ? (
+          <StillEmpty />
+        ) : undefined,
     });
   }
   lines.push({
@@ -355,7 +382,10 @@ const Working = ({
     ...requests.map((request) => ({
       id: request.id,
       name: request.subject,
-      about: `${request.to} · ${requestStands(request)}`,
+      about:
+        request.to === null
+          ? requestStands(request)
+          : `${request.to} · ${requestStands(request)}`,
     })),
   ];
   const moreThreads = seesWork && threads !== null && threads.next !== null;
@@ -620,7 +650,6 @@ export const SoulPage = ({
                   : t`Colleagues only`}
               </Fact>
             )}
-            <Fact name={t`Can do`}>{formatNumber(abilities.length)}</Fact>
             {routines.list.length === 0 ? null : (
               <Fact name={t`Routines`}>
                 {formatNumber(routines.list.length)}
