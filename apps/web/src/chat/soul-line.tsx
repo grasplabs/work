@@ -83,8 +83,12 @@ const styles = stylex.create({
   room: { flexShrink: 0, height: space["12"] },
 });
 
-/** Who answers in a chat with a Soul: its name, and its head at work. */
-export type ThreadSoul = Look & { name: string };
+/** Who answers in a chat with a Soul, or with Stephen: its name, and its head at work. */
+export type ThreadSoul = { name: string } & (Look | { stephen: true });
+
+/** How `soul` is drawn. */
+export const lookOf = (soul: ThreadSoul): Look | "stephen" =>
+  "stephen" in soul ? "stephen" : soul;
 
 /** How much of the line shows, and whether that is on its way out. */
 interface Stands {
@@ -164,7 +168,7 @@ const Line = ({
       >
         <SoulHead
           beside={said}
-          look={soul}
+          look={lookOf(soul)}
           // Where nobody sees it, it rests.
           mood={away ? "watching" : "working"}
           size="sm"

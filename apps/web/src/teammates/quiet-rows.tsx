@@ -13,7 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { LinkProps } from "@tanstack/react-router";
 import { useId } from "react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 import { formatNumber } from "../format.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
@@ -24,6 +24,21 @@ import type { Look, Mood } from "./look.ts";
 // is room: a head, a name, one grey line, two lines of words, and at its end
 // what to do with it. On a phone a slim list: the head, the name and the
 // line, with what must be known of a piece of work, the whole row a press.
+
+/** What a plain press on a link does in place of following it; one that asks for another tab still gets its page there. */
+export const pressed =
+  (onOpen: (() => void) | undefined) =>
+  (event: MouseEvent): void => {
+    if (
+      onOpen !== undefined &&
+      !event.defaultPrevented &&
+      event.button === 0 &&
+      !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+    ) {
+      event.preventDefault();
+      onOpen();
+    }
+  };
 
 /** Where a press leads. */
 export type Leads = Pick<LinkProps, "search" | "to">;
@@ -199,6 +214,7 @@ export const QuietRow = ({
   words,
   about,
   to,
+  onOpen,
   action,
   roomy = false,
 }: {
@@ -211,6 +227,8 @@ export const QuietRow = ({
   /** What it does: left out on a phone. */
   about?: string | undefined;
   to?: Leads | undefined;
+  /** What a press does in place of going there. */
+  onOpen?: (() => void) | undefined;
   action?: ReactNode;
   /** What to do with it stays on a phone, where another row is only a press. */
   roomy?: boolean;
@@ -229,7 +247,11 @@ export const QuietRow = ({
         {to === undefined ? (
           name
         ) : (
-          <Link {...to} {...stylex.props(styles.link, focusRingText)}>
+          <Link
+            {...to}
+            onClick={pressed(onOpen)}
+            {...stylex.props(styles.link, focusRingText)}
+          >
             {name}
           </Link>
         )}
