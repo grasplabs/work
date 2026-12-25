@@ -449,26 +449,17 @@ const anyMarks = (line: string) =>
       ",".repeat(length)
     )
   );
-/** Those a heading or a title names for sure: "Price SEK", "Net (CAD)" and "SEK/m", not "ALL PRICES 2026" or "CAD DRAWINGS". */
+/** Those a heading or a title names for sure: "Price SEK", "Net EUR" and "(CAD)", not "ALL PRICES 2026" or "CAD DRAWINGS". */
 const sureMarks = (line: string) =>
   line.split(/[;,|\t]/u).flatMap((cell) => {
+    const price = cell.search(anyPrice);
     const sure = new Set(marksIn(cell).map(({ index }) => index));
-    const prices = [anyPrice, buying]
-      .map((form) => cell.search(form))
-      .filter((at) => at !== -1);
-    return anyMarks(cell).filter(({ index, end }) => {
-      // Only what stands right beside it is read: a text can name thousands.
-      const before = cell.slice(Math.max(0, index - 6), index);
-      const after = cell.slice(end, end + 3);
-      return (
+    return anyMarks(cell).filter(
+      ({ index, end }) =>
         sure.has(index) ||
         plainCode.test(cell.slice(index, end)) ||
-        prices.some((at) => at < index) ||
-        /(?:\/\s*|(?<!\p{L})(?:in|en)\s+)$/iu.test(before) ||
-        /^\s*\//u.test(after) ||
-        (/[[(]\s*$/u.test(before) && /^\s*[\])]/u.test(after))
-      );
-    });
+        (price !== -1 && price < index)
+    );
   });
 /** A year a price list can be of, also at the end of a sentence: 1995, 2050 and "2026,-" are prices. */
 const aYear = /(?<![\d.,])20[123]\d(?!\d|[.,]\S)/gu;

@@ -545,20 +545,22 @@ describe(quote, () => {
       ["Price ($)", "CAD", "$ 80,00"],
       ["Price", "EUR", ""],
     ];
-    const titles: [string, string, string][] = [
+    const first = "Product;Price CAD\nKast;100,00\n\n";
+    const lists: [string, string, string][] = [
       ["ALL PRICES 2026\nProduct;Price", "ALL", ""],
       ["CAD DRAWINGS 2026\nProduct;Price", "CAD", ""],
       ["ALL PRICES IN EUR (2026)\nProduct;Price", "EUR", "€ 80,00"],
       ["TOP AANBIEDINGEN\nProduct;Prijs EUR", "EUR", "€ 80,00"],
-    ];
-    // Below a first table in euros: the second goes by its own heading, and is
-    // asked about where it, or a line above it, may say something else.
-    const seconds: [string, string, string][] = [
-      ["Product;Prijs SEK", "SEK", "kr 80,00"],
-      ["Product;Prijs SEK", "EUR", ""],
-      ["Product;Prijs\nTafel;200 USD", "EUR", ""],
-      [";Pris SEK", "EUR", ""],
-      ["Prijzen in SEK\nProduct;Prijs", "EUR", ""],
+      ["TOP AANBIEDINGEN\nProduct;Netto - EUR", "EUR", "€ 80,00"],
+      ["Prijzen in SEK\nProduct;Prijs EUR", "EUR", ""],
+      // A second table goes by its own heading, and is asked about where that
+      // or a line above it may say otherwise.
+      [`${first}Product;Price SEK`, "SEK", "kr 80,00"],
+      [`${first}Product;Price SEK`, "CAD", ""],
+      [`${first}Product;Price\nTafel;200 USD`, "CAD", ""],
+      [`${first}Prices in SEK\nProduct;Price`, "CAD", ""],
+      [`${first}Prices in USD\nProduct;Price ($)`, "CAD", ""],
+      [";Price CAD\nKast;100,00\n;Price SEK", "CAD", ""],
     ];
     const cases = [
       ...names.map((name) => [
@@ -567,11 +569,7 @@ describe(quote, () => {
         "€ 80,00",
       ]),
       ...headings.map(([heading, ...rest]) => [`Product;${heading}`, ...rest]),
-      ...titles,
-      ...seconds.map(([second, ...rest]) => [
-        `Product;Prijs EUR\nKast;100,00\n\n${second}`,
-        ...rest,
-      ]),
+      ...lists,
     ];
     for (const [list = "", currency = "", total = ""] of cases) {
       const { block } = made(
