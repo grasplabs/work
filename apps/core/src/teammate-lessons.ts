@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import { checkCompanyEvidence } from "./company-evidence.ts";
 import type { Pin } from "./company-evidence.ts";
+import { currency, percentWord } from "./draft-facts.ts";
 import { tellsOf } from "./home-drafts.ts";
 import type { Found } from "./teammate-lookup.ts";
 import { linesOf, wordsIn } from "./teammate-writing.ts";
@@ -100,6 +101,21 @@ export const heldBy = (theirs: string) => {
     figuresIn(rule.replaceAll(lengths, "")).some((figure) =>
       figures.has(figure)
     );
+};
+
+const figure = String.raw`\d(?:[\d.,–-]*\d)?`;
+const sign = `(?:%|,[-–]|${percentWord}|${currency}|(?:off|discount|korting|rabatt|descuento|remise)(?!\\p{L}))`;
+/** A figure with all that makes it money or a share ("€ 15", "15%"), or alone. */
+const amounts = new RegExp(
+  String.raw`(?:%|${currency})\s*${figure}|${figure}[\s–-]*${sign}|${figure}`,
+  "giu"
+);
+/** `rule` without the numbers `own` says too, which are the owner's word: but for money and shares, as what a customer pressed for is easily said after them. */
+const besides = (rule: string, own: readonly string[]) => {
+  const said = new Set(own.flatMap((text) => text.match(amounts) ?? []));
+  return rule.replaceAll(amounts, (shown) =>
+    /^(?=\d).*\d$/u.test(shown) && said.has(shown) ? " " : shown
+  );
 };
 
 /** What was done to a reply `written` as one thing and `sent` as another. */
@@ -452,6 +468,7 @@ export const lessonFrom = async (
   }
   const from = all.map(({ id }) => id);
   const corrections = all.map(({ correction }) => correction);
+  const own = [playbook, ...corrections.flatMap(({ typed }) => typed)];
   const { models } = await import("./models.ts");
   const { output } = await models(env).small({
     system: instructions,
@@ -477,7 +494,11 @@ export const lessonFrom = async (
     refused,
     corrections,
     names: new Set(all.flatMap(({ names }) => [...names])),
-    foreign: (sentence) => all.some(({ theirs }) => heldBy(theirs)(sentence)),
+    foreign: (sentence) =>
+      all.some(
+        ({ theirs }) =>
+          foreignTo(theirs)(sentence) || heldBy(theirs)(besides(sentence, own))
+      ),
   });
   return lesson && { ...lesson, from };
 };

@@ -37,7 +37,8 @@ export const percentWord =
   "(?:percent|per cent|prozent|procent|por ?ciento|pour ?cent)";
 /** The currencies written by their code. */
 export const currencyCode = "(?:EUR|USD|GBP|CAD|JPY|CHF|AUD)";
-const currency = String.raw`(?:\p{Sc}|(?<!\p{L})(?:${currencyCode}|${currencyWord})(?!\p{L}))`;
+/** Any of them, or a sign such as "€". */
+export const currency = String.raw`(?:\p{Sc}|(?<!\p{L})(?:${currencyCode}|${currencyWord})(?!\p{L}))`;
 const amount = String.raw`(?<!\d)\d{1,15}(?:[.,'’ ]\d{3}){0,4}(?:[.,]\d{1,2})?(?!\d)`;
 const clock = String.raw`(?:[01]?\d|2[0-3])`;
 
