@@ -32,6 +32,7 @@ import { standInBinding } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { configuredLimits } from "./quota-limits.ts";
+import { racingDb } from "./racing-db.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -175,8 +176,7 @@ describe("creating a workflow", () => {
     await expect(
       outcome(createWorkflowResource(env, ada, "Not Kebab"))
     ).resolves.toBe("workflow.resource_invalid");
-    // A deleted workflow's name stays its own: a new workflow given it
-    // would answer contracts the old one's callers named.
+    // A deleted workflow's name stays its own until an admin releases it.
     await deleteWorkflowResource(env, ada, created.id);
     await expect(outcome(createWorkflowResource(env, ada, name))).resolves.toBe(
       "workflow.name_taken"
@@ -799,6 +799,118 @@ describe("the name people give a workflow", () => {
   });
 });
 
+/** Core, with `first` run once, between what a change reads and what it writes. */
+const once = (first: () => Promise<unknown>) => {
+  let ran = false;
+  return {
+    ...env,
+    DB: racingDb(async () => {
+      if (!ran) {
+        ran = true;
+        await first();
+      }
+    }),
+  };
+};
+/** What the log says of each title and process set on workflow `id`. */
+const changesOf = async (id: string) => {
+  const events = await allEvents();
+  return events
+    .filter(
+      ({ action, target }) =>
+        (action === "workflow.title_set" ||
+          action === "workflow.process_set") &&
+        target?.id === id
+    )
+    .map(({ detail }) => detail);
+};
+
+/** The title and process stored for workflow `id`, deleted or not. */
+const keptOf = async (id: string) =>
+  await env.DB.prepare(
+    `SELECT title, (SELECT process FROM workflow_resource_processes
+      WHERE workflow_resource_id = id) AS process
+      FROM workflow_resources WHERE id = ?`
+  )
+    .bind(id)
+    .first();
+
+describe("a workflow's title and business process", () => {
+  it("are audited with what they replace, though someone else changed it meanwhile", async () => {
+    const ada = await person("builder");
+    const { id } = await workflowOf(ada);
+    await setWorkflowTitle(
+      once(async () => await setWorkflowTitle(env, ada, id, "First")),
+      ada,
+      id,
+      "Second"
+    );
+    await setWorkflowProcess(
+      once(async () => await setWorkflowProcess(env, ada, id, "p2p")),
+      ada,
+      id,
+      "r2r"
+    );
+
+    expect({
+      kept: await keptOf(id),
+      audited: await changesOf(id),
+    }).toStrictEqual({
+      kept: { title: "Second", process: "r2r" },
+      audited: [
+        { title: "First", previousTitle: null },
+        { title: "Second", previousTitle: "First" },
+        { process: "p2p", previousProcess: null },
+        { process: "r2r", previousProcess: "p2p" },
+      ],
+    });
+  });
+
+  it("change and record nothing on a workflow deleted meanwhile", async () => {
+    const ada = await person("builder");
+    const [titled, served, cleared] = await Promise.all([
+      workflowOf(ada),
+      workflowOf(ada),
+      workflowOf(ada),
+    ]);
+    await setWorkflowProcess(env, ada, cleared.id, "p2p");
+    const deleting = (id: string) =>
+      once(async () => {
+        await deleteWorkflowResource(env, ada, id);
+      });
+
+    expect({
+      titled: await outcome(
+        setWorkflowTitle(deleting(titled.id), ada, titled.id, "Late")
+      ),
+      served: await outcome(
+        setWorkflowProcess(deleting(served.id), ada, served.id, "p2p")
+      ),
+      cleared: await outcome(
+        setWorkflowProcess(deleting(cleared.id), ada, cleared.id, null)
+      ),
+      kept: await Promise.all(
+        [titled, served, cleared].map(async ({ id }) => await keptOf(id))
+      ),
+      audited: [
+        await changesOf(titled.id),
+        await changesOf(served.id),
+        await changesOf(cleared.id),
+      ],
+    }).toStrictEqual({
+      titled: "workflow.resource_unavailable",
+      served: "workflow.resource_unavailable",
+      cleared: "workflow.resource_unavailable",
+      kept: [
+        { title: null, process: null },
+        { title: null, process: null },
+        { title: null, process: "p2p" },
+      ],
+      audited: [[], [], [{ process: "p2p", previousProcess: null }]],
+    });
+  });
+});
+
 describe("stored versions", () => {
   it("are refused, never served, once their record no longer matches its hashes", async () => {
     const ada = await person("builder");
@@ -1158,26 +1270,33 @@ describe("releasing a deleted workflow's name", () => {
       await deleteWorkflowResource(env, ada, workflow.id);
       return workflow;
     };
+    const releasing = async (
+      name: string,
+      first: () => unknown,
+      after: () => unknown
+    ) =>
+      await outcome(
+        releaseWorkflowName({ ...env, DB: racingDb(first, after) }, admin, name)
+      );
     // The binding goes between the miss and the count: the next try lands.
     const gone = await pinnedBy();
-    const recovered = await outcome(
-      releaseWorkflowName(env, admin, gone.name, {
-        recounting: async () => {
-          await bound(gone, "removed");
-        },
-      })
+    const recovered = await releasing(
+      gone.name,
+      () => null,
+      async () => {
+        await bound(gone, "removed");
+      }
     );
     // It goes before each count and comes back after: never settled.
     const flapping = await pinnedBy();
-    const busy = await outcome(
-      releaseWorkflowName(env, admin, flapping.name, {
-        recounting: async () => {
-          await bound(flapping, "removed");
-        },
-        recounted: async () => {
-          await bound(flapping, "active");
-        },
-      })
+    const busy = await releasing(
+      flapping.name,
+      async () => {
+        await bound(flapping, "active");
+      },
+      async () => {
+        await bound(flapping, "removed");
+      }
     );
     expect({
       recovered,
@@ -1203,8 +1322,7 @@ describe("releasing a deleted workflow's name", () => {
     await releaseWorkflowName(env, admin, first.name);
     const third = await createWorkflowResource(env, ada, first.name);
     const thirdOwn = await publish(ada, third.id, definitionOf());
-    // The contract keys an earlier holder's callers named never answer
-    // for a new holder's versions.
+    // So `workspace/<name>/<semver>` never names two workflows.
     expect(
       [secondOwn, thirdOwn].map((each) => each.contractVersion)
     ).toStrictEqual(["3.0.0", "4.0.0"]);

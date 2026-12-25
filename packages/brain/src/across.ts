@@ -662,6 +662,8 @@ const rankedFor = (
 interface Original {
   question: string;
   findings: readonly Finding[];
+  /** Neither question says more: take the best of each in turn. */
+  evenly?: boolean | undefined;
 }
 
 /**
@@ -686,18 +688,15 @@ export const packAcross = (
   const automatic = [...findings, ...(original?.findings ?? [])].some(
     (finding) => finding.automatic !== undefined
   );
-  const { ranked, exacts, terms, exact, words, trimmed } = rankedFor(
-    question,
-    findings,
-    automatic,
-    original?.findings
-  );
-  let cut = trimmed;
+  const own = rankedFor(question, findings, automatic, original?.findings);
+  let { ranked, trimmed: cut } = own;
+  // The searches whose missing parts are told: a resolved question says all
+  // the original does, but neither of two even ones speaks for the other.
+  const told = [own];
   if (original) {
-    // The resolved subject ranks first. Append the original question's
-    // other hits before fitting quotes, contested groups and context once.
-    // The two snapshots can reuse a row for different passage versions.
-    const seen = new Set(ranked.map(candidateKey));
+    // The resolved subject ranks first, unless they rank evenly. Add the
+    // original question's hits before fitting quotes, contested groups and
+    // context once.
     const fallback = rankedFor(
       original.question,
       original.findings,
@@ -705,18 +704,35 @@ export const packAcross = (
       findings
     );
     cut ||= fallback.trimmed;
+    if (original.evenly === true) {
+      told.unshift(fallback);
+    }
     // A literal-only passage needs its own matching excerpt when the
     // budget cannot fit the whole passage.
     const asked = { terms: fallback.terms.telling, exacts: fallback.exacts };
-    for (const entry of fallback.ranked) {
-      if (!seen.has(candidateKey(entry))) {
-        ranked.push(entry.kind === "passage" ? { ...entry, asked } : entry);
-      }
-    }
+    const literal = fallback.ranked.map((entry) =>
+      entry.kind === "passage" ? { ...entry, asked } : entry
+    );
+    const both =
+      original.evenly === true
+        ? [
+            ...literal.flatMap((entry, at) => [
+              entry,
+              ...ranked.slice(at, at + 1),
+            ]),
+            ...ranked.slice(literal.length),
+          ]
+        : [...ranked, ...literal];
+    // The two snapshots can reuse a row for different passage versions.
+    const seen = new Set<string>();
+    ranked = both.filter((entry) => {
+      const key = candidateKey(entry);
+      return !seen.has(key) && Boolean(seen.add(key));
+    });
   }
   const pack = packOf(
     ranked,
-    { terms: terms.telling, exacts },
+    { terms: own.terms.telling, exacts: own.exacts },
     budget,
     [],
     automatic
@@ -737,34 +753,38 @@ export const packAcross = (
       held.push({ text, words: wordsOf(text, memo) });
     }
   }
-  const every = exacts.map((_, index) => index);
-  const partsHeld = new Set(
-    held.flatMap(({ text }) => foundIn(text, exacts, every))
-  );
-  const found = (index: number) =>
-    exact.parts.has(index) || exact.capped.has(index) || partsHeld.has(index);
-  // An ID stands for its words, and a date found for its: none is said
-  // not found apart.
-  const standing = new Set(
-    exacts
-      .filter(
-        ({ kind }, index) => kind === "id" || (kind === "date" && found(index))
-      )
-      .flatMap(({ words: of }) => of)
-  );
-  const notFound = [
-    ...exacts
-      .filter(({ kind }, index) => kind !== "date" && !found(index))
-      .map(({ asked: part }) => part),
-    ...terms.telling
-      .filter(
-        (term, index) =>
-          !words.terms.has(index) &&
-          !standing.has(term.word) &&
-          !held.some((memory) => holdsTerm(memory.words, term))
-      )
-      .map(({ word }) => word),
-  ];
+  const missing = ({ exacts, terms, exact, words }: (typeof told)[number]) => {
+    const every = exacts.map((_, index) => index);
+    const partsHeld = new Set(
+      held.flatMap(({ text }) => foundIn(text, exacts, every))
+    );
+    const found = (index: number) =>
+      exact.parts.has(index) || exact.capped.has(index) || partsHeld.has(index);
+    // An ID stands for its words, and a date found for its: none is said
+    // not found apart.
+    const standing = new Set(
+      exacts
+        .filter(
+          ({ kind }, index) =>
+            kind === "id" || (kind === "date" && found(index))
+        )
+        .flatMap(({ words: of }) => of)
+    );
+    return [
+      ...exacts
+        .filter(({ kind }, index) => kind !== "date" && !found(index))
+        .map(({ asked: part }) => part),
+      ...terms.telling
+        .filter(
+          (term, index) =>
+            !words.terms.has(index) &&
+            !standing.has(term.word) &&
+            !held.some((memory) => holdsTerm(memory.words, term))
+        )
+        .map(({ word }) => word),
+    ];
+  };
+  const notFound = [...new Set(told.flatMap(missing))];
   return { ...pack, notFound, truncated: pack.truncated || cut };
 };
 

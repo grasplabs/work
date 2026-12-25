@@ -1628,7 +1628,7 @@ interface DecisionFormOptions<Decision, Result> {
   readonly onSubmit: (values: DecisionAnswer<DecisionOutputOf<Decision>>) => Result | Promise<Result>;
 }
 
-type TextFieldName<Values> = { [Name in DeepKeys<Values>]: DeepValue<Values, Name> extends string | undefined ? Name : never; }[DeepKeys<Values>];
+type TextFieldName<Values> = { [Name in DeepKeys<Values>]: DeepValue<Values, Name> extends string | null | undefined ? Name : never; }[DeepKeys<Values>];
 export { FunctionFormOptions as a, SubmitPhase as c, FormStatus as i, TextFieldName as l, DecisionFormOptions as n, GraspForm as o, FormFailure as r, SchemaFormOptions as s, DecisionAnswer as t };
 ```
 

@@ -16,6 +16,7 @@ import {
   shownVisibly,
   chatPlanSchema,
   chatProposedPlanSchema,
+  chatReplySchema,
   chatToolPreviewChars,
   scriptDescription,
   webSourceSchema,
@@ -29,6 +30,7 @@ import type {
   ChatPartial,
   ChatPlanned,
   ChatReasoning,
+  ChatReply,
   ChatReplyEnd,
   ChatReplyUsage,
   ChatSoul,
@@ -39,8 +41,11 @@ import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
 import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
-import { soulProposalSchema } from "@grasp-os/shared/teammates";
-import type { SoulMade } from "@grasp-os/shared/teammates";
+import {
+  noteProposalSchema,
+  soulProposalSchema,
+} from "@grasp-os/shared/teammates";
+import type { NoteProposal, SoulMade } from "@grasp-os/shared/teammates";
 import { thinkingStepSchema } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import { z } from "zod";
@@ -49,11 +54,13 @@ import {
   isDedicatedTool,
   proposeAddMcpName,
   proposeConnectAppName,
+  proposeNoteName,
   proposeRoutineName,
   proposeSoulName,
   rememberName,
   showStepsName,
   showThinkingName,
+  teammateWriteName,
   writeAppPlanName,
   writeDocumentName,
 } from "./agent-messages.ts";
@@ -126,6 +133,18 @@ const connectorProposalOf = (
   return proposal.success ? proposal.data : undefined;
 };
 
+/** What a Soul proposed to keep for its replies (chat-teammate-notes.ts), for the chat's card, which only Grasp's own app has (`asking`). */
+const noteOf = (
+  message: ToolResultMessage,
+  asking: boolean
+): { note?: NoteProposal } => {
+  if (!asking || message.toolName !== proposeNoteName || message.isError) {
+    return {};
+  }
+  const proposal = noteProposalSchema.safeParse(message.details);
+  return proposal.success ? { note: proposal.data } : {};
+};
+
 /** The routine a Soul proposed and what the person said to it (chat-routines.ts), for the chat's line. */
 const routineOf = (message: ToolResultMessage): { routine?: RoutineAnswer } => {
   if (message.toolName !== proposeRoutineName || message.isError) {
@@ -136,12 +155,16 @@ const routineOf = (message: ToolResultMessage): { routine?: RoutineAnswer } => {
 };
 
 const webPagesOf = (message: ToolResultMessage) => {
-  if (message.toolName !== "webSearch" || message.isError) {
+  if (
+    (message.toolName !== "webSearch" && message.toolName !== "openPage") ||
+    message.isError
+  ) {
     return {};
   }
   const pages = z
     .object({
       webSources: z.array(webSourceSchema),
+      webQueries: z.array(z.string()).exactOptional(),
     })
     .safeParse(message.details);
   return pages.success ? pages.data : {};
@@ -172,6 +195,30 @@ const textOf = (
     }
   }
   return text;
+};
+
+const returnedReplySchema = z
+  .string()
+  .transform((text, context): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      context.addIssue({ code: "custom", message: "Not JSON" });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.object({ returned: chatReplySchema }));
+
+/** The reply a Soul wrote to a mail pasted in its chat (chat-teammate-tools.ts), for the draft's own card there. */
+export const replyOf = (
+  message: ToolResultMessage,
+  asking: boolean
+): { reply?: ChatReply } => {
+  if (!asking || message.toolName !== teammateWriteName || message.isError) {
+    return {};
+  }
+  const written = returnedReplySchema.safeParse(textOf(message.content));
+  return written.success ? { reply: written.data.returned } : {};
 };
 
 /**
@@ -576,6 +623,8 @@ export const chatMessageOf = (
       ...(saved === undefined ? {} : { saved }),
       ...(connectorProposal === undefined ? {} : { connectorProposal }),
       ...routineOf(message),
+      ...noteOf(message, asking),
+      ...replyOf(message, asking),
       ...stepsOf(message),
       ...webPagesOf(message),
     };
