@@ -1139,7 +1139,7 @@ const ActiveFooter = ({
       {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}
     >
       <BuildsFailure read={builds} />
-      <SoulReady soulId={chat.soulId} />
+      <SoulReady running={view.running} soulId={chat.soulId} />
       {chat.slot === newAppSlot && chatId === undefined ? (
         <AppIdeas
           loading={composer.models === undefined}
