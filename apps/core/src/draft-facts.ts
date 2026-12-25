@@ -223,9 +223,12 @@ const patterns: [RegExp, Read][] = [
   ],
   // "1." and "2)" before the items of a list, also in bold, state nothing:
   // after a colon it begins at 1, as "In stock: 14. Delivery within a week" is
-  // no list.
+  // no list. Nor is a date all by itself, as a fact is shown: "12. Februar".
   [
-    /(?:(?<=^|[.;!?]\s|\n\s*)\d{1,2}|(?<=:\s)1)[.)](?=\s+\p{P}*\p{L})/gmu,
+    new RegExp(
+      String.raw`(?:(?<=^|[.;!?]\s|\n\s*)\d{1,2}|(?<=:\s)1)[.)](?=\s+\p{P}*\p{L})(?!\s+${month}$)`,
+      "gimu"
+    ),
     () => [],
   ],
   // French, in pairs: "01.55.50.14.32" begins as a date does.
@@ -732,6 +735,21 @@ export interface Given {
  * those would teach a person to skip the line.
  */
 const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
+
+/** The figures, links and accounts in `after` that none of `before` has. */
+export const addedIn = (
+  before: readonly string[],
+  after: readonly string[]
+): string[] => {
+  const known = knownIn(before);
+  return [
+    ...new Set(
+      after
+        .flatMap(factsOf)
+        .flatMap((fact) => (inKnown(fact, known) ? [] : [fact.shown]))
+    ),
+  ];
+};
 
 /**
  * A day as somebody asks about it, where `daysIn` reads none: "9/12" or
