@@ -181,11 +181,34 @@ const watchPositionSchema = z.preprocess(
   z.int().nonnegative().nullable()
 );
 
-/**
- * How long a kind of what waits is read at most: past it that kind counts as
- * failed, and is read again, so it never keeps the others from the page.
- */
-const waitsReadMs = 5000;
+/** How long a kind of what waits is read before the others go to the page without it: it follows once read. */
+const waitsSlowMs = 5000;
+
+/** How long a kind of what waits is read at most: past it that kind counts as failed, and is read again. */
+const waitsReadMs = 30_000;
+
+/** Every kind of what waits, in the order a page is sent them. */
+const waitingKinds: readonly ChatWaitingKind[] = [
+  "webSearch",
+  "routine",
+  "step",
+  "action",
+  "appWrite",
+  "connection",
+  "packages",
+  "start",
+];
+
+/** One kind of what waits, read on its own, one read at a time (`#waitsNow`). */
+interface WaitsKind {
+  /** The change of what waits it was read after, or is; `null` when that read no longer counts. */
+  held: number | null;
+  reading: boolean;
+  /** Whether its last read took over {@link waitsSlowMs}: the others don't wait for it. */
+  slow: boolean;
+  /** As read last, and the change that read began after. */
+  read?: Pick<ChatWaits, "at" | "waiting" | "refused"> & { more: number };
+}
 
 /** How often a chat's followers are sent what changed at most, after the first change goes at once. */
 const followFlushMs = 50;
@@ -407,14 +430,20 @@ export class ChatSession extends ConversationObject {
    * got to (`ChatUpdates.replacedThrough`). Never cleared, so no follower
    * misses one another's flush sent; one message is in it once.
    */
-  /** What waits as read last (`#waitsNow`), at which count of changes (`null`: stale), and failed reads in a row. */
+  /** What waits as followers are sent it (`#waitsNow`), each kind as read, and failed reads in a row. */
   readonly #waits: {
-    held: number | null;
+    kinds: Map<ChatWaitingKind, WaitsKind>;
     value?: ChatWaits;
-    reading?: Promise<void>;
     /** The request ID an unplanned failure of the reads failing now was logged with. */
     logged?: string;
-  } = { held: null };
+  } = {
+    kinds: new Map(
+      waitingKinds.map((kind) => [
+        kind,
+        { held: null, reading: false, slow: false },
+      ])
+    ),
+  };
 
   readonly #replaced = new Map<number, number>();
   #cardsThrough: number | undefined;
@@ -1975,45 +2004,75 @@ export class ChatSession extends ConversationObject {
    * What waits for the chat's person (`ChatWaits`), as read last, for an
    * update to go with at once: never awaited, so no message or answer
    * streaming in waits on core's database, the chat's step or connect.
-   * Read again in the background once what waits changed
-   * (`ChatState.held`, the read's `at`), for a follow that begins
-   * (`fresh`: after it), or a while after a part failed but by a
+   * Each kind is read again in the background once what waits changed
+   * (`ChatState.held`), for a follow that begins (`fresh`: after it, so a
+   * read under way no longer counts), or a while after it failed but by a
    * permission (later each time); once read, its followers are sent it.
    */
   #waitsNow(fresh = false): ChatWaits | undefined {
     const waits = this.#waits;
-    if (fresh) {
-      Object.assign(waits, { held: null, value: undefined });
-    }
     const { held } = this.conversation.shown;
-    if (waits.held !== held && waits.reading === undefined) {
-      waits.held = held;
-      waits.reading = (async () => {
-        try {
-          const read = { at: held, ...(await this.#waitsRead()) };
-          Object.assign(waits, { value: read, reading: undefined });
-          const failed = read.refused.some(
-            ({ stop }) => !stop.code.startsWith("permission.")
-          );
-          const { marks } = this.conversation;
-          const due = marks.of(waitsDestination);
-          if (!failed) {
-            marks.done(waitsDestination, due);
-            waits.logged = undefined;
-          } else if (due === undefined) {
-            // Read again from the alarm (`#waitsDue`), later each time.
-            marks.failed(waitsDestination, waitsPause);
-            await this.conversation.armChores();
-          }
-          this.#watchChanged();
-        } finally {
-          // However it ended: what waits is read again on its next change.
-          waits.reading = undefined;
-        }
-      })();
-      this.ctx.waitUntil(waits.reading);
+    if (fresh) {
+      waits.value = undefined;
+      for (const each of waits.kinds.values()) {
+        // What was read since the last change still holds until read again.
+        const read = each.read?.at === held ? each.read : undefined;
+        Object.assign(each, { held: null, read });
+      }
+    }
+    const due = waitingKinds.filter((kind) => {
+      const each = waits.kinds.get(kind);
+      return each?.reading === false && each.held !== held;
+    });
+    if (due.length > 0 && !this.#waitsAwaited()) {
+      this.ctx.waitUntil(this.#waitsRead(due, held));
     }
     return waits.value;
+  }
+
+  /** Whether a kind of what waits is being read that the others go with: any but a slow one. */
+  #waitsAwaited(): boolean {
+    return [...this.#waits.kinds.values()].some(
+      ({ reading, slow }) => reading && !slow
+    );
+  }
+
+  /** Has the followers sent what waits as read by now, once only slow kinds are still being read. */
+  async #waitsSent(): Promise<void> {
+    if (this.#waitsAwaited()) {
+      return;
+    }
+    const waits = this.#waits;
+    const kinds = [...waits.kinds];
+    if (kinds.every(([, { slow, read }]) => slow || read !== undefined)) {
+      const refused = kinds.flatMap(
+        ([kind, { read }]) => read?.refused ?? [{ kind, stop: null }]
+      );
+      waits.value = {
+        at: waits.kinds.get("step")?.read?.at ?? 0,
+        waiting: kinds.flatMap(([, { read }]) => read?.waiting ?? []),
+        more: Object.fromEntries(
+          kinds.flatMap(([kind, { read }]) =>
+            read && read.more > 0 ? [[kind, read.more]] : []
+          )
+        ),
+        refused,
+      };
+      const failed = refused.some(
+        ({ stop }) => stop?.code.startsWith("permission.") === false
+      );
+      const { marks } = this.conversation;
+      const due = marks.of(waitsDestination);
+      if (!failed) {
+        marks.done(waitsDestination, due);
+        waits.logged = undefined;
+      } else if (due === undefined) {
+        // Read again from the alarm (`#waitsDue`), later each time.
+        marks.failed(waitsDestination, waitsPause);
+        await this.conversation.armChores();
+      }
+    }
+    this.#watchChanged();
   }
 
   /** What waits is due again after failed reads (`waitsPause`): read for followers; with none, no more. */
@@ -2024,12 +2083,20 @@ export class ChatSession extends ConversationObject {
       return;
     }
     marks.failed(waitsDestination, waitsPause);
-    this.#waits.held = null;
+    for (const each of this.#waits.kinds.values()) {
+      if (!each.reading && each.read?.refused.length !== 0) {
+        each.held = null;
+      }
+    }
     this.#watchChanged();
   }
 
-  /** What waits (`ChatWaits`), each kind on its own; what is connect's only for a member. */
-  async #waitsRead(): Promise<Omit<ChatWaits, "at">> {
+  /**
+   * Reads `due` of what waits after change `at`, each kind on its own; what
+   * is connect's only for a member. One read of a kind at a time, so what is
+   * sent of it never goes back, however late its answer.
+   */
+  async #waitsRead(due: readonly ChatWaitingKind[], at: number): Promise<void> {
     const { ownEnv: env, conversation } = this;
     const ref = conversation.ref();
     const userId = personOfWorkspace(ref.workspaceId) ?? "";
@@ -2040,7 +2107,11 @@ export class ChatSession extends ConversationObject {
       }
       return member.identity;
     };
-    const held = conversation.heldStep(userId);
+    let step: ReturnType<typeof conversation.heldStep> | undefined;
+    const heldStep = async () => {
+      step ??= conversation.heldStep(userId);
+      return await step;
+    };
     // Of a kind with no bound, its first page is sent, and how many more wait.
     const more: ChatWaits["more"] = {};
     const asked = async (kind: AskKind) => {
@@ -2056,19 +2127,19 @@ export class ChatSession extends ConversationObject {
       webSearch: async () => await asked("webSearch"),
       routine: async () => await asked("routine"),
       step: async () => {
-        const step = await held;
-        return step === null ? [] : [{ kind: "step", item: step }];
+        const held = await heldStep();
+        return held === null ? [] : [{ kind: "step", item: held }];
       },
       action: async () => {
-        const step = await held;
-        const ids = new Set(step?.calls.map(({ id }) => id));
+        const held = await heldStep();
+        const ids = new Set(held?.calls.map(({ id }) => id));
         if (ids.size === 0) {
           return [];
         }
         // Never listed with what the run that held it may no longer
         // read: declined then, and refused unchecked. One decided already
         // shows as its step says, unchecked.
-        for (const call of step?.calls ?? []) {
+        for (const call of held?.calls ?? []) {
           if (call.state === "waiting") {
             // oxlint-disable-next-line no-await-in-loop -- one write waits
             await conversation.heldChecked(userId, call.id);
@@ -2107,35 +2178,36 @@ export class ChatSession extends ConversationObject {
         return starts.map((item) => ({ kind: "start", item }));
       },
     };
-    const kinds: readonly ChatWaitingKind[] = [
-      "webSearch",
-      "routine",
-      "step",
-      "action",
-      "appWrite",
-      "connection",
-      "packages",
-      "start",
-    ];
     const waits = this.#waits;
-    const read = await Promise.all(
-      kinds.map(
-        async (kind) =>
-          await withinTime(readers[kind], waitsReadMs)
-            .then((waiting) => ({ waiting, refused: [] }))
-            .catch((error: unknown) => {
-              // An unplanned failure logged once while reads go on failing.
-              const stop = stopReason(ref.chatId, error, waits.logged);
-              waits.logged ??= stop.details?.requestId;
-              return { waiting: [], refused: [{ kind, stop }] };
-            })
-      )
+    await Promise.all(
+      due.map(async (kind) => {
+        const each = waits.kinds.get(kind);
+        if (each === undefined) {
+          return;
+        }
+        Object.assign(each, { held: at, reading: true });
+        let slow = false;
+        const slowly = setTimeout(() => {
+          slow = true;
+          each.slow = true;
+          this.ctx.waitUntil(this.#waitsSent());
+        }, waitsSlowMs);
+        const read = await withinTime(readers[kind], waitsReadMs)
+          .then((waiting) => ({ waiting, refused: [] }))
+          .catch((error: unknown) => {
+            // An unplanned failure logged once while reads go on failing.
+            const stop = stopReason(ref.chatId, error, waits.logged);
+            waits.logged ??= stop.details?.requestId;
+            return { waiting: [], refused: [{ kind, stop }] };
+          });
+        clearTimeout(slowly);
+        Object.assign(each, { reading: false, slow });
+        if (each.held !== null) {
+          each.read = { at, more: more[kind] ?? 0, ...read };
+        }
+        await this.#waitsSent();
+      })
     );
-    return {
-      waiting: read.flatMap(({ waiting }) => waiting),
-      more,
-      refused: read.flatMap(({ refused }) => refused),
-    };
   }
 
   /**

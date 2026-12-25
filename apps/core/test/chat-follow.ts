@@ -208,8 +208,8 @@ const foundOf = async <K extends ChatWaitingKind>(
 ): Promise<ChatWaitingKinds[K][]> => {
   const read = waitingOf(await waitsOf(chats, chatId), kind);
   if ("refused" in read) {
-    throw Object.assign(new Error(read.refused.message), {
-      code: read.refused.code,
+    throw Object.assign(new Error(read.refused?.message), {
+      code: read.refused?.code,
     });
   }
   return read.found;

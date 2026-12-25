@@ -3447,7 +3447,7 @@ describe(
       expect({
         card:
           "refused" in read
-            ? read.refused.code
+            ? read.refused?.code
             : read.found.map(({ action }) => action),
         pressed,
         waiting: await heldIds(person),

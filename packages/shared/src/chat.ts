@@ -1846,18 +1846,18 @@ export type ChatWaiting = {
 
 /** What waits for a chat's person (`ChatUpdate.waits`), each kind read on its own. */
 export interface ChatWaits {
-  /** The change of what waits this read began after, never going back: as `decide` answers. */
+  /** The change of what waits its step was read after, as `decide` answers: 0 before one is read. */
   at: number;
   /** What waits, each kind oldest first: whole, but the first page of a kind with no bound. */
   waiting: ChatWaiting[];
   /** How many more of a kind with no bound wait than `waiting` carries. */
   more: Partial<Record<ChatWaitingKind, number>>;
-  /** The kinds that couldn't be read, with why: nothing of theirs is in `waiting`. */
-  refused: { kind: ChatWaitingKind; stop: ChatStop }[];
+  /** The kinds that couldn't be read, with why, or none (`null`) while one is still being read: nothing of theirs is in `waiting`. */
+  refused: { kind: ChatWaitingKind; stop: ChatStop | null }[];
 }
 
-/** One kind of what waits: as found, or why it couldn't be read. */
-export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop };
+/** One kind of what waits: as found, or why it couldn't be read (`null`: not read yet). */
+export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop | null };
 
 /** What of `kind` waits in `waits` (`ChatWaits`), or why it couldn't be read. */
 export const waitingOf = <K extends ChatWaitingKind>(

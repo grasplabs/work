@@ -1143,7 +1143,7 @@ describe(
         connections:
           connections === undefined || "found" in connections
             ? undefined
-            : connections.refused.code,
+            : connections.refused?.code,
         packages: waits && waitingOf(waits, "packages"),
       }).toStrictEqual({
         connections: "permission.person_inactive",
