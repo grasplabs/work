@@ -696,7 +696,7 @@ const recordRollouts = async (
  * Whether a release's core reads a newer shape of the config than this
  * admin writes (deployment-config.ts `coreConfigShape`), which no
  * operation of the deployer's may take anywhere (`admin_older_than_release`,
- * src/hosting/operation.ts): its organizations' runs are held back, not
+ * src/hosting/operation/start.ts): its organizations' runs are held back, not
  * started, so none fails, counts toward being set aside or alerts, and
  * none takes a slot from a release that's ready. The rollout waits, and
  * goes on by itself in the first pass after the admin is updated to that

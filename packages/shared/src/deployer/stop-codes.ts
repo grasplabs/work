@@ -67,7 +67,7 @@ export const deployErrorCodes = [
   "generation_behind",
   /** The router's map has an entry for the hostname the router can't read. */
   "router_entry_invalid",
-  /** A Worker's static files didn't finish uploading in time (apps/deployer/src/hosting/operation.ts). */
+  /** A Worker's static files didn't finish uploading in time (apps/deployer/src/hosting/operation/upload.ts). */
   "assets_upload_timed_out",
   /**
    * Cloudflare refused a Worker's upload as its startup went over the CPU
@@ -98,7 +98,7 @@ export type ManifestRefusal = (typeof manifestRefusalCodes)[number];
 
 /**
  * Why the release a client should run can't be what an operation goes
- * to (apps/deployer/src/hosting/operation.ts `targetManifest`): not
+ * to (apps/deployer/src/hosting/operation/start.ts `targetManifest`): not
  * imported, its manifest refused (`ManifestRefusal`), or its core reading
  * an older or a newer shape of the config than the deployer writes.
  */

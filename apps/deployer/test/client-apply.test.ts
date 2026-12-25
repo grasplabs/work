@@ -14,10 +14,8 @@ import {
   clientWorkers,
 } from "../src/db/schema.ts";
 import { deployContext, deploySecrets } from "../src/deploy/context.ts";
-import {
-  runClientProvision,
-  startClientRelease,
-} from "../src/hosting/operation.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
+import { startClientRelease } from "../src/hosting/operation/start.ts";
 import { driftOf } from "../src/rollout/drift.ts";
 import { isConfigPending } from "../src/rollout/targets.ts";
 import { claimRun, releaseRun } from "../src/runners.ts";

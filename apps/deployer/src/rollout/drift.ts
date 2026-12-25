@@ -1,7 +1,7 @@
 /**
  * Drift: what a placed client's destination runs, read live, against what
  * the deployer last made live there (`client_workers`, which its operation
- * keeps, src/hosting/operation.ts). A Worker running another version was
+ * keeps, src/hosting/operation/go-live.ts). A Worker running another version was
  * changed outside the admin (a `wrangler deploy`, a rollback in the
  * dashboard); one whose traffic is split was left so.
  */
@@ -130,7 +130,7 @@ export const coreOriginOf = async (
  *   held. Never cached: core answers `no-store`. The version recorded is
  *   the one connect named in the operation's probe, after its upload,
  *   which carries its secrets: the run's one write to connect, so one
- *   version (src/hosting/operation.ts). Never the one recorded before
+ *   version (src/hosting/operation/go-live.ts). Never the one recorded before
  *   this run changed connect: an isolate of that version answering the
  *   probe first is asked again until a new version answers, and if none
  *   does, no version is recorded, which holds; what was superseded stays
