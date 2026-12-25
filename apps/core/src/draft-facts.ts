@@ -221,9 +221,13 @@ const patterns: [RegExp, Read][] = [
       { kind: "account", key: shown.replaceAll(/[ .-]/gu, "").toUpperCase() },
     ],
   ],
-  // "1." and "2)" before the items of a list state nothing: after a colon it
-  // begins at 1, as "In stock: 14. Delivery within a week" is no list.
-  [/(?:(?<=^|[.;!?]\s|\n\s*)\d{1,2}|(?<=:\s)1)[.)](?=\s+\p{L})/gmu, () => []],
+  // "1." and "2)" before the items of a list, also in bold, state nothing:
+  // after a colon it begins at 1, as "In stock: 14. Delivery within a week" is
+  // no list.
+  [
+    /(?:(?<=^|[.;!?]\s|\n\s*)\d{1,2}|(?<=:\s)1)[.)](?=\s+\p{P}*\p{L})/gmu,
+    () => [],
+  ],
   // French, in pairs: "01.55.50.14.32" begins as a date does.
   [/(?<![\d.-])0\d(?:[.-]\d{2}){4}(?![.-]?\d)/gu, dialled],
   // A day and a year, as a date with its month in words has them too.
