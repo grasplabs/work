@@ -2105,6 +2105,40 @@ describe("teammates", () => {
     expect(core.routines).toHaveLength(1);
   });
 
+  it("shows a new routine that was made though trying it failed", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    core.teammates.routines.run = async () =>
+      await Promise.reject(new Error("probe"));
+    await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(buttonsNamed("New routine")).toHaveLength(1);
+    });
+    await press("New routine");
+    await writeIn(inputOf("Name"), "Morning inbox");
+    await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
+    await press("Create and try it");
+
+    // Pressed again, it tries the routine that is there and makes no other.
+    await until(() => {
+      expect(buttonsNamed("Try it now")).toHaveLength(1);
+    });
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    await press("Try it now");
+    await press("Cancel");
+    await until(() => {
+      expect(pageText()).toContain("Morning inbox");
+    });
+    expect(core.routines).toHaveLength(1);
+  });
+
   it("says what a Soul works on: all of it to who checks it, and to a colleague what they asked of it", async () => {
     const core = fakeCore();
     const seenBy = (rights: Profile["rights"]) => async () =>
