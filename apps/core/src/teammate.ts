@@ -2159,7 +2159,7 @@ export class Teammate extends CoreObject {
             }
             const files = [
               ...current.filter((_, index) => !removed.includes(index)),
-              ...added,
+              ...added.map((file) => ({ ...file, added: true as const })),
             ];
             validateReferences(files);
             if (removed.length) {
