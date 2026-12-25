@@ -1278,7 +1278,11 @@ describe("teammates", () => {
 
   it("goes on to the words of a reply that turns out not to have been sent", async () => {
     const core = fakeCore();
-    core.move(idOf(1), { state: "unknown" }, { actions: ["resolveSend"] });
+    core.move(
+      idOf(1),
+      { state: "unknown" },
+      { actions: ["resolveSend"], missing: "whether we pay the taxi" }
+    );
     core.teammates.resolveSend = async ({ draftId }) =>
       await Promise.resolve(
         core.move(
@@ -1297,6 +1301,9 @@ describe("teammates", () => {
     });
     expect(document.activeElement?.contains(field())).toBeTruthy();
     expect(document.activeElement).not.toBe(document.body);
+    // Approved without that, it is said and not asked again.
+    expect(pageText()).toContain("still needs: whether we pay the taxi");
+    expect(pageText()).not.toContain("Do you know?");
   });
 
   it("asks whether one went out that nobody can know of, and offers nothing else for it", async () => {

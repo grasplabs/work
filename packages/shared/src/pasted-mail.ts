@@ -437,7 +437,7 @@ const introducesMail = (lines: readonly string[], at: number): boolean => {
   );
 };
 
-/** Where a mail clearly begins: a mail head block, or a quote introduction naming an address in angle brackets; -1 where none does. */
+/** Where a mail clearly begins: a mail head block, or a quote introduction naming an address in angle brackets; -1 where none does. Of lines of a head in a row only the first is tried: thousands take seconds else. */
 const mailAt = (lines: readonly string[]): number =>
   lines.findIndex(
     (line, at) =>
@@ -448,6 +448,32 @@ const mailAt = (lines: readonly string[]): number =>
       isShown(lines, at) ||
       introducesMail(lines, at)
   );
+
+/** A message to read here: the blank lines its mail program doubled are one again. */
+export const withoutGaps = (text: string): string =>
+  text
+    .replaceAll(/\r\n?/gu, "\n")
+    .replaceAll(/\n(?:[^\S\n]*\n){2,}/gu, "\n\n")
+    .trim();
+
+/** `text` as its beginning is shown: of the head of a mail in it only whom it is from, so that what they wrote comes right after. */
+export const withoutHead = (text: string): string => {
+  const lines = text.split(/\r?\n/u);
+  const at = mailAt(lines);
+  const mail = at === -1 ? [] : lines.slice(at);
+  const head = headIn(mail);
+  const [top] = head;
+  // Lines that say from nobody may be somebody's own: "Date: Friday", "To: Jo".
+  return top === undefined || !head.some((line) => fromLine.test(line))
+    ? text
+    : withoutGaps(
+        [
+          ...lines.slice(0, at),
+          ...head.filter((line) => fromLine.test(line)),
+          ...mail.slice(mail.indexOf(top) + head.length),
+        ].join("\n")
+      );
+};
 
 /** Whether something is asked above the mail in `text` but for an answer to it: "Answer this, and what is our stock?" */
 export const asksBeside = (text: string): boolean => {
@@ -1191,10 +1217,3 @@ export const hasWords = (text: string): boolean => {
     .filter((word) => !word.includes("@") && /\p{L}{2}/u.test(word));
   return words.length > 1;
 };
-
-/** A message to read here: the blank lines its mail program doubled are one again. */
-export const withoutGaps = (text: string): string =>
-  text
-    .replaceAll(/\r\n?/gu, "\n")
-    .replaceAll(/\n(?:[^\S\n]*\n){2,}/gu, "\n\n")
-    .trim();

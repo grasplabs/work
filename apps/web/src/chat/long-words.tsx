@@ -1,3 +1,4 @@
+import { withoutHead } from "@grasp-os/shared/pasted-mail";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -5,10 +6,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ReactElement } from "react";
 
+import { MentionText } from "./mention-pills.tsx";
 import { useFold } from "./use-fold.ts";
 
 // What a person sent in a Soul's chat, a pasted mail or a routine's whole
-// instruction: by its beginning, so that the answer under it stays in view.
+// instruction: by its beginning, so that the answer under it stays in view. Of
+// a mail that is who wrote it and their first words, not the rest of its head.
 
 /** Lines that show, and the characters that fill about as many. */
 const shownLines = 8;
@@ -56,10 +59,19 @@ export const LongWords = ({
   const { t } = useLingui();
   const id = useId();
   const { all, setAll, onScroll } = useFold();
+  const start = withoutHead(text);
   return isLong(text) ? (
     <>
-      <div id={id} onScroll={onScroll} {...stylex.props(!all && styles.start)}>
-        {children}
+      <div
+        id={id}
+        onScroll={onScroll}
+        {...stylex.props(!all && isLong(start) && styles.start)}
+      >
+        {all || start === text ? (
+          children
+        ) : (
+          <MentionText mentions={undefined} text={start} />
+        )}
       </div>
       <button
         aria-controls={id}

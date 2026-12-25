@@ -223,9 +223,12 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
   return notes;
 };
 
-/** Whether what it still needs is asked, each with a place to answer: it can be written again with that. */
-const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
-  missing !== null && body !== null && actions.includes("redraft");
+/** Whether what it still needs is asked, each with a place to answer: it can be written again with that. Not once it was approved without. */
+const canAnswer = ({ missing, actions, body, delivery }: DraftCard): boolean =>
+  missing !== null &&
+  body !== null &&
+  delivery === undefined &&
+  actions.includes("redraft");
 
 /** What it was written without, unless that is asked (`canAnswer`). */
 const useLacks = (card: DraftCard, name: string): string[] => {

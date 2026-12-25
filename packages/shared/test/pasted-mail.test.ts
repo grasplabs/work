@@ -9,6 +9,7 @@ import {
   pastedIn,
   subjectFrom,
   withoutGaps,
+  withoutHead,
 } from "../src/pasted-mail.ts";
 
 const english = (subject: string, asks: string) =>
@@ -799,5 +800,36 @@ describe("a pasted message as it is read", () => {
         "From: Noa\nSubject: Desks\n\n\nHi,\r\n\r\n\u00A0\r\n\r\nTwo\nlines\n\nBye\n\n"
       )
     ).toBe("From: Noa\nSubject: Desks\n\nHi,\n\nTwo\nlines\n\nBye");
+  });
+});
+
+describe("the beginning of a pasted message", () => {
+  it("is found at once in thousands of lines that look like a head", () => {
+    const endless = `x\n${"to:x\n".repeat(3000)}`;
+    const start = performance.now();
+
+    expect(withoutHead(endless)).toBe(endless);
+    expect(performance.now() - start).toBeLessThan(300);
+  });
+
+  it("has of a mail's head only whom it is from, then what they wrote", () => {
+    expect(
+      withoutHead(
+        "Answer this one:\n\n---------- Forwarded message ---------\nVan: Nora Blom <nora@blom.example>\nDate: do 24 dec 2026 om 15:12\nSubject: De tafel\nTo: <sales@acme.test>\n\n\nHallo,\n\nWe willen de tafel."
+      )
+    ).toBe(
+      "Answer this one:\n\nVan: Nora Blom <nora@blom.example>\n\nHallo,\n\nWe willen de tafel."
+    );
+  });
+
+  it.each([
+    ["a mail without a head", "Hi,\n\nWe'd like the oak table.\n\nNora"],
+    ["words that are no mail", "To do:\n\n\n- call Nora\n- Date: Friday"],
+    [
+      "words that only look like a head",
+      "Hi,\n\nDate: 20 chairs by Friday\nTo: Utrecht, c/o jo@buyer.example\nWe need them.",
+    ],
+  ])("is left as it is in %s", (_, text) => {
+    expect(withoutHead(text)).toBe(text);
   });
 });

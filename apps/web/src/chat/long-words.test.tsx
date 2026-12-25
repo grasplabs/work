@@ -33,6 +33,7 @@ const draw = async (text: string) => {
 };
 
 const button = () => document.body.querySelector("button");
+const shown = () => button()?.previousElementSibling?.textContent;
 
 describe(LongWords, () => {
   beforeEach(() => {
@@ -69,6 +70,33 @@ describe(LongWords, () => {
       await Promise.resolve();
     });
     expect(button()?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("shows who wrote a folded mail and their words, and its whole head on a press", async () => {
+    await draw(
+      `From: Nora <nora@blom.example>\nSent: 24 December 2026 15:12\nTo: sales@acme.test\nSubject: The oak table\n\nHi, is it in stock?\n${"A line\n".repeat(30)}`
+    );
+    expect(shown()).toMatch(
+      /^From: Nora <nora@blom\.example>\s+Hi, is it in stock\?/u
+    );
+
+    await act(async () => {
+      button()?.click();
+      await Promise.resolve();
+    });
+    expect(shown()).toContain("Subject: The oak table");
+  });
+
+  it("fades nothing of a mail that is only long by its head", async () => {
+    await draw("A line\n".repeat(30));
+    const faded = button()?.previousElementSibling?.className;
+    await draw(
+      `From: Nora <nora@blom.example>\nSent: 24 December 2026 15:12\nTo: ${"sales@acme.test, ".repeat(60)}\nSubject: The oak table\n\nHi, is it in stock?`
+    );
+
+    expect(shown()).toContain("in stock?");
+    expect(faded).not.toBe("");
+    expect(button()?.previousElementSibling?.className).not.toBe(faded);
   });
 
   it("shows all of it too once something further down is reached, as by the keyboard, and keeps that in view", async () => {

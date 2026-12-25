@@ -1582,7 +1582,7 @@ describe("Desk review", () => {
     const { id } = newSource();
     const documents = [
       [newSource(), everyone, "# Paying and delivery\nTaaffeite ships free."],
-      [prices, everyone, "Price list\nTaaffeite costs 40 euros."],
+      [prices, everyone, "Price list.md\nTaaffeite costs 40 euros."],
       // A customer's words, or an address, are no name of a document.
       [newSource(), everyone, "Taaffeite for jo@client.example\nTen, please."],
       [newSource(), everyone, "Dear Ada,\nIs Taaffeite in stock?"],
@@ -1619,7 +1619,7 @@ describe("Desk review", () => {
     await addSource(env, {
       source: prices,
       readers: { kind: "team", teamId: await newTeam(admin, [owner]) },
-      text: "Price list\nTaaffeite costs 40 euros.",
+      text: "Price list.md\nTaaffeite costs 40 euros.",
       change: crypto.randomUUID(),
     });
     const narrowed = await api.draft(draft);

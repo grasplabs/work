@@ -1878,9 +1878,7 @@ const AnswerBody = ({
                   <ReplyCard
                     asked={reply.draftId === context.replyAsked}
                     onWorks={
-                      sawIt && context.isNewest && turn.rewrites !== true
-                        ? context.onWorks
-                        : undefined
+                      sawIt && context.isNewest ? context.onWorks : undefined
                     }
                     reply={reply}
                     soul={context.soul}

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { ChatMessage, ChatReply } from "@grasp-os/shared/chat";
-import { teammateIdSchema } from "@grasp-os/shared/teammates";
+import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Card } from "@grasp-os/shared/teammates";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { i18n } from "@lingui/core";
@@ -137,6 +137,7 @@ const show = async (
 ) => {
   const asked: unknown[] = [];
   const approved: unknown[] = [];
+  let isTheirs = true;
   let card = { ...cardTo(reply.to), state, body };
   const start = { messages, running };
   const thread: { goOn: (next: typeof start) => void } = { goOn: nothing };
@@ -148,6 +149,9 @@ const show = async (
       get: async () => await Promise.resolve({ generation: 4 }),
       draft: async (input: unknown) => {
         asked.push(input);
+        if (!isTheirs) {
+          throw teammateErrors.create("teammate.forbidden");
+        }
         return await Promise.resolve({ ...card });
       },
       mailboxes: async () =>
@@ -216,6 +220,9 @@ const show = async (
     asked,
     approved,
     card,
+    take: () => {
+      isTheirs = false;
+    },
     goOn: async (next: typeof start) => {
       await act(async () => {
         thread.goOn(next);
@@ -300,6 +307,81 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
     expect(
       document.querySelectorAll('article[aria-label^="Reply to"]')
     ).toHaveLength(1);
+  });
+
+  it("says what it said at once as it goes under the answer that changes it", async () => {
+    const reply = { draftId, subject: "Quote for desks", to: null };
+    const { goOn } = await show(reply);
+    await written();
+    const wordless: unknown[] = [];
+    const watch = new MutationObserver(() => {
+      if (draft()?.textContent.includes("Hello Noa") !== true) {
+        wordless.push(draft()?.textContent);
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    await goOn({ messages: madeShorter(reply), running: false });
+    await written();
+    watch.disconnect();
+
+    expect(wordless).toStrictEqual([]);
+  });
+
+  it("says none of it once it isn't theirs to check any more, also where it moves again", async () => {
+    const reply = { draftId, subject: "Quote for desks", to: null };
+    const { goOn, take } = await show(reply);
+    await written();
+    take();
+    await goOn({ messages: madeShorter(reply), running: false });
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(draft()?.textContent).toContain("no longer available");
+    });
+    const words: unknown[] = [];
+    const watch = new MutationObserver(() => {
+      if (draft()?.textContent.includes("Hello Noa") === true) {
+        words.push(draft()?.textContent);
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    await goOn({ messages: messagesOf(reply), running: false });
+    watch.disconnect();
+
+    expect(words).toStrictEqual([]);
+  });
+
+  it("leaves the waiting to the talk's own line where something is asked before it is written, and is waited for there again", async () => {
+    const reply = { draftId, subject: "Quote for desks", to: null };
+    const first = messagesOf(reply).slice(0, -1);
+    const asked = madeShorter(reply).slice(first.length + 1);
+    const { goOn } = await show(reply, {
+      messages: first.slice(0, -1),
+      running: true,
+      state: "writing",
+      body: null,
+    });
+    await goOn({ messages: first, running: false });
+    const boxes: unknown[] = [];
+    const watch = new MutationObserver(() => {
+      if (draft() !== null) {
+        boxes.push(draft()?.textContent);
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    await goOn({ messages: [...first, ...asked.slice(0, 1)], running: true });
+    await goOn({ messages: [...first, ...asked.slice(0, 2)], running: true });
+    await goOn({ messages: [...first, ...asked.slice(0, 3)], running: false });
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(line()).toContain("Writing the reply");
+    }, 5000);
+    watch.disconnect();
+
+    expect(boxes).toStrictEqual([]);
   });
 
   it("says what it said while it is written again, with no Send", async () => {
