@@ -3,6 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { owedForMs } from "../src/revocations.ts";
+import { accessTokenFor, resealTokens } from "../src/tokens.ts";
 import { connectApp, fakeApps } from "./app-provider.ts";
 import {
   addConnection,
@@ -99,6 +100,14 @@ const retryAtOf = async (id: string): Promise<number | undefined> => {
   return row?.at;
 };
 
+/** Connection `id`'s revokes an admin is told to make by hand. */
+const listedFor = async (id: string) => {
+  const all = await exports.default.revocationsByHand({
+    person: someone("admin"),
+  });
+  return all.filter(({ connectionId }) => connectionId === id);
+};
+
 /** Time passes: connection `id`'s owed revoke is due. */
 const due = async (id: string): Promise<void> => {
   await env.DB.prepare(
@@ -147,6 +156,187 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
       call: "connect.connection_inactive",
       live: true,
       said: [{ detail: { revoked: false, revokePending: true } }],
+    });
+  });
+
+  it("owes the revoke of tokens a renewal stored while the old ones were revoked, and revokes those", async () => {
+    const person = someone();
+    const { connectionId } = await connected(person);
+    let renewed = "";
+    const through =
+      vi.mocked(globalThis.fetch).getMockImplementation() ?? globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (renewed === "" && new Request(input, init).url.startsWith(revokeAt)) {
+        await env.DB.prepare(
+          "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .run();
+        await accessTokenFor(env, connectionId);
+        renewed =
+          apps.issued.findLast((token) => token.startsWith("app-refresh-")) ??
+          "";
+      }
+      return await through(input, init);
+    });
+
+    const disconnected = await exports.default.disconnect({
+      person,
+      connectionId,
+    });
+    const kept = await keptOf(connectionId);
+    const liveBefore = apps.holds(renewed);
+    await due(connectionId);
+    await runMaintenance();
+
+    expect({
+      disconnected,
+      kept,
+      said: await recorded("connection.disconnect"),
+      liveBefore,
+      liveAfter: apps.holds(renewed),
+      after: await keptOf(connectionId),
+    }).toMatchObject({
+      disconnected: { revoked: false },
+      kept: { status: "disconnected", tokens: 0, owed: true },
+      said: [{ detail: { revoked: false, revokePending: true } }],
+      liveBefore: true,
+      liveAfter: false,
+      after: { owed: false },
+    });
+  });
+
+  it("gives up at once, for an admin to make by hand, the revoke of a connection whose tokens don't open, until its account is connected again", async () => {
+    const person = someone();
+    const { account, connectionId } = await connected(person);
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET sealed = 'changed at rest' WHERE connection_id = ?"
+    )
+      .bind(connectionId)
+      .run();
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    await exports.default.disconnect({ person, connectionId });
+    logged.mockRestore();
+    const before = await listedFor(connectionId);
+    const again = await connectApp(apps, person, account);
+
+    expect({
+      kept: await keptOf(connectionId),
+      said: await recorded("connection.disconnect"),
+      before,
+      another: again !== connectionId,
+      after: await listedFor(connectionId),
+    }).toMatchObject({
+      kept: { status: "disconnected", tokens: 0, owed: false },
+      said: [{ detail: { revoked: false, revokeGivenUp: "unreadable" } }],
+      before: [
+        { state: "given_up", reason: "unreadable", owedFor: "disconnected" },
+      ],
+      another: true,
+      after: [],
+    });
+  });
+
+  it("still lists such a revoke while others are connected at its provider: one under the same address, and anyone once its person is erased", async () => {
+    const person = someone();
+    const { connectionId } = await connected(person);
+    // Another account that has the same address.
+    const other = await connected(someone());
+    await env.DB.prepare(
+      "UPDATE connections SET account_email = (SELECT account_email FROM connections WHERE id = ?) WHERE id = ?"
+    )
+      .bind(connectionId, other.connectionId)
+      .run();
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET sealed = 'changed at rest' WHERE connection_id = ?"
+    )
+      .bind(connectionId)
+      .run();
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    await exports.default.disconnect({ person, connectionId });
+    logged.mockRestore();
+    const before = await listedFor(connectionId);
+    await exports.default.erasePersonal({ ownerUserId: person.userId });
+
+    expect({
+      before,
+      erased: await listedFor(connectionId),
+    }).toMatchObject({
+      before: [{ state: "given_up", reason: "unreadable" }],
+      erased: [{ state: "given_up", reason: "unreadable" }],
+    });
+  });
+
+  it("lists for an admin the grant of a connection that has to sign in again as its tokens don't open, until it did", async () => {
+    const person = someone();
+    const { account, connectionId } = await connected(person);
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET sealed = substr(sealed, 1, length(sealed) - 4) || 'AAAA' WHERE connection_id = ?"
+    )
+      .bind(connectionId)
+      .run();
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    await resealTokens({
+      ...env,
+      TOKEN_ENCRYPTION_KEY_PREVIOUS: env.TOKEN_ENCRYPTION_KEY,
+      TOKEN_ENCRYPTION_KEY: btoa("a-new-token-key-of-exactly-32-b!"),
+    });
+    logged.mockRestore();
+    const kept = await keptOf(connectionId);
+    const before = await listedFor(connectionId);
+    const again = await connectApp(apps, person, account);
+
+    expect({
+      kept,
+      before,
+      again,
+      after: await listedFor(connectionId),
+    }).toMatchObject({
+      kept: { status: "needs_reauth", tokens: 0, owed: false },
+      before: [
+        { state: "given_up", reason: "unreadable", owedFor: "needs_reauth" },
+      ],
+      again: connectionId,
+      after: [],
+    });
+  });
+
+  it("stops a removed person's other connections though one fails, and fails the call so it is tried again", async () => {
+    // In the order their connections are read, the one that fails first.
+    const [one = someone(), other = someone()] = [
+      someone(),
+      someone(),
+    ].toSorted((a, b) => (a.userId < b.userId ? -1 : 1));
+    const failing = await connected(one);
+    const { connectionId } = await connected(other);
+    await env.DB.prepare(
+      `CREATE TRIGGER no_disconnect BEFORE UPDATE ON connections
+        WHEN OLD.id = '${failing.connectionId}'
+        BEGIN SELECT RAISE(ABORT, 'no'); END`
+    ).run();
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    const remove = async () =>
+      await exports.default.disconnectPersonal({
+        person: null,
+        ownerUserIds: [one.userId, other.userId],
+      });
+    try {
+      await expect(remove()).rejects.toThrow("no");
+    } finally {
+      await env.DB.prepare("DROP TRIGGER no_disconnect").run();
+      logged.mockRestore();
+    }
+    const first = await Promise.all(
+      [failing.connectionId, connectionId].map(keptOf)
+    );
+    await remove();
+
+    expect({
+      first: first.map(({ status }) => status),
+      again: await keptOf(failing.connectionId),
+    }).toMatchObject({
+      first: ["active", "disconnected"],
+      again: { status: "disconnected" },
     });
   });
 

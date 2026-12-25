@@ -102,17 +102,19 @@ const tokensOf = async (id: string) =>
 const beforeGroups = "openid profile email User.Read User.Read.All";
 
 /**
- * `admin` connecting SharePoint and OneDrive from Settings, consenting as
- * the Entra account `subject`: where the browser came back to.
+ * `admin` connecting Microsoft 365 for the company from Settings,
+ * consenting as the Entra account `subject`: where the browser came back
+ * to.
  */
-const consentDocuments = async (
+const consentSuite = async (
   admin: Awaited<ReturnType<typeof signedInApi>>,
   subject: string
 ): Promise<URL> => {
-  const { url } = await admin.api.onboarding.connectDocumentPlaces(
-    "microsoft",
-    settings
-  );
+  const { url } = await admin.api.connections.start({
+    provider: "microsoft",
+    scope: "shared",
+    returnTo: settings,
+  });
   const authorization = new URL(url);
   const response = await routed(
     `/api/connections/callback?${new URLSearchParams({
@@ -375,9 +377,9 @@ describe("connecting the directory again from Settings", () => {
 
   it("still refuses the same account again on a working connection that isn't the directory's", async () => {
     const admin = await signedInApi(idp, "admin");
-    const subject = `documents-${crypto.randomUUID()}`;
-    const first = await consentDocuments(admin, subject);
-    const again = await consentDocuments(admin, subject);
+    const subject = account();
+    const first = await consentSuite(admin, subject);
+    const again = await consentSuite(admin, subject);
 
     expect({
       first: first.searchParams.has("connection"),

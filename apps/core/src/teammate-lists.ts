@@ -7,14 +7,17 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { teammateObject } from "./durable-objects.ts";
 import {
+  asksOf,
   copyOf,
   digest,
   face,
   handedTo,
   ownerName,
   personIn,
+  refuse,
   reviewedBy,
   standing,
+  visibleAsks,
   workflowsShown,
 } from "./teammate-access.ts";
 import type { Row } from "./teammate-access.ts";
@@ -126,46 +129,50 @@ export const waitingDrafts = async (
       draft.decided_by,
     ])
   );
-  const drafts = found.flatMap(
-    ({ row, draft }): { at: string; draft: TeammateDraftItem["draft"] }[] => {
-      const { state } = draft;
-      if (
-        hidden.has(draft.id) ||
-        !reviews.has(row.teammateId) ||
-        draft.sync_version < row.version ||
-        (state !== "review" && state !== "writing")
-      ) {
-        return [];
-      }
-      return [
-        {
-          at: new Date(row.at).toISOString(),
-          draft: {
-            teammateId: row.teammateId,
-            generation: row.generation,
-            draftId: draft.id,
-            requester: personIn(people, draft.author),
-            copied: copyOf(draft, people),
-            ...deliveryOf(draft, people),
-            subject: draft.subject,
-            contact: draft.contact,
-            outside: isOutside(env, draft),
-            starter: row.starter,
-            ownerId: row.owner_id,
-            ownerName: row.owner_name,
-            reviewerRole: row.owner_id === user ? "owner" : "backup",
-            name: row.name,
-            hue: row.hue,
-            shape: row.shape,
-            variant: row.variant,
-            state,
-            ...(draft.waiting ? { waiting: true as const } : {}),
-            revision: draft.revision,
-            failure: draft.failure,
-          },
-        },
-      ];
-    }
+  const visible = found.filter(
+    ({ row, draft }) =>
+      !hidden.has(draft.id) &&
+      reviews.has(row.teammateId) &&
+      draft.sync_version >= row.version &&
+      (draft.state === "review" || draft.state === "writing")
+  );
+  const asks = await visibleAsks(
+    env,
+    user,
+    visible.map(({ draft }) => ({
+      id: draft.id,
+      state: draft.state,
+      ask: draft.ask,
+    }))
+  );
+  const drafts = visible.map(
+    ({ row, draft }): { at: string; draft: TeammateDraftItem["draft"] } => ({
+      at: new Date(row.at).toISOString(),
+      draft: {
+        teammateId: row.teammateId,
+        generation: row.generation,
+        draftId: draft.id,
+        requester: personIn(people, draft.author),
+        copied: copyOf(draft, people),
+        ...deliveryOf(draft, people),
+        subject: draft.subject,
+        contact: draft.contact,
+        outside: isOutside(env, draft),
+        starter: row.starter,
+        ownerId: row.owner_id,
+        ownerName: row.owner_name,
+        reviewerRole: row.owner_id === user ? "owner" : "backup",
+        name: row.name,
+        hue: row.hue,
+        shape: row.shape,
+        variant: row.variant,
+        state: draft.state === "review" ? "review" : "writing",
+        ...(draft.waiting ? { waiting: true as const } : {}),
+        ...asksOf(asks.get(draft.id)),
+        revision: draft.revision,
+        failure: draft.failure,
+      },
+    })
   );
   let code: string | undefined = unchecked ? "teammate.unavailable" : undefined;
   if (failure !== undefined) {
@@ -202,12 +209,18 @@ export const requestsOf = async (
     env,
     user,
     found.map(({ row, draft }) => ({ ...draft, teammateId: row.teammateId })),
-    found.map(({ row }) => row.owner_id)
+    [user, ...found.map(({ row }) => row.owner_id)]
   );
+  // They may have left since they asked.
+  if (found.length > 0 && !people.has(user)) {
+    return refuse("forbidden");
+  }
   return {
     next,
     items: found.flatMap(({ row, draft }) =>
-      hidden.has(draft.id) || draft.author !== user || draft.contact === null
+      hidden.has(draft.id) ||
+      draft.author !== user ||
+      draft.contact_hash === null
         ? []
         : [
             {

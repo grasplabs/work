@@ -85,6 +85,27 @@ export const giveUpOwed = (
   );
 
 /**
+ * The statement that keeps the revoke of connection `connectionId`'s
+ * tokens as given up at once, when `when` holds, as they don't open:
+ * the grant may still be live, so the company's admins revoke it by hand
+ * (src/revocations-by-hand.ts). Goes in the batch that gives the tokens
+ * up, before the statement that deletes them.
+ */
+export const giveUpUnreadable = (
+  db: DrizzleD1Database,
+  connectionId: string,
+  owedFor: OwedReason,
+  when: SQL
+) => {
+  const now = Date.now();
+  return db.insert(givenUpRevocations).select(
+    sql`SELECT ${crypto.randomUUID()}, ${connectionTokens.connectionId}, ${owedFor}, ${"unreadable" satisfies GivenUpReason}, 0, ${now}, ${now}
+      FROM ${connectionTokens}
+      WHERE ${connectionTokens.connectionId} = ${connectionId} AND ${when}`
+  );
+};
+
+/**
  * Ends the owed revoke `id` of connection `connectionId` as `action`, with
  * `detail`: the row, and the tokens it held, go in one write with the
  * event, once. One given up (`givenUp`, its reason) is kept as such,

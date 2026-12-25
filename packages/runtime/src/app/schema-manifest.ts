@@ -1,9 +1,8 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalText } from "@grasp-os/shared/json";
 
-import { isOverBytes, refuser } from "../common/declaration.ts";
-import { SchemaDefinitionError } from "../common/schema-error.ts";
-import type { SchemaDefinitionCode } from "../common/schema-error.ts";
+import { isOverBytes } from "../common/declaration.ts";
+import { refuse } from "../common/schema-error.ts";
 import { managedFields } from "../common/schema-limits.ts";
 import { descriptorVersion } from "../common/value-descriptor.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
@@ -79,10 +78,6 @@ export interface SchemaManifest {
   readonly managedFields: typeof managedFields;
   readonly tables: Readonly<Record<string, ManifestTable>>;
 }
-
-const refuse: (code: SchemaDefinitionCode, message: string) => never = refuser(
-  SchemaDefinitionError
-);
 
 /** A map of names an author or a manifest gave, without prototype keys. */
 export const mapOf = <Value>(
