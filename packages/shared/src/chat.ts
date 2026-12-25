@@ -356,7 +356,7 @@ export interface ChatSearchHit {
 
 /**
  * The file types a chat file may be, by extension: what the Brain reads
- * an upload of, and plain text.
+ * an upload of, plain text, and a mail.
  */
 export const chatFileTypes = {
   pdf: uploadTypes.pdf,
@@ -366,6 +366,8 @@ export const chatFileTypes = {
   txt: "text/plain",
   csv: "text/csv",
   json: "application/json",
+  /** A mail, as a mail program saves or shares one. */
+  eml: "message/rfc822",
 } as const;
 export type ChatFileType = keyof typeof chatFileTypes;
 

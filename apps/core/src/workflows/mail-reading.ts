@@ -30,6 +30,8 @@ export interface ReadMail {
   to: Address[];
   /** The mailboxes its Cc headers name, likewise. */
   cc: Address[];
+  /** Where its Reply-To headers would have the answer go, likewise. */
+  replyTo: Address[];
 }
 
 /**
@@ -68,5 +70,11 @@ export const readMail = async (
     fromHeader?.key === "from" && otherFromHeaders.length === 0
       ? mailboxOf(fromHeader.value)
       : null;
-  return { parsed, from, to: listed(parsed, "to"), cc: listed(parsed, "cc") };
+  return {
+    parsed,
+    from,
+    to: listed(parsed, "to"),
+    cc: listed(parsed, "cc"),
+    replyTo: listed(parsed, "reply-to"),
+  };
 };

@@ -429,7 +429,7 @@ const entityText: Record<string, string> = {
  * never ends ends the text. One pass, each character looked at a bounded
  * number of times, whatever the HTML.
  */
-const textOfHtml = (full: string): string => {
+export const textOfHtml = (full: string): string => {
   const html = full.slice(0, maxHtmlLength);
   const lower = html.toLowerCase();
   const parts: string[] = [];

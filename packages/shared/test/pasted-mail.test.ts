@@ -6,6 +6,7 @@ import {
   hasWords,
   holdsMail,
   holdsOtherMail,
+  mailOfFile,
   pastedIn,
   subjectFrom,
   withoutGaps,
@@ -31,6 +32,14 @@ describe("the address in a pasted message", () => {
       "noa@buyer.example",
     ],
     ["From: noa@buyer.example, jo@buyer.example\n\nHi", undefined],
+    [
+      "From: Noa <noa@buyer.example>\nReply-To: noa@buyer.example\n\nHi",
+      "noa@buyer.example",
+    ],
+    [
+      "From: Noa <noa@buyer.example>\nReply-To: eve@other.example\n\nHi",
+      undefined,
+    ],
     ["To: sales@acme.example\nCc: noa@buyer.example\n\nHi", undefined],
     ["Write noa@buyer.example or jo@buyer.example", undefined],
     [
@@ -790,6 +799,37 @@ describe("a line of a pasted message that never ends", () => {
     expect(holdsMail(`${line}\nBye`)).toBeFalsy();
     expect(subjectFrom(line)).toBeDefined();
     expect(withoutGaps(line)).toBeDefined();
+  });
+});
+
+/** A mail as Gmail prints one, read from its PDF, with `over` over its sender. */
+const printed = (over: string) =>
+  mailOfFile(
+    `## Page 1\n\n${over}Noa Smit <noa@buyer.example> 24 December 2026 at 10:12\nTo: sales@acme.example\nHi,\nWhat do 20 desks cost?\n\n## Page 2\n\nNoa`
+  );
+
+describe("a mail printed to a PDF", () => {
+  it("begins at its subject, without the mailbox over it and the numbers of its pages", () => {
+    const mail = printed("Acme Mail\nQuote for desks\n");
+
+    expect(
+      mail.startsWith("Subject: Quote for desks\nFrom: Noa Smit <noa@")
+    ).toBeTruthy();
+    expect(mail).not.toContain("## Page");
+    expect([addressIn(mail), subjectFrom(mail)]).toStrictEqual([
+      "noa@buyer.example",
+      "Quote for desks",
+    ]);
+  });
+
+  it("keeps all that stands over an older sender, where that may be the newest message", () => {
+    const newer = "Hi,\nOne more thing.\nWe need 30.\nBest, Jo\n";
+
+    expect(printed(newer).startsWith(newer)).toBeTruthy();
+    // Two lines are as few as Gmail prints over a sender.
+    const short = "Cancel my order please.\nJo\n";
+
+    expect(printed(short).startsWith(short)).toBeTruthy();
   });
 });
 

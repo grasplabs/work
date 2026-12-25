@@ -25,7 +25,8 @@ import { hasText, signatures } from "./files/upload-checks.ts";
 // own (files/extract.ts). Never Workers AI's conversion: a chat file
 // is the person's own, and Workers AI isn't pinned to the EU, so its
 // content never leaves the deployment's own Workers. Text files are read
-// as UTF-8, here. Only the text is kept (workspace.ts): no original.
+// as UTF-8, here, and a mail (.eml) as core reads one that reaches it
+// (workflows/mail-reading.ts). Only the text is kept (workspace.ts): no original.
 //
 // A picture (a pasted screenshot) is the one file kept whole, for the
 // model to see and the page to show again (`chatFilePath`). How that can
@@ -72,6 +73,44 @@ const textOf = (bytes: Uint8Array): string => {
   } catch {
     throw uploadErrors.create("upload.unreadable");
   }
+};
+
+/**
+ * A mail (.eml) as somebody would paste it: who it is from, when, what it is
+ * about, and its words, whose first lines are the head `addressIn` goes by. So
+ * each line of it is one line, whatever its sender put in there. One that wants
+ * its answer elsewhere says so there, and whom it goes to is then asked. What
+ * was attached to it is named, not read.
+ */
+const mailText = async (bytes: Uint8Array): Promise<string> => {
+  const [{ readMail }, { textOfHtml }] = await Promise.all([
+    import("./workflows/mail-reading.ts"),
+    import("./workflows/inbound-email.ts"),
+  ]);
+  const mail = await readMail(bytes);
+  const { parsed, from, replyTo = [] } = mail ?? {};
+  // Anything parses as a mail: without one sender it isn't one to answer.
+  if (parsed === undefined || !from) {
+    throw uploadErrors.create("upload.unreadable");
+  }
+  const attached = parsed.attachments.flatMap(({ filename, disposition }) =>
+    disposition === "attachment" ? [filename ?? "?"] : []
+  );
+  const head = [
+    ["From", `${from.name ?? ""} <${from.address}>`],
+    ["Reply-To", replyTo.map(({ address }) => address).join(", ")],
+    ["Date", parsed.headers.find(({ key }) => key === "date")?.value],
+    ["Subject", parsed.subject],
+    ["Attached, not read", attached.join(", ")],
+  ].flatMap(([name, value]) =>
+    value === undefined || value === ""
+      ? []
+      : [`${name}: ${value.replaceAll(/\s+/gu, " ").trim()}`]
+  );
+  // Some programs send an empty text beside the HTML that holds the words.
+  const text = parsed.text ?? "";
+  const words = hasText(text) ? text : textOfHtml(parsed.html ?? "");
+  return `${head.join("\n")}\n\n${words}`;
 };
 
 /** What the extractor made of a PDF or Office file, its errors as the person reads them. */
@@ -141,6 +180,8 @@ export const readChatFile = async (
       throw agentErrors.create("agent.file_unsupported");
     }
     text = await extractedText(env, name, type, bytes);
+  } else if (type === "eml") {
+    text = await mailText(bytes);
   } else {
     text = textOf(bytes);
   }

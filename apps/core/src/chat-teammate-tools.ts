@@ -11,6 +11,7 @@ import {
 import { agentErrors } from "@grasp-os/shared/agent";
 import {
   chatFilesPerQuestionMax,
+  isChatPictureType,
   stripIgnorables,
   withoutFileReferences,
 } from "@grasp-os/shared/chat";
@@ -23,6 +24,7 @@ import {
   holdsMail,
   holdsOtherMail,
   opensWithGreeting,
+  mailOfFile,
   pastedIn,
   subjectFrom,
 } from "@grasp-os/shared/pasted-mail";
@@ -322,7 +324,10 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
 //   figure in it is the company's word (`Writing.note`).
 // - A file they gave the chat for something else lands on its owner's desk,
 //   or in the reply, because a model, or the mail, named it: only what came
-//   with the mail, or with their word to answer it, goes along.
+//   with the mail, or with their word to answer it, goes along. And one is the
+//   mail itself (`mailInFile`) only where they pasted none beside it.
+// - A mail in a picture is answered in what a model made of it, a figure or an
+//   address misread: only the model sees a picture, so its words are asked for.
 // - "Shorter please" makes a second draft, and the longer one can still be
 //   sent: once the last mail has its reply, what the person says of it
 //   changes that one (`changeIn`), as Redraft on its card does. Only their own
@@ -383,29 +388,33 @@ const mailIn = (
 
 /** Most words that ask for a change: more is a text by itself. */
 const changeWordsMax = 40;
-/** Whether `text` can be a person's own word on a reply: in one line, with nobody's address, no question, and no mail greeting. Empty, it answered a question of the Soul's, and what it held isn't known (chat-transcript.ts). */
-const isWord = (text: string): boolean => {
+/** Whether `text` is one line of some words, with nobody's address. Empty, it answered a question of the Soul's, and what it held isn't known (chat-transcript.ts). */
+const isLine = (text: string): boolean => {
   const clean = stripIgnorables(text, "emoji").trim();
   return (
     clean !== "" &&
     !/[\r\n\v\f\u0085\u2028\u2029]/u.test(clean) &&
     clean.split(/\s+/u).length <= changeWordsMax &&
-    !clean.includes("@") &&
-    !clean.includes("?") &&
-    !opensWithGreeting(clean)
+    !clean.includes("@")
   );
 };
+/** Whether `text` can be a person's own word on a reply: such a line, but no question and no mail greeting. */
+const isWord = (text: string): boolean =>
+  isLine(text) &&
+  !text.includes("?") &&
+  !opensWithGreeting(stripIgnorables(text, "emoji").trim());
 
 /**
  * The draft that answers the last mail of what the person `typed`, and what
- * their last message asks to have changed in it. None where that mail has no
- * draft yet, or the message is itself a mail. `unsure` where anything since
- * may be another mail that shows no head (or another turn stood between them):
- * its words are no instruction, and its answer would go to whoever wrote the
- * one before.
+ * their last message asks to have changed in it. None where it says nothing of an
+ * `earlier` one, that mail has no draft yet, or the message is itself a mail.
+ * `unsure` where anything since may be another mail that shows no head (or
+ * another turn stood between them): its words are no instruction, and its
+ * answer would go to whoever wrote the one before.
  */
 const changeIn = (
-  typed: readonly Typed[]
+  typed: readonly Typed[],
+  earlier: boolean
 ):
   | { draftId: string; instruction: string; question: number }
   | "unsure"
@@ -416,6 +425,7 @@ const changeIn = (
   const draftId = before[at]?.draftId;
   const since = typed.slice(at + 1);
   if (
+    !earlier ||
     last === undefined ||
     draftId === undefined ||
     since.some(({ text }) => holdsMail(text))
@@ -469,6 +479,36 @@ const cameWith = async (
   return ids.every((id) => given.has(id));
 };
 
+/**
+ * File `id` of the `given` ones, and the question it came with, where it can be
+ * the mail to answer: the person pasted none beside it, and it came with their
+ * last message or, `earlier`, with any. `isNext`: after one that has its draft,
+ * so what they say since is of this one, and changes no draft.
+ */
+const givenAs = (
+  typed: readonly Typed[],
+  given: readonly { id: string; question: number | null }[],
+  id: string | undefined,
+  earlier: boolean
+): { id: string; question: number; isNext: boolean } | null => {
+  const question = given.find((file) => file.id === id)?.question;
+  const beside = typed.find((each) => each.question === question);
+  return id === undefined ||
+    question === undefined ||
+    question === null ||
+    beside === undefined ||
+    holdsMail(beside.text) ||
+    !(earlier || beside === typed.at(-1))
+    ? null
+    : {
+        id,
+        question,
+        isNext: typed.some(
+          (each) => each.draftId !== undefined && each.question < question
+        ),
+      };
+};
+
 /** The chat's files `ids`, with the text the chat read from them, as a request has them. */
 const filesOf = async (
   env: Env,
@@ -487,6 +527,83 @@ const filesOf = async (
     })
   );
 
+/**
+ * The mail that file `id` of the chat holds, given with a question of what the
+ * person `typed`. All of it is its sender's: only what the person typed with it,
+ * and since, is what they say of it. As with a mail they paste, from anyone who
+ * doesn't check the drafts it has to look like one, and what they say stays in
+ * their chat.
+ */
+const mailInFile = async (
+  env: Env,
+  scope: AgentScope,
+  typed: readonly Typed[],
+  { id, question }: { id: string; question: number },
+  checks: boolean
+): Promise<ReturnType<typeof mailIn>> => {
+  const file = await chatFileOf(env, scope, id);
+  const said = typed.filter(
+    (each, at) => each.question === question || at === typed.length - 1
+  );
+  return file === undefined || !(checks || holdsMail(file.text))
+    ? null
+    : {
+        own: checks
+          ? said
+              .map(({ text }) => text)
+              .filter((text) => text !== "" && !holdsMail(text))
+              .join("\n")
+          : "",
+        mail: mailOfFile(file.text),
+        questions: checks ? said.map((each) => each.question) : [question],
+      };
+};
+
+/**
+ * Whether the mail to answer is in a picture: one came with the last message of
+ * what the person `typed`, and the `mail` found is none, or a line that speaks
+ * of what the picture shows.
+ */
+const isPictured = (
+  typed: readonly Typed[],
+  given: readonly { type: string; question: number | null }[],
+  mail: string | undefined
+): boolean =>
+  (mail === undefined ||
+    !hasWords(mail) ||
+    (isLine(mail) && mail === typed.at(-1)?.text)) &&
+  given.some(
+    ({ type, question }) =>
+      isChatPictureType(type) && question === typed.at(-1)?.question
+  );
+
+/**
+ * Whether the `mail` found is only what the person says of one in a file that
+ * came with it, the last message of what they `typed`: a line of some length
+ * passes for a request, and the Soul would answer its own colleague.
+ */
+const isInFile = async (
+  env: Env,
+  scope: AgentScope,
+  typed: readonly Typed[],
+  given: readonly { id: string; type: string; question: number | null }[],
+  mail: string | undefined
+): Promise<boolean> => {
+  const last = typed.at(-1);
+  if (mail === undefined || !isLine(mail) || mail !== last?.text) {
+    return false;
+  }
+  const files = await Promise.all(
+    given
+      .filter(
+        ({ type, question }) =>
+          question === last.question && !isChatPictureType(type)
+      )
+      .map(async ({ id }) => await chatFileOf(env, scope, id))
+  );
+  return files.some((file) => file !== undefined && holdsMail(file.text));
+};
+
 /** What it began, as the chat is told. */
 interface Written {
   draftId: string | null;
@@ -499,6 +616,33 @@ interface Written {
 type Outcome =
   | { ok: true; written: Written }
   | { ok: false; reason: string; message: string };
+
+/** The refusal where the mail to answer isn't the `mail` found, but in a picture, or in a file the model didn't name (`isUnnamed`); null where it is. */
+const elsewhereOf = async (
+  env: Env,
+  scope: AgentScope,
+  typed: readonly Typed[],
+  given: readonly { id: string; type: string; question: number | null }[],
+  isUnnamed: boolean,
+  mail: string | undefined
+): Promise<Outcome | null> => {
+  if (isPictured(typed, given, mail)) {
+    return {
+      ok: false,
+      reason: "teammate.mail_in_picture",
+      message:
+        "That mail is in a picture. You can see it, but no reply is drafted from it: a figure or an address read wrong would go out. Say in one line what the customer asks, so they know you read it. Then ask them to paste its words here (on a phone they hold a finger on the text in the picture and copy it) and, where the picture shows no address, whom the reply goes to.",
+    };
+  }
+  return isUnnamed && (await isInFile(env, scope, typed, given, mail))
+    ? {
+        ok: false,
+        reason: "teammate.mail_in_file",
+        message:
+          "The mail is in the file that came with that message, and nothing is drafted from what the person says beside it. Give that file as `mailFile`.",
+      }
+    : null;
+};
 
 /**
  * Has `draftId` written again as `instruction` says, by the rights of its
@@ -560,6 +704,49 @@ const changed = async (
   }
 };
 
+/** The same, asked for in this chat: not from what it read, nor with a file. */
+const changedHere = async (
+  env: Env,
+  scope: AgentScope,
+  person: Member,
+  teammateId: Key["teammateId"],
+  change: { draftId: string; instruction: string },
+  { othersRead, hasFile }: { othersRead: boolean; hasFile: boolean }
+): Promise<Outcome> => {
+  // Even for a sole owner, tainted chat context must not trigger a redraft on an unrelated turn.
+  if (!othersRead && (await mustConfirmForOthers(env, scope))) {
+    return {
+      ok: false,
+      reason: "teammate.tainted",
+      message:
+        "This chat read outside or private content, so it can't change a reply from here. Ask the person to change it on its card.",
+    };
+  }
+  return hasFile
+    ? {
+        ok: false,
+        reason: "teammate.file_with_change",
+        message:
+          "Nothing was changed: a file can't go along with a change. Say so, and that they can paste the mail again with it.",
+      }
+    : await changed(env, person, teammateId, change);
+};
+
+const noMail = (checks: boolean) => ({
+  ok: false as const,
+  reason: "teammate.no_mail",
+  message: checks
+    ? "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it."
+    : "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it with its From and Subject lines.",
+});
+
+const twoMails = {
+  ok: false as const,
+  reason: "teammate.two_mails",
+  message:
+    "That message holds another mail beside the first, so nothing was written: a reply may never tell one customer what another wrote. Say whose mails you see, and ask the person to paste each in a message of its own, the one to answer first now.",
+};
+
 /** Whether another customer's mail stands beside `mail`, in it or in `own`, what the person said of it. */
 const holdsTwo = (
   { mail, own }: { mail: string; own: string },
@@ -579,13 +766,21 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
       name: teammateWriteName,
       callers: ["model"],
       description:
-        "Writes your reply to a mail or a request the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Always use it when they paste a mail to answer, rather than writing the reply here: it follows your playbook, checks each fact and price, and keeps the draft. Use it too, with `earlier`, when they ask to have that reply changed: it changes the draft that stands there. It takes the person's own message as they typed it, so give it none of the text. Where that message holds more than one mail that are no answers to each other, don't call it and write neither reply here: say whose they are, and ask for each in a message of its own. It sends nothing. The page says by itself that you are writing, then shows the draft, and your turn ends with this call. So say nothing with it, except where they asked something else too: answer only that, in the same response, before the call. Never say what the reply says: you haven't read it.",
+        "Writes your reply to a mail or a request the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Always use it when they paste a mail to answer, or give it as a file or a picture, rather than writing the reply here: it follows your playbook, checks each fact and price, and keeps the draft. Use it too, with `earlier`, when they ask to have that reply changed: it changes the draft that stands there. It takes the person's own message as they typed it, so give it none of the text. Where that message holds more than one mail that are no answers to each other, don't call it and write neither reply here: say whose they are, and ask for each in a message of its own. It sends nothing. The page says by itself that you are writing, then shows the draft, and your turn ends with this call. So say nothing with it, except where they asked something else too: answer only that, in the same response, before the call. Never say what the reply says: you haven't read it.",
       endsTurn: true,
       parameters: obj({
         earlier: opt(
           bool({
             description:
               "True where the mail stands in an earlier message of the person's in this chat, and their last one only says to answer it, how, or what to change in the reply you wrote: shorter, kinder, without the price. That changes that same draft, and makes no second one. Only the reply to the last mail can be changed: if they may mean one before it, ask, or say that they change that one on its own card.",
+          })
+        ),
+        mailFile: opt(
+          str({
+            minLength: 1,
+            maxLength: 64,
+            description:
+              "The file that is itself the mail to answer, where they gave the mail as a file (.eml, a PDF of it) and pasted none. Read it first. Not a file that only goes with a mail, such as a price list.",
           })
         ),
         fileIds: opt(
@@ -618,7 +813,7 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
       }),
       run: async (
         { env, scope },
-        { earlier = false, fileIds = [], times = false }
+        { earlier = false, mailFile, fileIds = [], times = false }
       ) => {
         const result = await asPerson<Outcome>(env, scope, {
           method: "teammate.write",
@@ -657,7 +852,9 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
               ...each,
               text: withoutFileReferences(text, chatFilesPerQuestionMax),
             }));
-            const change = earlier ? changeIn(typed) : null;
+            const given = await chatSession(env, scope).files(person.userId);
+            const asFile = givenAs(typed, given, mailFile, earlier);
+            const change = changeIn(typed, earlier && asFile?.isNext !== true);
             if (change === "unsure") {
               return {
                 ok: false,
@@ -667,44 +864,35 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
               };
             }
             if (change !== null) {
-              // Even for a sole owner, tainted chat context must not trigger a redraft on an unrelated turn.
-              if (!othersRead && (await mustConfirmForOthers(env, scope))) {
-                return {
-                  ok: false,
-                  reason: "teammate.tainted",
-                  message:
-                    "This chat read outside or private content, so it can't change a reply from here. Ask the person to change it on its card.",
-                };
-              }
-              const given = await chatSession(env, scope).files(person.userId);
-              return fileIds.length > 0 ||
-                given.some(({ question }) => question === change.question)
-                ? {
-                    ok: false,
-                    reason: "teammate.file_with_change",
-                    message:
-                      "Nothing was changed: a file can't go along with a change. Say so, and that they can paste the mail again with it.",
-                  }
-                : await changed(env, person, teammateId, change);
+              return await changedHere(env, scope, person, teammateId, change, {
+                // One that others read was refused above.
+                othersRead,
+                hasFile:
+                  fileIds.length > 0 ||
+                  given.some(({ question }) => question === change.question),
+              });
             }
-            const found = mailIn(typed, earlier, checks);
+            const found =
+              asFile === null
+                ? mailIn(typed, earlier, checks)
+                : await mailInFile(env, scope, typed, asFile, checks);
+            const elsewhere = await elsewhereOf(
+              env,
+              scope,
+              typed,
+              given,
+              asFile === null,
+              found?.mail
+            );
+            if (elsewhere !== null) {
+              return elsewhere;
+            }
             if (found === null || !hasWords(found.mail)) {
-              return {
-                ok: false,
-                reason: "teammate.no_mail",
-                message: checks
-                  ? "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it."
-                  : "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it with its From and Subject lines.",
-              };
+              return noMail(checks);
             }
             const ours = await addressesOf(env, person);
             if (holdsTwo(found, ours)) {
-              return {
-                ok: false,
-                reason: "teammate.two_mails",
-                message:
-                  "That message holds another mail beside the first, so nothing was written: a reply may never tell one customer what another wrote. Say whose mails you see, and ask the person to paste each in a message of its own, the one to answer first now.",
-              };
+              return twoMails;
             }
             if (!(await cameWith(env, scope, fileIds, found.questions))) {
               return {

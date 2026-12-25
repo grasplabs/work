@@ -86,6 +86,7 @@ const forwardIntro =
 
 /** Whom a message is from, or who it was sent to, on a line of a head. */
 const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)[*_]{0,2}\s*:[*_]{0,2}/iu;
+/** Where its sender would have the answer go, on a line of a head. */
 const replyToLine =
   /^\s*[*_]{0,2}(?:reply-to|antwoord aan|antwort an|r[eé]pondre [àa]|responder a)[*_]{0,2}\s*:[*_]{0,2}/iu;
 const recipientLine =
@@ -449,6 +450,42 @@ const mailAt = (lines: readonly string[]): number =>
       introducesMail(lines, at)
   );
 
+/** Most lines a print of a mail has over its sender: whose mailbox, the subject. */
+const overSenderMax = 3;
+
+/**
+ * The mail that a file holds as text, as a PDF of one: without what numbers
+ * its pages, and, as Gmail prints one, with its subject and sender as the
+ * head they are. Where more stands over the sender, or a sentence does, that
+ * may be the newest message: all of it stays.
+ */
+export const mailOfFile = (text: string): string => {
+  const lines = text
+    .split(/\r?\n/u)
+    .filter((line) => !/^## Page \d+$/u.test(line));
+  const at = lines.findIndex((_, each) => isShown(lines, each));
+  const over = lines.slice(0, Math.max(at, 0)).filter((line) => line !== "");
+  const isPrinted =
+    over.length > 1 &&
+    over.length <= overSenderMax &&
+    !over.some(isQuoted) &&
+    !over.slice(0, -1).some((line) => /[.,!?]\s*$/u.test(line));
+  const sender = lines[at] ?? "";
+  const nameEnd = sender.indexOf(">") + 1;
+  return (
+    isPrinted
+      ? [
+          `Subject: ${over.at(-1)}`,
+          `From: ${sender.slice(0, nameEnd)}`,
+          `Date:${sender.slice(nameEnd)}`,
+          ...lines.slice(at + 1),
+        ]
+      : lines
+  )
+    .join("\n")
+    .trim();
+};
+
 /** A message to read here: the blank lines its mail program doubled are one again. */
 export const withoutGaps = (text: string): string =>
   text
@@ -530,15 +567,25 @@ const openerIn = (lines: readonly string[]): string | undefined => {
     : undefined;
 };
 
-/** The one address the head of `mail`, or the line it begins with, says it is from: a name beside it may look like another. */
+/**
+ * The one address the head of `mail`, or the line it begins with, says it is
+ * from: a name beside it may look like another. None where it would have its
+ * answer go elsewhere: a web form's customer, or a thief.
+ */
 const senderIn = (mail: string): string | undefined => {
   const lines = mail.split(/\r?\n/u);
-  const from = headIn(lines).filter((line) => fromLine.test(line));
+  const head = headIn(lines);
+  const from = head.filter((line) => fromLine.test(line));
   const [line = openerIn(lines) ?? ""] = from;
   const inBrackets = /^(?:[^<>,"]|"[^"]*")*<(?<address>[^<>]*)>\s*$/u.exec(line)
     ?.groups?.address;
   const found = addressesOf(inBrackets ?? line);
-  return from.length <= 1 && found.length === 1 ? found[0] : undefined;
+  const isAnsweredThere = head
+    .filter((each) => replyToLine.test(each))
+    .every((each) => addressesOf(each).join(" ") === found[0]);
+  return from.length <= 1 && found.length === 1 && isAnsweredThere
+    ? found[0]
+    : undefined;
 };
 
 /** Somebody a head names: mail programs leave out the address, or the name. */
