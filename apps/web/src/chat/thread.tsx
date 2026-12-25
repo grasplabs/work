@@ -560,6 +560,12 @@ const stepsOf = (reply: Stepped): StepOf[] =>
     ...(code === undefined ? [] : [{ kind: "code" as const, code }]),
   ]);
 
+/** `call` as it went out: of a web search, not what Grasp kept back of it. */
+const sentOf = (call: ChatToolCall, result: Result | undefined): ChatToolCall =>
+  result?.webQueries === undefined
+    ? call
+    : { ...call, input: { ...call.input, queries: result.webQueries } };
+
 /** What the steps of a turn need to know of where the turn is. */
 interface StepContext {
   results: ReadonlyMap<string, Result>;
@@ -754,7 +760,8 @@ const useAnswerSteps = (): ((
           const finished =
             stepFinished(status) || status === "failed" || status === "waiting";
           if (step.kind === "tool") {
-            const going = goingOf(step.call, context.reading);
+            const call = sentOf(step.call, result);
+            const going = goingOf(call, context.reading);
             return {
               id: callId,
               ...((step.call.tool === "connectionsSearch" ||
@@ -763,7 +770,7 @@ const useAnswerSteps = (): ((
                 ? { connection: step.call.input.connection }
                 : {}),
               kind: toolKinds[step.call.tool] ?? "tool",
-              label: finished ? summary(step.call, true) : going,
+              label: finished ? summary(call, true) : going,
               active: going,
               ...(step.call.tool === "webSearch"
                 ? { now: searching(step.call.input) }

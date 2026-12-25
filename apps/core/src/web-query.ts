@@ -457,10 +457,15 @@ export const batchQueryGuard = (
     reads: guarded.some(({ copies }) => typeof copies === "function"),
     look,
     passed: () => {
-      const seen = new Set<string>();
-      return guarded.flatMap(({ query, refused }) => {
+      // One that was refused goes out in no other case either.
+      const seen = new Set(
+        guarded.flatMap(({ query, refused }) =>
+          refused ? [query.toLowerCase()] : []
+        )
+      );
+      return guarded.flatMap(({ query }) => {
         const key = query.toLowerCase();
-        if (refused || seen.has(key)) {
+        if (seen.has(key)) {
           return [];
         }
         seen.add(key);

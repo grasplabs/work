@@ -197,6 +197,8 @@ describe("web searches", () => {
         [news, `   ${"a".repeat(498)}`],
         // An opaque token beside an earlier duplicate in lower case.
         ["uy67l0axxe590d1nokghk8vz", "uY67l0aXXe590D1nokGHK8vZ"],
+        // One that is opaque by its case alone.
+        ["aabbccddeeffgghhiijj", "aAbBcCdDeEfFgGhHiIjJ"],
         ["one", "two", "three", "four"],
         [],
       ].map((queries) => batch(queries))
@@ -206,6 +208,7 @@ describe("web searches", () => {
       { passed: [news], refused: [[]] },
       { passed: [news], refused: [[]] },
       { passed: [], refused: [[], []] },
+      { passed: [], refused: [[]] },
       { passed: [], refused: [[], [], [], []] },
       { passed: [], refused: [] },
     ]);
@@ -217,6 +220,10 @@ describe("web searches", () => {
     const refusal = queryRefusal([words]);
     expect(refusal).toContain('"nightingale", "CALLISTÒ"');
     expect(refusal).not.toMatch(/Acme|Janus|Notion|lease|Callisto|read/u);
+    // Beside one that is refused without a name, both are told.
+    expect(queryRefusal([words, []])).toMatch(
+      /^Refused for words .*Search only the public part\./u
+    );
     // Two ordinary words that stand together in a read are named together.
     const phrase = queryGuard("Copper thistle prices", "Look this up");
     expect(

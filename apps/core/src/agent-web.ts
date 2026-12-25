@@ -366,15 +366,6 @@ export const webFor = async (
             if (refused.length > 0) {
               await auditRefused(refused.length, "web.query_refused");
             }
-            if (asked.length === 0) {
-              throw new Error(queryRefusal(refused));
-            }
-            if (alone) {
-              await auditRefused(asked.length, "web.unattended");
-              throw new Error(
-                "This search needs the person's yes, which a routine's answer never waits for. Answer without it, and say what you couldn't look up so they can ask for it here."
-              );
-            }
             if (held) {
               const decision = await api.readSignal(
                 WebSearchDecided,
@@ -386,6 +377,15 @@ export const webFor = async (
                   "The person declined this web search. Do not retry it."
                 );
               }
+            }
+            if (asked.length === 0) {
+              throw new Error(queryRefusal(refused));
+            }
+            if (alone) {
+              await auditRefused(asked.length, "web.unattended");
+              throw new Error(
+                "This search needs the person's yes, which a routine's answer never waits for. Answer without it, and say what you couldn't look up so they can ask for it here."
+              );
             }
             const input = {
               actor: scope.personId,
@@ -464,7 +464,7 @@ export const webFor = async (
           details:
             answer.isError === true
               ? answer.details
-              : { ...answer.details, webSources: pages },
+              : { ...answer.details, webSources: pages, webQueries: asked },
           ...(answer.isError === true ? { isError: true } : {}),
         };
       },

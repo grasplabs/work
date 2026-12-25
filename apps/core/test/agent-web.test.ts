@@ -400,11 +400,17 @@ describe("web search in a personal chat", () => {
       expect({
         answer,
         card: card.queries,
+        // What the page says was searched for.
+        shown: transcript.flatMap((message) => {
+          const said = chatMessageOf(1, message, new Date());
+          return said?.role === "result" ? (said.webQueries ?? []) : [];
+        }),
         returned: readResult(pages).returned,
         note,
       }).toMatchObject({
         answer: "Done.",
         card: ["Mark Rutte news"],
+        shown: ["Mark Rutte news"],
         returned: [{ title: "Briefing: Mark Rutte news" }],
         note: `1 of your 2 queries didn't go out. ${refusedFor("Celeste")}`,
       });
