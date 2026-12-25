@@ -4,6 +4,8 @@ import { jsonOf } from "@grasp-os/shared/functions";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
+import { keepRecent } from "../keep-recent.ts";
+
 // A host catalog connector operation described by its connector's own JSON
 // Schemas (GRA-982), not an SDK value descriptor: a native connector's
 // inputs use patterns, which no descriptor holds, so no descriptor could
@@ -73,13 +75,7 @@ export const readEnvelope = (text: string): ReadSchema | undefined => {
     document === undefined
       ? undefined
       : readContractSchema(JSON.stringify(document));
-  reads.set(text, read);
-  if (reads.size > readsMax) {
-    const [oldest] = reads.keys();
-    if (oldest !== undefined) {
-      reads.delete(oldest);
-    }
-  }
+  keepRecent(reads, readsMax, text, read);
   return read;
 };
 

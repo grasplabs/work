@@ -226,6 +226,16 @@ const asksText = (input: unknown): boolean =>
   input.as === "text";
 
 /**
+ * Whether capturing a call of `action` with `input` could read `result.output`
+ * (an item-reading tool that isn't a base64 file read).
+ */
+export const keepsOutputOf = (action: string, input: unknown): boolean =>
+  Object.values(nativeItemReads).some((tools) => {
+    const kind = Object.hasOwn(tools, action) ? tools[action] : undefined;
+    return kind !== undefined && !(kind === "file" && !asksText(input));
+  });
+
+/**
  * A tool's answer; the consent of its connection seen just before core
  * sent the call (`seen`, `captureConsentOf`): a read of a forgotten item
  * kept again is kept only if the choice that let it be kept came before

@@ -142,6 +142,7 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import {
+  withQuestionCached,
   withQuestionUncached,
   withSharedPrefixCached,
 } from "./prompt-cache.ts";
@@ -1504,7 +1505,9 @@ const open = async (
   const countedBy = usageCounter(route.ref);
   let basePayload: ((payload: unknown) => unknown) | undefined;
   if (model.api === "anthropic-messages") {
-    basePayload = asksOnce ? withQuestionUncached : withSharedPrefixCached;
+    basePayload = asksOnce
+      ? withQuestionUncached
+      : (payload) => withQuestionCached(withSharedPrefixCached(payload));
   } else if (cap === "none") {
     basePayload = withoutAnswerCap;
   }

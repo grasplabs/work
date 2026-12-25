@@ -110,6 +110,7 @@ msgid "{0, plural, one {# page} other {# pages}}"
 msgstr "{0, plural, one {# Seite} other {# Seiten}}"
 
 #. placeholder {0}: ready.length
+#: src/chat/soul-ready.tsx
 #: src/teammates/soul-page.tsx
 msgid "{0, plural, one {# reply is ready for you to check} other {# replies are ready for you to check}}"
 msgstr "{0, plural, one {# Antwort wartet auf deine Prüfung} other {# Antworten warten auf deine Prüfung}}"
@@ -323,6 +324,10 @@ msgstr "{asker} möchte den Skill {name} mit dem Unternehmen teilen. Nach der Fr
 #: src/home/home-item-details.ts
 msgid "{asker} asked to share their skill {name} with the team {team}. Approved, its members' agents use it. Read it on the skills page before you decide."
 msgstr "{asker} möchte den Skill {name} mit dem Team {team} teilen. Nach der Freigabe nutzen ihn die Agenten seiner Mitglieder. Lesen Sie ihn auf der Skills-Seite, bevor Sie entscheiden."
+
+#: src/teammates/draft-words.ts
+msgid "{asks, plural, one {Needs # thing} other {Needs # things}}"
+msgstr "{asks, plural, one {Braucht noch # Sache} other {Braucht noch # Sachen}}"
 
 #: src/brain/opportunity-figures.tsx
 msgid "{assessed} of {finished} finished"
@@ -749,7 +754,7 @@ msgstr "{count, plural, one {Zurück zur Frage} other {Zurück zu den # Fragen}}
 
 #: src/activity/pending.tsx
 msgid "{count, plural, one {Company Brain, read only. This App can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This App can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
-msgstr "{count, plural, one {Company Brain, nur lesen. Diese App kann abrufen, was alle im Unternehmen lesen dürfen und was das Team {teamNames} lesen darf, soweit die Person, für die sie arbeitet, in diesem Team ist, und die Entitäten und Erinnerungen nachschlagen, die alle im Unternehmen lesen dürfen. Nur Personen in diesem Team können sie nutzen, auch ihr Eigentümer und Admins. Sie kann nie ins Brain schreiben. Jeder Lesezugriff wird protokolliert} other {Company Brain, nur lesen. Diese App kann abrufen, was alle im Unternehmen lesen dürfen und was die Teams {teamNames} lesen dürfen, soweit die Person, für die sie arbeitet, in ihnen ist, und die Entitäten und Erinnerungen nachschlagen, die alle im Unternehmen lesen dürfen. Nur Personen in all diesen Teams können sie nutzen, auch ihr Eigentümer und Admins. Sie kann nie ins Brain schreiben. Jeder Lesezugriff wird protokolliert}}"
+msgstr "{count, plural, one {Das Gehirn des Unternehmens, nur lesen. Diese App kann abrufen, was alle im Unternehmen lesen dürfen und was das Team {teamNames} lesen darf, soweit die Person, für die sie arbeitet, in diesem Team ist, und die Entitäten und Erinnerungen nachschlagen, die alle im Unternehmen lesen dürfen. Nur Personen in diesem Team können sie nutzen, auch ihr Eigentümer und Admins. Sie kann nie ins Gehirn schreiben. Jeder Lesezugriff wird protokolliert} other {Das Gehirn des Unternehmens, nur lesen. Diese App kann abrufen, was alle im Unternehmen lesen dürfen und was die Teams {teamNames} lesen dürfen, soweit die Person, für die sie arbeitet, in ihnen ist, und die Entitäten und Erinnerungen nachschlagen, die alle im Unternehmen lesen dürfen. Nur Personen in all diesen Teams können sie nutzen, auch ihr Eigentümer und Admins. Sie kann nie ins Gehirn schreiben. Jeder Lesezugriff wird protokolliert}}"
 
 #: src/connections/app/words.ts
 msgid "{count, plural, one {Connected account} other {Connected accounts}}"
@@ -1373,6 +1378,10 @@ msgstr "{more, plural, one {# weitere} other {# weitere}}"
 msgid "{more, plural, one {and # more} other {and # more}}"
 msgstr "{more, plural, one {und # weiteres} other {und # weitere}}"
 
+#: src/chat/reply-card.tsx
+msgid "{more, plural, one {Reading {names} and # more} other {Reading {names} and # more}}"
+msgstr "{more, plural, one {Liest {names} und # weiteres} other {Liest {names} und # weitere}}"
+
 #: src/workflows/run-result.tsx
 msgid "{more, plural, one {Show # more item} other {Show # more items}}"
 msgstr "{more, plural, one {# weiteres Element anzeigen} other {# weitere Elemente anzeigen}}"
@@ -1419,10 +1428,6 @@ msgstr "{name} {value}"
 msgid "{name} already has this request."
 msgstr "{name} hat diese Anfrage schon."
 
-#: src/teammates/composer.tsx
-msgid "{name} already has this request. Send again to ask for another one."
-msgstr "{name} hat diese Anfrage schon. Sende sie noch einmal, um eine weitere zu stellen."
-
 #: src/teammates/going.tsx
 msgid "{name} approved it. Ask them to look in their sent mail."
 msgstr "{name} hat das freigegeben. Bitte {name}, bei den gesendeten E-Mails nachzusehen."
@@ -1443,6 +1448,14 @@ msgstr "{name} kann hier im Chat mit dir etwas nachschlagen."
 msgid "{name} can suggest times up to {date}."
 msgstr "{name} kann Zeiten bis einschließlich {date} vorschlagen."
 
+#: src/teammates/soul-apps.tsx
+msgid "{name} can use it in a chat with you, as far as its settings allow."
+msgstr "{name} kann das in einem Chat mit dir nutzen, soweit die Einstellungen es erlauben."
+
+#: src/chat/note-card.tsx
+msgid "{name} can use this in replies to {address}"
+msgstr "{name} kann das in Antworten an {address} verwenden"
+
 #: src/teammates/files.ts
 msgid "{name} can’t be read. In Excel, save it as CSV UTF-8 and add that."
 msgstr "{name} kann nicht gelesen werden. Speichere die Datei in Excel als CSV UTF-8 und füge diese hinzu."
@@ -1454,6 +1467,10 @@ msgstr "{name} kann nicht gelesen werden. Nimm eine PDF-, Word-, Text- oder CSV-
 #: src/workflows/output-fields.tsx
 msgid "{name} can't name a field: choose another, of 64 characters at most."
 msgstr "{name} kann kein Feldname sein: Wähle einen anderen mit höchstens 64 Zeichen."
+
+#: src/home/use-home-rewrite.ts
+msgid "{name} can’t rewrite this any more. You can still change it yourself."
+msgstr "{name} kann das nicht mehr umschreiben. Du kannst es weiterhin selbst ändern."
 
 #: src/teammates/foot.tsx
 msgid "{name} can’t take work now."
@@ -1487,6 +1504,14 @@ msgstr "{name} hat das kopiert, {when}"
 msgid "{name} couldn't be deleted. Try again."
 msgstr "{name} konnte nicht gelöscht werden. Versuchen Sie es erneut."
 
+#: src/teammates/fact-notes.ts
+msgid "{name} couldn’t find this anywhere: {items}. Is it right?"
+msgstr "{name} konnte das nirgends finden: {items}. Stimmt das?"
+
+#: src/teammates/open-questions.tsx
+msgid "{name} couldn’t find this. Do you know?"
+msgstr "{name} hat das nicht gefunden. Weißt du es?"
+
 #: src/teammates/checking.tsx
 msgid "{name} couldn’t write this one."
 msgstr "{name} konnte das nicht schreiben."
@@ -1503,17 +1528,30 @@ msgstr "{name} kam nicht rechtzeitig an"
 msgid "{name} didn’t run"
 msgstr "{name} ist nicht gelaufen"
 
+#: src/teammates/lesson.tsx
+msgid "{name} does this from now on."
+msgstr "{name} macht das ab jetzt so."
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} doesn't contain {against}"
 msgstr "{name} enthält {against} nicht"
+
+#: src/teammates/checking.tsx
+msgid "{name} doesn’t know this yet: {missing}"
+msgstr "{name} weiß das noch nicht: {missing}"
 
 #: src/drafts/draft-history.tsx
 msgid "{name} edited it"
 msgstr "{name} hat es bearbeitet"
 
 #: src/teammates/checking.tsx
-msgid "{name} found nothing in your company about this. Check the facts."
-msgstr "{name} hat dazu nichts in deinem Unternehmen gefunden. Prüfe die Fakten."
+msgid "{name} found nothing about this in your company. Are the facts right?"
+msgstr "{name} hat dazu nichts in deinem Unternehmen gefunden. Stimmen die Fakten?"
+
+#: src/teammates/checking.tsx
+#: src/teammates/open-questions.tsx
+msgid "{name} found this about it: “{words}”"
+msgstr "{name} hat dazu gefunden: „{words}“"
 
 #: src/brain/interview-teams.tsx
 msgid "{name} got no reminder. {why}"
@@ -1680,6 +1718,7 @@ msgstr "{name} schreibt gerade. {ownerName} prüft es danach."
 msgid "{name} is writing…"
 msgstr "{name} schreibt gerade…"
 
+#: src/chat/soul-card.tsx
 #: src/home/home-item-text.ts
 msgid "{name} is yours now"
 msgstr "{name} gehört jetzt dir"
@@ -1687,6 +1726,18 @@ msgstr "{name} gehört jetzt dir"
 #: src/settings/sign-in-settings.tsx
 msgid "{name} isn’t on the sign-in page yet."
 msgstr "{name} ist noch nicht auf der Anmeldeseite."
+
+#: src/teammates/creator.tsx
+msgid "{name} it is. What should {name} do for you?"
+msgstr "{name} also. Was soll {name} für dich tun?"
+
+#: src/chat/note-card.tsx
+msgid "{name} keeps to this from now on."
+msgstr "{name} hält sich ab jetzt daran."
+
+#: src/teammates/creator.tsx
+msgid "{name} knows the work already. One moment."
+msgstr "{name} kennt die Arbeit schon. Einen Moment."
 
 #: src/onboarding/leads-step.tsx
 msgid "{name} leads the team"
@@ -1724,10 +1775,6 @@ msgstr "{name} hat einen früheren Stand wiederhergestellt"
 msgid "{name} sends it"
 msgstr "{name} sendet es"
 
-#: src/teammates/checking.tsx
-msgid "{name} still needs: {missing}"
-msgstr "{name} fehlt noch: {missing}"
-
 #: src/home/home-item-text.ts
 msgid "{name} stopped before it was done"
 msgstr "{name} hat vorzeitig aufgehört"
@@ -1747,6 +1794,10 @@ msgstr "{name} war zu diesem Zeitpunkt pausiert."
 #: src/home/home-item-text.ts
 msgid "{name} was switched off"
 msgstr "{name} wurde ausgeschaltet"
+
+#: src/teammates/lesson.tsx
+msgid "{name} won’t ask this again."
+msgstr "{name} fragt das nicht noch einmal."
 
 #: src/teammates/draft-body.tsx
 msgid "{name} writes this as soon as that is resolved."
@@ -1779,10 +1830,6 @@ msgstr "{name}, Pfad {position} von {total}"
 #: src/frame/ui-words.tsx
 msgid "{name}, position {position} of {total}."
 msgstr "{name}, Position {position} von {total}."
-
-#: src/teammates/creator.tsx
-msgid "{name}, that’s a good name. What should {name} do for you?"
-msgstr "{name}, das ist ein guter Name. Was soll {name} für dich tun?"
 
 #: src/home/home-item-text.ts
 msgid "{name}, to {contact}"
@@ -1923,10 +1970,7 @@ msgstr "{owner} kann antworten"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} ergänzt die Zeiten"
 
-#: src/teammates/soul-page.tsx
-msgid "{ownerName} checks it before it goes out."
-msgstr "{ownerName} prüft alles, bevor es rausgeht."
-
+#: src/chat/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
 msgstr "{ownerName} prüft es danach."
@@ -2020,6 +2064,10 @@ msgstr "{questions, plural, one {# Frage} other {# Fragen}}"
 #: src/brain/interviews.tsx
 msgid "{quiet, plural, one {# quiet team} other {# quiet teams}}"
 msgstr "{quiet, plural, one {# stilles Team} other {# stille Teams}}"
+
+#: src/chat/thread.tsx
+msgid "{read} of {count} files read"
+msgstr "{read} von {count} Dateien gelesen"
 
 #: src/connections/connection-tools.tsx
 msgid "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
@@ -2634,7 +2682,7 @@ msgstr "Der Server eines Connectors hat seine Werkzeuge geändert"
 
 #: src/brain/own-export.tsx
 msgid "A copy of everything the Brain keeps for you alone: your own sources and what it remembers from them. Only you can make it and download it, and it is deleted when your data is erased."
-msgstr "Eine Kopie von allem, was das Brain nur für Sie aufbewahrt: Ihre eigenen Quellen und was es daraus behält. Nur Sie können sie erstellen und herunterladen, und sie wird mit Ihren Daten gelöscht."
+msgstr "Eine Kopie von allem, was das Gehirn nur für Sie aufbewahrt: Ihre eigenen Quellen und was es daraus behält. Nur Sie können sie erstellen und herunterladen, und sie wird mit Ihren Daten gelöscht."
 
 #: src/onboarding/company-step.tsx
 msgid "A CSV or Excel file, one row per person"
@@ -2856,6 +2904,10 @@ msgctxt "what a workflow input takes"
 msgid "A person or team, optional"
 msgstr "Eine Person oder ein Team, optional"
 
+#: src/teammates/fact-notes.ts
+msgid "A price in this quote is meant for {items}. Is this mail really from them?"
+msgstr "Ein Preis in diesem Angebot gilt für {items}. Kommt diese Mail wirklich von dort?"
+
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
 msgstr "Ein privater Link, nur für dich, per E-Mail."
@@ -2934,6 +2986,14 @@ msgstr "ein Soul"
 msgctxt "a workflow step"
 msgid "A Soul"
 msgstr "Ein Soul"
+
+#: src/error-words.ts
+msgid "A Soul can’t write to this address. Use another one."
+msgstr "Ein Soul kann an diese Adresse nicht schreiben. Verwende eine andere."
+
+#: src/teammates/overview.tsx
+msgid "A Soul is a teammate with one job, such as answering customers’ questions. It writes the replies, and nothing goes out before you have checked it."
+msgstr "Ein Soul ist ein Teammitglied mit einer Aufgabe, zum Beispiel Kundenfragen beantworten. Er schreibt die Antworten, und nichts geht raus, bevor du es geprüft hast."
 
 #: ../research/client/interview.tsx
 msgid "A spoken interview about your work"
@@ -3183,7 +3243,7 @@ msgstr "Grasp speichert über alle Besuche hinweg die Bildschirmgrößenkategori
 
 #: src/activity/audit-words.ts
 msgid "Acted on the Brain's report"
-msgstr "Auf den Bericht des Brain reagiert"
+msgstr "Auf den Bericht des Gehirns reagiert"
 
 #: src/activity/audit-event.tsx
 #: src/activity/type-labels.ts
@@ -3227,6 +3287,10 @@ msgstr "Aktionen für {who}"
 #: src/drafts/draft-history.tsx
 msgid "Actions for the version not shared yet"
 msgstr "Aktionen für die noch nicht geteilte Version"
+
+#: src/teammates/routines.tsx
+msgid "Active"
+msgstr "Aktiv"
 
 #: src/settings/ai-providers.tsx
 msgctxt "Grasp's AI is in use"
@@ -3311,10 +3375,6 @@ msgstr "{model} zu den Favoriten hinzufügen"
 #: src/chat/connector-proposal-card.tsx
 msgid "Add {name} as a custom MCP server"
 msgstr "{name} als eigenen MCP-Server hinzufügen"
-
-#: src/teammates/composer.tsx
-msgid "Add {names} to it"
-msgstr "{names} dort hinzufügen"
 
 #: src/activity/audit-event.tsx
 msgid "Add {section}"
@@ -3471,7 +3531,6 @@ msgid "Add another Microsoft account"
 msgstr "Weiteres Microsoft-Konto hinzufügen"
 
 #: src/teammates/checking.tsx
-#: src/teammates/composer.tsx
 msgid "Add another price list"
 msgstr "Andere Preisliste hinzufügen"
 
@@ -3598,6 +3657,7 @@ msgid "Add someone"
 msgstr "Person hinzufügen"
 
 #: src/home/home-mail-body.tsx
+#: src/teammates/mailing.tsx
 msgid "Add someone to send it to first."
 msgstr "Fügen Sie zuerst jemanden hinzu, an den die Antwort geht."
 
@@ -3708,18 +3768,6 @@ msgstr "Wer antwortet hinzufügen"
 msgid "Add who should be interviewed, by email or with a staff list. Mark each team’s lead: leads are interviewed first."
 msgstr "Fügen Sie hinzu, wer interviewt werden soll, per E-Mail oder mit einer Mitarbeiterliste. Markieren Sie die Leitung jedes Teams: Leitungen werden zuerst interviewt."
 
-#: src/teammates/profile.tsx
-msgid "Add your price list and paste what the customer wants. {name} drafts the quote and {ownerName} checks it."
-msgstr "Füge deine Preisliste hinzu und das, was der Kunde möchte. {name} entwirft das Angebot und {ownerName} prüft es."
-
-#: src/teammates/profile.tsx
-msgid "Add your price list and paste what the customer wants. {name} drafts the quote."
-msgstr "Füge deine Preisliste hinzu und das, was der Kunde möchte. {name} entwirft das Angebot."
-
-#: src/teammates/desk.tsx
-msgid "Add your price list and paste what the customer wants. You send the quote."
-msgstr "Füge deine Preisliste hinzu und das, was der Kunde möchte. Du versendest das Angebot."
-
 #: src/home/home-mail-compose.tsx
 msgid "Add your signature"
 msgstr "Ihre Signatur hinzufügen"
@@ -3801,7 +3849,7 @@ msgstr "Von Hand hinzugefügt"
 
 #: src/activity/audit-words.ts
 msgid "Added records to the Brain"
-msgstr "Dem Brain Einträge hinzugefügt"
+msgstr "Dem Gehirn Einträge hinzugefügt"
 
 #: src/activity/audit-words.ts
 msgid "Added someone to a team"
@@ -4435,7 +4483,7 @@ msgstr "Ein Upload"
 
 #: src/activity/audit-words.ts
 msgid "An upload into the Brain failed"
-msgstr "Ein Upload ins Brain ist fehlgeschlagen"
+msgstr "Ein Upload ins Gehirn ist fehlgeschlagen"
 
 #: src/connections/descriptions.ts
 msgid "Analyze errors, logs, alerts, and performance"
@@ -4574,10 +4622,6 @@ msgstr "Antworte so, wie {name} es tun würde, in deinen eigenen Worten. Du kann
 msgid "Answer customer questions"
 msgstr "Kundenfragen beantworten"
 
-#: src/teammates/jobs.ts
-msgid "Answer directly. Check the policy and ask for missing details."
-msgstr "Antworte direkt. Prüfe die Richtlinie und frage nach fehlenden Angaben."
-
 #: src/settings/chat-apps-settings.tsx
 msgid "Answer in {name}"
 msgstr "In {name} antworten"
@@ -4635,7 +4679,7 @@ msgstr "Beantwortet am {date}."
 
 #: src/activity/audit-words.ts
 msgid "Answered one of the Brain's questions"
-msgstr "Eine der Fragen des Brain beantwortet"
+msgstr "Eine der Fragen des Gehirns beantwortet"
 
 #: src/brain/brain.ts
 #: src/home/home-decision-body.tsx
@@ -4693,6 +4737,7 @@ msgid "Any value"
 msgstr "Beliebiger Wert"
 
 #: src/activity/audit-log.tsx
+#: src/teammates/soul-page.tsx
 msgid "Anyone"
 msgstr "Alle"
 
@@ -4719,6 +4764,10 @@ msgstr "Alle, die die Adresse haben, können etwas dorthin senden. Automatische 
 #: src/workflows/publish-facts.tsx
 msgid "Anything new it uses needs admin approval before it can run."
 msgstr "Neue Zugriffe erfordern vor der Ausführung eine Adminfreigabe."
+
+#: src/teammates/checking.tsx
+msgid "Apart from what {name} was told, nothing about this was found in your company. Are the facts right?"
+msgstr "Abgesehen von dem, was {name} gesagt wurde, wurde dazu nichts in deinem Unternehmen gefunden. Stimmen die Fakten?"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
@@ -4767,6 +4816,10 @@ msgstr "App-Version {version} benötigt diese Daten noch. Prüfen Sie vor einem 
 #: src/settings/sections.ts
 msgid "Appearance"
 msgstr "Darstellung"
+
+#: src/teammates/ready.ts
+msgid "Applicant replies"
+msgstr "Antworten an Bewerber"
 
 #: src/brain/brain.ts
 msgid "Application"
@@ -5399,7 +5452,7 @@ msgstr "Eine Berechtigung angefragt"
 
 #: src/activity/audit-words.ts
 msgid "Asked for an action on the Brain's report"
-msgstr "Eine Aktion zum Bericht des Brain angefragt"
+msgstr "Eine Aktion zum Bericht des Gehirns angefragt"
 
 #: src/activity/audit-words.ts
 msgid "Asked for an app that isn't offered yet"
@@ -5408,6 +5461,10 @@ msgstr "Eine App angefragt, die noch nicht angeboten wird"
 #: src/inbox/request-details.tsx
 msgid "asked for by the agent, in their chat"
 msgstr "vom Agenten angefragt, in dessen Chat"
+
+#: src/chat/thread.tsx
+msgid "Asked from another chat"
+msgstr "Aus einem anderen Chat gefragt"
 
 #: src/home/home-held-write-body.tsx
 msgid "Asked in a chat on {where} at {time}."
@@ -5435,7 +5492,7 @@ msgstr "Personen um eine Entscheidung gebeten"
 
 #: src/activity/audit-words.ts
 msgid "Asked people to fill a gap in the Brain"
-msgstr "Personen gebeten, eine Lücke im Brain zu füllen"
+msgstr "Personen gebeten, eine Lücke im Gehirn zu füllen"
 
 #: src/settings/stephen-card.tsx
 msgid "Asked Stephen this week"
@@ -5467,7 +5524,7 @@ msgstr "Gebeten, ein entferntes Mitglied zu löschen"
 
 #: src/activity/audit-words.ts
 msgid "Asked to erase what the Brain kept from a shared connection"
-msgstr "Gebeten zu löschen, was das Brain aus einer geteilten Verbindung gespeichert hat"
+msgstr "Gebeten zu löschen, was das Gehirn aus einer geteilten Verbindung gespeichert hat"
 
 #: src/activity/audit-words.ts
 msgid "Asked to send, edit or delete a chat app message as the company's bot"
@@ -5476,6 +5533,10 @@ msgstr "Das Senden, Bearbeiten oder Löschen einer Chat-App-Nachricht als Bot de
 #: src/activity/audit-words.ts
 msgid "Asked to share a skill with the company"
 msgstr "Darum gebeten, einen Skill mit dem Unternehmen zu teilen"
+
+#: src/chat/thread.tsx
+msgid "Asked what to keep"
+msgstr "Gefragt, was gemerkt werden soll"
 
 #: src/chat/thread.tsx
 msgid "Asked you about {list}"
@@ -5493,6 +5554,10 @@ msgstr "{soul} wird gefragt"
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
 msgstr "Verbindung {binding} wird angefragt"
+
+#: src/chat/thread.tsx
+msgid "Asking what to keep"
+msgstr "Fragt, was gemerkt werden soll"
 
 #: src/workflows/step-inspector.tsx
 msgid "Asks what everyone in the company may read, in plain words."
@@ -5671,7 +5736,6 @@ msgstr "Zurück am {date}"
 msgid "Back on Home: {title}"
 msgstr "Wieder auf Home: {title}"
 
-#: src/chat/soul-bar.tsx
 #: src/connections/app-page.tsx
 #: src/frame/back-pill.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
@@ -5700,6 +5764,7 @@ msgstr "Zurück zu Verweis {number}"
 msgid "Back to reference {number}-{mark}"
 msgstr "Zurück zu Verweis {number}-{mark}"
 
+#: src/chat/stephen-bar.tsx
 #: src/teammates/creator.tsx
 #: src/teammates/soul-page.tsx
 msgid "Back to Souls"
@@ -5858,7 +5923,7 @@ msgstr "Meetings buchen sowie Terminarten und Verfügbarkeit verwalten"
 
 #: src/brain/run-bookmark.tsx
 msgid "Bookmark this searchable result in Brain for up to 30 days after the run ends, while you have access."
-msgstr "Setze ein Lesezeichen für dieses durchsuchbare Ergebnis in Brain. Es bleibt bis zu 30 Tage nach Ende des Laufs verfügbar, solange du Zugriff hast."
+msgstr "Setze ein Lesezeichen für dieses durchsuchbare Ergebnis im Gehirn. Es bleibt bis zu 30 Tage nach Ende des Laufs verfügbar, solange du Zugriff hast."
 
 #: ../research/client/results.tsx
 msgid "Both are out of 100 and measure what the interviewer captured, not you. The raw score counts every fact once. The weighted score counts surface facts 1×, facts about how the work runs 2× and hidden know-how 3×."
@@ -5894,11 +5959,11 @@ msgstr "Gehirn"
 #: src/apps/resource-bindings.tsx
 #: src/apps/unbound-resources-banner.tsx
 msgid "Brain access is already waiting for approval."
-msgstr "Der Zugriff auf das Brain wartet bereits auf Genehmigung."
+msgstr "Der Zugriff auf das Gehirn wartet bereits auf Genehmigung."
 
 #: src/connections/connector-information.tsx
 msgid "Brain sync"
-msgstr "Brain-Sync"
+msgstr "Gehirn-Sync"
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/step-inspector.tsx
@@ -5957,7 +6022,7 @@ msgstr "Einen archivierten Chat zurückgeholt"
 
 #: src/activity/audit-words.ts
 msgid "Brought changes from a connected system into the Brain"
-msgstr "Hat Änderungen aus einem verbundenen System ins Brain übernommen"
+msgstr "Hat Änderungen aus einem verbundenen System ins Gehirn übernommen"
 
 #: src/chat/mention-panel.tsx
 msgid "Browse all"
@@ -6216,10 +6281,6 @@ msgctxt "a tool Grasp can reach once connected"
 msgid "Can be connected"
 msgstr "Kann verbunden werden"
 
-#: src/teammates/soul-page.tsx
-msgid "Can do"
-msgstr "Kann"
-
 #: src/apps/draft-changes.tsx
 msgid "Can hand files people can read to its workflows."
 msgstr "Kann Dateien, die Personen lesen dürfen, an ihre Workflows weitergeben."
@@ -6340,7 +6401,7 @@ msgstr "Eine bestätigte Änderung in einer App ausgeführt, oder es nicht gesch
 
 #: src/activity/audit-words.ts
 msgid "Carried out an action asked on the Brain's report, or failed to"
-msgstr "Eine zum Bericht des Brain angefragte Aktion ausgeführt oder dabei gescheitert"
+msgstr "Eine zum Bericht des Gehirns angefragte Aktion ausgeführt oder dabei gescheitert"
 
 #: src/brain/opportunity-figures.tsx
 msgid "Cases a week"
@@ -6384,7 +6445,6 @@ msgstr "Cc"
 
 #: src/apps/app-workflows.tsx
 #: src/settings/ai-provider-list.tsx
-#: src/teammates/soul-page.tsx
 msgid "Change"
 msgstr "Ändern"
 
@@ -6420,7 +6480,6 @@ msgid "Change {at} of {of}: {size}"
 msgstr "Änderung {at} von {of}: {size}"
 
 #: src/apps/app-data-model.tsx
-#: src/teammates/soul-page.tsx
 #: src/workflows/people-field.tsx
 #: src/workflows/test-answers.tsx
 msgid "Change {name}"
@@ -6551,7 +6610,7 @@ msgstr "Die Rolle eines Mitglieds geändert"
 
 #: src/activity/audit-words.ts
 msgid "Changed a memory in the Brain"
-msgstr "Eine Erinnerung im Brain geändert"
+msgstr "Eine Erinnerung im Gehirn geändert"
 
 #: src/activity/audit-words.ts
 msgid "Changed a permission"
@@ -6659,7 +6718,7 @@ msgstr "Einstellungen für Meine KI geändert"
 
 #: src/activity/audit-words.ts
 msgid "Changed one of the Brain's questions"
-msgstr "Eine der Fragen des Brain geändert"
+msgstr "Eine der Fragen des Gehirns geändert"
 
 #: src/activity/audit-words.ts
 msgid "Changed the AI providers"
@@ -6675,7 +6734,7 @@ msgstr "App-Definition geändert"
 
 #: src/activity/audit-words.ts
 msgid "Changed the Brain's records"
-msgstr "Die Einträge des Brain geändert"
+msgstr "Die Einträge des Gehirns geändert"
 
 #: src/activity/audit-words.ts
 msgid "Changed the company's own connector"
@@ -6730,12 +6789,16 @@ msgid "Changed what a connection listens for"
 msgstr "Geändert, worauf eine Verbindung achtet"
 
 #: src/activity/audit-words.ts
+msgid "Changed what a Soul keeps about someone"
+msgstr "Geändert, was sich ein Soul über jemanden merkt"
+
+#: src/activity/audit-words.ts
 msgid "Changed what the Brain is given"
-msgstr "Geändert, was das Brain bekommt"
+msgstr "Geändert, was das Gehirn bekommt"
 
 #: src/activity/audit-words.ts
 msgid "Changed what the Brain kept from a connection"
-msgstr "Geändert, was das Brain aus einer Verbindung behalten hat"
+msgstr "Geändert, was das Gehirn aus einer Verbindung behalten hat"
 
 #: src/activity/audit-words.ts
 msgid "Changed whether an App's data goes to code outside Grasp"
@@ -6838,11 +6901,6 @@ msgctxt "kind of app"
 msgid "Chat"
 msgstr "Chat"
 
-#: src/teammates/overview.tsx
-msgctxt "open a chat with a Soul"
-msgid "Chat"
-msgstr "Chat"
-
 #: src/settings/erasures.tsx
 msgid "Chat accounts, invitations and notifications"
 msgstr "Chat-Konten, Einladungen und Benachrichtigungen"
@@ -6866,7 +6924,7 @@ msgstr "Chatfeld"
 msgid "Chat name"
 msgstr "Name des Chats"
 
-#: src/teammates/overview.tsx
+#: src/teammates/foot.tsx
 #: src/teammates/soul-page.tsx
 msgid "Chat with {name}"
 msgstr "Mit {name} chatten"
@@ -7356,7 +7414,7 @@ msgstr "Gewählt, was ein Werkzeug einer Verbindung in Chats tun darf"
 
 #: src/activity/audit-words.ts
 msgid "Chose which places of a shared connection sync into the Brain"
-msgstr "Gewählt, welche Orte einer geteilten Verbindung ins Brain synchronisiert werden"
+msgstr "Gewählt, welche Orte einer geteilten Verbindung ins Gehirn synchronisiert werden"
 
 #: src/onboarding/language-cards.tsx
 msgid "Chosen"
@@ -7500,7 +7558,7 @@ msgstr "Grasp für das Unternehmen geschlossen"
 
 #: src/activity/audit-words.ts
 msgid "Closed one of the Brain's questions"
-msgstr "Eine der Fragen des Brain geschlossen"
+msgstr "Eine der Fragen des Gehirns geschlossen"
 
 #: src/brain/interviews.tsx
 msgid "Closes {close}"
@@ -7543,6 +7601,10 @@ msgstr "Code von {file}"
 #: src/home/home-mail-tray.tsx
 msgid "Collapse all"
 msgstr "Alle einklappen"
+
+#: src/teammates/ready.ts
+msgid "Colleague questions"
+msgstr "Fragen von Kollegen"
 
 #: src/teammates/share.tsx
 msgid "Colleagues can get their own {name}."
@@ -7627,7 +7689,7 @@ msgstr "Apps des Unternehmens"
 
 #: src/activity/pending.tsx
 msgid "Company Brain, read only. This can recall and look up what everyone in the company may read, its entities and their memories included, never a team's or anyone's own content. It can never write to the Brain. Every read is recorded"
-msgstr "Company Brain, nur lesen. Dies kann abrufen und nachschlagen, was alle im Unternehmen lesen dürfen, auch seine Entitäten und ihre Erinnerungen, nie Inhalte eines Teams oder einer einzelnen Person. Es kann nie ins Brain schreiben. Jeder Lesezugriff wird protokolliert"
+msgstr "Das Gehirn des Unternehmens, nur lesen. Dies kann abrufen und nachschlagen, was alle im Unternehmen lesen dürfen, auch seine Entitäten und ihre Erinnerungen, nie Inhalte eines Teams oder einer einzelnen Person. Es kann nie ins Gehirn schreiben. Jeder Lesezugriff wird protokolliert"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Company context"
@@ -7674,6 +7736,10 @@ msgstr "Vergleicht {topic}"
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
 msgstr "Beschwerde"
+
+#: src/teammates/ready.ts
+msgid "Complaints"
+msgstr "Beschwerden"
 
 #: src/brain/opportunity-figures.tsx
 msgid "Completed"
@@ -7907,7 +7973,7 @@ msgstr "Verbinden Sie es mit einem Schlüssel von {app}. Es wird einmal verbunde
 #: src/apps/resource-bindings.tsx
 #: src/apps/unbound-resources-banner.tsx
 msgid "Connect the Brain"
-msgstr "Brain verbinden"
+msgstr "Gehirn verbinden"
 
 #: src/apps/resource-bindings.tsx
 msgid "Connect this before this app can use it."
@@ -7997,7 +8063,7 @@ msgstr "Verbundene Anbieter"
 #: src/apps/resource-bindings.tsx
 #: src/apps/unbound-resources-banner.tsx
 msgid "Connected the Brain"
-msgstr "Brain verbunden"
+msgstr "Gehirn verbunden"
 
 #: src/connections/connector-information.tsx
 msgid "Connected, nothing kept yet"
@@ -8183,6 +8249,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Contract end"
 msgstr "Vertragsende"
 
+#: src/teammates/ready.ts
+msgid "Contract renewals"
+msgstr "Vertragsverlängerungen"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Contract value"
@@ -8304,7 +8374,7 @@ msgstr "E-Mail kopieren"
 
 #: src/connections/sync-places.tsx
 msgid "Copy into the Brain from {label}"
-msgstr "Aus {label} ins Brain kopieren"
+msgstr "Aus {label} ins Gehirn kopieren"
 
 #: src/shown-once.tsx
 msgid "Copy it now: it won't be shown again. If you lose it, you'll have to make a new one."
@@ -8536,11 +8606,15 @@ msgstr "Löschen fehlgeschlagen"
 
 #: src/activity/audit-words.ts
 msgid "Couldn't erase an upload from the Brain"
-msgstr "Konnte einen Upload nicht aus dem Brain löschen"
+msgstr "Konnte einen Upload nicht aus dem Gehirn löschen"
 
 #: src/chat/more-chats.tsx
 msgid "Couldn't load more. Try again"
 msgstr "Weitere konnten nicht geladen werden. Erneut versuchen"
+
+#: src/activity/audit-words.ts
+msgid "Couldn’t open a web page"
+msgstr "Eine Webseite konnte nicht geöffnet werden"
 
 #: src/activity/audit-words.ts
 msgid "Couldn't read a notification an App asked to send"
@@ -8599,6 +8673,10 @@ msgstr "Bilder, Videos und Audio erstellen und bearbeiten"
 #: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
 msgstr "Geschäftsangebote erstellen und verwalten"
+
+#: src/teammates/routines.tsx
+msgid "Create and try it"
+msgstr "Erstellen und ausprobieren"
 
 #: src/connections/descriptions.ts
 msgid "Create content for AI search visibility"
@@ -8770,9 +8848,9 @@ msgctxt "what the Brain remembers about something"
 msgid "Customer"
 msgstr "Kunde"
 
-#: src/teammates/soul-page.tsx
-msgid "Customers"
-msgstr "Kunden"
+#: src/teammates/ready.ts
+msgid "Customer questions"
+msgstr "Kundenfragen"
 
 #: src/brain/memories-page.tsx
 msgctxt "memories of a kind"
@@ -9268,6 +9346,10 @@ msgstr "Wenn Sie das löschen, würden auch mehr als {linkedMax} verknüpfte Ein
 msgid "Demo Desk"
 msgstr "Demo-Planung"
 
+#: src/teammates/ready.ts
+msgid "Demos and appointments"
+msgstr "Demos und Termine"
+
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
 msgid "Denied"
@@ -9516,7 +9598,7 @@ msgstr "Hat ein Webhook-Ereignis nicht aufbewahrt: Seine Quelle bewahrt bereits 
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep something noted for the Brain, and recorded why"
-msgstr "Etwas für das Brain Vermerktes nicht gespeichert und den Grund festgehalten"
+msgstr "Etwas für das Gehirn Vermerktes nicht gespeichert und den Grund festgehalten"
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep what an agent read through a connection, and recorded why"
@@ -9721,6 +9803,10 @@ msgstr "geteilt durch"
 msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Ausführen"
+
+#: src/chat/chat-body.tsx
+msgid "Do something for me every day"
+msgstr "Mach jeden Tag etwas für mich"
 
 #: src/chat/approvals.tsx
 msgid "Do something outside Grasp"
@@ -9960,7 +10046,7 @@ msgstr "Eine Datei einer Ausführung heruntergeladen"
 
 #: src/activity/audit-words.ts
 msgid "Downloaded the export of their own Brain"
-msgstr "Den Export des eigenen Brain heruntergeladen"
+msgstr "Den Export des eigenen Gehirns heruntergeladen"
 
 #: src/apps/app-tiles.tsx
 #: src/apps/app-workspace.tsx
@@ -10293,6 +10379,7 @@ msgstr "Frühere Versionen"
 #: src/brain/skills-page.tsx
 #: src/chat/thread.tsx
 #: src/teammates/details.tsx
+#: src/teammates/routines.tsx
 msgid "Edit"
 msgstr "Bearbeiten"
 
@@ -10616,6 +10703,7 @@ msgstr "Geben Sie einen Namen mit höchstens 100 Zeichen in einer Zeile ein, mit
 
 #: src/chat/draft-people.tsx
 #: src/error-words.ts
+#: src/teammates/mailing.tsx
 msgid "Enter a valid email address."
 msgstr "Geben Sie eine gültige E-Mail-Adresse ein."
 
@@ -10736,19 +10824,19 @@ msgstr "Diesen Upload endgültig löschen?"
 
 #: src/connections/connection-audience.tsx
 msgid "Erase what the Brain kept"
-msgstr "Löschen, was das Brain gespeichert hat"
+msgstr "Löschen, was das Gehirn gespeichert hat"
 
 #: src/connections/connection-audience.tsx
 msgid "Erase what the Brain kept from {label}?"
-msgstr "Löschen, was das Brain aus {label} gespeichert hat?"
+msgstr "Löschen, was das Gehirn aus {label} gespeichert hat?"
 
 #: src/onboarding/forget-teams.tsx
 msgid "Erase your teams from your Brain"
-msgstr "Ihre Teams aus Ihrem Brain löschen"
+msgstr "Ihre Teams aus Ihrem Gehirn löschen"
 
 #: src/onboarding/forget-teams.tsx
 msgid "Erase your teams from your Brain?"
-msgstr "Ihre Teams aus Ihrem Brain löschen?"
+msgstr "Ihre Teams aus Ihrem Gehirn löschen?"
 
 #: src/settings/erasures.tsx
 msgid "Erase…"
@@ -10775,27 +10863,27 @@ msgstr "Die eigenen Verbindungen eines gelöschten Mitglieds gelöscht"
 
 #: src/activity/audit-words.ts
 msgid "Erased an upload from the Brain for good"
-msgstr "Hat einen Upload endgültig aus dem Brain gelöscht"
+msgstr "Hat einen Upload endgültig aus dem Gehirn gelöscht"
 
 #: src/activity/audit-words.ts
 msgid "Erased memories from the Brain"
-msgstr "Erinnerungen aus dem Brain gelöscht"
+msgstr "Erinnerungen aus dem Gehirn gelöscht"
 
 #: src/activity/audit-words.ts
 msgid "Erased what the Brain copied from a connection, as it was disconnected"
-msgstr "Gelöscht, was das Brain aus einer Verbindung kopiert hatte, als sie getrennt wurde"
+msgstr "Gelöscht, was das Gehirn aus einer Verbindung kopiert hatte, als sie getrennt wurde"
 
 #: src/activity/audit-words.ts
 msgid "Erased what the Brain kept from a connection, as it was disconnected"
-msgstr "Gelöscht, was das Brain aus einer Verbindung gespeichert hatte, als sie getrennt wurde"
+msgstr "Gelöscht, was das Gehirn aus einer Verbindung gespeichert hatte, als sie getrennt wurde"
 
 #: src/activity/audit-words.ts
 msgid "Erased what the Brain kept from a shared connection"
-msgstr "Gelöscht, was das Brain aus einer geteilten Verbindung gespeichert hatte"
+msgstr "Gelöscht, was das Gehirn aus einer geteilten Verbindung gespeichert hatte"
 
 #: src/onboarding/forget-teams.tsx
 msgid "Erased. Your Brain keeps nothing of your teams until you confirm them again."
-msgstr "Gelöscht. Ihr Brain bewahrt nichts mehr von Ihren Teams auf, bis Sie sie erneut bestätigen."
+msgstr "Gelöscht. Ihr Gehirn bewahrt nichts mehr von Ihren Teams auf, bis Sie sie erneut bestätigen."
 
 #: src/settings/erasures.tsx
 msgid "Erasing, {done} of {total}"
@@ -11007,7 +11095,7 @@ msgstr "Alle Testdatensätze werden gelöscht, für alle, die diese App bauen. D
 
 #: src/brain/sources-page.tsx
 msgid "Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used."
-msgstr "Jede Version davon wird für alle, die sie lesen konnten, aus dem Brain gelöscht. Das lässt sich nicht rückgängig machen. Was ein Workflow daraus zwischen seinen Ausführungen behalten hat, wird nicht gelöscht, aber nicht mehr angezeigt oder verwendet."
+msgstr "Jede Version davon wird für alle, die sie lesen konnten, aus dem Gehirn gelöscht. Das lässt sich nicht rückgängig machen. Was ein Workflow daraus zwischen seinen Ausführungen behalten hat, wird nicht gelöscht, aber nicht mehr angezeigt oder verwendet."
 
 #: src/workflows/schedule-fields.tsx
 msgid "Every week"
@@ -11061,7 +11149,7 @@ msgstr "Alle in {0}"
 
 #: src/connections/connection-audience.tsx
 msgid "Everyone in {team} will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
-msgstr "Alle in {team} können {label} in ihren eigenen Chats nutzen, mit allem, was es erreicht, unabhängig von ihren eigenen Berechtigungen dort, damit Dinge ändern, sobald sie jede Änderung bestätigen, Apps erhalten, die es nutzen, und im Brain finden, was daraus kam, auch das, was vorher gespeichert wurde. Um nur einen Teil davon zu öffnen, verbinden Sie ein Konto, das nur diesen Teil erreicht, oder lassen Sie jede Person ihr eigenes verbinden."
+msgstr "Alle in {team} können {label} in ihren eigenen Chats nutzen, mit allem, was es erreicht, unabhängig von ihren eigenen Berechtigungen dort, damit Dinge ändern, sobald sie jede Änderung bestätigen, Apps erhalten, die es nutzen, und im Gehirn finden, was daraus kam, auch das, was vorher gespeichert wurde. Um nur einen Teil davon zu öffnen, verbinden Sie ein Konto, das nur diesen Teil erreicht, oder lassen Sie jede Person ihr eigenes verbinden."
 
 #: src/connections/connection-audience.tsx
 msgid "Everyone in the company"
@@ -11077,7 +11165,7 @@ msgstr "Alle in der Firma können alles in den ausgewählten Orten lesen, unabh�
 
 #: src/connections/connection-audience.tsx
 msgid "Everyone in the company will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own. Choose a team if not everyone should have this."
-msgstr "Alle in der Firma können {label} in ihren eigenen Chats nutzen, mit allem, was es erreicht, unabhängig von ihren eigenen Berechtigungen dort, damit Dinge ändern, sobald sie jede Änderung bestätigen, Apps erhalten, die es nutzen, und im Brain finden, was daraus kam, auch das, was vorher gespeichert wurde. Um nur einen Teil davon zu öffnen, verbinden Sie ein Konto, das nur diesen Teil erreicht, oder lassen Sie jede Person ihr eigenes verbinden. Wählen Sie ein Team, wenn nicht alle das haben sollen."
+msgstr "Alle in der Firma können {label} in ihren eigenen Chats nutzen, mit allem, was es erreicht, unabhängig von ihren eigenen Berechtigungen dort, damit Dinge ändern, sobald sie jede Änderung bestätigen, Apps erhalten, die es nutzen, und im Gehirn finden, was daraus kam, auch das, was vorher gespeichert wurde. Um nur einen Teil davon zu öffnen, verbinden Sie ein Konto, das nur diesen Teil erreicht, oder lassen Sie jede Person ihr eigenes verbinden. Wählen Sie ein Team, wenn nicht alle das haben sollen."
 
 #: src/connections/sync-places.tsx
 msgid "Everyone in the team {team} will be able to read everything in the places you pick, whatever their permissions in {label}."
@@ -11101,7 +11189,7 @@ msgstr "Alle in diesem Team können alles in den ausgewählten Orten lesen, unab
 
 #: src/connections/connection-audience.tsx
 msgid "Everyone in this team will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
-msgstr "Alle in diesem Team können {label} in ihren eigenen Chats nutzen, mit allem, was es erreicht, unabhängig von ihren eigenen Berechtigungen dort, damit Dinge ändern, sobald sie jede Änderung bestätigen, Apps erhalten, die es nutzen, und im Brain finden, was daraus kam, auch das, was vorher gespeichert wurde. Um nur einen Teil davon zu öffnen, verbinden Sie ein Konto, das nur diesen Teil erreicht, oder lassen Sie jede Person ihr eigenes verbinden."
+msgstr "Alle in diesem Team können {label} in ihren eigenen Chats nutzen, mit allem, was es erreicht, unabhängig von ihren eigenen Berechtigungen dort, damit Dinge ändern, sobald sie jede Änderung bestätigen, Apps erhalten, die es nutzen, und im Gehirn finden, was daraus kam, auch das, was vorher gespeichert wurde. Um nur einen Teil davon zu öffnen, verbinden Sie ein Konto, das nur diesen Teil erreicht, oder lassen Sie jede Person ihr eigenes verbinden."
 
 #: src/drafts/publish-popover.tsx
 msgid "Everyone it is shared with can open it once it is published."
@@ -11147,8 +11235,8 @@ msgid "Everyone with the {role} role"
 msgstr "Alle mit der Rolle {role}"
 
 #: src/teammates/details.tsx
-msgid "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again."
-msgstr "Alles, was {name} für diese Adresse gefragt wurde und geschrieben hat, wird gelöscht. Das lässt sich nicht rückgängig machen, und {name} kann ihr nicht mehr schreiben."
+msgid "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again. What was said in a chat stays, and can still be used. Deleting that chat removes it there."
+msgstr "Alles, was {name} für diese Adresse gefragt wurde und geschrieben hat, wird gelöscht. Das lässt sich nicht rückgängig machen, und {name} kann ihr nicht mehr schreiben. Was in einem Chat gesagt wurde, bleibt erhalten und kann weiter verwendet werden. Wird dieser Chat gelöscht, ist es dort weg."
 
 #: src/workflows/business-process.tsx
 msgid "Everything around employees, from hiring to leaving."
@@ -11176,12 +11264,12 @@ msgstr "Alles, was er erhält"
 
 #: src/connections/connection-audience.tsx
 msgid "Everything the Brain kept from it is erased for good, and nobody may use it from now on. This can't be undone. To open it again, choose who may use it once the erasure is done."
-msgstr "Alles, was das Brain daraus gespeichert hat, wird endgültig gelöscht, und ab jetzt darf niemand die Verbindung nutzen. Das lässt sich nicht rückgängig machen. Um sie wieder zu öffnen, wählen Sie nach dem Löschen, wer sie nutzen darf."
+msgstr "Alles, was das Gehirn daraus gespeichert hat, wird endgültig gelöscht, und ab jetzt darf niemand die Verbindung nutzen. Das lässt sich nicht rückgängig machen. Um sie wieder zu öffnen, wählen Sie nach dem Löschen, wer sie nutzen darf."
 
 #: src/connections/connection-list.tsx
 #: src/connections/remove-connector.tsx
 msgid "Everything the Brain kept from it is erased for good."
-msgstr "Alles, was das Brain daraus gespeichert hat, wird endgültig gelöscht."
+msgstr "Alles, was das Gehirn daraus gespeichert hat, wird endgültig gelöscht."
 
 #: src/interview/guide.tsx
 msgid "Everything we say, right here to read back."
@@ -11279,7 +11367,7 @@ msgstr "Produktnutzung auswerten und Nutzerumfragen entwerfen"
 
 #: src/chat/home-starters.ts
 msgid "Explore the Brain"
-msgstr "Das Brain erkunden"
+msgstr "Das Gehirn erkunden"
 
 #: src/activity/audit-log.tsx
 #: src/brain/own-export.tsx
@@ -11852,6 +11940,10 @@ msgstr "Schließt die Ausführung ab"
 msgid "First attachment"
 msgstr "Erster Anhang"
 
+#: src/teammates/soul-page.tsx
+msgid "First chat"
+msgstr "Erster Chat"
+
 #: src/brain/interviews.tsx
 msgid "First day"
 msgstr "Erster Tag"
@@ -11942,6 +12034,10 @@ msgstr "Zur letzten Frage von {who}"
 msgid "For a set time"
 msgstr "Eine feste Zeit lang"
 
+#: src/chat/note-card.tsx
+msgid "For all of {name}’s replies"
+msgstr "Für alle Antworten von {name}"
+
 #: src/settings/erasures.tsx
 msgid "For an address your company gave to someone else. Anyone signing in with it then gets in, {name} too if your sign-in provider still has it for them."
 msgstr "Für eine Adresse, die Ihr Unternehmen jemand anderem gegeben hat. Wer sich damit anmeldet, kommt dann hinein, auch {name}, wenn Ihr Anmeldedienst sie noch für diese Person führt."
@@ -12010,6 +12106,7 @@ msgid "For when the main model's provider is down"
 msgstr "Für den Fall, dass der Anbieter des Hauptmodells ausfällt"
 
 #: src/brain/memory-document.tsx
+#: src/chat/note-card.tsx
 msgid "Forget"
 msgstr "Vergessen"
 
@@ -12027,7 +12124,7 @@ msgstr "Vergessen: {statement}"
 
 #: src/activity/audit-words.ts
 msgid "Forgot an erased member as the one who answered the Brain's questions"
-msgstr "Ein gelöschtes Mitglied als Antwortgeber der Fragen des Brain vergessen"
+msgstr "Ein gelöschtes Mitglied als Antwortgeber der Fragen des Gehirns vergessen"
 
 #: src/interview/closed.tsx
 msgid "Forgot something? Add it"
@@ -12203,10 +12300,6 @@ msgstr "Aus dem, was Ihr Team gesagt hat, Version {version}"
 msgid "From your {suite}, your documents and what people asked for."
 msgstr "Aus Ihrem {suite}, Ihren Dokumenten und dem, was Leute angefragt haben."
 
-#: src/teammates/overview.tsx
-msgid "From your company"
-msgstr "Aus deinem Unternehmen"
-
 #: src/connections/recommended-apps.tsx
 msgid "From your documents and what people asked for."
 msgstr "Aus Ihren Dokumenten und dem, was Leute angefragt haben."
@@ -12268,6 +12361,7 @@ msgid "Get"
 msgstr "Holen"
 
 #: src/teammates/get-soul.tsx
+#: src/teammates/soul-cards.tsx
 msgid "Get {name}"
 msgstr "{name} holen"
 
@@ -12300,23 +12394,19 @@ msgstr "Geben Sie bei „{field}“ in „{step}“ eine vollständige E-Mail-Ad
 msgid "Give {field} at least one choice."
 msgstr "Geben Sie {field} mindestens eine Auswahlmöglichkeit."
 
-#: src/teammates/soul-page.tsx
+#: src/teammates/soul-does.ts
 msgid "Give {name} a customer’s question. It looks up the answer and writes the reply."
 msgstr "Gib {name} die Frage eines Kunden. {name} sucht die Antwort und schreibt sie auf."
 
-#: src/teammates/soul-page.tsx
+#: src/teammates/soul-does.ts
 msgid "Give {name} a request for a demo. It finds free times and writes the reply."
 msgstr "Gib {name} eine Demo-Anfrage. {name} findet freie Termine und schreibt die Antwort."
-
-#: src/teammates/soul-page.tsx
-msgid "Give {name} one"
-msgstr "{name} eine Aufgabe geben"
 
 #: src/teammates/details.tsx
 msgid "Give {name} to {whom}?"
 msgstr "{name} an {whom} geben?"
 
-#: src/teammates/soul-page.tsx
+#: src/teammates/soul-does.ts
 msgid "Give {name} what a customer wants. It works out the quote from your prices."
 msgstr "Gib {name} die Wünsche eines Kunden. {name} erstellt daraus mit deinen Preisen das Angebot."
 
@@ -12348,9 +12438,17 @@ msgstr "Gib zuerst einen Namen an."
 msgid "Give it a name of at most 80 characters."
 msgstr "Geben Sie einen Namen mit höchstens 80 Zeichen an."
 
+#: src/teammates/details.tsx
+msgid "Give it a name people can call it by."
+msgstr "Gib einen Namen, mit dem man jemanden rufen kann."
+
 #: src/teammates/routines.tsx
 msgid "Give it a name, a task and a time."
 msgstr "Gib ihr einen Namen, eine Aufgabe und eine Uhrzeit."
+
+#: src/teammates/soul-page.tsx
+msgid "Give it a task. It does the work and leaves the result for you to check."
+msgstr "Gib eine Aufgabe. Du bekommst das Ergebnis zum Prüfen."
 
 #: src/connections/connector-prompts.ts
 msgid "Give me three different takes on our product's one-line pitch"
@@ -12431,6 +12529,10 @@ msgstr "Gibt auf nach {time}"
 #: src/settings/ai-provider-list.tsx
 msgid "Global"
 msgstr "Weltweit"
+
+#: src/teammates/soul-apps.tsx
+msgid "Gmail or Outlook"
+msgstr "Gmail oder Outlook"
 
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and Drive files"
@@ -12568,6 +12670,10 @@ msgstr "Guten Morgen"
 #: src/chat/chat-start.tsx
 msgid "Good morning, {name}"
 msgstr "Guten Morgen, {name}"
+
+#: src/teammates/soul-page.tsx
+msgid "Good to know"
+msgstr "Gut zu wissen"
 
 #: src/onboarding/leads-step.tsx
 msgid "Good, I’ll start with the leads you selected."
@@ -12992,7 +13098,7 @@ msgstr "Grasp hat die Aufnahmen deines Interviews gelöscht. Dein Transkript ble
 
 #: src/settings/chat-accounts.tsx
 msgid "Grasp deletes what it keeps of every conversation you had with Stephen in a chat app, and what your Brain kept from them. He starts afresh the next time you write. The messages stay in the chat app itself. This can't be undone."
-msgstr "Grasp löscht, was es von jeder Unterhaltung aufbewahrt, die Sie mit Stephen in einer Chat-App geführt haben, und was Ihr Brain daraus behalten hat. Wenn Sie das nächste Mal schreiben, beginnt er von vorn. Die Nachrichten bleiben in der Chat-App selbst. Das lässt sich nicht rückgängig machen."
+msgstr "Grasp löscht, was es von jeder Unterhaltung aufbewahrt, die Sie mit Stephen in einer Chat-App geführt haben, und was Ihr Gehirn daraus behalten hat. Wenn Sie das nächste Mal schreiben, beginnt er von vorn. Die Nachrichten bleiben in der Chat-App selbst. Das lässt sich nicht rückgängig machen."
 
 #: ../research/client/info.tsx
 msgid "Grasp deletes your interview, recordings, feedback, review notes and measurements by the date you agree to. The default is 1,825 days (up to five years) from the invitation. It can be shorter. You see the exact date before you agree. Grasp deletes your email address and invite details within 30 days of invitation. Anything said in the interview, by you or Stephen, including your first name, job title, team or company, stays in the transcript until the interview expires or you delete your interview. An invite nobody agrees to is deleted within 30 days."
@@ -13414,7 +13520,7 @@ msgstr "Gäste melden sich mit einem Code an, der per E-Mail kommt, und Grasp ve
 
 #: src/activity/audit-words.ts
 msgid "Had the Brain forget a record"
-msgstr "Das Brain einen Eintrag vergessen lassen"
+msgstr "Das Gehirn einen Eintrag vergessen lassen"
 
 #: src/chat/reactions.tsx
 msgid "Haha"
@@ -13430,7 +13536,7 @@ msgstr "Einen E-Mail-Anhang an eine Ausführung übergeben"
 
 #: src/activity/audit-words.ts
 msgid "Handed something over to the Brain"
-msgstr "Dem Brain etwas übergeben"
+msgstr "Dem Gehirn etwas übergeben"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Handle a failure"
@@ -13516,6 +13622,10 @@ msgstr "Hilf Grasp, Stephen zu verbessern"
 msgid "Help me adjust my reply."
 msgstr "Hilf mir, meine Antwort anzupassen."
 
+#: src/chat/chat-body.tsx
+msgid "Help me answer a customer"
+msgstr "Hilf mir, einem Kunden zu antworten"
+
 #: src/home/home-mail-body.tsx
 msgid "Help me answer this mail."
 msgstr "Hilf mir, diese Mail zu beantworten."
@@ -13527,6 +13637,14 @@ msgstr "Helfen Sie mir, eine E-Mail zu schreiben. Fragen Sie mich, an wen sie ge
 #: src/brain/opportunity-drafts.ts
 msgid "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
 msgstr "Hilf mir, „{title}“ zu erkunden. Frag mich, ob diese Aktionen zusammenhängen, bevor du Verbesserungen vorschlägst. Erstelle oder ändere nichts."
+
+#: src/chat/chat-body.tsx
+msgid "Help me plan a demo"
+msgstr "Hilf mir, eine Demo zu planen"
+
+#: src/chat/chat-body.tsx
+msgid "Help me write a quote"
+msgstr "Hilf mir, ein Angebot zu schreiben"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -13563,13 +13681,17 @@ msgstr "Hallo {name}, hast du ein paar Minuten\n"
 msgid "Hi everyone,"
 msgstr "Hallo zusammen,"
 
-#: src/teammates/creator.tsx
-msgid "Hi, I’m {name}."
-msgstr "Hallo, ich bin {name}."
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. {does}"
+msgstr "Hallo, ich bin {name}. {does}"
 
-#: src/chat/chat-body.tsx
+#: src/chat/soul-start.ts
 msgid "Hi, I’m {name}. What can I help you with?"
 msgstr "Hallo, ich bin {name}. Wobei kann ich dir helfen?"
+
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. What I do: {does}"
+msgstr "Hallo, ich bin {name}. Was ich mache: {does}"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
@@ -13718,6 +13840,10 @@ msgstr "Wie {about} verglichen wird"
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "So arbeitet {name}"
+
+#: src/teammates/checking.tsx
+msgid "How {name} works changed since this was written. Redraft it first."
+msgstr "Seit dem Schreiben hat sich geändert, wie {name} arbeitet. Lass es zuerst neu verfassen."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
@@ -13898,9 +14024,13 @@ msgstr "Ich stimme zu und möchte fortfahren"
 msgid "I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)"
 msgstr "Ich stimme zu, dass Grasp beide Stimmen aufnimmt und die Audioaufnahme meines Interviews künftig verwenden darf, um Stephen zu trainieren und zu verbessern (erforderlich)"
 
-#: src/teammates/jobs.ts
-msgid "I answer customer questions."
-msgstr "Ich beantworte Fragen von Kunden."
+#: src/teammates/ready.ts
+msgid "I answer meeting requests with free times."
+msgstr "Ich beantworte Terminanfragen mit freien Zeiten."
+
+#: src/teammates/ready.ts
+msgid "I break down tenders and draft answers."
+msgstr "Ich zerlege Ausschreibungen und entwerfe Antworten."
 
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
@@ -13944,29 +14074,73 @@ msgstr "Diese konnte ich nicht lesen"
 msgid "I couldn’t save that you’ve finished. Try again in a moment."
 msgstr "Ich konnte nicht speichern, dass Sie fertig sind. Versuchen Sie es gleich noch einmal."
 
+#: src/teammates/ready.ts
+msgid "I draft answers to everyday colleague questions."
+msgstr "Ich entwerfe Antworten auf Fragen von Kollegen."
+
+#: src/teammates/ready.ts
+msgid "I draft answers to your customers’ questions."
+msgstr "Ich entwerfe Antworten auf Kundenfragen."
+
+#: src/teammates/ready.ts
+msgid "I draft calm replies to customer complaints."
+msgstr "Ich entwerfe ruhige Antworten auf Beschwerden."
+
+#: src/teammates/ready.ts
+msgid "I draft clear reminders for unpaid invoices."
+msgstr "Ich entwerfe klare Erinnerungen an offene Rechnungen."
+
+#: src/teammates/ready.ts
+msgid "I draft emails about late supplier deliveries."
+msgstr "Ich entwerfe Mails zu verspäteten Lieferungen."
+
+#: src/teammates/ready.ts
+msgid "I draft follow-ups on quotes gone quiet."
+msgstr "Ich entwerfe Nachfragen zu unbeantworteten Angeboten."
+
+#: src/teammates/ready.ts
+msgid "I draft messages about contracts that end."
+msgstr "Ich entwerfe Nachrichten, wenn Verträge auslaufen."
+
+#: src/teammates/ready.ts
+msgid "I draft public replies to customer reviews."
+msgstr "Ich entwerfe öffentliche Antworten auf Bewertungen."
+
+#: src/teammates/ready.ts
+msgid "I draft respectful replies to job applicants."
+msgstr "Ich entwerfe respektvolle Antworten an Bewerber."
+
+#: src/teammates/ready.ts
+msgid "I draft welcome messages for new customers."
+msgstr "Ich entwerfe Willkommensgrüße für neue Kunden."
+
 #: src/onboarding/forget-teams.tsx
 msgid "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
-msgstr "Ich lösche alles, was Ihr Brain von Ihren Teams aufbewahrt, auch jede frühere Fassung, für alle. Ihre Liste der Teams und Personen bleibt, wie sie ist, und wenn Sie sie das nächste Mal bestätigen, bekommt Ihr Brain sie wieder. Das lässt sich nicht rückgängig machen."
+msgstr "Ich lösche alles, was Ihr Gehirn von Ihren Teams aufbewahrt, auch jede frühere Fassung, für alle. Ihre Liste der Teams und Personen bleibt, wie sie ist, und wenn Sie sie das nächste Mal bestätigen, bekommt Ihr Gehirn sie wieder. Das lässt sich nicht rückgängig machen."
 
 #: src/onboarding/company-step.tsx
 msgid "I found nobody in {signIn}."
 msgstr "Ich habe in {signIn} niemanden gefunden."
 
-#: src/teammates/creator.tsx
-msgid "I know what to do for you."
-msgstr "Ich weiß, was ich für dich tun soll."
+#: src/teammates/ready.ts
+msgid "I track what changes in your market."
+msgstr "Ich verfolge, was sich in eurem Markt ändert."
 
-#: src/teammates/jobs.ts
-msgid "I suggest times for a demo."
-msgstr "Ich schlage Zeiten für eine Demo vor."
+#: src/teammates/ready.ts
+msgid "I turn requests into priced draft quotes."
+msgstr "Ich mache aus Anfragen Angebotsentwürfe mit Preisen."
 
-#: src/teammates/jobs.ts
-msgid "I write quotes from your price list."
-msgstr "Ich schreibe Angebote nach deiner Preisliste."
+#: src/teammates/ready.ts
+msgid "I write a one-page brief before meetings."
+msgstr "Ich bereite deine Termine auf einer Seite vor."
+
+#: src/teammates/ready.ts
+msgid "I write weekly briefs from your apps."
+msgstr "Ich schreibe den Wochenbericht aus deinen Apps."
 
 #: src/onboarding/forget-kickoff.tsx
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
-msgstr "Ich lösche das Gespräch und alles, was ich daraus gelernt habe – einschließlich dem, was Ihr Brain gespeichert hat. Dadurch weiß ich weniger über Ihr Unternehmen, was den Start von Grasp verzögern kann. Dies kann nicht rückgängig gemacht werden."
+msgstr "Ich lösche das Gespräch und alles, was ich daraus gelernt habe – einschließlich dem, was Ihr Gehirn gespeichert hat. Dadurch weiß ich weniger über Ihr Unternehmen, was den Start von Grasp verzögern kann. Dies kann nicht rückgängig gemacht werden."
 
 #: src/teammates/checking.tsx
 msgid "I’ll send it"
@@ -14007,11 +14181,15 @@ msgstr "Ich bin fertig"
 
 #: src/onboarding/forget-teams.tsx
 msgid "I’m erasing your teams from your Brain. It isn’t finished yet, and I finish it by myself."
-msgstr "Ich lösche Ihre Teams aus Ihrem Brain. Das ist noch nicht fertig, und ich schließe es selbst ab."
+msgstr "Ich lösche Ihre Teams aus Ihrem Gehirn. Das ist noch nicht fertig, und ich schließe es selbst ab."
 
 #: src/interview/guide.tsx
 msgid "I’m ready"
 msgstr "Ich bin bereit"
+
+#: src/teammates/creator.tsx
+msgid "I’m writing down how {name} will work. One moment."
+msgstr "Ich schreibe auf, wie {name} arbeiten wird. Einen Moment."
 
 #: src/activity/audit-event.tsx
 msgid "ID"
@@ -14148,7 +14326,9 @@ msgstr "Beschreibe in Markdown, wann der Skill passt, und liste die Schritte auf
 msgid "In one chat only, for {requester}"
 msgstr "Nur in einem Chat, für {requester}"
 
+#: src/chat/note-card.tsx
 #: src/chat/saved-memory.tsx
+#: src/teammates/lesson.tsx
 msgid "In place of: {replaced}"
 msgstr "Anstelle von: {replaced}"
 
@@ -14163,7 +14343,7 @@ msgstr "Im Archiv"
 
 #: src/brain/brain.ts
 msgid "In the brain"
-msgstr "Im Brain"
+msgstr "Im Gehirn"
 
 #: src/connections/recommended-apps.tsx
 msgid "In the company's documents"
@@ -14496,12 +14676,12 @@ msgid "It answers in no fields yet. Add the first."
 msgstr "Es antwortet noch in keinem Feld. Füge das erste hinzu."
 
 #: src/workflows/delete-workflow.tsx
-msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
-msgstr "Er lässt sich löschen, sobald ihn nichts mehr nutzt: kein anderer Workflow ruft ihn auf, kein Auslöser und keine App startet ihn, und keine seiner Ausführungen läuft noch."
+msgid "It can be deleted once nothing uses it: no trigger or app starts it, and none of its runs is still going."
+msgstr "Er lässt sich löschen, sobald ihn nichts mehr nutzt: kein Auslöser und keine App startet ihn, und keine seiner Ausführungen läuft noch."
 
 #: src/pages/call-failed.tsx
 msgid "It can't reach something it needs, such as a connected app or the Brain."
-msgstr "Sie kann etwas, das sie braucht, nicht erreichen, zum Beispiel eine verbundene App oder das Brain."
+msgstr "Sie kann etwas, das sie braucht, nicht erreichen, zum Beispiel eine verbundene App oder das Gehirn."
 
 #: src/workflows/files-and-apps.tsx
 msgid "It can't run until you approve each of these for its live version."
@@ -14554,6 +14734,10 @@ msgstr "Es gibt nicht gespeicherte Änderungen oder eine Änderung ohne Rückmel
 #: src/workflows/step-inspector.tsx
 msgid "It has nothing to read yet. Add information to the trigger, or a step before this one."
 msgstr "Er hat noch nichts zu lesen. Fügen Sie dem Auslöser Angaben hinzu oder einen Schritt vor diesem."
+
+#: src/teammates/routines.tsx
+msgid "It hasn’t started yet. It keeps trying, and the answer shows on Home."
+msgstr "Es hat noch nicht begonnen. Es versucht es weiter, und die Antwort erscheint auf Home."
 
 #: src/teammates/checking.tsx
 msgid "It is copied, but others who check this can’t see that yet. Copy it again in a moment."
@@ -14674,9 +14858,9 @@ msgstr "Er läuft in Ihrem Namen, sobald er veröffentlicht und genehmigt ist."
 msgid "It runs once the rest is decided."
 msgstr "Es läuft, sobald der Rest entschieden ist."
 
-#: src/teammates/checking.tsx
-msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
-msgstr "Da steht „{sentence}“. {name} schreibt nur: Prüfe, ob das wirklich passiert ist."
+#: src/teammates/fact-notes.ts
+msgid "It says “{sentence}”. {name} only writes, so did that really happen?"
+msgstr "Da steht „{sentence}“. {name} schreibt nur: Ist das wirklich passiert?"
 
 #: src/apps/app-workspace.tsx
 msgid "It shows here as soon as there is something to see."
@@ -15096,6 +15280,14 @@ msgstr "Übernommen"
 msgid "Kept a table or field a new version of an App left out"
 msgstr "Eine Tabelle oder ein Feld behalten, die eine neue Version einer App weggelassen hat"
 
+#: src/chat/note-card.tsx
+msgid "Kept about them"
+msgstr "Über diese Person gemerkt"
+
+#: src/teammates/sources.tsx
+msgid "Kept about them, {date}"
+msgstr "Über diese Person gemerkt, {date}"
+
 #: src/activity/audit-words.ts
 msgid "Kept access at the provider for an account connected again"
 msgstr "Den Zugriff beim Anbieter für ein erneut verbundenes Konto behalten"
@@ -15134,7 +15326,7 @@ msgstr "Etwas, das der Chat nicht mehr lesen darf, vom Modell ferngehalten"
 
 #: src/activity/audit-words.ts
 msgid "Kept what an agent read through a connection in the Brain"
-msgstr "Im Brain behalten, was ein Agent über eine Verbindung gelesen hat"
+msgstr "Im Gehirn behalten, was ein Agent über eine Verbindung gelesen hat"
 
 #: src/inbox/conflict-detail.tsx
 msgid "Kept: {statement}"
@@ -15302,6 +15494,10 @@ msgstr "Zuletzt gelesen {lastRead}"
 #: src/workflows/test-draft.tsx
 msgid "Last result"
 msgstr "Letztes Ergebnis"
+
+#: src/teammates/routines.tsx
+msgid "Last time"
+msgstr "Letztes Mal"
 
 #: src/brain/memory-document.tsx
 msgid "Last updated"
@@ -16058,9 +16254,13 @@ msgstr "Hat den MCP-Server einer App über ihre Website gesucht"
 msgid "Looked in the brain"
 msgstr "Im Gehirn nachgesehen"
 
+#: src/teammates/sources.tsx
+msgid "Looked up in your apps"
+msgstr "In deinen Apps nachgeschlagen"
+
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
-msgstr "Nachgesehen, ob etwas aus dem Brain gelöscht wurde"
+msgstr "Nachgesehen, ob etwas aus dem Gehirn gelöscht wurde"
 
 #: src/chat/reactions.tsx
 msgid "Looking"
@@ -16087,7 +16287,7 @@ msgstr "Sucht nach {topic}"
 
 #: src/teammates/soul-page.tsx
 msgid "Looks things up in your company’s Brain, and only in what you may see yourself."
-msgstr "Schlägt im Brain deiner Firma nach, und nur in dem, was du selbst sehen darfst."
+msgstr "Schlägt im Gehirn deiner Firma nach, und nur in dem, was du selbst sehen darfst."
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/step-inspector.tsx
@@ -16410,14 +16610,14 @@ msgstr "Als erledigt markiert"
 msgid "Marked done: {title}"
 msgstr "Als erledigt markiert: {title}"
 
+#: src/teammates/ready.ts
+msgid "Market watch"
+msgstr "Marktbeobachtung"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
 msgstr "Marketing"
-
-#: src/teammates/jobs.ts
-msgid "Match quantities to current prices. Explain terms and flag gaps."
-msgstr "Gleiche Mengen mit aktuellen Preisen ab. Erkläre Bedingungen und weise auf Lücken hin."
 
 #: src/activity/audit-words.ts
 msgid "Matched a directory group to a team"
@@ -16428,6 +16628,10 @@ msgctxt "thinking effort"
 msgid "Max"
 msgstr "Maximal"
 
+#: src/teammates/soul-page.tsx
+msgid "May write to"
+msgstr "Darf schreiben an"
+
 #: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
 msgid "Maybe"
@@ -16437,6 +16641,10 @@ msgstr "Vielleicht"
 msgctxt "thinking effort"
 msgid "Medium"
 msgstr "Mittel"
+
+#: src/teammates/ready.ts
+msgid "Meeting preparation"
+msgstr "Terminvorbereitung"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -16530,6 +16738,10 @@ msgstr "Text der Antwort"
 #: src/workflows/trigger-inputs.ts
 msgid "Message reference"
 msgstr "Referenz der Nachricht"
+
+#: src/chat/stephen-start.tsx
+msgid "Message Stephen…"
+msgstr "Nachricht an Stephen …"
 
 #: src/workflows/sample-email-fields.tsx
 #: src/workflows/trigger-inputs.ts
@@ -17253,7 +17465,6 @@ msgstr "Neuer Skill"
 
 #: src/routes/_shell.teammates.tsx
 #: src/teammates/creator.tsx
-#: src/teammates/overview.tsx
 msgid "New Soul"
 msgstr "Neuer Soul"
 
@@ -17356,6 +17567,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Next step"
 msgstr "Nächster Schritt"
 
+#: src/teammates/routines.tsx
+msgid "Next time"
+msgstr "Nächstes Mal"
+
 #: src/teammates/routine-when.ts
 msgid "next today"
 msgstr "nächstes Mal heute"
@@ -17380,11 +17595,16 @@ msgstr "Als Nächstes bringen wir Ihre Teamstruktur rein. Verbinden Sie Ihr Arbe
 msgid "Next, let’s connect the tools where your team stores files, notes, and internal docs—like shared drives, wikis, or chat channels. Select what you use; I’ll only read what you explicitly share with me."
 msgstr "Jetzt verbinden wir die Tools, in denen Ihr Team Dateien und Infos ablegt – wie geteilte Laufwerke, Wikis oder Kanäle. Wählen Sie aus, was Sie nutzen; ich lese nur, was Sie bewusst mit mir teilen."
 
+#: src/teammates/creator.tsx
+msgid "Nice try. I’ll wait for one you’d say to a customer."
+msgstr "Netter Versuch. Ich warte auf einen, den du auch vor Kunden sagen würdest."
+
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
+#: src/teammates/lesson.tsx
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
@@ -17655,6 +17875,10 @@ msgstr "Gilt nicht mehr seit {ended}"
 msgid "No longer offered"
 msgstr "Nicht mehr angeboten"
 
+#: src/chat/note-card.tsx
+msgid "No longer: {replaced}"
+msgstr "Nicht mehr: {replaced}"
+
 #: src/frame/ui-words.tsx
 msgid "No matches"
 msgstr "Keine Treffer"
@@ -17744,6 +17968,10 @@ msgstr "Noch keine Seiten"
 #: src/teammates/checking.tsx
 msgid "No price found for: {items}"
 msgstr "Kein Preis gefunden für: {items}"
+
+#: src/teammates/fact-notes.ts
+msgid "No price list says this: {items}. Is it the price for this customer?"
+msgstr "Das steht in keiner Preisliste: {items}. Ist es der Preis für diesen Kunden?"
 
 #: src/teammates/checking.tsx
 msgid "No prices could be read from {files}."
@@ -18022,11 +18250,11 @@ msgstr "Niemand hat rechtzeitig geantwortet. Prüfen Sie die Antwort, bevor Sie 
 
 #: src/brain/sources-page.tsx
 msgid "Nobody can find or read it from then on, you included, and it can't be brought back. The Brain keeps its history until an admin erases it."
-msgstr "Von da an kann niemand ihn finden oder lesen, auch Sie nicht, und er lässt sich nicht zurückholen. Das Brain behält seinen Verlauf, bis ein Admin ihn löscht."
+msgstr "Von da an kann niemand ihn finden oder lesen, auch Sie nicht, und er lässt sich nicht zurückholen. Das Gehirn behält seinen Verlauf, bis ein Admin ihn löscht."
 
 #: src/connections/connection-audience.tsx
 msgid "Nobody can find what the Brain kept from {label} until someone signs in again. None of it is erased."
-msgstr "Niemand kann finden, was das Brain aus {label} gespeichert hat, bis sich jemand erneut anmeldet. Nichts davon wird gelöscht."
+msgstr "Niemand kann finden, was das Gehirn aus {label} gespeichert hat, bis sich jemand erneut anmeldet. Nichts davon wird gelöscht."
 
 #: src/home/home-handover-body.tsx
 msgid "Nobody can give {name} work, and nobody checks what it wrote."
@@ -18099,10 +18327,6 @@ msgstr "Niemand in diesem Team wartet auf eine Erinnerung: Es wurde noch niemand
 #: src/brain/interview-teams.tsx
 msgid "Nobody in this team was still waiting."
 msgstr "In diesem Team hat niemand mehr gewartet."
-
-#: src/teammates/checking.tsx
-msgid "Nobody is waiting for an answer. {noReplyReason}"
-msgstr "Niemand wartet auf eine Antwort. {noReplyReason}"
 
 #: src/brain/skills-page.tsx
 msgid "Nobody is waiting for you to decide a share."
@@ -18315,10 +18539,6 @@ msgstr "Nicht so gut"
 msgid "Not in a team"
 msgstr "In keinem Team"
 
-#: src/teammates/checking.tsx
-msgid "Not in anything {name} was given: {items}. Check it before you use it."
-msgstr "Steht in nichts, was {name} bekommen hat: {items}. Prüfe es, bevor du es verwendest."
-
 #: src/settings/directory-placement.tsx
 msgid "Not in the directory."
 msgstr "Nicht im Verzeichnis."
@@ -18515,6 +18735,10 @@ msgstr "Nicht synchronisiert"
 msgid "Not tested: {why}"
 msgstr "Nicht getestet: {why}"
 
+#: src/teammates/creator.tsx
+msgid "Not that one, it has to introduce itself to people. What else?"
+msgstr "Den lieber nicht, so stellt sich dein Soul später vor. Was sonst?"
+
 #: src/brain/thinking/use-thinking.ts
 msgid "Not the same in {team}"
 msgstr "Nicht dasselbe bei {team}"
@@ -18596,11 +18820,11 @@ msgstr "notiert"
 
 #: src/activity/audit-words.ts
 msgid "Noted a question asked in a chat app, to keep in its person's own Brain"
-msgstr "Eine in einer Chat-App gestellte Frage notiert, um sie im eigenen Brain der Person zu behalten"
+msgstr "Eine in einer Chat-App gestellte Frage notiert, um sie im eigenen Gehirn der Person zu behalten"
 
 #: src/activity/audit-words.ts
 msgid "Noted a question asked in a chat, to keep in its person's own Brain"
-msgstr "Eine im Chat gestellte Frage vermerkt, um sie im eigenen Brain der Person zu speichern"
+msgstr "Eine im Chat gestellte Frage vermerkt, um sie im eigenen Gehirn der Person zu speichern"
 
 #: src/chat/call-body.tsx
 msgctxt "an event's or a task's field"
@@ -18643,7 +18867,7 @@ msgstr "Nichts füllt diese Angaben aus: {fields}. Daher kann er keine Ausführu
 msgid "Nothing found"
 msgstr "Nichts gefunden"
 
-#: src/teammates/soul-page.tsx
+#: src/teammates/soul-does.ts
 msgid "Nothing goes out before you have checked it."
 msgstr "Nichts geht raus, bevor du es geprüft hast."
 
@@ -18677,7 +18901,7 @@ msgstr "In {spaceName} passt nichts. Durchsuchen Sie alle Bereiche oder versuche
 
 #: src/brain/brain-overview.tsx
 msgid "Nothing in the Brain yet"
-msgstr "Noch nichts im Brain"
+msgstr "Noch nichts im Gehirn"
 
 #: src/brain/sources-page.tsx
 msgid "Nothing in the Brain you may read yet"
@@ -18690,6 +18914,10 @@ msgstr "Nichts in dieser Liste passt."
 #: src/workflows/workflow-flow.tsx
 msgid "Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here."
 msgstr "Noch ist nichts gezeichnet. Erzählen Sie Grasp im Chat, wie diese Arbeit abläuft, und ihre Schritte erscheinen hier."
+
+#: src/chat/note-card.tsx
+msgid "Nothing is kept about them yet."
+msgstr "Über diese Person ist noch nichts gemerkt."
 
 #: src/workflows/kept-state.tsx
 msgid "Nothing is kept yet."
@@ -18755,10 +18983,6 @@ msgstr "Noch nichts vorgeschlagen"
 msgid "Nothing remembered yet"
 msgstr "Noch nichts gemerkt"
 
-#: src/chat/soul-bar.tsx
-msgid "Nothing right now."
-msgstr "Gerade nichts."
-
 #: src/settings/directory-placement.tsx
 msgid "Nothing shared with a team reaches them yet. Add each to one, and the directory keeps your choice."
 msgstr "Nichts, was mit einem Team geteilt wird, erreicht sie bisher. Fügen Sie jede Person einem Team hinzu, und das Verzeichnis behält Ihre Wahl bei."
@@ -18793,7 +19017,7 @@ msgstr "Nichts zu prüfen. Die Quellen stimmen in allem überein, was Sie entsch
 
 #: src/connections/sync-places.tsx
 msgid "Nothing to copy into the Brain yet"
-msgstr "Noch nichts, was ins Brain kopiert werden kann"
+msgstr "Noch nichts, was ins Gehirn kopiert werden kann"
 
 #: src/workflows/insert-data.tsx
 msgid "Nothing to insert matches."
@@ -18814,6 +19038,10 @@ msgstr "Noch nichts auszuführen"
 #: src/apps/app-data.tsx
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "Es wurde nichts hinzugefügt. Korrigieren Sie diese Zeilen und versuchen Sie es erneut."
+
+#: src/teammates/sources.tsx
+msgid "Nothing was found."
+msgstr "Es wurde nichts gefunden."
 
 #: src/pages/call-failed.tsx
 msgid "Nothing was sent or changed: it's a draft."
@@ -18950,10 +19178,6 @@ msgstr "Aus, bis ein KI-Anbieter verbunden ist"
 #: src/chat/no-provider-box.tsx
 msgid "Off until an AI provider is connected. Go to AI providers."
 msgstr "Aus, bis ein KI-Anbieter verbunden ist. Zu den KI-Anbietern."
-
-#: src/teammates/jobs.ts
-msgid "Offer two verified times with the time zone. Never book."
-msgstr "Schlage zwei geprüfte Zeiten mit Zeitzone vor. Buche nie selbst."
 
 #: src/activity/audit-words.ts
 msgid "Offered an agent to the company, or took the offer back"
@@ -19273,9 +19497,9 @@ msgstr "Nur ich"
 msgid "Only people with access to its connections can start it."
 msgstr "Nur Personen mit Zugriff auf die Verbindungen können ihn starten."
 
-#: src/teammates/checking.tsx
-msgid "Only someone outside your company says this: {items}. Check it before you use it."
-msgstr "Das sagt nur jemand außerhalb deines Unternehmens: {items}. Prüfe es, bevor du es verwendest."
+#: src/teammates/fact-notes.ts
+msgid "Only someone outside your company says this: {items}. Is it right?"
+msgstr "Das sagt nur jemand außerhalb deines Unternehmens: {items}. Stimmt das?"
 
 #: src/error-words.ts
 msgid "Only someone who builds this App can decide on this."
@@ -19429,6 +19653,7 @@ msgstr "{app} öffnen"
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
 #: src/home/home-handover-body.tsx
+#: src/teammates/soul-page.tsx
 msgid "Open {name}"
 msgstr "{name} öffnen"
 
@@ -19436,6 +19661,14 @@ msgstr "{name} öffnen"
 #: src/chat/dock-switch.tsx
 msgid "Open {name} chat"
 msgstr "Chat zu {name} öffnen"
+
+#: src/chat/soul-bar.tsx
+msgid "Open {name}’s page"
+msgstr "Seite von {name} öffnen"
+
+#: src/chat/answer-steps.tsx
+msgid "Open {soul}'s chat"
+msgstr "Chat von {soul} öffnen"
 
 #: src/teammates/soul-page.tsx
 msgid "Open {subject}"
@@ -19587,10 +19820,6 @@ msgstr "Verbindung öffnen"
 msgid "Open the document: {title}"
 msgstr "Das Dokument öffnen: {title}"
 
-#: src/teammates/composer.tsx
-msgid "Open the existing request"
-msgstr "Bestehende Anfrage öffnen"
-
 #: src/workflows/publish-facts.tsx
 msgid "Open the first approval"
 msgstr "Erste Freigabe öffnen"
@@ -19676,6 +19905,10 @@ msgstr "Geöffnet"
 #: src/activity/audit-words.ts
 msgid "Opened a link from an App's page"
 msgstr "Einen Link von der Seite einer App geöffnet"
+
+#: src/activity/audit-words.ts
+msgid "Opened a web page"
+msgstr "Eine Webseite geöffnet"
 
 #: src/activity/audit-words.ts
 msgid "Opened Grasp to the whole company"
@@ -19808,7 +20041,7 @@ msgstr "Ordnen"
 
 #: src/brain/organize-spaces-dialog.tsx
 msgid "Organize Brain spaces"
-msgstr "Brain-Bereiche ordnen"
+msgstr "Bereiche des Gehirns ordnen"
 
 #: src/connections/descriptions.ts
 msgid "Organize tasks, subtasks, and project documents"
@@ -20050,7 +20283,7 @@ msgstr "Ein Teil des archivierten Audit-Trails kann nicht gelesen werden. Wähle
 
 #: src/routes/_shell.brain.sections.$sectionId.tsx
 msgid "Part of the brain not found"
-msgstr "Teil des Brains nicht gefunden"
+msgstr "Teil des Gehirns nicht gefunden"
 
 #: src/pages/call-failed.tsx
 msgid "Part of this app didn't work just now."
@@ -20103,18 +20336,6 @@ msgstr "Letzte Woche"
 #: src/settings/add-connection/words.ts
 msgid "Paste"
 msgstr "Einfügen"
-
-#: src/teammates/profile.tsx
-msgid "Paste a customer’s message. {name} drafts a reply and {ownerName} checks it."
-msgstr "Füge die Nachricht eines Kunden ein. {name} entwirft eine Antwort und {ownerName} prüft sie."
-
-#: src/teammates/profile.tsx
-msgid "Paste a customer’s message. {name} drafts a reply."
-msgstr "Füge die Nachricht eines Kunden ein. {name} entwirft eine Antwort."
-
-#: src/teammates/desk.tsx
-msgid "Paste a customer’s message. {name} drafts a reply. You send it."
-msgstr "Füge die Nachricht eines Kunden ein. {name} entwirft eine Antwort. Du versendest sie."
 
 #: src/teammates/soul-page.tsx
 msgid "Paste a customer’s message. It finds the answer and writes a reply, with where it found it."
@@ -20247,6 +20468,10 @@ msgstr "Pausiert, bis du es aufweckst"
 msgid "Pausing keeps your transcript and any recorded audio. Continue now or reopen your private link later in this browser."
 msgstr "Beim Pausieren bleiben das Transkript und alle bisherigen Aufnahmen erhalten. Mach jetzt weiter oder öffne später deinen persönlichen Link erneut in diesem Browser."
 
+#: src/teammates/ready.ts
+msgid "Payment reminders"
+msgstr "Zahlungserinnerungen"
+
 #: src/brain/upload-files-dialog.tsx
 msgid "PDF, Word, Excel, PowerPoint or text, up to {limit}"
 msgstr "PDF, Word, Excel, PowerPoint oder Text, bis {limit}"
@@ -20272,6 +20497,7 @@ msgid "Pending"
 msgstr "Ausstehend"
 
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/directory-placement.tsx
 msgid "people"
 msgstr "Personen"
 
@@ -20369,6 +20595,7 @@ msgid "Permissions of version {named}"
 msgstr "Berechtigungen der Version {named}"
 
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/directory-placement.tsx
 msgid "person"
 msgstr "Person"
 
@@ -20683,10 +20910,6 @@ msgstr "Position"
 #: src/settings/time-zone-field.tsx
 msgid "Prague"
 msgstr "Prag"
-
-#: src/teammates/creator.tsx
-msgid "Precise, with every detail"
-msgstr "Genau, mit allen Details"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -21190,9 +21413,17 @@ msgstr "Schnellste Antwort"
 msgid "Quiet"
 msgstr "Still"
 
+#: src/teammates/ready.ts
+msgid "Quote follow-up"
+msgstr "Angebote nachfassen"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "quote-a-tender"
 msgstr "angebot-erstellen"
+
+#: src/teammates/ready.ts
+msgid "Quotes"
+msgstr "Angebote"
 
 #: src/teammates/jobs.ts
 msgid "Quotes & Proposals"
@@ -21284,6 +21515,10 @@ msgstr "Einen Skill gelesen"
 #: src/activity/audit-words.ts
 msgid "Read a snapshot of the workspace"
 msgstr "Eine Momentaufnahme des Workspace gelesen"
+
+#: src/chat/thread.tsx
+msgid "Read a web page"
+msgstr "Eine Webseite gelesen"
 
 #: src/connections/descriptions.ts
 msgid "Read and log tracked time"
@@ -21420,11 +21655,11 @@ msgstr "Teams-Chats und Besprechungen lesen"
 
 #: src/workflows/binding-purposes.ts
 msgid "Read the Brain"
-msgstr "Im Brain lesen"
+msgstr "Im Gehirn lesen"
 
 #: src/activity/audit-words.ts
 msgid "Read the Brain's report"
-msgstr "Den Bericht des Brain gelesen"
+msgstr "Den Bericht des Gehirns gelesen"
 
 #: src/workflows/example-workflow.ts
 msgid "Read the customer's message. Draft a short reply and flag urgent requests."
@@ -21445,6 +21680,10 @@ msgstr "Die Personen des Verzeichnisses gelesen"
 #: src/activity/audit-words.ts
 msgid "Read the HR system for the onboarding"
 msgstr "Das HR-System für das Onboarding gelesen"
+
+#: src/chat/thread.tsx
+msgid "Read the last answer"
+msgstr "Letzte Antwort gelesen"
 
 #: src/activity/audit-words.ts
 msgid "Read the onboarding kickoff"
@@ -21491,6 +21730,10 @@ msgstr "{file} wird gelesen"
 msgid "Reading {name}"
 msgstr "Lese {name}"
 
+#: src/chat/reply-card.tsx
+msgid "Reading {names}"
+msgstr "Liest {names}"
+
 #: src/chat/thread.tsx
 msgid "Reading {path}"
 msgstr "{path} wird gelesen"
@@ -21513,12 +21756,16 @@ msgid "Reading a skill"
 msgstr "Ein Skill wird gelesen"
 
 #: src/chat/thread.tsx
+msgid "Reading a web page"
+msgstr "Eine Webseite wird gelesen"
+
+#: src/chat/thread.tsx
 msgid "Reading files, each by itself"
 msgstr "Liest Dateien, jede einzeln"
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."
-msgstr "Das Lesen ist wiederholt fehlgeschlagen, deshalb kommt von dort vorerst nichts Neues ins Brain. Grasp versucht es weiter; wenn es nicht wiederkommt, prüfen Sie die Verbindung."
+msgstr "Das Lesen ist wiederholt fehlgeschlagen, deshalb kommt von dort vorerst nichts Neues ins Gehirn. Grasp versucht es weiter; wenn es nicht wiederkommt, prüfen Sie die Verbindung."
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection."
@@ -21527,6 +21774,10 @@ msgstr "Das Lesen ist wiederholt fehlgeschlagen, deshalb starten Ihre Auslöser 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Reading the instructions…"
 msgstr "Anleitung wird gelesen…"
+
+#: src/chat/thread.tsx
+msgid "Reading the last answer"
+msgstr "Letzte Antwort wird gelesen"
 
 #: src/connections/sync-places.tsx
 msgid "Reading the places"
@@ -21617,6 +21868,10 @@ msgstr "Sofort einsatzbereit, keine Einrichtung nötig."
 #: src/teammates/desk.tsx
 msgid "Ready to check: {subject}"
 msgstr "Bereit zur Prüfung: {subject}"
+
+#: src/teammates/soul-cards.tsx
+msgid "Ready-made Souls"
+msgstr "Fertige Souls"
 
 #: src/chat/answer-steps.tsx
 msgid "Reasoning"
@@ -22324,6 +22579,7 @@ msgctxt "a sample answer in a test"
 msgid "Reply received"
 msgstr "Antwort eingegangen"
 
+#: src/chat/reply-draft.tsx
 #: src/teammates/on-its-way.tsx
 #: src/teammates/work.tsx
 msgid "Reply to {whom}"
@@ -22383,7 +22639,7 @@ msgstr "Zugriff auf {providerLabel} angefordert"
 #: src/apps/resource-bindings.tsx
 #: src/apps/unbound-resources-banner.tsx
 msgid "Requested access to the Brain"
-msgstr "Zugriff auf das Brain angefordert"
+msgstr "Zugriff auf das Gehirn angefordert"
 
 #: src/connections/requested-apps.tsx
 msgid "Requested apps"
@@ -22621,7 +22877,7 @@ msgstr "Einen Unternehmens-Skill außer Dienst gestellt"
 
 #: src/activity/audit-words.ts
 msgid "Retired a memory in the Brain"
-msgstr "Eine Erinnerung im Brain ausgemustert"
+msgstr "Eine Erinnerung im Gehirn ausgemustert"
 
 #: src/activity/audit-words.ts
 msgid "Retired an approval of packages a later one replaced"
@@ -22682,6 +22938,10 @@ msgstr "Marketingergebnisse auswerten und Berichte erstellen"
 #: src/connections/descriptions.ts
 msgid "Review recorded meetings and their summaries"
 msgstr "Aufgezeichnete Besprechungen und ihre Zusammenfassungen ansehen"
+
+#: src/teammates/ready.ts
+msgid "Review replies"
+msgstr "Antworten auf Bewertungen"
 
 #: src/chat/use-creation-chat.ts
 msgid "Review the plan in chat."
@@ -23126,6 +23386,7 @@ msgstr "Ausführungen"
 
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.index.tsx
+#: src/teammates/routines.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs.tsx
 msgid "Runs"
@@ -23393,7 +23654,7 @@ msgstr "Einen Entwurf gespeichert"
 
 #: src/activity/audit-words.ts
 msgid "Saved a memory in the Brain"
-msgstr "Eine Erinnerung im Brain gespeichert"
+msgstr "Eine Erinnerung im Gehirn gespeichert"
 
 #: src/activity/audit-words.ts
 msgid "Saved a Soul’s playbook"
@@ -24679,10 +24940,6 @@ msgctxt "Google's spreadsheets, a group of tools"
 msgid "Sheets"
 msgstr "Tabellen"
 
-#: src/teammates/creator.tsx
-msgid "Short and friendly"
-msgstr "Kurz und freundlich"
-
 #: src/connections/descriptions.ts
 msgid "Shorten links and see their clicks"
 msgstr "Links kürzen und Klicks auswerten"
@@ -24690,6 +24947,10 @@ msgstr "Links kürzen und Klicks auswerten"
 #: src/home/home-rewrite-strip.tsx
 msgid "Shorter"
 msgstr "Kürzer"
+
+#: src/teammates/lesson.tsx
+msgid "Should {name} always do this?"
+msgstr "Soll {name} das immer so machen?"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
@@ -24710,6 +24971,7 @@ msgctxt "shows a hidden opportunity again for every admin, named for it"
 msgid "Show again: “{title}”"
 msgstr "Wieder anzeigen: „{title}“"
 
+#: src/chat/long-words.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
@@ -24789,6 +25051,7 @@ msgstr "Schlüssel anzeigen"
 
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
+#: src/chat/long-words.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
@@ -24802,6 +25065,10 @@ msgstr "Weniger anzeigen"
 #: src/home/home-preferences-dialog.tsx
 msgid "Show me"
 msgstr "Anzeigen"
+
+#: src/chat/chat-body.tsx
+msgid "Show me what you’d write to my last three mails that are for you"
+msgstr "Zeig mir, was du auf meine letzten drei Mails schreiben würdest, die für dich sind"
 
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
@@ -25247,6 +25514,10 @@ msgstr "Einige Ereignisse dort passten nicht zu dem, was der Konnektor der Verbi
 #: src/home/home-greeting.tsx
 msgid "Some items may be missing."
 msgstr "Einige Einträge fehlen möglicherweise."
+
+#: src/teammates/soul-page.tsx
+msgid "Some lines are still empty. <0>Fill in what you know.</0>"
+msgstr "Einige Zeilen sind noch leer. <0>Tragen Sie ein, was Sie wissen.</0>"
 
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -25764,6 +26035,10 @@ msgstr "Neu beginnen"
 msgid "Start the run"
 msgstr "Ausführung starten"
 
+#: src/chat/chat-body.tsx
+msgid "Start with"
+msgstr "Beginnen mit"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "starts building an opportunity in chat, named for it"
 msgid "Start: “{title}”"
@@ -25804,7 +26079,7 @@ msgstr "Begonnen zu verfolgen, was sich bei einer Verbindung ändert"
 
 #: src/activity/audit-words.ts
 msgid "Started handing something over to the Brain"
-msgstr "Begonnen, etwas an das Brain zu übergeben"
+msgstr "Begonnen, etwas an das Gehirn zu übergeben"
 
 #: src/activity/audit-words.ts
 msgid "Started testing a workflow on one item"
@@ -25993,6 +26268,10 @@ msgstr "Fehlt noch, bevor er laufen kann: {names}."
 msgid "Still open"
 msgstr "Noch offen"
 
+#: src/home/home-mail-body.tsx
+msgid "Still open: {ask}"
+msgstr "Noch offen: {ask}"
+
 #: src/brain/interview-teams.tsx
 msgid "Still to talk"
 msgstr "Müssen noch sprechen"
@@ -26111,7 +26390,7 @@ msgstr "Eine App nicht mehr als Blueprint angeboten"
 
 #: src/activity/audit-words.ts
 msgid "Stopped the Brain using someone's workflow results, as they lost the workflow"
-msgstr "Die Workflow-Ergebnisse einer Person im Brain nicht mehr verwendet, da sie den Workflow verloren hat"
+msgstr "Die Workflow-Ergebnisse einer Person im Gehirn nicht mehr verwendet, da sie den Workflow verloren hat"
 
 #: src/connections/app/words.ts
 msgctxt "state of one app"
@@ -26280,6 +26559,10 @@ msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Supplier"
 msgstr "Lieferant"
 
+#: src/teammates/ready.ts
+msgid "Supplier delivery dates"
+msgstr "Liefertermine"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Supplies"
@@ -26386,7 +26669,7 @@ msgstr "Wird gewechselt"
 
 #: src/activity/audit-words.ts
 msgid "Synced a connected system into the Brain"
-msgstr "Ein verbundenes System ins Brain synchronisiert"
+msgstr "Ein verbundenes System ins Gehirn synchronisiert"
 
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
@@ -26677,6 +26960,10 @@ msgstr "Sag es Stephen"
 #: src/apps/app-access-requests.tsx
 msgid "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
 msgstr "Unterscheidet diesen Zugriff von den anderen Zugriffen der App. Großbuchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben, etwa CRM."
+
+#: src/teammates/ready.ts
+msgid "Tenders"
+msgstr "Ausschreibungen"
 
 #: src/brain/memory-words.tsx
 msgctxt "a kind of thing the Brain remembers, as one"
@@ -26977,6 +27264,10 @@ msgstr "Die Schulungsfolien helfen auch"
 msgid "That way of signing in isn't set up here."
 msgstr "Diese Anmeldemethode ist hier nicht eingerichtet."
 
+#: src/teammates/creator.tsx
+msgid "That’s a whole sentence. Just a name is enough."
+msgstr "Das ist ein ganzer Satz. Ein Name reicht."
+
 #: src/onboarding/waiting-for-go.tsx
 msgid "That’s everything I need from you for now. I’ll let you know when you can start using Grasp."
 msgstr "Das ist alles, was ich im Moment von Ihnen brauche. Ich gebe Ihnen Bescheid, wenn Sie mit Grasp loslegen können."
@@ -27264,12 +27555,12 @@ msgstr "Der beste Teil seines Abschnitts"
 
 #: src/apps/unbound-resources-banner.tsx
 msgid "the Brain"
-msgstr "das Brain"
+msgstr "das Gehirn"
 
 #: src/workflows/publish-facts.tsx
 msgctxt "what a workflow uses"
 msgid "the Brain"
-msgstr "das Brain"
+msgstr "das Gehirn"
 
 #: src/apps/draft-changes.tsx
 #: src/teammates/sources.tsx
@@ -27278,27 +27569,27 @@ msgstr "Das Gehirn"
 
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
-msgstr "Das Brain hat aus dieser Version noch nichts gelernt."
+msgstr "Das Gehirn hat aus dieser Version noch nichts gelernt."
 
 #: src/error-words.ts
 msgid "The Brain is being restored and can't take anything new right now. Try again in a few minutes."
-msgstr "Das Brain wird gerade wiederhergestellt und kann nichts Neues aufnehmen. Versuchen Sie es in ein paar Minuten erneut."
+msgstr "Das Gehirn wird gerade wiederhergestellt und kann nichts Neues aufnehmen. Versuchen Sie es in ein paar Minuten erneut."
 
 #: src/error-words.ts
 msgid "The Brain is being restored from an export. Try again once that's finished."
-msgstr "Das Brain wird gerade aus einem Export wiederhergestellt. Versuchen Sie es erneut, wenn das abgeschlossen ist."
+msgstr "Das Gehirn wird gerade aus einem Export wiederhergestellt. Versuchen Sie es erneut, wenn das abgeschlossen ist."
 
 #: src/error-words.ts
 msgid "The Brain is still erasing what it kept from this connection. Choose who can use it once that's finished."
-msgstr "Das Brain löscht noch, was es von dieser Verbindung aufbewahrt hat. Wählen Sie aus, wer sie nutzen kann, sobald das abgeschlossen ist."
+msgstr "Das Gehirn löscht noch, was es von dieser Verbindung aufbewahrt hat. Wählen Sie aus, wer sie nutzen kann, sobald das abgeschlossen ist."
 
 #: src/brain/own-export.tsx
 msgid "The Brain keeps nothing that only you may read yet, so your export holds nothing."
-msgstr "Das Brain bewahrt noch nichts auf, was nur Sie lesen dürfen, daher enthält Ihr Export nichts."
+msgstr "Das Gehirn bewahrt noch nichts auf, was nur Sie lesen dürfen, daher enthält Ihr Export nichts."
 
 #: src/brain/sources-page.tsx
 msgid "The Brain keeps what agents read through these connections an admin shared, for the people the admin chose. It is what each system said when it was read, not kept up to date."
-msgstr "Das Brain speichert, was Agenten über diese Verbindungen lesen, die ein Admin geteilt hat, für die Personen, die der Admin gewählt hat. Es ist, was das jeweilige System beim Lesen sagte, und wird nicht aktuell gehalten."
+msgstr "Das Gehirn speichert, was Agenten über diese Verbindungen lesen, die ein Admin geteilt hat, für die Personen, die der Admin gewählt hat. Es ist, was das jeweilige System beim Lesen sagte, und wird nicht aktuell gehalten."
 
 #: src/brain/sources-page.tsx
 msgid "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
@@ -27306,15 +27597,15 @@ msgstr "Das Gehirn behält möglicherweise nur für Sie einen Teil dessen, was e
 
 #: src/activity/audit-words.ts
 msgid "The Brain refused something handed over to it"
-msgstr "Das Brain hat etwas abgelehnt, das ihm übergeben wurde"
+msgstr "Das Gehirn hat etwas abgelehnt, das ihm übergeben wurde"
 
 #: src/home/home-item-text.ts
 msgid "The Brain stopped syncing {name}"
-msgstr "Das Brain synchronisiert {name} nicht mehr"
+msgstr "Das Gehirn synchronisiert {name} nicht mehr"
 
 #: src/home/home-item-text.ts
 msgid "The Brain stopped syncing a connection"
-msgstr "Das Brain synchronisiert eine Verbindung nicht mehr"
+msgstr "Das Gehirn synchronisiert eine Verbindung nicht mehr"
 
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
@@ -27570,10 +27861,6 @@ msgstr "Der E-Mail-Auslöser muss freigegeben werden."
 #: src/binding-approvals.tsx
 msgid "The events its contract admits"
 msgstr "Die Ereignisse, die sein Vertrag zulässt"
-
-#: src/teammates/composer.tsx
-msgid "The existing request"
-msgstr "Die bestehende Anfrage"
 
 #: src/workflows/insert-data.tsx
 msgid "The failure caught"
@@ -27845,7 +28132,7 @@ msgstr "Der Anbieter hat keinen Grund genannt."
 
 #: src/home/home-item-details.ts
 msgid "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
-msgstr "Der Anbieter hat den Zugriff verweigert, deshalb kommt von dort nichts Neues ins Brain. Melden Sie sich erneut bei der Verbindung an oder bitten Sie die Person, die sie verwaltet, den Zugriff wiederherzustellen. Grasp fragt einmal täglich erneut nach."
+msgstr "Der Anbieter hat den Zugriff verweigert, deshalb kommt von dort nichts Neues ins Gehirn. Melden Sie sich erneut bei der Verbindung an oder bitten Sie die Person, die sie verwaltet, den Zugriff wiederherzustellen. Grasp fragt einmal täglich erneut nach."
 
 #: src/home/home-item-details.ts
 msgid "The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
@@ -27886,7 +28173,7 @@ msgstr "Der Rest des Teams bekommt seine Links, sobald die Leitung gesprochen ha
 
 #: src/error-words.ts
 msgid "The restore didn't start because Grasp couldn't prepare the Brain. Try again in a few minutes."
-msgstr "Die Wiederherstellung wurde nicht gestartet, weil Grasp das Brain nicht vorbereiten konnte. Versuchen Sie es in ein paar Minuten erneut."
+msgstr "Die Wiederherstellung wurde nicht gestartet, weil Grasp das Gehirn nicht vorbereiten konnte. Versuchen Sie es in ein paar Minuten erneut."
 
 #: ../research/client/info.tsx
 msgid "The results"
@@ -27966,7 +28253,7 @@ msgstr "Der Dienst hat geändert, wie er mit Grasp kommuniziert, deshalb wurde n
 
 #: src/home/home-item-details.ts
 msgid "The service couldn't reliably tell Grasp what changed, so nothing new from there reaches the Brain for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
-msgstr "Der Dienst konnte Grasp nicht zuverlässig sagen, was sich geändert hat, deshalb kommt von dort vorerst nichts Neues ins Brain. Grasp versucht es einmal am Tag erneut. Erneutes Verbinden ändert daran nichts. Wenn es nicht wiederkommt, wenden Sie sich an den Grasp-Support."
+msgstr "Der Dienst konnte Grasp nicht zuverlässig sagen, was sich geändert hat, deshalb kommt von dort vorerst nichts Neues ins Gehirn. Grasp versucht es einmal am Tag erneut. Erneutes Verbinden ändert daran nichts. Wenn es nicht wiederkommt, wenden Sie sich an den Grasp-Support."
 
 #: src/home/home-item-details.ts
 msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
@@ -28624,7 +28911,7 @@ msgstr "Diese App kann dies erst verwenden, wenn der Zugriff genehmigt wurde."
 
 #: src/error-words.ts
 msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
-msgstr "Diese App kann nicht ins Brain schreiben: Sie kann Daten enthalten, die nicht alle im Unternehmen sehen dürfen oder die von Personen außerhalb des Unternehmens stammen, und alle im Unternehmen lesen das Brain. Um ins Brain zu schreiben, verwenden Sie eine App, die beides nicht enthält."
+msgstr "Diese App kann nicht ins Gehirn schreiben: Sie kann Daten enthalten, die nicht alle im Unternehmen sehen dürfen oder die von Personen außerhalb des Unternehmens stammen, und alle im Unternehmen lesen das Gehirn. Um ins Gehirn zu schreiben, verwenden Sie eine App, die beides nicht enthält."
 
 #: src/error-words.ts
 msgid "This App changed since you opened it. Reload the page."
@@ -28739,7 +29026,7 @@ msgstr "Diese App hatte ein Problem. Versuchen Sie es erneut, und wenn es wieder
 
 #: src/error-words.ts
 msgid "This App reads company data, from a connection or the Brain, so it can't be shared with a guest."
-msgstr "Diese App liest Unternehmensdaten aus einer Verbindung oder dem Brain, daher kann sie nicht mit einem Gast geteilt werden."
+msgstr "Diese App liest Unternehmensdaten aus einer Verbindung oder dem Gehirn, daher kann sie nicht mit einem Gast geteilt werden."
 
 #: src/error-words.ts
 msgid "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again."
@@ -29000,6 +29287,10 @@ msgstr "Das kostet Ihr Unternehmen Geld."
 msgid "This couldn't be exported. Try again."
 msgstr "Das konnte nicht exportiert werden. Versuchen Sie es noch einmal."
 
+#: src/teammates/fact-notes.ts
+msgid "This couldn’t be looked up in your apps. Are the facts right?"
+msgstr "Das konnte in deinen Apps nicht nachgeschlagen werden. Stimmen die Fakten?"
+
 #: src/teammates/pages.tsx
 msgid "This couldn’t be read just now."
 msgstr "Das konnte gerade nicht gelesen werden."
@@ -29120,7 +29411,7 @@ msgstr "Dieses Ereignis hat nichts weiter erfasst."
 
 #: src/error-words.ts
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
-msgstr "Dieser Export kann hier nicht wiederhergestellt werden. Eine Wiederherstellung braucht ein leeres Brain, einen Export dieses Unternehmens und keine andere laufende Wiederherstellung."
+msgstr "Dieser Export kann hier nicht wiederhergestellt werden. Eine Wiederherstellung braucht ein leeres Gehirn, einen Export dieses Unternehmens und keine andere laufende Wiederherstellung."
 
 #: src/chat/asked-questions-card.tsx
 #: src/chat/secret-request-card.tsx
@@ -29255,7 +29546,7 @@ msgstr "Das ist meine Antwort bisher:"
 
 #: src/error-words.ts
 msgid "This is no longer in the Brain."
-msgstr "Das ist nicht mehr im Brain."
+msgstr "Das ist nicht mehr im Gehirn."
 
 #: src/error-words.ts
 msgid "This is no longer waiting for you: it was already answered, or it expired."
@@ -29387,6 +29678,10 @@ msgstr "Diese Mail kann nicht von Home aus beantwortet werden. Antworten Sie in 
 msgid "This may have been sent."
 msgstr "Das wurde vielleicht gesendet."
 
+#: src/teammates/checking.tsx
+msgid "This may not need an answer. {noReplyReason}"
+msgstr "Das braucht vielleicht keine Antwort. {noReplyReason}"
+
 #: src/connections/connector-form.tsx
 #: src/error-words.ts
 msgid "This MCP server is already added."
@@ -29426,8 +29721,8 @@ msgid "This month’s Grasp AI limit of {limit} is already reached. Requests usi
 msgstr "Das Limit von {limit} für Grasp AI ist für diesen Monat bereits erreicht. Anfragen über Grasp AI werden erst nächsten Monat wieder verarbeitet."
 
 #: src/error-words.ts
-msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
-msgstr "Dieser Name wird noch von einem anderen Workflow, einem Auslöser, einer App oder einer nicht abgeschlossenen Ausführung verwendet. Sie können ihn freigeben, sobald ihn nichts mehr nutzt."
+msgid "This name is still used by a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
+msgstr "Dieser Name wird noch von einem Auslöser, einer App oder einer nicht abgeschlossenen Ausführung verwendet. Sie können ihn freigeben, sobald ihn nichts mehr nutzt."
 
 #: src/brain/opportunities-page.tsx
 msgid "This needs {systems}."
@@ -29539,7 +29834,7 @@ msgstr "Damit löschst du dein Interview einschließlich Aufnahme, Transkript, F
 
 #: src/apps/app-data-confirmation.tsx
 msgid "This permanently erases the removed App’s records, their files and what its code remembered in the Brain. The audit trail stays."
-msgstr "Alle Datensätze der entfernten App, die zugehörigen Dateien und alles, was der Code der App im Brain gespeichert hat, werden endgültig gelöscht. Das Prüfprotokoll bleibt erhalten."
+msgstr "Alle Datensätze der entfernten App, die zugehörigen Dateien und alles, was der Code der App im Gehirn gespeichert hat, werden endgültig gelöscht. Das Prüfprotokoll bleibt erhalten."
 
 #: src/error-words.ts
 msgid "This person is no longer on the list."
@@ -29629,7 +29924,7 @@ msgstr "Diese Forschung nimmt jedes Interview auf, deshalb ist das Interview pau
 
 #: src/brain/run-bookmark.tsx
 msgid "This result can't be saved in Brain right now. After a run ends, it can take a moment to get there."
-msgstr "Dieses Ergebnis kann gerade nicht in Brain gespeichert werden. Nach dem Ende einer Ausführung kann es einen Moment dauern, bis es dort ankommt."
+msgstr "Dieses Ergebnis kann gerade nicht im Gehirn gespeichert werden. Nach dem Ende einer Ausführung kann es einen Moment dauern, bis es dort ankommt."
 
 #: src/error-words.ts
 msgid "This routine changed in the meantime. Decline this, and ask again."
@@ -29784,6 +30079,10 @@ msgstr "Diese Einrichtung ist beendet. Öffne einen neuen Chat."
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
 msgstr "Diese Freigabe wurde zurückgezogen oder ersetzt. Teilen Sie es erneut, wenn Sie das weiterhin möchten."
 
+#: src/error-words.ts
+msgid "This skill can't look things up with this workflow. It has to be live in the version the skill names, only read from your apps, take an address and answer with records."
+msgstr "Dieser Skill kann mit diesem Workflow nichts nachschlagen. Der Workflow muss in der Version live sein, die der Skill nennt, nur aus Ihren Apps lesen, eine Adresse annehmen und mit Datensätzen antworten."
+
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/app/skills.tsx
 msgid "This skill has no instructions yet."
@@ -29792,6 +30091,10 @@ msgstr "Dieser Skill hat noch keine Anleitung."
 #: src/error-words.ts
 msgid "This skill or version no longer exists."
 msgstr "Diesen Skill oder diese Version gibt es nicht mehr."
+
+#: src/error-words.ts
+msgid "This skill's workflow found something for an address that nobody has. It may only answer with what belongs to exactly the address it is given."
+msgstr "Der Workflow dieses Skills hat etwas zu einer Adresse gefunden, die niemand hat. Er darf nur mit dem antworten, was genau zu der angegebenen Adresse gehört."
 
 #: src/workflows/soul-picker.tsx
 msgid "This Soul doesn't take work now. Choose another."
@@ -29816,6 +30119,10 @@ msgstr "Dieser Soul ist pausiert. Wecke ihn zuerst auf."
 #: src/home/home-item-details.ts
 msgid "This Soul isn’t here any more."
 msgstr "Diesen Soul gibt es hier nicht mehr."
+
+#: src/error-words.ts
+msgid "This Soul keeps enough about this person already. Forget something first."
+msgstr "Dieser Soul merkt sich schon genug über diese Person. Lass ihn zuerst etwas vergessen."
 
 #: src/error-words.ts
 msgid "This Soul may not write to people outside the company."
@@ -29908,7 +30215,7 @@ msgstr "Dieser Test würde zu lange warten und wurde gestoppt. Verkürzen Sie di
 
 #: src/error-words.ts
 msgid "This text is too long for the Brain. Split it into smaller parts."
-msgstr "Dieser Text ist zu lang für das Brain. Teilen Sie ihn in kleinere Teile auf."
+msgstr "Dieser Text ist zu lang für das Gehirn. Teilen Sie ihn in kleinere Teile auf."
 
 #: src/teammates/draft-words.ts
 msgid "This text isn’t shown to you, as you can’t read what it was written from now."
@@ -30034,7 +30341,7 @@ msgstr "Das wurde abgebrochen, bevor es fertig war. Änderungen bis dahin bleibe
 
 #: src/error-words.ts
 msgid "This was erased from the Brain and can't be added again."
-msgstr "Das wurde aus dem Brain gelöscht und kann nicht erneut hinzugefügt werden."
+msgstr "Das wurde aus dem Gehirn gelöscht und kann nicht erneut hinzugefügt werden."
 
 #: src/workflows/trigger-add.tsx
 msgid "This was filled in for you. Check it before you set it up."
@@ -30042,7 +30349,7 @@ msgstr "Dies wurde für Sie ausgefüllt. Prüfen Sie es, bevor Sie es einrichten
 
 #: src/error-words.ts
 msgid "This was removed from the Brain, so it can't be added again."
-msgstr "Das wurde aus dem Brain entfernt, deshalb kann es nicht erneut hinzugefügt werden."
+msgstr "Das wurde aus dem Gehirn entfernt, deshalb kann es nicht erneut hinzugefügt werden."
 
 #: src/inbox/conflict-detail.tsx
 msgid "This was settled or changed elsewhere."
@@ -30074,7 +30381,7 @@ msgstr "Der Name dieser Website enthält Buchstaben außerhalb von a bis z und i
 
 #: src/error-words.ts
 msgid "This work is no longer in the Brain."
-msgstr "Diese Arbeit ist nicht mehr im Brain."
+msgstr "Diese Arbeit ist nicht mehr im Gehirn."
 
 #: src/workflows/insert-data.tsx
 msgid "This workflow"
@@ -30085,8 +30392,8 @@ msgid "This workflow asks: {names}"
 msgstr "Dieser Workflow fragt: {names}"
 
 #: src/error-words.ts
-msgid "This workflow can't be deleted: another workflow or a trigger still uses it."
-msgstr "Dieser Workflow kann nicht gelöscht werden: Ein anderer Workflow oder ein Auslöser nutzt ihn noch."
+msgid "This workflow can't be deleted: a trigger, an App or a run still uses it."
+msgstr "Dieser Workflow kann nicht gelöscht werden: Ein Auslöser, eine App oder eine Ausführung nutzt ihn noch."
 
 #: src/error-words.ts
 msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › What it may use."
@@ -30246,6 +30553,7 @@ msgstr "Bis"
 #: src/home/home-held-write-body.tsx
 #: src/home/home-mail-envelope.tsx
 #: src/teammates/composer.tsx
+#: src/teammates/send-lines.tsx
 #: src/workflows/step-inspector.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -30280,6 +30588,7 @@ msgstr "An {name}"
 msgid "To add something by voice, first agree to US processing."
 msgstr "Um noch etwas einzusprechen, stimme zuerst der Verarbeitung deiner Stimme in den USA zu."
 
+#: src/home/home-card.tsx
 #: src/teammates/draft-words.ts
 msgid "To check"
 msgstr "Zu prüfen"
@@ -30442,7 +30751,7 @@ msgstr "Einen Workflow von einer App gelöst"
 
 #: src/activity/audit-words.ts
 msgid "Took away an answer to the Brain's question"
-msgstr "Eine Antwort auf eine Frage des Brain entfernt"
+msgstr "Eine Antwort auf eine Frage des Gehirns entfernt"
 
 #: src/activity/audit-words.ts
 msgid "Took back an App's reach of a resource"
@@ -30667,6 +30976,7 @@ msgstr "Versuchen Sie es mit einem kleineren PDF mit auswählbarem Text oder ver
 #: src/chat/connect-ai-provider.tsx
 #: src/chat/mention-panel.tsx
 #: src/chat/models-unavailable.tsx
+#: src/chat/note-card.tsx
 #: src/chat/thread.tsx
 #: src/connections/connection-tools.tsx
 #: src/connections/sync-places.tsx
@@ -30717,6 +31027,10 @@ msgstr "Beispiel ausprobieren: {example}"
 msgid "Try another role"
 msgstr "Probier eine andere Rolle"
 
+#: src/teammates/creator.tsx
+msgid "Try calling that across the office. What’s a real name for it?"
+msgstr "Ruf das mal durchs Büro. Wie soll dein Soul wirklich heißen?"
+
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/app/stephen-perch.tsx
 msgid "Try in chat"
@@ -30725,6 +31039,10 @@ msgstr "Im Chat ausprobieren"
 #: src/chat/plan-card.tsx
 msgid "Try it first. Share it when it's ready."
 msgstr "Probieren Sie es zuerst aus. Teilen Sie es, wenn es fertig ist."
+
+#: src/teammates/routines.tsx
+msgid "Try it now"
+msgstr "Jetzt ausprobieren"
 
 #: src/workflows/test-draft.tsx
 msgid "Try no answer"
@@ -30843,9 +31161,9 @@ msgstr "Zwei Felder heißen {name}: Gib jedem einen eigenen Namen."
 msgid "Two or more dotted lower-case words, like invoice.rejected."
 msgstr "Zwei oder mehr durch Punkte getrennte kleingeschriebene Wörter, etwa invoice.rejected."
 
-#: src/teammates/checking.tsx
-msgid "Two sources disagree. Check which one is right."
-msgstr "Zwei Quellen widersprechen sich. Prüfe, welche stimmt."
+#: src/teammates/fact-notes.ts
+msgid "Two sources disagree. Which one is right?"
+msgstr "Zwei Quellen widersprechen sich. Welche stimmt?"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
@@ -30939,12 +31257,14 @@ msgid "Under your earlier agreement, you can also delete just the audio. This en
 msgstr "Laut deiner früheren Vereinbarung kannst du auch nur die Aufnahme löschen. Damit endet dein Interview endgültig. Das Transkript bleibt bis zur Löschung oder bis zum Ablauf der Aufbewahrungsfrist erhalten."
 
 #: src/brain/memory-document.tsx
+#: src/chat/note-card.tsx
 #: src/chat/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/workspace-name.tsx
 #: src/teammates/draft-body.tsx
 #: src/teammates/going.tsx
+#: src/teammates/lesson.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Undo"
 msgstr "Rückgängig"
@@ -31186,7 +31506,7 @@ msgstr "Laden Sie Ihre Mitarbeiterliste hoch"
 
 #: src/activity/audit-words.ts
 msgid "Uploaded a file into the Brain"
-msgstr "Hat eine Datei ins Brain hochgeladen"
+msgstr "Hat eine Datei ins Gehirn hochgeladen"
 
 #: src/brain/sources-page.tsx
 msgid "Uploaded by {uploaderName}, {uploaded}"
@@ -31220,10 +31540,6 @@ msgstr "Dringend"
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."
 msgstr "URLs, die externe Systeme aufrufen, um Workflows zu starten."
-
-#: src/teammates/composer.tsx
-msgid "Use {again} again"
-msgstr "{again} wieder verwenden"
 
 #: src/workflows/binding-purposes.ts
 msgid "Use {app}"
@@ -31551,11 +31867,11 @@ msgstr "Version {version}"
 
 #: src/home/home-item-details.ts
 msgid "Version {version} of {name} is live, but its actions can't use what they declare until an admin approves what each reaches: each model and connection, and the Brain."
-msgstr "Version {version} von {name} ist live, aber ihre Aktionen können nicht nutzen, was sie deklarieren, bis ein Admin freigibt, worauf jede zugreift: jedes Modell und jede Verbindung, und das Brain."
+msgstr "Version {version} von {name} ist live, aber ihre Aktionen können nicht nutzen, was sie deklarieren, bis ein Admin freigibt, worauf jede zugreift: jedes Modell und jede Verbindung, und das Gehirn."
 
 #: src/home/home-item-details.ts
 msgid "Version {version} of {name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain."
-msgstr "Version {version} von {name} ist live, aber nichts startet sie, bis ein Admin freigibt, worauf sie zugreift: jedes Modell und jede Verbindung, die sie aufruft, und das Brain."
+msgstr "Version {version} von {name} ist live, aber nichts startet sie, bis ein Admin freigibt, worauf sie zugreift: jedes Modell und jede Verbindung, die sie aufruft, und das Gehirn."
 
 #: src/brain/sources-page.tsx
 msgid "Version {version}, added {added}"
@@ -31607,7 +31923,7 @@ msgstr "Im Vollbild ansehen"
 
 #: src/brain/run-bookmark.tsx
 msgid "View in Brain"
-msgstr "In Brain ansehen"
+msgstr "Im Gehirn ansehen"
 
 #: src/drafts/publish-popover.tsx
 msgid "View live app"
@@ -31737,6 +32053,11 @@ msgstr "Auf E-Mail-Antworten warten"
 #: src/workflows/binding-purposes.ts
 msgid "Wait for something to happen"
 msgstr "Warten, bis etwas passiert"
+
+#: src/teammates/checking.tsx
+#: src/teammates/mailing.tsx
+msgid "Wait for the answer to your last message. It may change this reply."
+msgstr "Warten Sie auf die Antwort auf Ihre letzte Nachricht. Dieser Entwurf kann sich noch ändern."
 
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
@@ -31932,10 +32253,6 @@ msgstr "„{title}“ Schritt für Schritt erklären."
 msgid "Wants to share it with {name}"
 msgstr "Möchte ihn mit {name} teilen"
 
-#: src/teammates/creator.tsx
-msgid "Warm, with a little humour"
-msgstr "Herzlich, mit etwas Humor"
-
 #: src/home/home-rewrite-strip.tsx
 msgid "Warmer"
 msgstr "Herzlicher"
@@ -31973,7 +32290,7 @@ msgstr "Durfte kein Mitglied zu einer App hinzufügen"
 
 #: src/activity/audit-words.ts
 msgid "Was refused an upload into the Brain, or its removal"
-msgstr "Ein Upload ins Brain oder dessen Entfernung wurde verweigert"
+msgstr "Ein Upload ins Gehirn oder dessen Entfernung wurde verweigert"
 
 #: src/activity/audit-words.ts
 msgid "Was refused approving packages that couldn't be checked"
@@ -32150,6 +32467,10 @@ msgstr "Werktags"
 msgid "Weekdays at {time}"
 msgstr "Werktags um {time}"
 
+#: src/teammates/ready.ts
+msgid "Weekly report"
+msgstr "Wochenbericht"
+
 #. Shown while Grasp compares things the person named.
 #: src/chat/working-words.tsx
 msgid "Weighing the differences"
@@ -32166,6 +32487,10 @@ msgstr "Willkommen zurück. {question}"
 #: src/interview/words.ts
 msgid "Welcome back. Ready to continue?"
 msgstr "Willkommen zurück. Wollen wir weitermachen?"
+
+#: src/teammates/ready.ts
+msgid "Welcoming new customers"
+msgstr "Neue Kunden begrüßen"
 
 #: src/workflows/today-lanes.tsx
 msgid "went to people"
@@ -32186,6 +32511,10 @@ msgstr "Was {name} schon weiß"
 #: src/teammates/soul-page.tsx
 msgid "What {name} can do"
 msgstr "Was {name} kann"
+
+#: src/chat/note-card.tsx
+msgid "What {name} keeps about {address}"
+msgstr "Was sich {name} über {address} merkt"
 
 #: src/drafts/draft-history.tsx
 msgid "What <0/> changed"
@@ -32227,6 +32556,10 @@ msgstr "Was hereinkam"
 msgid "What came of it can't be shown: it's no longer kept, or you don't have access to everything this workflow used."
 msgstr "Das Ergebnis kann nicht angezeigt werden: Es ist nicht mehr gespeichert, oder Sie haben nicht auf alles Zugriff, was dieser Workflow verwendet hat."
 
+#: src/chat/chat-body.tsx
+msgid "What can you do for me?"
+msgstr "Was kannst du für mich tun?"
+
 #: src/connections/connector-prompts.ts
 msgid "What changed most in our numbers this week, and why might that be?"
 msgstr "Was hat sich diese Woche in unseren Zahlen am stärksten verändert, und woran könnte das liegen?"
@@ -32261,7 +32594,7 @@ msgstr "Womit jeder Chat im Unternehmen beginnt. Nur Admins können das ändern.
 
 #: src/binding-approvals.tsx
 msgid "What everyone in the company may read in the Brain, read only"
-msgstr "Was alle im Unternehmen im Brain lesen dürfen, nur lesen"
+msgstr "Was alle im Unternehmen im Gehirn lesen dürfen, nur lesen"
 
 #: src/interview/role.tsx
 msgid "What experience taught you"
@@ -32351,6 +32684,7 @@ msgid "What it can do couldn't be loaded."
 msgstr "Die verfügbaren Aktionen konnten nicht geladen werden."
 
 #: src/teammates/details.tsx
+#: src/teammates/routines.tsx
 msgid "What it does"
 msgstr "Was es macht"
 
@@ -32405,7 +32739,7 @@ msgstr "Was bei dir bleibt"
 
 #: src/teammates/details.tsx
 msgid "What it may do"
-msgstr "Was er tun darf"
+msgstr "Was dieser Soul tun darf"
 
 #: src/workflows/settings-sections.ts
 msgctxt "a workflow's settings row: its apps, connections and files"
@@ -32557,19 +32891,19 @@ msgstr "Was das Gehirn findet"
 
 #: src/settings/erasures.tsx
 msgid "What the Brain keeps that only they may read"
-msgstr "Was das Brain aufbewahrt und nur sie lesen dürfen"
+msgstr "Was das Gehirn aufbewahrt und nur sie lesen dürfen"
 
 #: src/connections/connection-audience.tsx
 msgid "What the Brain kept from {label} is being erased. You can choose who may use it again once that is done."
-msgstr "Was das Brain aus {label} gespeichert hat, wird gerade gelöscht. Sie können wieder wählen, wer die Verbindung nutzen darf, sobald das abgeschlossen ist."
+msgstr "Was das Gehirn aus {label} gespeichert hat, wird gerade gelöscht. Sie können wieder wählen, wer die Verbindung nutzen darf, sobald das abgeschlossen ist."
 
 #: src/settings/erasures.tsx
 msgid "What the Brain learned about them under the address they signed in with, and what they said, where others may read it"
-msgstr "Was das Brain unter der Adresse, mit der sie sich angemeldet haben, über sie gelernt hat und was sie gesagt haben, wo andere es lesen dürfen"
+msgstr "Was das Gehirn unter der Adresse, mit der sie sich angemeldet haben, über sie gelernt hat und was sie gesagt haben, wo andere es lesen dürfen"
 
 #: src/brain/learned-section.tsx
 msgid "What the Brain learned from this version"
-msgstr "Was das Brain aus dieser Version gelernt hat"
+msgstr "Was das Gehirn aus dieser Version gelernt hat"
 
 #: src/brain/memories-page.tsx
 msgid "What the Brain learns from sources and from what you tell it shows here."
@@ -32582,7 +32916,7 @@ msgstr "Aus welchen Quellen das Gehirn lernt und für wen es die jeweilige Quell
 #: src/brain/brain-overview.tsx
 #: src/brain/sources-page.tsx
 msgid "What the Brain remembers"
-msgstr "Was das Brain sich merkt"
+msgstr "Was das Gehirn sich merkt"
 
 #: src/brain/shelf-head.tsx
 msgid "What the Brain remembers, and where sources disagree."
@@ -32705,6 +33039,10 @@ msgstr "das Gesagte"
 msgid "What was said"
 msgstr "Was gesagt wurde"
 
+#: src/chat/note-card.tsx
+msgid "What was said in a chat stays, and can still be used. Deleting that chat removes it there."
+msgstr "Was in einem Chat gesagt wurde, bleibt erhalten und kann weiter verwendet werden. Wird dieser Chat gelöscht, ist es dort weg."
+
 #: src/inbox/outcome-details.tsx
 msgid "What was sent can't be shown right now. Try again in a moment."
 msgstr "Was gesendet wurde, kann gerade nicht angezeigt werden. Versuchen Sie es gleich noch einmal."
@@ -32790,11 +33128,6 @@ msgctxt "a source of the Brain"
 msgid "What your team said"
 msgstr "Was Ihr Team gesagt hat"
 
-#: src/teammates/desk.tsx
-#: src/teammates/profile.tsx
-msgid "What’s the first one?"
-msgstr "Was steht als Erstes an?"
-
 #: src/activity/audit-log.tsx
 msgid "Whatever the filters, a JSON file also lists everyone's calls whose outcome is unknown as it ends, up to 1,000: whose each is, the connection, what it did and when. For only the events the filters match, choose CSV."
 msgstr "Unabhängig von den Filtern listet eine JSON-Datei auch die Aufrufe mit unbekanntem Ergebnis aller zum Ende des Exports auf, bis zu 1.000: wessen Aufruf es ist, die Verbindung, was er getan hat und wann. Für nur die Ereignisse, die zu den Filtern passen, wähle CSV."
@@ -32818,6 +33151,11 @@ msgstr "Wann"
 msgctxt "a workflow step"
 msgid "When"
 msgstr "Wann"
+
+#. A skill of a Soul's own, by the request it is for, in its owner's words: When an order is late.
+#: src/teammates/soul-page.tsx
+msgid "When {when}"
+msgstr "Wenn {when}"
 
 #: src/workflows/trigger-description.ts
 msgid "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
@@ -32851,10 +33189,6 @@ msgstr "Wenn es fehlschlägt"
 msgid "When it goes differently"
 msgstr "Wenn es anders läuft"
 
-#: src/teammates/creator.tsx
-msgid "When it is about money"
-msgstr "Wenn es um Geld geht"
-
 #: src/apps/indexes-view.tsx
 msgid "When it last changed"
 msgstr "Wann er zuletzt geändert wurde"
@@ -32871,14 +33205,6 @@ msgstr "Wann er hinzugefügt wurde"
 #: src/settings/chat-apps-settings.tsx
 msgid "When off, Stephen only answers questions."
 msgstr "Aus: Stephen beantwortet nur Fragen."
-
-#: src/teammates/creator.tsx
-msgid "When somebody is upset"
-msgstr "Wenn jemand verärgert ist"
-
-#: src/teammates/creator.tsx
-msgid "When something is unclear"
-msgstr "Wenn etwas unklar ist"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "When the interview links go out"
@@ -33184,7 +33510,7 @@ msgstr "Wer es lesen darf"
 
 #: src/connections/connection-audience.tsx
 msgid "Who may use {label} in their own chats, be given Apps that use it, and find in the Brain what came from it is decided inside Grasp, not by the permissions in {label}: choose a team if not everyone should have it. Their chats reach everything {label} reaches: to open only part of it, connect an account that reaches only that part, or have each person connect their own. An App's owner and admins can still open Apps that use it, whatever you choose."
-msgstr "Wer {label} in eigenen Chats nutzen, Apps erhalten darf, die es nutzen, und im Brain finden darf, was daraus kam, wird in Grasp entschieden, nicht durch die Berechtigungen in {label}: Wählen Sie ein Team, wenn nicht alle es haben sollen. Deren Chats erreichen alles, was {label} erreicht: Um nur einen Teil davon zu öffnen, verbinden Sie ein Konto, das nur diesen Teil erreicht, oder lassen Sie jede Person ihr eigenes verbinden. Der Eigentümer einer App und Admins können Apps, die es nutzen, unabhängig von Ihrer Wahl weiterhin öffnen."
+msgstr "Wer {label} in eigenen Chats nutzen, Apps erhalten darf, die es nutzen, und im Gehirn finden darf, was daraus kam, wird in Grasp entschieden, nicht durch die Berechtigungen in {label}: Wählen Sie ein Team, wenn nicht alle es haben sollen. Deren Chats erreichen alles, was {label} erreicht: Um nur einen Teil davon zu öffnen, verbinden Sie ein Konto, das nur diesen Teil erreicht, oder lassen Sie jede Person ihr eigenes verbinden. Der Eigentümer einer App und Admins können Apps, die es nutzen, unabhängig von Ihrer Wahl weiterhin öffnen."
 
 #: src/connections/connection-audience.tsx
 msgid "Who may use {label} was changed in the meantime. This is who may use it now: choose again if you still want to change it."
@@ -33683,6 +34009,10 @@ msgstr "Schreibe freundlich und sachlich. Beende E-Mails an Kunden mit „Freund
 msgid "Write it again"
 msgstr "Neu schreiben lassen"
 
+#: src/teammates/open-questions.tsx
+msgid "Write it with this"
+msgstr "Damit neu schreiben"
+
 #: src/connections/descriptions.ts
 msgid "Write marketing content in your brand voice"
 msgstr "Marketingtexte im Stil Ihrer Marke schreiben"
@@ -33738,10 +34068,6 @@ msgstr "Schreibt eine E-Mail, die zuerst jemand prüft."
 msgid "Writes quotes from your prices"
 msgstr "Schreibt Angebote mit deinen Preisen"
 
-#: src/teammates/soul-page.tsx
-msgid "Writes to"
-msgstr "Schreibt an"
-
 #: src/chat/thread.tsx
 msgid "Writing"
 msgstr "Schreibt"
@@ -33763,6 +34089,11 @@ msgstr "Schreibt einen Codeschritt"
 msgid "Writing it down"
 msgstr "Wird aufgeschrieben"
 
+#: src/chat/reply-card.tsx
+#: src/chat/thread.tsx
+msgid "Writing the reply"
+msgstr "Die Antwort wird geschrieben"
+
 #: src/teammates/draft-words.ts
 #: src/teammates/overview.tsx
 msgid "Writing…"
@@ -33781,6 +34112,11 @@ msgstr "Geschrieben"
 msgid "Written as a formula. Grasp can change it for you in the chat."
 msgstr "Als Formel geschrieben. Grasp kann sie im Chat für Sie ändern."
 
+#: src/home/home-mail-parts.tsx
+#: src/home/home-writer.tsx
+msgid "Written by {name}"
+msgstr "Geschrieben von {name}"
+
 #: src/brain/work-knowledge.tsx
 msgid "Written in a document"
 msgstr "In einem Dokument geschrieben"
@@ -33788,6 +34124,10 @@ msgstr "In einem Dokument geschrieben"
 #: src/chat/thread.tsx
 msgid "Wrote {file}"
 msgstr "{file} geschrieben"
+
+#: src/chat/thread.tsx
+msgid "Wrote the reply"
+msgstr "Die Antwort geschrieben"
 
 #: src/activity/audit-words.ts
 msgid "Wrote what a workflow keeps between its runs"
@@ -33845,6 +34185,18 @@ msgctxt "what a workflow input takes"
 msgid "Yes or no, optional"
 msgstr "Ja oder nein, optional"
 
+#: src/teammates/lesson.tsx
+msgid "Yes, always"
+msgstr "Ja, immer"
+
+#: src/chat/note-card.tsx
+msgid "Yes, keep it"
+msgstr "Ja, merken"
+
+#: src/chat/note-card.tsx
+msgid "Yes, take it out"
+msgstr "Ja, streichen"
+
 #: src/interview/words.ts
 msgid "Yes, that’s correct."
 msgstr "Ja, das stimmt."
@@ -33874,7 +34226,6 @@ msgstr "Gestern {time}"
 #: src/connections/app-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/teammates/creator.tsx
-#: src/teammates/soul-page.tsx
 #: src/workflows/runs.tsx
 msgid "You"
 msgstr "Sie"
@@ -33899,6 +34250,11 @@ msgstr "Sie"
 msgctxt "who wrote a message"
 msgid "You"
 msgstr "Sie"
+
+#: src/teammates/soul-page.tsx
+msgctxt "whom a Soul works for"
+msgid "You"
+msgstr "Dich"
 
 #: src/interview/research.tsx
 msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
@@ -33979,7 +34335,7 @@ msgstr "Sie können diese Erinnerung nicht mehr lesen."
 
 #: src/brain/learned-section.tsx
 msgid "You can no longer read what the Brain learned from this version."
-msgstr "Sie können nicht mehr lesen, was das Brain aus dieser Version gelernt hat."
+msgstr "Sie können nicht mehr lesen, was das Gehirn aus dieser Version gelernt hat."
 
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."
@@ -34168,6 +34524,10 @@ msgstr "Sie haben keinen Zugriff mehr auf Grasp."
 #: src/brain/skill-doc-dialog.tsx
 msgid "You requested this procedure in three private chats."
 msgstr "Sie haben in drei privaten Chats um diesen Ablauf gebeten."
+
+#: src/chat/note-card.tsx
+msgid "You said: {quote}"
+msgstr "Du hast gesagt: {quote}"
 
 #. {host} is the web address of the sign-in page, e.g. login.example.com.
 #: src/connections/connect-dialog.tsx
@@ -34417,7 +34777,7 @@ msgstr "Ihre Änderungen wurden nur teilweise veröffentlicht. Veröffentlichen 
 
 #: src/settings/personal-ai.tsx
 msgid "Your chats use Workspace AI. The Brain, apps, workflows, and background tasks always use Workspace AI."
-msgstr "Deine Chats nutzen Workspace-KI. Das Brain, Apps, Workflows und Hintergrundaufgaben nutzen immer Workspace-KI."
+msgstr "Deine Chats nutzen Workspace-KI. Das Gehirn, Apps, Workflows und Hintergrundaufgaben nutzen immer Workspace-KI."
 
 #: src/teammates/overview.tsx
 msgid "Your Chief of Staff"
@@ -34445,9 +34805,13 @@ msgid "your company"
 msgstr "deinem Unternehmen"
 
 #: src/routes/setup.tsx
-#: src/teammates/soul-page.tsx
 msgid "Your company"
 msgstr "Ihr Unternehmen"
+
+#: src/teammates/soul-page.tsx
+msgctxt "on a Soul's page"
+msgid "Your company"
+msgstr "Deine Firma"
 
 #: src/interview/start.tsx
 msgctxt "the person interviewed"
@@ -34661,10 +35025,6 @@ msgstr "Ihr letztes Gespräch wird noch beendet. Versuchen Sie es in einer Minut
 msgid "Your link expires and the lab deletes your interview on {date}."
 msgstr "Am {date} läuft dein Link ab und das Labor löscht dein Interview."
 
-#: src/teammates/soul-apps.tsx
-msgid "Your mail"
-msgstr "Deine Mail"
-
 #: src/teammates/mailing.tsx
 msgid "Your mailbox couldn’t be read just now."
 msgstr "Dein Postfach konnte gerade nicht gelesen werden."
@@ -34749,7 +35109,7 @@ msgstr "Dein Anbieter berechnet deine Chats über dein eigenes Konto. Wenn Meine
 
 #: src/settings/personal-ai.tsx
 msgid "Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use Workspace AI."
-msgstr "Dein Anbieter berechnet deine Chats über dein eigenes Konto. Das Brain, Apps, Workflows und Hintergrundaufgaben nutzen weiterhin Workspace-KI."
+msgstr "Dein Anbieter berechnet deine Chats über dein eigenes Konto. Das Gehirn, Apps, Workflows und Hintergrundaufgaben nutzen weiterhin Workspace-KI."
 
 #: src/settings/ai-providers.tsx
 msgid "Your provider keys stay saved, so you can switch back at any time."

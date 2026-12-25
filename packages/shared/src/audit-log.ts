@@ -128,6 +128,7 @@ const typeRules: readonly {
   { action: "teammate.created", type: "config" },
   { action: "teammate.changed", type: "config" },
   { action: "teammate.playbook.saved", type: "config" },
+  { action: "teammate.fact.changed", type: "config" },
   { action: "teammate.erased", type: "config" },
   { action: "teammate.assigned", type: "action" },
   { action: "teammate.draft.copied", type: "action" },
@@ -365,6 +366,8 @@ const typeRules: readonly {
   { action: "agent.call", type: "read" },
   { action: "web.search", type: "read" },
   { action: "web.search_failed", type: "read" },
+  { action: "web.open", type: "read" },
+  { action: "web.open_failed", type: "read" },
   { action: "model", type: "model_call" },
   { action: "permission", type: "permission" },
   // A staff member signing in to the deployment.
