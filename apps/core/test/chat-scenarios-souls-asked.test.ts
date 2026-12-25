@@ -17,6 +17,7 @@ import {
   readResult,
   says,
   toolResults,
+  toldAllowed,
   toolStep,
 } from "./agent-chat.ts";
 import { connectionRequestsOf, stepIn, waitsOf } from "./chat-follow.ts";
@@ -217,6 +218,15 @@ describe("a part of the work another Soul does", slow, () => {
     ];
     const there = await openTab(chats, toFinn.id);
     await settled(there);
+    // Allowed something there, the Soul doesn't go on by itself.
+    const before = provider.requests.length;
+    await toldAllowed(
+      workspace(env, personalWorkspaceId(ann.userId)),
+      toFinn.id,
+      ann.userId
+    );
+    await settled(there);
+    const wentOn = provider.requests.length - before;
     const lead = provider.requests.filter(
       (request) => !bodyOf(request).includes(askedLeadText)
     );
@@ -245,6 +255,7 @@ describe("a part of the work another Soul does", slow, () => {
     // Each Soul reads how it works itself; who asks reads none of it.
     const helped = new Set(parts.flatMap(offered));
     expect({
+      wentOn,
       offered: offered(lead[0]).includes("askSoul"),
       asksOn: helped.has("askSoul") || helped.has("askQuestions"),
       unread: toFinn.unread,
@@ -252,6 +263,7 @@ describe("a part of the work another Soul does", slow, () => {
       others: sentText(lead).includes("Playbook-"),
       hidden: sentText(parts).includes(String.raw`Name the day\\u{E0041}`),
     }).toStrictEqual({
+      wentOn: 0,
       offered: true,
       asksOn: false,
       unread: false,
@@ -646,18 +658,18 @@ describe("a part of the work another Soul does", slow, () => {
     const tab = await openTab(chats, chatId);
     await answered(tab, "Look in my mail.");
     const [request] = await connectionRequestsOf(chats, chatId);
-    await chats.grantConnection(chatId, request?.id ?? "");
     lead.push(
       search("MAIL"),
       asks("Finn", "Never asked"),
       says("I did it myself.")
     );
-    await ask(chats, chatId, "Go on.");
-    await answered(tab, "Go on.");
+    await chats.grantConnection(chatId, request?.id ?? "");
 
-    await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
-      expect.stringContaining("may only be read in the chat it was read in"),
-    ]);
+    await vi.waitFor(async () => {
+      await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
+        expect.stringContaining("may only be read in the chat it was read in"),
+      ]);
+    }, soon);
     await expect(chatsWith(ann, teammateId)).resolves.toStrictEqual([]);
   });
 

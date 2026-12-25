@@ -38,7 +38,7 @@ import { editableApp } from "./apps.ts";
 import { doublingMs } from "./backoff.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { MadePart } from "./chat-binding.ts";
-import { chatRequests } from "./chat-connections.ts";
+import { chatRequests, goOnOnceDecided } from "./chat-connections.ts";
 import { secretAnswerPrefix } from "./chat-entries.ts";
 import { ChatFileRecords } from "./chat-file-records.ts";
 import type { FileCard } from "./chat-file-records.ts";
@@ -312,6 +312,8 @@ export class ChatSession extends ConversationObject {
       await callObject(async () => {
         await workspace(this.ownEnv, workspaceId).captureTurn(chatId, capture);
       });
+      // Not waited for: the turn it may start waits for this to be done.
+      this.ctx.waitUntil(this.#goOnOnceEnded());
     },
     turnLost: async () => {
       const { workspaceId, chatId } = this.conversation.ref();
@@ -1600,6 +1602,31 @@ export class ChatSession extends ConversationObject {
         ...(workflow === undefined ? {} : { workflow }),
       });
     });
+    this.#showStopped(stopped);
+  }
+
+  /** Shows why `personId`'s own chat didn't go on by itself (`Workspace.goOnAllowed`). */
+  async notGoneOn(personId: string, stopped: ChatStop): Promise<void> {
+    await this.conversation.ownChat(personId);
+    this.#showStopped(stopped);
+  }
+
+  /** Has the agent go on by itself with what was allowed while its turn, over now, still ran (`goOnOnceDecided`). */
+  async #goOnOnceEnded(): Promise<void> {
+    if (!(await this.conversation.allowedMeanwhile())) {
+      return;
+    }
+    const facts = await this.conversation.factsOrNone();
+    if (facts !== undefined) {
+      await goOnOnceDecided(
+        this.ownEnv,
+        facts.personId,
+        this.conversation.ref()
+      );
+    }
+  }
+
+  #showStopped(stopped: ChatStop): void {
     this.conversation.keepStopped(stopped);
     this.#tellList();
     this.#watchChanged();
@@ -2336,6 +2363,10 @@ export class ChatSession extends ConversationObject {
     await this.conversation.work(async (harness) => {
       await harness.decideRoutine(by, id, approve, timeZone);
     });
+  }
+
+  async goesOnWith(...args: Parameters<AgentConversation["goesOnWith"]>) {
+    return await this.conversation.goesOnWith(...args);
   }
 
   async heldAt(...args: Parameters<AgentConversation["heldAt"]>) {
