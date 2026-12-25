@@ -10,6 +10,10 @@ const csv = formats[uploadTypes.csv];
 const tsv = formats[uploadTypes.tsv];
 const xlsx = formats[uploadTypes.xlsx];
 
+/** A Word document's run of `text`, with `property` among its own if given. */
+const run = (text: string, property = "") =>
+  `<w:r w:rsidR="1"><w:rPr><w:b/>${property}</w:rPr><w:t>${text}</w:t></w:r>`;
+
 const workbook = (sheet: string, shared: string) =>
   zipSync({
     "xl/workbook.xml": strToU8(
@@ -274,6 +278,36 @@ describe("document extraction", () => {
       "xl/media/image.png": new Uint8Array(16 * 1024 * 1024),
     });
     expect(() => xlsx(bytes)).toThrow(TooLargeError);
+  });
+
+  it("leaves out what a Word file hides by a run's own formatting, and only that", () => {
+    const word = zipSync({
+      "word/document.xml": strToU8(
+        [
+          run("Total ") +
+            run("hidden ", "<w:vanish/>") +
+            run("hidden ", '<w:vanish w:val="true"/><w:specVanish/>') +
+            // Word ignores this one where it stands alone.
+            run("in ", "<w:specVanish/>") +
+            run("EUR ", "<w:vanish w:val='0'/>") +
+            // A name no tag ends: read in one pass, however long.
+            run("", `<w:${"a".repeat(2_000_000)}`) +
+            // Hidden once, shown since: the tracked change keeps the old.
+            run(
+              "4,200",
+              '<w:rPrChange w:id="1"><w:rPr><w:vanish/></w:rPr></w:rPrChange>'
+            ),
+          run("hidden", "<w:vanish></w:vanish>"),
+          // The paragraph's mark is hidden, not its text.
+          `<w:pPr><w:rPr><w:vanish/></w:rPr></w:pPr>${run("Due in May")}`,
+        ]
+          .map((paragraph) => `<w:p>${paragraph}</w:p>`)
+          .join("")
+      ),
+    });
+    expect(formats[uploadTypes.docx](word)).toBe(
+      "Total in EUR 4,200\n\nDue in May"
+    );
   });
 
   it("counts paragraph breaks and slide headings against the output limit", () => {

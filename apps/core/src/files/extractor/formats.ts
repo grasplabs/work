@@ -166,9 +166,37 @@ const headingStyles = (styles: string): Map<string, number> => {
   return levels;
 };
 
+const runStart = /<w:r(?=[\s>])/u;
+/** A run's own properties, up to what a tracked change says they were. */
+const runProperties =
+  /^[^<>]*>\s*<w:rPr>(?<own>.*?)(?:<\/w:rPr>|<w:rPrChange\s)/su;
+/** What hides a run's text, with the value that may turn it off. */
+const vanish =
+  /<w:vanish(?=[\s/>])(?:[^<>]*?\sw:val\s*=\s*["'](?<value>[^"'<>]*)["'])?/u;
+/** A toggle property's values that turn it off (ECMA-376 Part 1, 17.17.4). */
+const offValues: ReadonlySet<string> = new Set(["false", "0", "off"]);
+
+/**
+ * Whether `run`, from just after its tag's name, holds text Word hides by
+ * the run's own formatting. Not by `specVanish`, which Word ignores where
+ * `vanish` doesn't stand beside it.
+ */
+const isHidden = (run: string): boolean => {
+  const own = runProperties.exec(run)?.groups?.own ?? "";
+  const found = vanish.exec(own);
+  return found !== null && !offValues.has(found.groups?.value ?? "");
+};
+
+/** `paragraph` without the runs Word hides. */
+const shownIn = (paragraph: string): string =>
+  paragraph
+    .split(runStart)
+    .filter((run) => !isHidden(run))
+    .join("");
+
 /** A paragraph's text, with its tabs and line breaks. */
 const paragraphText = (paragraph: string): string =>
-  Array.from(paragraph.matchAll(runContent), ({ groups }) => {
+  Array.from(shownIn(paragraph).matchAll(runContent), ({ groups }) => {
     if (groups?.mark === "tab") {
       return "\t";
     }

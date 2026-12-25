@@ -1,3 +1,4 @@
+import { fromBase64 } from "@grasp-os/runtime/connector";
 import { agentErrors } from "@grasp-os/shared/agent";
 import {
   chatFileMaxBytes,
@@ -11,12 +12,14 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { imageEnded, imageHeaderOf } from "@grasp-os/shared/image-header";
 import type { ImageHeader } from "@grasp-os/shared/image-header";
 import { log } from "@grasp-os/shared/log";
+import { runFileErrors } from "@grasp-os/shared/run-files";
 import { uploadErrors, uploadNameSchema } from "@grasp-os/shared/uploads";
 import { z } from "zod";
 
 import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
 import type { LocalExtractorEnv } from "./files/extract.ts";
 import { hasText, signatures } from "./files/upload-checks.ts";
+import { runFileTypeShown } from "./workflows/office-files.ts";
 
 // Reading a file attached to a chat's question (`chats.attachFile`): its
 // text, as the agent reads it. Checked as a Brain upload is, by what
@@ -58,10 +61,11 @@ const pictureTypes: Readonly<Record<ImageHeader["type"], ChatPictureType>> = {
 };
 
 /** The types the extractor reads; the rest are text. */
-type ExtractedType = Extract<ChatFileType, "pdf" | "docx" | "xlsx">;
+const extractedTypes = ["pdf", "docx", "xlsx"] as const;
+type ExtractedType = (typeof extractedTypes)[number];
 
 const isExtracted = (type: ChatFileType): type is ExtractedType =>
-  type === "pdf" || type === "docx" || type === "xlsx";
+  extractedTypes.some((each) => each === type);
 
 /** A text file's content: UTF-8, without a byte order mark. */
 const textOf = (bytes: Uint8Array): string => {
@@ -79,7 +83,8 @@ const extractedText = async (
   env: LocalExtractorEnv,
   name: string,
   type: ExtractedType,
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  busy: () => Error
 ): Promise<string> => {
   try {
     const { markdown } = await localExtractor(env)({
@@ -90,7 +95,7 @@ const extractedText = async (
     return markdown;
   } catch (error) {
     if (error instanceof ExtractorUnavailableError) {
-      throw agentErrors.create("agent.file_busy");
+      throw busy();
     }
     if (uploadErrors.codeOf(error) === "upload.text_too_large") {
       throw agentErrors.create("agent.file_too_large");
@@ -140,7 +145,9 @@ export const readChatFile = async (
     if (!signatures[type](bytes)) {
       throw agentErrors.create("agent.file_unsupported");
     }
-    text = await extractedText(env, name, type, bytes);
+    text = await extractedText(env, name, type, bytes, () =>
+      agentErrors.create("agent.file_busy")
+    );
   } else {
     text = textOf(bytes);
   }
@@ -151,6 +158,50 @@ export const readChatFile = async (
     throw uploadErrors.create("upload.no_text");
   }
   return { name, type, bytes: bytes.byteLength, text };
+};
+
+/** A tool's answer that is a file's content as base64 (the connector runtime's `contentAs`). */
+const fileAnswerSchema = z.looseObject({
+  encoding: z.literal("base64"),
+  content: z.string(),
+});
+
+/**
+ * `output`, what a connection's tool answered a chat, with the text of the
+ * PDF, Word or Excel file it holds in place of its base64, which no model
+ * can read: a mail's attachment or a file of a drive, read as an attached
+ * file is. What it is, its bytes say, never the name or type its sender
+ * gave it. Anything else is `output` as it came. Refused as a file
+ * attached to the chat is when its text can't be read or it has none.
+ */
+export const withFileText = async (
+  env: LocalExtractorEnv,
+  output: unknown
+): Promise<unknown> => {
+  const answer = fileAnswerSchema.safeParse(output);
+  if (!answer.success) {
+    return output;
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = fromBase64(answer.data.content);
+  } catch {
+    // Any server may say "base64" of what isn't: its answer as it came.
+    return output;
+  }
+  const shown = await runFileTypeShown(bytes, null);
+  const type = extractedTypes.find((each) => chatFileTypes[each] === shown);
+  if (type === undefined) {
+    return output;
+  }
+  // Nobody attached it, so nobody is told to attach it again.
+  const text = await extractedText(env, `file.${type}`, type, bytes, () =>
+    runFileErrors.create("file.read_busy")
+  );
+  if (!hasText(text)) {
+    throw uploadErrors.create("upload.no_text");
+  }
+  return { ...answer.data, encoding: "text", content: text };
 };
 
 /**

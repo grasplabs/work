@@ -70,6 +70,7 @@ import {
   grantableIn,
 } from "./chat-connections.ts";
 import type { AskedConnection } from "./chat-connections.ts";
+import { withFileText } from "./chat-files.ts";
 import { connectionAudienceOf, sharedFor } from "./connection-audiences.ts";
 import { captureConsentOf, captureRead } from "./connection-capture.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
@@ -1405,10 +1406,19 @@ export class ConnectionsApi extends RunApi {
       });
       return { output: null, pending: result.pending };
     }
-    const output: unknown = JSON.parse(result.output);
     // The chat marked first, as nothing that holds the answer runs
     // unmarked: before it is kept or recorded, and before it is handed over.
     await markIfNotEveryones(this.env, scope, connectionId);
+    let output: unknown;
+    try {
+      // A file's text before it is kept, so what a chat app's chat keeps
+      // to trace its writes by is what its agent read.
+      output = await withFileText(this.env, JSON.parse(result.output));
+    } catch (error) {
+      await recordSources(this.env, scope, [connectionId], [read]);
+      await recordToolCall(this.env, scope, shown, endedBy(error));
+      throw forSandbox(error);
+    }
     if (shape !== undefined) {
       await keptForChatApp(this.env, scope, shape, output);
     }
@@ -1596,7 +1606,7 @@ A connection can have hundreds of tools, so find the ones a task needs with \`to
       name: "connectionsCall",
       callers: ["code"],
       description:
-        "Calls one of a connection's actions with its input, by the connection's name as `tools.connectionsList` gives it. What the action returned is `output`; a call that changes something waits for the person to decide it: `output` is null, `pending` names it, and your step ends there. How it went comes in a note once they decided, and you go on in the same turn.",
+        "Calls one of a connection's actions with its input, by the connection's name as `tools.connectionsList` gives it. What the action returned is `output`; a call that changes something waits for the person to decide it: `output` is null, `pending` names it, and your step ends there. How it went comes in a note once they decided, and you go on in the same turn. A PDF, Word or Excel file read as base64 comes as its text. You can read it here, not attach it or pass it on, though an action may list `attachments`: say so, and never write that it is attached.",
       parameters: obj({
         connection: str({ minLength: 1, maxLength: 512 }),
         action: str({ minLength: 1, maxLength: 200 }),
