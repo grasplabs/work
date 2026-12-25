@@ -1,6 +1,11 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import type { ChatMessage, ChatUpdate, ChatWork } from "@grasp-os/shared/chat";
+import type {
+  ChatMessage,
+  ChatUpdate,
+  ChatWaiting,
+  ChatWork,
+} from "@grasp-os/shared/chat";
 import { newMessagePortRpcSession, RpcTarget } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -51,6 +56,27 @@ const work = (updatedAt: string): ChatWork => ({
   id: "app-desk",
   updatedAt,
   callId: "call-1",
+});
+
+/** A search of the web that waits for its yes, as core sends it. */
+const search = (id: string): ChatWaiting => ({
+  kind: "webSearch",
+  item: { id, queries: ["opening hours"], freshness: "week" },
+});
+
+/** A start of a workflow that waits for its yes, as core sends it. */
+const start = (id: string): ChatWaiting => ({
+  kind: "start",
+  item: {
+    id,
+    workflow: "wf_invoices",
+    workflowName: "Invoices",
+    args: {},
+    argsHash: "a1",
+    chatId: "chat-1",
+    requestedAt: at,
+    expiresAt: at,
+  },
 });
 
 describe("a chat as the page shows it", () => {
@@ -178,6 +204,80 @@ describe("a chat as the page shows it", () => {
       writes: 4,
       opened: 4,
       back: 4,
+    });
+  });
+
+  it("keeps what it has of a part of what waits that core still reads, and takes the rest", () => {
+    const first = applyUpdate(
+      emptyView,
+      update({
+        waits: {
+          at: 4,
+          waiting: [search("s1"), start("w1")],
+          more: { start: 2 },
+          refused: [],
+        },
+      })
+    );
+    const meanwhile = applyUpdate(
+      first,
+      update({
+        waits: {
+          at: 5,
+          waiting: [search("s2")],
+          more: {},
+          refused: [
+            { kind: "start", stop: null },
+            { kind: "packages", stop: null },
+          ],
+        },
+      })
+    );
+    const read = applyUpdate(
+      meanwhile,
+      update({
+        waits: { at: 5, waiting: [search("s2")], more: {}, refused: [] },
+      })
+    );
+
+    expect(meanwhile.waits).toStrictEqual({
+      at: 5,
+      waiting: [search("s2"), start("w1")],
+      more: { start: 2 },
+      refused: [],
+    });
+    expect(read.waits?.waiting).toStrictEqual([search("s2")]);
+  });
+
+  it("says of a part of what waits that it isn't known until core has read it once", () => {
+    const opened = applyUpdate(
+      emptyView,
+      update({
+        waits: {
+          at: 0,
+          waiting: [search("s1")],
+          more: {},
+          refused: [{ kind: "step", stop: null }],
+        },
+      })
+    );
+    const later = applyUpdate(
+      opened,
+      update({
+        waits: {
+          at: 0,
+          waiting: [],
+          more: {},
+          refused: [{ kind: "step", stop: null }],
+        },
+      })
+    );
+
+    expect(later.waits).toStrictEqual({
+      at: 0,
+      waiting: [],
+      more: {},
+      refused: [{ kind: "step", stop: null }],
     });
   });
 

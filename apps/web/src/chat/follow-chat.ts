@@ -130,6 +130,38 @@ const mergedTools = (
     .slice(-chatToolEventsKept);
 };
 
+/**
+ * What waits as core sent it, `now`, with what the page has, `had`, of each
+ * kind core is still reading (`stop` is `null`): nothing new is known of it,
+ * so a card that shows stays, and what isn't known stays unknown.
+ */
+const waitsAfter = (
+  had: ChatWaits | undefined,
+  now: ChatWaits | undefined
+): ChatWaits | undefined => {
+  const unread = new Set<string>(
+    now?.refused.flatMap(({ kind, stop }) => (stop === null ? [kind] : []))
+  );
+  if (now === undefined || had === undefined || unread.size === 0) {
+    return now;
+  }
+  const isUnread = ({ kind }: { kind: string }) => unread.has(kind);
+  return {
+    at: unread.has("step") ? had.at : now.at,
+    waiting: [...now.waiting, ...had.waiting.filter(isUnread)],
+    more: {
+      ...now.more,
+      ...Object.fromEntries(
+        Object.entries(had.more).filter(([kind]) => unread.has(kind))
+      ),
+    },
+    refused: [
+      ...now.refused.filter(({ stop }) => stop !== null),
+      ...had.refused.filter(isUnread),
+    ],
+  };
+};
+
 /** `now`, unless unsent or the same as `had`: then `had` itself, so nothing reads again for it. */
 const sameOr = <T>(had: T, now: T | undefined): T =>
   now === undefined || JSON.stringify(now) === JSON.stringify(had) ? had : now;
@@ -175,7 +207,7 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     cutOff: update.cutOff,
     worked: sameOr(view.worked, update.worked),
     binding: sameOr(view.binding, update.binding),
-    waits: sameOr(view.waits, update.waits),
+    waits: sameOr(view.waits, waitsAfter(view.waits, update.waits)),
     checking: update.checking,
     waiting: update.waiting,
     loaded: true,

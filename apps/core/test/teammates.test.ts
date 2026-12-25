@@ -1,4 +1,8 @@
-import { connectionIdSchema, teammateActorSchema } from "@grasp-os/shared/ids";
+import {
+  chatIdSchema,
+  connectionIdSchema,
+  teammateActorSchema,
+} from "@grasp-os/shared/ids";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Card, Public } from "@grasp-os/shared/teammates";
 import {
@@ -16,12 +20,15 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { banStatements, liftStatement } from "../src/auth/bans.ts";
 import { addSource, eraseSource, sourceKeyOf } from "../src/brain/index.ts";
 import { dayInWords } from "../src/company-day.ts";
 import { readCompanyEvidence } from "../src/company-evidence.ts";
 import { teammateObject } from "../src/durable-objects.ts";
+import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { busySpans } from "../src/home-calls.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { availableTimes } from "../src/teammate-calendar.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { draftsShown, waitingDrafts } from "../src/teammate-lists.ts";
@@ -64,6 +71,7 @@ import {
   lineFor,
   reviewAssignment,
   reviewed,
+  rewrite,
   setup,
   work,
 } from "./teammate-review.ts";
@@ -3210,6 +3218,124 @@ describe("Desk review", () => {
     }
   );
 
+  it.each([
+    ["the first is erased, before the clean-up", 0, true, false],
+    ["the first is erased", 0, true, true],
+    ["the second is erased", 1, true, true],
+    ["the first only leaves", 0, false, true],
+  ] as const)(
+    "keeps what a third owner had written on from an earlier owner's reply only while nobody whose access found it is erased: %s",
+    async (_what, who, erases, cleaned) => {
+      const admin = await signedInApi(idp, "admin");
+      const asker = await signedInApi(idp, "user");
+      const owners = [
+        await signedInApi(idp, "user"),
+        await signedInApi(idp, "user"),
+        await signedInApi(idp, "user"),
+      ] as const;
+      const [first, second, last] = owners;
+      const { teammateId } = await first.api.teammates.create({
+        ...setup,
+        key: crypto.randomUUID(),
+      });
+      await fakeProvider(
+        answerFor("Your crate leaves on Friday, by barge."),
+        answerFor("It leaves on Friday, by barge."),
+        answerFor("On Friday, by barge.")
+      );
+      await env.DB.prepare("update users set email_verified=1 where id=?")
+        .bind(admin.userId)
+        .run();
+      await asker.api.teammates.assign({
+        teammateId,
+        generation: 1,
+        ...work,
+        // Everyone it is about and was read for has to fit in what a chat keeps.
+        to: String(admin.person.email),
+        key: crypto.randomUUID(),
+      });
+      const { items } = await first.api.teammates.threads({
+        teammateId,
+        generation: 1,
+      });
+      const draft = { teammateId, draftId: items[0]?.draftId ?? "" };
+      await reviewed(first.api.teammates, { ...draft, generation: 1 });
+      const goOn = async (
+        { api, userId }: typeof first,
+        generation: number
+      ) => {
+        const given = await admin.api.teammates.update({
+          teammateId,
+          generation,
+          ownerId: userId,
+        });
+        const woken = await api.teammates.update({
+          teammateId,
+          generation: given.generation,
+          state: "active",
+        });
+        const now = { ...draft, generation: woken.generation };
+        await rewrite(api.teammates, now, "Shorter.");
+        return now;
+      };
+      const { generation } = await goOn(second, 1);
+      const key = await goOn(last, generation);
+      const read = async () => {
+        const { body } = await last.api.teammates.draft(key);
+        return body;
+      };
+      const { about } = await teammateObject(env, teammateId).draftForChat(
+        last.userId,
+        key
+      );
+      const pin = encodeBrainPin({ kind: "draft", ...draft, ...about });
+      const chat = {
+        personId: last.userId,
+        agentId: chatAgentId,
+        workspaceId: personalWorkspaceId(last.userId),
+        chatId: chatIdSchema.parse(crypto.randomUUID()),
+      };
+      const readable = async () => {
+        const sources = await readableSources(env, chat, [pin]);
+        return sources.readable.has(pin);
+      };
+
+      const stored = async () =>
+        await runInDurableObject(
+          teammateObject(env, teammateId),
+          (_, { storage }) =>
+            storage.sql
+              .exec<{ body: string | null }>(
+                "select body from drafts where id=?",
+                draft.draftId
+              )
+              .one().body
+        );
+
+      const before = { body: await read(), readable: await readable() };
+      const { userId, person } = owners[who];
+      await admin.api.members.remove(userId);
+      if (erases) {
+        await admin.api.members.erase(userId, String(person.name));
+      }
+      if (cleaned) {
+        await cleanupTeammates(env, new Date());
+      }
+      const text = "On Friday, by barge.";
+      expect({
+        before,
+        stored: await stored(),
+        readable: await readable(),
+        body: await read(),
+      }).toStrictEqual({
+        before: { body: text, readable: true },
+        stored: erases && cleaned ? null : text,
+        readable: !erases,
+        body: erases ? null : text,
+      });
+    }
+  );
+
   it("waits for a key that works and says so, and gives a redraft its old text back before long", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -3385,6 +3511,41 @@ describe("Desk review", () => {
       { why: "outsider", shown: theirs },
       { why: "outsider", shown: "15%" },
     ]);
+  });
+
+  it("counts with what its reviewer takes off a price, and asks for the reply once", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const provider = await fakeProvider(
+      answerFor("I’ll look at your invoice."),
+      answerFor("You pay 255 euros.")
+    );
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      task: "What do I have to pay?",
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    const { revision } = await reviewed(api, draft);
+    await api.redraft({
+      ...draft,
+      revision,
+      files: [attachment("Invoice 12: 285 euros.")],
+      instruction: "30 euros off.",
+    });
+    const { body, notes } = await reviewed(api, draft);
+
+    expect({ body, notes, asked: provider.requests.length }).toStrictEqual({
+      body: "You pay 255 euros.",
+      notes: [],
+      asked: 2,
+    });
   });
 
   it("names the file that takes a request past the extracted text budget", async () => {
@@ -3756,24 +3917,27 @@ describe("Desk review", () => {
     expect(place("asks")).toBeLessThan(place("body"));
   });
 
-  it("writes by the skills and notes in its playbook: it may state what it knows and give a short skill as its answer, but not repeat how it works, and is told no blank", async () => {
+  it("writes by the skills and notes in its playbook: it may state what it knows, give a short skill as its answer and repeat what is quoted for the customer, but not how it works, and is told no blank", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const knows =
       "We sell oak chairs and tables for gardens in the whole of Europe.";
     const how =
       "Offer them ten percent off at most, and only when they order more than twenty chairs at once and pay within two weeks.";
+    const quoted =
+      "Thank you for thinking of us for your garden. We make every chair to order, so we first look at how many you need and when.";
     const open = "We are open Monday to Friday from nine to five.";
     const { teammateId, generation } = await api.create({
       ...setup,
-      playbook: `Keep it short.\n\n## Good to know\n- What we sell: ${knows}\n- Who buys from us:\n\n## Use when someone asks for a discount\n${how}\n\n## Use when someone asks when we are open\n${open}`,
+      playbook: `Keep it short.\n\n## Good to know\n- What we sell: ${knows}\n- Who buys from us:\n\n## Use when someone asks for a discount\n${how}\n> ${quoted}\n\n## Use when someone asks when we are open\n${open}`,
       key: crypto.randomUUID(),
     });
     const key = { teammateId, generation };
     const provider = await fakeProvider(
       answerFor(how),
       answerFor(knows),
-      answerFor(open)
+      answerFor(open),
+      answerFor(quoted)
     );
     const written = async (task: string) => {
       const { draftId } = await api.assign({
@@ -3786,17 +3950,18 @@ describe("Desk review", () => {
     };
     const sells = await written("What do you sell?");
     const hours = await written("When are you open?");
+    const discount = await written("Can we have a discount?");
     const [told] = provider.requests.map(({ body }) => JSON.stringify(body));
 
     expect({
-      bodies: [sells.body, hours.body],
+      bodies: [sells.body, hours.body, discount.body],
       asked: provider.requests.length,
       told: [knows, how, "Who buys from us"].map((text) =>
         told?.includes(text)
       ),
     }).toStrictEqual({
-      bodies: [knows, open],
-      asked: 3,
+      bodies: [knows, open, quoted],
+      asked: 4,
       told: [true, true, false],
     });
   });
