@@ -1,4 +1,5 @@
 import { speechRequestSchema } from "@grasp-os/shared/voice";
+import { expect } from "@playwright/test";
 import type { Locator, Page, Request, WebSocket } from "@playwright/test";
 import { z } from "zod";
 
@@ -353,13 +354,16 @@ export const readOnto = async (
 
 /**
  * `readUntil` the step's way on (`wayOn`) can be clicked: it fades in,
- * inert until then, once the step's line has been read.
+ * inert until then, once the step's line has been read. Looked for with a
+ * hover, never a trial click: that one sends a real press and holds it back
+ * in the page, so a look would lean on it never getting through.
  */
 export const readOn = async (page: Page, wayOn: Locator): Promise<void> => {
   await readUntil(
     page,
     async () => {
-      await wayOn.click({ trial: true, timeout: lookMs });
+      await expect(wayOn).toBeEnabled({ timeout: lookMs });
+      await wayOn.hover({ trial: true, timeout: lookMs });
     },
     wayOnMs
   );

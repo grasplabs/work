@@ -93,6 +93,7 @@ import {
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { pageModulesOf, withReferencesText } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
+import { keepRecent } from "./keep-recent.ts";
 import {
   evidenceFits,
   migrationEvidence,
@@ -915,13 +916,7 @@ export const releaseFrom = async (
         // A load that ran on past being taken for abandoned keeps what is
         // there already: the same release, as the hash is the same.
         if (!verified.has(hash)) {
-          verified.set(hash, loaded);
-          if (verified.size > verifiedMax) {
-            const [oldest] = verified.keys();
-            if (oldest !== undefined) {
-              verified.delete(oldest);
-            }
-          }
+          keepRecent(verified, verifiedMax, hash, loaded);
         }
         return loaded;
       }

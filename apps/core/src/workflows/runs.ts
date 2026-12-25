@@ -42,9 +42,9 @@ export const jsonBytes = (value: unknown): number =>
 
 /**
  * A run as it reads while held for its AI provider (admission.ts,
- * `queuedRuns`): `queued`, with since when, while it would otherwise read
- * as running, or as waiting the way the engine has a step that sleeps
- * between asks. A run that is paused or has ended waits for nothing.
+ * `aiWaitsByRun`): `queued`, with since when, while it would otherwise read
+ * as running, or as waiting the way the engine has a step that sleeps between
+ * asks. A run that is paused or has ended waits for nothing.
  */
 export const queuedRun = <
   Run extends Pick<WorkflowRun, "status" | "aiProvider">,

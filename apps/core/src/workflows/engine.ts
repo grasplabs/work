@@ -289,7 +289,8 @@ export interface RunEngine {
    * The event the run's inbox took under delivery key `key` (its engine
    * type, encoded payload and when it was accepted, in ms since the
    * epoch), taken or not, the run ended or not; null for none, or a run
-   * the engine has no record of. Accepts nothing.
+   * the engine has no record of. Accepts nothing, but wakes a run whose
+   * wake for that event was lost.
    */
   eventOf: (
     id: string,

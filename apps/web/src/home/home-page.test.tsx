@@ -4,7 +4,7 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { OpportunityDiscovery } from "@grasp-os/shared/opportunities";
 import type { Profile } from "@grasp-os/shared/teammates";
 import { teammateErrors } from "@grasp-os/shared/teammates";
-import type { WaitingItem } from "@grasp-os/shared/waiting";
+import type { TeammateDraftItem, WaitingItem } from "@grasp-os/shared/waiting";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -299,6 +299,28 @@ const escape = async () => {
 const rowsIn = (within: ParentNode | null) =>
   [...(within?.querySelectorAll("[data-slot='item-content']") ?? [])].map(
     (content) => [...content.children].map((part) => part.textContent.trim())
+  );
+
+/** A reply of Ada's on `name`, last changed at `time`. */
+const replyAt = (
+  name: string,
+  time: string,
+  urgent = false
+): TeammateDraftItem => {
+  const { draft, ...item } = replyOfAda();
+  return {
+    ...item,
+    id: `teammateDraft:${name}`,
+    at: `2026-07-15T${time}:00.000Z`,
+    urgent,
+    draft: { ...draft, draftId: name, subject: name },
+  };
+};
+
+/** The replies in Home's list, from the top. */
+const repliesInOrder = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-home-row]")].map((row) =>
+    row.dataset.homeRow?.replace("teammateDraft:", "")
   );
 
 /** The card that offers the work suites, if Home shows it. */
@@ -822,6 +844,16 @@ describe("Home", () => {
     );
   });
 
+  it("says at a Soul's reply how much it still needs from the person", async () => {
+    const waiting = replyOfAda();
+    await openHome({
+      items: [{ ...waiting, draft: { ...waiting.draft, asks: 2 } }],
+    });
+    expect(document.querySelector("[data-home-row]")?.textContent).toContain(
+      "Needs 2 things"
+    );
+  });
+
   it("keeps a Soul's reply on its way out in place, though Home lists it no more, until its card says it was sent", async () => {
     vi.useFakeTimers({ toFake: [...faked] });
     vi.setSystemTime(at);
@@ -982,6 +1014,37 @@ describe("Home", () => {
     await pass(DEPART_HOLD_MS);
     await pass(DEPART_LEAVE_MS);
     expect(document.querySelector(`[data-home-item="${reply}"]`)).toBeNull();
+  });
+
+  it("keeps each Soul's reply in its place while it is sent or written anew, and puts a new one where it belongs", async () => {
+    const lamp = replyAt("lamp", "08:02");
+    const desk = replyAt("desk", "08:01");
+    const { change } = await openHome({
+      items: [lamp, desk, replyAt("parking", "08:00")],
+    });
+    const opened = repliesInOrder();
+
+    // The reply about the desk couldn't be sent, and the last is being written anew.
+    const unsent = replyAt("desk", "08:03", true);
+    await change([unsent, lamp]);
+    const writing = repliesInOrder();
+    await change([unsent, replyAt("parking", "08:04"), lamp]);
+    const written = repliesInOrder();
+    await change([
+      unsent,
+      replyAt("invoice", "08:05"),
+      replyAt("parking", "08:04"),
+      lamp,
+    ]);
+
+    expect({ opened, writing, written, added: repliesInOrder() }).toStrictEqual(
+      {
+        opened: ["lamp", "desk", "parking"],
+        writing: ["lamp", "desk"],
+        written: ["lamp", "desk", "parking"],
+        added: ["invoice", "lamp", "desk", "parking"],
+      }
+    );
   });
 
   it("shows only the way to its chat where a routine's answer isn't there whole", async () => {

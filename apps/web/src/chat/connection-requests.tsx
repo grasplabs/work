@@ -13,14 +13,13 @@ import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
 import { toolWords } from "../connections/tool-choices.ts";
 import type { Session } from "../core.ts";
-import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { Facts } from "./approval-parts.tsx";
 import { DraftFoot } from "./call-foot.tsx";
 import { DraftMark } from "./call-head.tsx";
 import { DecisionButton } from "./decision-button.tsx";
-import { FailureLine } from "./failure-line.tsx";
+import { FailureLine, unreadText } from "./failure-line.tsx";
 import { RequestCard, useRequestNames } from "./request-card.tsx";
 import type { SourceName } from "./sources.tsx";
 
@@ -206,7 +205,7 @@ export const ConnectionRequests = ({
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   if (requests !== undefined && "refused" in requests) {
     // The chat's own requests, read by its person alone.
-    return <FailureLine>{failureText(requests.refused, "own")}</FailureLine>;
+    return <FailureLine>{unreadText(requests.refused)}</FailureLine>;
   }
   const shown = requests?.found.filter(({ id }) => !gone.has(id)) ?? [];
   if (shown.length === 0) {
