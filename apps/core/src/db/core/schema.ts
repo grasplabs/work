@@ -1345,26 +1345,6 @@ export const appMembers = sqliteTable(
   ]
 );
 
-/**
- * An App's data policy (src/data-policy.ts), one row per App once
- * anything set it (none yet is `sensitive`, generation 0): what its data
- * is to code Grasp didn't serve (`output`), and a
- * generation that goes up, in the batch that makes the change, with every
- * change of `output` and every grant widening the App's reach. A
- * classification lands only under the generation its admin read.
- */
-// Still the table the previous release named for screens: a data
-// policy is the one thing here a release serving next to this one may
-// still write while both run (the admin migrates before it uploads), and
-// two tables could disagree on it. Renamed once no release reads it.
-export const pagePolicies = sqliteTable("screen_policies", {
-  appId: text("app_id")
-    .primaryKey()
-    .references(() => apps.id),
-  output: text({ enum: ["sensitive", "ordinary"] }).notNull(),
-  generation: integer().notNull(),
-});
-
 export const teammates = sqliteTable(
   "teammates",
   {

@@ -58,7 +58,6 @@ import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain/grant-teams.ts";
 import { personalWorkspaceSql } from "./chat-ref.ts";
-import { reachWidened } from "./data-policy.ts";
 import {
   apps,
   auditOutbox,
@@ -75,6 +74,7 @@ import {
   workspace,
 } from "./durable-objects.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
+import { reachWidened } from "./reach-widened.ts";
 import {
   deletedPayloadsGone,
   unusedKeptDeleted,
@@ -1356,15 +1356,13 @@ export const grantPermission = async (
       .returning(),
     outboxedEventWhere(db, event, sql`changes() > 0`),
     // More access for an App, a workflow or a trigger is more for every
-    // App that may hold its data, read as the grant lands (data-policy.ts):
-    // their open pages look again, and their data is sensitive again. An
-    // agent's reaches no App.
+    // App that may hold its data, read as the grant lands
+    // (reach-widened.ts): their open pages look again. An agent's reaches
+    // no App.
     ...reachWidened(
       db,
-      actorOf(by),
       { kind: found.subjectType, id: found.subjectId },
-      storedEvent(event.id),
-      { grantedTo: found.subjectId, permission: found.id }
+      storedEvent(event.id)
     ),
     // Who may start or follow a workflow changed: starts decided before
     // are refused (workflow-starts.ts).

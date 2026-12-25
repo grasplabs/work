@@ -75,7 +75,6 @@ export const sessionAreaNames = [
   "decisions",
   "dependencies",
   "pages",
-  "dataPolicy",
   "members",
   "directoryGroups",
   "organization",
@@ -232,10 +231,6 @@ export const sessionAreas = (
         (method) => openToGuests(audited, method),
         sessionId
       );
-    }),
-    dataPolicy: once(ended, async () => {
-      const { DataPolicyRpc } = await import("./data-policy-rpc.ts");
-      return new DataPolicyRpc(env, check);
     }),
     members: once(ended, async () => {
       const { MembersRpc } = await import("./members.ts");
@@ -409,7 +404,6 @@ export class SessionRpc
   declare readonly decisions: RpcPromise<SessionArea<"decisions">>;
   declare readonly dependencies: RpcPromise<SessionArea<"dependencies">>;
   declare readonly pages: RpcPromise<SessionArea<"pages">>;
-  declare readonly dataPolicy: RpcPromise<SessionArea<"dataPolicy">>;
   declare readonly members: RpcPromise<SessionArea<"members">>;
   declare readonly directoryGroups: RpcPromise<SessionArea<"directoryGroups">>;
   declare readonly organization: RpcPromise<SessionArea<"organization">>;

@@ -14,7 +14,6 @@ import type {
   PendingActionsApi,
   UnknownOutcomesApi,
 } from "./connect.ts";
-import type { DataPolicyApi } from "./data-policy.ts";
 import type { DecisionsApi } from "./decisions.ts";
 import type { DependenciesApi } from "./dependencies.ts";
 import type { DirectoryGroupsApi } from "./directory.ts";
@@ -219,8 +218,6 @@ export interface SessionApi {
   readonly dependencies: DependenciesApi;
   /** Apps' pages: their builds, their servers and their error logs. */
   readonly pages: PagesApi;
-  /** What an App's data is to code Grasp didn't serve. */
-  readonly dataPolicy: DataPolicyApi;
   /** The organization's members: offboarding. Admins only. */
   readonly members: MembersApi;
   /** The directory's groups, mapped to teams. Admins only. */

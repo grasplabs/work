@@ -1,11 +1,6 @@
 import { declaredBinding } from "@grasp-os/runtime/host";
 import { linkTargetOf } from "@grasp-os/shared/app-link-limits";
-import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
-import {
-  frameLinkSchema,
-  linkErrors,
-  linkIntentSchema,
-} from "@grasp-os/shared/app-links";
+import { frameLinkSchema, linkErrors } from "@grasp-os/shared/app-links";
 import type { LinkDecision } from "@grasp-os/shared/app-links";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { actorOf } from "@grasp-os/shared/audit";
@@ -16,17 +11,16 @@ import { drizzle } from "drizzle-orm/d1";
 import { loadRelease } from "./app-releases.ts";
 import { usableApp } from "./apps.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
-import { policyOf } from "./data-policy.ts";
 import { requireInForce } from "./release-in-force.ts";
 
 // Core's side of an App's links (spec 10.7.7, 32.3): whether a running
 // App's page, through Grasp's page around its frame, may open a URL
 // through one of its App's `binding.links` declarations, and the
-// record of each it opens (`PagesApi.checkLink`, `openLink`). Core never
-// fetches or follows the URL: the page opens it in a context of its own,
-// with no opener and no referrer, and the frame hears only that it was
-// opened. The page asks before it asks the person (`check`), and again
-// as the person asked, recorded (`open`).
+// record of each it opens (`PagesApi.checkLink`, `openConfirmedLink`). Core
+// never fetches or follows the URL: the page opens it in a context of its own,
+// with no opener and no referrer, and the frame hears only that it was opened.
+// The page asks before it asks the person (`check`), and again as the person
+// asked, recorded (`open`).
 //
 // Which URL may open is decided by `linkTargetOf` (app-link-limits.ts,
 // with its own threat model: userinfo, Unicode names, ports, trailing
@@ -52,15 +46,12 @@ import { requireInForce } from "./release-in-force.ts";
 //   current release's `binding.links` declaration's, never what the
 //   page says; a binding of another kind, or none, opens nothing.
 // - A page sends what it read out in a URL: no admin reviews a page's
-//   code, so unless an admin classified the App's data `ordinary`
-//   (data-policy.ts), its links open only once the person confirmed each
-//   in the page's dialog, which shows the whole URL (`confirm` in a
-//   check's answer); an open claiming a click is refused
-//   (`link.confirmation_required`).
+//   code, so its links open only once the person confirmed each in the
+//   page's dialog, which shows the whole URL (page-links.ts in the page).
 // - A flood: each ask counts against the person's requests of the App's
 //   pages (`countedRequest`, pages-rpc.ts) before anything else is read.
 // - The record holds what it shouldn't: each open is audited with its
-//   origin, binding alias, version and how it was asked, never its path or
+//   origin, binding alias and version, never its path or
 //   query, which may carry personal data.
 
 /** What an App's links binding lets open, as its current release says. */
@@ -68,11 +59,6 @@ interface AllowedLink {
   readonly url: string;
   readonly origin: string;
   readonly version: number;
-  /**
-   * Whether each open needs the person's confirmation, the whole URL
-   * shown: the App's data isn't `ordinary`.
-   */
-  readonly confirm: boolean;
 }
 
 /**
@@ -102,23 +88,20 @@ const resolveLink = async (
       target.reason === "invalid" ? "link.invalid" : "link.not_allowed"
     );
   }
-  const { output } = await policyOf(env, found.id);
   return {
     url: target.url,
     origin: target.origin,
     version: found.currentVersion,
-    confirm: output !== "ordinary",
   };
 };
 
-/** Records that `person` opened `opened` through `alias`, as `intent`. */
+/** Records that `person` opened `opened` through `alias`. */
 const auditOpen = async (
   env: Env,
   person: Identity,
   app: AppId,
   alias: string,
-  opened: AllowedLink,
-  intent: LinkIntent
+  opened: AllowedLink
 ): Promise<void> => {
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
@@ -130,7 +113,6 @@ const auditOpen = async (
         resource: alias,
         origin: opened.origin,
         version: opened.version,
-        intent,
       },
     }),
   ]);
@@ -138,36 +120,29 @@ const auditOpen = async (
 
 /**
  * What `person` asked of a link through App `app`'s links binding
- * `resource`, its alias (see the header): whether `url` may open (no `intent`), or
- * that it opens now, recorded as the person asked for it (`intent`).
- * Answers the URL to open, its origin and whether the person must
- * confirm it; for a page whose request was counted, and whose build gets
- * the App's data, which `PagesRpc` checks around it.
+ * `resource`, its alias (see the header): whether `url` may open, or,
+ * once they confirmed it (`confirmed`), that it opens now, recorded.
+ * Answers the URL to open and its origin; for a page whose request was counted,
+ * and whose build gets the App's data, which `PagesRpc` checks around it.
  */
 export const pageLink = async (
   env: Env,
   person: Identity,
   app: AppId,
-  request: { resource: unknown; url: unknown; intent?: unknown }
+  request: { resource: unknown; url: unknown },
+  { confirmed }: { confirmed: boolean }
 ): Promise<LinkDecision> => {
   const link = frameLinkSchema.safeParse({
     resource: request.resource,
     url: request.url,
   });
-  const intent =
-    request.intent === undefined
-      ? undefined
-      : linkIntentSchema.safeParse(request.intent).data;
-  if (!link.success || (request.intent !== undefined && intent === undefined)) {
+  if (!link.success) {
     throw linkErrors.create("link.invalid");
   }
   const { resource: alias, url } = link.data;
   const allowed = await resolveLink(env, person, app, alias, url);
-  if (intent !== undefined) {
-    if (allowed.confirm && intent === "activation") {
-      throw linkErrors.create("link.confirmation_required");
-    }
-    await auditOpen(env, person, app, alias, allowed, intent);
+  if (confirmed) {
+    await auditOpen(env, person, app, alias, allowed);
   }
-  return { url: allowed.url, origin: allowed.origin, confirm: allowed.confirm };
+  return { url: allowed.url, origin: allowed.origin };
 };
