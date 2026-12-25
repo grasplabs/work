@@ -2840,6 +2840,8 @@ export class Workspace extends CoreObject {
   /**
    * How chat `id` of a routine stands for its person's Home; nothing to
    * tell once they asked in it themselves, which `teammateChatNews` tells.
+   * One that waits on a change answered before it waits (held-steps.ts
+   * `answersFirst`): its answer is told beside the change.
    */
   #routineChat(id: ChatId): { at: string; state: ChatOutcome | null } | null {
     const chat = this.#standing(id);
@@ -2848,11 +2850,14 @@ export class Workspace extends CoreObject {
     }
     // Its question alone where nothing answered it.
     const last = chat.lastAnswerId ?? chat.lastMessageId ?? 0;
+    const unseen = last > (chat.readUpTo ?? last);
+    const { waiting, archived } = this.#summaryOf(chat);
+    const beside = waiting && unseen && !archived ? "done" : null;
     return {
       at: chat.lastAt.toISOString(),
       state: this.#marked(awaitedKeyPrefix, id)
         ? null
-        : this.#outcomeOf(chat, last > (chat.readUpTo ?? last)),
+        : (this.#outcomeOf(chat, unseen) ?? beside),
     };
   }
 

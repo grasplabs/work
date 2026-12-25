@@ -21,6 +21,7 @@ import { shownMentionSchema } from "@grasp-os/shared/chat";
 import type { ShownMention } from "@grasp-os/shared/chat";
 import { z } from "zod";
 
+import { routineDecidedText } from "./agent.ts";
 import { noticeKind, questionText, runTextOf } from "./chat-agent.ts";
 import { questionKind, ShownDoc } from "./chat-entries.ts";
 import { coreMessageProvider, shownBuiltSchema } from "./chat-messages.ts";
@@ -293,7 +294,16 @@ export const wentOnIn = (
   const next = later.find(
     (entry) => UserEntry.is(entry) || turnKinds.has(entry.kind)
   );
-  return next === undefined ? undefined : UserEntry.is(next);
+  if (next === undefined) {
+    return undefined;
+  }
+  // A routine's answer stands though its run went on once a change beside it
+  // was decided (held-steps.ts `answersFirst`).
+  const [told] = next.model ?? [];
+  return (
+    UserEntry.is(next) &&
+    !(told?.role === "user" && told.content === routineDecidedText)
+  );
 };
 
 /**

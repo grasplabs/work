@@ -25,7 +25,9 @@ import type {
 
 import { heldCallOf, heldReadOf } from "./agent-connections.ts";
 import type { HeldRead } from "./agent-connections.ts";
+import { proposeSoulName } from "./agent-messages.ts";
 import type { AgentScope } from "./agent-scope.ts";
+import { routineDecidedText } from "./agent.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
 import type { PendingWriteRow } from "./pending-write.ts";
 
@@ -42,6 +44,10 @@ import type { PendingWriteRow } from "./pending-write.ts";
 // asks connect what became of it (`connectionAnswer`) and, in its last
 // commit, has the agent read it as a note: the same run goes on, and
 // answers what its person sent meanwhile, which pi kept queued.
+//
+// A routine's run (routines.ts) waits the same way, on the same task, only
+// later: its person reads its answer when they come by, so it goes on past
+// the change and waits once it gave its whole answer (`answersFirst`).
 
 /**
  * One held call's answer, as the step's result hands it to the model:
@@ -363,6 +369,8 @@ export type HeldNote =
 
 /** What the task that waits on a held write needs of its chat. */
 export interface HeldWaitsHost {
+  /** Whether the run gives its whole answer before it waits: a routine's. */
+  answersFirst: boolean;
   /** The write the turn's code held that waits on its person, if any. */
   waiting: () => PendingWriteRow | undefined;
   /**
@@ -380,9 +388,12 @@ export interface HeldWaitsHost {
   heard: (id: string) => void;
 }
 
+/** What a wait ends with: what a run that answered already goes on with (pi's `YieldDecision`). */
+type WaitEnd = { continue: string } | null;
+
 /** A held write's waiting task, at its checkpoint. */
-type WaitTask = RunningTask<PendingWriteRow, WaitState, null>;
-type WaitRuntime = TaskRuntime<PendingWriteRow, WaitState, null, object>;
+type WaitTask = RunningTask<PendingWriteRow, WaitState, WaitEnd>;
+type WaitRuntime = TaskRuntime<PendingWriteRow, WaitState, WaitEnd, object>;
 
 /**
  * Where a held write's waiting task stands: about to ask connect, the
@@ -430,7 +441,7 @@ export const heldWaitsName = "grasp.held-waits";
  * unheard.
  */
 const waitTask = (host: HeldWaitsHost) =>
-  defineTask<PendingWriteRow, WaitState, null>({
+  defineTask<PendingWriteRow, WaitState, WaitEnd>({
     name: heldWaitsName,
     version: 1,
     initial: () => ({ phase: "hear", key: 0 }),
@@ -467,7 +478,12 @@ const waitTask = (host: HeldWaitsHost) =>
           await host.waited(tx, waitedOf(task, runtime.now()));
           return {
             status: "terminal",
-            outcome: { status: "completed", result: null },
+            outcome: {
+              status: "completed",
+              result: host.answersFirst
+                ? { continue: routineDecidedText }
+                : null,
+            },
           };
         }, context);
         host.heard(task.input.id);
@@ -485,6 +501,37 @@ const waitTask = (host: HeldWaitsHost) =>
 const heldRefusal =
   "Not run: a change you asked for waits for the person's OK. You hear how they decided before you go on.";
 
+/** The tools that end the turn at once, and with it what waits beside its answer. */
+const endsTurn: ReadonlySet<string> = new Set([
+  "askQuestions",
+  "proposePlan",
+  "requestSecret",
+  proposeSoulName,
+]);
+
+/**
+ * Before any other hook of a run that answers first
+ * (`HeldWaitsHost.answersFirst`): while a change waits, no call ends the
+ * turn before its answer, which would decline the change unseen.
+ */
+export const heldAnswers = ({
+  waiting,
+}: Pick<HeldWaitsHost, "waiting">): Extension =>
+  defineExtension({
+    name: "grasp.held-answers",
+    hooks: [
+      hook(ToolTask, {
+        beforeTool: ({ name }) =>
+          endsTurn.has(name) && waiting() !== undefined
+            ? {
+                block:
+                  "Not run: a change waits for the person's OK, and this would end your turn before your answer. Give your whole answer, and say in it what you still need from them.",
+              }
+            : undefined,
+      }),
+    ],
+  });
+
 /**
  * Has the turn's run wait on its person once its code held a write for
  * them that still waits (`HeldWaitsHost.waiting`, read from the write's
@@ -493,27 +540,43 @@ const heldRefusal =
  * (`waitTask`), so the run goes on, in the same turn, only once the
  * person decided it and the agent read how. A script's own calls after it
  * are refused by its run (chat-code-runs.ts `keepHeld`).
+ *
+ * One that answers first (`HeldWaitsHost.answersFirst`) goes on past the
+ * round, and it is its final answer that ends on that task: shown, and the
+ * run goes on from it once the person decided. Until then the change is no
+ * one's to approve, as the chat waits on nothing yet (`ChatHarness.heldChecked`).
  */
 export const heldWaits = (host: HeldWaitsHost): Extension => {
   const Wait = waitTask(host);
   return defineExtension({
     name: "grasp.held-waits",
     tasks: [Wait],
-    hooks: [
-      hook(ToolTask, {
-        beforeTool: (call) =>
-          call.parent === undefined && host.waiting() !== undefined
-            ? { block: heldRefusal }
-            : undefined,
-      }),
-      hook(GenerationTask, {
-        afterTools: () => {
-          const held = host.waiting();
-          return held === undefined
-            ? undefined
-            : { tasks: [hookTask(Wait, held)] };
-        },
-      }),
-    ],
+    hooks: host.answersFirst
+      ? [
+          hook(GenerationTask, {
+            onYield: () => {
+              const held = host.waiting();
+              return held === undefined
+                ? undefined
+                : { kind: "tasks" as const, tasks: [hookTask(Wait, held)] };
+            },
+          }),
+        ]
+      : [
+          hook(ToolTask, {
+            beforeTool: (call) =>
+              call.parent === undefined && host.waiting() !== undefined
+                ? { block: heldRefusal }
+                : undefined,
+          }),
+          hook(GenerationTask, {
+            afterTools: () => {
+              const held = host.waiting();
+              return held === undefined
+                ? undefined
+                : { tasks: [hookTask(Wait, held)] };
+            },
+          }),
+        ],
   });
 };

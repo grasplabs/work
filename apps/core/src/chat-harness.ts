@@ -163,6 +163,7 @@ import type { OutsideRead } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import {
   connectionAnswer,
+  heldAnswers,
   heldAskAgainMs,
   HeldDecided,
   heldWaits,
@@ -3425,6 +3426,15 @@ export class ChatHarness {
   }
 
   /**
+   * Whether the chat's turn gave its whole answer already and only waits on
+   * its person: a routine's, parked on a change (held-steps.ts `answersFirst`).
+   */
+  async answeredFirst(): Promise<boolean> {
+    const request = await this.#requestNow();
+    return this.#parked() && isRoutineKey(request?.question.key);
+  }
+
+  /**
    * Queues `question`, sent while turn `turnId` runs, into that turn, in
    * pi's own queue (`pi.inbox`, a steer): pi places it as a question once
    * the run's current step ends, and the run goes on to answer it; sent as
@@ -4500,6 +4510,7 @@ export class ChatHarness {
         ? held
         : undefined;
     };
+    const answersFirst = isRoutineKey(request.question.key);
     // Whom the chat is with, read as each request is put together, so none
     // goes by an earlier read. Why it couldn't be read is the guard's to
     // say, which is asked next: a hook can refuse nothing itself.
@@ -4530,7 +4541,8 @@ export class ChatHarness {
     // no request goes (`guardedStream`), and no summary is made
     // (`beforeCompact`).
     const guard = {
-      holds: () => waiting() !== undefined,
+      // A routine's run goes on to its answer past the write it held.
+      holds: () => !answersFirst && waiting() !== undefined,
       withheld: async () => {
         const checked = await this.#guard(scope);
         this.#sources = checked.sources;
@@ -4619,16 +4631,18 @@ export class ChatHarness {
         record.waitedMs += ms;
       }
     };
+    const waits = heldWaits({
+      answersFirst,
+      waiting,
+      hear: async (held, told) => await this.#hear(held, told),
+      waited,
+      heard: (id) => {
+        this.#heard(id);
+      },
+    });
     const extensions = [
       // First: its gate decides before any other opens a run for a call.
-      heldWaits({
-        waiting,
-        hear: async (held, told) => await this.#hear(held, told),
-        waited,
-        heard: (id) => {
-          this.#heard(id);
-        },
-      }),
+      answersFirst ? heldAnswers({ waiting }) : waits,
       ...chatAgent({
         // A turn's request starts: from now, pi retries nothing (`retryPolicy`).
         asking: () => {
@@ -4759,6 +4773,8 @@ export class ChatHarness {
           : {}),
         ...guard,
       }),
+      // Last: an answer its run goes on from by itself isn't its whole one.
+      ...(answersFirst ? [waits] : []),
     ];
     for (const extension of extensions) {
       this.#registry.install(extension);

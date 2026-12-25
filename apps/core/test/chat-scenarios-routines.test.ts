@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { askedLeadText } from "../src/agent.ts";
+import { askedLeadText, routineDecidedText } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
 import { ChatSession } from "../src/chat-session.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
@@ -57,6 +57,7 @@ import {
   wakeChat,
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import {
@@ -365,6 +366,33 @@ const askingRoutine = async (ann: Person, ...names: string[]) => {
     },
   };
 };
+
+/** A mail connection the chat's agent may send through with its person's yes, and the steps that send Ben one, and another. */
+const mayMail = async () => {
+  const binding = `MAIL_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
+  const mail = await heldMail(idp, binding);
+  const code = sendMailCode(binding);
+  return {
+    mail,
+    send: codeStep(code),
+    another: codeStep(code.replace("Invoice", "Reminder")),
+  };
+};
+
+/** Until `person`'s Home shows a routine's answer and, beside it, the one mail that waits. */
+const besideAnswer = async (person: Person) =>
+  await vi.waitFor(
+    async () => {
+      const [call, ...more] = await inboxHeld(person);
+      const [answer] = await homeOf(person);
+      expect(more).toHaveLength(0);
+      if (call === undefined || answer?.state !== "done") {
+        throw new Error("Not both on Home yet");
+      }
+      return { call, chatId: answer.chatId };
+    },
+    { timeout: 20_000, interval: 50 }
+  );
 
 describe("a routine", slow, () => {
   it("asks its person's words in a new chat, once for all the times it missed, and Home tells of the answer until its chat is opened", async () => {
@@ -695,30 +723,161 @@ describe("a routine", slow, () => {
     });
   });
 
-  it("holds a change for its person's yes, and the next day asks in another chat", async () => {
+  it("gives its whole answer while a change waits, which the next morning reads, and nothing is sent without a yes", async () => {
     const ann = await member(idp);
-    const binding = `MAIL_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
-    const mail = await heldMail(idp, binding);
-    await fakeProvider(codeStep(sendMailCode(binding)), says("All quiet."));
-    const { chats } = await routineOf(ann);
+    const { mail, send } = await mayMail();
+    const provider = await fakeProvider(
+      send,
+      // Would end its turn, and the change with it, before its answer.
+      toolStep("requestSecret", { purpose: "A key", label: "Key" }),
+      says("Two invoices are due. A mail to Ben waits for your OK."),
+      toolStep("answerBefore", {}),
+      says("Nothing new.")
+    );
+    const { list, chats } = await routineOf(ann);
     const due = Date.now() + 2 * day;
     await own(ann).askRoutines(due);
-    const held = await vi.waitFor(
+    const { chatId } = await besideAnswer(ann);
+    await own(ann).askRoutines(due + day);
+    const next = await vi.waitFor(
       async () => {
-        const { items } = await ann.api.waiting.list();
-        const kinds = items.map(({ kind }) => kind);
-        expect(kinds).toContain("heldWrite");
-        return kinds;
+        const [now] = await list();
+        await expect(homeOf(ann)).resolves.toMatchObject([
+          { state: "done", chatId: now?.lastChatId },
+        ]);
+        expect(now?.lastChatId).not.toBe(chatId);
+        return now?.lastChatId ?? "";
       },
       { timeout: 20_000, interval: 50 }
     );
-    await own(ann).askRoutines(due + day);
 
-    // The change shows once, as a change; then the next answer beside it.
-    expect(held).not.toContain("routine");
-    await expect(told(ann)).resolves.toMatchObject({ state: "done" });
+    const [read] = await toolResults(own(ann), next);
+    expect(read?.text).toContain("Two invoices are due.");
+    expect(provider.requests).toHaveLength(5);
+    // The first morning's change still waits, the only one.
+    await expect(inboxHeld(ann)).resolves.toHaveLength(1);
     await expect(chats()).resolves.toHaveLength(2);
     await expect(mail.did()).resolves.toMatchObject({ sent: [] });
+  });
+
+  it("sends what waited once its person says yes, after a restart and another morning too, says so, and keeps its answer", async () => {
+    const ann = await member(idp);
+    const { mail, send } = await mayMail();
+    const provider = await fakeProvider(
+      send,
+      says("Two invoices are due."),
+      says("All quiet."),
+      says("Ben has his mail.")
+    );
+    await routineOf(ann);
+    const due = Date.now() + 2 * day;
+    await own(ann).askRoutines(due);
+    const { chatId, call } = await besideAnswer(ann);
+    await own(ann).askRoutines(due + day);
+    await vi.waitFor(() => {
+      expect(provider.requests).toHaveLength(3);
+    }, slow);
+    await restartChat(ann, chatId);
+    await ann.api.chats.decide(chatId, [
+      { id: call.id, decision: "approve", inputHash: call.inputHash },
+    ]);
+    const tab = await openTab(ann.api.chats, chatId);
+    await vi.waitFor(() => {
+      expect(tab.shown().at(-1)?.text).toBe("Ben has his mail.");
+    }, slow);
+    await settled(tab);
+
+    const id = chatIdSchema.parse(chatId);
+    const workspaceId = personalWorkspaceId(ann.userId);
+    const { text } = z
+      .object({ text: z.string() })
+      .parse(
+        await conversation(env, { workspaceId, chatId: id }).answerTo(
+          ann.userId,
+          id
+        )
+      );
+    const after = sentText(provider.requests.slice(3, 4));
+    // Told how it went after its answer, which stands, for its person and
+    // for the next morning.
+    expect({
+      told: after.includes("message-1"),
+      goesOn: after.includes(routineDecidedText.slice(0, 40)),
+      answerShown: tab
+        .shown()
+        .some((message) => message.text === "Two invoices are due."),
+      text,
+      waits: await inboxHeld(ann),
+      sent: await mail.did(),
+    }).toStrictEqual({
+      told: true,
+      goesOn: true,
+      answerShown: true,
+      text: "Two invoices are due.\n\nBen has his mail.",
+      waits: [],
+      sent: { calls: 1, sent: [{ to: "ben@acme.test", subject: "Invoice" }] },
+    });
+  });
+
+  it("has one change wait at a time, and asks for the next once the first is decided", async () => {
+    const ann = await member(idp);
+    const { mail, send, another } = await mayMail();
+    const provider = await fakeProvider(
+      send,
+      another,
+      says("Two mails: one waits, one is still to come."),
+      another,
+      says("The first is off. The second waits."),
+      says("Left the second.")
+    );
+    await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    const { chatId, call } = await besideAnswer(ann);
+    const refused = await toolResults(own(ann), chatId);
+    await ann.api.chats.decide(chatId, [
+      { id: call.id, decision: "approve", inputHash: call.inputHash },
+    ]);
+    const second = await vi.waitFor(async () => {
+      const [now] = await inboxHeld(ann);
+      expect(now?.id).toBeDefined();
+      expect(now?.id).not.toBe(call.id);
+      return now?.id ?? "";
+    }, slow);
+    await ann.api.chats.decide(chatId, [{ id: second, decision: "decline" }]);
+    await vi.waitFor(() => {
+      expect(provider.requests).toHaveLength(6);
+    }, slow);
+
+    expect(refused[1]?.text).toContain("waits for the person's OK");
+    expect(sentText(provider.requests.slice(5))).toContain(
+      "the person declined it"
+    );
+    await expect(mail.did()).resolves.toMatchObject({ calls: 1 });
+    await expect(inboxHeld(ann)).resolves.toStrictEqual([]);
+  });
+
+  it("sends nothing where its answer is cut off before it is whole, or its person stops it", async () => {
+    const [ann, bob] = [await member(idp), await member(idp)];
+    const { mail, send } = await mayMail();
+    await fakeProvider(
+      send,
+      { status: 400, errorType: "invalid_request_error" },
+      send,
+      says("One mail waits.")
+    );
+    await routineOf(ann);
+    await own(ann).askRoutines(Date.now() + 2 * day);
+    await expect(told(ann)).resolves.toMatchObject({ state: "stopped" });
+    await routineOf(bob);
+    await own(bob).askRoutines(Date.now() + 2 * day);
+    const { chatId } = await besideAnswer(bob);
+    await bob.api.chats.cancel(chatId);
+
+    await vi.waitFor(async () => {
+      await expect(inboxHeld(bob)).resolves.toStrictEqual([]);
+    }, slow);
+    await expect(inboxHeld(ann)).resolves.toStrictEqual([]);
+    await expect(mail.did()).resolves.toMatchObject({ calls: 0, sent: [] });
   });
 
   it("holds a change to an App while its person is away, and makes it at once when they ask for it there", async () => {
@@ -2017,7 +2176,9 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
         proposes({ task: `Check >1000 EUR on ${theirs}, then ${souls}.` }),
         says("At eight."),
         reads({ url: theirs }, { url: souls }),
+        says("One page waits."),
         reads({ url: theirs }, { url: added, next: souls }),
+        says("One page waits."),
         reads({ url: added }),
         says("Nothing new.")
       );

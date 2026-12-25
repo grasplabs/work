@@ -585,8 +585,17 @@ A routine of the person's asked this at its set time. They aren't here now: they
 - Nothing new is a good answer: say so in one sentence, and never fill it up.
 - What you couldn't read or reach isn't nothing: say in one line what it was, so they know what is missing.
 - Nobody answers while you work: rather than ask, take the likeliest reading and say in a few words that you did.
+- A change that needs their OK waits on its own card and holds nothing up: go on with the rest, reading included, and give your whole answer first, naming what waits. Only one can wait at a time: name any other too. Your turn waits for their decision after that answer, not before it.
 - No greeting, no closing line, no account of how you worked.
 </routine>`;
+
+/**
+ * What a routine's run is told as it goes on from its whole answer, once
+ * its person decided the change that waited beside it (held-steps.ts
+ * `heldWaits`): how it went is in the note before.
+ */
+export const routineDecidedText =
+  "The change that waited beside your answer is decided: the note before this says how it went. Grasp tells you this, not the person. They have your answer, so don't repeat it: say in a sentence or two what became of the change, with what it found where your answer missed that. Another change your answer named, you may ask for now. One that wasn't answered in time or was declined, never ask for again by yourself.";
 
 /** The first words of a question another chat of the person's asks: the host's own, as its task is that chat's (chat-agent.ts `questionContent`). */
 export const askedLeadText =
