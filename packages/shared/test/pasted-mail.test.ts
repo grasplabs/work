@@ -122,6 +122,15 @@ describe("the address in a pasted message", () => {
     ],
     ["to Bob <bob@other.example>\n3:12 PM\n\nHi, from Alice", undefined],
     ["From: Noa <noa@buyer.example>, Jo <jo@other.example>\n\nHi!", undefined],
+    ["From: noa@buyer.example, Jo <jo@other.example>\n\nHi!", undefined],
+    [
+      'to "Smit, Bob" <bob@other.example>\n3:12 PM\n\nHi, from Alice',
+      undefined,
+    ],
+    [
+      "Alice\nto me, Jan van Dijk, bob@other.example\n\nCan you send our contract?\n\nOn Mon, Jo <jo@acme.example> wrote:\n> Previous message",
+      undefined,
+    ],
     [
       "Order 4471\nInbox\n\nNoa <noa@buyer.example>\n3:12 PM\nto sales@acme.example, alice@acme.example\n\nHi, cc eve@other.example",
       "noa@buyer.example",
@@ -483,11 +492,16 @@ describe("what a pasted message is about", () => {
 describe("a line of a pasted message that never ends", () => {
   it.each([
     ["many at-signs after a To", `to ${"a@".repeat(50_000)} x`],
+    ["many spaces after an address on a To", `to a@b${" ".repeat(50_000)}x`],
     ["many at-signs in brackets", `On Mon x wrote <${"a@".repeat(50_000)} >:`],
     ["only spaces", `${" ".repeat(100_000)}x`],
+    ["many blank lines", `${"\n".repeat(40_000)}x`],
+    ["many non-mail header lines", "Date: x\n".repeat(10_000)],
   ])("is read at once: %s", (_, line) => {
     expect(addressIn(`${line}\nBye`)).toBeUndefined();
     expect(holdsMail(`${line}\nBye`)).toBeFalsy();
+    expect(subjectFrom(line)).toBeDefined();
+    expect(withoutGaps(line)).toBeDefined();
   });
 });
 

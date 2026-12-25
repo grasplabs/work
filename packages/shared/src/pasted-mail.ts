@@ -12,7 +12,7 @@ const subjectMax = 80;
 
 /** A mail program's own line for the subject, in the languages Grasp speaks. */
 const subjectLine =
-  /^\s*(?:subject|betreff|onderwerp|asunto|objet)\s*:\s*(?<about>\S.*)$/imu;
+  /^[^\S\n]*(?:subject|betreff|onderwerp|asunto|objet)[^\S\n]*:[^\S\n]*(?<about>\S.*)$/imu;
 
 /** A line of a mail's head, as mail programs print it over a message. */
 const headLine =
@@ -31,8 +31,38 @@ const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
 /** Whom a message went to, in a head or as Gmail shows an open one ("to me, bob@other.example"): not who wrote it. */
 const recipientPrefix =
   /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])(?<sep>\s*:|\s+)(?<rest>.*)$/iu;
-const recipientEntry =
-  /^(?:[^@\s]+@[^@\s]+|[^<>@:]+<[^<>@\s]+@[^<>@\s]+>|(?:me|mij|mich|mí|moi)|\p{Lu}[^\s.,;:!?()[\]<>@]*(?:\s+\p{Lu}[^\s.,;:!?()[\]<>@]*){0,2})$/u;
+const recipientAddress =
+  /^(?:[^@\s]+@[^@\s]+|[^<>@:]+<[^<>@\s]+@[^<>@\s]+>|(?:me|mij|mich|mí|moi))$/u;
+const nameParticle = /^(?:van|de|den|der|von|la|el|du|des|da|dos|del|di)$/u;
+const capWord = /^\p{Lu}[^\s.,;:!?()[\]<>@]*$/u;
+const splitRecipients = (text: string): string[] => {
+  const parts: string[] = [];
+  let start = 0;
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '"') {
+      quoted = !quoted;
+    } else if (ch === "," && !quoted) {
+      parts.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start).trim());
+  return parts;
+};
+const isRecipientEntry = (entry: string): boolean => {
+  if (recipientAddress.test(entry)) {
+    return true;
+  }
+  const words = entry.split(" ").filter((word) => word !== "");
+  return (
+    words.length > 0 &&
+    words.length <= 5 &&
+    capWord.test(words[0] ?? "") &&
+    words.every((word) => capWord.test(word) || nameParticle.test(word))
+  );
+};
 const isRecipientLine = (line: string): boolean => {
   const match = recipientPrefix.exec(line);
   if (match?.groups === undefined) {
@@ -42,10 +72,7 @@ const isRecipientLine = (line: string): boolean => {
     return true;
   }
   const rest = (match.groups.rest ?? "").trim();
-  return (
-    rest.includes("@") &&
-    rest.split(/\s*,\s*/u).every((entry) => recipientEntry.test(entry))
-  );
+  return rest.includes("@") && splitRecipients(rest).every(isRecipientEntry);
 };
 
 /** Where a line ends for whoever reads it: also at the breaks other programs leave, such as Word's. */
@@ -274,7 +301,9 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
         divider.test(line) ||
         introduces(lines, each) ||
         isShown(lines, each) ||
-        (headLine.test(line) && hasMailHead(lines, each)) ||
+        (headLine.test(line) &&
+          !headLine.test(lines[each - 1] ?? "") &&
+          hasMailHead(lines, each)) ||
         (lines[each - 1]?.trim() === "" && greeting.test(line)))
   );
   // Gmail copies the subject over the sender: a customer's words, so only one line apart from a real Gmail head is a colleague's.
@@ -333,7 +362,10 @@ const introducesMail = (lines: readonly string[], at: number): boolean => {
 const mailAt = (lines: readonly string[]): number =>
   lines.findIndex(
     (line, at) =>
-      ((headLine.test(line) || divider.test(line)) && hasMailHead(lines, at)) ||
+      (((headLine.test(line) &&
+        (at === 0 || !headLine.test(lines[at - 1] ?? ""))) ||
+        divider.test(line)) &&
+        hasMailHead(lines, at)) ||
       isShown(lines, at) ||
       introducesMail(lines, at)
   );
@@ -402,8 +434,8 @@ const senderIn = (mail: string): string | undefined => {
   const lines = mail.split(/\r?\n/u);
   const from = headIn(lines).filter((line) => fromLine.test(line));
   const [line = openerIn(lines) ?? ""] = from;
-  const inBrackets = /^[^<>]*<(?<address>[^<>]*)>\s*$/u.exec(line)?.groups
-    ?.address;
+  const inBrackets = /^(?:[^<>,"]|"[^"]*")*<(?<address>[^<>]*)>\s*$/u.exec(line)
+    ?.groups?.address;
   const found = addressesOf(inBrackets ?? line);
   return from.length <= 1 && found.length === 1 ? found[0] : undefined;
 };
@@ -501,4 +533,7 @@ export const hasWords = (text: string): boolean => {
 
 /** A message to read here: the blank lines its mail program doubled are one again. */
 export const withoutGaps = (text: string): string =>
-  text.replaceAll(/(?:[^\S\n]*\n){3,}/gu, "\n\n").trim();
+  text
+    .replaceAll(/\r\n?/gu, "\n")
+    .replaceAll(/\n(?:[^\S\n]*\n){2,}/gu, "\n\n")
+    .trim();
