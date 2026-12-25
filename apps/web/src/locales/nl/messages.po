@@ -24870,8 +24870,8 @@ msgid "Should {name} always do this?"
 msgstr "Moet {name} dit altijd doen?"
 
 #: src/teammates/checking.tsx
-msgid "Should this go to whoever sent the mail?"
-msgstr "Moet dit naar wie de mail stuurde?"
+msgid "Should this go to whoever sent the mail under “{over}”?"
+msgstr "Moet dit naar wie de mail onder ‘{over}’ stuurde?"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx

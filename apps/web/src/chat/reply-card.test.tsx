@@ -674,6 +674,10 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
       await pressNamed("Send");
       expect(approved).toStrictEqual([]);
       expect(buttons().includes(sender)).toBe(isOffered);
+      // Whose words stand over it only the person knows: they are named.
+      expect(draft()?.textContent.includes("under “New customer!!”")).toBe(
+        isOffered
+      );
 
       await pressNamed(sender);
       await pressNamed("Send");

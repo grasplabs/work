@@ -1,4 +1,8 @@
-import { mayAnswer, twoAddressesIn } from "@grasp-os/shared/pasted-mail";
+import {
+  mayAnswer,
+  subjectFrom,
+  twoAddressesIn,
+} from "@grasp-os/shared/pasted-mail";
 import type { Card as DraftCard, Mailbox } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Input } from "@grasp-os/ui/components/input";
@@ -836,6 +840,8 @@ const Whom = ({
       ? undefined
       : under;
   const addresses = offered === undefined ? both : [offered.to];
+  /** What stands over that mail: a customer's "Can you match this offer?" over a rival's, and only the person knows whose words they are. */
+  const over = subjectFrom(card.task);
   return addresses.length === 0 ? null : (
     <div {...stylex.props(look.stack, layout.edge, styles.notes)}>
       <Text as="p" size="sm">
@@ -845,7 +851,7 @@ const Whom = ({
             Where should it go?
           </Trans>
         ) : (
-          <Trans>Should this go to whoever sent the mail?</Trans>
+          <Trans>Should this go to whoever sent the mail under “{over}”?</Trans>
         )}
       </Text>
       <div {...stylex.props(styles.does)}>
@@ -864,7 +870,6 @@ const Whom = ({
               }
             }}
             size="sm"
-            truncate
             variant="outline"
           >
             {address}
