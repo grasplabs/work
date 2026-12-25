@@ -558,7 +558,7 @@ describe("a release of a retired format", () => {
     // Recorded on it before its format was retired; its runner's attempt
     // never started, and gave its claim back.
     const { clientId, held } = await setUp(older);
-    await releaseRun(db, clientId, held.runId);
+    await releaseRun(db, held);
     await retireRelease(older.releaseId);
     const before = await standing(clientId);
 

@@ -64,6 +64,7 @@ import {
   turnRecallBudget,
   analysisWaitMs,
 } from "../src/turn-recall.ts";
+import { Workspace } from "../src/workspace.ts";
 import {
   askDeclining,
   askIn,
@@ -332,21 +333,27 @@ const lastRecallIn = (body: unknown) => {
   return part === undefined ? undefined : recallPart.exec(part)?.groups;
 };
 
-/** A recall that found something, as far as its passages go. */
-const passagesSchema = z.looseObject({
+/** A recall that found something, as far as what it holds goes. */
+const recalledSchema = z.looseObject({
   returned: z.looseObject({
-    evidence: z.array(z.looseObject({ text: z.string().optional() })),
+    evidence: z.array(z.looseObject({})),
+    memories: z.array(z.looseObject({})),
   }),
 });
 
-/** Where a passage of a recall stands: an `above` one is at the same place. */
-const placeOf = ({ source, version, place }: Record<string, unknown>): string =>
-  JSON.stringify([source, version, place]);
+/** What a recall names a passage or a memory by: an `above` one has the same. */
+const nameOf = ({
+  memory,
+  source,
+  version,
+  place,
+}: Record<string, unknown>): string =>
+  JSON.stringify(memory === undefined ? [source, version, place] : [memory]);
 
 /**
  * What the recall before the question handed the model, as `body` (a
  * request to the provider) carried it: the text in its tag, the same in
- * every chat for the same pack. A passage it only names (`above`) reads as
+ * every chat for the same pack. What it only names (`above`) reads as
  * the earlier recalls of `body` hold it, and stays bare if none does.
  */
 const recallIn = (body: unknown): string | undefined => {
@@ -357,24 +364,29 @@ const recallIn = (body: unknown): string | undefined => {
   if (last?.includes('"above":true') !== true) {
     return last;
   }
-  const told = recalls.flatMap((text) =>
-    text.startsWith("{")
-      ? (passagesSchema.safeParse(JSON.parse(text)).data?.returned.evidence ??
-        [])
-      : []
-  );
-  const { returned, ...rest } = passagesSchema.parse(JSON.parse(last));
+  const told = recalls.flatMap((text) => {
+    const found = text.startsWith("{")
+      ? recalledSchema.safeParse(JSON.parse(text)).data?.returned
+      : undefined;
+    return found === undefined ? [] : [...found.evidence, ...found.memories];
+  });
+  const whole = (item: Record<string, unknown>) => {
+    const held = told.filter(
+      (earlier) => earlier.above !== true && nameOf(earlier) === nameOf(item)
+    );
+    if (item.above !== true || held.length === 0) {
+      return [item];
+    }
+    // A memory reads as it was last told.
+    return item.memory === undefined ? held : held.slice(-1);
+  };
+  const { returned, ...rest } = recalledSchema.parse(JSON.parse(last));
   return JSON.stringify({
     ...rest,
     returned: {
       ...returned,
-      evidence: returned.evidence.flatMap((passage) => {
-        const held = told.filter(
-          (earlier) =>
-            earlier.text !== undefined && placeOf(earlier) === placeOf(passage)
-        );
-        return passage.above === true && held.length > 0 ? held : [passage];
-      }),
+      evidence: returned.evidence.flatMap(whole),
+      memories: returned.memories.flatMap(whole),
     },
   });
 };
@@ -1175,6 +1187,185 @@ describe("the recall before a chat's question", setUpTime, () => {
       found: recallIn(chat.provider.requests[0]?.body)?.includes(invoice),
     }).toStrictEqual({ past500: true, found: true });
   });
+
+  /** A mail longer than a search takes. */
+  const longMail = Array.from(
+    { length: 120 },
+    (_, i) => `Pallet${i} leaves dock${i} tomorrow.`
+  ).join(" ");
+  const signature =
+    "Ana Peeters | Sales\nT +32 3 555 01 99 | M +32 470 55 01 88\nhttps://example.com";
+
+  const pasted: [place: string, message: (ask: string) => string][] = [
+    ["under it", (ask) => `${longMail}\n\n${ask}`],
+    [
+      "under it, before a long goodbye",
+      (ask) =>
+        `${longMail}\n\n${ask}\nThanks a lot in advance, and have a great weekend, best, Ruth`,
+    ],
+    [
+      "above it, when it ends in a signature and a long link",
+      (ask) =>
+        `${ask}\n\n${longMail}\n${signature}/unsubscribe/news-letter/a1-b2-c3-d4-e5-f6-g7-h8-i9-j10`,
+    ],
+    [
+      "above it in a chatty sentence, when it ends in a signature",
+      (ask) =>
+        `Hi! I just received this mail from our supplier, could you please check something quickly for me: ${ask}\n\n${longMail}\n${signature}`,
+    ],
+    [
+      "above it, when it ends in a file's bytes",
+      (ask) => `${ask}\n\n${longMail}\n${"QUJD".repeat(750)}`,
+    ],
+  ];
+
+  it.each(pasted)(
+    "finds by words alone what is asked with a pasted mail longer than a search takes, %s",
+    async (_place, message) => {
+      const customer = word();
+      const chat = await recallingChat(says("Until March."));
+      await added(
+        `Storage for ${customer} is free until March`,
+        owner(chat.personId)
+      );
+
+      await chat.ask(message(`What did we agree with ${customer}?`));
+
+      expect(longMail.length).toBeGreaterThan(2000);
+      expect(recallIn(chat.provider.requests[0]?.body)).toContain(
+        `Storage for ${customer} is free until March`
+      );
+    }
+  );
+
+  it.each(pasted)(
+    "searches a pasted mail in a chat others share by what is asked with it, for what everyone may read alone, %s",
+    async (_place, message) => {
+      const person = await signedInWithRole(idp, "user");
+      const [customer, own, company] = [word(), word(), word()];
+      await added(`Storage for ${customer} costs ${own}`, owner(person.userId));
+      await temporaryCompanyUpload(`Storage for ${customer} ends ${company}`);
+      const provider = await fakeProvider(says("Noted."));
+
+      await conversationTurn(
+        person.userId,
+        message(`What did we agree with ${customer}?`),
+        {
+          kind: "group",
+          audience: { members: [person.userId], outsiders: false },
+        }
+      );
+
+      const sent = JSON.stringify(provider.requests.map(({ body }) => body));
+      expect({
+        company: sent.includes(company),
+        own: sent.includes(own),
+      }).toStrictEqual({ company: true, own: false });
+    }
+  );
+
+  it("says what it didn't find of a long message's opening and of its closing", async () => {
+    const [contract, order] = ["KX", "PO"].map(
+      (kind) => `${kind}-${crypto.randomUUID().slice(0, 8)}`
+    );
+    const chat = await recallingChat(says("Nothing on either."));
+
+    await chat.ask(
+      `What did we agree on ${contract}?\n\n${longMail}\nOrder ${order}`
+    );
+
+    expect(handedIn(chat.provider.requests[0]?.body).notFound).toStrictEqual(
+      expect.arrayContaining([contract, order])
+    );
+  });
+
+  it.each([
+    ["fails", async () => await Promise.reject(new Error("No answer"))],
+    ["never answers", async () => await Promise.withResolvers<never>().promise],
+    [
+      "runs just after another source changed",
+      async () => {
+        const source = await temporaryCompanyUpload("The gate is green");
+        await temporaryCompanyUpload("The gate is blue", source);
+      },
+    ],
+  ])(
+    "keeps what a long message's opening found when the search by its closing %s",
+    async (_how, beforeClosing) => {
+      const customer = word();
+      const chat = await recallingChat(says("Until March."));
+      const fact = `Storage for ${customer} is free until March`;
+      await added(fact, owner(chat.personId));
+      const message = `What did we agree with ${customer}?\n\n${longMail}\n${signature}`;
+      let closings = 0;
+      await withEnv(
+        chat,
+        {
+          BRAIN_STORE: answering(
+            env.BRAIN_STORE,
+            "find",
+            async (own, req, ...rest) => {
+              if (
+                typeof req === "object" &&
+                req !== null &&
+                "question" in req &&
+                typeof req.question === "string" &&
+                !message.startsWith(req.question)
+              ) {
+                closings += 1;
+                await beforeClosing();
+              }
+              return await own(req, ...rest);
+            }
+          ),
+        },
+        async () => await chat.ask(message)
+      );
+
+      expect(closings).toBeGreaterThan(0);
+      expect(recallIn(chat.provider.requests[0]?.body)).toContain(fact);
+    }
+  );
+
+  it.each([
+    ["above", (ends: string, ask: string) => `${ask}\n\n${longMail}\n${ends}`],
+    ["under", (ends: string, ask: string) => `${ends}\n${longMail}\n\n${ask}`],
+  ])(
+    "finds what is asked %s a long mail when many sources match its other end",
+    async (_place, message) => {
+      const person = await signedInWithRole(idp, "user");
+      const [customer, company, sender] = [word(), word(), word()];
+      const [contract, order] = ["KX", "PO"].map(
+        (kind) => `${kind}-${crypto.randomUUID().slice(0, 8)}`
+      );
+      const filler = "and the crane comes later than we planned ".repeat(8);
+      await temporaryCompanyUpload(
+        `Storage for ${customer} ends ${company} ${filler}`
+      );
+      await Promise.all(
+        Array.from({ length: 10 }, async (_, i) => {
+          await temporaryCompanyUpload(`Call ${i} with ${sender} ${filler}`);
+          await temporaryCompanyUpload(`Note ${i} on ${contract} ${filler}`);
+          await temporaryCompanyUpload(`Bill ${i} for ${order} ${filler}`);
+        })
+      );
+      const provider = await fakeProvider(says("Noted."));
+      await conversationTurn(
+        person.userId,
+        message(
+          `${sender}, contract ${contract}, order ${order}`,
+          `What did we agree with ${customer}?`
+        ),
+        {
+          kind: "group",
+          audience: { members: [person.userId], outsiders: false },
+        }
+      );
+
+      const sent = JSON.stringify(provider.requests.map(({ body }) => body));
+      expect(sent).toContain(company);
+    }
+  );
 
   it("shows the model every character the evidence it recalls hides, once, as a run's result does", async () => {
     const invoice = word();
@@ -2250,6 +2441,64 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       later: false,
       logged: [{ outcome: "failed", reason: recallTimeoutReason }],
     });
+  });
+
+  it("keeps what a late search found when the names of the Souls asked never come", async () => {
+    const depot = word();
+    const fact = `Depot ${depot} opens at seven`;
+    const chat = await recallingChat(says("I can't say."));
+    await added(fact, owner(chat.personId), {
+      producer: "chat",
+      id: `${chat.personId}/${crypto.randomUUID()}/1`,
+    });
+    const real: unknown = Reflect.get(Workspace.prototype, "teammatesOf");
+    Reflect.set(
+      Workspace.prototype,
+      "teammatesOf",
+      async () => await Promise.withResolvers<never>().promise
+    );
+    onTestFinished(() => {
+      Reflect.set(Workspace.prototype, "teammatesOf", real);
+    });
+
+    // On a held clock the search leaves 150 of its 3,000 ms, less than names
+    // may take. Once the hand-over is done, the first wait to end must be the
+    // one for names, not the recall's own.
+    let late: number | undefined;
+    await withRecallClock(
+      async () =>
+        await withEnv(
+          chat,
+          {
+            BRAIN_STORE: answering(
+              env.BRAIN_STORE,
+              "find",
+              async (own, ...rest) => {
+                const found = await own(...rest);
+                late ??= Date.now() + 2850;
+                vi.setSystemTime(late);
+                return found;
+              }
+            ),
+            AUDIT_LOG: answering(
+              env.AUDIT_LOG,
+              "append",
+              async (own, events) => {
+                const kept = await own(events);
+                if (holdsRecalled(events)) {
+                  vi.advanceTimersToNextTimer();
+                }
+                return kept;
+              }
+            ),
+          },
+          async () => await chat.ask(`When does depot ${depot} open?`)
+        )
+    );
+
+    const recalled = recallIn(chat.provider.requests[0]?.body);
+    expect(recalled).toContain(fact);
+    expect(recalled).toContain("not known now");
   });
 
   it("cancels a late decision and lets the answer model explicitly request evidence", async () => {
@@ -3474,8 +3723,10 @@ interface Said {
   statement: string;
   /** Its status, a one-value attribute: two lineages saying two contest it. */
   status?: string;
-  /** The source it rests on, at version 1, its text holding the statement. */
+  /** The source it rests on, at version 1, its text holding the quote. */
   source?: SourceRef;
+  /** The source's words for it; the statement itself if left out. */
+  quote?: string;
 }
 
 /**
@@ -3492,7 +3743,7 @@ const rememberedAbout = async (
     change: crypto.randomUUID(),
     access: { kind: "audience", group },
     entities: [{ key: "c", kind: "customer", names: [name] }],
-    memories: said.map(({ statement, status, source }) => ({
+    memories: said.map(({ statement, status, source, quote = statement }) => ({
       about: "c",
       ...(status === undefined ? {} : { attribute: "status", value: status }),
       type: "fact" as const,
@@ -3505,7 +3756,7 @@ const rememberedAbout = async (
               kind: "source" as const,
               source: `${source.producer}:${source.id}`,
               version: 1,
-              quote: statement,
+              quote,
             },
     })),
   });
@@ -4050,6 +4301,136 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
 // its words said not found; a contested fact is shown one-sided; the
 // audit log counts what wasn't handed over.
 describe("the recall before a question hands over memories", setUpTime, () => {
+  it("sends a memory once, naming it where a later question finds it again, and whole again once it reads otherwise or the recall that held it is withheld", async () => {
+    const [depot, gate] = [word(), word()];
+    const name = `Depot ${depot}`;
+    const open = `${name} is open all winter`;
+    const goes = `Gate ${gate} is painted green`;
+    const chat = await recallingChat(
+      says("Noted."),
+      says("Yes."),
+      says("Still."),
+      says("Really."),
+      says("All winter.")
+    );
+    const { group, readers } = await teamOf(chat.personId);
+    const [memory = ""] = await rememberedAbout(group, name, [
+      { statement: open, status: "open" },
+    ]);
+    const source = await added(goes, owner(chat.personId));
+    const asks = async (question: string) => {
+      chat.provider.analysisReplies.push(analysed(null));
+      await withRecallClock(async () => await chat.ask(question));
+      const body = chat.provider.requests.at(-1)?.body;
+      const recall = lastRecallIn(body)?.text ?? "";
+      const { memories } = z
+        .object({ memories: z.array(z.record(z.string(), z.unknown())) })
+        .parse(returnedOf(recall.slice(recall.indexOf("{"))));
+      const latest = memories.find((found) => found.memory === memory);
+      return {
+        sent: JSON.stringify(body).split(open).length - 1,
+        latest: {
+          above: latest?.above,
+          statement: latest?.statement,
+          contested: latest?.contested,
+        },
+      };
+    };
+    const named = { above: true, statement: undefined, contested: undefined };
+    const whole = { above: undefined, statement: open };
+
+    const first = await asks(
+      `Is ${name} open in winter, and is gate ${gate} red?`
+    );
+    const again = await asks(`Is ${name} open on Friday in winter?`);
+    // The first recall is withheld whole with the passage it held.
+    await eraseSource(env, {
+      source,
+      readers: owner(chat.personId),
+      reason: "deleted",
+    });
+    const after = await asks(`And is ${name} open on Monday in winter?`);
+    const shut = `${name} is shut in winter`;
+    await rememberedAbout(group, name, [
+      {
+        statement: shut,
+        status: "shut",
+        source: await added(shut, readers),
+      },
+    ]);
+    const since = await asks(`Is ${name} really open in winter?`);
+    const still = await asks(`Until when is ${name} open in winter?`);
+
+    expect({ first, again, after, since, still }).toStrictEqual({
+      first: { sent: 1, latest: { ...whole, contested: false } },
+      again: { sent: 1, latest: named },
+      // Whole in the second question's recall, named in the third's.
+      after: { sent: 1, latest: named },
+      since: { sent: 2, latest: { ...whole, contested: true } },
+      still: { sent: 2, latest: named },
+    });
+  });
+
+  it("names a memory told with its quote where a later recall leaves the quote out, and tells it whole again with a quote it was told without", async () => {
+    const chat = await recallingChat(
+      says("Yes."),
+      says("They do."),
+      says("They do."),
+      says("Yes.")
+    );
+    const { group, readers } = await teamOf(chat.personId);
+    const depotOf = async () => {
+      const [name, gate] = [`Depot ${word()}`, word()];
+      const quote = `The shutters of ${gate} stay up from December to March.`;
+      const source = await added(quote, readers);
+      const [memory] = await rememberedAbout(group, name, [
+        { statement: `${name} is open all winter`, quote, source },
+      ]);
+      const asks = async (question: string) => {
+        chat.provider.analysisReplies.push(analysed(null));
+        await withRecallClock(async () => await chat.ask(question));
+        const recall = lastRecallIn(chat.provider.requests.at(-1)?.body)?.text;
+        const { evidence, memories } = recalledSchema.parse(
+          JSON.parse(recall ?? "")
+        ).returned;
+        const latest = memories.find((found) => found.memory === memory);
+        return {
+          found: evidence.some(
+            (passage) => passage.source === `${source.producer}:${source.id}`
+          ),
+          above: latest?.above,
+          quote: latest?.quote,
+        };
+      };
+      return {
+        quote,
+        alone: async () => await asks(`Is ${name} open in winter?`),
+        // The passage the quote stands in is found too, so the pack leaves
+        // the quote out.
+        beside: async () =>
+          await asks(
+            `Is ${name} open in winter, with the shutters of ${gate} up?`
+          ),
+      };
+    };
+    const quoted = await depotOf();
+    const quotedFirst = [await quoted.alone(), await quoted.beside()];
+    // Kept only now, so neither question before found it.
+    const covered = await depotOf();
+    const coveredFirst = [await covered.beside(), await covered.alone()];
+
+    expect({ quotedFirst, coveredFirst }).toStrictEqual({
+      quotedFirst: [
+        { found: false, above: undefined, quote: quoted.quote },
+        { found: true, above: true, quote: undefined },
+      ],
+      coveredFirst: [
+        { found: true, above: undefined, quote: null },
+        { found: false, above: undefined, quote: covered.quote },
+      ],
+    });
+  });
+
   it("fills an empty budget-truncated team pack from the company memories", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const { group } = await teamOf(userId);
@@ -4620,6 +5001,53 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     expect(answer).toContain(title);
     expect(answer).toContain(text);
     expect(answer).toContain("record:");
+  });
+
+  it("gives code passages alone, and names searchBrain for the memory code didn't get", async () => {
+    const question = word();
+    const fact = `${question} can give notice until 30 November.`;
+    await remembered("company", fact);
+    const chat = await recallingChat(
+      codeStep(
+        `return await tools.brainRecall(${JSON.stringify({ question, budget: { tokens: 800 } })});`
+      ),
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    await chat.ask("Who should I call today?");
+
+    const [first, afterCode, afterSearch] = chat.provider.requests.map(
+      ({ body }) => JSON.stringify(body)
+    );
+    const [fromCode] = await codeResults(chat.stub, chat.chat.id);
+    expect(first).toContain("Passages only, never memories");
+    expect(returnedOf(fromCode?.text)).toMatchObject({ notFound: [question] });
+    expect(afterCode).not.toContain(fact);
+    expect(afterSearch).toContain(fact);
+  });
+
+  it("leaves a document only its person may read out of code's passages, which searchBrain finds", async () => {
+    const question = word();
+    const chat = await recallingChat(
+      codeStep(
+        `return await tools.brainRecall(${JSON.stringify({ question, budget: { tokens: 800 } })});`
+      ),
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    const text = `${question} closes in the second week of June.`;
+    await added(text, owner(chat.personId));
+    await chat.ask("Who should I call today?");
+    const [, afterCode, afterSearch] = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
+    const [fromCode] = await codeResults(chat.stub, chat.chat.id);
+    expect(returnedOf(fromCode?.text)).toMatchObject({
+      items: [],
+      notFound: [question],
+    });
+    expect(afterCode).not.toContain(text);
+    expect(afterSearch).toContain(text);
   });
 
   it("leaves incidental team memories for explicit search while keeping company and personal answers", async () => {
