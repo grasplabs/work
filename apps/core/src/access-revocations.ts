@@ -31,10 +31,9 @@ import { appHost } from "./durable-objects.ts";
 // dropped (spec 11.4). Our own writes that can take a role in an App away
 // (unsharing it or lowering whom it is shared with, app-members.ts; a
 // member removed from the organization or given a lower role, members.ts)
-// and those that can take an App's data from code (its data classified
-// sensitive again, data-policy-rpc.ts; its release revoked,
+// and those that can take an App's data from code (its release revoked,
 // release-retention.ts) or from people it is shared with (what widens
-// what it may have read, data-policy.ts `reachWidened`; a shared connection's
+// what it may have read, reach-widened.ts; a shared connection's
 // audience narrowed or gone, connection-audiences.ts, shared-reads.ts), for
 // everyone of the App,
 // keep a revocation for each App they reached in their own batch

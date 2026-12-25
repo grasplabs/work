@@ -163,7 +163,6 @@ const styles = stylex.create({
     translate: { default: null, [NARROW]: `0 ${space["5"]}` },
     transitionDuration: { default: null, [NARROW]: motionVars.leave },
   },
-  gone: { display: "none" },
   handleAway: { visibility: "hidden" },
   // Inside a panel of the group, a box the card fills, margins and all.
   fit: {
@@ -733,8 +732,13 @@ const usePhase = (
 ) => {
   const want = given && open;
   const [phase, setPhase] = useState<Phase>(want ? "open" : "closed");
+  const [had, setHad] = useState(given);
+  if (had !== given) {
+    setHad(given);
+  }
   if (want && (phase === "closed" || phase === "going")) {
-    setPhase("start");
+    // Brought by the host already open, they stand there at once, as they go: the page beside them is laid out once, not again and again as they come in.
+    setPhase(had ? "start" : "open");
   }
   if (!want && (phase === "start" || phase === "coming" || phase === "open")) {
     // Taken away by the host, there is nothing left to draw leaving: gone at once.
