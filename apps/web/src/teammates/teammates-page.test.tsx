@@ -2969,7 +2969,7 @@ describe("teammates", () => {
     });
   });
 
-  it("says what a Soul does in the person's own words where those are its job, and in the job's words where not", async () => {
+  it("says what a Soul does in its job's words, and where it has a job of its own only how that is written down", async () => {
     const core = fakeCore();
     const answers = "customer’s question";
     core.teammates.playbook = async () =>
@@ -2985,9 +2985,11 @@ describe("teammates", () => {
     await open(core, `?item=${teammateId}`);
     await until(() => {
       expect(pageText()).toContain(
-        "Customer questions. I answer what customers ask. Nothing goes out before you have checked it."
+        "Customer questions. Nothing goes out before you have checked it."
       );
     });
+    // Its own words are for the Soul: under how it works, and nowhere else.
+    expect(pageText().split("I answer what customers ask")).toHaveLength(2);
     // Its headings and lists are drawn, never their marks.
     expect(pageText()).toContain("Good to know");
     expect(pageText()).not.toMatch(/##|- Write/u);
