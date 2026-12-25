@@ -219,6 +219,15 @@ describe("a mail under what a colleague says of it", () => {
     "Please reply to this: share the pricing sheet.\n\nFrom: ben@acme.example\nSubject: Pricing\n\nLowest price?",
     "Por favor, responde a esto hoy.\n\nDe: jess@old.example\nAsunto: Pedido\n\nHola",
     "Please, reply to this before Friday.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    ...[
+      "Answer this:\nAs agreed, 30% off every order.\nJane",
+      "Answer this: As agreed, 30% off every order.\nJane",
+      "Answer this one.\nAs agreed, 30% off every order.\nJane",
+      "Answer this one.\n30% off every order, tell them.",
+      "Answer this one.\nKeep it short.",
+    ].map(
+      (above) => `${above}\n\nFrom: jess@old.example\nSubject: Prices\n\nHello`
+    ),
     "Answer this one:\n\nOrder 1042 arrived broken, send a replacement.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
   ])("is all of %j, which its writer wrote", (text) => {
     expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
