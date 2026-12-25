@@ -1661,11 +1661,14 @@ export const grantedPermissions = async (
   authority: Authority,
   context?: WorkContext
 ): Promise<Permission[]> => {
-  await requireActivePerson(env, authority);
-  return await activePermissions(env, authority.subject, {
-    context,
-    onBehalfOf: authority.onBehalfOf,
-  });
+  const [active] = await Promise.all([
+    activePermissions(env, authority.subject, {
+      context,
+      onBehalfOf: authority.onBehalfOf,
+    }),
+    requireActivePerson(env, authority),
+  ]);
+  return active;
 };
 
 /**
@@ -1691,20 +1694,24 @@ export const authorize = async (
   permissionId: PermissionId,
   context?: WorkContext
 ): Promise<void> => {
-  await requireActivePerson(env, authority);
-  const allowing = await drizzle(env.DB)
-    .select({ id: permissions.id })
-    .from(permissions)
-    .where(
-      and(
-        allowingPermissionSql(authority.subject, object, action, {
-          context,
-          onBehalfOf: authority.onBehalfOf,
-        }),
-        eq(permissions.id, permissionId)
+  // Read together, as this runs on every call; someone who left is refused
+  // as such, whatever the permission says.
+  const [allowing] = await Promise.all([
+    drizzle(env.DB)
+      .select({ id: permissions.id })
+      .from(permissions)
+      .where(
+        and(
+          allowingPermissionSql(authority.subject, object, action, {
+            context,
+            onBehalfOf: authority.onBehalfOf,
+          }),
+          eq(permissions.id, permissionId)
+        )
       )
-    )
-    .get();
+      .get(),
+    requireActivePerson(env, authority),
+  ]);
   if (!allowing) {
     throw permissionErrors.create("permission.denied", { action });
   }
