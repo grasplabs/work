@@ -1,5 +1,5 @@
+import { assignable } from "../common/descriptor-assignable.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
-import { assignable } from "./descriptor-assignable.ts";
 
 // What a change of one field's descriptor means for the values a store
 // already holds under it: a widening every stored value still fits, which
