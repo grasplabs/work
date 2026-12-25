@@ -1,4 +1,4 @@
-import { createBrainClient } from "@grasp-os/brain";
+import { createBrainClient, searchedPartsOf } from "@grasp-os/brain";
 import type { RecallModel } from "@grasp-os/brain";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -265,5 +265,22 @@ describe("planning recall with a host's model", () => {
           })
       )
     ).resolves.toStrictEqual({ action: "defer", reason: "invalid" });
+  });
+});
+
+describe("the parts a long text is searched in", () => {
+  it("fills each part with what a search counts, from the end, and loses no word", () => {
+    const words = Array.from({ length: 40 }, (_, i) => `pallet${i}`);
+    expect(searchedPartsOf(`${words.join(" ")}\n`)).toStrictEqual([
+      words.slice(0, 8).join(" "),
+      words.slice(8, 24).join(" "),
+      words.slice(24).join(" "),
+    ]);
+  });
+
+  it("keeps a short text whole", () => {
+    expect(
+      searchedPartsOf("The grinder keeps rattling, warranty?")
+    ).toStrictEqual(["The grinder keeps rattling, warranty?"]);
   });
 });

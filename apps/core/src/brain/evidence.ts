@@ -1,3 +1,4 @@
+import { searchedPartsOf } from "@grasp-os/brain";
 import { currentReadMax } from "@grasp-os/brain/contract";
 import type {
   Brain,
@@ -332,17 +333,16 @@ const pinAccessOf = async (
 /** What is looked for, and as of when. */
 type Sought = Pick<Recall, "question" | "meaning" | "asOf">;
 
-const candidatesOf = async (
+const searched = async (
   env: Env,
   readerId: string,
-  request: Sought
+  request: Sought & Pick<Recall, "budget">
 ): Promise<Candidate[]> => {
   const { pack, fromOwn } = await recallOwnedAs(
     env,
     readerId,
     {
       ...request,
-      budget: { tokens: 4000 },
       company: true,
       personal: false,
     },
@@ -377,6 +377,56 @@ const candidatesOf = async (
     })
   );
   return [...passages, ...memories];
+};
+
+/** Whether `part` quotes some of the passage that `whole` gives more of. */
+const holds = (whole: Candidate, part: Candidate): boolean =>
+  "excerpt" in whole &&
+  "excerpt" in part &&
+  whole.position === part.position &&
+  versionOf(whole.source) === versionOf(part.source) &&
+  whole.excerpt.includes(part.excerpt);
+
+/** Most tokens of what the first search finds, and of all the others together. */
+const searchTokens = 4000;
+
+/** Most searches after the first: a mail of loose words, which anyone can send, would take dozens. */
+const laterSearches = 7;
+
+/**
+ * What a question finds, before what only its later words add: a search
+ * counts its first ones alone. `meaning` is the whole question's.
+ */
+const candidatesOf = async (
+  env: Env,
+  readerId: string,
+  { question, meaning, asOf }: Sought
+): Promise<Candidate[]> => {
+  const searches = [
+    question,
+    ...searchedPartsOf(question).slice(1).slice(-laterSearches),
+  ];
+  const later = Math.floor(searchTokens / (searches.length - 1));
+  const found = await Promise.all(
+    searches.map(
+      async (each, i) =>
+        await searched(env, readerId, {
+          question: each,
+          asOf,
+          // The whole question's meaning covers its parts: one of each would
+          // take the embedder from the people whose chats wait for it.
+          meaning: i === 0 ? meaning : Promise.resolve({}),
+          budget: { tokens: i === 0 ? searchTokens : later },
+        })
+    )
+  );
+  const pins = [
+    ...new Map(found.flat().map((pin) => [JSON.stringify(pin), pin])).values(),
+  ];
+  // A search with less room quotes a passage that another gave whole.
+  return pins.filter(
+    (pin) => !pins.some((other) => other !== pin && holds(other, pin))
+  );
 };
 
 /** A memory `readCompanyEvidence` found, as the erasure ledger and a chat's history name it. */
