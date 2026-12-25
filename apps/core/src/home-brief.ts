@@ -52,7 +52,7 @@ import type {
 } from "./brain/index.ts";
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
 import { companyDayOf, companyMidnightsBetween } from "./company-day.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { homeItemState, users } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
@@ -2613,7 +2613,7 @@ const triageOf = async (
       ...original.related.map((other) => other.cite.connectionId),
     ]),
   ]);
-  const current = await connectionOwnersOf(env, [...cited]);
+  const current = await connectionAccessOf(env, [...cited]);
   if (
     current.length !== cited.size ||
     current.some(

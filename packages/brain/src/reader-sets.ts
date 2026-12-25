@@ -203,6 +203,14 @@ export const withheldSourcesSql = (
  * Apply upstream exclusions once to the version pointers used as memory
  * evidence. Repeating the exclusion inside each nested visibility test
  * exceeds workerd's SQLite expression depth limit.
+ *
+ * `+?2`, not `?2`: SQLite may plan a statement for the values bound to a
+ * bare parameter that is a whole side of an `=` or `IS`, or a whole
+ * `LIMIT`, and then plans it again when they are bound anew, as they are
+ * for each run (test/plan-once.node.test.ts). For the largest built
+ * on this one that takes tens of milliseconds, more than the read itself,
+ * so those write their own parameters so too. The plus changes neither the
+ * value nor how it compares: a parameter has no affinity or collation.
  */
 export const readableSql = `withheld_sources AS MATERIALIZED (${withheldSourcesSql(3, "$.withheld")}),
 standing_versions AS NOT MATERIALIZED (
@@ -210,7 +218,7 @@ standing_versions AS NOT MATERIALIZED (
 ),
 readable AS (
   SELECT reader_set FROM reader_set_members
-  WHERE kind = 'person' AND principal = ?2
+  WHERE kind = 'person' AND principal = +?2
   UNION
 ${groupSetsSql(3)}
 )`;

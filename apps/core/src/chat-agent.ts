@@ -90,7 +90,7 @@ import type {
 } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
 import { answerBeforeApi, routinesApi } from "./chat-routines.ts";
-import { teammateApi } from "./chat-teammate-tools.ts";
+import { teammateApi, teammateWriteApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
@@ -182,6 +182,8 @@ export interface ChatAgent {
   routine?: ToolRegistration;
   /** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts), if it may. */
   askSoul?: ToolRegistration;
+  /** The tool that proposes what the teammate the chat is with keeps for its replies (chat-teammate-notes.ts), if it may. */
+  note?: ToolRegistration;
   /**
    * The code runs whose results the chat may no longer send (workspace.ts),
    * asked before every model request and every compaction.
@@ -1482,18 +1484,42 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
   );
 };
 
-/** The APIs of the teammate the chat is with: its desk, for who checks its drafts, and the person's routines. */
-const soulApis = ({ reviews, routines, routine }: TurnContext): AgentApi[] => [
-  ...(reviews === undefined ? [] : [teammateApi(reviews)]),
-  ...(routines === undefined ? [] : [routinesApi(routines)]),
-  ...(routine === true ? [answerBeforeApi] : []),
-];
+/** The teammate that may answer a mail pasted in this turn's chat; none elsewhere. */
+export const mailAnswererOf = ({
+  asked,
+  routines,
+}: Pick<TurnContext, "asked" | "routines">) =>
+  routines === "theirs" || asked === true ? undefined : routines;
+
+/**
+ * The APIs of the teammate the chat is with: its desk, for who checks its
+ * drafts, the one that has it answer a mail, for everyone, where they are
+ * there and alone with it, as for a routine, and the person's routines.
+ */
+const soulApis = (turn: TurnContext): AgentApi[] => {
+  const { reviews, routines, routine } = turn;
+  const answerer = mailAnswererOf(turn);
+  return [
+    ...(reviews === undefined ? [] : [teammateApi(reviews)]),
+    ...(answerer === undefined ? [] : [teammateWriteApi(answerer)]),
+    ...(routines === undefined ? [] : [routinesApi(routines)]),
+    ...(routine === true ? [answerBeforeApi] : []),
+  ];
+};
 
 /** Whether `agent` offers `showSteps` and holds a turn to open steps. */
 const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
   agent.context.channel === undefined &&
   !planning &&
   agent.scope.unattended !== true;
+
+/**
+ * Whether a person is there, in Grasp's own chat, to answer what the turn
+ * asks. Nobody is where another chat or a routine asked it: a question
+ * would end that turn with its work undone.
+ */
+const hasWhoToAsk = ({ asked, channel, routine }: TurnContext): boolean =>
+  channel === undefined && asked !== true && routine !== true;
 
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
@@ -1555,7 +1581,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       { env, apis: [...apis, ...soulApis(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")
     ),
-    ...[agent.routine, agent.readAlone, agent.thinking].filter(
+    ...[agent.routine, agent.note, agent.readAlone, agent.thinking].filter(
       (tool) => tool !== undefined
     ),
     ...(agent.remember === undefined || planning ? [] : [agent.remember]),
@@ -1563,8 +1589,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
-    // One another chat asked has nobody to ask.
-    ...(agent.context.channel === undefined && agent.context.asked !== true
+    ...(hasWhoToAsk(agent.context)
       ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
       : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),
