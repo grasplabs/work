@@ -281,31 +281,37 @@ const wordSegments = lazy(
 );
 
 /**
- * Count telling words, including repeats, only up to the threshold.
+ * Count telling words, including repeats, stopping once `limit` is reached.
  * Stop words depend on the folded word alone, so no stemming is needed.
  */
-export const hasTellingWords = (question: string, minimum: number): boolean => {
+export const tellingWordCount = (question: string, limit: number): number => {
   let count = 0;
-  if (minimum > 1 && unspaced.test(question)) {
+  if (limit > 1 && unspaced.test(question)) {
     for (const { segment, isWordLike } of wordSegments().segment(question)) {
       if (isWordLike === true && isTelling(foldForSearch(segment))) {
         count += 1;
-        if (count >= minimum) {
-          return true;
+        if (count >= limit) {
+          return count;
         }
       }
     }
-    return false;
+    return count;
   }
-  return writtenOf(question).some((written) =>
-    foldedOf(written).some((word) => {
+  for (const written of writtenOf(question)) {
+    for (const word of foldedOf(written)) {
       if (isTelling(word)) {
         count += 1;
+        if (count >= limit) {
+          return count;
+        }
       }
-      return count >= minimum;
-    })
-  );
+    }
+  }
+  return count;
 };
+
+export const hasTellingWords = (question: string, minimum: number): boolean =>
+  tellingWordCount(question, minimum) >= minimum;
 
 export const hasTellingWord = (question: string): boolean =>
   hasTellingWords(question, 1);

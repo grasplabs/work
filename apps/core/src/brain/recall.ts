@@ -246,6 +246,38 @@ export const recallOwnedAs = async (
   );
 };
 
+/** Company search recall reusing an already-resolved company reader (evidence.ts). */
+export const recallCompanyWithReaderAs = async (
+  env: RecallEnv,
+  personId: string,
+  reader: Reader,
+  recall: Pick<Recall, "question" | "budget" | "asOf" | "meaning">,
+  { recordOutcome = true }: { recordOutcome?: boolean } = {}
+): Promise<TurnPass> => {
+  if (reader.person !== null) {
+    throw new Error("Company recall requires a non-personal reader");
+  }
+  const question = checked(questionSchema, recall.question);
+  const meaning =
+    recall.asOf === undefined
+      ? await (recall.meaning ?? meaningOf(env, question))
+      : {};
+  return passFor(
+    personId,
+    await clientFor(env, personId).recallOwned(
+      {
+        question,
+        reader,
+        budget: recall.budget,
+        ...(recall.asOf === undefined ? {} : { asOf: recall.asOf }),
+        ...meaning,
+      },
+      undefined,
+      { recordOutcome }
+    )
+  );
+};
+
 export const recallAs = async (
   env: RecallEnv,
   personId: string,
