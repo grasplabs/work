@@ -19288,6 +19288,11 @@ msgstr "Eén e-mailmap"
 msgid "One moment"
 msgstr "Even geduld"
 
+#: src/teammates/checking.tsx
+#: src/teammates/mailing.tsx
+msgid "One moment, {soul} is still busy with your last message."
+msgstr "Momentje, {soul} is nog bezig met je laatste bericht."
+
 #: src/workflows/start-inputs.tsx
 msgctxt "what a workflow input takes"
 msgid "One of a few choices"
@@ -31951,11 +31956,6 @@ msgstr "Op e-mailantwoorden wachten"
 msgid "Wait for something to happen"
 msgstr "Wachten tot er iets gebeurt"
 
-#: src/teammates/checking.tsx
-#: src/teammates/mailing.tsx
-msgid "Wait for the answer to your last message. It may change this reply."
-msgstr "Wacht even op het antwoord op je laatste bericht. Dit concept kan nog veranderen."
-
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Wacht tot de controle of je een mens bent klaar is."
@@ -33975,8 +33975,8 @@ msgstr "Wordt opgeschreven"
 
 #: src/chat/reply-card.tsx
 #: src/chat/thread.tsx
-msgid "Writing the reply"
-msgstr "Het antwoord schrijven"
+msgid "Writing your reply"
+msgstr "Schrijft je antwoord"
 
 #: src/teammates/draft-words.ts
 #: src/teammates/overview.tsx
@@ -34004,13 +34004,13 @@ msgstr "Geschreven in een document"
 msgid "Wrote {file}"
 msgstr "{file} geschreven"
 
-#: src/chat/thread.tsx
-msgid "Wrote the reply"
-msgstr "Het antwoord geschreven"
-
 #: src/activity/audit-words.ts
 msgid "Wrote what a workflow keeps between its runs"
 msgstr "Vastgelegd wat een workflow tussen zijn runs bewaart"
+
+#: src/chat/thread.tsx
+msgid "Wrote your reply"
+msgstr "Schreef je antwoord"
 
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx

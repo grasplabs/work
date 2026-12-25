@@ -29,7 +29,7 @@ const Writes = ({
     more > 0
       ? t`${plural(more, { one: `Reading ${names} and # more`, other: `Reading ${names} and # more` })}`
       : t`Reading ${names}`;
-  const words = names === "" ? t`Writing the reply` : known;
+  const words = names === "" ? t`Writing your reply` : known;
   const tell = useEffectEvent(onWorks);
   useEffect(() => {
     tell(words);

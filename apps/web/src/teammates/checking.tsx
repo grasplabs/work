@@ -381,7 +381,9 @@ const useHeld = (
 ): string | undefined => {
   const { t } = useLingui();
   if (asked) {
-    return t`Wait for the answer to your last message. It may change this reply.`;
+    // The same words as on Send (mailing.tsx).
+    const soul = name;
+    return t`One moment, ${soul} is still busy with your last message.`;
   }
   if (actions.includes("copyDraft")) {
     return text.trim() === "" ? t`There is no text to copy.` : undefined;
@@ -1292,7 +1294,12 @@ export const Checking = (checked: Checked) => {
     checked;
   const { t } = useLingui();
   const doing = useChecking(checked);
-  const boxes = useMailing(card, doing, checked.asked === true);
+  const { name } = writer;
+  const boxes = useMailing(
+    card,
+    doing,
+    checked.asked === true ? name : undefined
+  );
   const { mailing } = boxes;
   const { busy, subject, text, fixed, asks, ask, unask } = doing;
   // Taken back, or refused: on from the line that said it was on its way.
@@ -1300,7 +1307,6 @@ export const Checking = (checked: Checked) => {
     pressed !== undefined && !isLocked(card),
     { left: true }
   );
-  const { name } = writer;
   const { delivery } = card;
   if (delivery !== undefined && isLocked(card)) {
     return (

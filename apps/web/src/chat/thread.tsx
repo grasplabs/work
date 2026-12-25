@@ -453,7 +453,7 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
   const plainLineOf = (call: ChatToolCall, done: boolean): string => {
     switch (call.tool) {
       case "teammateWrite": {
-        return done ? t`Wrote the reply` : t`Writing the reply`;
+        return done ? t`Wrote your reply` : t`Writing your reply`;
       }
       case "editWorkflow": {
         return done ? t`Edited a workflow` : t`Editing a workflow`;

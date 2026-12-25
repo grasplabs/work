@@ -19288,6 +19288,11 @@ msgstr "Un dossier de messagerie"
 msgid "One moment"
 msgstr "Un instant"
 
+#: src/teammates/checking.tsx
+#: src/teammates/mailing.tsx
+msgid "One moment, {soul} is still busy with your last message."
+msgstr "Un instant, {soul} s’occupe encore de votre dernier message."
+
 #: src/workflows/start-inputs.tsx
 msgctxt "what a workflow input takes"
 msgid "One of a few choices"
@@ -31951,11 +31956,6 @@ msgstr "Attendre des réponses par e-mail"
 msgid "Wait for something to happen"
 msgstr "Attendre que quelque chose se produise"
 
-#: src/teammates/checking.tsx
-#: src/teammates/mailing.tsx
-msgid "Wait for the answer to your last message. It may change this reply."
-msgstr "Attendez la réponse à votre dernier message. Ce brouillon peut encore changer."
-
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Attendez la fin de la vérification que vous êtes une personne."
@@ -33975,8 +33975,8 @@ msgstr "Transcription en cours"
 
 #: src/chat/reply-card.tsx
 #: src/chat/thread.tsx
-msgid "Writing the reply"
-msgstr "Rédaction de la réponse"
+msgid "Writing your reply"
+msgstr "Rédaction de votre réponse"
 
 #: src/teammates/draft-words.ts
 #: src/teammates/overview.tsx
@@ -34004,13 +34004,13 @@ msgstr "Écrit dans un document"
 msgid "Wrote {file}"
 msgstr "{file} écrit"
 
-#: src/chat/thread.tsx
-msgid "Wrote the reply"
-msgstr "Réponse rédigée"
-
 #: src/activity/audit-words.ts
 msgid "Wrote what a workflow keeps between its runs"
 msgstr "A écrit ce qu’un workflow garde entre ses exécutions"
+
+#: src/chat/thread.tsx
+msgid "Wrote your reply"
+msgstr "Votre réponse est rédigée"
 
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx

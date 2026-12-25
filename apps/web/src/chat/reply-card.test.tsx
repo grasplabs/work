@@ -377,7 +377,7 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(line()).toContain("Writing the reply");
+      expect(line()).toContain("Writing your reply");
     }, 5000);
     watch.disconnect();
 
@@ -426,7 +426,7 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
         await act(async () => {
           await Promise.resolve();
         });
-        expect(line()).toContain("Writing the reply");
+        expect(line()).toContain("Writing your reply");
       }, 5000);
     };
     await says();
@@ -540,7 +540,7 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
         await Promise.resolve();
       });
     };
-    const wait = "Wait for the answer to your last message.";
+    const wait = "One moment, Ada is still busy with your last message.";
     expect(button("Copy")?.getAttribute("aria-disabled")).toBe("true");
     await press();
     expect(approved).toStrictEqual([]);
@@ -586,7 +586,7 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
     }, 10_000);
 
     expect(draft()?.textContent).toContain("Ada is writing");
-    expect(line() ?? "").not.toContain("Writing the reply");
+    expect(line() ?? "").not.toContain("Writing your reply");
   });
 
   it("asks whom it goes to before it can be sent, where the mail didn't say", async () => {

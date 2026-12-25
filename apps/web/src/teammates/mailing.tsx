@@ -56,11 +56,11 @@ const useSendHeld = (
   { body, block }: DraftCard,
   { to, subject, text }: Writing,
   hasMailbox: boolean,
-  asked: boolean
+  soul: string | undefined
 ): string | undefined => {
   const { t } = useLingui();
-  if (asked) {
-    return t`Wait for the answer to your last message. It may change this reply.`;
+  if (soul !== undefined) {
+    return t`One moment, ${soul} is still busy with your last message.`;
   }
   if (!hasMailbox) {
     return t`Choose a mailbox first.`;
@@ -90,19 +90,14 @@ const useSendHeld = (
 export const useMailing = (
   card: DraftCard,
   doing: Writing,
-  /** The person asked something that may change it (`Checked`). */
-  asked: boolean
+  /** The Soul the person asked something that may change it, until it answered (`Checked`). */
+  soul: string | undefined
 ) => {
   const goes = card.actions.includes("approveSend");
   const from = useMailboxes(card, goes);
   const { without, mailbox, mailboxes } = from;
   const reading = without === undefined && mailboxes.length === 0;
-  const held = useSendHeld(
-    card,
-    doing,
-    reading || mailbox !== undefined,
-    asked
-  );
+  const held = useSendHeld(card, doing, reading || mailbox !== undefined, soul);
   const mailing: Mailing | undefined =
     goes && without === undefined
       ? {
