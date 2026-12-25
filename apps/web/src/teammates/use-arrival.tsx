@@ -13,7 +13,7 @@ import type { SoulArrival } from "./soul-arrival.tsx";
 /** Those that have arrived in this window. */
 const met = new Set<string>();
 /** How long a page may stand without its Soul, waiting for how that arrives. */
-const WAIT_MS = 1500;
+const WAIT_MS = 4000;
 
 /**
  * `waits`: not to be seen yet. `comes`: it arrives. `stands`: it has. `rises`:

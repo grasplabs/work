@@ -1,3 +1,4 @@
+import { fromBase64 } from "@grasp-os/runtime/connector";
 import { jsonSchemaOf } from "@grasp-os/runtime/host";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
@@ -453,7 +454,7 @@ const candidateKept = async (
   );
   let bytes: Uint8Array;
   try {
-    bytes = Uint8Array.from(atob(content), (char) => char.codePointAt(0) ?? 0);
+    bytes = fromBase64(content);
   } catch {
     throw callInvalid("output: Its content isn't base64.");
   }
@@ -502,7 +503,7 @@ const keptAsFile = async (
   );
   let bytes: Uint8Array;
   try {
-    bytes = Uint8Array.from(atob(content), (char) => char.codePointAt(0) ?? 0);
+    bytes = fromBase64(content);
   } catch {
     throw callInvalid("output: Its content isn't base64.");
   }

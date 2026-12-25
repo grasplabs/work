@@ -56,9 +56,9 @@ import type { DraftState } from "./draft-store.ts";
 import { appPreview, callObject } from "./durable-objects.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, RunOrigin } from "./function-host.ts";
+import { keepRecent } from "./keep-recent.ts";
 import { checkedValue, isWorkflowMutationPath } from "./page-workflows.ts";
 import { functionProblem } from "./preview-reports.ts";
-import { remember } from "./recent-cache.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import {
@@ -176,7 +176,7 @@ const sealedDrafts = new Map<string, Release>();
 
 /** Keeps `release` under `key` as the most recently used. */
 const keepSealed = (key: string, release: Release): void => {
-  remember(sealedDrafts, maxSealedDrafts, key, release);
+  keepRecent(sealedDrafts, maxSealedDrafts, key, release);
 };
 
 /**
@@ -518,7 +518,7 @@ const draftStore = async (env: Env, run: DraftRun): Promise<OpenStore> => {
         schema: await testSchemaOf(run.release, run.ids),
       })
     );
-  remember(testStoreIds, maxTestStoreIds, key, id);
+  keepRecent(testStoreIds, maxTestStoreIds, key, id);
   return needsStore(run.release) ? throwawayStore(env, id) : noStore();
 };
 

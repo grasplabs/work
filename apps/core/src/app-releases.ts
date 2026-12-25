@@ -93,6 +93,7 @@ import {
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { pageModulesOf, withReferencesText } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
+import { keepRecent, readRecent } from "./keep-recent.ts";
 import {
   evidenceFits,
   migrationEvidence,
@@ -106,7 +107,6 @@ import {
   preloadAddresses,
 } from "./page-frame.ts";
 import type { PublishedPages, SealedPages } from "./page-frame.ts";
-import { recall, remember } from "./recent-cache.ts";
 import {
   releaseRevocationRead,
   releaseRevocationSql,
@@ -898,7 +898,7 @@ export const releaseFrom = async (
   // revoked as malware since), nothing of it loads.
   requireInForceIn(rows[0]);
   const { manifest, hash } = await manifestFrom(key, rows, pinned);
-  const warm = recall(verified, hash);
+  const warm = readRecent(verified, hash);
   const kept =
     warm ??
     (await sharedRun(
@@ -916,7 +916,7 @@ export const releaseFrom = async (
         // A load that ran on past being taken for abandoned keeps what is
         // there already: the same release, as the hash is the same.
         if (!verified.has(hash)) {
-          remember(verified, verifiedMax, hash, loaded);
+          keepRecent(verified, verifiedMax, hash, loaded);
         }
         return loaded;
       }

@@ -84,6 +84,7 @@ import {
   outboxedWhere,
   storedEvent,
 } from "./audit-outbox.ts";
+import { actingNow } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import {
   appMembers,
@@ -437,8 +438,11 @@ export const archivedNow = (app: string): SQL =>
  * as SQL: held in the statement that writes, so a change of either since
  * they were let in refuses it.
  */
-export const stillEditableSql = (app: string, by: Person): SQL =>
-  sql`NOT ${archivedNow(app)} AND ${stillBuiltBy(by, appIdSchema.parse(app))}`;
+export const stillEditableSql = (
+  env: Pick<Env, "SIGN_IN">,
+  app: AppId,
+  by: Pick<Person, "userId">
+): SQL => sql`NOT ${archivedNow(app)} AND ${stillBuiltBy(env, by, app)}`;
 
 /** The number of an App's latest version; null while it has none. */
 export const latestVersion = async (
@@ -1551,8 +1555,10 @@ const rebound = ({
  * Makes a published version the one that runs, live (app-publish.ts):
  * the App's draft just published, or the version an App made from a
  * blueprint has before it ever went live. Only over `basedOn`, the version current when its publish began
- * (null for none), and only while the version is still published, in
- * the statement that makes it current. A version runs only from its
+ * (null for none), and only while the version is still published and
+ * whoever publishes still builds the App, in the statement that makes it
+ * current: they may have been let in long before, as building and testing
+ * takes minutes, so their role and teams are read again first (`actingNow`). A version runs only from its
  * release, read back from storage here first, every byte
  * checked, so a publish never switches to bytes changed since they were
  * sealed. Its tests ran as it was published, never again
@@ -1569,12 +1575,13 @@ const rebound = ({
  */
 export const activateVersion = async (
   env: Env,
-  by: Identity,
+  publisher: Identity,
   app: unknown,
   version: unknown,
   basedOn: number | null,
   made: MadeLive | null
 ): Promise<App> => {
+  const by = await actingNow(env, publisher);
   const found = await appFor(env, by, app, "builder");
   const appId = found.id;
   const row = await findVersion(env, appId, version);
@@ -1627,7 +1634,7 @@ export const activateVersion = async (
   // What the version binds of its workflows, as its release sealed it,
   // checked now and bound in the same batch (app-workflow-bindings.ts).
   const bindingsOf = async () =>
-    await versionBindingChanges(env, by, found, release);
+    await versionBindingChanges(env, await actingNow(env, by), found, release);
   // Refused here before the store changes; checked again once it has
   // (below), as roles may have changed while its schema applied.
   await bindingsOf();
@@ -1697,8 +1704,9 @@ export const activateVersion = async (
               and(
                 eq(apps.id, appId),
                 sql`${apps.currentVersion} IS ${previous}`,
-                // Archived since `editableApp` let it in: read-only now.
-                isNull(apps.archivedAt),
+                // Archived since `editableApp` let it in: read-only now,
+                // and only by one who still builds it.
+                stillEditableSql(env, appId, by),
                 runnableReleaseSql(appId, number),
                 // What a release revoked since its build held, too.
                 contentUnrevokedSql(appId, number),
@@ -1799,7 +1807,8 @@ export const activateVersion = async (
     if (applied !== null) {
       await unfinishedPublish(env, by, appId, number, applied.appliedAt);
     }
-    requireNotArchived(await findApp(env, appId));
+    // Archived, or their role taken away, since it was read.
+    await editableApp(env, await actingNow(env, by), appId);
     // Revoked or deleted since it was checked: refused as such, its own
     // release or another holding the same.
     await requireRunnableRelease(env, appId, number);

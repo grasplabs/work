@@ -27,7 +27,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { buildGeneratedWorkflow, withinBuildWait } from "./builds.ts";
 import { workflowResourceVersions } from "./db/core/schema.ts";
-import { recall, remember } from "./recent-cache.ts";
+import { keepRecent, readRecent } from "./keep-recent.ts";
 import {
   artifactKey,
   generationsOf,
@@ -45,14 +45,13 @@ import type { PinnedResourceRun } from "./workflows/engine.ts";
 // What a JSON workflow's version runs (platform specification 13.1, 19.1):
 // its definition, checked at publication, translated into TypeScript on
 // `@grasp-os/sdk/workflow` (@grasp-os/workflow-schema's generate.ts),
-// type-checked and compiled into
-// JavaScript by the App compiler, as App code is, and sealed with the
-// version: the original JSON, the generated code, the compiled module, the
-// table of tasks the host holds it to, a source map and the SDK
-// modules it was compiled against, each a content-addressed artifact
-// (sealed-artifacts.ts, as an App release's) named by the version's
-// manifest. A run loads exactly those bytes, every hash checked;
-// nothing is generated or compiled when a run starts or resumes.
+// type-checked and compiled into JavaScript by the App compiler, as App code
+// is, and sealed with the version: the generated code, the table of tasks the
+// host holds it to, the compiled modules and the SDK modules they were
+// compiled against, each a content-addressed artifact (sealed-artifacts.ts,
+// as an App release's) named by the version's manifest. A run loads exactly
+// those bytes, every hash checked; nothing is generated or compiled when a
+// run starts or resumes.
 //
 // Threat model, and how each is closed:
 //
@@ -402,13 +401,7 @@ export const reviewedTasksOf = async (
     throw corrupt(id, version, tasksArtifact);
   }
   const frozen = Object.freeze(tasks.map((task) => Object.freeze(task)));
-  if (reviewedTasks.size >= reviewedTasksMax) {
-    const [oldest] = reviewedTasks.keys();
-    if (oldest !== undefined) {
-      reviewedTasks.delete(oldest);
-    }
-  }
-  reviewedTasks.set(manifestHash, frozen);
+  keepRecent(reviewedTasks, reviewedTasksMax, manifestHash, frozen);
   return frozen;
 };
 
@@ -554,7 +547,7 @@ const loadArtifacts = async (
     // A load that ran on past being taken for abandoned keeps what is
     // there already: the same build, as the hash is the same.
     if (!verified.has(hash)) {
-      remember(verified, verifiedMax, hash, loaded);
+      keepRecent(verified, verifiedMax, hash, loaded);
     }
     return loaded;
   });
@@ -572,7 +565,7 @@ const loadSealedBuild = async (
     throw corrupt(id, version, "manifest");
   }
   requireSeal(row.sealId);
-  const kept = recall(verified, hash);
+  const kept = readRecent(verified, hash);
   if (kept !== undefined) {
     return kept;
   }
@@ -604,7 +597,7 @@ export const loadRunVersion = async (
   const contract = await readContract(row);
   return {
     build:
-      recall(verified, manifest) ??
+      readRecent(verified, manifest) ??
       (await loadArtifacts(env, workflow, version, manifest, build)),
     output: JSON.stringify(contract.returns),
   };
