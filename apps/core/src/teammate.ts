@@ -422,12 +422,12 @@ const joined = `t.contact,t.contact_hash,t.subject,${audience},t.person_id parti
 const fields = `select d.*,m.suggest_times,m.body task,(select value->>'text' from json_each(m.files) where value->>'note') note,${joined}`;
 const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit','$.signature') mail,d.mail_due,d.decided_by,json_extract(d.proof,'$.reader') reader,${became} became,${joined}`;
 /**
- * That the address, subject and request of a `summary` hold each word of a
- * JSON list between them, wherever each stands: "Jan Smit" is in
+ * That the address, subject and request of a draft hold each word of `n`, a
+ * JSON list, between them, wherever each stands: "Jan Smit" is in
  * jan.smit@example.com too. SQLite knows no case beyond a to z.
  */
 const saysEach =
-  "not exists(select 1 from json_each(?) where instr(lower(coalesce(t.contact,'')||' '||t.subject||' '||m.body),lower(value))=0)";
+  "not exists(select 1 from json_each(n.value) where instr(lower(coalesce(t.contact,'')||' '||t.subject||' '||m.body),lower(value))=0)";
 /** A draft as a list of them has it. */
 export type Summary = Parties &
   MailRow &
@@ -1736,7 +1736,7 @@ export class Teammate extends CoreObject {
     user: string,
     key: Input<"threads">,
     days?: number,
-    about = ""
+    about?: string[]
   ) {
     await live(this.env, user, key, "review");
     const page = pageOf(key);
@@ -1754,13 +1754,27 @@ export class Teammate extends CoreObject {
         .toArray()
         .map(({ workflow }) => workflow)
     );
+    // Every draft that says one of `about`, and which: of one that none says
+    // a chat is told so, whatever the page leaves out.
+    const said =
+      about &&
+      this.#sql
+        .exec<{ id: string; name: number }>(
+          `select d.id,n.key name from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id cross join json_each(?) n where (d.settled_at is not null)=? and ${ofWorkflows} and ${saysEach}`,
+          // Signs alone are looked for as they are, never taken for everything.
+          JSON.stringify(
+            about.map((name) => name.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [name])
+          ),
+          settled,
+          JSON.stringify(shown)
+        )
+        .toArray();
     const rows = this.#sql
       .exec<SummaryRow>(
-        `${summary} where (d.settled_at is not null)=? and ${ofWorkflows} and ${saysEach} and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
+        `${summary} where (d.settled_at is not null)=? and ${ofWorkflows} and ${said ? "d.id in (select value from json_each(?))" : "true"} and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
         settled,
         JSON.stringify(shown),
-        // Signs alone are looked for as they are, never taken for everything.
-        JSON.stringify(about.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [about]),
+        ...(said ? [JSON.stringify(said.map(({ id }) => id))] : []),
         page.at ?? Number.MAX_SAFE_INTEGER,
         page.id,
         page.limit + 1
@@ -1794,12 +1808,24 @@ export class Teammate extends CoreObject {
       live(this.env, user, key, "review"),
     ]);
     const visible = items.filter((row) => !hidden.has(row.id));
+    const names = said?.filter(({ id }) => !hidden.has(id));
     return {
       next,
       ...(unchecked && { unread: true as const }),
       ...(tally !== undefined && { tally }),
+      // One of a workflow that couldn't be checked may say any of them.
+      ...(names &&
+        !unchecked && {
+          none: about?.filter((_, at) =>
+            names.every(({ name }) => name !== at)
+          ),
+        }),
       items: visible.map((row) => ({
         about: aboutOf(row),
+        says: about?.filter(
+          (_, at) =>
+            names?.some(({ id, name }) => id === row.id && name === at) === true
+        ),
         became: becameOf(row, gone),
         byWorkflow: row.workflow !== null,
         item: {
@@ -1848,14 +1874,15 @@ export class Teammate extends CoreObject {
   /**
    * `threads` for a chat of `user`'s, each with whom it is about, what became
    * of it and whether a workflow asked for it: those that say each word of
-   * `about` where it is given, and otherwise beside the closed ones what
-   * became of all closed in the last `days`. For core alone.
+   * one of `about` where it is given, with which none says, and otherwise
+   * beside the closed ones what became of all closed in the last `days`. For
+   * core alone.
    */
   async threadsForChat(
     user: string,
     key: Input<"threads">,
     days = 7,
-    about?: string
+    about?: string[]
   ) {
     return await this.#threads(
       user,

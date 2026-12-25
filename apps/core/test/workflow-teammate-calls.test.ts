@@ -670,6 +670,15 @@ describe("a workflow asking a Soul for a draft", () => {
       .run();
     const page = { ...key, limit: 20 };
     const desk = await listedOn(api.teammates.threads(page));
+    /** What a chat is told that asks about one it has a thread of, and one it hasn't. */
+    const chat = async () => {
+      const { items, none, unread } = await teammateObject(
+        env,
+        key.teammateId
+      ).threadsForChat(owner.userId, page, undefined, ["Before", "Nobody"]);
+      return { subjects: items.map(({ item }) => item.subject), none, unread };
+    };
+    const told = await chat();
 
     const restore = await setObjectEnv(teammateObject(env, key.teammateId), {
       CONNECT: connectBefore("connectionOwners", async () => {
@@ -683,6 +692,7 @@ describe("a workflow asking a Soul for a draft", () => {
       out = {
         home: await home(owner),
         desk: await listedOn(api.teammates.threads(page)),
+        told: await chat(),
         closed: await listedOn(
           api.teammates.threads({ ...page, state: "closed" })
         ),
@@ -721,11 +731,13 @@ describe("a workflow asking a Soul for a draft", () => {
     expect({
       seen,
       desk,
+      told,
       out,
       next: await home(next),
     }).toStrictEqual({
       seen: { ...both, counted: { toCheck: 2, whole: true }, unread: [] },
       desk: { subjects: ["After", "Before"], unread: undefined },
+      told: { subjects: ["Before"], none: ["Nobody"], unread: undefined },
       out: {
         home: {
           ...both,
@@ -733,6 +745,8 @@ describe("a workflow asking a Soul for a draft", () => {
           unread: [{ part: "teammates", code: "teammate.unavailable" }],
         },
         desk: { subjects: ["After", "Before"], unread: true },
+        // A thread it couldn't check may be about them.
+        told: { subjects: ["Before"], none: undefined, unread: true },
         closed: { subjects: [], unread: undefined },
         opened: "teammate.unavailable",
         backup: none,

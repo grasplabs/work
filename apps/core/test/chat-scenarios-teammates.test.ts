@@ -1357,12 +1357,12 @@ describe("a chat with a teammate", slow, () => {
     const drafts = [
       await finn.draft("Older.", { ...orders, task: "Is the crane in?" }),
       await finn.draft("By mail.", { to: "jan.smit@kestrel.example" }),
-      await finn.draft("By subject.", { subject: "Refund for Jan Smit" }),
+      await finn.draft("By subject.", { subject: "Invoice for Jan Smit" }),
       await finn.draft("Asked.", { task: "Jan says that SMIT paid." }),
       await finn.draft("Another Jan.", { to: "jan@example.com" }),
       await finn.draft("Newest."),
     ];
-    const [older, byMail, bySubject, byRequest] = drafts.map(
+    const [older, byMail, bySubject, byRequest, , newest] = drafts.map(
       ({ draftId }) => draftId
     );
     const dismissed = await finn.draft("Closed.", orders);
@@ -1378,39 +1378,90 @@ describe("a chat with a teammate", slow, () => {
       });
       await settled(await openTab(chats, chatId));
       const [result] = await resultsIn(ann, chatId);
-      const { threads, more, tally } = z
+      const { threads, more, none, tally } = z
         .object({
           returned: z.object({
-            threads: z.array(z.object({ draftId: z.string() })),
+            threads: z.array(
+              z.object({
+                draftId: z.string(),
+                about: z.array(z.string()).optional(),
+              })
+            ),
             more: z.boolean(),
+            none: z.array(z.string()).optional(),
             tally: z.unknown().optional(),
           }),
         })
         .parse(JSON.parse(result?.text ?? "")).returned;
-      return { ids: threads.map(({ draftId }) => draftId), more, tally };
+      return {
+        found: threads.map(({ draftId, about }) => [draftId, about]),
+        more,
+        none,
+        tally,
+      };
     };
     const open = { state: "open", limit: 2 };
+    const tally = undefined;
+    const several = ["kestrel", "Marlow", "Invoice", "Smit"];
 
     expect({
-      // Of a name of two words, each stands somewhere: newest first.
-      name: await found({ ...open, about: "jan  Smit", limit: 3 }),
-      cut: await found({ ...open, about: "Smit, Jan" }),
-      domain: await found({ ...open, about: "Kestrel.example" }),
-      nobody: await found({ ...open, about: "Kestrel Smithson" }),
-      signs: await found({ ...open, about: "€" }),
+      // Of a name of two words, each stands somewhere, in any order: newest first.
+      name: await found({ ...open, about: ["Smit,  jan"], limit: 3 }),
+      domain: await found({ ...open, about: ["Kestrel.example"] }),
+      nobody: await found({ ...open, about: ["Kestrel Smithson"] }),
+      signs: await found({ ...open, about: ["€"] }),
+      // Several at once, each by itself.
+      several: await found({ ...open, about: several, limit: 4 }),
+      // Of one that only an older thread says, it isn't told that none does.
+      cut: await found({ ...open, about: several, limit: 1 }),
       // Its numbers would be of every customer's, so none are given.
-      closed: await found({ state: "closed", about: "kestrel" }),
+      closed: await found({ state: "closed", about: ["kestrel", "Smit"] }),
+      // Not asked about anyone, it says of nobody that there is nothing.
+      latest: await found({ ...open, limit: 1 }),
     }).toStrictEqual({
       name: {
-        ids: [byRequest, bySubject, byMail],
+        found: [byRequest, bySubject, byMail].map((id) => [id, ["Smit,  jan"]]),
         more: false,
-        tally: undefined,
+        none: [],
+        tally,
       },
-      cut: { ids: [byRequest, bySubject], more: true, tally: undefined },
-      domain: { ids: [byMail, older], more: false, tally: undefined },
-      nobody: { ids: [], more: false, tally: undefined },
-      signs: { ids: [], more: false, tally: undefined },
-      closed: { ids: [dismissed.draftId], more: false, tally: undefined },
+      domain: {
+        found: [byMail, older].map((id) => [id, ["Kestrel.example"]]),
+        more: false,
+        none: [],
+        tally,
+      },
+      nobody: { found: [], more: false, none: ["Kestrel Smithson"], tally },
+      signs: { found: [], more: false, none: ["€"], tally },
+      several: {
+        found: [
+          [byRequest, ["Smit"]],
+          [bySubject, ["Invoice", "Smit"]],
+          [byMail, ["kestrel", "Smit"]],
+          [older, ["kestrel"]],
+        ],
+        more: false,
+        none: ["Marlow"],
+        tally,
+      },
+      cut: {
+        found: [[byRequest, ["Smit"]]],
+        more: true,
+        none: ["Marlow"],
+        tally,
+      },
+      closed: {
+        found: [[dismissed.draftId, ["kestrel"]]],
+        more: false,
+        none: ["Smit"],
+        tally,
+      },
+      latest: {
+        found: [[newest, undefined]],
+        more: true,
+        none: undefined,
+        tally,
+      },
     });
   });
 
