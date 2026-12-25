@@ -27,11 +27,12 @@ import type { HomeItem } from "./home-items.ts";
 import { HomeMailBody } from "./home-mail-body.tsx";
 import { CardTray, MailRow } from "./home-mail-card.tsx";
 import type { Disclosure } from "./home-mail-card.tsx";
-import { isMail } from "./home-mail-stack.ts";
+import { isMail, pickedOf } from "./home-mail-stack.ts";
 import type { MailReply } from "./home-mail-stack.ts";
 import { HomeMeetingBody } from "./home-meeting-body.tsx";
 import { HomeNoticeBody } from "./home-notice-body.tsx";
 import type { SentReply } from "./home-send-grace.ts";
+import { isToCheck } from "./home-writer.tsx";
 import { hasLiveFocus, useRestsIn } from "./use-rests-in.ts";
 
 // A card on Home, in the contrast tray (home-mail-card.tsx): its head, its
@@ -254,18 +255,24 @@ const HomeCardBody = ({
   </div>
 );
 
-/** What a folded mail still needs, in a word or two: a choice, or a moment; nothing once its reply is ready, or while the person has to ask for it. */
+/** What a folded mail still needs, in a word or two: a choice, a look at what its Soul wasn't sure of, or a moment; nothing once its reply is ready, or while the person has to ask for it. */
 const useNeeds = (reply: MailReply | undefined): string | undefined => {
   const { t } = useLingui();
   if (reply === undefined) {
     return undefined;
   }
-  const { prepared, preparing, canPrepare } = reply;
+  const { prepared, preparing, canPrepare, work } = reply;
   if (prepared === null) {
     return canPrepare && preparing.state === "busy" ? t`Preparing…` : undefined;
   }
-  return needsAnswer(prepared) || prepared.options.length > 0
-    ? t({ message: "Your choice", context: "a mail that needs a decision" })
+  if (needsAnswer(prepared) || prepared.options.length > 0) {
+    return t({
+      message: "Your choice",
+      context: "a mail that needs a decision",
+    });
+  }
+  return isToCheck(prepared, pickedOf(prepared, work).text)
+    ? t`To check`
     : undefined;
 };
 
@@ -592,6 +599,7 @@ export const HomeCard = ({
         receipt={receipt}
         ref={cardRef}
         word={word}
+        writer={reply?.prepared?.writer}
       >
         {body}
       </MailRow>

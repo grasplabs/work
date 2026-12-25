@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6a88a2cb-20a4-47fb-a092-03d6e94a784a",
+  "id": "d61ad117-5845-4a93-b0f9-00f71704a39f",
   "prevId": "d10b5d2f-c6fa-49b1-8fd9-b79096f825bb",
   "tables": {
     "access_revocations": {
@@ -2238,12 +2238,10 @@
           ],
           "isUnique": true
         },
-        "app_webhook_deliveries_waiting": {
-          "name": "app_webhook_deliveries_waiting",
+        "app_webhook_deliveries_due": {
+          "name": "app_webhook_deliveries_due",
           "columns": [
-            "webhook_id",
-            "attempts",
-            "occurred_at"
+            "delivery_at"
           ],
           "isUnique": false,
           "where": "delivered_at IS NULL"
@@ -9561,10 +9559,10 @@
           "name": "run_lineage_attempts_held_idx",
           "columns": [
             "root_run_id",
+            "settled_at",
             "admitted_at"
           ],
-          "isUnique": false,
-          "where": "settled_at IS NULL"
+          "isUnique": false
         },
         "run_lineage_attempts_running_idx": {
           "name": "run_lineage_attempts_running_idx",
@@ -9645,7 +9643,15 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "run_lineage_children_root_idx": {
+          "name": "run_lineage_children_root_idx",
+          "columns": [
+            "root_run_id"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
         "run_lineage_children_root_run_id_run_lineages_root_run_id_fk": {
           "name": "run_lineage_children_root_run_id_run_lineages_root_run_id_fk",
@@ -13819,7 +13825,9 @@
           "name": "workflow_resource_runs_workflow_idx",
           "columns": [
             "workflow_resource_id",
-            "status"
+            "status",
+            "ended_at",
+            "id"
           ],
           "isUnique": false
         },
