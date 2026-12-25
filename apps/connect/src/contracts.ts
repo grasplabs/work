@@ -15,6 +15,7 @@ import type {
   ConnectorContractAction,
   NativeOperation,
 } from "@grasp-os/shared/connect";
+import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -253,6 +254,19 @@ const outlineOf = (schema: unknown, levels: number): unknown => {
 };
 
 /**
+ * `input` without the place for a workflow's run files (`toolContractOf`):
+ * whoever reads a tool here has none to name.
+ */
+const withoutFiles = (input: Record<string, unknown>) => {
+  const { [attachmentsProperty]: _files, ...properties } = isRecord(
+    input.properties
+  )
+    ? input.properties
+    : {};
+  return { ...input, properties };
+};
+
+/**
  * A connection's tools with their descriptions and schemas: a native
  * connection's from its connector's manifest, a connector's from its
  * server's list.
@@ -282,10 +296,11 @@ const describedTools = async (
     return [];
   }
   return Object.entries(manifest.actions).map(
-    ([name, { description, contract }]) => ({
+    ([name, { description, contract, takesFiles }]) => ({
       name,
       description,
-      input: contract.input,
+      input:
+        takesFiles === true ? withoutFiles(contract.input) : contract.input,
       output: contract.output,
     })
   );
