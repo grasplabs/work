@@ -20497,6 +20497,7 @@ msgid "Pending"
 msgstr "In afwachting"
 
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/directory-placement.tsx
 msgid "people"
 msgstr "personen"
 
@@ -20594,6 +20595,7 @@ msgid "Permissions of version {named}"
 msgstr "Toestemmingen van versie {named}"
 
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/directory-placement.tsx
 msgid "person"
 msgstr "persoon"
 
