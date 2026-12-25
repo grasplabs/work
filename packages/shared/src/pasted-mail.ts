@@ -1114,7 +1114,8 @@ const beforeTrailingGmailPrelude = (
     return end;
   }
   const subject = (lines[cursor] ?? "").trim();
-  const separated = cursor === 0 || (lines[cursor - 1] ?? "").trim() === "";
+  const prev = (lines[cursor - 1] ?? "").trim();
+  const separated = cursor === 0 || prev === "" || isOwnNote(prev, true);
   return separated && subject !== "" && isGmailSubjectLine(subject)
     ? cursor
     : end;
@@ -1122,7 +1123,7 @@ const beforeTrailingGmailPrelude = (
 
 /** A single short colleague request with an informal greeting and no customer facts ("Hey Ada, can you answer this one?"). */
 const pureGreetingAsk =
-  /^\s*(?:hi|hello|hey|hallo|hoi|dag|salut|bonjour|hola)(?:\s+\p{L}[\p{L}'-]{0,30}){0,2}\s*[,:!]\s*(?:(?:can|could|would|will)\s+you\s+|(?:kun|kan|wil)\s+je\s+|kannst\s+du\s+|puedes\s+|peux-tu\s+)?(?:(?:answer|reply to|respond to|write back to|beantwoord(?:en)?|reageer\s+op|(?:be)?antworte(?:n)?|(?:responde|contesta)(?:r)?(?:\s+a)?|r[eé]pond(?:s|re)(?:\s+[àa])?)\s+(?:this(?:\s+one)?|it|that(?:\s+one)?|below|deze|dit|die|het|das|dies(?:e[snmr]?)?|es|est[aeo]|eso|ce(?:ci|tte|t|la)?|ça)|(?:deze|dit|die|het)\s+beantwoorden|(?:das|dies(?:e[snmr]?)?|es)\s+beantworten)(?:\s+(?:please|graag|bitte|por\s+favor|s'il\s+te\s+pla[îi]t))?[?.!]*\s*$/iu;
+  /^\s*(?:hi|hello|hey|hallo|hoi|dag|salut|bonjour|hola)(?:\s+\p{L}[\p{L}'-]{0,30}){0,2}\s*[,:!]\s*(?:(?:can|could|would|will)\s+you\s+|(?:kun|kan|wil)\s+je\s+|kannst\s+du\s+|puedes\s+|peux-tu\s+)?(?:(?:answer|reply to|respond to|write back to|beantwoord(?:en)?|reageer\s+op|(?:be)?antworte(?:n)?|(?:responde|contesta)(?:r)?(?:\s+a)?|r[eé]pond(?:s|re)(?:\s+[àa])?)\s+(?:this(?:\s+(?:one|mail|e-?mail))?|it|that(?:\s+(?:one|mail|e-?mail))?|below|(?:deze|dit|die|het)(?:\s+(?:mail|e-?mail|bericht))?|(?:das|dies(?:e[snmr]?)?|es)(?:\s+(?:mail|e-?mail|nachricht))?|(?:est[aeo]|eso)(?:\s+(?:mail|e-?mail|correo))?|(?:ce(?:ci|tte|t|la)?|ça)(?:\s+(?:mail|e-?mail|message))?)|(?:deze|dit|die|het)\s+beantwoorden|(?:das|dies(?:e[snmr]?)?|es)\s+beantworten)(?:\s+(?:please|graag|bitte|por\s+favor|s'il\s+te\s+pla[îi]t))?[?.!:]*\s*$/iu;
 
 const isPureGreetingAsk = (line: string): boolean =>
   line.length <= 120 &&

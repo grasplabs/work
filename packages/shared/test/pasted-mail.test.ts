@@ -520,6 +520,10 @@ describe("another mail beside the one to answer", () => {
       `Hi, answer this urgently: order 1234 is wrong.\n\n${outlook(tom, sales, "Invoice 2231", "Can I pay later?")}`,
     ],
     [
+      "a greeting-led customer complaint ending with an instruction phrase above another customer's mail",
+      `Hi, the chair broke, answer this.\n\n${outlook(tom, sales, "Invoice 2231", "Can I pay later?")}`,
+    ],
+    [
       "a headless paragraph ending in a label word above a Gmail screen mail",
       `My chair broke on Monday.\nOrder 4411\nImportant\n\n${tom}\n09:14 (2 hours ago)\nto me\n\nCan I pay later?`,
     ],
@@ -810,6 +814,19 @@ describe("another mail beside the one to answer", () => {
         `Hey Ada, can you answer this one?\n\n${broken}`,
         ["ann@acme.example"]
       ),
+      greetingAndColon: [
+        "Hi Ada, answer this one:",
+        "Hoi Ada, beantwoord deze:",
+        "Hallo Ada, beantworte das:",
+        "Bonjour Ada, réponds à ceci:",
+        "Hola Ada, responde a esto:",
+      ].map((note) =>
+        holdsOtherMail(`${note}\n\n${broken}`, ["ann@acme.example"])
+      ),
+      noteDirectlyOverGmail: holdsOtherMail(
+        `Answer this one:\nChair\nInbox\n${noa}\n09:14 (2 hours ago)\nto me\n\nIt broke.`,
+        ["ann@acme.example"]
+      ),
     }).toStrictEqual({
       politeNote: false,
       twoInstructions: false,
@@ -817,6 +834,8 @@ describe("another mail beside the one to answer", () => {
       noteOverGmailForward: false,
       noteOverAppleForward: false,
       greetingAndQuestion: false,
+      greetingAndColon: [false, false, false, false, false],
+      noteDirectlyOverGmail: false,
     });
   });
 
