@@ -1,3 +1,4 @@
+import { goalOf } from "@grasp-os/shared/routines";
 import type { RoutineAnswer, RoutineAsk } from "@grasp-os/shared/routines";
 import { ClockIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -9,7 +10,7 @@ import type { AnswersPause } from "../answer-pause.tsx";
 import { whenText } from "../teammates/routine-when.ts";
 import { useChange } from "../teammates/use-change.ts";
 import { ownTimeZone } from "../workflows/schedule.ts";
-import { Facts } from "./approval-parts.tsx";
+import { Facts, FoldedText } from "./approval-parts.tsx";
 import { CardDisc, CardFoot } from "./chat-card.tsx";
 import { DecisionButton } from "./decision-button.tsx";
 import { FailureLine } from "./failure-line.tsx";
@@ -23,11 +24,14 @@ const styles = stylex.create({
 /**
  * A routine proposed in a chat of the person's (core's chat-routines.ts):
  * all of it, as a yes keeps it, as the form would, or, of a change, what
- * becomes different; and with which Soul, in any chat but its own.
+ * becomes different; and with which Soul, in any chat but its own. Of a new
+ * one's brief its first paragraph shows, which says what they get, and the
+ * rest is one press away. A change to a brief shows whole, so that none of
+ * it hides, and so does a new one that names there what the chat read.
  */
 export const RoutineRequest = ({
   chatId,
-  ask: { id, act, was, routine, soul },
+  ask: { id, act, was, routine, soul, whole },
   pause,
 }: {
   chatId: string;
@@ -85,7 +89,16 @@ export const RoutineRequest = ({
                   id: "task",
                   label: t`Task`,
                   value: (
-                    <span {...stylex.props(styles.task)}>{routine.task}</span>
+                    <span {...stylex.props(styles.task)}>
+                      <FoldedText
+                        start={
+                          act === "make" && whole !== true
+                            ? goalOf(routine.task)
+                            : routine.task
+                        }
+                        text={routine.task}
+                      />
+                    </span>
                   ),
                 },
               ]),
@@ -136,6 +149,8 @@ export const RoutineLine = ({
     delete: t`Routine deleted: ${title}`,
   }[act];
   return (
-    <ChatNote icon={ClockIcon}>{yes ? done : t`Request declined`}</ChatNote>
+    <ChatNote icon={ClockIcon} quiet>
+      {yes ? done : t`Request declined`}
+    </ChatNote>
   );
 };

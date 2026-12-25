@@ -705,7 +705,7 @@ describe("publishing a release", () => {
     return built;
   };
 
-  /** Publishes as CI does, main's head being `head`: the build's own commit unless said. */
+  /** Publishes as CI does, `head` being the newest commit staging was given: the build's own unless said. */
   const publish = async (
     built: string,
     head = commitOf(built)
@@ -923,11 +923,11 @@ describe("publishing a release", () => {
     });
   });
 
-  it("publishes nothing once main has moved on from its commit", async () => {
+  it("publishes nothing once staging was given a newer commit", async () => {
     const stdout = await publish(buildOf("2".repeat(40)), "3".repeat(40));
 
     expect({
-      notice: stdout.includes(`main's head is ${"3".repeat(40)} now`),
+      notice: stdout.includes(`staging was given ${"3".repeat(40)}`),
       puts: bucket.puts,
       releases: publishedReleases(),
     }).toStrictEqual({ notice: true, puts: [], releases: [] });

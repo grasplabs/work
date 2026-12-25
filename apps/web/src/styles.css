@@ -50,7 +50,7 @@
 :is([data-slot="token-input-token"], [data-slot="mention"]):has(
   [data-orb="evergreen"]
 ) {
-  --agent-colour: #36bd7f;
+  --agent-colour: #6b7bfc;
 }
 :is([data-slot="token-input-token"], [data-slot="mention"]):has(
   [data-orb="meadow"]
