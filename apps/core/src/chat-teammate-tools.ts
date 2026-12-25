@@ -336,7 +336,7 @@ const isLong = (text: string): boolean =>
  * one, of which the last then speaks. None where there is no such message.
  * Words that hold no mail are a request only from who `checks` the drafts:
  * anyone else's would leave their own chat for its owner's desk because a
- * model took them for one.
+ * model took them for one, or for words about a mail pasted before.
  */
 const mailIn = (
   typed: readonly string[],
@@ -344,7 +344,8 @@ const mailIn = (
   checks: boolean
 ): ReturnType<typeof pastedIn> | null => {
   const last = typed.at(-1) ?? "";
-  if (!earlier) {
+  // A second mail is no word of the person's about the first.
+  if (!earlier || holdsMail(last)) {
     return holdsMail(last) ||
       (checks && (isLong(last) || addressIn(last) !== undefined))
       ? pastedIn(last)
@@ -358,7 +359,10 @@ const mailIn = (
     return null;
   }
   const { own, mail } = pastedIn(found);
-  return { own: [own, last].filter(Boolean).join("\n"), mail };
+  // Nor does what anyone else says since: it steers nothing, and may be meant for their chat alone.
+  return checks
+    ? { own: [own, last].filter(Boolean).join("\n"), mail }
+    : { own, mail };
 };
 
 /** Every address of `person`: a reply goes to one only where its mail names nobody else. */
