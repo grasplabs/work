@@ -946,13 +946,13 @@ const Talk = ({
   /** The names it can't have, each with what Stephen said to it: here alone, never in the chat it gets. */
   const [refused, setRefused] = useState<readonly Said[]>([]);
   const no = useNo();
-  const said = useSaid(making, ask);
-  const shown = said.toSpliced(1, 0, ...refused);
+  const kept = useSaid(making, ask);
+  const said = kept.toSpliced(1, 0, ...refused);
   const talk = useRef<HTMLDivElement>(null);
-  const head = useLeaving(making, you, { said, text });
+  const head = useLeaving(making, you, { said: kept, text });
   useSpeaking(film, {
     there,
-    line: phase === "hears" ? "" : (shown.at(-1)?.words ?? ""),
+    line: phase === "hears" ? "" : (said.at(-1)?.words ?? ""),
     soul: lives,
   });
   useListening(page, film, { asks, phase, text });
