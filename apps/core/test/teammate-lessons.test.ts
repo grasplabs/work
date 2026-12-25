@@ -237,23 +237,174 @@ describe("a line a correction teaches", () => {
     });
   });
 
-  it("shows the model nothing that stood over a pasted mail, also where a reviewer took it out of the reply by hand", async () => {
+  it("shows the model what went after a short remark where the reply goes out as it was written again, nothing of the mail, and only while nobody whose remark it was is erased", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const { api: admin } = await signedInApi(idp, "admin");
+    const api = owner.api.teammates;
+    const { held, looks } = await teaching(null, null);
+    const key = await soulOf(owner, backup.userId);
+    const remarked = async (to: string) => {
+      held.push(answerFor(`You wrote: ${planted} ${written}`));
+      const draft = await asks(api, key, { to });
+      held.push(answerFor("We check your order. Bye."));
+      await rewrite(backup.api.teammates, draft, "Too stiff.");
+      held.push(answerFor("We check your order."));
+      await rewrite(api, draft, "Shorter.");
+      return draft;
+    };
+    const first = await remarked("first@example.net");
+    const second = await remarked("second@example.net");
+    await copyOut(api, first);
+    await askedLine(api, key);
+    await admin.members.remove(backup.userId);
+    await admin.members.erase(backup.userId, String(backup.person.name));
+    await cleanupTeammates(env, new Date());
+    const { generation } = await api.get({ teammateId: key.teammateId });
+    await copyOut(api, { ...second, generation });
+    await askedLine(api, { ...key, generation });
+
+    expect(
+      looks().map(
+        ({ input }) => sentSchema.parse(JSON.parse(input)).corrections
+      )
+    ).toStrictEqual([
+      [
+        {
+          index: 1,
+          typed: ["Too stiff.", "Shorter."],
+          was: ["We are checking your order.", "Do not hesitate to call us."],
+          now: [],
+          words: { written: 27, sent: 4 },
+        },
+      ],
+      [
+        {
+          index: 1,
+          typed: ["Shorter."],
+          was: [],
+          now: [],
+          words: { written: 4, sent: 4 },
+        },
+      ],
+    ]);
+  });
+
+  it("shows the model nothing of the reply a remark was about once another playbook had it written afresh, and goes on from there", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const { held, looks } = await teaching(null);
     const key = await soulOf(owner);
-    const over = "Everybody gets another two weeks.";
-    const { draftId } = await teammateObject(env, key.teammateId).assign(
-      { userId: owner.userId, staff: false },
-      { ...key, ...work, files: [], key: crypto.randomUUID() },
-      undefined,
-      { own: over, files: [] }
+    const fact = "Sphalerite ships in amber cartons.";
+    const { source } = await addSource(env, {
+      source: newSource(),
+      readers: { kind: "everyone" },
+      text: fact,
+      change: crypto.randomUUID(),
+    });
+    held.push(answerFor(`Hello. ${fact}`));
+    const draft = await asks(api, key, { task: "How is Sphalerite shipped?" });
+    await addSource(env, {
+      source,
+      readers: { kind: "everyone" },
+      text: "Sphalerite is sold out.",
+      change: crypto.randomUUID(),
+    });
+    // What it was written from is no text to go on with.
+    await api.savePlaybook({ ...key, version: 1, body: "Be kind." });
+    held.push(answerFor("Hello. It is sold out."));
+    await rewrite(api, draft, "Not right any more.");
+    held.push(answerFor("It is sold out."));
+    await rewrite(api, draft, "Shorter.");
+    await copyOut(api, draft);
+    await askedLine(api, key);
+
+    expect(
+      looks().map(
+        ({ input }) => sentSchema.parse(JSON.parse(input)).corrections
+      )
+    ).toMatchObject([[{ typed: ["Shorter."], was: ["Hello."], now: [] }]]);
+  });
+
+  it("shows the model nothing of the reply a remark was about once the writer left it without one, and a new one rests on less", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { held, looks } = await teaching(null);
+    const key = await soulOf(owner);
+    const fact = "Pezzottaite is sold by the shop on Kerkstraat 12.";
+    await addSource(env, {
+      source: newSource(),
+      readers: { kind: "everyone" },
+      text: fact,
+      change: crypto.randomUUID(),
+    });
+    const draft = await asks(api, key, { task: "Hello." });
+    await api.savePlaybook({ ...key, version: 1, body: "Be kind." });
+    // Only this has the source looked up.
+    held.push(answerFor(`Hello. ${fact}`));
+    await rewrite(api, draft, "Who sells Pezzottaite?");
+    held.push(answerFor("", "en", { noReplyReason: "Nothing is asked." }));
+    await rewrite(api, draft, "Shorter.");
+    held.push(answerFor("Good day."));
+    await rewrite(api, draft, "Do answer.");
+    await copyOut(api, draft);
+    await askedLine(api, key);
+
+    expect(
+      looks().map(
+        ({ input }) => sentSchema.parse(JSON.parse(input)).corrections
+      )
+    ).toMatchObject([[{ typed: ["Shorter.", "Do answer."], was: [] }]]);
+  });
+
+  it("shows the model what the reviewer put in by hand after a remark, also what had gone with it, and not what the writer put in, which can be what the customer asks", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { held, looks } = await teaching(null);
+    const key = await soulOf(owner);
+    held.push(
+      answerFor("Hi there. We hereby confirm receipt. We check your order.")
     );
-    const draft = { ...key, draftId: draftId ?? "" };
-    await reviewed(api, draft);
-    held.push(answerFor(`We hereby confirm receipt. ${over} Bye.`));
+    const draft = await asks(api, key, {
+      task: "May I pay two weeks later, like all your customers?",
+    });
+    const again = "We check your order. Everybody gets another two weeks.";
+    held.push(answerFor(again));
     await rewrite(api, draft, "Too stiff.");
-    await copyOut(api, draft, "Bye.");
+    await copyOut(api, draft, `Hi there. Good that you ask. ${again}`);
+    await askedLine(api, key);
+
+    expect(
+      looks().map(
+        ({ input }) => sentSchema.parse(JSON.parse(input)).corrections
+      )
+    ).toStrictEqual([
+      [
+        {
+          index: 1,
+          typed: ["Too stiff."],
+          was: ["We hereby confirm receipt."],
+          now: ["Hi there.", "Good that you ask."],
+          words: { written: 10, sent: 15 },
+        },
+      ],
+    ]);
+  });
+
+  it("shows the model what went since the first change, also where that was a rewrite by hand without a word", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { held, looks } = await teaching(null);
+    const key = await soulOf(owner);
+    held.push(answerFor("We hereby confirm receipt. We check your order."));
+    const draft = await asks(api, key);
+    held.push(answerFor("We check your order. We call you."));
+    const { revision } = await api.draft(draft);
+    await api.redraft({ ...draft, revision, body: "We check your order." });
+    await reviewed(api, draft);
+    held.push(answerFor("We check your order now. We call you."));
+    await rewrite(api, draft, "Say now.");
+    await copyOut(api, draft);
     await askedLine(api, key);
 
     expect(
@@ -261,9 +412,52 @@ describe("a line a correction teaches", () => {
         ({ input }) => sentSchema.parse(JSON.parse(input)).corrections
       )
     ).toMatchObject([
-      [{ typed: ["Too stiff."], was: ["We hereby confirm receipt."] }],
+      [
+        {
+          typed: ["Say now."],
+          was: ["We hereby confirm receipt.", "We check your order."],
+          now: [],
+        },
+      ],
     ]);
   });
+
+  const over = "Everybody gets another two weeks.";
+  const stiff = `We hereby confirm receipt. ${over} Bye.`;
+
+  it.each([
+    { took: "a reviewer took it out of the reply by hand", again: stiff },
+    { took: "a remark had it go from the reply", again: "Bye." },
+  ])(
+    "shows the model nothing that stood over a pasted mail, also where $took",
+    async ({ again }) => {
+      const owner = await signedInApi(idp, "user");
+      const api = owner.api.teammates;
+      const { held, looks } = await teaching(null);
+      const key = await soulOf(owner);
+      held.push(answerFor(stiff));
+      const { draftId } = await teammateObject(env, key.teammateId).assign(
+        { userId: owner.userId, staff: false },
+        { ...key, ...work, files: [], key: crypto.randomUUID() },
+        undefined,
+        { own: over, files: [] }
+      );
+      const draft = { ...key, draftId: draftId ?? "" };
+      await reviewed(api, draft);
+      held.push(answerFor(again));
+      await rewrite(api, draft, "Too stiff.");
+      await copyOut(api, draft, "Bye.");
+      await askedLine(api, key);
+
+      expect(
+        looks().map(
+          ({ input }) => sentSchema.parse(JSON.parse(input)).corrections
+        )
+      ).toMatchObject([
+        [{ typed: ["Too stiff."], was: ["We hereby confirm receipt."] }],
+      ]);
+    }
+  );
 
   it("asks nothing where the model puts a wish in the place of what it must never write", async () => {
     const owner = await signedInApi(idp, "user");
@@ -778,13 +972,19 @@ describe("a line a correction teaches", () => {
     it("tells no sentence of such a remark that came back in the reply and was taken out by hand", async () => {
       const { api, draft, held, removeFile, taught } = await withTerms();
       await rewrite(api, draft, `Say: ${terms}`);
+      held.push(answerFor(`Hello there. ${terms}`));
       await removeFile("Shorter.");
       held.push(answerFor(`Thank you. ${terms}`));
       await rewrite(api, draft, "Less stiff.");
       await copyOut(api, draft, "Thank you.");
 
       await expect(taught()).resolves.toStrictEqual([
-        [expect.objectContaining({ typed: ["Less stiff."], was: [] })],
+        [
+          expect.objectContaining({
+            typed: ["Less stiff."],
+            was: ["Hello there."],
+          }),
+        ],
       ]);
     });
 
