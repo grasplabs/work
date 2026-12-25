@@ -68,6 +68,8 @@ import {
 } from "./sign-in.ts";
 import {
   answerFor,
+  askedLine,
+  copyOut,
   isLook,
   lineFor,
   reviewAssignment,
@@ -75,6 +77,7 @@ import {
   rewrite,
   setup,
   teachesNothing,
+  watched,
   work,
 } from "./teammate-review.ts";
 
@@ -3942,13 +3945,15 @@ describe("Desk review", () => {
         ...setup,
         key: crypto.randomUUID(),
       });
+      await watched({ teammateId });
       const held = pausedReply(answerFor("Never kept."), 3);
       const provider = await fakeProvider(
         answerFor("Your crate leaves by barge."),
         answerFor("It leaves by barge."),
         ...(meanwhile ? [held.reply] : []),
         answerFor("Written anew."),
-        answerFor("Written once more.")
+        answerFor("Written once more."),
+        teachesNothing
       );
       await asker.api.teammates.assign({
         teammateId,
@@ -4006,13 +4011,21 @@ describe("Desk review", () => {
       }
       const asked = provider.requests.length;
       await rewrite(api, key, "Warmer.");
-
       const told = provider.requests
         .slice(asked)
         .map(({ body }) => JSON.stringify(body));
+      await copyOut(api, key);
+      await askedLine(api, { teammateId, generation });
+
       expect(told).toHaveLength(1);
       expect(told.join("")).toContain("Warmer.");
       expect(told.join("")).not.toContain("barge");
+      // "Shorter." was said of that reply too, so it teaches nothing.
+      const looks = provider.requests
+        .filter(({ body }) => isLook(body))
+        .map(({ body }) => JSON.stringify(body));
+      expect(looks.join("")).toContain("Warmer.");
+      expect(looks.join("")).not.toContain("Shorter.");
     }
   );
 

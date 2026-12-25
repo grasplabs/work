@@ -295,7 +295,7 @@ const withoutText = ({
   role,
   reader,
   readers,
-  asked,
+  asked: asked?.map((each) => ({ ...each, textGone: true })),
   stood,
 });
 /**

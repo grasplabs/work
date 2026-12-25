@@ -659,6 +659,38 @@ describe("a line a correction teaches", () => {
       await expect(taught()).resolves.toStrictEqual([]);
     });
 
+    it.each([
+      ["before the file went", terms, "Shorter."],
+      ["as the file goes", "Plain.", `They say: ${terms}`],
+    ])(
+      "learns nothing from a remark made %s where writing without the file failed, and goes on from the next",
+      async (_when, first, second) => {
+        const { api, draft, held, removeFile, taught } = await withTerms();
+        await rewrite(api, draft, first);
+        held.push({ status: 400 });
+        await removeFile(second);
+        const { failure } = await api.draft(draft);
+        await rewrite(api, draft, "Warmer.");
+        await copyOut(api, draft);
+
+        expect(failure).toBe("writing");
+        await expect(taught()).resolves.toStrictEqual([
+          [expect.objectContaining({ typed: ["Warmer."] })],
+        ]);
+      }
+    );
+
+    it("still learns from a remark where the first writing failed and no file went", async () => {
+      const { api, draft, failure, taught } = await withTerms({ status: 400 });
+      await rewrite(api, draft, "Always answer in Dutch.");
+      await copyOut(api, draft);
+
+      expect(failure).toBe("writing");
+      await expect(taught()).resolves.toStrictEqual([
+        [expect.objectContaining({ typed: ["Always answer in Dutch."] })],
+      ]);
+    });
+
     it("tells no sentence of such a remark that came back in the reply and was taken out by hand", async () => {
       const { api, draft, held, removeFile, taught } = await withTerms();
       await rewrite(api, draft, `Say: ${terms}`);
