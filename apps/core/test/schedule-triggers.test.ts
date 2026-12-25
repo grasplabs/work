@@ -1300,8 +1300,7 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
           { type: "trigger", triggerId: trigger.id },
           workflow.id,
           { expected: 1, args: nightly, key: keyOf(trigger.id, occurrence) },
-          undefined,
-          { scheduledAt: occurrence.toISOString() }
+          { noted: { scheduledAt: occurrence.toISOString() } }
         );
       })
     );
@@ -1376,8 +1375,7 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
           { type: "trigger", triggerId: trigger.id },
           workflow.id,
           { expected: 2, args: nightly, key: keyOf(trigger.id, occurrence) },
-          undefined,
-          { scheduledAt: occurrence.toISOString() }
+          { noted: { scheduledAt: occurrence.toISOString() } }
         );
       }
       if (change === "revoked") {

@@ -39,6 +39,11 @@ export const wholeOf = ({ text, fixed }: Pick<Message, "fixed" | "text">) =>
 export const isGoing = ({ delivery }: Pick<Card, "delivery">): boolean =>
   delivery?.state === "queued" || delivery?.state === "sending";
 
+/** Whether it is the person's turn: written, and not on its way out. */
+export const isReady = (
+  draft: Pick<Card, "delivery"> & { state: string }
+): boolean => draft.state === "review" && !isGoing(draft);
+
 /** Whether nothing else may be done with one that waits: it goes out, or may have. */
 export const isLocked = ({ delivery }: Pick<Card, "delivery">): boolean =>
   delivery !== undefined && delivery.state !== "refused";

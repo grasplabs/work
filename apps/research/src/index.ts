@@ -4,7 +4,6 @@ import { requestErrors } from "@grasp-os/shared/errors";
 import { strictTransportSecurity } from "@grasp-os/shared/http";
 import {
   labCommandSchema,
-  labInviteDays,
   publicEnrollmentSchema,
 } from "@grasp-os/shared/interview-lab";
 import type { LabService, LabResult } from "@grasp-os/shared/interview-lab";
@@ -65,10 +64,11 @@ const cookieOf = (request: Request) =>
   /(?:^|;\s*)__Host-lab=(?<token>[\w-]{43})(?:;|$)/u.exec(
     request.headers.get("cookie") ?? ""
   )?.groups?.token;
-// A claimed link's cookie lasts as long as its interview, renewed on every
-// visit. Browsers cap a cookie's lifetime at 400 days (RFC 6265bis).
-const sessionCookie = (value: string, seconds: number) =>
-  `__Host-lab=${value}; Path=/; Max-Age=${Math.max(0, Math.min(400 * 86_400, Math.ceil(seconds)))}; HttpOnly; Secure; SameSite=Lax`;
+// One cookie opens every interview of this browser, each of which expires
+// by itself, so it lasts as long as browsers keep one, 400 days
+// (RFC 6265bis), renewed on every visit.
+const sessionCookie = (value: string) =>
+  `__Host-lab=${value}; Path=/; Max-Age=${400 * 86_400}; HttpOnly; Secure; SameSite=Lax`;
 const sessionSchema = z.strictObject({
   token: z
     .string()
@@ -126,14 +126,14 @@ const session = async ({ request, lab }: Call, who: Participant) => {
     return refusal(400, "interview.invalid");
   }
   const { token } = input.data;
-  const { session: claimed, cookieUntil } = await lab.claim(
+  const claimed = await lab.claim(
     who,
     token === undefined ? null : await sha256Hex(token)
   );
   const cookie = cookieOf(request) ?? "";
   return Response.json(claimed, {
     headers: {
-      "set-cookie": sessionCookie(cookie, (cookieUntil - Date.now()) / 1000),
+      "set-cookie": sessionCookie(cookie),
     },
   });
 };
@@ -329,10 +329,7 @@ const serve = async (
     route.missing && asset.ok ? { status: 404, headers: asset.headers } : asset
   );
   if (route.privateLink && cookieOf(request) === undefined) {
-    response.headers.set(
-      "set-cookie",
-      sessionCookie(randomToken(), labInviteDays * 86_400)
-    );
+    response.headers.set("set-cookie", sessionCookie(randomToken()));
   }
   return response;
 };
