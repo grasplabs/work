@@ -87,6 +87,7 @@ import { withStandingDrafts } from "./home-knowledge.ts";
 import { withMeetingMail, withMeetingPrep } from "./home-meeting-prep.ts";
 import { keepHomeLanguage } from "./home-refresh.ts";
 import { clearReplyFiles } from "./home-send.ts";
+import { allInOrder } from "./in-order.ts";
 import { modelSettings } from "./models.ts";
 import { waitingNotifications, withinRole } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
@@ -572,12 +573,13 @@ const handovers = async (
   /** Which of their drafts its new owner may be shown (teammate-lists.ts `draftsShown`). */
   shown: SQL
 ): Promise<TeammateHandoverItem[]> => {
-  const { eligible, erasing, handedTo } = await import("./teammate-access.ts");
+  const { eligible, erasing, face, handedTo } =
+    await import("./teammate-access.ts");
   const user = person.userId;
   const rows = await drizzle(env.DB).all<
     TeammateHandoverItem["teammate"] & { at: number }
   >(
-    sql`select teammates.id teammateId,teammates.generation,teammates.name,teammates.hue,teammates.shape,teammates.variant,teammates.starter,teammates.owner_id ownerId,
+    sql`select teammates.id teammateId,teammates.generation,${face},teammates.owner_id ownerId,
       case when teammates.owner_id is null then teammates.updated_at else teammates.handover_at end at,
       case when teammates.owner_id=${user} and not ${erasing(sql`teammates.id`)} then
         (select count(*) from teammate_drafts d where d.teammate_id=teammates.id and ${shown})
@@ -615,11 +617,11 @@ const soulItems = async ({
   if (news.length === 0) {
     return [];
   }
-  const { eligible } = await import("./teammate-access.ts");
+  const { eligible, face } = await import("./teammate-access.ts");
   const ids = [...new Set(news.map(({ teammateId }) => teammateId))];
   // Only those the person can open: none while its owner is suspended.
   const faces = await drizzle(env.DB).all<NonNullable<RoutineItem["teammate"]>>(
-    sql`select id teammateId,name,hue,shape,variant,starter from teammates
+    sql`select id teammateId,${face} from teammates
       where ${inList(sql`id`, ids)} and state!='erased'
         and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
   );
@@ -628,7 +630,7 @@ const soulItems = async ({
     urgent: false,
     waitsOn: forMe,
     verdicts: [],
-    teammate: faces.find((face) => face.teammateId === teammateId) ?? null,
+    teammate: faces.find((each) => each.teammateId === teammateId) ?? null,
   });
   // Set aside, each is back with what it has to tell next (`withoutAnswered`).
   return [
@@ -654,11 +656,11 @@ const parts: Parts = {
     }
     const { draftsShown, waitingDrafts } = await import("./teammate-lists.ts");
     const shown = await draftsShown(env, person.userId);
-    const { drafts, code, more } = await waitingDrafts(
-      env,
-      person.userId,
-      shown
-    );
+    const [{ drafts, code, more }, handedOver, ofSouls] = await allInOrder([
+      waitingDrafts(env, person.userId, shown),
+      handovers(reader, shown.where),
+      soulItems(reader),
+    ]);
     const hydrated: PartRead = {
       items: drafts.map(({ at, draft }) => ({
         kind: "teammateDraft",
@@ -683,10 +685,7 @@ const parts: Parts = {
       },
       ...(code === undefined ? {} : { partial: { part: "teammates", code } }),
     };
-    hydrated.items.push(
-      ...(await handovers(reader, shown.where)),
-      ...(await soulItems(reader))
-    );
+    hydrated.items.push(...handedOver, ...ofSouls);
     return hydrated;
   },
   held: async (sources, { env, person, forMe }) => {

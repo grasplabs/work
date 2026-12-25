@@ -116,7 +116,7 @@ const recallRequestAs = async (
   const reach = reachOf(recall);
   const [member, meaning] = await Promise.all([
     memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
-    asOf === undefined ? meaningOf(env, question) : {},
+    asOf === undefined ? (recall.meaning ?? meaningOf(env, question)) : {},
   ]);
   const reader = readerFor(member, reach, teams);
   const company =
@@ -243,6 +243,38 @@ export const recallOwnedAs = async (
   return passFor(
     personId,
     await clientFor(env, personId).recallOwned(request, company)
+  );
+};
+
+/** Company search recall reusing an already-resolved company reader (evidence.ts). */
+export const recallCompanyWithReaderAs = async (
+  env: RecallEnv,
+  personId: string,
+  reader: Reader,
+  recall: Pick<Recall, "question" | "budget" | "asOf" | "meaning">,
+  { recordOutcome = true }: { recordOutcome?: boolean } = {}
+): Promise<TurnPass> => {
+  if (reader.person !== null) {
+    throw new Error("Company recall requires a non-personal reader");
+  }
+  const question = checked(questionSchema, recall.question);
+  const meaning =
+    recall.asOf === undefined
+      ? await (recall.meaning ?? meaningOf(env, question))
+      : {};
+  return passFor(
+    personId,
+    await clientFor(env, personId).recallOwned(
+      {
+        question,
+        reader,
+        budget: recall.budget,
+        ...(recall.asOf === undefined ? {} : { asOf: recall.asOf }),
+        ...meaning,
+      },
+      undefined,
+      { recordOutcome }
+    )
   );
 };
 
