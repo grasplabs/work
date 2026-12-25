@@ -444,7 +444,10 @@ const writersGiven = (requests: readonly SentRequest[]) =>
         ? [
             z
               .object({
-                context: z.object({ instruction: z.string().optional() }),
+                context: z.object({
+                  instruction: z.string().optional(),
+                  note: z.string().optional(),
+                }),
                 data: z.object({
                   to: z.string().nullable(),
                   subject: z.string(),
@@ -476,7 +479,7 @@ const hasAnswered = async (
   }: {
     reply?: string;
     input?: Record<string, unknown>;
-    meanwhile?: () => Promise<void>;
+    meanwhile?: (chatId: string) => Promise<void>;
     file?: { name: string; bytes: Uint8Array<ArrayBuffer> };
     /** A file that comes with the last message, not the first. */
     late?: { name: string; bytes: Uint8Array<ArrayBuffer> };
@@ -485,6 +488,7 @@ const hasAnswered = async (
   const last = messages.at(-1) ?? "";
   const files: string[] = [];
   let called = false;
+  const chatId = crypto.randomUUID();
   const provider = await answeringProvider(async (requests) => {
     const now = requests.at(-1);
     if (writersGiven(now === undefined ? [] : [now]).length > 0) {
@@ -494,7 +498,7 @@ const hasAnswered = async (
       return says("Noted.");
     }
     called = true;
-    await meanwhile?.();
+    await meanwhile?.(chatId);
     return toolStep("teammateWrite", {
       ...input,
       ...(files.length === 0 ? {} : { fileIds: files }),
@@ -502,7 +506,6 @@ const hasAnswered = async (
   });
   const { chats } = person.api;
   const [first, ...rest] = messages;
-  const chatId = crypto.randomUUID();
   const start = { key: crypto.randomUUID(), title: "A mail" };
   if (file !== undefined) {
     const { id } = await chats.attachFile(
@@ -602,7 +605,7 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       },
       given: [
         {
-          context: { instruction: own },
+          context: { note: own },
           data: {
             to: "noa@buyer.example",
             subject: "Quote for desks",
@@ -633,7 +636,7 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     await vi.waitFor(() => {
       expect(given()).toMatchObject([
         {
-          context: { instruction: "Yes, answer it, 10% off is fine" },
+          context: { note: "Yes, answer it, 10% off is fine" },
           data: { to: "noa@buyer.example", request: pasted },
         },
       ]);
@@ -693,7 +696,7 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
         actions: ["dismissDraft", "redraft", "copyDraft"],
       },
       again: { to: null, body: "Shorter." },
-      told: [{ instruction: "Keep it short:\n\nNo greeting" }],
+      told: [{ note: "Keep it short:", instruction: "No greeting" }],
     });
   });
 
@@ -714,20 +717,31 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     ]);
   });
 
-  it("follows what stands over a mail, but has its reviewer look at each figure there, as its writer may have said it", async () => {
+  it("follows what stands over a mail, but keeps it out of instruction and flags every figure there, money included", async () => {
     const ann = await member(idp);
     const finn = await finnOf(ann, {});
-    const own = "Answer this one, 10% off is agreed:";
-    const body = "Dear Noa, you get 10% off.";
+    const own = "Answer this one, 10% off and €500 credit are agreed:";
+    const body = "Dear Noa, you get 10% off and €500 credit.";
     const notesOver = async (mail: string) => {
       const asked = await hasAnswered(ann, finn, [`${own}\n\n${mail}`], {
         reply: body,
       });
       const { notes } = await checkedBy(ann, finn, asked.written().draftId);
-      return { told: asked.given()[0]?.context.instruction, notes };
+      return {
+        note: asked.given()[0]?.context.note,
+        instruction: asked.given()[0]?.context.instruction,
+        notes,
+      };
     };
 
-    const looked = { told: own, notes: [{ why: "outsider", shown: "10%" }] };
+    const looked = {
+      note: own,
+      instruction: undefined,
+      notes: [
+        { why: "outsider", shown: "10%" },
+        { why: "outsider", shown: "€500" },
+      ],
+    };
     await expect(
       notesOver("Hi team,\n\nWhat do 20 desks cost?\n\nnoa@buyer.example")
     ).resolves.toStrictEqual(looked);
@@ -760,14 +774,50 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       given: [{ context: {}, data: { request: text } }],
     });
     expect(given()[0]?.context.instruction).toBeUndefined();
+    expect(given()[0]?.context.note).toBeUndefined();
   });
 
-  it("leaves what a colleague only says in their chat there, however the model takes it, and answers the mail they paste", async () => {
+  it("re-checks reviewer rights live when a backup is removed mid-turn", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const finn = await finnOf(ann, {});
+    const teammateId = teammateIdSchema.parse(finn.about.id);
+    const { generation } = await ann.api.teammates.get({ teammateId });
+    await ann.api.teammates.update({
+      teammateId,
+      generation,
+      backupId: ben.userId,
+    });
+    const privateNote =
+      "Between us, I am thinking of leaving the company because of Ann";
+    const result = await hasAnswered(ben, finn, [privateNote], {
+      meanwhile: async () => {
+        const current = await ann.api.teammates.get({ teammateId });
+        await ann.api.teammates.update({
+          teammateId,
+          generation: current.generation,
+          backupId: null,
+        });
+      },
+    });
+    const latest = await ann.api.teammates.get({ teammateId });
+    const { items } = await ann.api.teammates.threads({
+      teammateId,
+      generation: latest.generation,
+    });
+
+    expect([result.isError, items.length]).toStrictEqual([true, 0]);
+  });
+
+  it("leaves what a colleague only says in their chat there, also when greeting the Soul or quoting, and answers the mail they paste", async () => {
     const [ann, ben] = [await member(idp), await member(idp)];
     const finn = await finnOf(ann, {});
     const said =
       "Between us, I am thinking of leaving the company because of Ann";
+    const greeted = `Hi ${profile.name},\n${said}`;
+    const quoted = "> just a quote\nWhat do you think?";
     const now = await hasAnswered(ben, finn, [said]);
+    const greetNow = await hasAnswered(ben, finn, [greeted]);
+    const quoteNow = await hasAnswered(ben, finn, [quoted]);
     const before = await hasAnswered(ben, finn, [said, "What do you think?"], {
       input: { earlier: true },
     });
@@ -781,11 +831,13 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       return items.length;
     };
 
-    expect([now.isError, before.isError, await waits()]).toStrictEqual([
-      true,
-      true,
-      0,
-    ]);
+    expect([
+      now.isError,
+      greetNow.isError,
+      quoteNow.isError,
+      before.isError,
+      await waits(),
+    ]).toStrictEqual([true, true, true, true, 0]);
     const mail = await hasAnswered(ben, finn, [pasted, said], {
       input: { earlier: true },
     });
@@ -809,6 +861,7 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
 
     expect(written().to).toBe("eve@other.example");
     expect(given()[0]?.context.instruction).toBeUndefined();
+    expect(given()[0]?.context.note).toBeUndefined();
   });
 
   it("takes along the file that came with it, and none the person gave the chat for something else, whichever the model names", async () => {
@@ -831,7 +884,7 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       { file }
     );
     expect([other.isError, await waits()]).toStrictEqual([true, 0]);
-    expect(other.text).toContain("A file came with neither the mail nor");
+    expect(other.text).toContain("A file didn't come with the mail");
 
     const its = await hasAnswered(
       ben,
@@ -858,7 +911,38 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
 
     const [bens, anns] = [await since(ben), await since(ann)];
     expect([bens.isError, anns.isError]).toStrictEqual([true, false]);
-    expect(bens.text).toContain("A file came with neither the mail nor");
+    expect(bens.text).toContain("A file didn't come with the mail");
+  });
+
+  it("refuses sending a colleague's request to another person's desk once their chat read private or outside content", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const finn = await finnOf(ann, {});
+    const { conversation: chatObject } =
+      await import("../src/durable-objects.ts");
+    const result = await hasAnswered(ben, finn, [pasted], {
+      meanwhile: async (chatId) => {
+        await chatObject(env, {
+          workspaceId: personalWorkspaceId(ben.userId),
+          chatId: chatIdSchema.parse(chatId),
+        }).markPrivateRead({
+          actor: { type: "person", userId: ben.userId },
+          action: "brain.recalled",
+          target: { type: "chat", id: chatId },
+          detail: { read: "recall" },
+        });
+      },
+    });
+    const teammateId = teammateIdSchema.parse(finn.about.id);
+    const { generation } = await ann.api.teammates.get({ teammateId });
+    const { items } = await ann.api.teammates.threads({
+      teammateId,
+      generation,
+    });
+
+    expect([result.isError, items.length]).toStrictEqual([true, 0]);
+    expect(result.text).toContain(
+      "can't send a request to another person's desk"
+    );
   });
 
   it("makes one draft however often it is asked for in the same words", async () => {

@@ -37,7 +37,8 @@ import { chatSession, teammateObject } from "./durable-objects.ts";
 import { companyEvidenceRead, encodeBrainPin } from "./history-access.ts";
 import type { DraftAbout } from "./history-access.ts";
 import { homeReachOf } from "./home-calls.ts";
-import { live } from "./teammate-access.ts";
+import { mustConfirmForOthers } from "./private-reads.ts";
+import { live, reviewsTeammate } from "./teammate-access.ts";
 import { messageOf } from "./teammate-delivery.ts";
 import type { Reference } from "./teammate-writing.ts";
 
@@ -346,7 +347,8 @@ const isLong = (text: string): boolean =>
 const mailIn = (
   typed: readonly Typed[],
   earlier: boolean,
-  checks: boolean
+  checks: boolean,
+  soulName: string
 ): (ReturnType<typeof pastedIn> & { questions: number[] }) | null => {
   const last = typed.at(-1);
   if (last === undefined) {
@@ -354,16 +356,20 @@ const mailIn = (
   }
   const { text, question } = last;
   // A second mail is no word of the person's about the first.
-  if (!earlier || holdsMail(text)) {
-    return holdsMail(text) ||
+  if (!earlier || holdsMail(text, soulName)) {
+    return holdsMail(text, soulName) ||
       (checks && (isLong(text) || addressIn(text) !== undefined))
       ? { ...pastedIn(text), questions: [question] }
       : null;
   }
   const before = typed.slice(0, -1);
   const found =
-    before.findLast((each) => holdsMail(each.text)) ??
-    (checks ? before.findLast((each) => isLong(each.text)) : undefined);
+    before.findLast((each) => holdsMail(each.text, soulName)) ??
+    (checks
+      ? before.findLast(
+          (each) => isLong(each.text) || addressIn(each.text) !== undefined
+        )
+      : undefined);
   if (found === undefined) {
     return null;
   }
@@ -444,11 +450,8 @@ interface Written {
   existing: boolean;
 }
 
-/** The tool that has teammate `teammateId`, the one the chat is with, answer a mail; whether its person `checks` what it writes. */
-export const teammateWriteApi = (
-  teammateId: Key["teammateId"],
-  checks: boolean
-): AgentApi => ({
+/** The tool that has teammate `teammateId`, the one the chat is with, answer a mail. */
+export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
   name: "teammateWork",
   summary: "Has you answer a mail the person pasted, as a draft to check.",
   capabilities: [
@@ -495,8 +498,21 @@ export const teammateWriteApi = (
         { env, scope },
         { earlier = false, fileIds = [], times = false }
       ) => {
+        const row = await live(
+          env,
+          scope.personId,
+          { teammateId },
+          "public",
+          true
+        );
+        const checks = reviewsTeammate(row, scope.personId);
+        if (!checks && (await mustConfirmForOthers(env, scope))) {
+          throw new Error(
+            "This chat read outside or private content, so it can't send a request to another person's desk. Ask the person to paste the mail in a new chat."
+          );
+        }
         const typed = await chatSession(env, scope).typed(scope.personId);
-        const found = mailIn(typed, earlier, checks);
+        const found = mailIn(typed, earlier, checks, row.name);
         if (found === null || !hasWords(found.mail)) {
           throw new Error(
             "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it."
@@ -504,7 +520,9 @@ export const teammateWriteApi = (
         }
         if (!(await cameWith(env, scope, fileIds, found.questions))) {
           throw new Error(
-            "A file came with neither the mail nor the person's last message. Leave it out, or ask them to paste the mail again with the file."
+            checks
+              ? "A file came with neither the mail nor the person's last message. Leave it out, or ask them to paste the mail again with the file."
+              : "A file didn't come with the mail. Leave it out, or ask them to paste the mail again with the file."
           );
         }
         return await asPerson(env, scope, {
@@ -533,6 +551,7 @@ export const teammateWriteApi = (
               person,
               {
                 teammateId,
+                generation: row.generation,
                 to,
                 subject,
                 task,

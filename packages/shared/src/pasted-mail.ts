@@ -54,7 +54,7 @@ const greeting =
 
 /** What only somebody says who has a mail answered, not who wrote it. */
 const asksAnswer =
-  /(?<!\p{L})(?:answer|repl(?:y|ies)|respond|write back|draft|keep it|tell (?:them|her|him)|this one|(?:be)?antwoord(?:en)?|reageer|reageren|hou(?:d)? het|zeg (?:maar|hem|haar|ze)|deze|(?:be)?antworte[nt]?|halte? es|sag (?:ihm|ihr|ihnen)|diese[rs]? hier|responde(?:r|le|les)?|contesta(?:r|le|les)?|dile|diles|r[eé]pond(?:s|re|ez)|dis[- ](?:lui|leur)|celui-ci|celle-ci)(?!\p{L})/iu;
+  /(?:^|[,.;:\n]\s*)(?:(?:please|graag|bitte|por favor|merci de)\s+)?(?:answer|reply|respond|write back|keep it|tell (?:them|her|him)|(?:be)?antwoord(?:en)?|reageer|reageren|hou(?:d)? het|zeg (?:maar|hem|haar|ze)|(?:be)?antworte[nt]?|halte? es|sag (?:ihm|ihr|ihnen)|responde(?:r|le|les)?|contesta(?:r|le|les)?|dile|diles|r[eé]pond(?:s|re|ez)|dis[- ](?:lui|leur))(?!\p{L})/iu;
 
 /**
  * A quote asked for of what stands under it: "Make a quote for this", "Work
@@ -74,6 +74,7 @@ const ofTheirOwn =
 
 /** Most a colleague's own words over a mail take: more is a message by itself. */
 const ownLinesMax = 3;
+const ownWordsMax = 25;
 
 /** Whether an older message, or a mail pasted whole, begins at `lines[at]`. */
 const begins = (lines: readonly string[], at: number): boolean => {
@@ -96,9 +97,11 @@ const headIn = (lines: readonly string[]): string[] => {
   return end === -1 ? under : under.slice(0, end);
 };
 
-/** Whether what stands under `lines[at]` is what the words above it answer: nobody pastes a mail to answer as a quote. */
+/** Whether what stands under `lines[at]` is what the words above it answer: nobody pastes a mail to answer as a quote or divider. */
 const answered = (lines: readonly string[], at: number): boolean =>
-  isQuoted(lines[at] ?? "") || introduces(lines, at);
+  isQuoted(lines[at] ?? "") ||
+  divider.test(lines[at] ?? "") ||
+  introduces(lines, at);
 
 /**
  * A mail as a colleague pasted it, `mail`, and `own`, what they say to
@@ -136,20 +139,43 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
     own.split(/\s+/u).length <= quoteWordsMax &&
     asksQuote.test(own);
   return said.length <= ownLinesMax &&
+    own.split(/\s+/u).length <= ownWordsMax &&
     !own.includes("@") &&
+    !own.includes("?") &&
     !ofTheirOwn.test(own) &&
     (asksAnswer.test(own) || quotes)
     ? { own, mail: lines.slice(at).join("\n") }
     : whole;
 };
 
-/** Whether `text` clearly holds a mail: a head, one it answers, or a greeting on a line of its own. */
-export const holdsMail = (text: string): boolean => {
-  const lines = text.split(/\r?\n/u);
-  return lines.some(
-    (line, at) =>
-      begins(lines, at) || (greeting.test(line) && lines.length > at + 1)
+/** Whether a greeting line directly addresses `name` (e.g. "Hi Finn," in chat). */
+const greetsNamed = (line: string, name: string): boolean => {
+  const after = line.replace(greeting, "").replace(/^[\s,:-]+/u, "");
+  const clean = name.trim();
+  return (
+    clean !== "" &&
+    after.toLowerCase().startsWith(clean.toLowerCase()) &&
+    !/^\p{L}/u.test(after.slice(clean.length))
   );
+};
+
+/** Whether `text` clearly holds a mail: a head, one it answers, or a greeting (not to `addressee`) on a line of its own. */
+export const holdsMail = (text: string, addressee?: string): boolean => {
+  const lines = text.split(/\r?\n/u);
+  return lines.some((line, at) => {
+    if (
+      headLine.test(line) ||
+      introduces(lines, at) ||
+      (divider.test(line) && headIn(lines.slice(at)).length > 0)
+    ) {
+      return true;
+    }
+    return (
+      greeting.test(line) &&
+      lines.slice(at + 1).some((each) => each.trim() !== "") &&
+      (addressee === undefined || !greetsNamed(line, addressee))
+    );
+  });
 };
 
 /**

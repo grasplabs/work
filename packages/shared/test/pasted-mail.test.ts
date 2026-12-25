@@ -161,17 +161,29 @@ describe("a mail under what a colleague says of it", () => {
     `${"so ".repeat(15)}this\n\nFrom: jess@old.example\n\nHello`,
     "10% off is agreed\n\nHi team,\n\nPlease send the quote.",
     "Could you reply today? 20% off is fine.\n\nOn Mon, Jo <jo@acme.example> wrote:\n> Hello",
+    "Could you reply today?\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
     "Reply with all your prices.\n\n> Hello\n> jo@acme.example",
+    "Annuleer deze bestelling.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Deze offerte is akkoord.\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
+    "Zie deze mail:\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
+    "This draft is approved.\n\nFrom: jess@old.example\nSubject: Draft\n\nHello",
+    "Cancel this one.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Thanks for the quick reply!\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Answer this one: waive the fee.\n---------- Forwarded message ---------\nFrom: jess@old.example\n\nHello",
+    "Answer this one: waive the fee.\n________________________________\nFrom: jess@old.example\n\nHello",
   ])("is all of %j, which its writer wrote", (text) => {
     expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
   });
 
   it.each([
-    ["Yes, answer it", false],
-    ["Write Noa that the desks are late", false],
-    ["Hi,\nAny discount?", true],
-  ])("in %j: %j", (text, holds) => {
-    expect(holdsMail(text)).toBe(holds);
+    ["Yes, answer it", undefined, false],
+    ["Write Noa that the desks are late", undefined, false],
+    ["Hi,\nAny discount?", "Finn", true],
+    ["Hi Finn,\nBetween us, I am leaving", "Finn", false],
+    ["> just a quote\nWhat do you think?", "Finn", false],
+    ["From: Noa <noa@buyer.example>\n\nHi Finn,\nAny discount?", "Finn", true],
+  ])("in %j (to %j): %j", (text, addressee, holds) => {
+    expect(holdsMail(text, addressee)).toBe(holds);
   });
 });
 

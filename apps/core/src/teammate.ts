@@ -699,7 +699,7 @@ export class Teammate extends CoreObject {
   ): Promise<Draft[]> {
     const rows = this.#sql
       .exec<Draft>(
-        `${fields} where (d.settled_at is not null) in (0,1) and d.updated_at>? and d.id<>? and t.contact_hash<>? and d.lesson is null and (d.copied_edited=1 or json_extract(d.mail,'$.edited')) order by d.updated_at desc,d.id desc limit 20`,
+        `${fields} where (d.settled_at is not null) in (0,1) and d.updated_at>? and d.id<>? and t.contact is not null and t.contact_hash<>? and d.lesson is null and (d.copied_edited=1 or json_extract(d.mail,'$.edited')) order by d.updated_at desc,d.id desc limit 20`,
         Date.now() - 90 * 86_400_000,
         id,
         contact
@@ -1107,7 +1107,18 @@ export class Teammate extends CoreObject {
         : []),
     ];
     const job = await this.#serial(async () => {
-      const { generation, owner_id: owner, backup_id: backup } = await check();
+      // Pin `row.generation` so `outside_mail`, `notedOf` and `draftId` stay as checked.
+      const {
+        generation,
+        owner_id: owner,
+        backup_id: backup,
+      } = await live(
+        this.env,
+        by.userId,
+        { teammateId, generation: row.generation },
+        "public",
+        true
+      );
       await checkAddresses(this.env, teammateId, edges);
       const made = await this.#madeFor(
         teammateId,

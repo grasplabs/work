@@ -1496,7 +1496,7 @@ const soulApis = ({
   ...(reviews === undefined ? [] : [teammateApi(reviews)]),
   ...(routines === undefined || routines === "theirs" || asked === true
     ? []
-    : [teammateWriteApi(routines, reviews !== undefined)]),
+    : [teammateWriteApi(routines)]),
   ...(routines === undefined ? [] : [routinesApi(routines)]),
   ...(routine === true ? [answerBeforeApi] : []),
 ];
