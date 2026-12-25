@@ -92,7 +92,6 @@ const summaryOf = (
   labelIds: labelsOf(mail),
   snippet: previewOf(mail, 200),
   internalDate: String(mail.at),
-  receivedAt: new Date(mail.at).toISOString(),
   payload: {
     mimeType: mimeTypeOf(mail),
     headers: [
@@ -102,6 +101,7 @@ const summaryOf = (
       ...(mail.cc.length === 0
         ? []
         : [{ name: "Cc", value: mail.cc.map(written).join(", ") }]),
+      { name: "Date", value: new Date(mail.at).toUTCString() },
       { name: "Message-ID", value: messageId(mail.id) },
       ...more,
     ],

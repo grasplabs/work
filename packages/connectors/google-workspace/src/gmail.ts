@@ -83,8 +83,12 @@ const labelIdsArg = v.array(v.string().min(1).max(128)).max(100).optional();
  */
 const deletingLabels: ReadonlySet<string> = new Set(["TRASH", "SPAM"]);
 
-/** The headers a message's metadata is read with. */
-const summaryHeaders = ["Subject", "From", "To", "Cc", "Message-ID"];
+/**
+ * The headers a message's metadata is read with. Its Date says when it was
+ * sent, in words: from `internalDate`, in milliseconds, an agent can't tell
+ * which day "tomorrow" in a mail is.
+ */
+const summaryHeaders = ["Subject", "From", "To", "Cc", "Date", "Message-ID"];
 
 /** The headers a conversation's messages are read with: what a reply needs too. */
 const threadHeaders = [...summaryHeaders, "Reply-To", "References"];
@@ -109,28 +113,6 @@ const listedMessage = v.object({
     .optional(),
 });
 type ListedMessage = Infer<typeof listedMessage>;
-
-/**
- * A message as a read answers it, with `internalDate` in ISO too: from
- * milliseconds an agent can't tell which day "tomorrow" in a mail is.
- */
-const datedMessage = listedMessage.extend({
-  receivedAt: v.string().optional(),
-});
-
-/**
- * `read` with when Gmail received it, if Gmail says so. Never its Date
- * header: that is its sender's word.
- */
-const dated = <Read extends Pick<ListedMessage, "internalDate">>(
-  read: Read
-): Read & { receivedAt?: string } =>
-  /^\d{1,15}$/u.test(read.internalDate ?? "")
-    ? {
-        ...read,
-        receivedAt: new Date(Number(read.internalDate)).toISOString(),
-      }
-    : read;
 
 /** A message as Gmail gives it with all its parts. */
 const fullMessage = v.object({
@@ -221,7 +203,7 @@ const messagesPage = async (
     );
     items.push(...read.filter((each) => each !== null));
   }
-  return { items: items.map(dated), next: nextOf(listed.nextPageToken) };
+  return { items, next: nextOf(listed.nextPageToken) };
 };
 
 /**
@@ -368,7 +350,7 @@ const rawOf = (
 
 export const gmailTools = {
   "gmail.users.messages.list": tool({
-    description: `Lists the messages of a mailbox by its address, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'. ${mailboxNamed}`,
+    description: `Lists the messages of a mailbox by its address, newest first, with their metadata (the Date header says when each was sent): those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'. ${mailboxNamed}`,
     args: {
       userId: userIdArg,
       labelIds: labelIdsArg,
@@ -376,7 +358,7 @@ export const gmailTools = {
       maxResults: v.number().integer().min(1).max(25).optional(),
       pageToken: v.string().min(1).max(4096).optional(),
     },
-    returns: page(datedMessage),
+    returns: page(listedMessage),
     readOnly: true,
     mail: true,
     reach: "own",
@@ -402,14 +384,14 @@ export const gmailTools = {
   // no place. Its class is the list tool's, by the same declaration.
   "gmail.users.me.messages.list": tool({
     description:
-      "Lists messages in the connected mailbox, the connected account's own, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'.",
+      "Lists messages in the connected mailbox, the connected account's own, newest first, with their metadata (the Date header says when each was sent): those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'.",
     args: {
       labelIds: labelIdsArg,
       q: v.string().min(1).max(512).optional(),
       maxResults: v.number().integer().min(1).max(25).optional(),
       pageToken: v.string().min(1).max(4096).optional(),
     },
-    returns: page(datedMessage),
+    returns: page(listedMessage),
     readOnly: true,
     mail: true,
     reach: "own",
@@ -428,7 +410,7 @@ export const gmailTools = {
   "gmail.users.messages.get": tool({
     description: `Gets one message of a mailbox with its headers, its body as text (bodyType html for its HTML part), and its attachments' parts, names, types and sizes (read one with gmail.users.messages.attachments.get). The body is null when the message has no text or HTML body. ${mailboxNamed}`,
     args: { userId: userIdArg, id: idArg, bodyType: bodyType.optional() },
-    returns: datedMessage.extend({
+    returns: listedMessage.extend({
       body: v.object({ contentType: bodyType, content: v.string() }).nullable(),
       attachments: v.array(
         v.object({
@@ -469,7 +451,7 @@ export const gmailTools = {
               ),
             };
       return {
-        ...dated(read),
+        ...read,
         payload: {
           mimeType: payload?.mimeType,
           headers: payload?.headers?.filter(({ name }) =>
@@ -549,9 +531,9 @@ export const gmailTools = {
     },
   }),
   "gmail.users.threads.get": tool({
-    description: `Gets a conversation of a mailbox by its threadId: its messages, oldest first, with their metadata and no bodies (read one with gmail.users.messages.get). ${mailboxNamed}`,
+    description: `Gets a conversation of a mailbox by its threadId: its messages, oldest first, with their metadata (the Date header says when each was sent) and no bodies (read one with gmail.users.messages.get). ${mailboxNamed}`,
     args: { userId: userIdArg, id: idArg },
-    returns: v.object({ id: v.string(), messages: v.array(datedMessage) }),
+    returns: v.object({ id: v.string(), messages: v.array(listedMessage) }),
     readOnly: true,
     mail: true,
     reach: "own",
@@ -568,7 +550,7 @@ export const gmailTools = {
           messages: v.array(listedMessage).optional(),
         }),
       });
-      return { id: read.id, messages: (read.messages ?? []).map(dated) };
+      return { id: read.id, messages: read.messages ?? [] };
     },
   }),
   "gmail.users.labels.list": tool({

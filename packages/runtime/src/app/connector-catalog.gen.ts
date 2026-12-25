@@ -333,7 +333,7 @@ export interface ConnectorCatalog {
   readonly "google-workspace.gmail.users.me.messages@1": {
     readonly list: {
       readonly input: { labelIds?: Array<string>; maxResults?: number; pageToken?: string; q?: string };
-      readonly output: { items: Array<{ id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; receivedAt?: string; snippet?: string; threadId?: string }>; next: string | null };
+      readonly output: { items: Array<{ id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; snippet?: string; threadId?: string }>; next: string | null };
     };
   };
   readonly "google-workspace.gmail.users.messages.attachments@1": {
@@ -345,11 +345,11 @@ export interface ConnectorCatalog {
   readonly "google-workspace.gmail.users.messages@1": {
     readonly get: {
       readonly input: { bodyType?: "text" | "html"; id: string; userId: string };
-      readonly output: { attachments: Array<{ filename: string; isInline: boolean; mimeType: string | null; partId: string; size: number }>; body: { content: string; contentType: "text" | "html" } | null; id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; receivedAt?: string; snippet?: string; threadId?: string };
+      readonly output: { attachments: Array<{ filename: string; isInline: boolean; mimeType: string | null; partId: string; size: number }>; body: { content: string; contentType: "text" | "html" } | null; id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; snippet?: string; threadId?: string };
     };
     readonly list: {
       readonly input: { labelIds?: Array<string>; maxResults?: number; pageToken?: string; q?: string; userId: string };
-      readonly output: { items: Array<{ id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; receivedAt?: string; snippet?: string; threadId?: string }>; next: string | null };
+      readonly output: { items: Array<{ id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; snippet?: string; threadId?: string }>; next: string | null };
     };
     readonly modify: {
       readonly input: { addLabelIds?: Array<string>; id: string; removeLabelIds?: Array<string>; userId: string };
@@ -363,7 +363,7 @@ export interface ConnectorCatalog {
   readonly "google-workspace.gmail.users.threads@1": {
     readonly get: {
       readonly input: { id: string; userId: string };
-      readonly output: { id: string; messages: Array<{ id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; receivedAt?: string; snippet?: string; threadId?: string }> };
+      readonly output: { id: string; messages: Array<{ id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; snippet?: string; threadId?: string }> };
     };
   };
   readonly "google-workspace.spreadsheets@1": {

@@ -743,7 +743,6 @@ describe("the Google Workspace connector's Gmail tools", () => {
             snippet:
               "Dear customer, please find attached invoice 2026-0041 for EUR 1,250.00",
             internalDate: String(Date.parse("2026-09-24T08:11:00.000Z")),
-            receivedAt: "2026-09-24T08:11:00.000Z",
             payload: {
               mimeType: "multipart/mixed",
               headers: [
@@ -760,6 +759,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
                   value: `Invoices <${invoices}>, "Doe, Jane" <jane@example.com>`,
                 },
                 { name: "Cc", value: "controller@example.com" },
+                { name: "Date", value: "Thu, 24 Sep 2026 08:11:00 GMT" },
                 {
                   name: "Message-ID",
                   value: "<CAF1x9Yq@mail.northwind.example.org>",
@@ -798,7 +798,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       [1, 2].map((n) => ({
         path: `${mailboxPath}/messages/${messageId(invoices, n)}`,
         format: "metadata",
-        headers: ["Subject", "From", "To", "Cc", "Message-ID"],
+        headers: ["Subject", "From", "To", "Cc", "Date", "Message-ID"],
       }))
     );
   });
@@ -931,7 +931,6 @@ describe("the Google Workspace connector's Gmail tools", () => {
     expect(result).toMatchObject({
       output: {
         id: messageId(invoices, 1),
-        receivedAt: "2026-09-24T08:11:00.000Z",
         // The headers it was sent with, and nothing of its route.
         payload: {
           headers: [
@@ -948,6 +947,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
               value: `Invoices <${invoices}>, "Doe, Jane" <jane@example.com>`,
             },
             { name: "Cc", value: "controller@example.com" },
+            { name: "Date", value: "Thu, 24 Sep 2026 08:11:00 GMT" },
             {
               name: "Message-ID",
               value: "<CAF1x9Yq@mail.northwind.example.org>",
@@ -1395,14 +1395,8 @@ describe("the Google Workspace connector's Gmail tools", () => {
     expect(read).toMatchObject({
       id: conversation,
       messages: [
-        {
-          id: messageId(invoices, 2),
-          receivedAt: "2026-09-23T08:12:00.000Z",
-        },
-        {
-          id: messageId(invoices, 1),
-          receivedAt: "2026-09-24T08:11:00.000Z",
-        },
+        { id: messageId(invoices, 2) },
+        { id: messageId(invoices, 1) },
       ],
     });
     const [asked, sent, drafted] = requests();
@@ -1411,6 +1405,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       "From",
       "To",
       "Cc",
+      "Date",
       "Message-ID",
       "Reply-To",
       "References",
