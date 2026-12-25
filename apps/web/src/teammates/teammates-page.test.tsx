@@ -3768,6 +3768,48 @@ describe("teammates", () => {
     expect(core.asked.filter((call) => call === "threads")).toHaveLength(2);
   });
 
+  it("shows what came for a Soul since its work was last open, beside the reply that opened by itself", async () => {
+    const core = fakeCore();
+    const { threads: work } = core.teammates;
+    let came: Card[] = [];
+    core.teammates.threads = async (input) => {
+      const { items } = (await work?.(input)) ?? listOf([]);
+      const more = came.map(({ to: contact, ...card }) => ({
+        ...card,
+        contact,
+      }));
+      return listOf(input.state === "closed" ? items : [...more, ...items]);
+    };
+    const { address, go } = await open(core, workOf(teammateId));
+    await until(() => {
+      expect(address()).toBe(`/teammates${at2}`);
+    });
+    await go("?view=company");
+    await until(() => {
+      expect(pageText()).toContain("Finn");
+    });
+    came = [{ ...draftOf(3, "Kim"), updatedAt: later }];
+    core.asked.length = 0;
+    const { promise, resolve } = Promise.withResolvers<null>();
+    core.held.set("get", promise);
+    await go(workOf(teammateId));
+    const shown = () => ({
+      kim: pageText().includes("Kim’s question"),
+      open: field()?.value,
+      address: address(),
+      reads: core.asked.filter((call) => call === "get").length,
+    });
+    // What was read last is there at once, and what is open stays open.
+    const stays = { open: "Hello Liv", address: `/teammates${at2}`, reads: 1 };
+    await until(() => {
+      expect(shown()).toStrictEqual({ ...stays, kim: false });
+    });
+    resolve(null);
+    await until(() => {
+      expect(shown()).toStrictEqual({ ...stays, kim: true });
+    });
+  });
+
   it("omits null contact, excludes sending replies from ready count, and asks playbook for one version", async () => {
     const core = fakeCore();
     const playbookLimits: (number | undefined)[] = [];
