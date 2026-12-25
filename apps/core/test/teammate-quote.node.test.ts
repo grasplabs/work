@@ -203,6 +203,22 @@ describe(quote, () => {
         "Stoel (Prijs EUR excl. btw ; incl. btw)",
       ],
       [
+        `Product;Prijs EUR\nKast;120,00\nMontage;prijs per uur\n${plain}`,
+        plain,
+        "Stoel (Prijs EUR ; prijs per uur)",
+      ],
+      [
+        `Groep;Product;Prijs EUR\nService;Advies;incl. btw\nMeubels;${plain}`,
+        `Meubels;${plain}`,
+        `Meubels;${plain} (Prijs EUR ; incl. btw)`,
+      ],
+      // By whose word it says VAT, where that may be such a row.
+      [
+        `Montage;prijs EUR incl. btw\n${plain}`,
+        plain,
+        "Stoel (prijs EUR incl. btw)",
+      ],
+      [
         `Product;Prijs EUR\nMontage;op aanvraag\nKast;EUR 1995 incl. btw\n${plain}`,
         plain,
         "Stoel",
@@ -955,12 +971,14 @@ describe(quote, () => {
       ["Artikel;EUR;Netto per 100\nStoel;EUR;8,00", ""],
       // Over two lines, whatever else the second says.
       ["Product;Prijs EUR;Levertijd\n;per 100;in weken\nStoel;8,00;", ""],
+      // Where only the price has a name anybody knows.
+      ["Schroeven;EUR;Prijs per 100\nStoel;EUR;8,00", ""],
     ];
     const above = "Product;Valuta;Prijs incl. btw\nKast;EUR;120,00";
     expect(
       lists.map(([list]) =>
-        [above, "Geldig vanaf;1-1-2026;"].map((each) =>
-          lastOf(`${each}\n\n${list}`)
+        [`${above}\n`, "Geldig vanaf;1-1-2026;"].map((each) =>
+          lastOf(`${each}\n${list}`)
         )
       )
     ).toStrictEqual(lists.map((each) => [each[1], each[1]]));
@@ -1011,6 +1029,9 @@ describe(quote, () => {
       "\nBank;vanaf 1995 EUR",
       "\nModel 3;in overleg",
       "\nType A;in overleg",
+      "\nMontage;uurtarief excl. btw",
+      "\nMontage;EUR in overleg",
+      "\nOptie;meerprijs",
     ];
     expect(others.map((each) => below("Inkoop EUR", each))).toStrictEqual(
       others.map(() => "")
@@ -1048,6 +1069,28 @@ describe(quote, () => {
         block,
       ],
       ["Product;Prijs EUR", "Transport;tegen kostprijs", "Stoel;8,00", block],
+      // Nor is a word for a price, where a product or something else of it stands, or in the place of its price.
+      ...["Service;Advies;incl. btw", "\nDoelen;Net;per uur"].map(
+        (other): (typeof cases)[number] => [
+          "Groep;Product;Prijs EUR",
+          other,
+          "Kantoor;Stoel;8,00",
+          block,
+        ]
+      ),
+      ["Product;Prijs EUR", "Montage;prijs incl. btw", "Stoel;8,00", block],
+      ["Product;Prijs EUR", "Montage;prijs per uur", "Stoel;8,00", block],
+      // Of VAT nothing is said where the list says both.
+      ["Product;Prijs EUR excl. btw", "Hulp;incl. btw", "Stoel;8,00", block],
+      // A price beside a number is no date, so what is below it has rows above it.
+      [
+        "Product;Prijs EUR;Levertijd",
+        "Kast;45 EUR 10 stuks;\n;excl. btw;in weken",
+        "Stoel;8,00;",
+        block,
+      ],
+      // A column's name is one, also right below a row.
+      ["Product;Prijs EUR", "Artikel;Per 100", "Stoel;8,00", ""],
       // A column may be called so.
       ["Product;Op aanvraag;Inkoop EUR", "Hulp;ja;", "Stoel;nee;8,00", ""],
       ["Product;Inkoop EUR;-", "Hulp;-;-", "Stoel;8,00;-", ""],
