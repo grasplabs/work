@@ -490,6 +490,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/lib/word-beat.ts",
+    "reason": "On a device too slow to draw words one by one, the words due come together, with a rest after each drawing, so a streamed answer keeps up with what has come.",
+    "since": "2026-12-25"
+  },
+  {
     "path": "src/components/shimmer.tsx",
     "reason": "The sweep was hard to see: while it runs the words are 65% ink (55% in the dark), at least 4.5:1, with one broad band of full ink through them, one strength for every caller, so no variant.",
     "since": "2026-12-22"
