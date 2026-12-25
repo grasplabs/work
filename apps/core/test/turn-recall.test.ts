@@ -64,6 +64,7 @@ import {
   turnRecallBudget,
   analysisWaitMs,
 } from "../src/turn-recall.ts";
+import { Workspace } from "../src/workspace.ts";
 import {
   askDeclining,
   askIn,
@@ -2441,6 +2442,64 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       later: false,
       logged: [{ outcome: "failed", reason: recallTimeoutReason }],
     });
+  });
+
+  it("keeps what a late search found when the names of the Souls asked never come", async () => {
+    const depot = word();
+    const fact = `Depot ${depot} opens at seven`;
+    const chat = await recallingChat(says("I can't say."));
+    await added(fact, owner(chat.personId), {
+      producer: "chat",
+      id: `${chat.personId}/${crypto.randomUUID()}/1`,
+    });
+    const real: unknown = Reflect.get(Workspace.prototype, "teammatesOf");
+    Reflect.set(
+      Workspace.prototype,
+      "teammatesOf",
+      async () => await Promise.withResolvers<never>().promise
+    );
+    onTestFinished(() => {
+      Reflect.set(Workspace.prototype, "teammatesOf", real);
+    });
+
+    // On a held clock the search leaves 150 of its 3,000 ms, less than names
+    // may take. Once the hand-over is done, the first wait to end must be the
+    // one for names, not the recall's own.
+    let late: number | undefined;
+    await withRecallClock(
+      async () =>
+        await withEnv(
+          chat,
+          {
+            BRAIN_STORE: answering(
+              env.BRAIN_STORE,
+              "find",
+              async (own, ...rest) => {
+                const found = await own(...rest);
+                late ??= Date.now() + 2850;
+                vi.setSystemTime(late);
+                return found;
+              }
+            ),
+            AUDIT_LOG: answering(
+              env.AUDIT_LOG,
+              "append",
+              async (own, events) => {
+                const kept = await own(events);
+                if (holdsRecalled(events)) {
+                  vi.advanceTimersToNextTimer();
+                }
+                return kept;
+              }
+            ),
+          },
+          async () => await chat.ask(`When does depot ${depot} open?`)
+        )
+    );
+
+    const recalled = recallIn(chat.provider.requests[0]?.body);
+    expect(recalled).toContain(fact);
+    expect(recalled).toContain("not known now");
   });
 
   it("cancels a late decision and lets the answer model explicitly request evidence", async () => {
@@ -4943,6 +5002,53 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     expect(answer).toContain(title);
     expect(answer).toContain(text);
     expect(answer).toContain("record:");
+  });
+
+  it("gives code passages alone, and names searchBrain for the memory code didn't get", async () => {
+    const question = word();
+    const fact = `${question} can give notice until 30 November.`;
+    await remembered("company", fact);
+    const chat = await recallingChat(
+      codeStep(
+        `return await tools.brainRecall(${JSON.stringify({ question, budget: { tokens: 800 } })});`
+      ),
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    await chat.ask("Who should I call today?");
+
+    const [first, afterCode, afterSearch] = chat.provider.requests.map(
+      ({ body }) => JSON.stringify(body)
+    );
+    const [fromCode] = await codeResults(chat.stub, chat.chat.id);
+    expect(first).toContain("Passages only, never memories");
+    expect(returnedOf(fromCode?.text)).toMatchObject({ notFound: [question] });
+    expect(afterCode).not.toContain(fact);
+    expect(afterSearch).toContain(fact);
+  });
+
+  it("leaves a document only its person may read out of code's passages, which searchBrain finds", async () => {
+    const question = word();
+    const chat = await recallingChat(
+      codeStep(
+        `return await tools.brainRecall(${JSON.stringify({ question, budget: { tokens: 800 } })});`
+      ),
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    const text = `${question} closes in the second week of June.`;
+    await added(text, owner(chat.personId));
+    await chat.ask("Who should I call today?");
+    const [, afterCode, afterSearch] = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
+    const [fromCode] = await codeResults(chat.stub, chat.chat.id);
+    expect(returnedOf(fromCode?.text)).toMatchObject({
+      items: [],
+      notFound: [question],
+    });
+    expect(afterCode).not.toContain(text);
+    expect(afterSearch).toContain(text);
   });
 
   it("leaves incidental team memories for explicit search while keeping company and personal answers", async () => {

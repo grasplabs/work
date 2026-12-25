@@ -237,7 +237,6 @@ const asksFor = async (
   const { draftId } = await teammateObject(env, key.teammateId).assign(
     {
       userId: builder.userId,
-      email: z.string().parse(builder.person.email),
       staff: false,
     },
     {

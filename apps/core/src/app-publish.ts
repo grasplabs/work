@@ -89,6 +89,10 @@ import { findVersion, isOutdated, readAppVersion } from "./versions.ts";
 //   isn't: nothing live changed, and the version it committed is.
 // - Someone without the right: only the App's builders publish
 //   (`editableApp`, and again in `activateVersion` and `sealRelease`).
+//   One whose role, team or share is taken away while it builds and is
+//   tested is refused before the store changes, their rights read again
+//   (`actingNow`), and by the statement that makes the version live, which
+//   holds only while they build the App (`stillEditableSql`).
 //   What an admin granted the App stays granted, whichever version runs;
 //   new access a version declares waits for an admin (permissions.ts).
 // - A store another App's data is in, or a second store of its own: no

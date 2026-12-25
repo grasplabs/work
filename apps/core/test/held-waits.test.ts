@@ -3582,7 +3582,7 @@ describe(
       const restore = await setObjectEnv(
         chatObjectOf(chat.stub, chat.chat.id),
         {
-          CONNECT: connectFailing("connectionOwners", Number.POSITIVE_INFINITY)
+          CONNECT: connectFailing("connectionAccess", Number.POSITIVE_INFINITY)
             .CONNECT,
         }
       );

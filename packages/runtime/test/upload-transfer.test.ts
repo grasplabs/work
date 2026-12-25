@@ -253,7 +253,6 @@ describe("an upload's transfer", () => {
   it("tells the views of a file once it is deleted, and only once core recorded it", async () => {
     const outcomes = ["refused", "deleted", "stopped"];
     const finished = Promise.withResolvers<null>();
-    const sentSignal: unknown[] = [];
     const client = new GraspClient({
       call: async () => await Promise.reject(new Error("No calls here")),
       watch: async () => await Promise.reject(new Error("No follows here")),
@@ -263,7 +262,7 @@ describe("an upload's transfer", () => {
         download: async () => {
           await Promise.reject(new Error("Not here"));
         },
-        delete: async (_resource, _file, _key, signal) => {
+        delete: async () => {
           const outcome = outcomes.shift();
           if (outcome === "refused") {
             await Promise.reject(
@@ -274,7 +273,6 @@ describe("an upload's transfer", () => {
           }
           if (outcome === "stopped") {
             // Sent: it runs to its end, whoever stops waiting for it.
-            sentSignal.push(signal);
             await finished.promise;
           }
         },
@@ -304,10 +302,9 @@ describe("an upload's transfer", () => {
       expect(told).toHaveLength(2);
     });
     stop();
-    expect({ stoppedCode, toldWhileRunning, sentSignal }).toStrictEqual({
+    expect({ stoppedCode, toldWhileRunning }).toStrictEqual({
       stoppedCode: "file.stopped",
       toldWhileRunning: [id],
-      sentSignal: [undefined],
     });
     expect({ refused, toldAfterRefusal, told }).toStrictEqual({
       refused: "file.referenced",

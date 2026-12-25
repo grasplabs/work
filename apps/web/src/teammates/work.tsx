@@ -1,3 +1,4 @@
+import { withoutGaps } from "@grasp-os/shared/pasted-mail";
 import type { Card, Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
@@ -35,8 +36,8 @@ import type { Thread } from "./draft-words.ts";
 import { Folded } from "./folded.tsx";
 import { look } from "./look-styles.ts";
 import { isLocked } from "./message.ts";
+import { questionsIn } from "./open-questions.tsx";
 import { Face } from "./parts.tsx";
-import { withoutGaps } from "./request-words.ts";
 import { tellDesks } from "./sync.ts";
 import { useDraft } from "./use-draft.ts";
 
@@ -98,7 +99,8 @@ export const Asked = ({
   own?: boolean;
   /** The workflow that asked, where whoever reads this may open it. */
   workflow?: Card["workflow"];
-  at: string;
+  /** When, where that is known. */
+  at?: string;
   text: string;
 }) => {
   const now = useMinute();
@@ -106,9 +108,11 @@ export const Asked = ({
   if (own) {
     return (
       <section aria-label={who} {...stylex.props(look.stack, styles.own)}>
-        <time dateTime={at} {...stylex.props(look.tiny, look.muted)}>
-          {mailTime(at, now)}
-        </time>
+        {at === undefined ? null : (
+          <time dateTime={at} {...stylex.props(look.tiny, look.muted)}>
+            {mailTime(at, now)}
+          </time>
+        )}
         <Bubble align="end">
           <BubbleContent>{words}</BubbleContent>
         </Bubble>
@@ -127,7 +131,9 @@ export const Asked = ({
           {who}
           <AskingWorkflow workflow={workflow} />
         </span>
-        <time dateTime={at}>{mailTime(at, now)}</time>
+        {at === undefined ? null : (
+          <time dateTime={at}>{mailTime(at, now)}</time>
+        )}
       </span>
       {words}
     </section>
@@ -224,7 +230,11 @@ const OpenWork = ({
   const before = beforeOf({ teammateId, draftId });
   const { changing, stop } = useAnew(before);
   const whom = contact ?? subject;
-  const { words, variant } = stands(card ?? work);
+  const { words, variant } = stands(
+    card === undefined
+      ? work
+      : { ...card, asks: questionsIn(card.missing).length }
+  );
   return (
     <div {...stylex.props(look.stack, styles.work)}>
       {card === undefined ? null : (
@@ -236,6 +246,14 @@ const OpenWork = ({
           workflow={card.workflow}
         />
       )}
+      {card?.remarks?.map(({ by, text }, index) => (
+        <Asked
+          key={`${by?.userId ?? "left"}-${index}-${text}`}
+          own={by?.userId === you}
+          text={text}
+          who={whoAsked({ requester: by }, you)}
+        />
+      ))}
       <article
         aria-label={t`Reply to ${whom}`}
         {...stylex.props(surface.block, surface.raised)}
