@@ -40,6 +40,13 @@ export interface ChatView {
   /** How far the call that reads many files now is, if one does. */
   reading?: ChatReading | undefined;
   running: boolean;
+  /**
+   * The last message there was as the turn that runs began, or its latest
+   * response: whatever the agent said up to it wasn't that turn's last word.
+   * By a response too, as two turns can follow on one another with no update
+   * between them that says nothing ran.
+   */
+  ranAfter?: number | undefined;
   /** The questions sent while it runs that its agent hasn't taken yet, oldest first. */
   queued: ChatQueued[];
   provenance: ChatProvenance;
@@ -141,20 +148,24 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     (update.replaced ?? []).map((message) => [message.id, message] as const)
   );
   const added = update.messages.filter(({ id }) => id > last);
+  // The same list for each word of an answer: the thread works its rows
+  // out again only for another.
+  const messages =
+    replaced.size === 0 && added.length === 0
+      ? kept
+      : [
+          ...kept.map((message) => replaced.get(message.id) ?? message),
+          ...added,
+        ];
+  const writes = update.partial !== null;
+  const before = view.loaded && !writes ? view.messages : messages;
   return {
-    // The same list for each word of an answer: the thread works its rows
-    // out again only for another.
-    messages:
-      replaced.size === 0 && added.length === 0
-        ? kept
-        : [
-            ...kept.map((message) => replaced.get(message.id) ?? message),
-            ...added,
-          ],
+    messages,
     partial: applyPartial(view.partial, update.partial),
     tools: mergedTools(view.tools, update.tools),
     reading: update.reading,
     running: update.running,
+    ranAfter: view.running && !writes ? view.ranAfter : before.at(-1)?.id,
     queued: update.queued ?? [],
     // Sent first, then only when it changes.
     provenance: update.provenance ?? view.provenance,
