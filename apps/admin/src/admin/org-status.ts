@@ -63,9 +63,11 @@ export const standingTime = (
   if (standing === "interviews" || standing === "at_risk") {
     if (view.closed) {
       const end = interviewsEnd(snapshot);
-      return end === null
-        ? "The interviews closed"
-        : `The interviews closed ${dayCount(daysBetween(end, snapshot.now))} ago`;
+      if (end === null) {
+        return "The interviews closed";
+      }
+      const days = daysBetween(end, snapshot.now);
+      return `The interviews closed ${days === 0 ? "today" : `${dayCount(days)} ago`}`;
     }
     return `Day ${interviewDay(view) ?? listenDays(view.org)} of ${listenDays(view.org)}`;
   }

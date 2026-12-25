@@ -271,6 +271,38 @@ describe("the action picker", () => {
     vi.restoreAllMocks();
   });
 
+  it("works out what it lists only once it is opened, as one stands closed at every place a step can go", async () => {
+    const lackOf = vi.fn<() => null>(() => null);
+    await act$(() => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <ActionPicker
+            catalog={catalogOf([])}
+            lackOf={lackOf}
+            members={[]}
+            onPick={() => {
+              // Nothing is picked here.
+            }}
+          >
+            {() => <button type="button">Add</button>}
+          </ActionPicker>
+        </I18nProvider>
+      );
+    });
+    const closed = lackOf.mock.calls.length;
+    await act$(() => {
+      document.querySelector("button")?.click();
+    });
+
+    expect({
+      closed,
+      opened: lackOf.mock.calls.length > 0,
+    }).toStrictEqual({ closed: 0, opened: true });
+  });
+
   it("opens an app to its actions, and adds one by the contract core made of it", async () => {
     const { picked, prepared } = await opened();
     await choose("Microsoft 365");

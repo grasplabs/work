@@ -39,7 +39,7 @@ export const batchesOf = (
 };
 
 /**
- * One call of Ultracite's lint or tidy (save-builds.ts, agent-builds.ts):
+ * One call of Ultracite's lint or tidy (draft-check-builds.ts, agent-builds.ts):
  * oxc lints 2,000 files of an App (21.5 MB) in 9 to 12 s of Cloudflare's
  * CPU and formats them in under 1 s (November 2026), so a batch of this
  * takes well under a second, and its files and answer stay far under

@@ -1,4 +1,4 @@
-import { factRevision } from "@grasp-os/shared/interview-links";
+import { approvalOf } from "@grasp-os/shared/interview-links";
 import type {
   InterviewProgress,
   InterviewSession,
@@ -20,7 +20,8 @@ import { freshProgress, resumed } from "./progress.ts";
 //
 // Agreeing to the read-back is its own call (`approve`, GRA-329), once what
 // was read back is kept: it names each fact at the revision they saw, so
-// only exactly that counts. Asked again until core answers, it answers the
+// only exactly that counts. A page that goes before core answered has its
+// last save carry it (`leave`). Asked again until core answers, it answers the
 // same receipt; when core keeps another copy, that one is read back again.
 
 /**
@@ -84,11 +85,6 @@ interface Kept {
   gone: boolean;
   /** They agreed to the read-back, and core is to be told once it is kept. */
   approving: boolean;
-  /**
-   * The facts to approve then, by id: those they agreed to just now. Null
-   * for every fact not taken out, as agreeing to the read-back does.
-   */
-  approvingOnly: ReadonlySet<string> | null;
   /**
    * How many approvals were asked for: an approval's answer settles its
    * own request only, so one asked before a later move can't settle the
@@ -255,10 +251,15 @@ const scheduleSave = (mine: Kept, ms: number): void => {
   }, ms);
 };
 
+/** The facts they agreed to (`approved`), by id, and nothing written down since. */
+const agreedIn = ({ facts }: InterviewProgress): string[] =>
+  facts
+    .filter(({ agreed, out }) => agreed === true && out !== true)
+    .map(({ id }) => id);
+
 /** Tells core they approve the facts read back, as kept now: each at its revision. */
 const approveOnce = async (mine: Kept): Promise<void> => {
   const approving = mine.progress;
-  const only = mine.approvingOnly;
   const asked = mine.approvals;
   const { stay } = mine;
   /** This approval answered: settled, unless a later one was asked for meanwhile. */
@@ -267,14 +268,7 @@ const approveOnce = async (mine: Kept): Promise<void> => {
       mine.approving = false;
     }
   };
-  const facts = await Promise.all(
-    mine.progress.facts
-      .filter(({ id, out }) => out !== true && (only === null || only.has(id)))
-      .map(async (fact) => ({
-        id: fact.id,
-        revision: await factRevision(fact),
-      }))
-  );
+  const facts = await approvalOf(approving, agreedIn(approving));
   if (kept !== mine || mine.gone || mine.stay !== stay) {
     return;
   }
@@ -430,13 +424,12 @@ export const keptCompleted = async (): Promise<
 };
 
 /** They agreed to the read-back: core is told, once what was read back is kept. */
-export const approveWhenKept = (only?: readonly string[]): void => {
+export const approveWhenKept = (): void => {
   if (kept === null || kept.gone) {
     return;
   }
   kept.approving = true;
   kept.approvals += 1;
-  kept.approvingOnly = only === undefined ? null : new Set(only);
   void save(kept);
 };
 
@@ -447,9 +440,10 @@ export const kindNow = (): InterviewKind => kept?.kind ?? "own";
  * The page goes (`pagehide`: closed, reloaded, or kept for Back): what is
  * not kept yet, or a save on its way that may be cut off with it, goes
  * now in its farewell, kept alive by the browser (api.ts `farewell`), as
- * the page's next save from the version it knows. Then the page is away: no save is sent and no answer
- * taken, of the farewell or of any save before it, until it is back
- * (`comeBack`). Nothing goes while they are to read what the interview
+ * the page's next save from the version it knows, with what they agreed to
+ * that core hasn't answered yet. Then the page is away: no save is sent and
+ * no answer taken, of the farewell or of any save before it, until it is
+ * back (`comeBack`). Nothing goes while they are to read what the interview
  * says now: core would refuse it.
  */
 const leave = (): void => {
@@ -487,6 +481,7 @@ const leave = (): void => {
       version: mine.version,
       progress: mine.progress,
       page: nextSave(mine),
+      ...(mine.approving ? { agreed: agreedIn(mine.progress) } : {}),
     },
   });
 };
@@ -559,7 +554,6 @@ export const holdInterview = ({
     failed: 0,
     gone: false,
     approving: false,
-    approvingOnly: null,
     approvals: 0,
     toRead: false,
   };

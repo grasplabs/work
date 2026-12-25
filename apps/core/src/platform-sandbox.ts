@@ -15,6 +15,7 @@ import {
   ultraciteCode,
 } from "@grasp-os/compiler";
 import type { KeptLoader, PlatformCode } from "@grasp-os/compiler";
+import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { tracing } from "cloudflare:workers";
@@ -553,12 +554,6 @@ const askingForPlace = async <T>(build: () => Promise<T>): Promise<T> => {
   }
 };
 
-/** `bytes` as lowercase hex. */
-const hexOf = (bytes: ArrayBuffer): string =>
-  [...new Uint8Array(bytes)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
 /**
  * Each program's code hash, by the code core read for it (kept for the
  * isolate's life): the hash itself, never a pending one, which every
@@ -583,14 +578,11 @@ const hashOfCode = async (code: PlatformCode): Promise<string> => {
   const parts = await Promise.all(
     Object.entries(code.modules).map(
       async ([name, { type, bytes }]) =>
-        `${JSON.stringify(name)} ${type} ${hexOf(await crypto.subtle.digest("SHA-256", bytes))}`
+        `${JSON.stringify(name)} ${type} ${await sha256HexOfBytes(bytes)}`
     )
   );
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(parts.join("\n"))
-  );
-  const made = hexOf(digest).slice(0, 24);
+  const hash = await sha256Hex(parts.join("\n"));
+  const made = hash.slice(0, 24);
   codeHashes.set(code, made);
   return made;
 };
