@@ -357,6 +357,27 @@ const toPlace = () => {
   };
 };
 
+/** Chooses Sales in the row of `name`. */
+const chooseSales = async (name: string): Promise<void> => {
+  await click(found("button", `Team for ${name}`));
+  await click(found('[role="option"]', "Sales"));
+};
+
+/** Presses Add in the row of `name`. */
+const pressAdd = async (name: string): Promise<void> => {
+  const add = found("button", `Team for ${name}`)
+    .closest("form")
+    ?.querySelector<HTMLElement>('button[type="submit"]');
+  if (add === null || add === undefined) {
+    throw new TypeError(`No Add for ${name}`);
+  }
+  await click(add);
+};
+
+/** Every alert on the page, as a screen reader says it. */
+const alerts = (): string[] =>
+  [...document.querySelectorAll('[role="alert"]')].map(wordsOf);
+
 /** Puts `name` in Sales from their row, on a core that then no longer lists them. */
 const placeInSales = async (
   placement: DirectoryPlacement,
@@ -368,16 +389,8 @@ const placeInSales = async (
     );
     return await Promise.resolve(Response.json({ ok: true }));
   });
-  const picker = found("button", `Team for ${name}`);
-  await click(picker);
-  await click(found('[role="option"]', "Sales"));
-  const add = picker
-    .closest("form")
-    ?.querySelector<HTMLElement>('button[type="submit"]');
-  if (add === null || add === undefined) {
-    throw new TypeError(`No Add for ${name}`);
-  }
-  await click(add);
+  await chooseSales(name);
+  await pressAdd(name);
   await settled();
 };
 
@@ -775,6 +788,90 @@ describe("Settings › Members › Teams", () => {
         range: "Showing 21 – 40 of 40 people",
         count: "40 to place",
       },
+    });
+  });
+
+  it("says a refused add on whatever page is open, and keeps the team chosen for it", async () => {
+    await shownRead({ placement: peopleToPlace(41) });
+    const held = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async () => await held.promise);
+    await chooseSales("Person 05");
+    await pressAdd("Person 05");
+    await click(found("button", "Next page"));
+    const waiting = alerts();
+    await act(async () => {
+      held.resolve(
+        Response.json({ code: "REFUSED", message: "Refused." }, { status: 409 })
+      );
+      await held.promise;
+    });
+    await settled();
+    const elsewhere = { first: toPlace().first, alerts: alerts() };
+    await click(found("button", "Previous page"));
+
+    const said = "Person 05 couldn't be added to the team. Try again.";
+    expect({
+      waiting,
+      elsewhere,
+      back: {
+        alerts: alerts(),
+        chosen: wordsOf(found("button", "Team for Person 05")),
+      },
+    }).toStrictEqual({
+      waiting: [],
+      elsewhere: { first: "Person 21", alerts: [`Person 05${said}`] },
+      back: { alerts: [said], chosen: "Sales" },
+    });
+  });
+
+  it("keeps a chosen team and a running add of someone whom another's add moves to another page", async () => {
+    const placement = peopleToPlace(42);
+    await shownRead({ placement });
+    const first = Promise.withResolvers<Response>();
+    const second = Promise.withResolvers<Response>();
+    const answers = [first, second];
+    vi.stubGlobal("fetch", async () => await answers.shift()?.promise);
+    const answer = async (
+      held: typeof first,
+      response: Response
+    ): Promise<void> => {
+      await act(async () => {
+        held.resolve(response);
+        await held.promise;
+      });
+      await settled();
+    };
+    await chooseSales("Person 05");
+    await pressAdd("Person 05");
+    await click(found("button", "Next page"));
+    await chooseSales("Person 21");
+    await pressAdd("Person 21");
+    await chooseSales("Person 22");
+    // Two fewer before them, so both move to the first page.
+    placement.unplaced = placement.unplaced.filter(
+      ({ name }) => name !== "Person 05" && name !== "Person 06"
+    );
+    await answer(first, Response.json({ ok: true }));
+    const moved = { first: toPlace().first, alerts: alerts() };
+    await answer(
+      second,
+      Response.json({ code: "REFUSED", message: "Refused." }, { status: 409 })
+    );
+    const refused = alerts();
+    await click(found("button", "Previous page"));
+
+    const said = "Person 21 couldn't be added to the team. Try again.";
+    expect({
+      moved,
+      refused,
+      back: {
+        alerts: alerts(),
+        chosen: wordsOf(found("button", "Team for Person 22")),
+      },
+    }).toStrictEqual({
+      moved: { first: "Person 23", alerts: [] },
+      refused: [`Person 21${said}`],
+      back: { alerts: [said], chosen: "Sales" },
     });
   });
 });

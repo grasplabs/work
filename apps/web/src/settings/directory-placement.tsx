@@ -44,7 +44,7 @@ import type { ReactNode } from "react";
 import { ErrorText } from "../error-text.tsx";
 import { formatDate } from "../format.ts";
 import { useCore } from "../use-core.ts";
-import { SettingsGroup } from "./section.tsx";
+import { RowAlert, SettingsGroup } from "./section.tsx";
 import { addTeamMember, removeTeamMember } from "./team-changes.ts";
 import { useTeamChange } from "./use-team-change.ts";
 
@@ -78,6 +78,7 @@ const PlacementSection = ({
   description,
   aside,
   footer,
+  notice,
   label,
   children,
 }: {
@@ -85,6 +86,8 @@ const PlacementSection = ({
   description: string;
   aside?: ReactNode;
   footer?: ReactNode;
+  /** Over its rows: what went wrong with someone not among them. */
+  notice?: ReactNode;
   label: string;
   /** Its rows, an Item each. */
   children: ReactNode;
@@ -96,6 +99,7 @@ const PlacementSection = ({
     footer={footer}
     title={title}
   >
+    {notice}
     <ItemGroup aria-label={label} separated>
       {children}
     </ItemGroup>
@@ -160,6 +164,56 @@ const PersonRow = ({
   </Item>
 );
 
+/** Where adding one person stands: the team chosen, whether it runs, and why the last try failed. */
+interface Adding {
+  chosen: string | null;
+  busy: boolean;
+  failure?: string | undefined;
+}
+
+const notAdding: Adding = { chosen: null, busy: false };
+
+/**
+ * A section's adds, each under its row's key. Kept by the section rather
+ * than the row: a row goes with its page, and a team chosen or an add
+ * refused meanwhile must not go with it.
+ */
+const useAdds = (onChanged: () => Promise<void>) => {
+  const { t } = useLingui();
+  const [adds, setAdds] = useState<ReadonlyMap<string, Adding>>(new Map());
+  const { run } = useTeamChange(onChanged);
+  const change = (key: string, next: Partial<Adding>) => {
+    setAdds((was) =>
+      new Map(was).set(key, { ...(was.get(key) ?? notAdding), ...next })
+    );
+  };
+  return {
+    of: (key: string): Adding => adds.get(key) ?? notAdding,
+    choose: (key: string, chosen: string | null) => {
+      change(key, { chosen });
+    },
+    add: async (
+      key: string,
+      person: PlacedMember,
+      teamId: string
+    ): Promise<void> => {
+      const who = person.name;
+      change(key, { busy: true, failure: undefined });
+      const failure = await run(
+        async () => {
+          await addTeamMember(teamId, person.userId);
+        },
+        t`${who} couldn't be added to the team. Try again.`
+      );
+      change(key, {
+        busy: false,
+        failure,
+        ...(failure === undefined ? { chosen: null } : {}),
+      });
+    },
+  };
+};
+
 /**
  * Adding `person` to a team they aren't in, chosen from `teams`. A team
  * they are in already isn't offered: adding them again would only pin
@@ -168,15 +222,17 @@ const PersonRow = ({
 const AddToTeam = ({
   person,
   teams,
-  onChanged,
+  adding: { chosen, busy, failure },
+  onChoose,
+  onAdd,
 }: {
   person: PlacedMember;
   teams: readonly OrganizationTeam[];
-  onChanged: () => Promise<void>;
+  adding: Adding;
+  onChoose: (teamId: string | null) => void;
+  onAdd: (teamId: string) => void;
 }) => {
   const { t } = useLingui();
-  const [chosen, setChosen] = useState<string | null>(null);
-  const { busy, failure, run } = useTeamChange(onChanged);
   const items = teams
     .filter((team) => !team.memberIds.includes(person.userId))
     .map((team) => ({ value: team.id, label: team.name }));
@@ -191,22 +247,11 @@ const AddToTeam = ({
       onSubmit={(event) => {
         event.preventDefault();
         if (picked !== null) {
-          void run(
-            async () => {
-              await addTeamMember(picked, person.userId);
-            },
-            t`${who} couldn't be added to the team. Try again.`
-          );
+          onAdd(picked);
         }
       }}
     >
-      <Select
-        items={items}
-        onValueChange={(value: string | null) => {
-          setChosen(value);
-        }}
-        value={picked}
-      >
+      <Select items={items} onValueChange={onChoose} value={picked}>
         <SelectTrigger aria-label={t`Team for ${who}`} size="sm">
           <SelectValue placeholder={t`Choose a team`} />
         </SelectTrigger>
@@ -242,12 +287,14 @@ const Unplaced = ({
   const { t } = useLingui();
   const { dataTable: words } = useI18n();
   const [asked, setAsked] = useState(1);
+  const adds = useAdds(onChanged);
   const count = people.length;
   if (count === 0) {
     return null;
   }
   // Placing the last one on the last page leaves the page before it.
   const page = Math.min(asked, Math.ceil(count / pageSize));
+  const start = (page - 1) * pageSize;
   const name = t`Not in a team`;
   return (
     <PlacementSection
@@ -281,13 +328,35 @@ const Unplaced = ({
         ) : undefined
       }
       label={name}
+      // A refused add is said in its row, and here while that is on another page.
+      notice={people.flatMap(({ userId, name: who }, at) => {
+        const { failure } = adds.of(userId);
+        const here = at >= start && at < start + pageSize;
+        return failure === undefined || here
+          ? []
+          : [
+              <RowAlert key={userId} title={who} variant="destructive">
+                {failure}
+              </RowAlert>,
+            ];
+      })}
       title={name}
     >
-      {people.slice((page - 1) * pageSize, page * pageSize).map((person) => (
+      {people.slice(start, start + pageSize).map((person) => (
         <PersonRow
           key={person.userId}
           actions={
-            <AddToTeam onChanged={onChanged} person={person} teams={teams} />
+            <AddToTeam
+              adding={adds.of(person.userId)}
+              onAdd={(teamId) => {
+                void adds.add(person.userId, person, teamId);
+              }}
+              onChoose={(teamId) => {
+                adds.choose(person.userId, teamId);
+              }}
+              person={person}
+              teams={teams}
+            />
           }
           person={person}
         >
@@ -348,6 +417,7 @@ const Movers = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
+  const adds = useAdds(onChanged);
   const count = movers.length;
   if (count === 0) {
     return null;
@@ -365,9 +435,10 @@ const Movers = ({
     >
       {movers.map((mover) => {
         const team = mover.team.name;
+        const key = `${mover.userId} ${mover.team.id}`;
         return (
           <PersonRow
-            key={`${mover.userId} ${mover.team.id}`}
+            key={key}
             actions={
               <>
                 <TakeOff
@@ -375,7 +446,17 @@ const Movers = ({
                   person={mover}
                   team={mover.team}
                 />
-                <AddToTeam onChanged={onChanged} person={mover} teams={teams} />
+                <AddToTeam
+                  adding={adds.of(key)}
+                  onAdd={(teamId) => {
+                    void adds.add(key, mover, teamId);
+                  }}
+                  onChoose={(teamId) => {
+                    adds.choose(key, teamId);
+                  }}
+                  person={mover}
+                  teams={teams}
+                />
               </>
             }
             person={mover}
