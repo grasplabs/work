@@ -2,7 +2,7 @@ import type { HomeWriter } from "@grasp-os/shared/home-preferences";
 import { teammateActorSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { teammateErrors } from "@grasp-os/shared/teammates";
+import { cleanTeammateText, teammateErrors } from "@grasp-os/shared/teammates";
 import type { Key } from "@grasp-os/shared/teammates";
 
 import type { Evidence } from "./company-evidence.ts";
@@ -106,8 +106,9 @@ export const soulReplyTo = async (
     provenance: [key.teammateId, ...provenance],
     setup: { ...row, outsideMail: row.outside_mail, playbook },
     to,
-    subject,
-    task,
+    // Without the characters nobody sees, as at its desk: they could hold an order its owner can't read.
+    subject: cleanTeammateText(subject),
+    task: cleanTeammateText(task),
     audience: "outside",
     files: [],
     bookVersion: 0,

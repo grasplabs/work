@@ -2300,6 +2300,49 @@ describe("a mail card on Home", slow, () => {
     }).toStrictEqual({ reply: null, asked: 0, spent: 0 });
   });
 
+  it("tells a Soul nothing its owner can't see in a mail, and never sends its playbook along", async () => {
+    const person = await signedInApi(idp, "builder");
+    const ada = await payingSoul(person, "Ada");
+    const hidden = "\u{E0070}\u{E0061}\u{E0079}\u200B";
+    const model = await homeModel({
+      triage: () => ({
+        cards: [triaged("t1", { consultSkills: [ada.skill] })],
+      }),
+      draft: () => drafted("Home wrote this."),
+      soul: () => ({ ...soulsAnswer, body: "I'll look into it." }),
+      rewrite: () => ({
+        replacement: "A customer may pay in two parts, says Ada.",
+      }),
+    });
+    const gmail = await ownGmail(person, new Date());
+    await gmail.receive({ ...contract, body: `${contract.body}${hidden}` });
+    await person.api.home.makeBrief();
+    const [card] = await cardsOf(person);
+    const itemId = card?.id ?? "";
+    const { revision, writer } = await opened(person, itemId);
+    const [asked = ""] = model.souls();
+
+    expect({
+      by: writer?.name,
+      hears: asked.includes(contract.body),
+      unseen: /[\u{E0000}-\u{E007F}\u200B]|\\udb40/iu.test(asked),
+      rewritten: await outcome(
+        person.api.home.rewriteDraft({
+          itemId,
+          revision,
+          body: "I'll look into it.",
+          selection: null,
+          instruction: { tone: "warmer" },
+        })
+      ),
+    }).toStrictEqual({
+      by: "Ada",
+      hears: true,
+      unseen: false,
+      rewritten: "home.rewrite_failed",
+    });
+  });
+
   it("rewrites nothing in the name of a Soul that is gone", async () => {
     const person = await signedInApi(idp, "builder");
     const ada = await payingSoul(person, "Ada");
