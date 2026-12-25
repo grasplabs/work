@@ -18,7 +18,7 @@ import {
   sharedEntityRefPrefix,
   standingMemoriesOf,
 } from "./links.ts";
-import { asQuestion, planRecall } from "./recall-plan.ts";
+import { planRecall, searchedIn } from "./recall-plan.ts";
 import type { RecallConversation, RecallPlan } from "./recall-plan.ts";
 
 /** A host authorizes the reader and binds its stores. No namespace or credentials cross this boundary. */
@@ -1162,7 +1162,7 @@ export const createBrainClient = (options: BrainClientOptions | StoresFor) => {
       }
       return await searchConversation(storesFor, request, {
         action: "search",
-        query: asQuestion(request.question),
+        query: searchedIn(request.question),
       });
     }
     return await searchConversation(storesFor, request, plan);
