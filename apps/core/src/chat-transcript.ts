@@ -333,6 +333,12 @@ export const answeredAtIn = async (
     : undefined;
 };
 
+/** What a person typed of a question, by its message ID, as its files name it. */
+export interface Typed {
+  question: number;
+  text: string;
+}
+
 /**
  * What reads of the whole chat need, kept in memory as the object runs
  * and extended from the last message it folded (`through`): pi's entries
@@ -345,7 +351,7 @@ interface Folded {
   said: string[];
   latest?: string;
   /** What the person typed of each question, in order (`typed`); empty for one whose words aren't theirs. */
-  typed: string[];
+  typed: Typed[];
   asked: boolean;
   /** The IDs of each run's shown results (`resultsOf`). */
   results: Map<string, number[]>;
@@ -418,7 +424,7 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
   if (isCardAnswer(shown.key)) {
     folded.latest = "";
-    folded.typed.push("");
+    folded.typed.push({ question: id, text: "" });
     folded.through = id;
     return;
   }
@@ -432,7 +438,10 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
     // Another chat's task doesn't: a model wrote it, and nobody saw it.
     const ignore = folded.asked || shown.handed !== undefined;
     folded.latest = ignore ? "" : questionText(message);
-    folded.typed.push(ignore ? "" : (shown.typed ?? questionText(message)));
+    folded.typed.push({
+      question: id,
+      text: ignore ? "" : (shown.typed ?? questionText(message)),
+    });
     folded.asked = false;
   } else if (message.role === "toolResult") {
     const task = agreedRoutineTask(message);
@@ -889,11 +898,11 @@ export class ChatTranscript {
   /** What the person themselves typed of the latest question (`opaque` / `identifier` guard). */
   async latestTyped(): Promise<string> {
     const { typed } = await this.#folded();
-    return typed.at(-1) ?? "";
+    return typed.at(-1)?.text ?? "";
   }
 
   /** What the person themselves typed of each question, the latest last; empty where an agent wrote the words. */
-  async typed(): Promise<string[]> {
+  async typed(): Promise<Typed[]> {
     const { typed } = await this.#folded();
     return [...typed];
   }

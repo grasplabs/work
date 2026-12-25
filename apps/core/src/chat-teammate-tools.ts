@@ -32,6 +32,7 @@ import type { PersonRead } from "./agent-person.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { Member } from "./auth/identity.ts";
 import { recordBrainReads } from "./brain/search.ts";
+import type { Typed } from "./chat-transcript.ts";
 import { chatSession, teammateObject } from "./durable-objects.ts";
 import { companyEvidenceRead, encodeBrainPin } from "./history-access.ts";
 import type { DraftAbout } from "./history-access.ts";
@@ -322,6 +323,9 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
 //   the mail and asks for an answer to it is theirs (`pastedIn`). It steers
 //   the reply only where its person checks the teammate's drafts, and no
 //   figure in it is the company's word (`Writing.note`).
+// - A file they gave the chat for something else lands on its owner's desk,
+//   or in the reply, because a model, or the mail, named it: only what came
+//   with the mail, or with their word to answer it, goes along.
 // - Somebody has work done they may not: the teammate's own object asks the
 //   rights of its page again (`Teammate.assign`).
 
@@ -337,32 +341,39 @@ const isLong = (text: string): boolean =>
  * Words that hold no mail are a request only from who `checks` the drafts:
  * anyone else's would leave their own chat for its owner's desk because a
  * model took them for one, or for words about a mail pasted before.
+ * `questions` are the messages it was given in, whose files may go along.
  */
 const mailIn = (
-  typed: readonly string[],
+  typed: readonly Typed[],
   earlier: boolean,
   checks: boolean
-): ReturnType<typeof pastedIn> | null => {
-  const last = typed.at(-1) ?? "";
+): (ReturnType<typeof pastedIn> & { questions: number[] }) | null => {
+  const last = typed.at(-1);
+  if (last === undefined) {
+    return null;
+  }
+  const { text, question } = last;
   // A second mail is no word of the person's about the first.
-  if (!earlier || holdsMail(last)) {
-    return holdsMail(last) ||
-      (checks && (isLong(last) || addressIn(last) !== undefined))
-      ? pastedIn(last)
+  if (!earlier || holdsMail(text)) {
+    return holdsMail(text) ||
+      (checks && (isLong(text) || addressIn(text) !== undefined))
+      ? { ...pastedIn(text), questions: [question] }
       : null;
   }
   const before = typed.slice(0, -1);
   const found =
-    before.findLast(holdsMail) ??
-    (checks ? before.findLast(isLong) : undefined);
+    before.findLast((each) => holdsMail(each.text)) ??
+    (checks ? before.findLast((each) => isLong(each.text)) : undefined);
   if (found === undefined) {
     return null;
   }
-  const { own, mail } = pastedIn(found);
-  // Nor does what anyone else says since: it steers nothing, and may be meant for their chat alone.
-  return checks
-    ? { own: [own, last].filter(Boolean).join("\n"), mail }
-    : { own, mail };
+  const { own, mail } = pastedIn(found.text);
+  return {
+    // Nor does what anyone else says since steer it: that may be meant for their chat alone.
+    own: checks ? [own, text].filter(Boolean).join("\n") : own,
+    mail,
+    questions: [found.question, question],
+  };
 };
 
 /** Every address of `person`: a reply goes to one only where its mail names nobody else. */
@@ -387,6 +398,25 @@ const addressesOf = async (env: Env, person: Member): Promise<string[]> => {
 const asked = teammateInputs.assign
   .pick({ subject: true, task: true })
   .extend({ own: z.union([z.literal(""), teammateInputs.assign.shape.task]) });
+
+/** Whether each of `ids` is a file that came with one of `questions`. */
+const cameWith = async (
+  env: Env,
+  scope: AgentScope,
+  ids: readonly string[],
+  questions: readonly number[]
+): Promise<boolean> => {
+  if (ids.length === 0) {
+    return true;
+  }
+  const files = await chatSession(env, scope).files(scope.personId);
+  const given = new Set(
+    files.flatMap(({ id, question }) =>
+      question !== null && questions.includes(question) ? [id] : []
+    )
+  );
+  return ids.every((id) => given.has(id));
+};
 
 /** The chat's files `ids`, with the text the chat read from them, as a request has them. */
 const filesOf = async (
@@ -437,7 +467,7 @@ export const teammateWriteApi = (
         fileIds: opt(
           arr(str({ minLength: 1, maxLength: 64 }), {
             description:
-              "The person's files in this chat the reply needs, such as a price list.",
+              "The files the reply needs, such as a price list, of those that came with the mail or with the person's last message: no others in this chat.",
           })
         ),
         times: opt(
@@ -470,6 +500,11 @@ export const teammateWriteApi = (
         if (found === null || !hasWords(found.mail)) {
           throw new Error(
             "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it."
+          );
+        }
+        if (!(await cameWith(env, scope, fileIds, found.questions))) {
+          throw new Error(
+            "A file came with neither the mail nor the person's last message. Leave it out, or ask them to attach it again and say it goes along."
           );
         }
         return await asPerson(env, scope, {

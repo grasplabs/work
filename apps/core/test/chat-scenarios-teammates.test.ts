@@ -795,6 +795,42 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     expect(given()[0]?.context.instruction).toBeUndefined();
   });
 
+  it("takes along the file that came with it, and none the person gave the chat for something else, whichever the model names", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const finn = await finnOf(ann, {});
+    const teammateId = teammateIdSchema.parse(finn.about.id);
+    const { generation } = await ann.api.teammates.get({ teammateId });
+    const waits = async () => {
+      const { items } = await ann.api.teammates.threads({
+        teammateId,
+        generation,
+      });
+      return items.length;
+    };
+    const file = prices();
+    const other = await hasAnswered(
+      ben,
+      finn,
+      ["Is this contract of mine any good?", pasted],
+      { file }
+    );
+    expect([other.isError, await waits()]).toStrictEqual([true, 0]);
+    expect(other.text).toContain("A file came with neither the mail nor");
+
+    const its = await hasAnswered(
+      ben,
+      finn,
+      [pasted, "What do you think?", "Yes, answer it"],
+      { file, input: { earlier: true } }
+    );
+    expect([its.isError, await waits()]).toStrictEqual([false, 1]);
+    await vi.waitFor(() => {
+      expect(its.given()).toMatchObject([
+        { data: { files: [{ name: "prices.csv" }] } },
+      ]);
+    }, 20_000);
+  });
+
   it("makes one draft however often it is asked for in the same words", async () => {
     const ann = await member(idp);
     const finn = await finnOf(ann, {});
