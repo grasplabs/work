@@ -896,7 +896,8 @@ export class ChatTranscript {
           return [...typedKeysOf(text)];
         }
         const pages = await firstPagesIn(text, addressesPerMessage);
-        return [...pages.keys()];
+        // As they wrote it too: a chat passes "müller.de" on as it stands.
+        return [...pages].flatMap(([key, page]) => [key, ...typedKeysOf(page)]);
       })
     );
     return new Set(typed.flat());

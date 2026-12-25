@@ -2167,7 +2167,8 @@ describe("a chat's reads", setUpTime, () => {
     const first = "https://a.example.com/2";
     // The page that names what the chat read: its sender would see which.
     const picked = "https://a.example.com/347";
-    const later = "https://acme.example.com/pricing";
+    // Passed on as they wrote it, not as a browser reads it.
+    const later = "https://Acme.example.com/café";
     const chat = await chatOf(
       person.userId,
       read(first),
