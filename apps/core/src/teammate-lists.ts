@@ -212,7 +212,9 @@ export const requestsOf = async (
   return {
     next,
     items: found.flatMap(({ row, draft }) =>
-      hidden.has(draft.id) || draft.author !== user || draft.contact === null
+      hidden.has(draft.id) ||
+      draft.author !== user ||
+      draft.contact_hash === null
         ? []
         : [
             {

@@ -63,6 +63,14 @@ const clears = stylex.keyframes({
   from: { opacity: 0, filter: "blur(4px)" },
   to: { opacity: 1, filter: "blur(0)" },
 });
+/** From no height at all, and without the room over it. */
+const opens = stylex.keyframes({
+  from: {
+    gridTemplateRows: "0fr",
+    marginBlockStart: `calc(-1 * ${space["3"]})`,
+  },
+  to: { gridTemplateRows: "1fr", marginBlockStart: 0 },
+});
 const arrives = stylex.keyframes({
   "0%": { transform: "none" },
   "40%": { transform: "scale(1.12, 1.06)" },
@@ -168,6 +176,16 @@ const styles = stylex.create({
     scrollbarWidth: "none",
   },
   offer: { flexShrink: 0 },
+  // They come later than the question over them: what was said glides up for them, and never jumps.
+  glides: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateRows: "1fr",
+    animationName: { default: opens, [media.reducedMotion]: "none" },
+    animationDuration: duration.open,
+    animationTimingFunction: duration.ease,
+  },
+  opening: { minHeight: 0, overflowY: "hidden" },
   pill: {
     cursor: "default",
     backgroundColor: colors.card,
@@ -884,11 +902,14 @@ const useListening = (
 const Offers = ({
   making: { told, made, phase, make },
   offers,
-  onTell,
+  text,
+  onPick,
   onAnew,
 }: {
   making: ReturnType<typeof useMaking>;
-  onTell: (answer: string) => void;
+  /** What stands in the box: an offer that is in it can't be pressed again. */
+  text: string;
+  onPick: (words: string) => void;
   /** Everything that was said is to go. */
   onAnew: () => void;
   offers: readonly string[];
@@ -925,23 +946,26 @@ const Offers = ({
     );
   }
   return offers.length === 0 ? null : (
-    <div {...stylex.props(styles.offers, ringInsetMarker)}>
-      {offers.map((words, nth) => (
-        <span
-          key={words}
-          {...stylex.props(styles.offer, styles.word(`${120 * nth}ms`))}
-        >
-          <Button
-            onClick={() => {
-              onTell(words);
-            }}
-            size="sm"
-            variant="secondary"
+    <div {...stylex.props(styles.glides)}>
+      <div {...stylex.props(styles.offers, styles.opening, ringInsetMarker)}>
+        {offers.map((words, nth) => (
+          <span
+            key={words}
+            {...stylex.props(styles.offer, styles.word(`${120 * nth}ms`))}
           >
-            {words}
-          </Button>
-        </span>
-      ))}
+            <Button
+              disabled={text.includes(words)}
+              onClick={() => {
+                onPick(words);
+              }}
+              size="sm"
+              variant="secondary"
+            >
+              {words}
+            </Button>
+          </span>
+        ))}
+      </div>
     </div>
   );
 };
@@ -1099,7 +1123,22 @@ const Talk = ({
     // After the last answer it is for the Soul, in the chat it gets.
     setUnsaid(answers.length < ALL && words !== "" ? words : undefined);
   };
-  /** An answer, from the box or in its place: nothing half written is left behind. */
+  /** An offer goes into the box, under what they wrote themselves: they can change it, add to it, and send it. */
+  const pick = (words: string) => {
+    flushSync(() => {
+      write(
+        upTo(text.trim() === "" ? words : `${text.trimEnd()}\n${words}`, WORDS)
+      );
+    });
+    const box = boxOf(page.current);
+    if (box) {
+      box.focus({ preventScroll: true });
+      const caret = document.getSelection();
+      caret?.selectAllChildren(box);
+      caret?.collapseToEnd();
+    }
+  };
+  /** An answer, from the box: nothing of it is left there. */
   const tell = (answer: string) => {
     write("");
     // Whoever read back through it is where it goes on again.
@@ -1166,7 +1205,8 @@ const Talk = ({
                   making.forget();
                   onAnew();
                 }}
-                onTell={tell}
+                onPick={pick}
+                text={text}
               />
               {stuck ? <Failed why={making.failure} /> : null}
             </Rows>

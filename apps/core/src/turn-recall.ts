@@ -19,6 +19,7 @@ import {
   handOver,
   ownReadsAs,
   readsOf,
+  soulsAskedIn,
   turnRecallMethod,
 } from "./brain/search.ts";
 import type { Reads } from "./brain/search.ts";
@@ -307,12 +308,17 @@ export const recallForTurn = async (
     // Hand over only the search's evidence. Every personal result still
     // marks the chat, even if the same fact also appears in the prompt.
     const { pack } = searched;
-    const call = await withinTime(
-      async () => await handOver(env, scope, reads, searched),
-      timeLeftOf(deadline)
+    const left = timeLeftOf(deadline);
+    const [souls, call] = await withinTime(
+      async () =>
+        await Promise.all([
+          soulsAskedIn(env, scope, pack, left),
+          handOver(env, scope, reads, searched),
+        ]),
+      left
     );
     await recordToolCall(env, scope, call);
-    result = JSON.stringify(forModel(pack));
+    result = JSON.stringify(forModel(pack, souls));
     await searched.noteOutcome();
     status = "completed";
   } catch (error) {
