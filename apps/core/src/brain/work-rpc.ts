@@ -21,10 +21,8 @@ import type {
   RestsOn,
   WorkKnowledge,
 } from "@grasp-os/shared/work-knowledge";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
 
 // What Grasp knows about a piece of work, for its Knowledge tab
@@ -41,6 +39,12 @@ import { onboardingStore } from "../onboarding/store-stub.ts";
 // and a sentence says the ISO week it came in, never a day. Whether what it
 // rests on is old comes from the weeks of the same evidence, at the time of
 // the read, and never writes: reading it again leaves it as old as it was.
+
+/** What of the brain a piece of work's knowledge is told from. */
+export type KnowledgeGround = Pick<
+  Workspace,
+  "candidates" | "sources" | "statements" | "teams" | "workflows"
+>;
 
 /** The part of the story each of a drawing's one-line answers tells. */
 const answerAbout = {
@@ -86,7 +90,7 @@ const byOf = (
  * the statement names, which may be another team they spoke about.
  */
 const statementSentence = (
-  ws: Workspace,
+  ws: KnowledgeGround,
   statement: Statement,
   heard: boolean
 ): KnownSentence => {
@@ -157,7 +161,7 @@ const drawingSentences = (
  * work.
  */
 export const knowledgeOf = (
-  ws: Workspace,
+  ws: KnowledgeGround,
   id: string,
   {
     canAskMore,
@@ -235,23 +239,19 @@ export const knowledgeOf = (
 const workIdSchema = z.string().min(1).max(200);
 
 /**
- * What Grasp knows about piece of work `id`, for `person` (`brain.work`),
- * from the brain as `read` gives it to them (`brain.read`'s own read).
+ * What `ground` knows about piece of work `work`, for `person`, and what
+ * the onboarding says now of asking more people about it.
  */
-export const workKnowledge = async (
+const knownNow = async (
   env: Env,
   person: Identity,
-  id: unknown,
-  read: () => Promise<Workspace>
+  work: string,
+  ground: KnowledgeGround
 ): Promise<WorkKnowledge> => {
-  const work = brainErrors.parse("brain.invalid", workIdSchema, id);
-  const [ws, voices] = await Promise.all([
-    read(),
-    onboardingStore(env).moreVoices(),
-  ]);
+  const voices = await onboardingStore(env).moreVoices();
   // Only a piece of work the onboarding holds can be put before its
   // team's next newcomers: one it doesn't is never offered.
-  const known = knowledgeOf(ws, work, {
+  const known = knowledgeOf(ground, work, {
     canAskMore: isAdmin(person.role) && voices.held.includes(work),
     moreAsked: voices.asked.includes(work),
     now: Date.now(),
@@ -263,34 +263,39 @@ export const workKnowledge = async (
 };
 
 /**
+ * What Grasp knows about piece of work `id`, for `person` (`brain.work`),
+ * from the brain as `read` gives it to them (rpc.ts `knowledgeGround`).
+ */
+export const workKnowledge = async (
+  env: Env,
+  person: Identity,
+  id: unknown,
+  read: () => Promise<KnowledgeGround>
+): Promise<WorkKnowledge> => {
+  const work = brainErrors.parse("brain.invalid", workIdSchema, id);
+  return await knownNow(env, person, work, await read());
+};
+
+/**
  * Asks to hear more people about piece of work `id` in Stephen's next
- * interviews: for the company's admins, whose the onboarding is. Audited
- * as `brain.work.more_voices_asked`, naming the piece of work alone.
+ * interviews: for the company's admins, whose the onboarding is. The
+ * onboarding records it where it keeps it, once (`askMoreVoices`).
  */
 export const askMorePeople = async (
   env: Env,
   person: Identity,
   id: unknown,
-  read: () => Promise<Workspace>
+  read: () => Promise<KnowledgeGround>
 ): Promise<WorkKnowledge> => {
   if (!isAdmin(person.role)) {
     throw roleErrors.create("role.forbidden");
   }
   const work = brainErrors.parse("brain.invalid", workIdSchema, id);
+  const ground = await read();
   // Only a piece of work the brain shows this admin.
-  await workKnowledge(env, person, work, read);
-  const asked = await onboardingStore(env).askMoreVoices(work);
-  if (asked === null) {
+  await knownNow(env, person, work, ground);
+  if (!(await onboardingStore(env).askMoreVoices(work, actorOf(person)))) {
     throw brainErrors.create("brain.work_not_found");
   }
-  const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    outboxed(db, {
-      actor: actorOf(person),
-      action: "brain.work.more_voices_asked",
-      target: { type: "brain", id: work },
-      detail: {},
-    }),
-  ]);
-  return await workKnowledge(env, person, work, read);
+  return await knownNow(env, person, work, ground);
 };
