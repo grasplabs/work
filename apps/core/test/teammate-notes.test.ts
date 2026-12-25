@@ -271,6 +271,128 @@ describe("a fact a Soul keeps about one person", () => {
   });
 });
 
+/** Everything the object of a Soul holds. */
+const storedOf = async ({ teammateId }: Soul) =>
+  await runInDurableObject(
+    teammateObject(env, teammateId),
+    (_, { storage: { sql } }) =>
+      JSON.stringify(
+        sql
+          .exec<{ name: string }>(
+            "select name from sqlite_master where type='table' and name not like '\\_cf%' escape '\\'"
+          )
+          .toArray()
+          .map(({ name }) => sql.exec(`select * from "${name}"`).toArray())
+      )
+  );
+
+describe("what is kept about a customer, and what was said of a reply to them", () => {
+  it("go together: with who said the fact, and with the customer", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const soul = await soulOf(owner, backup.userId);
+    const { teammates } = owner.api;
+    await teammates.tell(fact(soul, "She wants prices without tax."));
+    await backup.api.teammates.tell(fact(soul, "She rides a mule."));
+    await writes();
+    const { draftId } = await asks(owner, soul, "When?");
+    const keyNow = async () => {
+      const { teammateId } = soul;
+      const { generation } = await teammates.get({ teammateId });
+      return { teammateId, generation, draftId };
+    };
+    const asksFor = async (
+      instruction: string,
+      change: Pick<Input<"redraft">, "body"> = {},
+      meanwhile?: () => Promise<void>
+    ) => {
+      const key = await keyNow();
+      const { revision } = await teammates.draft(key);
+      const reply = answerFor(`It goes by barge, ${instruction}`);
+      let { requests } = await answeringProvider(() =>
+        meanwhile === undefined ? reply : { status: 503 }
+      );
+      await teammates.redraft({ ...key, ...change, revision, instruction });
+      if (meanwhile !== undefined) {
+        await heldUp(teammates, key);
+        await meanwhile();
+        ({ requests } = await answeringProvider(() => reply));
+        await afterMs(soul.teammateId, 60_000);
+      }
+      await reviewed(teammates, await keyNow());
+      return JSON.stringify(requests.map((each) => each.body));
+    };
+    const words = [
+      "without tax",
+      "rides a mule",
+      "leaves on Friday",
+      "Name her animal",
+      "Shorter",
+      "by pigeon",
+    ];
+    const heldIn = (text: string) =>
+      words.filter((each) => text.includes(each));
+
+    const first = await asksFor("Name her animal.");
+    // Erased while it is written and before the clean-up, with a fact of
+    // somebody else's that still stands.
+    const second = await asksFor("Shorter.", {}, async () => {
+      await admin.api.members.remove(backup.userId);
+      await admin.api.members.erase(backup.userId, String(backup.person.name));
+    });
+    const third = await asksFor("Warmer.", { body: "It goes by pigeon." });
+    await cleanupTeammates(env, new Date());
+    await cleanupTeammates(env, new Date());
+    const kept = await storedOf(soul);
+    const { teammateId, generation } = await keyNow();
+    await teammates.eraseContact({ teammateId, generation, address: jane });
+    await cleanupTeammates(env, new Date());
+    await cleanupTeammates(env, new Date());
+
+    expect([first, second, third, kept].map(heldIn)).toStrictEqual([
+      ["without tax", "rides a mule", "leaves on Friday", "Name her animal"],
+      ["without tax", "Shorter"],
+      ["without tax", "Shorter", "by pigeon"],
+      ["without tax", "Shorter"],
+    ]);
+    expect(heldIn(await storedOf(soul))).toStrictEqual([]);
+  });
+
+  it("part where the fact is forgotten: the remark still counts, the text it was told in is not gone on from", async () => {
+    const owner = await signedInApi(idp, "user");
+    const soul = await soulOf(owner);
+    const { teammates } = owner.api;
+    const told = "She rides a mule.";
+    await teammates.tell(fact(soul, told));
+    await writes();
+    const { draftId, revision } = await asks(owner, soul, "When?");
+    const key = { ...soul, draftId };
+    await answeringProvider(() => answerFor("Your crate leaves by mule."));
+    await teammates.redraft({ ...key, revision, instruction: "Name a day." });
+    const written = await reviewed(teammates, key);
+    await answeringProvider(() => ({ status: 503 }));
+    await teammates.redraft({
+      ...key,
+      revision: written.revision,
+      instruction: "Shorter.",
+    });
+    await heldUp(teammates, key);
+    await teammates.tell(fact(soul, null, { replaces: told }));
+    const { requests } = await answeringProvider(() => answerFor("On Friday."));
+    await afterMs(soul.teammateId, 60_000);
+    await reviewed(teammates, key);
+    const sent = JSON.stringify(requests.map(({ body }) => body));
+    const kept = await storedOf(soul);
+
+    expect(
+      ["Name a day.", "Shorter.", "mule"].map((each) => sent.includes(each))
+    ).toStrictEqual([true, true, false]);
+    // What it was said of is gone, so it teaches nothing.
+    expect(kept.match(/textGone/gu)).toHaveLength(2);
+  });
+});
+
 describe("what changes while a reply is written", () => {
   it.each([
     {

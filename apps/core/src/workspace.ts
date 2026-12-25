@@ -670,18 +670,23 @@ export class Workspace extends CoreObject {
       )
       .orderBy(desc(chats.lastAt), desc(chats.id))
       .all();
-    const saying = words.map((word) => this.#search.saying(word));
+    // Each term in turn: the whole search, then each word. Asked of the
+    // index once each: each asking reads every message that says it.
+    const saying = new Map(
+      searchTermsOf(query).map(
+        (term) => [term, this.#search.saying(term)] as const
+      )
+    );
     const matching = rows
       .filter((row) => {
         const named = foldOf(row.title);
         return words.every(
-          (word, index) =>
-            saying[index]?.has(row.id) === true || named.includes(word)
+          (word) =>
+            saying.get(word)?.has(row.id) === true || named.includes(word)
         );
       })
       .slice(0, searchHitsMax);
-    // Each term in turn: the whole search, then each word.
-    const terms = searchTermsOf(query).map((term) => this.#search.saying(term));
+    const terms = [...saying.values()];
     const said = new Map(
       await Promise.all(
         matching

@@ -529,6 +529,8 @@ export interface Corrected {
   noted: string[];
   pins: Pin[];
   typed: string[];
+  /** What they asked of a text that is gone: it may hold words of that, or of what it was written from. */
+  textless: string[];
   written: string;
   sent: string;
 }
@@ -546,6 +548,7 @@ const heard = async (
     noted,
     pins,
     typed,
+    textless,
     written,
     sent,
   }: Corrected
@@ -557,6 +560,7 @@ const heard = async (
   const theirs = [
     subject,
     task,
+    ...textless,
     ...[...files, ...evidence].map(({ text }) => text),
     ...(found === undefined ? [] : [linesOf(found)]),
     ...noted,
