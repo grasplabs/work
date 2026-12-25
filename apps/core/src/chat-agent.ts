@@ -38,6 +38,7 @@ import type {
   Extension,
   Harness,
   HookApi,
+  HookRegistration,
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
@@ -88,7 +89,7 @@ import type {
   TurnContext,
 } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
-import { routinesApi } from "./chat-routines.ts";
+import { answerBeforeApi, routinesApi } from "./chat-routines.ts";
 import { teammateApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
@@ -167,9 +168,11 @@ export interface ChatAgent {
   teammate?: () => Promise<string | undefined>;
   /** The tool that reads several of the chat's files, each by itself (agent-read-alone.ts), where it may carry some. */
   readAlone?: ToolRegistration;
+  /** What the tools above do as a call of theirs settles, after what every call's run does (`codeRunHooks`). */
+  toolHooks: readonly HookRegistration[];
   /** The tool that shows the turn's thinking in a card in its answer (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
-  web?: { prompt: string; tool: ToolRegistration } | undefined;
+  web?: { prompt: string; tools: ToolRegistration[] } | undefined;
   /**
    * The tool that keeps what the person said worth keeping
    * (agent-remember.ts): only in their own chat, in a turn they started.
@@ -1480,9 +1483,10 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
 };
 
 /** The APIs of the teammate the chat is with: its desk, for who checks its drafts, and the person's routines. */
-const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
+const soulApis = ({ reviews, routines, routine }: TurnContext): AgentApi[] => [
   ...(reviews === undefined ? [] : [teammateApi(reviews)]),
   ...(routines === undefined ? [] : [routinesApi(routines)]),
+  ...(routine === true ? [answerBeforeApi] : []),
 ];
 
 /** Whether `agent` offers `showSteps` and holds a turn to open steps. */
@@ -1541,7 +1545,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const code = codeParts(sandbox);
   const tools: ToolRegistration[] = [
     ...(code.tools ?? []),
-    ...(web ? [web.tool] : []),
+    ...(web ? web.tools : []),
     ...(agent.context.builds === true
       ? [searchDocs(assets), readDocs(assets)]
       : []),
@@ -1598,6 +1602,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           apis,
           ended: (callId) => sandbox.ended(callId),
         }),
+        ...agent.toolHooks,
         hook(GenerationTask, {
           // Each section of the system prompt given only where it was
           // given last, so a stale one (memory a person lost) never

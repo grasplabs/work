@@ -4,6 +4,7 @@ import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { blueprintIdSchema } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { isRudeName } from "@grasp-os/shared/soul-names";
 import {
   cleanTeammateText,
   soulDefinitionSchema,
@@ -31,6 +32,7 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import { memberMayAct } from "./auth/membership-sql.ts";
+import type { Check } from "./company-evidence.ts";
 import {
   permissions,
   teammateDrafts,
@@ -51,6 +53,7 @@ export const refuse = (
     | "send_unknown"
     | "excluded"
     | "invalid"
+    | "address_refused"
     | "forbidden"
     | "not_found"
     | "copied_by_other"
@@ -97,6 +100,13 @@ export const rightsOf = async (env: Env, user: string, teammate = "") => {
     canCreate: !!row.allowed,
     known: !!row.known,
   };
+};
+/** Refuses who may not make a teammate of their own now. */
+export const requireCreator = async (env: Env, user: string): Promise<void> => {
+  const { canCreate } = await rightsOf(env, user);
+  if (!canCreate) {
+    refuse("forbidden");
+  }
 };
 /**
  * Whether `user` may read the playbook of the teammate `row`: its owner
@@ -369,7 +379,7 @@ export const profileOf = (row: LiveRow, user: string): Profile => {
     rights.push("playbook");
   }
   if (owner) {
-    rights.push("savePlaybook", "eraseContact", "rehearse");
+    rights.push("savePlaybook", "learn", "eraseContact", "rehearse");
   }
   if (reviewsTeammate(row, user)) {
     rights.push("draft", "threads", "mailboxes");
@@ -458,6 +468,21 @@ export const workflowsShown = async (
   const unchecked = new Set<string>();
   const readable = await readableWorkflows(env, asked, user, unchecked);
   return { shown: [...readable.keys()], unchecked: unchecked.size > 0 };
+};
+/** Whether each of `people` may read now what `workflow` found: `unavailable` where connect can't say. */
+export const mayAllRead = async (
+  env: Env,
+  people: readonly string[],
+  workflow: string
+): Promise<Check> => {
+  const each = await Promise.all(
+    people.map(async (user) => await workflowsShown(env, user, [workflow]))
+  );
+  const not = each.filter(({ shown }) => shown.length === 0);
+  if (not.length === 0) {
+    return "current";
+  }
+  return not.every(({ unchecked }) => unchecked) ? "unavailable" : "changed";
 };
 /** Who copied it last, as a card shows it. */
 export const copyOf = (
@@ -601,6 +626,20 @@ const setupFromBlueprint = async (env: Env, id: string): Promise<Setup> => {
   } = await readSoul(stored);
   return { ...setup, outsideMail: "off" };
 };
+/** The Soul `input` makes, `asked` as it stands: core writes its playbook where a person only answered a few questions. */
+const setupFrom = async (
+  env: Env,
+  by: Identity,
+  input: Input<"create"> | Input<"createFromBlueprint">,
+  asked: Setup,
+  key: string
+): Promise<Setup> => {
+  if ("blueprint" in input || input.fromAnswers === undefined) {
+    return asked;
+  }
+  const { madeFromAnswers } = await import("./soul-playbook.ts");
+  return await madeFromAnswers(env, by, input, key);
+};
 /**
  * Makes `by` the teammate `input` says, once by its key: asked again, the
  * same one answers. Refused (`teammate.conflict`) for a key that made
@@ -630,16 +669,16 @@ export const createProfile = async (
       return refuse("forbidden");
     }
     // A retry can still find its own desk after the edition was withdrawn.
-    const { setup, backup, available, detail } =
+    const { asked, backup, available, detail } =
       "blueprint" in input
         ? {
-            setup: await setupFromBlueprint(env, input.blueprint),
+            asked: await setupFromBlueprint(env, input.blueprint),
             backup: null,
             available: sql`exists(select 1 ${edition(input.blueprint)})`,
             detail: { blueprint: input.blueprint },
           }
         : {
-            setup: input,
+            asked: input,
             backup: input.backupId ?? null,
             available: sql`1`,
             detail: null,
@@ -647,6 +686,7 @@ export const createProfile = async (
     if (backup !== null && (backup === owner || owner !== by.userId)) {
       return refuse("forbidden");
     }
+    const setup = await setupFrom(env, by, input, asked, request);
     const id = teammateIdSchema.parse(`tm_${crypto.randomUUID()}`);
     const edges = [
       ...(await personEdges(env, owner)),
@@ -797,6 +837,10 @@ export const changeProfile = async (
     "profile" in input
       ? input.profile
       : { ...row, outsideMail: row.outside_mail };
+  // The name it has already never keeps anybody from turning its mail off.
+  if (name !== row.name && isRudeName(name)) {
+    return refuse("invalid");
+  }
   if (
     (transfer && ownerId === row.owner_id) ||
     [

@@ -630,7 +630,10 @@ describe("a mail card on Home", slow, () => {
       await gmail.receive(contract);
       await gmail.setSignature(
         present
-          ? "<div>Sam Smith<br>Acme &amp; Co</div><script>hidden</script><img src='https://invalid.test/pixel'>"
+          ? `<table><tr><td><a href="https://acme.example"><img src="https://invalid.test/pixel"></a></td><td><b>Sam
+              Smith</b></td><td>Customer care</td></tr></table>Acme &amp; Co<script>hidden</script>
+            <div><a href="https://acme.example/meet?with=sam">Book a call</a> <a href="https://www.acme.example/">acme.example</a></div>
+            <div><a href="tel:+31201234567">+31 20 123 4567</a> <a href="mailto:sam@acme.example">Mail me:</a> <a href="javascript:alert(1)">Hi</a></div>`
           : "<br>"
       );
       await person.api.home.makeBrief();
@@ -667,7 +670,11 @@ describe("a mail card on Home", slow, () => {
       ).resolves.toBe("home.placeholder_left");
       await person.api.home.sendReply(press);
       await expect(gmail.sent()).resolves.toMatchObject([
-        { text: appended ? `${body}\n\nSam Smith\nAcme & Co` : body },
+        {
+          text: appended
+            ? `${body}\n\nSam Smith Customer care\nAcme & Co\nBook a call: https://acme.example/meet?with=sam acme.example\n+31 20 123 4567 Mail me: sam@acme.example Hi`
+            : body,
+        },
       ]);
     }
   );

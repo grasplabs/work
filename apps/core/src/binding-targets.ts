@@ -5,6 +5,7 @@ import type {
   BindingSubject,
   BindingTarget,
 } from "@grasp-os/shared/binding-approvals";
+import { connectErrors } from "@grasp-os/shared/connect";
 import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -249,6 +250,10 @@ const sameShape = (schema: unknown, expected: string | undefined): boolean => {
   }
 };
 
+/** Whether `error` says a connection's server couldn't be reached now: it says nothing of its target, and passes. */
+export const isUnreachable = (error: unknown): boolean =>
+  connectErrors.codeOf(error) === "connect.server_unavailable";
+
 /**
  * Refuses a connector target that can't serve the catalog contract `key`
  * now: the workflow's own connection permission, and the contract connect
@@ -256,9 +261,10 @@ const sameShape = (schema: unknown, expected: string | undefined): boolean => {
  * reads it. Every operation the catalog contract names must be an action
  * of it, which the permission allows, of exactly the contract's input and
  * output shapes, and one the contract says only reads must only read. A
- * connection that is gone, a contract it no longer serves, or a server
- * that can't list it now is refused: nothing is approved, or started, on
- * a shape nobody could read.
+ * connection that is gone, or a contract it no longer serves, is refused,
+ * and so is a server that can't list it now, as what it is
+ * (`isUnreachable`): nothing is approved, or started, on a shape nobody
+ * could read.
  */
 const requireConnectorServes = async (
   env: Env,
@@ -283,7 +289,7 @@ const requireConnectorServes = async (
       connectionId: row.objectId,
     });
   } catch (error) {
-    if (isExpectedError(error)) {
+    if (isExpectedError(error) && !isUnreachable(error)) {
       throw invalid(
         "target.contract: The connection doesn't serve that contract now."
       );
