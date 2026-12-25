@@ -136,6 +136,12 @@ export const useChatSoul = (
   return loaded && id !== sent?.teammateId ? undefined : sent;
 };
 
+/** The page of chat `chatId` with `soul`, for a Link or a navigation: the chat is that Soul's from the start. */
+export const soulChatLink = (chatId: string, soul: Soul) => ({
+  ...chatLink(chatId),
+  state: { chatWith: { chatId, soul } },
+});
+
 /** Whether anyone can ask `soul` anything: it is awake, and somebody's. */
 export const canBeAsked = ({
   state,
@@ -182,11 +188,7 @@ export const useChatWith = () => {
       chatId = crypto.randomUUID();
       starting(chatId, { key: crypto.randomUUID(), title: soul.name, about });
     }
-    await navigate({
-      ...chatLink(chatId),
-      state: { chatWith: { chatId, soul } },
-      replace,
-    });
+    await navigate({ ...soulChatLink(chatId, soul), replace });
   };
   return { busy, chatWith };
 };

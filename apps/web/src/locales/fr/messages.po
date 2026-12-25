@@ -1689,6 +1689,7 @@ msgstr "{name} rédige. {ownerName} vérifiera."
 msgid "{name} is writing…"
 msgstr "{name} rédige…"
 
+#: src/chat/soul-card.tsx
 #: src/home/home-item-text.ts
 msgid "{name} is yours now"
 msgstr "{name} est maintenant à vous"
@@ -14648,6 +14649,10 @@ msgstr "Elle a des modifications non enregistrées, ou une modification sans ré
 #: src/workflows/step-inspector.tsx
 msgid "It has nothing to read yet. Add information to the trigger, or a step before this one."
 msgstr "Elle n’a encore rien à lire. Ajoutez des informations au déclencheur, ou une étape avant celle-ci."
+
+#: src/teammates/routines.tsx
+msgid "It hasn’t started yet. It keeps trying, and the answer shows on Home."
+msgstr "Cela n’a pas encore commencé. Les tentatives continuent et la réponse s’affichera dans Accueil."
 
 #: src/teammates/checking.tsx
 msgid "It is copied, but others who check this can’t see that yet. Copy it again in a moment."
@@ -30891,6 +30896,10 @@ msgstr "Essayer dans le chat"
 #: src/chat/plan-card.tsx
 msgid "Try it first. Share it when it's ready."
 msgstr "Essayez-le d’abord. Partagez-le quand il est prêt."
+
+#: src/teammates/routines.tsx
+msgid "Try it now"
+msgstr "Essayer maintenant"
 
 #: src/workflows/test-draft.tsx
 msgid "Try no answer"
