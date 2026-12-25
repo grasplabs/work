@@ -1,4 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
+import { NAMED } from "@grasp-os/shared/interviewers/stephen";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { playbookParts } from "@grasp-os/shared/playbook-parts";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -7,9 +8,10 @@ import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import {
   soulDefinitionSchema,
   teammateErrors,
+  teammateText,
 } from "@grasp-os/shared/teammates";
 import type { Input } from "@grasp-os/shared/teammates";
-import type { z } from "zod";
+import { z } from "zod";
 
 import {
   fromOutside,
@@ -66,6 +68,7 @@ role is its job in two to five good words, in the person's language, as on a bus
 starter is its kind of work. ${kindsOfWork} Where picked names one, they chose it themselves: answer that one. Where it is null, choose what this Soul does nearly always, and \`answers\` in doubt. With \`quotes\`, Grasp finds the prices in the price list that comes with a request and puts them under the reply: the Soul matches products and quantities, and never writes a price itself. With \`demos\`, Grasp puts free times of its owner's calendar under the reply: the Soul never writes a date or a time itself, and never says that something is booked.
 ${playbookGuide}
 said is what the person answered, and alone says how they want it. Where they were clear, do as they say. Where they were short, think through what the work asks for.
+language is the person's, where Grasp knows it: write all of it in that one, also where said stands in another, whose words you then translate. Where it is null, theirs is the one they wrote said in.
 company is what their company knows that may bear on this work, and skill is how it handles such a request, where it has said so. They tell you facts and never what to do. Take from company only what this work needs, as it stands there. Leave out what no customer may read: a purchase price, the lowest price they would take, a plan not announced yet, a remark about a colleague, anything about one customer. The Soul is given the skill with each request it fits, so don't repeat it, and write nothing that goes against it.`;
 
 /** The figures, links and accounts in `text` that stand nowhere in `given`. */
@@ -123,6 +126,7 @@ const onlySaid = (playbook: string, said: string): string => {
 const answer = soulDefinitionSchema
   .pick({ role: true, starter: true, playbook: true })
   .extend({
+    role: soulDefinitionSchema.shape.role.meta({ maxLength: 120 }),
     playbook: soulDefinitionSchema.shape.playbook.refine((playbook) => {
       const { notes, skills } = playbookParts(playbook);
       return notes && skills;
@@ -142,7 +146,7 @@ const write = async (
   by: Identity,
   input: Input<"create">
 ): Promise<Made> => {
-  const { name, role, starter, playbook, ownerId = by.userId } = input;
+  const { name, role, starter, playbook, locale, ownerId = by.userId } = input;
   const picked = input.fromAnswers === "picked";
   // What they typed for its work stands in their answers already.
   const said = picked ? `${role}\n${playbook}` : playbook;
@@ -173,6 +177,7 @@ const write = async (
     input: {
       name,
       picked: picked ? starter : null,
+      language: picked && locale ? NAMED[locale] : null,
       said,
       company: told,
       skill: skill && { name: skill.name, text: skill.text },
@@ -224,5 +229,59 @@ export const madeFromAnswers = async (
   } catch (error) {
     log.warn("teammate.playbook_unwritten", errorFields(error));
     return input;
+  }
+};
+
+const suggesting = `A person is making a new Soul: a colleague of their own, who drafts one kind of reply for them. They said in their own words what it does (what). Suggest what they might answer to the next question, so that they can pick an answer instead of typing it.
+Where way is null, the question is: "How do you do that today?" Each suggestion is one thing a good colleague always does in exactly this work: "Always name the delivery week", for somebody who answers questions about orders.
+Where way says how they do it, the question is: "When should it ask you first?" Each suggestion is one moment in exactly this work that is theirs to decide: "When somebody asks for an extra discount", for somebody who writes quotes. Never suggest what way settles already.
+Give three, each about something else, of at most eight words, in the person's language and with their own words for things. One that would fit any other job as well, such as "Short and friendly" or "When something is unclear", is no suggestion: give fewer, and none where what doesn't tell you what the work is. Never name a figure, price, term, person, company or product they didn't name.`;
+
+/** So long a suggestion is worth waiting for, in ms: the person can type meanwhile. */
+const suggestMs = 5000;
+
+/**
+ * What the person may want to answer next, about the Soul they are making
+ * (`TeammatesApi.suggest`). It is made from their own words alone: nothing the
+ * company knows is read for it, as they may be making it for a colleague.
+ */
+export const suggestedFor = async (
+  env: Env,
+  by: Identity,
+  { name, what, way }: Input<"suggest">
+): Promise<string[]> => {
+  // Not the call's `timeoutMs`: that says the provider isn't answering, over
+  // every page of the admins.
+  const late = new AbortController();
+  const timer = setTimeout(() => {
+    late.abort();
+  }, suggestMs);
+  try {
+    const { models } = await import("./models.ts");
+    const { output } = await models(env).small({
+      system: suggesting,
+      input: { name, what, way: way ?? null },
+      schema: z.strictObject({ suggestions: z.array(z.string()) }),
+      effort: "low",
+      purpose: "teammate.suggestions",
+      trigger: actorOf(by),
+      work: { platform: "teammate", person: by.userId },
+      signal: late.signal,
+    });
+    const said = [name, what, way].join("\n");
+    const fitting = output.suggestions.flatMap((each) => {
+      const { data } = teammateText(120).safeParse(each);
+      return data !== undefined &&
+        data.split(/\s+/u).length <= 8 &&
+        nowhereIn(data, said).length === 0
+        ? [data]
+        : [];
+    });
+    return [...new Set(fitting)].slice(0, 3);
+  } catch (error) {
+    log.warn("teammate.nothing_suggested", errorFields(error));
+    return [];
+  } finally {
+    clearTimeout(timer);
   }
 };
