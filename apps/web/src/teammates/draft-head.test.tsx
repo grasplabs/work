@@ -95,7 +95,7 @@ const show = async (after?: string) => {
 
 // One script takes the old part out and puts the new one in: the log is whole again before the
 // browser tells that it moved it up.
-const redraws = async (by?: Event) => {
+const redraws = async (by?: Event, to = 515) => {
   const later = performance.now() + 5000;
   vi.spyOn(performance, "now").mockReturnValue(later);
   const talk = log();
@@ -104,7 +104,7 @@ const redraws = async (by?: Event) => {
   }
   talk?.querySelector("[data-read-from]")?.append("Sent");
   if (talk !== null) {
-    talk.scrollTop = 515;
+    talk.scrollTop = to;
   }
   await Promise.resolve();
   talk?.dispatchEvent(new Event("scroll"));
@@ -257,6 +257,25 @@ describe("a draft in a talk", () => {
 
   it("leaves a person who scrolls up from its head as it changes", async () => {
     tall = 1700;
+    await show();
+
+    await expect(
+      redraws(new WheelEvent("wheel", { deltaY: -80 }))
+    ).resolves.toBe(515);
+  });
+
+  it("leaves a person who presses PageDown from its head as it changes", async () => {
+    tall = 1700;
+    await show();
+
+    await expect(
+      redraws(new KeyboardEvent("keydown", { key: "PageDown" }), 820)
+    ).resolves.toBe(820);
+  });
+
+  it("does not pull back a reader who wheels up from the end where the head sits", async () => {
+    // At this height, endOf === tall - view === head - bar, so following lands at the head.
+    tall = head - bar + view;
     await show();
 
     await expect(

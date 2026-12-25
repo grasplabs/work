@@ -148,6 +148,7 @@ export const glide = (
 };
 
 const UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
+const DOWN_KEYS = new Set(["ArrowDown", "PageDown", "End"]);
 
 /** Whether a key there types or moves within a control rather than scrolling the log. */
 const isControl = (target: EventTarget | null) =>
@@ -424,11 +425,11 @@ export const createStickToBottom = ({
     return place !== undefined && Math.abs(element.scrollTop - place) <= 1;
   };
 
-  /** Lets go of the end. */
-  const letGo = (element: HTMLElement) => {
+  /** Lets go of the end. `holdHead` keeps the draft's head when the follower itself stopped there. */
+  const letGo = (element: HTMLElement, holdHead = false) => {
     stop();
     left = endOf(element) - element.scrollTop > threshold;
-    atHead = standsAtHead(element);
+    atHead = holdHead && standsAtHead(element);
     set(false);
     pin(element);
   };
@@ -503,7 +504,7 @@ export const createStickToBottom = ({
       last = 0;
       asked = false;
     } else {
-      letGo(element);
+      letGo(element, true);
     }
   };
 
@@ -544,7 +545,7 @@ export const createStickToBottom = ({
             atEnd(element);
           } else {
             element.scrollTop = place;
-            letGo(element);
+            letGo(element, true);
           }
         } else {
           soon();
@@ -578,12 +579,12 @@ export const createStickToBottom = ({
           (held === undefined || Math.abs(element.scrollTop - held) >= 1)
         ) {
           // At the head of what came last, a part that took another's place left the log short for a
-          // moment and the browser moved it up: back to the head.
+          // moment and the browser moved it up: back to the head, never pulling a downward scroll back.
           const place =
             atHead && performance.now() - redrawn <= REDRAWN
               ? readFrom?.(element)
               : undefined;
-          if (place !== undefined) {
+          if (place !== undefined && element.scrollTop < place) {
             element.scrollTop = place;
           }
           atHead &&= standsAtHead(element);
@@ -638,11 +639,19 @@ export const createStickToBottom = ({
         }
       };
       const key = (event: KeyboardEvent) => {
+        if (isControl(event.target)) {
+          return;
+        }
         const up =
           UP_KEYS.has(event.key) ||
           (event.key === " " && event.shiftKey && event.target === element);
-        atHead &&= !up;
-        if (up && canScroll() && !isControl(event.target)) {
+        const down =
+          DOWN_KEYS.has(event.key) ||
+          (event.key === " " && !event.shiftKey && event.target === element);
+        if (up || down) {
+          atHead = false;
+        }
+        if (up && canScroll()) {
           letGo(element);
         }
       };
@@ -688,10 +697,13 @@ export const createStickToBottom = ({
           stop();
           scroller = undefined;
           pinned = undefined;
+          atHead = false;
+          redrawn = Number.NEGATIVE_INFINITY;
         }
       };
     },
     scrollToBottom: ({ behavior = "auto" } = {}) => {
+      atHead = false;
       const was = state.following;
       set(true);
       const element = scroller;
