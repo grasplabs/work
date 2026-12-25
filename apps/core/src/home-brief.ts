@@ -985,6 +985,16 @@ const htmlBlockTags = new Set([
   "div",
   "li",
   "tr",
+  "table",
+  "ul",
+  "ol",
+  "dt",
+  "dd",
+  "hr",
+  "address",
+  "center",
+  "header",
+  "footer",
   "h1",
   "h2",
   "h3",
@@ -997,11 +1007,50 @@ const htmlBlockTags = new Set([
   "article",
 ]);
 
-/** Walks a bounded parse5 node list into plain text with block/line breaks. */
-const collectHtmlText = (nodes: readonly HtmlChild[], out: string[]): void => {
+/** An address as it is compared with a link's words: "Acme.com" is https://www.acme.com/. */
+const bareAddress = (address: string) =>
+  address
+    .toLowerCase()
+    .replace(/^https?:\/\//u, "")
+    .replace(/^www\./u, "")
+    .replace(/\/$/u, "");
+/** The number `text` writes, without how it is spaced. */
+const bareNumber = (text: string) => text.replaceAll(/[\s().-]/gu, "");
+/** The words of `link`, `said` as they stand, with where it leads after them unless they say so; one that leads nowhere a mail could say is its words. */
+const linkText = (link: HtmlElement, said: string): string => {
+  const href =
+    link.attrs.find(({ name }) => name === "href")?.value.trim() ?? "";
+  const { scheme = "", rest = "" } =
+    /^(?<scheme>https?|mailto|tel):(?<rest>\S+)$/iu.exec(href)?.groups ?? {};
+  const kind = scheme.toLowerCase();
+  const words = said.trim();
+  if (kind === "" || words === "") {
+    return said;
+  }
+  if (kind === "tel") {
+    return bareNumber(words) === bareNumber(rest)
+      ? said
+      : `${words.replace(/:$/u, "")}: ${rest}`;
+  }
+  const address = kind === "mailto" ? rest.replace(/\?.*$/u, "") : href;
+  return bareAddress(words) === bareAddress(address)
+    ? said
+    : `${words.replace(/:$/u, "")}: ${address}`;
+};
+
+/**
+ * Walks a bounded parse5 node list into plain text with block/line breaks.
+ * `asShown`: as a mail shows it, so a line broken in the markup alone is none,
+ * and with where a link leads after its words, unless they say so themselves.
+ */
+const collectHtmlText = (
+  nodes: readonly HtmlChild[],
+  out: string[],
+  asShown: boolean
+): void => {
   for (const node of nodes) {
     if ("value" in node) {
-      out.push(node.value);
+      out.push(asShown ? node.value.replaceAll(/\s+/gu, " ") : node.value);
     } else if ("tagName" in node) {
       const tag = node.tagName.toLowerCase();
       if (htmlSkippedTags.has(tag)) {
@@ -1011,11 +1060,20 @@ const collectHtmlText = (nodes: readonly HtmlChild[], out: string[]): void => {
         out.push("\n");
         continue;
       }
+      if (asShown && tag === "a") {
+        const inside: string[] = [];
+        collectHtmlText(node.childNodes, inside, asShown);
+        out.push(linkText(node, inside.join("")));
+        continue;
+      }
+      if (tag === "td" || tag === "th") {
+        out.push(" ");
+      }
       const isBlock = htmlBlockTags.has(tag);
       if (isBlock) {
         out.push("\n");
       }
-      collectHtmlText(node.childNodes, out);
+      collectHtmlText(node.childNodes, out, asShown);
       if (isBlock) {
         out.push("\n");
       }
@@ -1024,11 +1082,11 @@ const collectHtmlText = (nodes: readonly HtmlChild[], out: string[]): void => {
 };
 
 /** Parses bounded HTML from a Google Calendar description or Gmail signature with parse5 into plain text. */
-export const htmlToPlainText = (bounded: string): string => {
+export const htmlToPlainText = (bounded: string, asShown = false): string => {
   try {
     const doc = parse(bounded, { treeAdapter: boundedHtmlTree(bounded) });
     const out: string[] = [];
-    collectHtmlText(doc.childNodes, out);
+    collectHtmlText(doc.childNodes, out, asShown);
     return out.join("");
   } catch (error) {
     if (error instanceof MarkupTooComplexError) {

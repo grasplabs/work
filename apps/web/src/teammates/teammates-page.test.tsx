@@ -1444,10 +1444,17 @@ describe("teammates", () => {
     core.move(
       idOf(1),
       { state: "sent" },
-      { ...theirs, state: "done", settled: { by: olga, at } }
+      {
+        ...theirs,
+        signature: "Olga of Acme",
+        state: "done",
+        settled: { by: olga, at },
+      }
     );
     await readAgain();
     await expect(shows("Olga Park, ")).resolves.toStrictEqual(both);
+    // All of the mail as it went out.
+    expect(pageText()).toContain("Hi from Olga\n\nOlga of Acme");
   });
 
   it("has Send anyway wait, and says why, once the reply can't go out as it stands", async () => {

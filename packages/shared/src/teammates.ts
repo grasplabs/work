@@ -459,6 +459,8 @@ export type Card = Decision & {
   /** The whole message as its reviewer last approved or copied it, in place of `body` and `block`, which stay as they were written. `copied`: it was copied, not approved. */
   edit?: { subject: string; text: string; copied?: true };
   delivery?: Delivery;
+  /** What its mailbox put under it as it was sent. */
+  signature?: string;
   approvedBy?: Person | null;
   requester: Person | null;
   /**

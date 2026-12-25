@@ -1244,7 +1244,8 @@ describe("Approving a teammate's reply to be sent", () => {
   it("erases the backup's edits without unlocking a sent draft", async () => {
     const { api, backup, key, draft, card, alarm } = await fixture();
     const admin = await signedInApi(idp, "admin");
-    await ownGmail(backup);
+    const other = await ownGmail(backup);
+    await other.setSignature("Julia Berg");
     const second = backup.api.teammates;
     const [box] = await second.mailboxes(key);
     if (!box) {
@@ -1256,6 +1257,7 @@ describe("Approving a teammate's reply to be sent", () => {
     await alarm();
     await expect(api.draft(draft)).resolves.toMatchObject({
       edit,
+      signature: "Julia Berg",
       delivery: { state: "sent", edited: true },
     });
     vi.useRealTimers();
@@ -1264,13 +1266,25 @@ describe("Approving a teammate's reply to be sent", () => {
     const left = async () => {
       const { generation } = await api.get({ teammateId: key.teammateId });
       const after = await api.draft({ ...draft, generation });
-      return [after.edit, after.approvedBy, after.delivery, after.actions];
+      return [
+        after.edit,
+        after.signature,
+        after.approvedBy,
+        after.delivery,
+        after.actions,
+      ];
     };
     const atOnce = await left();
     await cleanupTeammates(env, new Date());
     await cleanupTeammates(env, new Date());
     await cleanupTeammates(env, new Date());
-    const gone = [undefined, null, { state: "sent", edited: true }, []];
+    const gone = [
+      undefined,
+      undefined,
+      null,
+      { state: "sent", edited: true },
+      [],
+    ];
     expect([atOnce, await left()]).toStrictEqual([gone, gone]);
   });
 
@@ -1675,8 +1689,11 @@ describe("Approving a teammate's reply to be sent", () => {
     advance(queued);
     await alarm();
     // It is no edit of what the teammate wrote.
-    const { delivery } = await api.draft(draft);
-    expect(delivery).toStrictEqual({ state: "sent" });
+    const { delivery, signature: under } = await api.draft(draft);
+    expect([delivery, under]).toStrictEqual([
+      { state: "sent" },
+      "Sam Smith\nAcme & Co",
+    ]);
     await expect(other.sent()).resolves.toMatchObject([
       { to: work.to, text: `${body}\n\nSam Smith\nAcme & Co` },
     ]);
