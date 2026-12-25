@@ -159,7 +159,7 @@ import type { SourceReaders, SourceRef } from "./index.ts";
  * A new mail takes about six, so a run keeps some 800 at most. What is
  * left waits for the next run.
  */
-export const syncCallsPerTick = 5000;
+const syncCallsPerTick = 5000;
 
 /**
  * Most of those its erasures take. They run before the pages, one call
@@ -4393,10 +4393,10 @@ export const syncPersonalHomeDelta = async (
  * picks with connect, then apply and acknowledge pages, each page that
  * changes a person's own mail or calendar marking their Home due as it
  * commits (`marksHomeDue`). It asks connect once, and not again after a page
- * that says more follow: connect reads on in the next run. Gmail gives one person 6,000 units a
- * minute, and a new message takes 120: 60 read for its page and 60 for its
- * content. A second page of 40 could have it refuse that person's own
- * tools too. Erasures take a share of what the run may spend
+ * that says more follow: connect reads on in the next run. Gmail gives one
+ * person 6,000 units a minute, and a new message takes 120: 60 read for its
+ * page and 60 for its content. A second page of 40 could have it refuse that
+ * person's own tools too. Erasures take a share of what the run may spend
  * (`erasureCallsPerTick`, at most half), so one of a large drive, many runs
  * long, never holds up the pages, which also take away what people may no
  * longer read.
