@@ -14,11 +14,12 @@ import { useStarterReason } from "./starter-tip.tsx";
 import { useAsk } from "./use-ask.ts";
 
 // A starter always asks in a fresh chat, never the one open beside a page.
-// Only the start page has a composer to glide into that chat or take back
-// the prompt if core refuses it.
+// Only the start page and Stephen's own (stephen-start.tsx) have a composer to
+// glide into that chat or take back the prompt if core refuses it.
 export const useNewChat = (
-  place: "start" | "page" | { onDock: () => void }
+  place: "page" | "start" | "stephen" | { onDock: () => void }
 ) => {
+  const boxed = place === "start" || place === "stephen";
   const { offered, modelsUnavailable, retry, canDock } = useStarterChat();
   const navigate = useNavigate();
   // Load the route and conversation while the starter is on screen so
@@ -62,6 +63,7 @@ export const useNewChat = (
         openedStarting(chatId, named);
         void navigate({
           ...chatLink(chatId),
+          ...(place === "stephen" ? { state: { withStephen: chatId } } : {}),
           ...(place === "start" ? pageTransitionAs("chat-ask") : {}),
         });
       },
@@ -73,7 +75,7 @@ export const useNewChat = (
     opening || composer.busy
   );
   const send = (question: string, make?: ChatMake) => {
-    void ask(question, [], [], { make, restore: place === "start" });
+    void ask(question, [], [], { make, restore: boxed });
   };
   return {
     composer,

@@ -10,10 +10,9 @@ import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { AnswersPause } from "../answer-pause.tsx";
-import { failureText } from "../error-words.ts";
 import { DraftHead } from "./call-head.tsx";
 import { CardShell } from "./chat-card.tsx";
-import { FailureLine } from "./failure-line.tsx";
+import { FailureLine, unreadText } from "./failure-line.tsx";
 
 const styles = stylex.create({
   list: { display: "grid", gap: space["2"] },
@@ -110,7 +109,7 @@ export const RequestList = <T extends { id: string }>({
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   if (requests !== undefined && "refused" in requests) {
     // The chat's own requests, read by its person alone.
-    return <FailureLine>{failureText(requests.refused, "own")}</FailureLine>;
+    return <FailureLine>{unreadText(requests.refused)}</FailureLine>;
   }
   const shown = requests?.found.filter(({ id }) => !gone.has(id)) ?? [];
   if (shown.length === 0) {

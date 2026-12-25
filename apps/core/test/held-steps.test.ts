@@ -25,6 +25,7 @@ import {
   decidedNotes,
   decidedTurnEnded,
   model,
+  pausedReply,
   readResult,
   refusingCallsOf,
   restartObject,
@@ -775,8 +776,10 @@ describe("a step that held calls", setUpTime, () => {
   });
 
   it("answers a decision with the change from which its pages are sent it, which a restart never takes back, and goes on after it", async () => {
+    const cut = pausedReply(says("Never finished."), 0);
     const { person, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
+      cut.reply,
       says("Sent.")
     );
     const asked = await chat.ask("Send Ben the mail.");
@@ -800,8 +803,10 @@ describe("a step that held calls", setUpTime, () => {
       { timeout: 20_000, interval: 50 }
     );
     // The chat's object restarts, as an eviction or a deploy does, as the
-    // run that waited goes on.
+    // run that waited goes on: its answer is cut off, and asked for again.
+    await cut.reached;
     await restartObject(sessionOf(chat));
+    cut.release();
     const after = await waitsOf(person.api.chats, chat.chat.id);
     const answer = await endOf(chat, asked);
 

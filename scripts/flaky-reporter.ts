@@ -3,8 +3,11 @@
 // (GITHUB_STEP_SUMMARY). A retry keeps a flaky test from costing a whole
 // re-run of CI, which took a sixth of all pull request runs (October 2026,
 // GRA-1094); this keeps the flake in sight, so it is fixed rather than
-// retried for ever.
+// retried for ever, with why its first try failed, which nothing else in
+// the run says once a later one passed.
 import { appendFile } from "node:fs/promises";
+import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import type { Reporter } from "vite-plus/test/node";
 
@@ -19,6 +22,19 @@ export interface RetriedCase {
   diagnostic: () =>
     | { readonly flaky: boolean; readonly retryCount: number }
     | undefined;
+  /** Its errors are those of the tries that failed, also once one passed. */
+  result: () => {
+    readonly errors:
+      | readonly {
+          readonly message: string;
+          readonly diff?: string;
+          readonly stacks?: readonly {
+            readonly file: string;
+            readonly line: number;
+          }[];
+        }[]
+      | undefined;
+  };
 }
 
 /** A test that passed only when tried again. */
@@ -28,7 +44,23 @@ export interface Flake {
   readonly path: string;
   readonly name: string;
   readonly retries: number;
+  /** What its first try failed with, and where. */
+  readonly why: string;
 }
+
+/** What the first try of `testCase` failed with: its error, where, and the difference. */
+const whyOf = (testCase: RetriedCase): string => {
+  const error = testCase.result().errors?.[0];
+  if (error === undefined) {
+    return "no error kept";
+  }
+  const at = error.stacks?.[0];
+  const where =
+    at === undefined ? "" : ` (${path.basename(at.file)}:${at.line})`;
+  return stripVTControlCharacters(
+    [`${error.message}${where}`, error.diff ?? ""].join("\n").trimEnd()
+  );
+};
 
 /** `testCase` as a flake, if it passed only when tried again. */
 export const flakeOf = (testCase: RetriedCase): Flake | undefined => {
@@ -42,6 +74,7 @@ export const flakeOf = (testCase: RetriedCase): Flake | undefined => {
     path: testCase.module.moduleId,
     name: testCase.fullName,
     retries: diagnostic.retryCount,
+    why: whyOf(testCase),
   };
 };
 
@@ -56,7 +89,7 @@ export const annotationOf = (flake: Flake, root: string): string => {
     : flake.path;
   const tries = flake.retries === 1 ? "once" : `${flake.retries} times`;
   return `::warning file=${escapeData(file)},title=Flaky test::${escapeData(
-    `[${flake.project}] ${flake.name} passed only when tried again (${tries}). Fix it: a retry hides it.`
+    `[${flake.project}] ${flake.name} passed only when tried again (${tries}). Fix it: a retry hides it. The first try: ${flake.why}`
   )}\n`;
 };
 
