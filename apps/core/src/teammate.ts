@@ -710,17 +710,23 @@ export class Teammate extends CoreObject {
       if (body === book.body) {
         return;
       }
-      const typed =
-        says === null ||
-        this.#sql
-          .exec<Pick<Book, "body">>("select body from playbook_versions")
-          .toArray()
-          .some((each) => holds(each.body, says));
+      const typed = says === null || this.#everHeld(says);
       this.#saveBook(by, { teammateId, generation }, body, !typed);
       if (typed) {
         this.#interrupt();
       }
     });
+  }
+  /** Whether any playbook so far held `rule`: read one by one, as there may be many. */
+  #everHeld(rule: string): boolean {
+    for (const { body } of this.#sql.exec<Pick<Book, "body">>(
+      "select body from playbook_versions"
+    )) {
+      if (holds(body, rule)) {
+        return true;
+      }
+    }
+    return false;
   }
   /**
    * Keeps a fact about the one person `about` writes from, or forgets the one
@@ -789,27 +795,30 @@ export class Teammate extends CoreObject {
   }
   /**
    * What it keeps about one person, the oldest first, for `user`, who checks
-   * its replies: read with nothing awaited after the check of their right to
-   * it. An erasure hides at once what `cleanup` still has to delete: all of
-   * it with whom it is about, and with who said it what they did.
+   * its replies: their right to it is asked after it was read, and before
+   * whether that person was erased, which is no colleague's to learn. An
+   * erasure hides at once what `cleanup` still has to delete: all of it with
+   * whom it is about, and with who said it what they did.
    */
   async facts(
     user: string,
     { teammateId, about }: Input<"facts">
   ): Promise<string[]> {
     const hash = await emailHashOf(this.env, about);
-    const gone = await this.#gone(
-      ...this.#facts("contact_hash", hash).map(({ by }) => by)
-    );
-    await this.#allowed(
+    const kept = this.#facts("contact_hash", hash);
+    const { gone } = await live(
+      this.env,
+      user,
       { teammateId },
-      { author: null, participant: null, contact_hash: hash, workflow: null },
-      null
+      "review",
+      false,
+      {
+        parties: { author: null, participant: null, contact_hash: hash },
+        acting: false,
+        wrote: kept.map(({ by }) => by),
+      }
     );
-    await live(this.env, user, { teammateId }, "review");
-    return this.#facts("contact_hash", hash)
-      .filter(({ by }) => !gone.has(by))
-      .map(({ text }) => text);
+    return kept.filter(({ by }) => !gone.has(by)).map(({ text }) => text);
   }
   /** The facts of one person, the oldest first, or the one of an ID. */
   #facts(by: "contact_hash" | "id", value: string | null): Fact[] {

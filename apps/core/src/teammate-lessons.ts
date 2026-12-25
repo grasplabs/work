@@ -385,6 +385,16 @@ const withLabel = (playbook: string, says: string, old: string) => {
     replaces: whole,
   };
 };
+/** `playbook` without the item of a list that says `old` and nothing else, its mark included. Null where there is none, or not only one. */
+const withoutItem = (playbook: string, old: string) => {
+  const item = playbook
+    .split("\n")
+    .find((text) => listed(text) && text.replaceAll(marks, "") === old);
+  return item === undefined
+    ? null
+    : (inPlace(playbook, `${item}\n`, "") ??
+        inPlace(playbook, `\n${item}`, ""));
+};
 /** Whether `rule` leaves what `old` stands behind as it is. A part of such a line, or one it runs on into, never gives way, as its owner wouldn't see the label. The label goes only with all behind it, and one that guards only where somebody `spoke` of asking: "When it is about money." can't be told from a rule that says what to do. */
 const keepsLabel = (
   playbook: string,
@@ -459,6 +469,7 @@ export const toldTo = (
       (givesWay(playbook, replaces) &&
         keepsLabel(playbook, { rule: "", replaces }, true))
         ? (before ??
+          withoutItem(playbook, replaces) ??
           // What stands beside it in its line stays in that line.
           inPlace(playbook, `${replaces} `, "") ??
           inPlace(playbook, replaces, ""))

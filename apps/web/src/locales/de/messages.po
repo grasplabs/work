@@ -34431,7 +34431,7 @@ msgstr "Sie haben in drei privaten Chats um diesen Ablauf gebeten."
 
 #: src/chat/note-card.tsx
 msgid "You said: {quote}"
-msgstr "Sie sagten: {quote}"
+msgstr "Du hast gesagt: {quote}"
 
 #. {host} is the web address of the sign-in page, e.g. login.example.com.
 #: src/connections/connect-dialog.tsx
