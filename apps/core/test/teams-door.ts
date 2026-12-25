@@ -21,7 +21,8 @@ import { z } from "zod";
 
 import { channelThreadOf } from "../src/channel-threads.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
-import type { ChannelPlace } from "../src/channels/door.ts";
+import { channelResponse } from "../src/channels/door.ts";
+import type { ChannelHandoff, ChannelPlace } from "../src/channels/door.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
 import { channelLocales, say } from "../src/channels/words.ts";
 import { keepAudience } from "../src/chat-audiences.ts";
@@ -636,6 +637,34 @@ export const conversationTurn = async (
     messageId,
     ...(await turnIn(at.conversation, messageId, from)),
   };
+};
+
+/**
+ * Hands `activity`, signed as Teams would, to the door with `handoff` in
+ * the place of the person's conversation, and waits for what it does in
+ * the background.
+ */
+export const handTo = async (
+  activity: unknown,
+  handoff: ChannelHandoff
+): Promise<void> => {
+  const ctx = createExecutionContext();
+  await channelResponse(
+    new Request("https://acme.grasp.test/api/channels/teams", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${await signed()}`,
+      },
+      body: JSON.stringify(activity),
+    }),
+    env,
+    "teams",
+    "request-1",
+    ctx,
+    { handoff }
+  );
+  await waitOnExecutionContext(ctx);
 };
 
 /**

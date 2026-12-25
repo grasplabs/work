@@ -72,7 +72,7 @@ export interface FoundPages {
 const shortId = /^w[1-9]\d*$/u;
 
 /**
- * What the web searches of one answer found, in order, a page once for each
+ * What the web searches of one answer found and the pages it opened, in order, a page once for each
  * time. `replies` and `results` are that answer's alone: a model may use a
  * call's ID again in a later turn, and what that call found is no source of
  * this one. A result counts only after the one reply that called it; where an
@@ -94,7 +94,7 @@ const foundBy = (
         (each) => each.callId === callId
       );
       if (
-        tool !== "webSearch" ||
+        (tool !== "webSearch" && tool !== "openPage") ||
         result?.failed !== false ||
         others.length > 0 ||
         called.filter((each) => each === callId).length > 1 ||
