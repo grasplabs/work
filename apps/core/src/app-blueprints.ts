@@ -109,10 +109,8 @@ import {
 //   version (binding-approvals.ts). The App's permission to start it is
 //   a request that waits for an admin, as any other. Nothing is copied
 //   from another App or workflow, and no approval, grant or run written.
-// - The definition naming another workflow: its namespace and name are
-//   the new workflow's own, set before it is published, and publication
-//   refuses text naming anything else (`workflow.identity_mismatch`);
-//   what it binds resolves as any publication of the creator's would.
+// - The definition naming another workflow: a workflow/1 document names none,
+//   and what it binds resolves as any publication of the creator's would.
 // - The App's binding as a grant: it pins the version and nothing more
 //   (app-workflow-bindings.ts), and lands in the batch that creates the
 //   App, so the App is never seen without it.

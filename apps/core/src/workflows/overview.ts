@@ -37,7 +37,7 @@ import {
   resourceDecisionPending,
   stillOpen,
 } from "../decisions/decisions.ts";
-import { queuedRuns } from "./admission.ts";
+import { aiWaitsByRun } from "./admission.ts";
 import {
   listOf,
   runView,
@@ -65,7 +65,7 @@ import { goesOn, queuedRun, shownStatus, unended } from "./runs.ts";
 //
 // A run that goes on without a decision to wait for, while a step of it is
 // held for a working AI provider key (ai-waits.ts), shows as queued
-// (admission.ts, `queuedRuns`), with the provider and since when. The
+// (admission.ts, `aiWaitsByRun`), with the provider and since when. The
 // Running filter lists it: it goes on by itself, not a failure.
 //
 // The queries are written for a D1 without statistics (a fresh one never
@@ -153,7 +153,7 @@ const latestByWorkflow = async (
   db: Db,
   rows: readonly LatestRow[]
 ): Promise<Map<string, LatestRun>> => {
-  const queues = await queuedRuns(
+  const queues = await aiWaitsByRun(
     db,
     rows.flatMap(({ id, status, waits: waiting }) =>
       goesOn(status) && waiting !== 1 ? [id] : []
@@ -619,7 +619,7 @@ export const listAllRuns = async (
     answerableDecisions(env, db, by, waitingIds, now),
     // A run waiting for a decision says so; one that goes on otherwise
     // may be held for its AI provider.
-    queuedRuns(
+    aiWaitsByRun(
       db,
       found.flatMap((row) => (goesOn(row.status) ? [row.id] : []))
     ),

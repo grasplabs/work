@@ -32,6 +32,7 @@ import { standInBinding } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { configuredLimits } from "./quota-limits.ts";
+import { racingDb } from "./racing-db.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -175,8 +176,7 @@ describe("creating a workflow", () => {
     await expect(
       outcome(createWorkflowResource(env, ada, "Not Kebab"))
     ).resolves.toBe("workflow.resource_invalid");
-    // A deleted workflow's name stays its own: a new workflow given it
-    // would answer contracts the old one's callers named.
+    // A deleted workflow's name stays its own until an admin releases it.
     await deleteWorkflowResource(env, ada, created.id);
     await expect(outcome(createWorkflowResource(env, ada, name))).resolves.toBe(
       "workflow.name_taken"
@@ -1158,26 +1158,33 @@ describe("releasing a deleted workflow's name", () => {
       await deleteWorkflowResource(env, ada, workflow.id);
       return workflow;
     };
+    const releasing = async (
+      name: string,
+      first: () => unknown,
+      after: () => unknown
+    ) =>
+      await outcome(
+        releaseWorkflowName({ ...env, DB: racingDb(first, after) }, admin, name)
+      );
     // The binding goes between the miss and the count: the next try lands.
     const gone = await pinnedBy();
-    const recovered = await outcome(
-      releaseWorkflowName(env, admin, gone.name, {
-        recounting: async () => {
-          await bound(gone, "removed");
-        },
-      })
+    const recovered = await releasing(
+      gone.name,
+      () => null,
+      async () => {
+        await bound(gone, "removed");
+      }
     );
     // It goes before each count and comes back after: never settled.
     const flapping = await pinnedBy();
-    const busy = await outcome(
-      releaseWorkflowName(env, admin, flapping.name, {
-        recounting: async () => {
-          await bound(flapping, "removed");
-        },
-        recounted: async () => {
-          await bound(flapping, "active");
-        },
-      })
+    const busy = await releasing(
+      flapping.name,
+      async () => {
+        await bound(flapping, "active");
+      },
+      async () => {
+        await bound(flapping, "removed");
+      }
     );
     expect({
       recovered,
@@ -1203,8 +1210,7 @@ describe("releasing a deleted workflow's name", () => {
     await releaseWorkflowName(env, admin, first.name);
     const third = await createWorkflowResource(env, ada, first.name);
     const thirdOwn = await publish(ada, third.id, definitionOf());
-    // The contract keys an earlier holder's callers named never answer
-    // for a new holder's versions.
+    // So `workspace/<name>/<semver>` never names two workflows.
     expect(
       [secondOwn, thirdOwn].map((each) => each.contractVersion)
     ).toStrictEqual(["3.0.0", "4.0.0"]);
