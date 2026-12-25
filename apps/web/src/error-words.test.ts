@@ -20,7 +20,6 @@ import {
 import { eventSourceErrors } from "@grasp-os/shared/event-sources";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { hrErrors } from "@grasp-os/shared/hr";
-import { hearErrors } from "@grasp-os/shared/interview-hear";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import { memberErrors } from "@grasp-os/shared/members";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -249,6 +248,8 @@ const areaCodes: [string, string][] = [
     "skills.name_erased": true,
     "skills.not_in_team": true,
     "skills.name_taken": true,
+    "skills.lookup_unfit": true,
+    "skills.lookup_loose": true,
   }),
   ...personCodes(waitingErrors, {
     "waiting.invalid_verdict": false,
@@ -397,6 +398,7 @@ const settingsCodes: [string, string][] = [
     "teammate.file_limit": true,
     "teammate.excluded": true,
     "teammate.invalid": true,
+    "teammate.address_refused": true,
     "teammate.member_contact": true,
     "teammate.no_owner": true,
     "teammate.not_found": true,
@@ -404,6 +406,7 @@ const settingsCodes: [string, string][] = [
     "teammate.conflict": true,
     "teammate.paused": true,
     "teammate.outside_off": true,
+    "teammate.fact_limit": true,
     "teammate.routine_limit": true,
     "teammate.routine_changed": true,
     "teammate.changed": true,
@@ -491,15 +494,13 @@ const settingsCodes: [string, string][] = [
     "hr.invalid": false,
   }),
   ...personCodes(placeErrors, {
-    "place.not_found": true,
-    "place.not_connected": true,
-    "place.inactive": true,
-    "place.no_item": true,
-    "place.not_a_file": true,
-    "place.too_large": true,
-    "place.throttled": true,
-    "place.provider_failed": true,
-    "place.other_tenant": true,
+    "place.not_found": false,
+    "place.inactive": false,
+    "place.no_item": false,
+    "place.not_a_file": false,
+    "place.too_large": false,
+    "place.throttled": false,
+    "place.provider_failed": false,
     "place.invalid": false,
   }),
   ...personCodes(onboardingErrors, {
@@ -541,12 +542,6 @@ const settingsCodes: [string, string][] = [
     "transcription.expired": true,
     "transcription.unavailable": true,
     "transcription.failed": true,
-  }),
-  ...personCodes(hearErrors, {
-    "hear.invalid": false,
-    "hear.limited": true,
-    "hear.unavailable": true,
-    "hear.failed": true,
   }),
   ...personCodes(homePreferencesErrors, {
     "home.invalid_preferences": true,

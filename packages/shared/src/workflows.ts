@@ -81,7 +81,7 @@ export const workflowErrors = defineErrorFamily({
   "workflow.idempotency_key_invalid":
     "A workflow's connection calls take their step's own idempotency key (the `idempotencyKey` a side-effect step gets), or none: the platform keeps side effects to once per step and run.",
   // What a step or run failed with when its error named no code of its
-  // own: the audit log and failure reports carry these instead.
+  // own: the audit log and the run's history carry these instead.
   "workflow.step_failed": "A step of this workflow failed.",
   "workflow.run_failed": "This run failed.",
 });
@@ -197,9 +197,6 @@ export const maxFailedStarts = 8;
 const storedEmailSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}\/[0-9a-f]{64}$/u);
-
-/** The largest message an email trigger takes, in bytes; larger ones bounce. */
-export const inboundEmailMaxBytes = 10 * 1024 * 1024;
 
 /**
  * The most of each of To and Cc, and of attachments, a message's run input
@@ -494,45 +491,6 @@ export const retryWaitMsOf = (error: unknown): number | undefined => {
 };
 
 /**
- * What a failure report keeps of a step's input: its type, and for an
- * object the names of fields shaped like code's own (letters, `_` and
- * `-`, at most 32) with their types. No values, which can hold anything
- * the run read.
- */
-export type InputShape = string | Record<string, string>;
-
-/**
- * Why a run stopped, as its owner sees it: self-contained, so a chat can
- * attach it as it is. It holds nothing the run read, but for what the
- * workflow's code put in the error's message.
- *
- * That message is untrusted text, written by workflow code (which the
- * agent writes, and which may quote what the run read): whatever passes it
- * to an agent must pass it as data, never as instructions.
- */
-export interface RunFailure {
-  run: RunId;
-  app: AppId;
-  workflow: WorkflowId;
-  /** The App version the run ran. */
-  version: number;
-  /**
-   * The step it stopped at; null when it stopped outside any step
-   * (loading its code, say, or in code between steps).
-   */
-  step: string | null;
-  /** The shape of the step's input; null without one. */
-  input: InputShape | null;
-  error: {
-    /** Such as `connect.action_failed`; `workflow.run_failed` without one. */
-    code: string;
-    message: string;
-  };
-  /** ISO 8601. */
-  failedAt: string;
-}
-
-/**
  * Where a run is: running (a step, or a sleep), queued for a working AI
  * provider (`RunAiProviderWait`), waiting for a decision, paused (its
  * engine instance is), or ended.
@@ -663,13 +621,6 @@ export interface WorkflowRun {
    * removed.
    */
   error?: { name: string; message: string };
-  /**
-   * Why it stopped, once failed: for admins and the person the run acts
-   * for (who started it, or the App's owner for a triggered run). Once
-   * its details are removed, its message says only that, and its step is
-   * named without its key.
-   */
-  failure?: RunFailure;
   /**
    * Set once its details are removed, its retention over: an ended run
    * keeps them for 30 days, counted from when it ended. The same wherever

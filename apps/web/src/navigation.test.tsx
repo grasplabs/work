@@ -23,7 +23,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { activeChat, setActiveChat } from "./chat/active-chat.ts";
 import { CoreConnection } from "./core-connection.ts";
 import { loadFromCore } from "./load-from-core.tsx";
-import { keepNoFailedPreload, navigation, readAheadFor } from "./navigation.ts";
+import {
+  keepNoFailedPreload,
+  navigation,
+  readAheadFor,
+  startPagesAtTheirTop,
+} from "./navigation.ts";
 import { Route as appsRoute } from "./routes/_shell.apps.index.tsx";
 import { Route as connectMicrosoftRoute } from "./routes/_shell.connect-microsoft.tsx";
 import { Route as inboxRoute } from "./routes/_shell.inbox.tsx";
@@ -252,7 +257,8 @@ const shown = async ({
     getParentRoute: () => shell,
     path: "/log",
     loader: () => ({ log: { read: readLog() } }),
-    component: () => <p>Log</p>,
+    // It scrolls in a box of its own, as Home does.
+    component: () => <p data-scrolls-page>Log</p>,
   });
   const pages = [
     placed(appsRoute, "/apps/", shell),
@@ -277,6 +283,7 @@ const shown = async ({
     ...navigation(),
   });
   keepNoFailedPreload(router);
+  startPagesAtTheirTop(router, "body");
   // The pages' code first, as the app asks for it at once (app-routes.tsx):
   // pointing at a link then starts its read without waiting for its code.
   await Promise.all(
@@ -365,6 +372,21 @@ const openApps = async (): Promise<void> => {
   });
 };
 
+/** Scrolls `element` down to `to`, as a person does. */
+const scrolled = (element: Element, to: number): void => {
+  element.scrollTop = to;
+  element.dispatchEvent(new Event("scroll"));
+};
+
+/** The box of its own that a page scrolls in. */
+const box = (): Element => {
+  const found = document.querySelector("[data-scrolls-page]");
+  if (found === null) {
+    throw new TypeError("No box of its own");
+  }
+  return found;
+};
+
 /** Takes the page away. */
 const unmounted = (): void => {
   act(() => {
@@ -390,6 +412,79 @@ describe("going from page to page", () => {
     });
     await openApps();
     expect(asked).toStrictEqual(["apps.overview"]);
+  });
+
+  it("starts a page at its top, and leaves it where somebody reads while it is read again", async () => {
+    const { router } = await shown();
+    const toTop = vi.spyOn(Element.prototype, "scrollTo");
+    await act(async () => {
+      await router.navigate({ to: "/settings/audit" });
+    });
+    await settled();
+    const opened = toTop.mock.calls.length;
+    await act(async () => {
+      await router.invalidate({ sync: true });
+    });
+    await settled();
+    const reread = toTop.mock.calls.length;
+    await act(async () => {
+      await router.navigate({ to: "/workflows/runs" });
+    });
+    await settled();
+    expect(opened).toBe(1);
+    expect(reread).toBe(opened);
+    expect(toTop).toHaveBeenCalledTimes(2);
+  });
+
+  it("stands where somebody left a page when they go back to it, and moves nothing beside it", async () => {
+    const { router } = await shown();
+    const beside = document.querySelector("nav");
+    if (beside === null) {
+      throw new TypeError("No sidebar");
+    }
+    scrolled(document.body, 300);
+    scrolled(beside, 40);
+    await act(async () => {
+      await router.navigate({ to: "/settings/audit" });
+    });
+    await settled();
+    const opened = document.body.scrollTop;
+    scrolled(beside, 120);
+    await act(async () => {
+      router.history.back();
+      await router.load();
+    });
+    await settled();
+    expect({
+      opened,
+      back: document.body.scrollTop,
+      beside: beside.scrollTop,
+    }).toStrictEqual({ opened: 0, back: 300, beside: 120 });
+  });
+
+  it("stands where somebody left a page that scrolls in a box of its own", async () => {
+    const { router } = await shown();
+    const opened = async (to: "/log" | "/settings/audit"): Promise<void> => {
+      await act(async () => {
+        await router.navigate({ href: to });
+      });
+      await settled();
+    };
+    await opened("/log");
+    scrolled(box(), 300);
+    await opened("/settings/audit");
+    await act(async () => {
+      router.history.back();
+      await router.load();
+    });
+    await settled();
+    const back = box().scrollTop;
+    await opened("/settings/audit");
+    await opened("/log");
+    expect({ back, anew: box().scrollTop }).toStrictEqual({
+      back: 300,
+      anew: 0,
+    });
   });
 
   it("reads a page again on the click when its read didn't load as its link was pointed at", async () => {

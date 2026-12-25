@@ -17,7 +17,9 @@ import {
   returnedOf,
   says,
   toolResults,
+  toldAllowed,
   toolStep,
+  turnEnded,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { followedChat } from "./chat-follow.ts";
@@ -161,6 +163,7 @@ describe("an App's chat in Plan mode", { timeout: 120_000 }, () => {
           "connectionsDescribe",
           "connectionsList",
           "connectionsSearch",
+          "readAlone",
           "readDocs",
           "readFile",
           "searchBrain",
@@ -219,6 +222,42 @@ describe("an App's chat in Plan mode", { timeout: 120_000 }, () => {
       question: [{ text: "Plan a kanban board.", planMode: true }],
       plans: [{ ...plan, call: true }],
       draft: { revision: 0, changed: [] },
+    });
+  });
+
+  it("still only plans as it goes on by itself once its person allowed what it asked for", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await builder.api.apps.create({ name: `Board ${unique()}` });
+    const chats = await personalChatsOf(
+      builder.userId,
+      says("I asked for your mail."),
+      toolStep("writeFile", { app: app.id, files: change }),
+      says("I may only plan.")
+    );
+    const chat = await startedChat(builder, "App changes");
+    await askIn(chats.stub, chat.id, {
+      text: "Plan a kanban board.",
+      model,
+      about: { kind: "app", id: app.id },
+      planMode: true,
+    });
+    await toldAllowed(chats.stub, chat.id, builder.userId);
+    await turnEnded({ ...chats, chat });
+
+    const [wrote] = await toolResults(chats.stub, chat.id);
+    const draft = await builder.api.drafts.get({ kind: "app", id: app.id });
+    expect({
+      requests: chats.provider.requests.length,
+      wrote: { tool: wrote?.tool, refused: wrote?.isError },
+      offered: toolNamesIn(chats.provider.requests[1]?.body).includes(
+        "writeFile"
+      ),
+      changed: draft.changed,
+    }).toStrictEqual({
+      requests: 3,
+      wrote: { tool: "writeFile", refused: true },
+      offered: false,
+      changed: [],
     });
   });
 

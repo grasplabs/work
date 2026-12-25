@@ -27,7 +27,6 @@ import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
-import { runClockTasks } from "@grasp-os/workerflow/clock";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { and, eq, sql } from "drizzle-orm";
@@ -35,6 +34,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeEach } from "vite-plus/test";
 import { z } from "zod";
 
+import { runClockTasks } from "../../../packages/workerflow/test/clock-tasks.ts";
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { clockTasks, report } from "../src/clock.ts";
 import { keyRow, serverColumns } from "../src/connector-providers.ts";

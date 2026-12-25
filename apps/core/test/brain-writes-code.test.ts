@@ -1455,6 +1455,10 @@ describe("an App's memories go with its data", setUpTime, () => {
       ],
     ]);
     await withStoreEnv(app, { DB: db }, async () => {
+      // While tests keep local workerd busy, its clock for timers stands
+      // still until a timer runs. The 30 s it gives the store's reset would
+      // count from then, and be over at the first timer below.
+      await scheduler.wait(1);
       const resetting = resetAppData(env, admin, app.app, "Accounts");
       const reading = async () => {
         await vi.waitUntil(() => gate.erased, { timeout: 10_000 });
