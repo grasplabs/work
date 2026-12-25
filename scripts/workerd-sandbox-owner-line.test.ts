@@ -12,14 +12,13 @@ import { Socket } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
-  callIdHeader,
-  cpuHeader,
-  deadlineHeader,
-  nativeWorkerd,
-  ownerHeader,
-  startSandboxSupervisor,
-  waitHeader,
-} from "./workerd-sandbox.ts";
+  sandboxCallIdHeader,
+  sandboxCpuHeader,
+  sandboxDeadlineHeader,
+  sandboxOwnerHeader,
+  sandboxWaitHeader,
+} from "../apps/core/src/sandbox-headers.ts";
+import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { cleanUp } from "./workerd-test-server.ts";
 
@@ -58,11 +57,11 @@ describe("an owner's line on the on-prem sandbox", () => {
         upgrade: "websocket",
         "sec-websocket-version": "13",
         "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
-        [deadlineHeader]: "60000",
-        [cpuHeader]: "5000",
-        [waitHeader]: String(waitMs),
-        [callIdHeader]: crypto.randomUUID(),
-        [ownerHeader]: owner,
+        [sandboxDeadlineHeader]: "60000",
+        [sandboxCpuHeader]: "5000",
+        [sandboxWaitHeader]: String(waitMs),
+        [sandboxCallIdHeader]: crypto.randomUUID(),
+        [sandboxOwnerHeader]: owner,
       },
     });
     // A caller that leaves ends its own request: nothing hears of it.

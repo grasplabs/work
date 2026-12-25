@@ -157,12 +157,14 @@ export const targetClient = async (
 };
 
 /**
- * The release every Worker of `client` runs, as the deployer last made it
- * live; null when they don't run one release (none deployed yet, or a
- * deploy stopped between them).
+ * The one release every one of a client's `workers` runs, as the deployer
+ * last made it live; null when they don't run one release (none deployed
+ * yet, or a deploy stopped between them).
  */
-export const runningRelease = (client: TargetClient): string | null => {
-  const onReleases = new Set(client.workers.map(({ releaseId }) => releaseId));
+export const oneRelease = (
+  workers: readonly { releaseId: string | null }[]
+): string | null => {
+  const onReleases = new Set(workers.map(({ releaseId }) => releaseId));
   const [release = null] = onReleases.size === 1 ? onReleases : [];
   return release;
 };

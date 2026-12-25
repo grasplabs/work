@@ -157,7 +157,7 @@ const workflowName = (of: SpendingWorkflow, i18n: I18n): string => {
  * the tiny call that tests a key as it is connected. Drawn, it would be a
  * rising line over an axis of $0.00s.
  */
-const centMin = 0.005;
+const centMin = 0.01;
 
 /** Less than this many dollars is nothing left over: sums of floats round. */
 const leftOverMin = 0.0001;
