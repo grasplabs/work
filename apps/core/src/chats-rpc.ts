@@ -4,6 +4,7 @@ import {
   chatHeldDecisionSchema,
   chatMentionsSchema,
   chatListOptionsSchema,
+  subjectChatsOptionsSchema,
   chatModes,
   chatReactionMax,
   chatStartSchema,
@@ -21,6 +22,7 @@ import type {
   ChatFileInput,
   ChatHistoryPage,
   ChatListOptions,
+  SubjectChatsOptions,
   ChatQuestion,
   ChatRating,
   ChatSearchHit,
@@ -65,7 +67,7 @@ import {
   mentionsOf,
 } from "./chat-mentions.ts";
 import { builtSubject } from "./chat-subjects.ts";
-import { chatTeammate } from "./chat-teammate.ts";
+import { mayChatWith } from "./chat-teammate.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
@@ -573,11 +575,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    */
   async listForSubject(
     subject: ChatAbout,
-    options?: ChatListOptions
+    options?: SubjectChatsOptions
   ): Promise<ChatSummary[]> {
     return await withPerson(this.#check, async (person) => {
       const about = chatAboutSchema.safeParse(subject);
-      const asked = chatListOptionsSchema.safeParse(options ?? {});
+      const asked = subjectChatsOptionsSchema.safeParse(options ?? {});
       if (!about.success || !asked.success) {
         throw agentErrors.create("agent.invalid_request");
       }
@@ -600,7 +602,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    */
   async #aboutOf(person: Identity, named: ChatAbout): Promise<ChatAbout> {
     if (named.kind === "teammate") {
-      await chatTeammate(this.#env, person.userId, named.id);
+      await mayChatWith(this.#env, person.userId, named.id);
       return named;
     }
     const { kind, id } = await builtSubject(this.#env, person, named);

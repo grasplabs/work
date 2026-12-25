@@ -1,4 +1,6 @@
-import type { Profile } from "@grasp-os/shared/teammates";
+import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
+import { nameTrouble } from "@grasp-os/shared/soul-names";
+import type { Profile, Suggested } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
 import type { Making } from "@grasp-os/souls/making";
@@ -18,47 +20,62 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 
 import { ChatBar, chatPill } from "../chat/chat-bar.tsx";
 import { boxOf, chatColumn, Foot, Standing } from "../chat/chat-body.tsx";
 import { chatLink } from "../chat/chat-link.ts";
-import type { Said } from "../chat/chat-soul.ts";
 import { starting } from "../chat/chat-starts.ts";
 import { Composer } from "../chat/composer.tsx";
 import { keepDraft } from "../chat/drafts.ts";
 import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
+import type { Said } from "../chat/made-talk.tsx";
+import { readingStyles } from "../chat/reading.stylex.ts";
+import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
+import { keepRead } from "../frame/frame-read.ts";
 import { resolvedTheme } from "../frame/theme.ts";
+import { loadFromCore } from "../load-from-core.tsx";
 import { loadDrawing, usePlain } from "../souls/drawing.ts";
-import { SoulHead } from "../souls/soul-head.tsx";
+import { PillHead } from "../souls/pill-head.tsx";
 import { useCoreAction } from "../use-core-action.ts";
+import { useKeepAlive } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
-import { flyUp, flyWords } from "./flying-words.ts";
-import { useJobs } from "./jobs.ts";
-import type { Job } from "./jobs.ts";
+import { flyUp } from "./go-up.ts";
 import { keep, keptAs, useKept } from "./kept.ts";
 import { lookFrom } from "./look.ts";
 import { page as pageStyles } from "./page-styles.ts";
 import { Failed } from "./parts.tsx";
+import { readyPlace } from "./ready.ts";
 import { tellDesks } from "./sync.ts";
+import { ALL } from "./told.ts";
+import type { Told } from "./told.ts";
 import type { Whom } from "./whom.ts";
 
 // Making a Soul: a chat like any other. Only its name is asked, and then a few
 // things are said with Stephen. In the room over what is said it gets dark, and
-// he has a small light on his hand: every answer flies into it and it grows,
-// until the Soul is born out of it and it is day. It says hello, goes up to its
-// place over the chat, and the chat goes on as its own (chat/chat-page.tsx),
-// with everything where it stood. Nobody fills in anything or picks a look.
+// he has a small light on his hand: it grows with every answer,
+// until the Soul is born out of it and it is day. What was said until then
+// fades, as nobody needs it any more. The Soul says hello, goes up to its place
+// over the chat, and its words go up to the top with it: from there on it is
+// its own chat (chat/chat-page.tsx). Nobody fills in anything or picks a look.
 
 const clears = stylex.keyframes({
   from: { opacity: 0, filter: "blur(4px)" },
   to: { opacity: 1, filter: "blur(0)" },
 });
+/** From no height at all, and without the room over it. */
+const opens = stylex.keyframes({
+  from: {
+    gridTemplateRows: "0fr",
+    marginBlockStart: `calc(-1 * ${space["3"]})`,
+  },
+  to: { gridTemplateRows: "1fr", marginBlockStart: 0 },
+});
 const arrives = stylex.keyframes({
-  "0%": { transform: "scale(0.7)" },
-  "45%": { transform: "scale(1.22, 1.1)" },
+  "0%": { transform: "none" },
+  "40%": { transform: "scale(1.12, 1.06)" },
   "100%": { transform: "none" },
 });
 const breathes = stylex.keyframes({
@@ -68,6 +85,9 @@ const breathes = stylex.keyframes({
 
 /** So long it takes to get dark, in ms. */
 const DUSK = 900;
+
+/** So long after they begin to go the chat takes their place, in ms. */
+const GOES = 700;
 
 /** A phone with its keyboard open: what is asked keeps its place there. */
 const low = "@container chat-page (height < 36rem)";
@@ -91,6 +111,10 @@ const styles = stylex.create({
     colorScheme: "dark",
     "--damsko-background": "#110f33",
     "--damsko-card": "#1a1842",
+    "--damsko-muted-foreground": "#a9a6cf",
+    // The send button while there is nothing to send.
+    "--damsko-mint-deep": "#cfcaf5",
+    "--damsko-bubble-tinted": "#2d2a63",
     "--damsko-primary": "#f0ecff",
     "--damsko-primary-hover": "#fff",
     "--damsko-primary-disabled": "rgb(240 236 255 / 14%)",
@@ -112,15 +136,15 @@ const styles = stylex.create({
   there: { opacity: 1 },
   // On its way up it passes in front of everything.
   over: { zIndex: 2 },
-  // Whoever plays has the upper half; what was said longer ago is gone under them.
+  // Whoever plays stands small over it, and it goes on under them as any chat does under its bar.
   talk: {
     position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
-    marginBlockStart: { default: "54cqh", [low]: "44cqh" },
-    maskImage: `linear-gradient(transparent, black ${space["6"]})`,
+    marginBlockStart: "35cqh",
+    maskImage: `linear-gradient(transparent, black ${space["12"]})`,
     transitionProperty: "margin-block-start",
     transitionDuration: { default: "700ms", [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
@@ -128,8 +152,14 @@ const styles = stylex.create({
   // Once nobody plays there any more, what was said before is there again.
   whole: {
     marginBlockStart: 0,
-    transitionDelay: { default: "1000ms", [media.reducedMotion]: "0s" },
+    transitionDelay: { default: `${GOES}ms`, [media.reducedMotion]: "0s" },
   },
+  said: {
+    transitionProperty: "opacity",
+    transitionDuration: { default: "450ms", [media.reducedMotion]: "0s" },
+    transitionTimingFunction: "ease-in-out",
+  },
+  gone: { opacity: 0 },
   foot: { position: "relative" },
   box: { maxWidth: "none" },
   word: (delay: string) => ({
@@ -148,6 +178,18 @@ const styles = stylex.create({
     scrollbarWidth: "none",
   },
   offer: { flexShrink: 0 },
+  // They come later than the question over them: what was said glides up for them, and never jumps.
+  glides: (delay: string) => ({
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateRows: "1fr",
+    animationName: { default: opens, [media.reducedMotion]: "none" },
+    animationDuration: duration.open,
+    animationTimingFunction: duration.ease,
+    animationFillMode: "backwards",
+    animationDelay: delay,
+  }),
+  opening: { minHeight: 0, overflowY: "hidden" },
   pill: {
     cursor: "default",
     backgroundColor: colors.card,
@@ -155,6 +197,7 @@ const styles = stylex.create({
     transitionDuration: duration.popup,
   },
   head: {
+    position: "relative",
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
@@ -167,6 +210,9 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
+  // It lies ready under the light, so that it is there in the very moment it comes.
+  waits: { position: "absolute", opacity: 0 },
+  comes: { opacity: 1 },
   arrives: {
     animationName: { default: arrives, [media.reducedMotion]: "none" },
     animationDuration: "420ms",
@@ -188,10 +234,18 @@ const styles = stylex.create({
     animationIterationCount: "infinite",
     animationTimingFunction: "ease-in-out",
   }),
+  // By day white wouldn't be seen.
+  sun: {
+    backgroundImage:
+      "radial-gradient(closest-side, #ffd77a 0 34%, #ffc14d 52%, rgb(255 176 64 / 35%) 72%, transparent)",
+  },
 });
 
 /** One word more is there after so long, in ms: as fast as somebody listens. */
 const PACE = 70;
+
+/** So long `line` takes to say, in ms. */
+const spokenIn = (line: string): number => line.split(" ").length * PACE;
 
 /** What is said: word by word for the eye, at once for who listens. */
 const Says = ({ children: text }: { children: string }) => (
@@ -207,17 +261,7 @@ const Says = ({ children: text }: { children: string }) => (
   </>
 );
 
-/** What was said so far. */
-interface Told {
-  /** Its name, what it does, how that is done, and when it asks: as far as they are known. */
-  answers: readonly string[];
-  /** The job it has; none of these where somebody said another in their own words. */
-  starter: Job["starter"] | undefined;
-  /** Core makes it once by this, however often it is asked, and its look comes from it. */
-  key: string;
-}
-/** So many things are asked. */
-const ALL = 4;
+const lookOf = ({ key, look }: Told): Look => look ?? lookFrom(key);
 
 const loadFilm = async () => {
   const [drawing, { mountMaking }] = await Promise.all([
@@ -249,8 +293,11 @@ const stands = async (
   }
 };
 
-/** So long whoever is born waits for a film that isn't there yet, in ms. */
+/** So long whoever is born waits for a film that isn't there yet, or stands still, in ms. */
 const WAITS = 3000;
+
+/** So long a birth may take, in ms, with all that was asked for before it: 14 s, and as much for a slow machine. */
+const LONGEST = 25_000;
 
 /** The film, and where it plays: nothing where it couldn't be loaded, and the words go on without. */
 const useFilm = (you: string) => {
@@ -337,13 +384,25 @@ const useFilm = (you: string) => {
   return { host, film, there, night, reduced, ends, ready };
 };
 
-/** So long somebody who was just born stays to be looked at, after hello, in ms. */
-const STAYS = 3400;
+/** So long Stephen says nothing after an answer, in ms. */
+const GROWS = 900;
 
-/** What a chat of its own begins with, for who made it: everything that was said, and what they were writing. */
+/** So long after that he waits for a question that fits what was said, in ms: then he asks the one he asks everybody. */
+const THINKS = 2500;
+
+/** So many of its first answers must be known for a question to be made of them: its name, and what it does. */
+const KNOWN = 2;
+
+/** So long somebody who was just born stays to be looked at, after hello, in ms. */
+const STAYS = 2600;
+
+/** So long what was said until then takes to go, in ms. */
+const FADES = 500;
+
+/** The chat of its own, with what they were writing. */
 const useOwnChat = (you: string) => {
   const navigate = useNavigate();
-  return async (soul: Profile, said: readonly Said[], text: string) => {
+  return async (soul: Profile, text: string) => {
     const chatId = crypto.randomUUID();
     starting(chatId, {
       key: crypto.randomUUID(),
@@ -356,65 +415,95 @@ const useOwnChat = (you: string) => {
     await navigate({
       ...chatLink(chatId),
       replace: true,
-      state: { chatWith: { chatId, soul, said } },
+      state: { chatWith: { chatId, soul } },
     });
   };
 };
 
+/** What they said to the question after `nth` answers, with that question where it was one of its own, as it says little without: "both". Else `usual`. */
+const answered = (
+  { answers, fitting }: Told,
+  nth: number,
+  usual: string
+): string => {
+  const question = fitting?.[nth]?.question;
+  return question === undefined ? usual : `${question} ${answers[nth] ?? ""}`;
+};
+
 const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const core = useCore();
-  /** The whole page, which the words fly over. */
   const page = useRef<HTMLDivElement>(null);
-  /** What the person said last, as it stands there. */
-  const own = useRef<HTMLDivElement>(null);
-  const jobs = useJobs();
   const { failure, run } = useCoreAction();
   const { host, film, there, night, reduced, ends, ready } = useFilm(you);
-  const place = `new ${owner.userId}`;
+  /** One they took as it is comes before one they are making themselves, which stays for later. */
+  // oxlint-disable-next-line react/hook-use-state -- where it is kept stays the same until it is there
+  const [place] = useState(() =>
+    keptAs(core, readyPlace(owner.userId)) === undefined
+      ? `new ${owner.userId}`
+      : readyPlace(owner.userId)
+  );
   const [kept, setKept] = useKept<Told>(place);
   const [told, setTold] = useState<Told>(
-    () => kept ?? { answers: [], starter: undefined, key: crypto.randomUUID() }
+    () => kept ?? { answers: [], key: crypto.randomUUID() }
   );
   const [made, setMade] = useState<Profile>();
+  /** What it does, for its first words. */
+  const [job, setJob] = useState<string | null>(null);
   const [phase, setPhase] = useState<
-    "asks" | "hears" | "here" | "lives" | "makes" | "up"
+    "asks" | "fades" | "hears" | "here" | "lives" | "makes" | "up"
   >(told.answers.length === ALL ? "makes" : "asks");
   /** It was born: the night is over. */
   const [day, setDay] = useState(false);
-  const design = designOf(lookFrom(told.key));
-  const setup = ({ answers, starter, key }: Told) => {
+  const design = designOf(lookOf(told));
+  // Core takes a while to write how it will work, and a connection that died
+  // without a word would never answer.
+  useKeepAlive(
+    told.answers.length === ALL && made === undefined && phase !== "asks"
+  );
+  const setup = (all: Told) => {
+    const { answers, ready: taken, key } = all;
     const [name = "", what = "", way = "", when = ""] = answers;
-    const job = jobs.find((each) => each.starter === starter);
     return {
       name,
-      role: job?.role ?? lineIn(what, 120),
-      ...lookFrom(key),
+      role: taken?.role ?? lineIn(what, 120),
+      ...lookOf(all),
       variant: null,
-      starter: starter ?? "answers",
+      starter: taken?.starter ?? "answers",
       playbook: [
-        job?.playbook ?? what,
-        t`How we do it: ${way}`,
-        t`Ask me first: ${when}`,
+        what,
+        answered(all, 2, t`How we do it: ${way}`),
+        answered(all, 3, t`Ask me first: ${when}`),
       ].join("\n"),
       outsideMail: "review" as const,
+      fromAnswers:
+        taken === undefined ? ("typed" as const) : ("picked" as const),
+      ...(taken === undefined
+        ? {}
+        : { locale: interviewLocaleSchema.safeParse(i18n.locale).data }),
       key,
       ...(owner.userId === you ? {} : { ownerId: owner.userId }),
     };
   };
   /** Core has it from here on, also where nobody stays to see it born. */
   const create = async (all: Told) => {
+    if (all.ready !== undefined) {
+      // Its card, pressed again before core answers, is this one: also as it is tried again.
+      keep(core, place, all, true);
+    }
     const soul = await run(
       async (session) => await session.teammates.create(setup(all)),
       undefined,
       { repeatable: true }
     );
+    // What they said themselves is kept until there is a Soul of it. One that
+    // is ready made is a press away: it never comes back in place of a new
+    // one. Another may have been begun meanwhile, where they left and came back.
+    const done = soul !== undefined || all.ready !== undefined;
+    if (done && keptAs(core, place) === all) {
+      keep(core, place);
+    }
     if (soul !== undefined) {
-      // Another may have been begun meanwhile, where they left and came back.
-      const now = keptAs(core, place);
-      if (now === all) {
-        keep(core, place);
-      }
       void tellDesks();
     }
     return soul;
@@ -427,66 +516,75 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       return;
     }
     setMade(soul);
-    const scene = await ready();
+    // Its chat opens with the same words: they are known before it speaks.
+    const starts = soulStart(soul.teammateId);
+    const [start, scene] = await Promise.all([starts.read(core), ready()]);
+    keepRead(core, starts, start);
+    setJob(startIn(start)?.job ?? null);
     if (scene !== null) {
       let over = false;
-      await scene.name(soul.name);
-      await Promise.race([
-        scene.born(design, resolvedTheme(you) === "dark"),
-        stands(
-          scene,
-          () => over,
-          () => {
-            setDay(true);
-          }
-        ),
-      ]);
+      const birth = async () => {
+        await scene.name(soul.name);
+        await Promise.race([
+          scene.born(design, resolvedTheme(you) === "dark"),
+          stands(
+            scene,
+            () => over,
+            () => {
+              setDay(true);
+            }
+          ),
+        ]);
+        return true;
+      };
+      const seen = await Promise.race([birth(), after(LONGEST)]);
       over = true;
+      if (seen !== true) {
+        // The Soul is there, whatever became of the film: nobody waits for that.
+        ends();
+      }
     }
     setDay(true);
+    if (!reduced) {
+      setPhase("fades");
+      await after(FADES);
+    }
     setPhase("lives");
   };
   const make = async (all: Told, creating = create(all)) => {
     setPhase("makes");
     await bear(creating);
   };
-  /** The words of `answer` fly from where they stand into the light, which knows them. */
-  const fly = async (answer: string) => {
-    const scene = film.current;
-    const from = own.current?.querySelector<HTMLElement>(
-      "[data-slot=bubble-content]"
-    );
-    if (scene === null || page.current === null || !from || reduced) {
-      return;
-    }
-    try {
-      const flight = flyWords(page.current, from, answer, {
-        light: () => scene.places()?.light,
-        landed: () => {
-          scene.key();
-        },
-      });
-      scene.listen(false);
-      await Promise.all([scene.take(flight.box, answer), flight.done]);
-    } catch {
-      // It was said, whether or not anybody saw it fly.
-    }
-  };
-  const tell = async (answer: string, starter: Told["starter"]) => {
-    const next = { ...told, starter, answers: [...told.answers, answer] };
+  /** Called once it is known whether a question fits what was said. */
+  const thought = useRef(nothing);
+  const tell = async (answer: string) => {
+    const next = { ...told, answers: [...told.answers, answer] };
+    const thinks = Promise.withResolvers<null>();
+    thought.current = () => {
+      thinks.resolve(null);
+    };
     flushSync(() => {
       setPhase("hears");
       setTold(next);
       setKept(next);
     });
-    // Whoever leaves while the last words fly has their Soul all the same.
+    // Whoever leaves while it still grows has their Soul all the same.
     const creating = next.answers.length === ALL ? create(next) : undefined;
-    await fly(answer);
+    const scene = film.current;
     const known = next.answers.length - 1;
+    scene?.listen(false);
+    scene?.hears();
     if (known === 1 || known === 2 || known === 3) {
-      void film.current?.grow(known, design);
+      void scene?.grow(known, design);
+    }
+    // It is looked at for a moment, before anything more is said.
+    if (scene !== null && !reduced) {
+      await after(GROWS);
     }
     if (creating === undefined) {
+      if (next.answers.length >= KNOWN) {
+        await Promise.race([thinks.promise, after(THINKS)]);
+      }
       setPhase("asks");
     } else {
       await make(next, creating);
@@ -509,12 +607,14 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       resume();
     }
   }, [there]);
-  // They left before core had answered. It makes one Soul by a key, so it is
-  // asked again, once there is a film for it to be born in.
+  // One that is ready made, or one they left before core had answered: core
+  // makes one Soul by a key, however often it is asked. It is asked at once,
+  // so that whoever leaves again has their Soul all the same.
   const goOn = useEffectEvent(async (left: () => boolean) => {
+    const creating = create(told);
     await ready();
     if (!left()) {
-      await bear(create(told));
+      await bear(creating);
     }
   });
   const unborn = useEffectEvent(() => phase === "makes");
@@ -533,54 +633,69 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   const forget = () => {
     setKept(undefined);
   };
+  /** What fits what was said so far. */
+  const fits = (next: NonNullable<Told["fitting"]>[number]) => {
+    const all = {
+      ...told,
+      fitting: { ...told.fitting, [told.answers.length]: next },
+    };
+    setTold(all);
+    setKept(all);
+  };
   /** Up into its place over the chat, where its head is from then on. */
   const goUp = async (head: HTMLElement | null) => {
-    const places = film.current?.places();
+    const scene = film.current;
     setPhase("up");
-    if (places?.soul !== undefined && host.current && head && !reduced) {
+    if (scene !== null && host.current && head && !reduced) {
       try {
-        await flyUp(
-          host.current,
-          places.soul,
-          places.stephen,
-          head.getBoundingClientRect()
-        );
+        // Only its head goes up: that is all of it that stands there. In a
+        // tab nobody looks at there are no frames, and it is there without.
+        const home = await Promise.race([scene.home(), after(WAITS)]);
+        const last = home === true ? scene.places()?.soul : undefined;
+        if (last !== undefined) {
+          await flyUp(host.current, last, head, design.head.bare);
+        }
       } catch {
         // It is up there, whether or not anybody saw it go.
       }
     }
+    flushSync(() => {
+      setPhase("here");
+    });
     ends();
-    setPhase("here");
   };
   return {
+    reduced,
+    place,
     page,
-    own,
     host,
     film,
     there,
+    day,
     night: night && !day,
     told,
     phase,
     failure,
     made,
+    job,
     make,
     tell,
     goUp,
     forget,
+    fits,
+    thought,
   };
 };
 
-/** What Stephen asks, and what somebody might answer. */
+/** What Stephen asks. */
 const useQuestions = (
   { userId: ownerId, name: ownerName }: Whom,
   you: string
 ) => {
   const { t } = useLingui();
-  const jobs = useJobs();
   return ([name = "", ...rest]: readonly string[]): {
     line: string;
     placeholder: string;
-    offers: readonly { words: string; starter?: Job["starter"] }[];
   } => {
     if (name === "") {
       return {
@@ -589,38 +704,92 @@ const useQuestions = (
             ? t`What shall we call your new Soul?`
             : t`What shall we call the new Soul of ${ownerName}?`,
         placeholder: t`A name`,
-        offers: [],
       };
     }
     const [what, way] = rest;
     if (what === undefined) {
       return {
-        line: t`${name}, that’s a good name. What should ${name} do for you?`,
+        line: t`${name} it is. What should ${name} do for you?`,
         placeholder: t`Tell Stephen`,
-        offers: jobs.map(({ about, starter }) => ({ words: about, starter })),
       };
     }
     if (way === undefined) {
       return {
         line: t`How do you do that today? Tell it as you would to a new colleague.`,
         placeholder: t`Tell Stephen`,
-        offers: [
-          { words: t`Short and friendly` },
-          { words: t`Precise, with every detail` },
-          { words: t`Warm, with a little humour` },
-        ],
       };
     }
     return {
       line: t`One last thing. When should ${name} ask you first?`,
       placeholder: t`Tell Stephen`,
-      offers: [
-        { words: t`When something is unclear` },
-        { words: t`When somebody is upset` },
-        { words: t`When it is about money` },
-      ],
     };
   };
+};
+
+/** What Stephen asked after the first `nth` answers. */
+const askedAt = (
+  { answers, fitting }: Told,
+  nth: number,
+  ask: ReturnType<typeof useQuestions>
+): string => fitting?.[nth]?.question ?? ask(answers.slice(0, nth)).line;
+
+/**
+ * The next question, and what somebody might answer to it, made from what
+ * they said themselves. Stephen waits a moment for it, and asks one question
+ * only: without it, the one he asks everybody, `everybodys`.
+ */
+const useFitting = (
+  { told, phase, reduced, fits, thought }: ReturnType<typeof useMaking>,
+  everybodys: string
+) => {
+  const { i18n } = useLingui();
+  const core = useCore();
+  const known = told.answers.length;
+  const { question: line = everybodys, offers = [] } =
+    told.fitting?.[known] ?? {};
+  // What can be pressed comes once the question over it is asked.
+  const spoken = reduced ? 0 : spokenIn(line);
+  const ask = useEffectEvent(async (signal: AbortSignal) => {
+    const [name = "", what = "", way] = told.answers;
+    return await loadFromCore(
+      core,
+      async ({ teammates }) =>
+        await teammates.suggest({
+          name,
+          what,
+          ...(way === undefined ? {} : { way: answered(told, 2, way) }),
+          locale: interviewLocaleSchema.safeParse(i18n.locale).data,
+        }),
+      signal
+    );
+  });
+  /** He hasn't asked anything yet. */
+  const early = useEffectEvent(() => phase === "hears");
+  const put = useEffectEvent(({ question, suggestions }: Suggested) => {
+    fits({ question, offers: suggestions });
+  });
+  useEffect(() => {
+    if (known < KNOWN || known >= ALL || !early()) {
+      return nothing;
+    }
+    const gone = new AbortController();
+    const start = async () => {
+      const answer = await ask(gone.signal);
+      // One that comes later was for a question that is gone.
+      if (gone.signal.aborted || !early()) {
+        return;
+      }
+      if (answer.state === "ready" && answer.data !== null) {
+        put(answer.data);
+      }
+      thought.current();
+    };
+    void start();
+    return () => {
+      gone.abort();
+    };
+  }, [known, thought]);
+  return { line, offers, spoken };
 };
 
 type RefFilm = RefObject<Making | null>;
@@ -629,26 +798,41 @@ type RefFilm = RefObject<Making | null>;
 const Pill = ({
   name,
   known,
+  day,
   soul,
+  phase,
   head,
 }: {
   name: string;
   /** So much was said. */
   known: number;
-  /** Whoever has come up here. */
+  /** It was born: the night is over. */
+  day: boolean;
+  /** Whoever comes up here, once it is born. */
   soul: Look | undefined;
+  phase: string;
   head: RefObject<HTMLSpanElement | null>;
 }) => (
   <div {...stylex.props(chatPill, styles.pill)}>
     <span
       aria-hidden="true"
-      ref={head}
-      {...stylex.props(styles.head, soul !== undefined && styles.arrives)}
+      {...stylex.props(styles.head, phase === "here" && styles.arrives)}
     >
-      {soul === undefined ? (
-        <span {...stylex.props(styles.light(0.45 + 0.18 * known))} />
-      ) : (
-        <SoulHead look={soul} mood="watching" size="xs" />
+      {phase === "here" ? null : (
+        <span
+          {...stylex.props(
+            styles.light(phase === "up" ? 0 : 0.45 + 0.18 * known),
+            day && styles.sun
+          )}
+        />
+      )}
+      {soul === undefined ? null : (
+        <span
+          ref={head}
+          {...stylex.props(styles.waits, phase === "here" && styles.comes)}
+        >
+          <PillHead look={soul} mood="watching" />
+        </span>
       )}
     </span>
     <span {...stylex.props(styles.name)}>
@@ -675,7 +859,7 @@ const useSpeaking = (
       }
     };
     says(true);
-    const done = setTimeout(says, line.split(" ").length * PACE + 400, false);
+    const done = setTimeout(says, spokenIn(line) + 400, false);
     return () => {
       clearTimeout(done);
       says(false);
@@ -683,37 +867,78 @@ const useSpeaking = (
   }, [film, line, soul, there]);
 };
 
+/** What Stephen says to a name a Soul can't have; `again`, once he has said it. */
+const useNo = () => {
+  const { t } = useLingui();
+  return (
+    trouble: NonNullable<ReturnType<typeof nameTrouble>>,
+    again: boolean
+  ): string => {
+    if (trouble === "sentence") {
+      return t`That’s a whole sentence. Just a name is enough.`;
+    }
+    if (trouble === "nonsense") {
+      return t`Try calling that across the office. What’s a real name for it?`;
+    }
+    return again
+      ? t`Nice try. I’ll wait for one you’d say to a customer.`
+      : t`Not that one, it has to introduce itself to people. What else?`;
+  };
+};
+
+/** It is there, and speaks for itself. */
+const lively: ReadonlySet<string> = new Set(["here", "lives", "up"]);
+
 /** Everything that was said, the last of it just now. */
 const useSaid = (
-  { told, phase }: Pick<ReturnType<typeof useMaking>, "phase" | "told">,
+  {
+    told,
+    made,
+    job,
+    phase,
+  }: Pick<ReturnType<typeof useMaking>, "job" | "made" | "phase" | "told">,
   ask: ReturnType<typeof useQuestions>
 ): Said[] => {
   const { t } = useLingui();
-  const jobs = useJobs();
-  const { answers, starter } = told;
+  const greeting = useGreeting();
+  const { answers } = told;
   const [name = ""] = answers;
+  if (lively.has(phase)) {
+    // As its own chat says it (chat-body.tsx): this is that chat already.
+    return [{ by: "soul", words: greeting(name, job) }];
+  }
+  const failed = t`That didn’t work. Shall we try again?`;
+  if (told.ready !== undefined) {
+    // What it was told is ours, not theirs: that is never shown as said.
+    const words =
+      made === undefined
+        ? t`${name} knows the work already. One moment.`
+        : t`${name}, are you ready?`;
+    return [{ by: "stephen", words: phase === "asks" ? failed : words }];
+  }
+  const asks = (nth: number): Said => ({
+    by: "stephen",
+    words: askedAt(told, nth, ask),
+  });
   const said = answers.flatMap((words, nth): Said[] => [
-    { by: "stephen", words: ask(answers.slice(0, nth)).line },
+    asks(nth),
     { by: "you", words },
   ]);
   if (phase === "hears") {
     return said;
   }
   if (answers.length < ALL) {
-    return [...said, { by: "stephen", words: ask(answers).line }];
+    return [...said, asks(answers.length)];
   }
   if (phase === "asks") {
-    const words = t`That didn’t work. Shall we try again?`;
-    return [...said, { by: "stephen", words }];
+    return [...said, { by: "stephen", words: failed }];
   }
-  said.push({ by: "stephen", words: t`${name}, are you ready?` });
-  if (phase !== "makes") {
-    const hello =
-      jobs.find((job) => job.starter === starter)?.hello ??
-      t`I know what to do for you.`;
-    said.push({ by: "soul", words: `${t`Hi, I’m ${name}.`} ${hello}` });
-  }
-  return said;
+  // Core is writing how it will work: that takes a while.
+  const words =
+    made === undefined
+      ? t`I’m writing down how ${name} will work. One moment.`
+      : t`${name}, are you ready?`;
+  return [...said, { by: "stephen", words }];
 };
 
 /** The cursor is where the answer goes, and Stephen listens as long as somebody writes. */
@@ -741,59 +966,26 @@ const useListening = (
   }, [film, typing]);
 };
 
-/** What was said longer ago goes as a whole once it would run under whoever plays, and never by halves. */
-const useWhole = (count: number) => {
-  const talk = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const room = talk.current;
-    if (
-      count === 0 ||
-      room === null ||
-      typeof IntersectionObserver === "undefined"
-    ) {
-      return nothing;
-    }
-    const seen = new IntersectionObserver(
-      (entries) => {
-        for (const { target, boundingClientRect: at, rootBounds } of entries) {
-          // One that fills half of it stays to be read.
-          const out =
-            rootBounds !== null &&
-            at.top < rootBounds.top &&
-            at.bottom < rootBounds.top + rootBounds.height / 2;
-          if (target instanceof HTMLElement) {
-            target.style.opacity = out ? "0" : "";
-          }
-        }
-      },
-      { root: room, threshold: [0, 0.25, 0.5, 0.75, 1] }
-    );
-    // What was said last is what they answer: it stays.
-    const longer = [...room.querySelectorAll("[data-said]")].slice(0, -1);
-    for (const each of longer) {
-      seen.observe(each);
-    }
-    return () => {
-      seen.disconnect();
-    };
-  }, [count]);
-  return talk;
-};
-
 /** What can be pressed under what was said last. */
 const Offers = ({
   making: { told, made, phase, make },
-  question,
-  onTell,
+  offers,
+  spoken,
+  text,
+  onPick,
   onAnew,
 }: {
   making: ReturnType<typeof useMaking>;
-  onTell: (answer: string, starter: Told["starter"]) => void;
+  /** What stands in the box: an offer that is in it can't be pressed again. */
+  text: string;
+  onPick: (words: string) => void;
   /** Everything that was said is to go. */
   onAnew: () => void;
-  question: ReturnType<ReturnType<typeof useQuestions>>;
+  offers: readonly string[];
+  /** So long the question over them takes, in ms. */
+  spoken: number;
 }) => {
-  const { answers, starter } = told;
+  const { answers } = told;
   const [name = ""] = answers;
   if (phase === "lives" && made?.rights.includes("assign") === false) {
     return (
@@ -824,25 +1016,30 @@ const Offers = ({
       </div>
     );
   }
-  const said = question.line.split(" ").length * PACE;
-  return question.offers.length === 0 ? null : (
-    <div {...stylex.props(styles.offers, ringInsetMarker)}>
-      {question.offers.map(({ words, starter: job }, nth) => (
-        <span
-          key={words}
-          {...stylex.props(styles.offer, styles.word(`${said + 120 * nth}ms`))}
-        >
-          <Button
-            onClick={() => {
-              onTell(words, job ?? starter);
-            }}
-            size="sm"
-            variant="secondary"
+  return offers.length === 0 ? null : (
+    <div {...stylex.props(styles.glides(`${spoken}ms`))}>
+      <div {...stylex.props(styles.offers, styles.opening, ringInsetMarker)}>
+        {offers.map((words, nth) => (
+          <span
+            key={words}
+            {...stylex.props(
+              styles.offer,
+              styles.word(`${spoken + 120 * nth}ms`)
+            )}
           >
-            {words}
-          </Button>
-        </span>
-      ))}
+            <Button
+              disabled={text.includes(words)}
+              onClick={() => {
+                onPick(words);
+              }}
+              size="sm"
+              variant="secondary"
+            >
+              {words}
+            </Button>
+          </span>
+        ))}
+      </div>
     </div>
   );
 };
@@ -851,7 +1048,7 @@ const Offers = ({
 const useLeaving = (
   { made, phase, goUp }: ReturnType<typeof useMaking>,
   you: string,
-  { said, text }: { said: readonly Said[]; text: string }
+  text: string
 ) => {
   const goOn = useOwnChat(you);
   const head = useRef<HTMLSpanElement>(null);
@@ -863,7 +1060,7 @@ const useLeaving = (
   });
   const go = useEffectEvent(async () => {
     if (made !== undefined) {
-      await goOn(made, said, text);
+      await goOn(made, text);
     }
   });
   const chats = made?.rights.includes("assign") === true;
@@ -893,14 +1090,14 @@ const useLeaving = (
 
 /** The way back, and whom it is with. */
 const Bar = ({
-  making: { told, phase },
+  making: { told, phase, day },
   head,
 }: {
   making: ReturnType<typeof useMaking>;
   head: RefObject<HTMLSpanElement | null>;
 }) => {
   const { t } = useLingui();
-  const { answers, key } = told;
+  const { answers } = told;
   const back = t`Back to Souls`;
   return (
     <ChatBar
@@ -915,15 +1112,47 @@ const Bar = ({
     >
       <Pill
         head={head}
+        day={day}
         known={answers.length}
         name={answers[0] ?? ""}
-        soul={phase === "here" ? lookFrom(key) : undefined}
+        phase={phase}
+        soul={lively.has(phase) || phase === "fades" ? lookOf(told) : undefined}
       />
     </ChatBar>
   );
 };
 
-const lively: ReadonlySet<string> = new Set(["here", "lives", "up"]);
+/** Everything that is `shown` of the talk, and what comes under it. */
+const Rows = ({
+  making: { told, phase },
+  shown,
+  children,
+}: {
+  making: ReturnType<typeof useMaking>;
+  shown: readonly Said[];
+  children: ReactNode;
+}) => {
+  const [name = ""] = told.answers;
+  return (
+    <div {...stylex.props(styles.said, phase === "fades" && styles.gone)}>
+      <MadeRows role="log">
+        {shown.map(({ by, words }, nth) => (
+          <MadeBubble
+            by={by}
+            fresh
+            key={`${by} ${nth}`}
+            lasts={by === "you" ? 0 : spokenIn(words)}
+            name={speakerOf(shown, nth, name)}
+            soul={lookOf(told)}
+          >
+            {by === "you" ? words : <Says key={words}>{words}</Says>}
+          </MadeBubble>
+        ))}
+        {children}
+      </MadeRows>
+    </div>
+  );
+};
 
 const Talk = ({
   owner,
@@ -936,26 +1165,29 @@ const Talk = ({
 }) => {
   const { t } = useLingui();
   const making = useMaking({ you, owner });
-  const { page, own, host, film, there, night, told, phase } = making;
+  const { page, host, film, there, night, told, phase, place } = making;
   const ask = useQuestions(owner, you);
   /** What they were writing as they left. */
-  const [unsaid, setUnsaid] = useKept<string>(`new ${owner.userId} unsaid`);
+  const [unsaid, setUnsaid] = useKept<string>(`${place} unsaid`);
   const [text, setText] = useState(unsaid ?? "");
-  const { answers, starter, key } = told;
+  const { answers } = told;
   const [name = ""] = answers;
   const question = ask(answers);
   const lives = lively.has(phase);
   /** It was told everything, and core hasn't made it. */
   const stuck = phase === "asks" && answers.length === ALL;
   const asks = phase === "asks" && !stuck;
-  const look = lookFrom(key);
+  /** The names it can't have, each with what Stephen said to it: here alone, never in the chat it gets. */
+  const [refused, setRefused] = useState<readonly Said[]>([]);
+  const no = useNo();
   const said = useSaid(making, ask);
-  const mine = said.findLastIndex(({ by }) => by === "you");
-  const talk = useWhole(said.length);
-  const head = useLeaving(making, you, { said, text });
+  const shown = lives ? said : said.toSpliced(1, 0, ...refused);
+  const { line, offers, spoken } = useFitting(making, question.line);
+  const talk = useRef<HTMLDivElement>(null);
+  const head = useLeaving(making, you, text);
   useSpeaking(film, {
     there,
-    line: phase === "hears" ? "" : (said.at(-1)?.words ?? ""),
+    line: phase === "hears" ? "" : (shown.at(-1)?.words ?? ""),
     soul: lives,
   });
   useListening(page, film, { asks, phase, text });
@@ -964,14 +1196,48 @@ const Talk = ({
     // After the last answer it is for the Soul, in the chat it gets.
     setUnsaid(answers.length < ALL && words !== "" ? words : undefined);
   };
-  /** An answer, from the box or in its place: nothing half written is left behind. */
-  const tell = (answer: string, job: Told["starter"]) => {
+  /** An offer goes into the box, under what they wrote themselves: they can change it, add to it, and send it. */
+  const pick = (words: string) => {
+    flushSync(() => {
+      write(
+        upTo(text.trim() === "" ? words : `${text.trimEnd()}\n${words}`, WORDS)
+      );
+    });
+    const box = boxOf(page.current);
+    if (box) {
+      box.focus({ preventScroll: true });
+      const caret = document.getSelection();
+      caret?.selectAllChildren(box);
+      caret?.collapseToEnd();
+    }
+  };
+  /** An answer, from the box: nothing of it is left there. */
+  const tell = (answer: string) => {
     write("");
+    // Whoever read back through it is where it goes on again.
+    talk.current?.firstElementChild?.scrollTo?.({ top: 0 });
     if (answer !== "") {
-      void making.tell(answer, job);
+      void making.tell(answer);
     }
   };
   const naming = answers.length === 0;
+  const call = (words: string) => {
+    const called = nameIn(words);
+    const trouble = nameTrouble(called);
+    if (trouble === undefined || called === "") {
+      tell(called);
+      return;
+    }
+    write("");
+    setRefused([
+      ...refused,
+      { by: "you", words: called },
+      {
+        by: "stephen",
+        words: no(trouble, refused.length > 0),
+      },
+    ]);
+  };
   const message = t`Message ${name}…`;
   return (
     <div
@@ -998,45 +1264,40 @@ const Talk = ({
         <div
           ref={talk}
           {...stylex.props(
+            readingStyles.underPill,
             styles.talk,
             (phase === "up" || phase === "here") && styles.whole
           )}
         >
           <Standing>
-            <MadeRows role="log">
-              {said.map(({ by, words }, nth) => (
-                <MadeBubble
-                  by={by}
-                  fresh
-                  key={nth}
-                  name={speakerOf(said, nth, name)}
-                  ref={nth === mine ? own : undefined}
-                  soul={look}
-                >
-                  {by === "you" ? words : <Says key={words}>{words}</Says>}
-                </MadeBubble>
-              ))}
+            <Rows making={making} shown={shown}>
               <Offers
                 making={making}
+                offers={offers}
+                spoken={spoken}
                 onAnew={() => {
                   making.forget();
                   onAnew();
                 }}
-                onTell={tell}
-                question={question}
+                onPick={pick}
+                text={text}
               />
               {stuck ? <Failed why={making.failure} /> : null}
-            </MadeRows>
+            </Rows>
           </Standing>
         </div>
         <div {...stylex.props(styles.foot)}>
           <Foot>
             <Composer
               busy={!asks}
-              label={lives ? message : question.line}
+              label={lives ? message : line}
               onSend={(words) => {
                 if (asks) {
-                  tell(naming ? nameIn(words) : wordsIn(words), starter);
+                  if (naming) {
+                    call(words);
+                  } else {
+                    tell(wordsIn(words));
+                  }
                 }
               }}
               onText={(words) => {

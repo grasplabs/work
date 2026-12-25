@@ -18,17 +18,14 @@ import type {
   BrainErasureAnswer,
   BrainErasureLookup,
 } from "@grasp-os/shared/brain-report";
-import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
 import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
 import { organizationId } from "../auth/auth.ts";
-import { adminSigned } from "../console-signed.ts";
-import type { ConsoleRefusal } from "../console-signed.ts";
+import { adminAsked } from "../console-signed.ts";
 import { personErasureAreas } from "../db/core/schema.ts";
-import { errorResponse } from "../errors.ts";
 import { brainErasureAreas } from "../person-erasure-inventory.ts";
 import type { ErasureAreaState } from "../person-erasure.ts";
 import {
@@ -76,17 +73,6 @@ import { syncForStaff } from "./sync.ts";
 // unlike the snapshot: the report names nobody, and it is how Grasp runs
 // the platform it operates.
 
-/** What a refused signed request answers: 401 when unsigned or signed otherwise, else 403. */
-const refused = (reason: ConsoleRefusal, requestId: string): Response => {
-  log.info("brain.report.refused", { reason });
-  return reason === "unsigned" || reason === "bad_signature"
-    ? errorResponse(401, authErrors.create("auth.unauthenticated"), requestId)
-    : errorResponse(403, requestErrors.create("request.forbidden"), requestId);
-};
-
-const notFound = (requestId: string): Response =>
-  errorResponse(404, requestErrors.create("request.not_found"), requestId);
-
 const answer = (body: unknown): Response =>
   Response.json(body, { headers: { "cache-control": "no-store" } });
 
@@ -111,17 +97,16 @@ export const brainReportResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return notFound(requestId);
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: brainReportPurpose,
     schema: brainReportRequestSchema,
     maxBytes: brainReportMaxBytes,
     maxSkewMs: brainReportMaxSkewMs,
+    needsStaffAccess: false,
+    refusedAs: "brain.report.refused",
   });
-  if (typeof asked === "string") {
-    return refused(asked, requestId);
+  if (asked instanceof Response) {
+    return asked;
   }
   // On record before anything is read; a log that can't take it reads
   // nothing. A read audited that then fails to load answers an error.
@@ -150,17 +135,16 @@ export const brainActionResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return notFound(requestId);
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: brainActionPurpose,
     schema: brainActionRequestSchema,
     maxBytes: brainReportMaxBytes,
     maxSkewMs: brainReportMaxSkewMs,
+    needsStaffAccess: false,
+    refusedAs: "brain.report.refused",
   });
-  if (typeof asked === "string") {
-    return refused(asked, requestId);
+  if (asked instanceof Response) {
+    return asked;
   }
   const { action, staff } = asked;
   const entry = (name: string, detail: Record<string, AuditDetailValue>) => ({
@@ -305,17 +289,16 @@ export const brainErasureResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return notFound(requestId);
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: brainErasurePurpose,
     schema: brainErasureRequestSchema,
     maxBytes: brainErasureMaxBytes,
     maxSkewMs: brainReportMaxSkewMs,
+    needsStaffAccess: false,
+    refusedAs: "brain.report.refused",
   });
-  if (typeof asked === "string") {
-    return refused(asked, requestId);
+  if (asked instanceof Response) {
+    return asked;
   }
   const { lookup, staff } = asked;
   const lookedUp = async (outcome: BrainErasureAnswer["state"] | "failed") => {
