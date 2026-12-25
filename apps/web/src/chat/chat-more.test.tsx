@@ -68,10 +68,6 @@ const firstUpdate: ChatUpdate = {
   worked: [],
 };
 
-// What writes a chat as Markdown loads once it is asked for: fetched while
-// this file loads, so no test waits for it, however busy the machine is.
-await import("./chat-markdown.ts");
-
 let root: Root | undefined;
 let copied: string[] = [];
 
