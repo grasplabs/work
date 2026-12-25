@@ -1496,6 +1496,10 @@ msgstr "{name} heeft dit gekopieerd, {when}"
 msgid "{name} couldn't be deleted. Try again."
 msgstr "{name} kon niet worden verwijderd. Probeer het opnieuw."
 
+#: src/teammates/fact-notes.ts
+msgid "{name} couldn’t find this anywhere: {items}. Is it right?"
+msgstr "Dit kon {name} nergens vinden: {items}. Klopt het?"
+
 #: src/teammates/open-questions.tsx
 msgid "{name} couldn’t find this. Do you know?"
 msgstr "{name} kon dit niet vinden. Weet jij het?"
@@ -1524,13 +1528,22 @@ msgstr "{name} doet dit vanaf nu."
 msgid "{name} doesn't contain {against}"
 msgstr "{name} bevat geen {against}"
 
+#: src/teammates/checking.tsx
+msgid "{name} doesn’t know this yet: {missing}"
+msgstr "Dit weet {name} nog niet: {missing}"
+
 #: src/drafts/draft-history.tsx
 msgid "{name} edited it"
 msgstr "{name} heeft het bewerkt"
 
 #: src/teammates/checking.tsx
-msgid "{name} found nothing in your company about this. Check the facts."
-msgstr "{name} vond hierover niets in je bedrijf. Controleer de feiten."
+msgid "{name} found nothing about this in your company. Are the facts right?"
+msgstr "{name} kon hier niets over vinden in je bedrijf. Kloppen de feiten?"
+
+#: src/teammates/checking.tsx
+#: src/teammates/open-questions.tsx
+msgid "{name} found this about it: “{words}”"
+msgstr "Dit vond {name} erover: “{words}”"
 
 #: src/brain/interview-teams.tsx
 msgid "{name} got no reminder. {why}"
@@ -1749,10 +1762,6 @@ msgstr "{name} heeft een eerdere stand hersteld"
 #: src/teammates/checking.tsx
 msgid "{name} sends it"
 msgstr "{name} verstuurt het"
-
-#: src/teammates/checking.tsx
-msgid "{name} still needs: {missing}"
-msgstr "{name} mist nog: {missing}"
 
 #: src/home/home-item-text.ts
 msgid "{name} stopped before it was done"
@@ -2884,8 +2893,8 @@ msgid "A person or team, optional"
 msgstr "Een persoon of team, optioneel"
 
 #: src/teammates/fact-notes.ts
-msgid "A price in this quote is meant for {items}. Check that this mail is really from them."
-msgstr "Een prijs in deze offerte is bedoeld voor {items}. Controleer of deze mail echt van hen komt."
+msgid "A price in this quote is meant for {items}. Is this mail really from them?"
+msgstr "Een prijs in deze offerte is bedoeld voor {items}. Komt deze mail echt van hen?"
 
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
@@ -14816,8 +14825,8 @@ msgid "It runs once the rest is decided."
 msgstr "Het wordt uitgevoerd zodra de rest is besloten."
 
 #: src/teammates/fact-notes.ts
-msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
-msgstr "Er staat “{sentence}”. {name} schrijft alleen: ga na of dat echt gebeurd is."
+msgid "It says “{sentence}”. {name} only writes, so did that really happen?"
+msgstr "Er staat “{sentence}”. {name} schrijft alleen: is dat echt gebeurd?"
 
 #: src/apps/app-workspace.tsx
 msgid "It shows here as soon as there is something to see."
@@ -17915,8 +17924,8 @@ msgid "No price found for: {items}"
 msgstr "Geen prijs gevonden voor: {items}"
 
 #: src/teammates/fact-notes.ts
-msgid "No price list says this: {items}. Check that it is the price for this customer."
-msgstr "Dit staat in geen prijslijst: {items}. Controleer of het de prijs voor deze klant is."
+msgid "No price list says this: {items}. Is it the price for this customer?"
+msgstr "Dit staat in geen prijslijst: {items}. Is het de prijs voor deze klant?"
 
 #: src/teammates/checking.tsx
 msgid "No prices could be read from {files}."
@@ -18273,10 +18282,6 @@ msgstr "Niemand in dit team wacht op een herinnering: er is nog niemand gevraagd
 msgid "Nobody in this team was still waiting."
 msgstr "Niemand in dit team wachtte nog."
 
-#: src/teammates/checking.tsx
-msgid "Nobody is waiting for an answer. {noReplyReason}"
-msgstr "Niemand wacht op een antwoord. {noReplyReason}"
-
 #: src/brain/skills-page.tsx
 msgid "Nobody is waiting for you to decide a share."
 msgstr "Niemand wacht op jouw beslissing over een deelverzoek."
@@ -18487,10 +18492,6 @@ msgstr "Niet zo goed"
 #: src/settings/directory-placement.tsx
 msgid "Not in a team"
 msgstr "In geen team"
-
-#: src/teammates/fact-notes.ts
-msgid "Not in anything {name} was given: {items}. Check it before you use it."
-msgstr "Staat nergens in wat {name} kreeg: {items}. Controleer het voor je het gebruikt."
 
 #: src/settings/directory-placement.tsx
 msgid "Not in the directory."
@@ -19447,8 +19448,8 @@ msgid "Only people with access to its connections can start it."
 msgstr "Alleen mensen met toegang tot de verbindingen kunnen de workflow starten."
 
 #: src/teammates/fact-notes.ts
-msgid "Only someone outside your company says this: {items}. Check it before you use it."
-msgstr "Alleen iemand van buiten je bedrijf zegt dit: {items}. Controleer het voor je het gebruikt."
+msgid "Only someone outside your company says this: {items}. Is it right?"
+msgstr "Dit zegt alleen iemand van buiten je bedrijf: {items}. Klopt het?"
 
 #: src/error-words.ts
 msgid "Only someone who builds this App can decide on this."
@@ -29235,8 +29236,8 @@ msgid "This couldn't be exported. Try again."
 msgstr "Dit kon niet worden geëxporteerd. Probeer het opnieuw."
 
 #: src/teammates/fact-notes.ts
-msgid "This couldn’t be looked up in your apps. Check the facts yourself."
-msgstr "Dit kon niet in je apps worden opgezocht. Controleer de feiten zelf."
+msgid "This couldn’t be looked up in your apps. Are the facts right?"
+msgstr "Dit kon niet in je apps worden opgezocht. Kloppen de feiten?"
 
 #: src/teammates/pages.tsx
 msgid "This couldn’t be read just now."
@@ -29624,6 +29625,10 @@ msgstr "Deze mail kan niet vanuit Home worden beantwoord. Antwoord in je mailbox
 #: src/teammates/going.tsx
 msgid "This may have been sent."
 msgstr "Dit is misschien verstuurd."
+
+#: src/teammates/checking.tsx
+msgid "This may not need an answer. {noReplyReason}"
+msgstr "Hier hoef je misschien niet op te antwoorden. {noReplyReason}"
 
 #: src/connections/connector-form.tsx
 #: src/error-words.ts
@@ -31100,8 +31105,8 @@ msgid "Two or more dotted lower-case words, like invoice.rejected."
 msgstr "Twee of meer woorden in kleine letters met punten ertussen, zoals invoice.rejected."
 
 #: src/teammates/fact-notes.ts
-msgid "Two sources disagree. Check which one is right."
-msgstr "Twee bronnen spreken elkaar tegen. Controleer welke klopt."
+msgid "Two sources disagree. Which one is right?"
+msgstr "Twee bronnen spreken elkaar tegen. Welke klopt?"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
@@ -34767,11 +34772,6 @@ msgstr "Je bedrijf biedt deze koppeling niet aan. Een beheerder kan hem aanbiede
 #: src/apps/apps-overview.tsx
 msgid "Your company has no apps here yet."
 msgstr "Je bedrijf heeft hier nog geen apps."
-
-#: src/teammates/checking.tsx
-#: src/teammates/open-questions.tsx
-msgid "Your company has this about it: “{words}”"
-msgstr "Dit weet je bedrijf hierover: “{words}”"
 
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."

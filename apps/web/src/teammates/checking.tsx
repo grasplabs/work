@@ -219,9 +219,9 @@ const useLacks = (card: DraftCard, name: string): string[] => {
     return canAnswer(card)
       ? []
       : [
-          t`${name} still needs: ${missing}`,
+          t`${name} doesn’t know this yet: ${missing}`,
           ...rulesOn(sources).map(
-            (words) => t`Your company has this about it: “${words}”`
+            (words) => t`${name} found this about it: “${words}”`
           ),
         ];
   }
@@ -229,7 +229,9 @@ const useLacks = (card: DraftCard, name: string): string[] => {
     noReplyReason === null &&
     failure === null &&
     unmatched.length === 0
-    ? [t`${name} found nothing in your company about this. Check the facts.`]
+    ? [
+        t`${name} found nothing about this in your company. Are the facts right?`,
+      ]
     : [];
 };
 
@@ -245,7 +247,7 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   const noText = useNoText(card);
   const notes: string[] = [];
   if (noReplyReason !== null) {
-    notes.push(t`Nobody is waiting for an answer. ${noReplyReason}`);
+    notes.push(t`This may not need an answer. ${noReplyReason}`);
   }
   notes.push(...lacks, ...factNotes);
   if (failure === "writing") {
