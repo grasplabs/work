@@ -69,6 +69,7 @@ import type {
   SaidPage,
   Shown,
   TurnTold,
+  Typed,
 } from "./chat-transcript.ts";
 import { memberTakingTurn, proposedTitle, stopReason } from "./chat-turn.ts";
 import type { AskedQuestion, Question, TurnListed } from "./chat-turn.ts";
@@ -1243,6 +1244,12 @@ export class ChatSession extends ConversationObject {
       this.conversation.runs.noteAttachmentRead();
     }
     return files;
+  }
+
+  /** What `personId` typed of each question of the chat, the latest last (`ChatTranscript.typed`). */
+  async typed(personId: string): Promise<Typed[]> {
+    await this.conversation.ownedBy(personId);
+    return await this.conversation.transcript.typed();
   }
 
   /**

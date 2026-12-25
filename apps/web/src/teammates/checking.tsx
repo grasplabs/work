@@ -15,6 +15,7 @@ import type { Session } from "../core.ts";
 import { codeOf, codeText } from "../error-words.ts";
 import { formatDay, formatList, formatPrice } from "../format.ts";
 import { layout, surface } from "../home/home-mail-styles.ts";
+import { firstFew } from "../home/home-mail-words.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
@@ -202,13 +203,13 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
   const outsider = shownFor("outsider");
   const notes: string[] = [];
   if (nowhere.length > 0) {
-    const items = formatList(nowhere);
+    const items = firstFew(nowhere);
     notes.push(
       t`Not in anything ${name} was given: ${items}. Check it before you use it.`
     );
   }
   if (outsider.length > 0) {
-    const items = formatList(outsider);
+    const items = firstFew(outsider);
     notes.push(
       t`Only someone outside your company says this: ${items}. Check it before you use it.`
     );

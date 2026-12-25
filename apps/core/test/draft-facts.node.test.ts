@@ -269,6 +269,43 @@ describe("what in a draft stands in nothing its writer was given", () => {
   });
 
   it.each([
+    [
+      "Hi Noa,\n\nPoint 1: the desks for room 12 come in two parts.\nPoint 2: they cost €1,150 each, less 10%.\nPoint 3: we deliver on 16 January, within 5 working days.",
+      ["16 January", "10%", "€1,150", "room 12", "5 working"],
+    ],
+    [
+      "Beste Noa,\n\nStap 1: u kiest een kleur.\nStap 2: wij leveren op 16 januari in kamer 12.\n1. Het bureau kost € 1.150.",
+      ["16 januari", "€ 1.150", "kamer 12"],
+    ],
+    // A room is a place, also at the head of a line.
+    ["Room 12: free from 4 pm.", ["4 pm", "Room 12"]],
+    ["At this point 3 desks are left.", ["3 desks"]],
+  ])(
+    "reads the facts of a numbered mail, not its numbering: %j",
+    (draft, shown) => {
+      expect(
+        unfoundedIn(draft, { ours: [], mail: [], outside: [] })
+      ).toStrictEqual(shown.map((each) => ({ why: "nowhere", shown: each })));
+    }
+  );
+
+  it.each([
+    [
+      "Point 1: what does it cost?\nPoint 3: when do you deliver?",
+      "As to point 3: we deliver this week.",
+    ],
+    [
+      "1. Was kostet es?\n2. Wann liefern Sie?",
+      "Zu Punkt 2: Wir liefern diese Woche.",
+    ],
+    ["What are my options?", "Option 1 comes in oak, option 2 in ash."],
+  ])("names no point, step or option by its number: %j, %j", (mail, draft) => {
+    expect(
+      unfoundedIn(draft, { ours: [], mail: [mail], outside: [] })
+    ).toStrictEqual([]);
+  });
+
+  it.each([
     "NL 02 ABNA 0123 4567 89",
     "NL02abna0123456789",
     "NL02 ABNA 012 345 6789",
@@ -1265,8 +1302,11 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "half ",
       "2 years 1 jan 2026 ",
       "nov 2028 ",
+      "\n",
+      "point 1 ",
+      "room 1 ",
       "10 days or more before ",
-    ].map((part) => `a.nl/${part}`.padEnd(32_000, part));
+    ].map((part) => `a.nl/${part}`.padEnd(120_000, part));
     for (const text of hostile) {
       expect(
         unfoundedIn("It costs €1,150.", {

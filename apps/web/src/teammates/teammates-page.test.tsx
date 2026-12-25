@@ -1719,6 +1719,21 @@ describe("teammates", () => {
     );
   });
 
+  it("names three of what the company never gave the Soul, and how many more there are", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      notes: ["14 January", "10%", "€1,150", "€85", "5 working"].map(
+        (shown) => ({ why: "nowhere" as const, shown })
+      ),
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Not in anything Ada was given: 14 January, 10%, €1,150, and 2 more. Check it before you use it."
+      );
+    });
+  });
+
   it("asks on top what a Soul couldn’t know, and has it written again with the answers given", async () => {
     const core = fakeCore();
     const redrafts: Input<"redraft">[] = [];
@@ -3298,18 +3313,27 @@ describe("teammates", () => {
     await until(() => {
       expect(buttonsNamed("As short as we can")).toHaveLength(1);
     });
+    // A press fills the box, and sends nothing: they go on where it ends.
     await press("As short as we can");
+    expect(boxFor(asksWay)?.textContent).toBe("As short as we can");
+    expect(document.activeElement).toBe(boxFor(asksWay));
+    await say(asksWay, ", with a drawing");
     await until(() => {
       expect(buttonsNamed("Above ten desks")).toHaveLength(1);
     });
     expect(buttonsNamed("As short as we can")).toHaveLength(0);
     await press("Above ten desks");
+    await say("One last thing. When should Mila ask you first?", "");
     await until(() => {
       expect(made).toHaveLength(1);
     });
     expect(asked).toStrictEqual([
       { name: "Mila", what: "Quotes for desks" },
-      { name: "Mila", what: "Quotes for desks", way: "As short as we can" },
+      {
+        name: "Mila",
+        what: "Quotes for desks",
+        way: "As short as we can, with a drawing",
+      },
     ]);
   });
 
@@ -3567,15 +3591,15 @@ describe("teammates", () => {
       expect(boxFor(asksWay)?.textContent).toBe("Short and");
     });
     await say(asksWay, "\u0000 warm");
-    // Begun in their own words, and then answered with a suggestion.
-    await typeFor(
-      "One last thing. When should Mila van Dijk ask you first?",
-      "Always, and"
-    );
+    // Begun in their own words, which stay as a suggestion is added.
+    const asksLast = "One last thing. When should Mila van Dijk ask you first?";
+    await typeFor(asksLast, "Always for a discount");
     await until(() => {
       expect(buttonsNamed("When it is about money")).toHaveLength(1);
     });
     await press("When it is about money");
+    expect(buttonsNamed("When it is about money")[0]?.disabled).toBeTruthy();
+    await say(asksLast, "");
     await until(() => {
       expect(buttonsNamed("Start over")).toHaveLength(1);
     });
@@ -3583,7 +3607,7 @@ describe("teammates", () => {
       {
         name: "Mila van Dijk",
         role: `${"a".repeat(119)}😀`,
-        playbook: `${"a".repeat(119)}😀😀\nHow we do it: Short and warm\nAsk me first: When it is about money`,
+        playbook: `${"a".repeat(119)}😀😀\nHow we do it: Short and warm\nAsk me first: Always for a discount\nWhen it is about money`,
       },
     ]);
     expect(document.activeElement?.getAttribute("role")).toBe("textbox");
@@ -3785,6 +3809,34 @@ describe("teammates", () => {
     expect(pageText()).not.toContain("null ·");
     expect(pageText()).toContain("1 reply is ready for you to check");
     expect(playbookLimits).toStrictEqual([1]);
+  });
+
+  it("omits the address on unaddressed colleague requests in overview and work", async () => {
+    const core = fakeCore();
+    core.teammates.requests = async () =>
+      await Promise.resolve(
+        listOf([{ ...requestOf(finn, 1), to: null, subject: "No address yet" }])
+      );
+    const { go } = await open(core, "");
+    await until(() => {
+      expect(pageText()).toContain("No address yet");
+    });
+    expect(pageText()).not.toContain("to null");
+    expect(pageText()).not.toContain("Finn, to");
+
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    await go(`?item=${finn.teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("No address yet");
+    });
+    expect(pageText()).not.toContain("to null");
+    expect(pageText()).not.toContain("Finn, to");
   });
 
   it("lists under Apps only active, offered connections reachable by this person", async () => {

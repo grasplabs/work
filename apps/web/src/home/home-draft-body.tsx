@@ -1,3 +1,4 @@
+import { withoutGaps } from "@grasp-os/shared/pasted-mail";
 import type { Card } from "@grasp-os/shared/teammates";
 import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
 import { Button } from "@grasp-os/ui/components/button";
@@ -19,7 +20,6 @@ import { DraftBody } from "../teammates/draft-body.tsx";
 import { useWhoAsked } from "../teammates/draft-words.ts";
 import { Folded } from "../teammates/folded.tsx";
 import { isGoing } from "../teammates/message.ts";
-import { withoutGaps } from "../teammates/request-words.ts";
 import { useDraft } from "../teammates/use-draft.ts";
 import { AskingWorkflow } from "../teammates/work.tsx";
 import { cardStyles } from "./home-card-styles.ts";
