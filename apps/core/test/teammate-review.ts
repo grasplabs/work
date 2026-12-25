@@ -74,14 +74,18 @@ export const lineFor = (
   others: [],
 });
 
-export const reviewed = async (api: TeammatesApi, key: Input<"draft">) =>
+export const reviewed = async (
+  api: TeammatesApi,
+  key: Input<"draft">,
+  timeout = 30_000
+) =>
   await vi.waitFor(
     async () => {
       const card = await api.draft(key);
       expect(card.state).toBe("review");
       return card;
     },
-    { timeout: 30_000 }
+    { timeout }
   );
 /** Has a reply written again, as `instruction` says. */
 export const rewrite = async (

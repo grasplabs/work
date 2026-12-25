@@ -1,4 +1,5 @@
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { isRudeName, nameTrouble } from "@grasp-os/shared/soul-names";
 import type {
   Input,
   List,
@@ -727,6 +728,12 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
     if (now.name.trim() === "") {
       return t`Give it a name first.`;
     }
+    if (
+      isRudeName(now.name) ||
+      (now.name.trim() !== name && nameTrouble(now.name) !== undefined)
+    ) {
+      return t`Give it a name people can call it by.`;
+    }
     if (now.role.trim() === "") {
       return t`Say what it does first.`;
     }
@@ -1012,8 +1019,8 @@ interface Behind {
   open: boolean;
 }
 
-/** The parts of the panel the person may use. */
-const Parts = ({ teammate, you, admin, open }: Behind) => {
+/** The parts of the panel the person may use; beside a chat with it too (chat/soul-bar.tsx). */
+export const DetailParts = ({ teammate, you, admin, open }: Behind) => {
   const { ownerId, rights, management } = teammate;
   const owns = ownerId === you;
   // For choosing its owner, and for its owner its backup.
@@ -1071,7 +1078,7 @@ export const Details = ({
       <SidePanel aria-label={label}>
         <PagePanelHeader title={t`Details`} />
         <SidePanelContent key={teammateId}>
-          {opened ? <Parts {...behind} /> : null}
+          {opened ? <DetailParts {...behind} /> : null}
         </SidePanelContent>
       </SidePanel>
     </PagePanel>

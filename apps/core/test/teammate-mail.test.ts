@@ -32,7 +32,13 @@ import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { interruptedDb, steppedDb } from "./racing-db.ts";
-import { outcome, signedInApi } from "./sign-in.ts";
+import {
+  googlePerson,
+  outcome,
+  signedIn,
+  signedInApi,
+  whoami,
+} from "./sign-in.ts";
 import {
   answerFor,
   lineFor,
@@ -293,6 +299,92 @@ describe("Approving a teammate's reply to be sent", () => {
       "teammate.invalid",
       "teammate.mailbox_unavailable",
     ]);
+  });
+
+  it("can be tried on the person's own address, from the first try to the sent mail", async () => {
+    const { api, owner, key, box, alarm, gmail } = await fixture();
+    const { email } = await owner.api.whoami();
+    const to = email.toUpperCase();
+    // They have an account, so writing outside the company may be off.
+    const tried = {
+      setup: { ...setup, outsideMail: "off" as const },
+      sample: { to, subject: work.subject, message: work.task },
+    };
+    await fakeProvider(answerFor(body), answerFor(body));
+    await expect(api.rehearse(tried)).resolves.toMatchObject({
+      outcome: "written",
+      body,
+    });
+    const { draftId } = await api.assign({
+      ...work,
+      ...key,
+      to,
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    const card = await reviewed(api, draft);
+    expect(card).toMatchObject({ to: email, body });
+    advance(await api.approveSend({ ...press(card, box), to: email }));
+    await alarm();
+    await alarm();
+    await expect(gmail.sent()).resolves.toMatchObject([
+      { to: email, subject: work.subject },
+    ]);
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      delivery: { state: "sent" },
+    });
+  });
+
+  it("takes who signed in at the company's own domain for a colleague, and an account elsewhere only once its address is proven", async () => {
+    const { api, backup } = await fixture();
+    const microsoft = await backup.api.whoami();
+    const google = await whoami(await signedIn(idp, "google", googlePerson()));
+    // Writing outside the company is off, so only a colleague is written to.
+    const answered = async (to: string) => {
+      await fakeProvider(answerFor(body));
+      return await outcome(
+        api.rehearse({
+          setup: { ...setup, outsideMail: "off" },
+          sample: { to, subject: work.subject, message: work.task },
+        })
+      );
+    };
+    await expect(answered(microsoft.email)).resolves.toBe("ok");
+    await expect(answered(google.email)).resolves.toBe("ok");
+
+    // Put there by hand: the company's people sign in at its own domain,
+    // exact (no subdomains).
+    const [, signInDomain = "acme.test"] = microsoft.email.split("@");
+    const subdomain = `guest-${crypto.randomUUID()}@sub.${signInDomain}`;
+    await env.DB.prepare("update users set email=? where id=?")
+      .bind(subdomain, backup.userId)
+      .run();
+    await expect(answered(subdomain)).resolves.toBe("teammate.address_refused");
+
+    const elsewhere = `guest-${crypto.randomUUID()}@elsewhere.example`;
+    await env.DB.prepare("update users set email=? where id=?")
+      .bind(elsewhere, backup.userId)
+      .run();
+    await expect(answered(elsewhere)).resolves.toBe("teammate.address_refused");
+    await env.DB.prepare("update users set email_verified=1 where id=?")
+      .bind(backup.userId)
+      .run();
+    await expect(answered(elsewhere)).resolves.toBe("ok");
+  });
+
+  it("says that it is the address, when a colleague has left", async () => {
+    const { api, backup } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    const { email } = await backup.api.whoami();
+    await admin.api.members.remove(backup.userId);
+    await expect(
+      outcome(
+        api.rehearse({
+          setup,
+          sample: { to: email, subject: work.subject, message: work.task },
+        })
+      )
+    ).resolves.toBe("teammate.address_refused");
   });
 
   it("says that sending is off where there is a mailbox that may not send", async () => {

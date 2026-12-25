@@ -548,6 +548,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "teammate.file_limit": msg`These files are too long together. Use fewer or shorter ones.`,
   "teammate.excluded": msg`This customer’s data was removed here. Ask another Soul.`,
   "teammate.invalid": msg`Something in this isn’t right. Check it and try again.`,
+  "teammate.address_refused": msg`A Soul can’t write to this address. Use another one.`,
   "teammate.not_found": msg`This isn’t here any more. Go back to Souls.`,
   "teammate.forbidden": msg`You can’t do that with this Soul.`,
   "teammate.conflict": msg`This changed in the meantime. Load the page again.`,

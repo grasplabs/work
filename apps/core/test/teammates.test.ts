@@ -5967,6 +5967,36 @@ describe("Desk recovery", () => {
     });
   });
 
+  it("takes no swear word for a new name, and still turns the mail off of one that has it already", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const { teammateId } = await api.teammates.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    // Made before names were looked at.
+    await env.DB.prepare("update teammates set name='Bitch' where id=?")
+      .bind(teammateId)
+      .run();
+    const { role, hue, shape, variant } = setup;
+    const called = async (name: string) =>
+      await outcome(
+        api.teammates.update({
+          teammateId,
+          generation: 1,
+          profile: { name, role, hue, shape, variant, outsideMail: "off" },
+        })
+      );
+
+    expect([await called("Klootzak"), await called("Bitch")]).toStrictEqual([
+      "teammate.invalid",
+      "ok",
+    ]);
+    await expect(api.teammates.get({ teammateId })).resolves.toMatchObject({
+      name: "Bitch",
+      management: { outsideMail: "off" },
+    });
+  });
+
   it("leaves nothing behind for an ID that names no teammate", async () => {
     const { api } = await signedInApi(idp, "user");
     const before = await listDurableObjectIds(env.TEAMMATES);
