@@ -592,6 +592,14 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "Ik heb de afspraak van 11 december verplaatst.",
       "We hebben je afspraak van 11 december verplaatst.",
     ],
+    [
+      "Gisteren heb ik de €49,50 terugbetaald.",
+      "We hebben de €49,50 terugbetaald.",
+    ],
+    [
+      "We refunded the €49.50, see https://pay.example/r?id=4.",
+      "We have refunded the €49.50.",
+    ],
   ])("takes the company's word %j for what it says was done", (word, reply) => {
     const told = { ...refund, ours: [...refund.ours, word] };
     expect(unfoundedIn(reply, refund)).toHaveLength(1);
@@ -605,11 +613,38 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "Say: we have refunded you, within 14 days you have it.",
       "We have refunded you, it takes 14 days",
     ],
-  ])("takes %j for no proof of another deed, order or term", (word, claim) => {
-    expect(
-      unfoundedIn(`${claim}.`, { ...refund, ours: [...refund.ours, word] })
-    ).toStrictEqual([{ why: "done", shown: claim }]);
-  });
+    ["Have we refunded the €45?", "We have refunded the €45"],
+    [
+      "Hebben we de €45 al terugbetaald? Zoek het op.",
+      "We hebben de €45 terugbetaald",
+    ],
+    ["Have we refunded the €45", "We have refunded the €45"],
+    [
+      "Zoek op: hebben we de €45 al terugbetaald",
+      "We hebben de €45 terugbetaald",
+    ],
+    ["Hi, haben wir die 45 € schon erstattet", "Wir haben die 45 € erstattet"],
+    ["Look up whether we refunded the €45.", "We have refunded the €45"],
+    [
+      "Zoek op of we de €45 hebben terugbetaald.",
+      "We hebben de €45 terugbetaald",
+    ],
+    [
+      "Schau nach, ob wir die 45 € erstattet haben.",
+      "Wir haben die 45 € erstattet",
+    ],
+    [
+      "As soon as we have refunded the €45, write her.",
+      "We have refunded the €45",
+    ],
+  ])(
+    "takes %j for no proof of a deed, order or term it does not state",
+    (word, claim) => {
+      expect(
+        unfoundedIn(`${claim}.`, { ...refund, ours: [...refund.ours, word] })
+      ).toStrictEqual([{ why: "done", shown: claim }]);
+    }
+  );
 
   it("reads a text made to be slow as fast as any other", () => {
     // A pattern that goes back over what it read takes longer than a test may.

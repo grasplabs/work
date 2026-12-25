@@ -385,6 +385,23 @@ const claimsIn = (text: string) =>
         : [{ sentence, deed: said.split(/\s/u).at(-1)?.toLowerCase() }];
     });
 
+/**
+ * Asks whether it was done, or makes it a condition: that says of nothing that
+ * it was. Many leave out the question mark, so a sentence that opens with "have
+ * we" is one too. In Dutch and German "whether we" puts the verb last, which
+ * `saysDone` doesn't read as done.
+ */
+const unsaid = new RegExp(
+  [
+    // Not the one in a link.
+    String.raw`\?(?![\p{L}\p{N}])`,
+    String.raw`(?<!\p{L})have (?:I|we)(?!\p{L})`,
+    String.raw`(?:^|[,:])[^\p{L},:]*(?:heb ik|hebben we|hebben wij|habe ich|haben wir)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:if|whether|when|once|as soon as|until|unless|als|zodra|si|si ya|cuando|quand|dès que)\s+(?:I|we|ik|wij|he|hemos|j['’]ai|nous)(?!\p{L})`,
+  ].join("|"),
+  "iu"
+);
+
 /** The months in those languages, in full and as they are cut short. */
 const month = ["en", "de", "nl", "es", "fr"]
   .flatMap((language) =>
@@ -516,7 +533,9 @@ export const unfoundedIn = (
     fact.kind !== "percent" &&
     inKnown(fact, company) &&
     !inKnown(fact, asked);
-  const told = ours.flatMap(claimsIn);
+  const told = ours
+    .flatMap(claimsIn)
+    .filter(({ sentence }) => !unsaid.test(sentence));
   const claims = claimsIn(draft)
     .filter(({ sentence, deed }) => {
       const same = told
