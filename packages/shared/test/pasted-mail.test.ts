@@ -391,10 +391,6 @@ describe("another mail beside the one to answer", () => {
       `The red one.\n\n${noa}\n\nOn Mon, 21 Dec 2026 at 09:14, Ann <ann@acme.example> wrote:\n> Which one?`,
     ],
     [
-      "a customer's colleague who takes over on the same reply thread",
-      `${outlook("Eva <eva@buyer.example>", sales, "RE: Broken chair", "I take over from Noa. Any news?")}\n\n${broken}`,
-    ],
-    [
       "a talk whose subject was changed with (was: ...)",
       `${outlook(noa, sales, "New address (was: Broken chair)", "Please ship to our new office.")}\n\n${outlook(sales, noa, "RE: Broken chair", "It ships Monday.")}`,
     ],
@@ -566,6 +562,10 @@ describe("another mail beside the one to answer", () => {
     [
       "two different Gmail users replying on the same subject",
       `${outlook("Eva <eva@gmail.com>", sales, "RE: Chair", "Mine broke.")}\n\n${outlook("Noa <noa@gmail.com>", sales, "Chair", "Mine too.")}`,
+    ],
+    [
+      "two customers at one unlisted mail provider answering the same subject",
+      `${outlook("Tom <tom@telenet.be>", sales, "RE: New prices", "Can I pay later?")}\n\n${outlook("Noa <noa@telenet.be>", sales, "RE: New prices", "Please cancel mine.")}`,
     ],
     [
       "a renamed subject (was: ...) pasted over a different customer's mail",
@@ -819,6 +819,7 @@ describe("another mail beside the one to answer", () => {
         "Hoi Ada, beantwoord deze:",
         "Hallo Ada, beantworte das:",
         "Bonjour Ada, réponds à ceci:",
+        "Bonjour Ada, réponds à ce mail :",
         "Hola Ada, responde a esto:",
       ].map((note) =>
         holdsOtherMail(`${note}\n\n${broken}`, ["ann@acme.example"])
@@ -834,7 +835,7 @@ describe("another mail beside the one to answer", () => {
       noteOverGmailForward: false,
       noteOverAppleForward: false,
       greetingAndQuestion: false,
-      greetingAndColon: [false, false, false, false, false],
+      greetingAndColon: [false, false, false, false, false, false],
       noteDirectlyOverGmail: false,
     });
   });

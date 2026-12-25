@@ -949,9 +949,6 @@ const previousSubjectOf = (subject: string): string | undefined => {
   return normalized === "" ? undefined : normalized;
 };
 
-const domainOf = (address: string | undefined): string =>
-  address === undefined ? "" : (address.split("@")[1] ?? "").toLowerCase();
-
 /** Public webmail domains whose addresses are never inferred as a shared company domain. */
 const publicDomains = new Set([
   "aol.com",
@@ -1010,30 +1007,6 @@ const publicDomains = new Set([
 /** Local parts typically used by shared contact-form or automated senders. */
 const automatedSender =
   /^(?:no-?reply|do-?not-?reply|forms?|contact|webform|submissions?|notifications?|mailer|info)@/iu;
-
-/** Whether two external addresses belong to the same non-public, non-automated customer company domain. */
-const sameExternalCompany = (
-  one: Who,
-  other: Who,
-  isInternalAddress: OwnReach["isInternalAddress"]
-): boolean => {
-  if (
-    one.address === undefined ||
-    other.address === undefined ||
-    isInternalAddress(one.address) ||
-    isInternalAddress(other.address) ||
-    automatedSender.test(one.address) ||
-    automatedSender.test(other.address)
-  ) {
-    return false;
-  }
-  const domain = domainOf(one.address);
-  return (
-    domain !== "" &&
-    !publicDomains.has(domain) &&
-    domain === domainOf(other.address)
-  );
-};
 
 /** Whether a forward divider or intro line stands between `fromAt` and `toAt`. */
 const hasForwardMarker = (
@@ -1127,7 +1100,7 @@ const beforeTrailingGmailPrelude = (
 
 /** A single short colleague request with an informal greeting and no customer facts ("Hey Ada, can you answer this one?"). */
 const pureGreetingAsk =
-  /^\s*(?:hi|hello|hey|hallo|hoi|dag|salut|bonjour|hola)(?:\s+\p{L}[\p{L}'-]{0,30}){0,2}\s*[,:!]\s*(?:(?:can|could|would|will)\s+you\s+|(?:kun|kan|wil)\s+je\s+|kannst\s+du\s+|puedes\s+|peux-tu\s+)?(?:(?:answer|reply to|respond to|write back to|beantwoord(?:en)?|reageer\s+op|(?:be)?antworte(?:n)?|(?:responde|contesta)(?:r)?(?:\s+a)?|r[eé]pond(?:s|re)(?:\s+[àa])?)\s+(?:this(?:\s+(?:one|mail|e-?mail))?|it|that(?:\s+(?:one|mail|e-?mail))?|below|(?:deze|dit|die|het)(?:\s+(?:mail|e-?mail|bericht))?|(?:das|dies(?:e[snmr]?)?|es)(?:\s+(?:mail|e-?mail|nachricht))?|(?:est[aeo]|eso)(?:\s+(?:mail|e-?mail|correo))?|(?:ce(?:ci|tte|t|la)?|ça)(?:\s+(?:mail|e-?mail|message))?)|(?:deze|dit|die|het)\s+beantwoorden|(?:das|dies(?:e[snmr]?)?|es)\s+beantworten)(?:\s+(?:please|graag|bitte|por\s+favor|s'il\s+te\s+pla[îi]t))?[?.!:]*\s*$/iu;
+  /^\s*(?:hi|hello|hey|hallo|hoi|dag|salut|bonjour|hola)(?:\s+\p{L}[\p{L}'-]{0,30}){0,2}\s*[,:!]\s*(?:(?:can|could|would|will)\s+you\s+|(?:kun|kan|wil)\s+je\s+|kannst\s+du\s+|puedes\s+|peux-tu\s+)?(?:(?:answer|reply to|respond to|write back to|beantwoord(?:en)?|reageer\s+op|(?:be)?antworte(?:n)?|(?:responde|contesta)(?:r)?(?:\s+a)?|r[eé]pond(?:s|re)(?:\s+[àa])?)\s+(?:this(?:\s+(?:one|mail|e-?mail))?|it|that(?:\s+(?:one|mail|e-?mail))?|below|(?:deze|dit|die|het)(?:\s+(?:mail|e-?mail|bericht))?|(?:das|dies(?:e[snmr]?)?|es)(?:\s+(?:mail|e-?mail|nachricht))?|(?:est[aeo]|eso)(?:\s+(?:mail|e-?mail|correo))?|(?:ce(?:ci|tte|t|la)?|ça)(?:\s+(?:mail|e-?mail|message))?)|(?:deze|dit|die|het)\s+beantwoorden|(?:das|dies(?:e[snmr]?)?|es)\s+beantworten)(?:\s+(?:please|graag|bitte|por\s+favor|s'il\s+te\s+pla[îi]t))?\s*[?.!:]*\s*$/iu;
 
 const isPureGreetingAsk = (line: string): boolean =>
   line.length <= 120 &&
@@ -1204,7 +1177,6 @@ interface ThreadCheck {
   isHeaded: boolean;
   isReply: boolean;
   isForward: boolean;
-  isInternalAddress: OwnReach["isInternalAddress"];
   isOurs: OwnReach["isOurs"];
 }
 
@@ -1252,29 +1224,11 @@ const matchesSharedMailbox = (
   );
 };
 
-const matchesCompanyReply = (
-  participants: readonly Who[],
-  customers: readonly Who[],
-  head: Head,
-  { first, isReply, isInternalAddress, isOurs }: ThreadCheck
-): boolean =>
-  isReply &&
-  first.subject !== "" &&
-  head.subject !== "" &&
-  (isOurs(first.from) || first.to.some(isOurs)) &&
-  (head.quoted === true || participants.some(isOurs)) &&
-  participants.some((each) =>
-    customers.some((customer) =>
-      sameExternalCompany(customer, each, isInternalAddress)
-    )
-  );
-
 const matchesThread = (
   head: Head,
   customers: readonly Who[],
-  ctx: ThreadCheck
+  { first, isHeaded, isOurs }: ThreadCheck
 ): boolean => {
-  const { first, isHeaded, isOurs } = ctx;
   if (head.replyTo !== undefined && !has(customers, head.replyTo)) {
     return false;
   }
@@ -1289,8 +1243,7 @@ const matchesThread = (
     }
     return (
       participants.some((each) => has(customers, each)) ||
-      (head.quoted === true && isOurs(head.from)) ||
-      matchesCompanyReply(participants, customers, head, ctx)
+      (head.quoted === true && isOurs(head.from))
     );
   }
   const all = participantsOf(first);
@@ -1440,7 +1393,6 @@ export const holdsOtherMail = (
     isHeaded,
     isReply,
     isForward,
-    isInternalAddress,
     isOurs,
   };
   let prev = first;
