@@ -482,7 +482,10 @@ const goOnAllowedText =
  */
 const ordinary = sql`${chats.subjectKind} is not 'teammate'`;
 
-/** A person's or team's workspace: chats and the Code Mode agent on Pi. */
+/**
+ * A person's workspace: their chats, each run in its own object
+ * (chat-session.ts), and what is theirs alone.
+ */
 export class Workspace extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
 
@@ -731,17 +734,10 @@ export class Workspace extends CoreObject {
    * someone (the person, through the chat API), it is audited with it, in
    * the same transaction; core's own chats (tests) pass nobody.
    *
-   * Made to fix a failed run (`fix`), it starts with the run's report
-   * attached (`attachments`), audited as `workflow.run.fix_asked`, and
-   * with what the report may hold data from as its sources; restricted
-   * from the start, audited so, when the run's App is. All in the same
-   * transaction: no turn can read the report before the chat carries it.
-   *
    * Started by "Make something" (`make`), it keeps what it came to make;
    * with a teammate (`named.about`), who that is, until the chat's own
-   * object tells what it is about.
-   * A conversation in a chat app is
-   * no chat (channel-conversation.ts), so every chat here came through
+   * object tells what it is about. A conversation in a chat app is no
+   * chat (channel-conversation.ts), so every chat here came through
    * Grasp's own app.
    *
    * Its ID is taken once in this object: a random one, or the one the
@@ -938,14 +934,7 @@ export class Workspace extends CoreObject {
       | "chat.renamed"
       | "chat.archived"
       | "chat.unarchived"
-      | "chat.answer_rated"
-      | "chat.deleted"
-      | "chat.moved"
-      | "chat.draft_restored"
-      | "chat.draft_defined"
-      | "chat.file_attached"
-      | "chat.file_removed"
-      | "chat.draft_discarded",
+      | "chat.deleted",
     chatId: ChatId,
     detail: Record<string, AuditDetailValue> = {}
   ): void {
@@ -4647,10 +4636,6 @@ export class Workspace extends CoreObject {
     }
     return chat;
   }
-
-  // What a chat's agent writes of Apps' drafts (agent-builds.ts), which
-  // live in core's database (drafts.ts): only what the chat's thread
-  // shows of it. Only core calls these, for the chat's agent.
 
   /**
    * The chat, if it is `personId`'s and one Grasp shows them

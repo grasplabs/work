@@ -1926,28 +1926,29 @@ const mergedAtConnect = (
 };
 
 /**
- * How long staff's read waits for connect's answer: well inside the time
- * the admin gives the whole read (its `healthTimeoutMs`, 5 s), so a slow
- * connect leaves the rest of Brain health to show.
+ * How long staff's read and a person's Home wait for connect's answer: well
+ * inside the time the admin gives the whole read (its `healthTimeoutMs`,
+ * 5 s), so a slow connect leaves the rest of Brain health to show.
  */
 export const connectStatesWithinMs = 3000;
 
 /**
- * Where every source of the Brain's stands at connect, in one call; none
- * when connect can't be reached or doesn't answer within
- * {@link connectStatesWithinMs}, which is logged: the places it reads are
- * then said to be unread, never fine.
+ * Where every source of the Brain's stands at connect, or those of
+ * `connections` alone, in one call; none when connect can't be reached or
+ * doesn't answer within {@link connectStatesWithinMs}, which is logged.
+ * Staff's view then says the places it reads are unread, never fine.
  */
-const statesAtConnect = async (
-  env: Pick<Env, "CONNECT">
+export const statesAtConnect = async (
+  env: Pick<Env, "CONNECT">,
+  connections?: readonly string[]
 ): Promise<BrainSyncState[] | undefined> => {
   try {
     return await withinTime(
-      async () => await env.CONNECT.brainSyncStates(),
+      async () => await env.CONNECT.brainSyncStates(connections),
       connectStatesWithinMs
     );
   } catch (error) {
-    log.warn("brain.sync.staff_connect_unread", errorFields(error));
+    log.warn("brain.sync.connect_unread", errorFields(error));
     return undefined;
   }
 };
@@ -4127,6 +4128,11 @@ const homeDeltaSyncTypes: readonly string[] = Object.entries(
   brainSyncsTaken
 ).flatMap(([type, { kind }]) =>
   kind === "mail" || kind === "event" ? [type] : []
+);
+
+/** The feeds of those syncs. */
+export const homeFeeds: readonly string[] = homeDeltaSyncTypes.flatMap(
+  (type) => feedOfType(type) ?? []
 );
 
 /** Tight bounds for an on-demand Home delta sync (`syncPersonalHomeDelta`). */

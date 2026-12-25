@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { routeCache } from "../src/route-cache.ts";
+import { expiringCache } from "../src/expiring-cache.ts";
 
-describe("route cache", () => {
+describe("an expiring cache", () => {
   it("forgets an entry once its time is up", () => {
-    const cache = routeCache<string>(10, 1000);
+    const cache = expiringCache<string>(10, 1000);
     cache.set("a", "one", 0);
 
     expect(cache.get("a", 999)).toStrictEqual({ value: "one" });
@@ -12,14 +12,14 @@ describe("route cache", () => {
   });
 
   it("remembers a miss as well as a hit", () => {
-    const cache = routeCache<string | null>(10, 1000);
+    const cache = expiringCache<string | null>(10, 1000);
     cache.set("unknown", null, 0);
 
     expect(cache.get("unknown", 1)).toStrictEqual({ value: null });
   });
 
   it("drops the oldest entry when full, counting a refreshed one as new", () => {
-    const cache = routeCache<number>(2, 1000);
+    const cache = expiringCache<number>(2, 1000);
     cache.set("a", 1, 0);
     cache.set("b", 2, 0);
     cache.set("a", 3, 0);
