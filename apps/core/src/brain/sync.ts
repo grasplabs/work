@@ -2369,9 +2369,10 @@ const takeDroppedPlace = async (
 
 /**
  * `completeDroppedPlaces` for one dropped source, which this run took
- * (`write`): each page of its rows begins with its lease renewed, so an
- * erase whose place was listed again, or which another run took over,
- * stops there, and every statement after is fenced by the same token.
+ * (`write`): each page of its rows, in no order, as in `sweep`, begins
+ * with its lease renewed, so an erase whose place was listed again, or
+ * which another run took over, stops there, and every statement after is
+ * fenced by the same token.
  */
 const eraseDroppedPlace = async (
   env: Env,
@@ -2399,7 +2400,6 @@ const eraseDroppedPlace = async (
       .select()
       .from(brainSyncItems)
       .where(itemsOfPlace(source))
-      .orderBy(asc(brainSyncItems.itemId))
       .limit(erasedPerPage);
     if (rows.length === 0) {
       break;
