@@ -225,9 +225,16 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
 const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
   missing !== null && body !== null && actions.includes("redraft");
 
-/** What a Soul asks comes before sending what it wrote without it, until someone copied that or put it right in the reply. */
+/**
+ * What a Soul asks comes before sending what it wrote without it, until
+ * someone copied that or put it right in the reply. What a quote's total
+ * waits for comes before both.
+ */
 const asksFirst = (card: DraftCard, text: string): boolean =>
-  canAnswer(card) && card.copied === null && text === card.body;
+  canAnswer(card) &&
+  card.copied === null &&
+  text === card.body &&
+  priceTrouble(card) === undefined;
 
 /** What it was written without, unless that is asked (`canAnswer`). */
 const useLacks = (card: DraftCard, name: string): string[] => {
@@ -1277,7 +1284,7 @@ export const Checking = (checked: Checked) => {
         <OpenQuestions
           busy={busy}
           draftId={card.draftId}
-          first={asksFirst(card, text)}
+          first={asks === undefined && asksFirst(card, text)}
           name={name}
           onAnswer={async (instruction) => await doing.redraft({ instruction })}
           questions={questionsIn(card.missing)}
