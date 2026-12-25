@@ -145,6 +145,16 @@ describe("what a person adds to a draft", () => {
       )
     ).toStrictEqual(["10%", "grasp.example/pay"]);
   });
+
+  it("is known again by the few words that are kept of it", () => {
+    const text =
+      "Wir liefern am 12. Februar 2027 um 9:30 Uhr, für 1.250,50 € und 10 % weniger. Auftrag R-17, 5 Stück, Telefon +49 30 5550 142, radhof.example/pay, DE89 3704 0044 0532 0130 00.";
+    const kept = addedIn([], [text]);
+
+    expect(kept).toContain("12. Februar");
+    expect(addedIn([], kept)).toStrictEqual(kept);
+    expect(addedIn(kept, [text])).toStrictEqual([]);
+  });
 });
 
 /** What is marked in a reply about a price, once its reviewer said `remark` of it. */
