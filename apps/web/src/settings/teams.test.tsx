@@ -874,4 +874,111 @@ describe("Settings › Members › Teams", () => {
       back: { alerts: [said], chosen: "Sales" },
     });
   });
+
+  it("stays on the page it stepped back to when the list grows again on a refresh", async () => {
+    const placement = peopleToPlace(41);
+    await shownRead({ placement });
+    await click(found("button", "Next page"));
+    await click(found("button", "Next page"));
+    await placeInSales(placement, "Person 41");
+    const steppedBack = toPlace();
+
+    // Another person joins the unplaced list when the next change refreshes it.
+    vi.stubGlobal("fetch", async () => {
+      placement.unplaced = [
+        ...placement.unplaced.filter(({ name }) => name !== "Person 25"),
+        {
+          userId: "person-42",
+          name: "Person 42",
+          email: "person-42@acme.test",
+          department: "",
+          departmentTeam: null,
+        },
+        {
+          userId: "person-43",
+          name: "Person 43",
+          email: "person-43@acme.test",
+          department: "",
+          departmentTeam: null,
+        },
+      ];
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await chooseSales("Person 25");
+    await pressAdd("Person 25");
+    await settled();
+
+    expect({ steppedBack, afterGrowth: toPlace() }).toStrictEqual({
+      steppedBack: {
+        listed: 20,
+        first: "Person 21",
+        last: "Person 40",
+        range: "Showing 21 – 40 of 40 people",
+        count: "40 to place",
+      },
+      afterGrowth: {
+        listed: 20,
+        first: "Person 21",
+        last: "Person 42",
+        range: "Showing 21 – 40 of 41 people",
+        count: "41 to place",
+      },
+    });
+  });
+
+  it("forgets an earlier refused add and chosen team once someone leaves the list and later returns", async () => {
+    const placement = peopleToPlace(4);
+    const [person01] = placement.unplaced;
+    if (person01 === undefined) {
+      throw new TypeError("Missing Person 01");
+    }
+    await shownRead({ placement });
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        await Promise.resolve(
+          Response.json(
+            { code: "REFUSED", message: "Refused." },
+            { status: 409 }
+          )
+        )
+    );
+    await chooseSales("Person 01");
+    await pressAdd("Person 01");
+    await settled();
+    const afterRefusal = alerts();
+
+    // Someone else places Person 01 meanwhile; refreshing via Person 02 removes both.
+    vi.stubGlobal("fetch", async () => {
+      placement.unplaced = placement.unplaced.filter(
+        ({ name }) => name !== "Person 01" && name !== "Person 02"
+      );
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await chooseSales("Person 02");
+    await pressAdd("Person 02");
+    await settled();
+
+    // Person 01 later comes back to the list on a subsequent refresh.
+    vi.stubGlobal("fetch", async () => {
+      placement.unplaced = [
+        person01,
+        ...placement.unplaced.filter(({ name }) => name !== "Person 03"),
+      ];
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await chooseSales("Person 03");
+    await pressAdd("Person 03");
+    await settled();
+
+    expect({
+      afterRefusal,
+      returnedAlerts: alerts(),
+      returnedChosen: wordsOf(found("button", "Team for Person 01")),
+    }).toStrictEqual({
+      afterRefusal: ["Person 01 couldn't be added to the team. Try again."],
+      returnedAlerts: [],
+      returnedChosen: "Choose a team",
+    });
+  });
 });

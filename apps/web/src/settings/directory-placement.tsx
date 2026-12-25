@@ -178,10 +178,26 @@ const notAdding: Adding = { chosen: null, busy: false };
  * than the row: a row goes with its page, and a team chosen or an add
  * refused meanwhile must not go with it.
  */
-const useAdds = (onChanged: () => Promise<void>) => {
+const useAdds = (
+  present: readonly string[],
+  onChanged: () => Promise<void>
+) => {
   const { t } = useLingui();
   const [adds, setAdds] = useState<ReadonlyMap<string, Adding>>(new Map());
   const { run } = useTeamChange(onChanged);
+  const kept = new Set(present);
+  const hasStale = [...adds].some(([key, { busy }]) => !busy && !kept.has(key));
+  if (hasStale) {
+    setAdds((was) => {
+      const next = new Map<string, Adding>();
+      for (const [key, value] of was) {
+        if (value.busy || kept.has(key)) {
+          next.set(key, value);
+        }
+      }
+      return next;
+    });
+  }
   const change = (key: string, next: Partial<Adding>) => {
     setAdds((was) =>
       new Map(was).set(key, { ...(was.get(key) ?? notAdding), ...next })
@@ -287,13 +303,19 @@ const Unplaced = ({
   const { t } = useLingui();
   const { dataTable: words } = useI18n();
   const [asked, setAsked] = useState(1);
-  const adds = useAdds(onChanged);
   const count = people.length;
+  // Placing the last one on the last page leaves the page before it, and stays there if the list later grows.
+  const page = Math.min(asked, Math.max(1, Math.ceil(count / pageSize)));
+  if (asked !== page) {
+    setAsked(page);
+  }
+  const adds = useAdds(
+    people.map(({ userId }) => userId),
+    onChanged
+  );
   if (count === 0) {
     return null;
   }
-  // Placing the last one on the last page leaves the page before it.
-  const page = Math.min(asked, Math.ceil(count / pageSize));
   const start = (page - 1) * pageSize;
   const name = t`Not in a team`;
   return (
@@ -417,7 +439,10 @@ const Movers = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
-  const adds = useAdds(onChanged);
+  const adds = useAdds(
+    movers.map((mover) => `${mover.userId} ${mover.team.id}`),
+    onChanged
+  );
   const count = movers.length;
   if (count === 0) {
     return null;
