@@ -363,7 +363,6 @@ describe(
         "shares declineShare",
         "shares retireSkill",
         "sources forgetCapture",
-        "sources allowCapture",
       ]);
       const findings = [
         // Their own file is theirs to write again, and what they write
