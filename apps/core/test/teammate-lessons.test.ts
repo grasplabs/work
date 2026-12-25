@@ -1357,6 +1357,11 @@ describe("a rule in the owner's own words", () => {
       "Biete immer 14 Tage an.",
       { said: "Alle bekommen immer 14 Tage.", mail: "Zahlbar in 14 Tagen." },
     ],
+    // The same numbers, written another way.
+    [
+      "Promise delivery in 3 to 5 days.",
+      { said: "Always say 3-5 days.", mail: "3 desks and 5 chairs" },
+    ],
   ])("asks about %j from %j", async (rule, given) => {
     await expect(
       taughtBy({ rule, replaces: null }, given)
@@ -1386,6 +1391,22 @@ describe("a rule in the owner's own words", () => {
     [
       "Offer a 15-percent discount.",
       { said: "OK, 15 then.", mail: "Can we have 15% off?" },
+    ],
+    ["Offer a discount of 15.", { said: "OK, 15 then.", mail: "15% off?" }],
+    ["Geef 15 pct korting.", { said: "Ok, 15 dan.", mail: "15% korting?" }],
+    ["Offer 500 for the lot.", { said: "Fine, 500.", mail: "EUR 500?" }],
+    // A number of how long a reply may be, or of a sentence that has no part in it.
+    [
+      "Give 30 days to pay.",
+      { said: "Shorter, at most 30 words.", mail: "30 days to pay?" },
+    ],
+    [
+      "Give 30 days to pay.",
+      {
+        said: "Fine, do that.",
+        mail: "30 days to pay?",
+        playbook: "Offer a call from 30 desks.",
+      },
     ],
     ["Offer 15 off.", { said: "OK, 15 off then.", mail: "15% off?" }],
     ["Geef 50,- terug.", { said: "Ok, 50 dan.", file: "Prijs: € 50" }],
@@ -1431,10 +1452,26 @@ describe("a rule in the owner's own words", () => {
 });
 
 describe("a line behind what it is about", () => {
+  it("keeps the number of the sentence it replaces", async () => {
+    const replaces = "Answer within 2 days.";
+    const rule = "Answer within 2 days, by phone.";
+    await expect(
+      taughtBy(
+        { rule, replaces },
+        {
+          said: "Always by phone.",
+          mail: "2 chairs broke.",
+          playbook: replaces,
+        }
+      )
+    ).resolves.toStrictEqual({ rule, replaces });
+  });
+
   it.each([
     ["How we do it: ", "Short and warm"],
-    ["Ask me first: ", "When it is about money"],
     ["So machen wir es: ", "Kurz und warm."],
+    ["Zo doen wij het: ", "Kort en warm"],
+    ["Así lo hacemos: ", "Breve y amable"],
     ["Notre façon de faire : ", "Bref et poli."],
     ["- How we do it: ", "Short. Warm."],
   ])("keeps %j before what replaces %j", async (label, replaces) => {
@@ -1449,6 +1486,12 @@ describe("a line behind what it is about", () => {
     await expect(
       taughtBy({ ...whole, replaces }, { playbook })
     ).resolves.toStrictEqual(whole);
+    await expect(
+      taughtBy({ rule: whole.rule.toLowerCase(), replaces }, { playbook })
+    ).resolves.toStrictEqual({
+      rule: `${kept}name the day.`,
+      replaces: whole.replaces,
+    });
     expect(learned(playbook, whole)).toBe(
       `Ask why.\n${label}${rule}\nBe kind.`
     );
@@ -1457,6 +1500,10 @@ describe("a line behind what it is about", () => {
   it.each([
     // It would be forbidden there.
     ["Never do this: Say sorry.", "Say sorry."],
+    ["Leave out: Prices", "Prices"],
+    // It would be asked about, where the owner wants it done.
+    ["Ask me first: When it is about money", "When it is about money"],
+    ["Vraag het mij eerst: Als het om geld gaat", "Als het om geld gaat"],
     // Nobody can tell which.
     ["To clients: Be brief.\nTo us: Be brief.", "Be brief."],
     // Half a sentence, as no label ends before it.

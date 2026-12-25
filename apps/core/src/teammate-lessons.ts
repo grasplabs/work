@@ -110,11 +110,24 @@ const amounts = new RegExp(
   String.raw`(?:%|${currency})\s*${figure}|${figure}[\s–-]*${sign}|${figure}`,
   "giu"
 );
-/** `rule` without the numbers `own` says too, which are the owner's word: but for money and shares, as what a customer pressed for is easily said after them. */
-const besides = (rule: string, own: readonly string[]) => {
-  const said = new Set(own.flatMap((text) => text.match(amounts) ?? []));
+/** A figure alone. */
+const bare = /^\d(?:.*\d)?$/u;
+/** `rule` without the numbers `own` says too, which are the owner's word: but for money and shares, and any number that is one in `theirs`, as what a customer pressed for is easily said after them. */
+const besides = (rule: string, own: string, theirs: string) => {
+  const inThose = (text: string, alone: boolean) =>
+    new Set(
+      (text.match(amounts) ?? [])
+        .filter((shown) => bare.test(shown) === alone)
+        .flatMap(figuresIn)
+    );
+  // How long a reply may be says nothing of how many days somebody gets.
+  const said = inThose(own.replaceAll(lengths, ""), true);
+  const paid = inThose(theirs, false);
   return rule.replaceAll(amounts, (shown) =>
-    /^(?=\d).*\d$/u.test(shown) && said.has(shown) ? " " : shown
+    bare.test(shown) &&
+    figuresIn(shown).every((each) => said.has(each) && !paid.has(each))
+      ? " "
+      : shown
   );
 };
 
@@ -327,17 +340,16 @@ const fitted = (
     ? next
     : null;
 };
-/** What the line `old` stands on says first ("How we do it: "), so that its owner sees that it stays. None that forbids what follows. */
+/** What the page puts before how a teammate works, in its languages. Behind any other label ("Ask me first: ", "Leave out: ") a rule could come to say the opposite. */
+const manner =
+  /^(?:How we do it|So machen wir es|Zo doen wij het|Así lo hacemos|Notre façon de faire)\s?:\s+/iu;
+/** That label, where all behind it is `old`, so that its owner sees that it stays. */
 const labelOf = (playbook: string, old: string) => {
   const [before = "", , more] = playbook.split(old);
   const label = before
     .slice(before.lastIndexOf("\n") + 1)
     .replaceAll(marks, "");
-  return more === undefined &&
-    /^[^:.!?。]+:\s+$/u.test(label) &&
-    !forbids.test(label)
-    ? label
-    : "";
+  return more === undefined && label.replace(manner, "") === "" ? label : "";
 };
 /** The line `answer` gives, or null where it isn't one to ask an owner about. */
 export const lineOf = (
@@ -353,16 +365,16 @@ export const lineOf = (
     refused: readonly string[];
     corrections: readonly Correction[];
     names: ReadonlySet<string>;
-    foreign: (sentence: string) => boolean;
+    /** Whether the rule holds something of a customer's, given what it replaces. */
+    foreign: (rule: string, replaces: string | null) => boolean;
   }
 ): Lesson | null => {
   // As the owner's answer will give it back, and without the mark of its list, which stays.
   const place = cleanTeammateText(old?.replaceAll(marks, "") ?? "");
   const label = labelOf(playbook, place);
   const says = said?.trim().replaceAll(marks, "") ?? "";
-  const parsed = line.safeParse(
-    says === "" || says.startsWith(label) ? says : `${label}${says}`
-  );
+  const behind = label === "" ? says : says.replace(manner, "");
+  const parsed = line.safeParse(behind === "" ? "" : `${label}${behind}`);
   if (!parsed.success) {
     return null;
   }
@@ -377,7 +389,7 @@ export const lineOf = (
     // Asked for in words once, or done twice, to two people.
     !(rests.some(({ typed }) => typed.length > 0) || rests.length > 1) ||
     words.some((word) => names.has(word)) ||
-    foreign(rule) ||
+    foreign(rule, replaces) ||
     hasUnresolvedPlaceholders(rule) ||
     holdsKnownCredential(rule) ||
     stands(playbook, { rule, replaces: null }) ||
@@ -485,7 +497,7 @@ export const lessonFrom = async (
   }
   const from = all.map(({ id }) => id);
   const corrections = all.map(({ correction }) => correction);
-  const own = [playbook, ...corrections.flatMap(({ typed }) => typed)];
+  const typed = corrections.flatMap(({ typed: words }) => words).join("\n");
   const { models } = await import("./models.ts");
   const { output } = await models(env).small({
     system: instructions,
@@ -511,10 +523,11 @@ export const lessonFrom = async (
     refused,
     corrections,
     names: new Set(all.flatMap(({ names }) => [...names])),
-    foreign: (sentence) =>
+    foreign: (rule, replaces) =>
       all.some(
         ({ theirs }) =>
-          foreignTo(theirs)(sentence) || heldBy(theirs)(besides(sentence, own))
+          foreignTo(theirs)(rule) ||
+          heldBy(theirs)(besides(rule, `${typed}\n${replaces ?? ""}`, theirs))
       ),
   });
   return lesson && { ...lesson, from };
