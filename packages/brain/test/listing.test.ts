@@ -74,20 +74,29 @@ describe("the list of sources", () => {
 
   it("pages through what every set of readers holds, newest first, then by key", async () => {
     const stub = await emptyStore();
-    // Four sources a moment, so moments are shared within and across sets.
+    // Moments shared within and across sets, by more than a page holds.
     vi.useFakeTimers({ toFake: ["Date"] });
     await addMany(stub, 4, 8);
     vi.setSystemTime(Date.now() + 1000);
     await addMany(stub, 0, 4);
     vi.setSystemTime(Date.now() + 1000);
-    await addMany(stub, 8, 12);
+    await addMany(stub, 8, 16);
     await add(stub, "mail:1", "sales");
 
-    // Finance's (002, 005, 008, 011) are never listed.
-    await expect(pagesOf(stub, 3)).resolves.toStrictEqual([
-      ["doc:010", "doc:009", "doc:003"],
-      ["doc:001", "doc:000", "doc:007"],
-      ["doc:006", "doc:004"],
+    // Finance's (002, 005, 008, 011, 014) are never listed.
+    const pages = await pagesOf(stub, 1);
+    expect(pages.flat()).toStrictEqual([
+      "doc:015",
+      "doc:013",
+      "doc:012",
+      "doc:010",
+      "doc:009",
+      "doc:003",
+      "doc:001",
+      "doc:000",
+      "doc:007",
+      "doc:006",
+      "doc:004",
     ]);
   });
 
