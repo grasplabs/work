@@ -1,351 +1,361 @@
 // @vitest-environment happy-dom
-import { supported } from "@grasp-os/souls/draw";
-import type { Entrance } from "@grasp-os/souls/draw";
-import { createHug } from "@grasp-os/souls/hug";
-import type { Move } from "@grasp-os/souls/hug";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { designOf, stephen } from "@grasp-os/souls/design";
+import { mountFigure } from "@grasp-os/souls/draw";
+import type { Figure } from "@grasp-os/souls/draw";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { startHug } from "./hug.ts";
 
-// Who stands where as Stephen hugs, and whom a press goes to meanwhile. The
-// test is the clock that steps each figure, and the graphics card there isn't
-// here one that takes everything.
+// Stephen's hug on a line of real figures: who takes part, that each is back
+// on its own canvas after it, what ends it early, and whom a press goes to
+// meanwhile. The test is the clock, and the graphics card is one that takes
+// everything and draws nothing.
 
-/** What is drawn on the page's own canvases. */
-const drawn = vi.fn<() => void>();
-const card = new Proxy(
+const FRAME = 1000 / 60;
+/** The line's own size, and how large each figure's square is in it. */
+const line = { left: 0, top: 200, width: 1200, height: 380 };
+const SIDE = 240;
+
+const card: unknown = new Proxy(
   {},
   {
     get: (_, name) => {
+      if (name === "canvas") {
+        return document.createElement("canvas");
+      }
+      // Its constants are numbers.
+      if (typeof name === "string" && /^[A-Z\d_]+$/u.test(name)) {
+        return 1;
+      }
       if (name === "isContextLost") {
         return () => false;
       }
-      return name === "getExtension" ? () => null : () => true;
+      return name === "getExtension" ? () => null : () => 4;
     },
   }
 );
-Reflect.set(globalThis, "WebGL2RenderingContext", Object);
-Reflect.set(
-  HTMLCanvasElement.prototype,
-  "getContext",
-  function getContext(this: HTMLCanvasElement, kind: string) {
-    if (kind === "webgl2") {
-      return card;
-    }
-    let there = false;
-    return {
-      canvas: this,
-      clearRect: vi.fn<() => void>(),
-      drawImage: (from: HTMLCanvasElement, x: number, y: number) => {
-        drawn();
-        there = x <= 0 && y <= 0 && -x < from.width && -y < from.height;
-      },
-      // Every figure fills all of its canvas.
-      getImageData: (_x: number, _y: number, w: number, h: number) => ({
-        data: new Uint8ClampedArray(w * h * 4).fill(there ? 255 : 0),
-      }),
-    };
+const page = {
+  setTransform: vi.fn<() => void>(),
+  drawImage: vi.fn<() => void>(),
+};
+
+/** Everything watched is in view, and as large as it says. */
+class Watch {
+  readonly tell: (seen: object[], watch: Watch) => void;
+  constructor(tell: (seen: object[], watch: Watch) => void) {
+    this.tell = tell;
   }
-);
-supported();
-
-const FRAME = 1 / 60;
-type Shape = "bud" | "cairn" | "kite" | "peach";
-const at = (x: number, soul: Shape) => ({
-  soul,
-  x,
-  y: 300,
-  w: 100,
-  h: 200,
-  square: 220,
-});
-const stephen = at(500, "cairn");
-const four = [at(100, "peach"), at(300, "bud"), stephen, at(700, "kite")];
-
-const arm = {
-  shoulder: [200, 200],
-  elbow: [190, 260],
-  wrist: [200, 320],
-  thick: 14,
-} as const;
-/** His arms along his sides. */
-const lying: Parameters<NonNullable<Entrance["arms"]>>[0] = {
-  arms: [arm, arm],
-  tones: [],
-  from: {
-    px: 512,
-    box: [0, 0, 512, 512],
-    at: { x: 0, y: 0 },
-    draw: vi.fn<() => void>(),
-  },
-};
-
-const layer = () => {
-  const canvas = document.createElement("canvas");
-  Object.assign(canvas, { width: 1200, height: 400 });
-  return canvas;
-};
-const start = (line: ReturnType<typeof at>[] = four) => {
-  let moves: readonly Move[] = [];
-  const end = vi.fn<() => void>();
-  const { entrances, release, stop } = createHug({
-    line,
-    stephen,
-    layers: [layer(), layer()],
-    top: 70,
-    sharp: 1,
-    show: (now) => {
-      moves = now;
-    },
-    end,
-  });
-  /** What each feels. */
-  const felt = line.map(() => "calm");
-  /** Whether each stood somewhere in every frame. */
-  let sound = true;
-  /** Steps the `i`th of them one frame. Whether it still takes part. */
-  const step = (entrance: Entrance, i: number): boolean => {
-    const pose = {
-      x: 0,
-      y: 0,
-      sx: 1,
-      sy: 1,
-      bank: 0,
-      lookX: 0,
-      lookY: 0,
-      gazeX: 0,
-      roll: 0,
-      openL: 1,
-      openR: 1,
-      lean: 0,
-      ball: 0,
-    };
-    const counts = entrance.step(FRAME, pose, {
-      arms: [vi.fn<() => void>(), vi.fn<() => void>()],
-      feel: (name) => {
-        felt[i] = name;
-        return [1, 1, 1];
-      },
-    });
-    sound &&= Object.values(pose).every(Number.isFinite);
-    if (counts === null) {
-      return false;
-    }
-    entrance.arms?.(lying, pose);
-    return true;
-  };
-  /** Steps every figure for `seconds`. How many still take part. */
-  const play = (seconds: number): number => {
-    let on = 0;
-    for (let t = 0; t < seconds; t += FRAME) {
-      on = entrances.filter(step).length;
-    }
-    return on;
-  };
-  return {
-    play,
-    release,
-    stop,
-    end,
-    felt,
-    sound: () => sound,
-    /** How far each stands from where it stood. */
-    away: () => moves.map(({ x, y }) => Math.hypot(x, y)),
-    /** Where each stands now. */
-    places: () => line.map(({ x }, i) => x + (moves[i]?.x ?? 0)),
-  };
-};
-
-const boxed = (element: HTMLElement, left: number, width: number) => {
-  element.getBoundingClientRect = () => new DOMRect(left, 0, width, 300);
-};
-
-/** What the browser gives a press on `element` to, by the styles set on the page. */
-const pressable = (element: HTMLElement | null): HTMLElement | null => {
-  let from = element;
-  while (from !== null && from.style.pointerEvents === "") {
-    from = from.parentElement;
+  observe(target: Element) {
+    setTimeout(() => {
+      this.tell(
+        [
+          {
+            target,
+            isIntersecting: true,
+            intersectionRatio: 1,
+            contentRect: { width: SIDE, height: SIDE },
+          },
+        ],
+        this
+      );
+    }, 0);
   }
-  return from?.style.pointerEvents === "none"
-    ? pressable(element?.parentElement ?? null)
-    : element;
+  unobserve() {
+    return this;
+  }
+  disconnect() {
+    return this;
+  }
+}
+
+const boxOf = (left: number, top: number, width: number, height: number) =>
+  // happy-dom's own takes no part in a layout that isn't there.
+  new DOMRect(left, top, width, height);
+
+let figures: Figure[] = [];
+let scroller: HTMLElement;
+const opened = vi.fn<(who: string) => void>();
+const ended = vi.fn<() => void>();
+
+const designs = {
+  finn: designOf({ shape: "oval", hue: "espresso" }),
+  mila: designOf({ shape: "orb", hue: "amber" }),
+  noor: designOf({ shape: "drop", hue: "leaf" }),
+  stephen,
+};
+type Who = keyof typeof designs;
+
+/** So many frames of the page, or fewer: in each every figure is stepped, and what they ask for is painted. Says how many went by. */
+const pass = async (frames: number, until?: () => boolean): Promise<number> => {
+  if (frames === 0 || until?.() === true) {
+    return 0;
+  }
+  for (const figure of figures) {
+    figure.step(FRAME / 1000);
+  }
+  // They are painted once all who run in this frame have asked.
+  await vi.advanceTimersByTimeAsync(FRAME);
+  return 1 + (await pass(frames - 1, until));
 };
 
-/** A line on the page: Ann, Stephen and Ben, each 300 px wide. */
-const lineOnPage = () => {
-  const scroller = document.createElement("div");
+/** Stands these beside each other, each with its middle so far to the right. */
+const stand = async (who: readonly (readonly [Who, number])[]) => {
+  scroller = document.createElement("div");
+  scroller.getBoundingClientRect = () =>
+    boxOf(line.left, line.top, line.width, line.height);
+  Object.defineProperty(scroller, "clientWidth", { value: line.width });
   const list = document.createElement("ul");
   scroller.append(list);
-  document.body.replaceChildren(scroller);
-  boxed(scroller, 0, 900);
-  /** Whose link is clicked. */
-  const heard: string[] = [];
-  const souls = new Map<string, Shape>([
-    ["ann", "peach"],
-    ["stephen", "cairn"],
-    ["ben", "bud"],
-  ]);
-  const links = [...souls.keys()].map((id, i) => {
+  document.body.append(scroller);
+  figures = who.map(([id, x]) => {
     const place = document.createElement("li");
     place.dataset.place = id;
-    const link = document.createElement("a");
-    const canvas = document.createElement("canvas");
-    const parts = ["figure", "ground", "words"].map((part) => {
-      const element = document.createElement("span");
-      element.dataset.part = part;
-      return element;
+    place.innerHTML = `<a href="#${id}"><span style="width: ${SIDE}px"><canvas></canvas></span><span data-part="words">${id}</span></a>`;
+    place.querySelector("a")?.addEventListener("click", (event) => {
+      event.preventDefault();
+      opened(id);
     });
-    link.append(canvas, ...parts);
-    place.append(link);
+    const at = () => boxOf(x - SIDE / 2, line.top + 60, SIDE, SIDE);
     list.append(place);
-    for (const element of [place, canvas, ...parts]) {
-      boxed(element, i * 300, 300);
+    const canvas = place.querySelector("canvas") ?? new HTMLCanvasElement();
+    place.getBoundingClientRect = at;
+    const host = canvas.parentElement;
+    if (host !== null) {
+      host.getBoundingClientRect = at;
     }
-    link.addEventListener("click", () => {
-      heard.push(id);
-    });
-    return { link, canvas };
+    return mountFigure(canvas, designs[id]);
   });
-  return {
-    scroller,
-    begin: (starts: typeof startHug) =>
-      starts(scroller, {
-        souls,
-        stephen: "stephen",
-        ended: vi.fn<() => void>(),
-      }),
-    /** The `i`th of them is drawn from `left` on now. */
-    move: (i: number, left: number) => {
-      const canvas = links[i]?.canvas;
-      if (canvas) {
-        boxed(canvas, left, 300);
-      }
-    },
-    /** What stands on every element of the line in its own style. */
-    styles: () =>
-      [scroller, ...scroller.querySelectorAll<HTMLElement>("*")].map(
-        ({ style }) => style.cssText
-      ),
-    /** A click in the middle of the `i`th place, on its name or over it: whom it opens. */
-    press: (
-      i: number,
-      on: "figure" | "words",
-      init: MouseEventInit = {}
-    ): string[] => {
-      heard.length = 0;
-      pressable(
-        links[i]?.link.querySelector<HTMLElement>(`[data-part=${on}]`) ?? null
-      )?.dispatchEvent(
-        new MouseEvent("click", {
-          bubbles: true,
-          cancelable: true,
-          clientX: i * 300 + 150,
-          clientY: 150,
-          ...init,
-        })
-      );
-      return [...heard];
-    },
-  };
+  // Until each is drawn: they are made ready one after the other.
+  await pass(300, () => figures.every(({ drawn }) => drawn));
 };
-
-const nextFrame = async () => {
-  const { promise, resolve } = Promise.withResolvers<null>();
-  requestAnimationFrame(() => {
-    resolve(null);
+let playing: ReturnType<typeof startHug> = null;
+const hug = (awake: readonly Who[], asleep: readonly Who[] = []) => {
+  playing = startHug(scroller, {
+    awake: new Set(awake),
+    asleep: new Set(asleep),
+    stephen: "stephen",
+    ended,
   });
-  await promise;
+  return playing;
+};
+/** Who has left its own canvas. */
+const out = (): string[] =>
+  Object.keys(designs).filter(
+    (who) =>
+      scroller.querySelector<HTMLElement>(`[data-place=${who}] canvas`)?.style
+        .visibility === "hidden"
+  );
+/** The picture they are all in, over the line. */
+const picture = () => scroller.querySelector(":scope > canvas");
+const four = [
+  ["finn", 160],
+  ["stephen", 460],
+  ["mila", 760],
+  ["noor", 1040],
+] as const;
+
+/** A click on the line, so far to the right, that lands on no link. */
+const press = (x: number) => {
+  scroller.querySelector("ul")?.dispatchEvent(
+    new MouseEvent("click", {
+      bubbles: true,
+      clientX: x,
+      clientY: line.top + 60 + SIDE / 2,
+    })
+  );
 };
 
 describe("Stephen's hug", () => {
-  it("opens whose name is pressed, or who is drawn there now, and puts everything back", () => {
-    const { begin, move, press, styles } = lineOnPage();
-    const before = styles();
-    const hug = begin(startHug);
-    // Ben is drawn where Ann stood, and nobody where he did. Stephen stays.
-    move(0, 1200);
-    move(2, 0);
-    const names = [0, 1, 2].map((i) => press(i, "words"));
-    const figures = [0, 1, 2].map((i) => press(i, "figure"));
-    const held = press(0, "figure", { metaKey: true });
-    hug?.stop();
-    expect({ names, figures, held }).toStrictEqual({
-      names: [["ann"], ["stephen"], ["ben"]],
-      figures: [["ben"], ["stephen"], []],
-      held: [],
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: [
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+        "setTimeout",
+        "clearTimeout",
+      ],
     });
-    expect(styles()).toStrictEqual(before);
-    expect(press(0, "figure")).toStrictEqual(["ann"]);
-  });
-
-  it("doesn't begin, and throws nothing, before there is anything to draw it on", async () => {
-    vi.resetModules();
-    const early = await import("./hug.ts");
-    const { begin, scroller } = lineOnPage();
-    expect(begin(early.startHug)).toBeNull();
-    expect(scroller.getAttribute("style")).toBeNull();
-  });
-
-  it("brings everyone in the line together and back to where they stood", () => {
-    const hug = start();
-    expect(hug.play(3)).toBe(4);
-    // They stood 600 px from the first to the last.
-    expect(Math.max(...hug.places()) - Math.min(...hug.places())).toBeLessThan(
-      300
+    vi.stubGlobal("IntersectionObserver", Watch);
+    vi.stubGlobal("ResizeObserver", Watch);
+    // Of all canvases only the one over the line is measured: as large as it is told to be, and it ends with the line.
+    vi.spyOn(
+      HTMLCanvasElement.prototype,
+      "getBoundingClientRect"
+    ).mockImplementation(function measured(this: HTMLCanvasElement) {
+      const [width, height] = [this.style.width, this.style.height].map(
+        Number.parseFloat
+      );
+      return boxOf(
+        line.left,
+        line.top + line.height - (height ?? 0),
+        width ?? 0,
+        height ?? 0
+      );
+    });
+    // What fades here fades for as long as it says.
+    vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(
+      (_, options) => {
+        const fade = new EventTarget();
+        const ms = typeof options === "number" ? options : options?.duration;
+        setTimeout(() => {
+          fade.dispatchEvent(new Event("finish"));
+        }, Number(ms));
+        // SAFETY: only its end is listened for.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        return fade as Animation;
+      }
     );
-    hug.play(2.95);
-    expect(Math.max(...hug.away())).toBeLessThan(2);
-    expect(hug.play(0.1)).toBe(0);
-    hug.play(1);
-    expect(hug.end).toHaveBeenCalledOnce();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      // SAFETY: the painter asks no more of either than what is there.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      ((kind: string) => (kind === "webgl2" ? card : page)) as never
+    );
+  });
+  afterEach(() => {
+    playing?.stop();
+    for (const figure of figures) {
+      figure.stop();
+    }
+    document.body.replaceChildren();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    opened.mockReset();
+    ended.mockReset();
   });
 
-  it.each([
-    ["one alone", [stephen, at(700, "peach")]],
-    [
-      "a full line",
-      Array.from({ length: 13 }, (_, i) =>
-        i === 6 ? stephen : at(500 + (i - 6) * 110, i % 2 ? "bud" : "kite")
-      ),
-    ],
-    ["one right at his middle", [at(300, "bud"), at(500, "peach"), stephen]],
-  ])("does so with %s", (_, line) => {
-    const hug = start(line);
-    hug.play(5.95);
-    expect(hug.sound()).toBeTruthy();
-    expect(Math.max(...hug.away())).toBeLessThan(2);
-    hug.play(0.1);
-    expect(hug.end).toHaveBeenCalledOnce();
+  it("has all who are awake come to him, and stand where they stood once it is over", async () => {
+    await stand(four);
+    expect(hug(["finn", "stephen", "mila"], ["noor"])).not.toBeNull();
+    await pass(300, () => out().length > 0);
+    // Who is asleep sleeps on.
+    expect(out()).toStrictEqual(["finn", "mila", "stephen"]);
+    const frames = await pass(900, () => ended.mock.calls.length > 0);
+    // It takes about six seconds.
+    expect(Math.abs((frames * FRAME) / 1000 - 6.5)).toBeLessThan(1.5);
+    expect(out()).toStrictEqual([]);
+    expect(picture()).toBeNull();
   });
 
-  it("has everyone back at once when he lets go early", () => {
-    const hug = start();
-    hug.play(3);
-    hug.release();
-    hug.play(0.2);
-    expect(hug.end).not.toHaveBeenCalled();
-    hug.play(0.18);
-    expect(Math.max(...hug.away())).toBeLessThan(2);
-    expect(hug.play(0.05)).toBe(0);
-    expect(hug.end).toHaveBeenCalledOnce();
-  });
-
-  it("leaves nothing to be drawn and everyone calm as it is taken away", async () => {
-    const hug = start();
-    drawn.mockClear();
-    hug.play(2);
-    await nextFrame();
-    expect(drawn.mock.calls.length).toBeGreaterThan(0);
-    expect(hug.felt).toContain("surprised");
-    hug.play(FRAME);
-    hug.stop();
-    drawn.mockClear();
-    await nextFrame();
-    expect(drawn).not.toHaveBeenCalled();
-    hug.play(FRAME);
-    expect([hug.end.mock.calls.length, ...new Set(hug.felt)]).toStrictEqual([
-      1,
-      "calm",
+  it("begins only with him, and with somebody to hug who shows whole", async () => {
+    await stand([
+      ["finn", 40],
+      ["stephen", 600],
+      ["mila", 900],
     ]);
+    // Finn stands half out of the line.
+    expect(hug(["finn", "stephen"])).toBeNull();
+    expect(hug(["finn", "mila"])).toBeNull();
+    expect(picture()).toBeNull();
+    expect(hug(["finn", "stephen", "mila"])).not.toBeNull();
+  });
+
+  it("lets everyone go home softly at a key", async () => {
+    await stand(four);
+    hug(["finn", "stephen", "mila", "noor"]);
+    await pass(300, () => out().length > 0);
+    await pass(120);
+    expect(out()).toHaveLength(4);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    const frames = await pass(120, () => ended.mock.calls.length > 0);
+    expect(frames * FRAME).toBeLessThan(500);
+    expect(out()).toStrictEqual([]);
+    expect(picture()).toBeNull();
+  });
+
+  it("has everyone home at once when it is stopped, and can be done again", async () => {
+    await stand(four);
+    const first = hug(["finn", "stephen", "mila", "noor"]);
+    await pass(300, () => out().length > 0);
+    first?.stop();
+    const frames = await pass(120, () => ended.mock.calls.length > 0);
+    expect(frames).toBeLessThan(4);
+    expect(out()).toStrictEqual([]);
+
+    hug(["finn", "stephen", "mila", "noor"]);
+    await pass(300, () => out().length > 0);
+    expect(out()).toHaveLength(4);
+  });
+
+  it("takes a press to whoever is drawn there, not to whose place it is", async () => {
+    await stand(four);
+    hug(["finn", "stephen", "mila", "noor"]);
+    await pass(300, () => out().length > 0);
+    // They hold each other in the middle: at its end nobody is left.
+    await pass(170);
+    press(1040);
+    expect(opened).not.toHaveBeenCalled();
+
+    await pass(120, () => ended.mock.calls.length > 0);
+    hug(["finn", "stephen", "mila", "noor"]);
+    await pass(300, () => out().length > 0);
+    await pass(170);
+    // Stephen's place it is, but Finn has come to stand before him there.
+    press(460);
+    expect(opened.mock.calls).toStrictEqual([["finn"]]);
+  });
+
+  it("ends once, and at once, where it is stopped while they go home", async () => {
+    await stand(four);
+    const first = hug(["finn", "stephen", "mila", "noor"]);
+    await pass(300, () => out().length > 0);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    await pass(4);
+    first?.stop();
+    expect(out()).toStrictEqual([]);
+    expect(picture()).toBeNull();
+    // Their picture would have been gone by now.
+    await pass(30);
+    expect(ended).toHaveBeenCalledOnce();
+  });
+
+  it.each(["it", "the figures"])(
+    "ends where the page goes away at a press, %s first",
+    async (first) => {
+      await stand(four);
+      const all = hug(["finn", "stephen", "mila", "noor"]);
+      await pass(300, () => out().length > 0);
+      press(460);
+      const goes = [
+        () => {
+          all?.stop();
+        },
+        () => {
+          for (const figure of figures) {
+            figure.stop();
+          }
+        },
+      ];
+      for (const go of first === "it" ? goes : goes.toReversed()) {
+        go();
+      }
+      expect(picture()).toBeNull();
+      await pass(30);
+      expect(ended).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("ends where one of them leaves the line, and hears no key or press after it", async () => {
+    await stand(four);
+    hug(["finn", "stephen", "mila", "noor"]);
+    await pass(300, () => out().length > 0);
+    scroller.querySelector("[data-place=mila]")?.remove();
+    figures[2]?.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(out()).toStrictEqual([]);
+    expect(picture()).toBeNull();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    press(460);
+    await pass(30);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(opened).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import type { HeadDesign, Look } from "@grasp-os/souls/design";
-import { designOf, stephen } from "@grasp-os/souls/design";
+import { designOf, silver, stephen } from "@grasp-os/souls/design";
 import type { Head } from "@grasp-os/souls/draw";
 import { duration, media } from "@grasp-os/ui/lib/tokens.stylex";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
@@ -16,7 +16,7 @@ import type { RefObject } from "react";
 
 import { loadDrawing, usePlain } from "./drawing.ts";
 import { PlainHead } from "./plain-head.tsx";
-import { placeIn, settled, useStill } from "./stills.ts";
+import { placeIn, settled, stillIn, useStill } from "./stills.ts";
 import { usePointed } from "./use-pointed.ts";
 
 // The one head a Soul has wherever only its head stands: a row, a chip, a
@@ -41,22 +41,31 @@ const styles = stylex.create({
     flexShrink: 0,
     userSelect: "none",
   },
-  still: {
+  // The first time ever a look is shown it has to be drawn: until then a soft
+  // drop of its colours is in its place, in the form of its head, and then it
+  // comes in over that.
+  drop: (light: string, deep: string) => ({
     position: "absolute",
-    inset: 0,
-    display: "block",
-    width: "100%",
-    height: "100%",
-    maxWidth: "none",
-  },
-  // The first time ever a look is shown it has to be drawn: then it comes in softly.
+    backgroundImage: `linear-gradient(${light}, ${deep})`,
+    maskImage:
+      "radial-gradient(closest-side, rgb(0 0 0 / 60%) 35%, transparent)",
+    transitionProperty: "opacity",
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  }),
+  over: (left: string, top: string, width: string, height: string) => ({
+    left,
+    top,
+    width,
+    height,
+  }),
+  gone: { opacity: 0 },
   first: {
     animationName: appear,
     animationDuration: duration.ui,
     animationTimingFunction: duration.ease,
   },
   hidden: { visibility: "hidden" },
-  asleep: { filter: "grayscale(1)" },
   sleep: {
     animationName: { default: breathe, [media.reducedMotion]: "none" },
     animationDirection: "alternate",
@@ -71,7 +80,7 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   lifted: { opacity: 1 },
-  canvas: (side: number, left: number, top: number) => ({
+  picture: (side: number, left: number, top: number) => ({
     position: "absolute",
     left,
     top,
@@ -96,8 +105,12 @@ const sizes = stylex.create({
     height: { default: "3.25rem", [media.maxSm]: "2.5rem" },
   },
   lg: { width: "3.5rem", height: "3.5rem" },
+  /** One among the parts of a drawing. */
+  part: { width: "5rem", height: "5rem" },
   /** Over its name, where it is told about. */
   xl: { width: "6rem", height: "6rem" },
+  /** As large as the box it is put in. */
+  fill: { width: "100%", height: "100%" },
 });
 
 /** The side of its box as laid out, read before it is first painted; 0 while it is hidden. */
@@ -253,30 +266,75 @@ const MovingHead = ({
   return (
     <canvas
       ref={canvas}
-      {...stylex.props(styles.canvas(wide, left, top), !drawn && styles.hidden)}
+      {...stylex.props(
+        styles.picture(wide, left, top),
+        !drawn && styles.hidden
+      )}
     />
   );
 };
 
-/** One still over the box. */
+const share = (of: number): string => `${(of * 100).toFixed(1)}%`;
+
+/** What is in its place until its still is there. */
+const Drop = ({
+  design,
+  asleep,
+  gone,
+}: {
+  design: HeadDesign;
+  asleep: boolean;
+  gone: boolean;
+}) => {
+  const { colours, head } = design;
+  const [, light, , deep] = asleep ? silver : colours;
+  const { wide, high, y } = head.bare;
+  return (
+    <span
+      {...stylex.props(
+        styles.drop(light, deep),
+        styles.over(
+          share((1 - wide) / 2),
+          share((1 - high) / 2 + y),
+          share(wide),
+          share(high)
+        ),
+        gone && styles.gone
+      )}
+    />
+  );
+};
+
+/** One still over the box, its light round it. */
 const Still = ({
   picture,
+  side,
   style,
 }: {
   picture: string | undefined;
+  side: number;
   style: stylex.StyleXStyles;
-}) =>
-  picture === undefined ? null : (
+}) => {
+  const { wide, at } = stillIn(side);
+  return picture === undefined ? null : (
     <img
       alt=""
       decoding="sync"
       draggable={false}
       src={picture}
-      {...stylex.props(styles.still, style)}
+      {...stylex.props(styles.picture(wide, at, at), style)}
     />
   );
+};
 
-/** Asleep: grey, its eyes closed, and half open while it is pointed at. */
+/** Whether its still had to be drawn as it came; if so, it comes in softly. */
+const useFirst = (still: string | undefined): boolean => {
+  // oxlint-disable-next-line react/hook-use-state -- as it was when it came, never told anew
+  const [first] = useState(still === undefined);
+  return first;
+};
+
+/** Asleep: without its colour, its eyes closed, and half open while it is pointed at. */
 const Sleeping = ({
   design,
   side,
@@ -290,12 +348,15 @@ const Sleeping = ({
 }) => {
   const shut = useStill(design, "shut", side, stays);
   const half = useStill(design, "half", pointed ? side : 0, stays);
+  const first = useFirst(shut);
   return (
     <>
-      <Still picture={shut} style={styles.asleep} />
+      {first ? <Drop asleep design={design} gone={shut !== undefined} /> : null}
+      <Still picture={shut} side={side} style={first && styles.first} />
       <Still
         picture={half}
-        style={[styles.asleep, styles.lid, pointed && styles.lifted]}
+        side={side}
+        style={[styles.lid, pointed && styles.lifted]}
       />
     </>
   );
@@ -319,38 +380,47 @@ const Awake = ({
 }) => {
   const still = useStill(design, "open", side, stays);
   const reduced = useReducedMotion();
-  // Whether its still was there as it came; if not, it comes in softly.
-  // oxlint-disable-next-line react/hook-use-state -- as it was when it came, never told anew
-  const [first] = useState(still === undefined);
+  const first = useFirst(still);
+  /** In another look it stays as it was until that is drawn. */
+  const [shown, setShown] = useState(still);
+  if (still !== undefined && still !== shown) {
+    setShown(still);
+  }
   // It goes on until it is back as it was, a moment after the pointer left.
   const [moving, setMoving] = useState(false);
-  /** The side of the box it was last drawn moving in: another size starts anew from its still. */
-  const [drawnAt, setDrawnAt] = useState(0);
+  /** What moves: another look or another size starts anew from its own still. */
+  const mover = `${design.name}-${side}`;
+  /** The one that was last drawn moving. */
+  const [drawn, setDrawn] = useState("");
   if (!moving && !reduced && (pointed || working)) {
     setMoving(true);
   }
   if (moving && reduced) {
     // Back to its still at once.
     setMoving(false);
-    setDrawnAt(0);
+    setDrawn("");
   }
   return (
     <>
+      {first ? (
+        <Drop asleep={false} design={design} gone={shown !== undefined} />
+      ) : null}
       <Still
-        picture={still}
-        style={[first && styles.first, drawnAt === side && styles.hidden]}
+        picture={shown}
+        side={side}
+        style={[first && styles.first, drawn === mover && styles.hidden]}
       />
       {moving && still !== undefined ? (
         <MovingHead
           beside={beside}
-          key={side}
           design={design}
+          key={mover}
           onDrawn={() => {
-            setDrawnAt(side);
+            setDrawn(mover);
           }}
           onRest={() => {
             setMoving(false);
-            setDrawnAt(0);
+            setDrawn("");
           }}
           pointed={pointed}
           side={side}
@@ -394,11 +464,9 @@ export const SoulHead = ({
     head = asleep ? (
       <Sleeping design={design} pointed={pointed} side={side} stays={!tried} />
     ) : (
-      // Another look starts anew from its own still.
       <Awake
         beside={beside}
         design={design}
-        key={design.name}
         pointed={pointed}
         side={side}
         stays={!tried}
