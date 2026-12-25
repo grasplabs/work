@@ -85,6 +85,7 @@ describe("Research invitations", () => {
   it("checks the participant's challenge and IP with Turnstile and requires this host", async () => {
     const request = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", request);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const success = {
       success: true,
       action: "enroll",
@@ -96,7 +97,18 @@ describe("Research invitations", () => {
       .mockResolvedValueOnce(
         Response.json({ ...success, hostname: "other.test" })
       )
-      .mockResolvedValueOnce(Response.json({ ...success, success: false }))
+      .mockResolvedValueOnce(
+        Response.json({
+          success: false,
+          "error-codes": ["timeout-or-duplicate"],
+        })
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          success: false,
+          "error-codes": ["invalid-input-secret"],
+        })
+      )
       .mockResolvedValueOnce(Response.json(success, { status: 503 }))
       .mockResolvedValueOnce(
         Response.json({ ...success, extra: "x".repeat(16_384) })
@@ -117,12 +129,19 @@ describe("Research invitations", () => {
         "other-action",
         "other-host",
         "expired",
+        "wrong-secret",
         "unavailable",
         "oversize",
         "offline",
       ].map(async (token) => await verifyEnrollment(settings, token, ip))
     );
-    expect(rejected).toStrictEqual([false, false, false, false, false, false]);
+    expect(rejected).toStrictEqual(rejected.map(() => false));
+    // Staff can tell our faults and Turnstile's from a visitor's.
+    const whys = ["invalid-input-secret", "status_503", "too_large", "Error"];
+    expect(logged).toHaveBeenCalledTimes(whys.length);
+    for (const why of whys) {
+      expect(logged).toHaveBeenCalledWith("research.turnstile_failed", { why });
+    }
   });
 
   it("shares the recipient cooldown with staff and expires public IP limits", async () => {
