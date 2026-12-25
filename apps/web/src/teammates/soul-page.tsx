@@ -52,7 +52,6 @@ import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { Fact, Facts, OwnWords, Part, wordsButton } from "./plain-parts.tsx";
 import type { Line } from "./plain-parts.tsx";
-import { openingOf } from "./playbook-words.tsx";
 import { nextText, whenText } from "./routine-when.ts";
 import { RoutineSwitch, useRoutines } from "./routines.tsx";
 import { Running } from "./running.tsx";
@@ -559,12 +558,6 @@ export const SoulPage = ({
   const { name, role, rights, ownerId, ownerName, shared, management } =
     teammate;
   const does = useDoes(teammate);
-  // One in somebody's own words says itself what it does.
-  const opening =
-    useJobOf(teammate) === "own" && playbook !== undefined
-      ? openingOf(playbook)
-      : undefined;
-  const lead = opening === undefined ? does : `${sentence(opening)} ${does}`;
   const knows = useKnows(teammate, playbook, playbookUnread);
   const abilities = useAbilities(teammate, earlier);
   const routines = useRoutines(teammate);
@@ -602,7 +595,7 @@ export const SoulPage = ({
         soul={teammate}
       >
         <p {...stylex.props(styles.lead)}>
-          {sentence(about)} <span {...stylex.props(styles.back)}>{lead}</span>
+          {sentence(about)} <span {...stylex.props(styles.back)}>{does}</span>
         </p>
         {talks || blueprint !== undefined || details !== null ? (
           <div {...stylex.props(styles.actions)}>
