@@ -115,6 +115,7 @@ export const brainDefinitions = defineBrainCatalog<SchemaNames, SchemaNames>(
 );
 
 type Definitions = typeof brainDefinitions;
+/** The SDK's `BrainOperation` (brain-types.ts), from the names alone. */
 export type BrainOperation = keyof Definitions;
 type OperationsMatching<Rule> = {
   [Name in BrainOperation]: Definitions[Name] extends Rule ? Name : never;
@@ -146,7 +147,7 @@ export const isWorkflowBrainAction = (
   isBrainOperation(name) &&
   brainDefinitions[name].callers.some((caller) => caller === "workflow");
 
-export const brainOperations = Object.freeze(
+const brainOperations = Object.freeze(
   Object.keys(brainDefinitions).filter(isBrainOperation)
 );
 export const appBrainOperations = Object.freeze(

@@ -86,18 +86,6 @@ const settled = (
   }
 };
 
-/** `items` grouped by `key`, each group in the order its items came. */
-const groupedBy = <T>(
-  items: readonly T[],
-  key: (item: T) => string
-): Map<string, T[]> => {
-  const groups = new Map<string, T[]>();
-  for (const item of items) {
-    groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
-  }
-  return groups;
-};
-
 /**
  * What runs read, as their evidence keeps it: the pins of the chats that
  * started them or sent them events (`runChatSources`), the versions their
@@ -243,7 +231,7 @@ const ownEvidenceChecked = async (
   // (`authorize`): decided by the run's workflow and person, once each.
   // None for what it read by default (`brainDefaultId`), with no grant to
   // revoke: it is checked below as every read is.
-  const granted = groupedBy(
+  const granted = Map.groupBy(
     (grants ? [...rows, ...memoryRows] : []).flatMap(
       ({ runId, permissionId }) => {
         const run = byId.get(runId);
@@ -289,8 +277,8 @@ const ownEvidenceChecked = async (
   // memory ended stays. Paged by the Brain's check, 500 a call.
   const principalOf = (runId: string): string =>
     byId.get(runId)?.principal ?? "";
-  const versionsBy = groupedBy(rows, ({ runId }) => principalOf(runId));
-  const memoriesBy = groupedBy(memoryRows, ({ runId }) => principalOf(runId));
+  const versionsBy = Map.groupBy(rows, ({ runId }) => principalOf(runId));
+  const memoriesBy = Map.groupBy(memoryRows, ({ runId }) => principalOf(runId));
   await Promise.all(
     [...new Set([...versionsBy.keys(), ...memoriesBy.keys()])].map(
       async (principal) => {
@@ -405,7 +393,7 @@ const evidenceChecked = async (
     );
     return checked;
   }
-  const byPerson = groupedBy(pairsOfRuns, ({ run }) => run.principal);
+  const byPerson = Map.groupBy(pairsOfRuns, ({ run }) => run.principal);
   await Promise.all(
     [...byPerson.values()].map(async (pairs) => {
       let ofWriters: Checked;

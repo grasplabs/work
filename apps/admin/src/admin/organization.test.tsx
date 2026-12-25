@@ -367,7 +367,7 @@ describe("an organization's page", () => {
     );
     expect(agreed?.textContent).toContain("MistralLive transcription.");
     expect(agreed?.textContent).toContain(
-      "OpenAIChat when selected, audio transcription, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected."
+      "OpenAIChat when selected, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected."
     );
     expect(agreed?.textContent).toContain("signed data processing agreement");
     const agreementOf = (name: string): string =>

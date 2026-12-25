@@ -19,8 +19,8 @@ import type {
 } from "../common/value-descriptor.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
 import { canRegisterAt } from "./app-functions.ts";
-import { filesOperations } from "./binding-checks.ts";
 import type { AppDefinition, DefinedWorkflow } from "./definition-types.ts";
+import { filesOperations } from "./file-link-references.ts";
 import {
   compactDescriptor,
   compactDescriptorZod,
