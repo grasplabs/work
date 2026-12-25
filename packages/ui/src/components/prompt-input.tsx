@@ -1477,6 +1477,12 @@ const styles = stylex.create({
     boxSizing: "border-box",
     height: size.controlXs,
     maxWidth: `min(calc(100% - 2px), ${size.attachmentMaxWidth})`,
+    // On a phone it is as wide as it may be: at the end of a short name its
+    // cross stands where a person taps to write on.
+    minWidth: {
+      default: null,
+      [media.maxSmOrCoarse]: `min(calc(100% - 2px), ${size.attachmentMaxWidth})`,
+    },
     verticalAlign: "middle",
     paddingInlineEnd: space["1"],
     fontSize: font.textXs,
@@ -1488,6 +1494,7 @@ const styles = stylex.create({
     [iconVars.size]: "14px",
   },
   fileName: {
+    flexGrow: 1,
     overflow: "hidden",
     textOverflow: "ellipsis",
   },

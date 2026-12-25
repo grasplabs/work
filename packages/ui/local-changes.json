@@ -261,6 +261,11 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
+    "reason": "On a phone a file in the text is as wide as it may be, so its cross stands at the end of the box and not where a person taps to write on.",
+    "since": "2026-12-25"
+  },
+  {
+    "path": "src/components/prompt-input.tsx",
     "reason": "Voice-only conversations omit onClose to keep the voice field and mute without offering a text editor via the button or Escape.",
     "since": "2026-12-18"
   },
