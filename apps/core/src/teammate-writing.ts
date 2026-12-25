@@ -728,20 +728,19 @@ const toFollow = ({ note, instruction }: Writing): string | undefined =>
   [note, instruction].filter(Boolean).join("\n\n") || undefined;
 /**
  * What is asked in `task`, a mail or a request with one in it, within `room`:
- * a long one by how its own words open and close. What they leave of the room
- * goes to both ends of the rest, as they may lean on the conversation they
- * quote ("yes, the second one") or only pass a mail on. They stand last: a
- * search of a long question leaves out its middle.
+ * a long one by how its own words open and close, without the conversation
+ * it quotes. Short ones may lean on that ("yes, the second one") or only pass
+ * a mail on, so they keep both its ends, and stand last: a search of a long
+ * question leaves out its middle.
  */
 const mailWithin = (task: string, room: number): string => {
   if (task.length <= room) {
     return task;
   }
   const own = ownWordsOf(task);
-  const left = room - own.length - 2;
-  return left > 0
-    ? `${bothEnds(task.replace(own, "").trim(), left)}\n\n${own}`
-    : bothEnds(own, room);
+  return own.length > room / 2
+    ? bothEnds(own, room)
+    : `${bothEnds(task, room - own.length - 2)}\n\n${own}`;
 };
 /**
  * What the Brain is asked for a draft: no more than a search reads

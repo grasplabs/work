@@ -2973,7 +2973,6 @@ describe("Desk review", () => {
       "below a thread": `${quoted}\n\n${question}`,
       "passed on": `Can you answer her?\n\n---------- Forwarded message ---------\n${story(2500, "crate")}\n\n${question}`,
       "above a footer": `${story(2500, "crate")}\n\n${question}\n\n${footer}`,
-      "passed on with many words": `${"So there we were, and it was not what it should have been. ".repeat(19)}\n\n---------- Forwarded message ---------\n${story(2500, "crate")}\n\n${question}`,
     };
     const remarks = `${story(370, "crate")}\n\n${question}\n\n${story(550, "sofa")}`;
     const { api } = await signedInApi(idp, "user");
