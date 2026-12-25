@@ -208,6 +208,8 @@ interface Around {
   proof: Proof | null;
   /** What it was written from still holds. */
   fresh: boolean;
+  /** How the teammate works is still what it was written by. */
+  sameWays: boolean;
   /** What the teammate waits for before it writes on (`Hold`). */
   waitsFor: string | null;
   people: People;
@@ -472,6 +474,8 @@ export class Teammate extends CoreObject {
   #tail = Promise.resolve(true);
   /** Who writes which draft now; one that is stopped keeps nothing of its answer. */
   readonly #writers = new Map<string, AbortController>();
+  /** The replies it looks at now for what they teach (`#learn`); a restart ends the look and forgets it here. */
+  readonly #looks = new Set<{ draftId: string }>();
   /**
    * The revision of a draft whose text someone was last shown, its evidence
    * checked for them. An answer to what they do with it repeats that text to
@@ -888,6 +892,8 @@ export class Teammate extends CoreObject {
     if (by === null) {
       return;
     }
+    const look = { draftId: id };
+    this.#looks.add(look);
     this.ctx.waitUntil(
       (async () => {
         try {
@@ -897,6 +903,8 @@ export class Teammate extends CoreObject {
             draftId: id,
             ...errorFields(error),
           });
+        } finally {
+          this.#looks.delete(look);
         }
       })()
     );
@@ -1831,19 +1839,25 @@ export class Teammate extends CoreObject {
         (await this.#asked(user, key))),
     };
   }
-  /** What stands beside the work: the line the teammate asks its owner about. */
+  /** What stands beside the work: the line the teammate asks its owner about, or that it is looking for one. */
   async #asked(user: string, key: Pick<Key, "teammateId">) {
+    // Before the line: a look that ends meanwhile has kept what it found.
+    const looks = [...this.#looks];
     const asked = this.#asks();
     if (
-      asked === undefined ||
+      asked !== undefined &&
       // It can hold a line of the playbook, which is its owner's alone.
-      (await this.#shows(key, asked.from, user)) !== true ||
-      this.#asks()?.draftId !== asked.draftId
+      (await this.#shows(key, asked.from, user)) === true &&
+      this.#asks()?.draftId === asked.draftId
     ) {
-      return {};
+      const { from: _, ...lesson } = asked;
+      return { lesson };
     }
-    const { from: _, ...lesson } = asked;
-    return { lesson };
+    // Told to whom the line would be shown, and to nobody else.
+    const shown = await Promise.all(
+      looks.map(async ({ draftId }) => await this.#shows(key, [draftId], user))
+    );
+    return shown.includes(true) ? { learning: true as const } : {};
   }
   /**
    * `threads` for a chat of `user`'s, each with whom it is about, what became
@@ -2146,10 +2160,13 @@ export class Teammate extends CoreObject {
     const writing = await import("./teammate-writing.ts");
     const proof = proofOf(draft);
     const covered = closed ? proof : await this.#covered(proof, key, row);
+    const sameWays =
+      this.#stands(proof?.bookVersion) && proof?.role === row.role;
     return {
       previews: writing.previews,
       proof: covered ?? proof,
-      fresh: this.#stands(covered?.bookVersion) && covered?.role === row.role,
+      fresh: covered !== null && sameWays,
+      sameWays,
       waitsFor: this.#waitsFor(),
       people: await this.#people([
         draft.author,
@@ -2284,7 +2301,7 @@ export class Teammate extends CoreObject {
       around.fresh && draft.body !== null && proof?.noReplyReason === null;
     const reasons = stored<Reason[]>(draft.reasons, "array");
     if (proof && !around.fresh && !isClosed(draft)) {
-      reasons.unshift("changed");
+      reasons.unshift(around.sameWays ? "changed" : "playbook");
     }
     return {
       teammateId: row.id,
