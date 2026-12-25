@@ -51,6 +51,10 @@ const publish = async (maker: TeammatesApi) => {
   return { teammateId: key.teammateId, id };
 };
 
+/** A playbook of rules, a note of what they sell and a skill of its own. */
+const typed = (sells: string) =>
+  `Keep it short.\n\n## Good to know\n- What we sell:${sells}\n\n## Use when an order is late\nSay when it left us.`;
+
 describe("Company Soul blueprints", () => {
   it("publishes only the reviewed edition and creates one independent desk per Get key", async () => {
     const owner = await signedInApi(idp, "user");
@@ -592,6 +596,26 @@ describe("Company Soul blueprints", () => {
       after: after.management?.blueprintId,
       listed: after.shared,
     }).toStrictEqual({ before: id, after: null, listed: null });
+  });
+
+  it("gives nobody what its owner noted: each note is a blank in a copy", async () => {
+    const owner = await signedInApi(idp, "user");
+    const member = await signedInApi(idp, "user");
+    const maker = owner.api.teammates;
+    const { id: blueprint } = await maker.blueprints.mark({
+      ...(await source(maker)),
+      ...shared,
+      playbook: typed(" oak chairs"),
+    });
+    const copy = keyOf(
+      await member.api.teammates.blueprints.create({
+        blueprint,
+        key: crypto.randomUUID(),
+      })
+    );
+    const { items } = await member.api.teammates.playbook(copy);
+
+    expect(items.map(({ body }) => body)).toStrictEqual([typed("")]);
   });
 
   it("keeps a Soul outside App listing, creation and built-in removal", async () => {

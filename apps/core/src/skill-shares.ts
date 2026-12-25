@@ -1,3 +1,4 @@
+import { skillLookupOf } from "@grasp-os/brain/skill-needs";
 import { skillCardOf } from "@grasp-os/brain/skills";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
@@ -693,7 +694,8 @@ export const removeOwnSkill = async (
  * all checked in the write itself: `permission.person_inactive`,
  * `skills.not_found` or `skills.not_in_team` otherwise (a team they
  * aren't in, one that doesn't exist and another organization's alike),
- * and nothing written.
+ * and nothing written. One that looks things up is tried first
+ * (`requireLookup`).
  */
 export const shareOwnSkill = async (
   env: Env,
@@ -716,6 +718,11 @@ export const shareOwnSkill = async (
   );
   if (read === null) {
     throw skillErrors.create("skills.not_found");
+  }
+  const lookup = skillLookupOf(read.text);
+  if (lookup) {
+    const { requireLookup } = await import("./teammate-lookup.ts");
+    await requireLookup(env, by, lookup);
   }
   const id = crypto.randomUUID();
   const db = drizzle(env.DB);

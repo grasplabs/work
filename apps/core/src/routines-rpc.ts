@@ -1,5 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { authErrors } from "@grasp-os/shared/errors";
+import type { ChatId } from "@grasp-os/shared/ids";
 import { routineInputs } from "@grasp-os/shared/routines";
 import type { RoutineInput, RoutinesApi } from "@grasp-os/shared/routines";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -68,6 +69,18 @@ export const switchRoutine = async (
   await own.switchRoutine(by.userId, id, on, actorOf(by));
 };
 
+const runRoutine = async (
+  env: Env,
+  by: Identity,
+  { id }: { id: string }
+): Promise<ChatId | null> => {
+  const own = ownOf(env, by);
+  const teammateId = await own.routineTeammate(by.userId, id);
+  // Paused, also by its owner, it is refused here: tried, it would count as a time it failed.
+  await live(env, by.userId, { teammateId }, "public", true);
+  return await own.runRoutine(by.userId, id, actorOf(by));
+};
+
 export const removeRoutine = async (
   env: Env,
   by: Identity,
@@ -106,6 +119,14 @@ export class RoutinesRpc extends CoreRpcTarget implements RoutinesApi {
     await this.#run(routineInputs.switch, input, async (by, said) => {
       await switchRoutine(this.#env, by, said);
     });
+  }
+
+  async run(input: Parameters<RoutinesApi["run"]>[0]) {
+    return await this.#run(
+      routineInputs.run,
+      input,
+      async (by, said) => await runRoutine(this.#env, by, said)
+    );
   }
 
   async remove(input: Parameters<RoutinesApi["remove"]>[0]) {

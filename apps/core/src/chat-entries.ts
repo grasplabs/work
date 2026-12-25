@@ -23,10 +23,30 @@ export const secretAnswerPrefix = "secret-answer:";
 export const isSecretAnswer = (key: string | undefined) =>
   key?.startsWith(secretAnswerPrefix) === true;
 
+/** What the key of the question core asks once a connection was allowed starts with (`Workspace.goOnAllowed`), before the ID of its request. */
+export const allowedKeyPrefix = "allowed:";
+export const isAllowedKey = (key: string | undefined) =>
+  key?.startsWith(allowedKeyPrefix) === true;
+
+/** Whether core asked it as its person answered a card, not in words of theirs: the agent reads it, and the chat doesn't show it. */
+export const isCardAnswer = (key: string | undefined) =>
+  isSecretAnswer(key) || isAllowedKey(key);
+
 /** What the key of a routine's question starts with (routines.ts), before the ID of its chat. */
 export const routineKeyPrefix = "routine:";
 export const isRoutineKey = (key: string | undefined) =>
   key?.startsWith(routineKeyPrefix) === true;
+
+/** What the key of a part of the work another chat of the person's asks for starts with (chat-ask-soul.ts), before the ID of its turn. */
+export const askedKeyPrefix = "asked:";
+export const isAskedKey = (key: string | undefined) =>
+  key?.startsWith(askedKeyPrefix) === true;
+
+/** The turn a question core asks by itself has, by its key: always the same one, so it is asked once. None for a question the person sent. */
+export const ownTurnOf = (key: string | undefined): string | undefined =>
+  isRoutineKey(key) || isAskedKey(key) || isAllowedKey(key)
+    ? key?.slice(key.indexOf(":") + 1)
+    : undefined;
 
 /**
  * The last entry the chat shows (chat-harness.ts `#sync`): its transcript

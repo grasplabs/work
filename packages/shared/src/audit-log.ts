@@ -128,6 +128,7 @@ const typeRules: readonly {
   { action: "teammate.created", type: "config" },
   { action: "teammate.changed", type: "config" },
   { action: "teammate.playbook.saved", type: "config" },
+  { action: "teammate.fact.changed", type: "config" },
   { action: "teammate.erased", type: "config" },
   { action: "teammate.assigned", type: "action" },
   { action: "teammate.draft.copied", type: "action" },
@@ -367,6 +368,8 @@ const typeRules: readonly {
   { action: "agent.call", type: "read" },
   { action: "web.search", type: "read" },
   { action: "web.search_failed", type: "read" },
+  { action: "web.open", type: "read" },
+  { action: "web.open_failed", type: "read" },
   { action: "model", type: "model_call" },
   { action: "permission", type: "permission" },
   // A staff member signing in to the deployment.
@@ -384,8 +387,7 @@ const typeRules: readonly {
   { action: "app.people.read", type: "read" },
   { action: "app.people.refused", type: "permission" },
   // Code refused an App's data (core's src/page-delivery.ts): a page
-  // of a revoked release, or a call with no build mark while the App's data
-  // isn't `ordinary`.
+  // of a revoked release, or a call with no build mark.
   { action: "app.artifact.refused", type: "action" },
   // An App's webhooks (core's src/app-webhooks.ts): an admin letting its
   // data go to one's URL, a delivery given up, and connect sending one
@@ -465,7 +467,6 @@ const typeRules: readonly {
   { action: "app.notification.refused", type: "config" },
   { action: "app.notification.abandoned", type: "config" },
   { action: "app.notify_intent.unreadable", type: "config" },
-  { action: "app.output.classified", type: "config" },
   { action: "app.webhook.added", type: "config" },
   { action: "app.webhook.removed", type: "config" },
   { action: "app.resource_binding.approved", type: "config" },
@@ -743,15 +744,6 @@ export interface AuditPage {
 export const auditExportFormatSchema = z.enum(["json", "csv"]);
 export type AuditExportFormat = z.infer<typeof auditExportFormatSchema>;
 
-/**
- * How an export reads: `archive` takes in what retention moved to the
- * archive, as `export` describes. Without it, what the log holds alone.
- */
-export const auditExportOptionsSchema = z
-  .strictObject({ archive: z.boolean().optional() })
-  .optional();
-export type AuditExportOptions = z.input<typeof auditExportOptionsSchema>;
-
 /** Why the chain breaks at a position: see core's src/audit-chain.ts. */
 export type ChainBreak = "missing" | "unlinked" | "altered";
 
@@ -795,64 +787,12 @@ export type FullVerification = {
 
 /**
  * The audit log, over `/rpc`, for admins only. Every search that returns
- * records, every first page of a search, every export, and every
- * verification that finishes or finds a break is itself recorded in the log.
+ * records, every first page of a search, and every verification that finishes
+ * or finds a break is itself recorded in the log.
  */
 export interface AuditApi {
   /** The events that match `filter`, newest first, from before `before`. */
   search: (filter?: AuditFilter, before?: number) => Promise<AuditPage>;
-  /**
-   * Every event that matches `filter`, oldest first, up to the head the log
-   * had when the export began, as a download.
-   *
-   * `json`: one document, `{ exportedAt, filter, chain, records,
-   * recordCheck, lastFullVerification, openObligations }`. `chain` is the
-   * log's head when the export began. `recordCheck` says whether each
-   * exported record verified on its own and against the entry before it;
-   * that is not a verification of the whole chain, which
-   * `lastFullVerification` (the last full `verify` pass, or `null`)
-   * reports. `openObligations` is every person's calls of unknown outcome
-   * as the export ends, `{ listedAt, complete, obligations }`: the
-   * export's filter doesn't apply to it, only to `records`. Each obligation
-   * is an `UnknownOutcomeListing` without its `cursor`; its
-   * `effectKeyHash` is the one the call's events and its
-   * resolution's carry. It holds at most 1,000, and `complete` says whether
-   * that is all of them; it is `null` for anyone but an admin (Grasp staff
-   * reach it as admins, while their access lasts, as they do the log).
-   * It is read page by page from `listedAt`, not as one snapshot: a call
-   * that becomes of unknown outcome while it is read may be missing, and
-   * one resolved meanwhile may still be listed.
-   *
-   * `csv`: a header and a row per record; its `verified`, `prev_hash` and
-   * `hash` columns are the record check. A cell that a spreadsheet would
-   * read as a formula starts with `'`, so the CSV is for reading. The
-   * `event` column is the stored event, which starts with `{`, except for a
-   * stored row that isn't an event (`verified` false): it gets the `'` too
-   * when it starts with a formula character. JSON is the exact form.
-   *
-   * Either way each record carries `eventJson`, its event byte for byte as
-   * stored and hashed, so anyone can recompute its hash (see core's
-   * src/audit-chain.ts) and compare it with the live chain. An export stops
-   * with `audit.export_too_large` past {@link auditExportMaxRecords}, and
-   * with `audit.export_interrupted` if retention archives events it hasn't
-   * read yet.
-   *
-   * With `{ archive: true }` (`archive=1` on the download), it takes in
-   * the archive too: every record, archived or held, in one order, by its
-   * position in the chain, oldest first, so archived ones come before the
-   * ones the log holds. Retention archiving under it is no interruption:
-   * what moved is read from the archive. A stretch purged by archive
-   * retention has nothing left: it is passed over, and JSON names it in
-   * `archive.purged` (`[{ from, through }]`, positions). An archived
-   * stretch that can't be read stops it with `audit.archive_unreadable`.
-   * The export is recorded with `archive: true` and `purged`, how many
-   * purged stretches it passes over as it begins.
-   */
-  export: (
-    filter: AuditFilter | undefined,
-    format: AuditExportFormat,
-    options?: AuditExportOptions
-  ) => Promise<ReadableStream<Uint8Array>>;
   /** One step of verifying the whole chain, archived stretches included. */
   verify: (after?: number) => Promise<ChainVerification>;
   /**
@@ -885,10 +825,53 @@ export interface AuditRetention {
 }
 
 /**
- * Where a browser downloads an export: `GET` with `format` (`json` or
- * `csv`) and the filter's fields as query parameters, on the admin's
- * session cookie. The same export as `AuditApi.export`, written to disk as
- * it arrives.
+ * Where an admin's browser downloads an export: `GET` with `format` (`json`
+ * or `csv`) and the filter's fields as query parameters, on their session
+ * cookie. It holds every event that matches the filter, oldest first, up to
+ * the head the log had when the export began, written to disk as it arrives.
+ * Every export is itself recorded in the log.
+ *
+ * `json`: one document, `{ exportedAt, filter, chain, records,
+ * recordCheck, lastFullVerification, openObligations }`. `chain` is the
+ * log's head when the export began. `recordCheck` says whether each
+ * exported record verified on its own and against the entry before it;
+ * that is not a verification of the whole chain, which
+ * `lastFullVerification` (the last full `verify` pass, or `null`)
+ * reports. `openObligations` is every person's calls of unknown outcome
+ * as the export ends, `{ listedAt, complete, obligations }`: the
+ * export's filter doesn't apply to it, only to `records`. Each obligation
+ * is an `UnknownOutcomeListing` without its `cursor`; its
+ * `effectKeyHash` is the one the call's events and its
+ * resolution's carry. It holds at most 1,000, and `complete` says whether
+ * that is all of them; it is `null` for anyone but an admin (Grasp staff
+ * reach it as admins, while their access lasts, as they do the log).
+ * It is read page by page from `listedAt`, not as one snapshot: a call
+ * that becomes of unknown outcome while it is read may be missing, and
+ * one resolved meanwhile may still be listed.
+ *
+ * `csv`: a header and a row per record; its `verified`, `prev_hash` and
+ * `hash` columns are the record check. A cell that a spreadsheet would
+ * read as a formula starts with `'`, so the CSV is for reading. The
+ * `event` column is the stored event, which starts with `{`, except for a
+ * stored row that isn't an event (`verified` false): it gets the `'` too
+ * when it starts with a formula character. JSON is the exact form.
+ *
+ * Either way each record carries `eventJson`, its event byte for byte as
+ * stored and hashed, so anyone can recompute its hash (see core's
+ * src/audit-chain.ts) and compare it with the live chain. An export stops
+ * with `audit.export_too_large` past {@link auditExportMaxRecords}, and
+ * with `audit.export_interrupted` if retention archives events it hasn't
+ * read yet.
+ *
+ * With `archive=1` it takes in the archive too: every record, archived or
+ * held, in one order, by its position in the chain, oldest first, so
+ * archived ones come before the ones the log holds. Retention archiving under
+ * it is no interruption: what moved is read from the archive. A stretch purged
+ * by archive retention has nothing left: it is passed over, and JSON names it
+ * in `archive.purged` (`[{ from, through }]`, positions). An archived stretch
+ * that can't be read stops it with `audit.archive_unreadable`. The export is
+ * recorded with `archive: true` and `purged`, how many purged stretches it
+ * passes over as it begins.
  */
 export const auditExportPath = "/api/audit/export";
 

@@ -54,9 +54,15 @@ import { typeInPrompt } from "./test-typing.ts";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 // The thread's code, which the chat's page a question opens draws, as the app
-// loads it ahead: fetched while this file loads, before any hook or test runs,
-// so none of the time one is given goes to it, however busy the machine is.
-await Promise.all([preloadThread(), startRoute.options.component?.preload?.()]);
+// loads it ahead, and the dialogs the `/` panel loads on their own (`lazy`):
+// fetched while this file loads, before any hook or test runs, so none of the
+// time one is given goes to them, however busy the machine is.
+await Promise.all([
+  preloadThread(),
+  startRoute.options.component?.preload?.(),
+  import("./skill-preview-dialog.tsx"),
+  import("../brain/new-skill-dialog.tsx"),
+]);
 
 let root: Root | undefined;
 
@@ -1482,6 +1488,25 @@ describe("Chat's start", () => {
         "create What waits on me today? null",
         "send chat-1 What waits on me today?",
       ],
+    });
+  });
+
+  it("asks Stephen what is typed on his own start, and leaves nothing of it in the box's draft", async () => {
+    const { asked } = await shown({ initial: "/?with=stephen" });
+    const greeted = box().getAttribute("aria-placeholder");
+    await write("Automate our invoices");
+    const typed = { box: box().textContent, draft: draftText() };
+    await press(submit());
+    await settled();
+
+    expect({ greeted, typed, asked, left: draftText() }).toStrictEqual({
+      greeted: "Message Stephen…",
+      typed: { box: "Automate our invoices", draft: "Automate our invoices" },
+      asked: [
+        "create Automate our invoices null",
+        "send chat-1 Automate our invoices",
+      ],
+      left: "",
     });
   });
 

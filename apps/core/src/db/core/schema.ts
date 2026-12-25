@@ -1261,8 +1261,8 @@ export const appWebhookDeliveries = sqliteTable(
       table.webhookId,
       table.dedupe
     ),
-    index("app_webhook_deliveries_due")
-      .on(table.deliveryAt)
+    index("app_webhook_deliveries_waiting")
+      .on(table.webhookId, table.attempts, table.occurredAt)
       .where(sql`delivered_at IS NULL`),
     index("app_webhook_deliveries_settled")
       .on(table.deliveredAt)
@@ -1344,26 +1344,6 @@ export const appMembers = sqliteTable(
     index("app_members_member_idx").on(table.memberType, table.memberId),
   ]
 );
-
-/**
- * An App's data policy (src/data-policy.ts), one row per App once
- * anything set it (none yet is `sensitive`, generation 0): what its data
- * is to code Grasp didn't serve (`output`), and a
- * generation that goes up, in the batch that makes the change, with every
- * change of `output` and every grant widening the App's reach. A
- * classification lands only under the generation its admin read.
- */
-// Still the table the previous release named for screens: a data
-// policy is the one thing here a release serving next to this one may
-// still write while both run (the admin migrates before it uploads), and
-// two tables could disagree on it. Renamed once no release reads it.
-export const pagePolicies = sqliteTable("screen_policies", {
-  appId: text("app_id")
-    .primaryKey()
-    .references(() => apps.id),
-  output: text({ enum: ["sensitive", "ordinary"] }).notNull(),
-  generation: integer().notNull(),
-});
 
 export const teammates = sqliteTable(
   "teammates",
@@ -1732,8 +1712,8 @@ export const sdkResourceBindings = sqliteTable(
     schemaHash: text("schema_hash").notNull(),
     manifestHash: text("manifest_hash").notNull(),
     /**
-     * The contract key the binding's source named, as the host resolved
-     * it (a workflow's `namespace/name/semver`).
+     * The contract the binding asks for: a workflow's host catalog key, or
+     * an App's contract (`grasp.model@1`).
      */
     contractId: text("contract_id"),
   },
@@ -2125,10 +2105,13 @@ export const runLineageAttempts = sqliteTable(
     }),
     // A lineage's attempts still holding, by when they were admitted: what
     // an admission settles once their allowance has passed, and how long a
-    // refusal for a busy lineage says to wait.
-    index("run_lineage_attempts_held_idx")
-      .on(table.rootRunId, table.admittedAt)
-      .where(sql`settled_at IS NULL`),
+    // refusal for a busy lineage says to wait. The settled ones too, for a
+    // test run's removal with its lineage (candidate-runs.ts).
+    index("run_lineage_attempts_held_idx").on(
+      table.rootRunId,
+      table.settledAt,
+      table.admittedAt
+    ),
     // The attempts running at once, in all and of an App: what admission
     // counts (src/workflows/admission.ts), each until its hold ends, an
     // attempt's wall time at most after its admission.
@@ -2216,14 +2199,19 @@ export const runLineageAccounts = sqliteTable(
  * and takes no other slot of its lineage. Kept with its lineage, as
  * retention keeps the lineage's row; a trigger's key names no person.
  */
-export const runLineageChildren = sqliteTable("run_lineage_children", {
-  triggerKey: text("trigger_key").primaryKey(),
-  rootRunId: text("root_run_id")
-    .notNull()
-    .references(() => runLineages.rootRunId),
-  depth: integer().notNull(),
-  createdAt: timestamp("created_at").notNull(),
-});
+export const runLineageChildren = sqliteTable(
+  "run_lineage_children",
+  {
+    triggerKey: text("trigger_key").primaryKey(),
+    rootRunId: text("root_run_id")
+      .notNull()
+      .references(() => runLineages.rootRunId),
+    depth: integer().notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  // Its foreign key's check as a lineage goes (candidate-runs.ts).
+  (table) => [index("run_lineage_children_root_idx").on(table.rootRunId)]
+);
 
 /**
  * Each App that read the Brain by default, declaring no permission to
@@ -4621,10 +4609,14 @@ export const workflowResourceRuns = sqliteTable(
     outsideDataAt: timestamp("outside_data_at"),
   },
   (table) => [
-    // A workflow's runs that haven't ended, for its deletion check.
+    // A workflow's runs that haven't ended, for its deletion check, and its
+    // failed ones, latest ended first, for who sees few runs
+    // (workflows/overview.ts).
     index("workflow_resource_runs_workflow_idx").on(
       table.workflowResourceId,
-      table.status
+      table.status,
+      table.endedAt,
+      table.id
     ),
     // Starts the engine is still to confirm, for the repair.
     index("workflow_resource_runs_starting_idx")
@@ -4870,11 +4862,11 @@ export const workflowResourceRunControlKeys = sqliteTable(
 );
 
 /**
- * The host catalog of contracts independent workflows bind besides each
- * other (spec 13.2; src/workflow-catalog.ts): connector, model, decision
- * and event contracts, among others, each published once by an admin and
- * never changed, so a key always names the same descriptors. `contract` is the
- * canonical JSON a workflow's validation reads; `fingerprint` its SHA-256.
+ * The host catalog of contracts independent workflows bind (spec 13.2;
+ * src/workflow-catalog.ts): connector, model, decision and event contracts,
+ * among others, each published once by an admin and never changed, so a key
+ * always names the same descriptors. `contract` is the canonical JSON a
+ * workflow's validation reads; `fingerprint` its SHA-256.
  */
 export const workflowCatalogContracts = sqliteTable(
   "workflow_catalog_contracts",

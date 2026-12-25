@@ -87,9 +87,12 @@ describe("Settings › Organization AI › Spend", () => {
         state: "ready",
         data: {
           ...quietMonth,
-          total: 0.0004,
-          days: [{ date: "2026-11-01", amount: 0.0004 }],
-          chat: 0.0004,
+          total: 0.006,
+          days: [
+            { date: "2026-11-01", amount: 0.004 },
+            { date: "2026-11-02", amount: 0.002 },
+          ],
+          chat: 0.006,
         },
       },
       {
