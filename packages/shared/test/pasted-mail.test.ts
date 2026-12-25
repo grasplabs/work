@@ -444,6 +444,22 @@ describe("another mail beside the one to answer", () => {
       `${noa} via mailer.example\nMon, Dec 21, 9:14 AM\nto me\n\nIt broke.\n\n${tom} Unsubscribe\nMon, Dec 21, 9:20 AM\nto me\n\nCan I pay later?`,
     ],
     [
+      "two customers on Gmail's screen with localized German/French/Spanish relay tails",
+      `${noa} par mailer.example\nMon, Dec 21, 9:14 AM\nto me\n\nIt broke.\n\n${tom} über mailer.example\nMon, Dec 21, 9:20 AM\nto me\n\nCan I pay later?`,
+    ],
+    [
+      "an unrecognized helpdesk mailbox writing to two different customers on Gmail's screen",
+      `${gmailScreen("Support <support@acme.zendesk.com>", "to Noa", "Noa secret")}\n\n${gmailScreen("Support <support@acme.zendesk.com>", "to Tom", "Tom secret")}`,
+    ],
+    [
+      "an unrecognized helpdesk mailbox and a second customer in subjectless Apple Mail",
+      `From: Support <support@acme.zendesk.com>\nDate: Mon\nTo: ${noa}\n\nNoa secret\n\nFrom: ${tom}\nDate: Tue\nTo: Support <support@acme.zendesk.com>\n\nTom secret`,
+    ],
+    [
+      "name-only shared mailbox sending to one customer and CC-only to another",
+      `${outlookNl("Verkoop", "Noa Smit", "Re: Herinnering", "Betaalt u?")}\n\nVan: Verkoop\nCc: Tom Bakker\nOnderwerp: Re: Herinnering\n\nBetaalt u?`,
+    ],
+    [
       "two subjectless Apple Mail external contact-form mails",
       `From: Form <forms@typeform.example>\nDate: Mon\nTo: ${sales}\n\nNoa: it broke.\n\nFrom: Form <forms@typeform.example>\nDate: Tue\nTo: ${sales}\n\nTom: can I pay later?`,
     ],
@@ -645,6 +661,7 @@ describe("another mail beside the one to answer", () => {
   });
 
   it("handles huge repetitive line inputs in linear time", () => {
+    const fakeForward = `From: ${noa}\nTo: ${sales}\nSubject: Fwd: Invoice\n\n--${"forwarded ".repeat(8000)}x\n\nFrom: ${tom}\nTo: Billing <billing@other.example>\nSubject: Invoice\n\nHi`;
     expect({
       angles: pastedIn("a <a@b.c>\n".repeat(10_000)).own,
       colons: holdsMail("foo <a@b>:\n".repeat(10_000)),
@@ -652,6 +669,7 @@ describe("another mail beside the one to answer", () => {
       dashes: holdsMail("--- a ---\n\n".repeat(10_000)),
       dots: addressIn(`a@${".".repeat(50_000)}x`),
       blanks: holdsOtherMail(`${"a:\n".repeat(5000)}${"\n".repeat(5000)}`),
+      forwardDivider: holdsOtherMail(fakeForward, ["ann@acme.example"]),
     }).toStrictEqual({
       angles: "",
       colons: false,
@@ -659,6 +677,7 @@ describe("another mail beside the one to answer", () => {
       dashes: false,
       dots: undefined,
       blanks: false,
+      forwardDivider: true,
     });
   });
 });

@@ -32,8 +32,11 @@ const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
 /** A line that explicitly introduces a forwarded message (not a generic manual divider like "--- and this one ---"). */
 const forwardIntro =
   /^\s*(?:begin (?:forwarded message|doorgestuurd bericht)|forwarded message|doorgestuurd bericht|weitergeleitete nachricht|mensaje reenviado|message transf[ée]r[ée]|original message|oorspronkelijk bericht)/iu;
-const forwardDivider =
-  /^\s*-{2,}[^-]*(?:forwarded|doorgestuurd|weitergeleitet|reenviado|transf[ée]r[ée]|original|oorspronkelijk)[^-]*-{2,}\s*$/iu;
+const dashDivider = /^\s*-{2,}[^-]+-{2,}\s*$/u;
+const forwardWord =
+  /(?:forwarded|doorgestuurd|weitergeleitet|reenviado|transf[ée]r[ée]|original|oorspronkelijk)/iu;
+const isForwardDivider = (line: string): boolean =>
+  dashDivider.test(line) && forwardWord.test(line);
 
 /** Whom a message is from, or who it was sent to, on a line of a head. */
 const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)[*_]{0,2}\s*:[*_]{0,2}/iu;
@@ -144,7 +147,7 @@ const ownWordsMax = 25;
 const shownSender =
   /^\s*(?<name>[^<>@:!?;]{0,80})<[^<>\s]+@[^<>\s]+>(?<tail>.*)$/u;
 const shownSenderTail =
-  /^(?:via\s+\S+|unsubscribe|afmelden|abmelden|darse de baja|se d[ée]sabonner)(?:\s+(?:unsubscribe|afmelden|abmelden|darse de baja|se d[ée]sabonner))?$/iu;
+  /^(?:(?:via|[üu]ber|par|a\s+trav[ée]s\s+de)\s+\S+\.\S+|unsubscribe|afmelden|abmelden|darse de baja|se d[ée]sabonner)(?:\s+(?:unsubscribe|afmelden|abmelden|darse de baja|se d[ée]sabonner))?$/iu;
 const isShownSenderLine = (line: string): boolean => {
   if (
     headLine.test(line) ||
@@ -826,7 +829,7 @@ const hasForwardMarker = (
 ): boolean => {
   for (let i = fromAt + 1; i < toAt; i += 1) {
     const line = lines[i] ?? "";
-    if (forwardIntro.test(line) || forwardDivider.test(line)) {
+    if (forwardIntro.test(line) || isForwardDivider(line)) {
       return true;
     }
   }
@@ -941,26 +944,30 @@ const matchesThread = (
   }
   const participants = participantsOf(head);
   if (isHeaded) {
-    // Name-only Outlook head where neither side is recognized as internal (e.g. "Van: Verkoop / Aan: Noa Smit"):
-    // a later mail to/cc "Verkoop" must come from a known participant ("Noa Smit"), and one from "Verkoop" must
-    // still go to a known recipient ("Noa Smit"), never to a second customer.
+    // Unrecognized sender where neither side is recognized as internal (e.g. name-only "Verkoop",
+    // helpdesk "support@acme.zendesk.com", secondary company domain, or shared public-webmail inbox):
+    // a later mail to/cc that sender must come from a known participant (or us), and one from that
+    // sender must still go to a known recipient (or us), never to a second customer.
+    const firstRecipients = [...first.to, ...first.cc];
     if (
-      first.from.address === undefined &&
-      first.to.length > 0 &&
+      !isOurs(first.from) &&
+      firstRecipients.length > 0 &&
       !first.to.some(isOurs)
     ) {
       const headRecipients = [...head.to, ...head.cc];
-      const firstRecipients = [...first.to, ...first.cc];
       if (
         headRecipients.some((each) => isSame(each, first.from)) &&
+        !isOurs(head.from) &&
         !has(participantsOf(first), head.from)
       ) {
         return false;
       }
       if (
         isSame(head.from, first.from) &&
-        head.to.length > 0 &&
-        !headRecipients.some((each) => has(firstRecipients, each))
+        headRecipients.length > 0 &&
+        !headRecipients.some(
+          (each) => isOurs(each) || has(firstRecipients, each)
+        )
       ) {
         return false;
       }
