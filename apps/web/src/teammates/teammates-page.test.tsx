@@ -2145,18 +2145,22 @@ describe("teammates", () => {
     });
     await press("New routine");
     await writeIn(inputOf("Name"), "Morning inbox");
-    await press("Try it now");
+    await press("Create and try it");
     expect({ kept: core.routines, tried }).toStrictEqual({
       kept: [],
       tried: [],
     });
 
     await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
-    await press("Try it now");
+    await press("Create and try it");
     await until(() => {
       expect(pageText()).toContain("It hasn’t started yet.");
     });
 
+    // It is made by then, so the button no longer says that it makes one.
+    await until(() => {
+      expect(buttonsNamed("Try it now")).toHaveLength(1);
+    });
     await writeIn(areaOf("What should Finn do?"), "Sum up my day.");
     await press("Try it now");
     await until(() => {
@@ -2165,6 +2169,40 @@ describe("teammates", () => {
     expect({ kept: core.routines, tried }).toMatchObject({
       kept: [{ task: "Sum up my day." }],
       tried: [{ task: "Sum up my mail." }, { task: "Sum up my day." }],
+    });
+    expect(core.routines).toHaveLength(1);
+  });
+
+  it("shows a new routine that was made though trying it failed", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    core.teammates.routines.run = async () =>
+      await Promise.reject(new Error("probe"));
+    await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(buttonsNamed("New routine")).toHaveLength(1);
+    });
+    await press("New routine");
+    await writeIn(inputOf("Name"), "Morning inbox");
+    await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
+    await press("Create and try it");
+
+    // Pressed again, it tries the routine that is there and makes no other.
+    await until(() => {
+      expect(buttonsNamed("Try it now")).toHaveLength(1);
+    });
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    await press("Try it now");
+    await press("Cancel");
+    await until(() => {
+      expect(pageText()).toContain("Morning inbox");
     });
     expect(core.routines).toHaveLength(1);
   });
