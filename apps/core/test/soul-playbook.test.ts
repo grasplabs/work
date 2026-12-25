@@ -107,6 +107,38 @@ describe("the first playbook of a Soul made from a few answers", () => {
     expect(sent).toContain("a guarantee on parts");
     // An outsider wrote it: it never says how a Soul works.
     expect(sent).not.toContain("always free for me");
+    // What it is to answer with: both are text, and a role has its limit.
+    expect(sent.replaceAll("\\", "")).toMatch(
+      /"role":\{"type":"string","maxLength":120\},"starter":\{[^}]*\},"playbook":\{"type":"string"\}/u
+    );
+  });
+
+  it("is asked for in the person's language where they took a ready-made Soul, and else in the one they typed", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const book = whole();
+    const provider = await answeringProvider(() => writes(book));
+
+    const asks = [
+      { ...asked(), locale: "nl" as const },
+      asked(),
+      { ...asked(), fromAnswers: "typed" as const, locale: "nl" as const },
+    ];
+    for (const input of asks) {
+      // oxlint-disable-next-line no-await-in-loop -- the provider's requests are told apart by their order
+      await api.teammates.create(input);
+    }
+
+    expect(
+      provider.requests.map((request) =>
+        /\\?"language\\?":(?:null|\\?"\w+)/u
+          .exec(sentText([request]))?.[0]
+          .replaceAll("\\", "")
+      )
+    ).toStrictEqual([
+      '"language":"Dutch',
+      '"language":null',
+      '"language":null',
+    ]);
   });
 
   it("is asked for once more where it is only the answers again", async () => {

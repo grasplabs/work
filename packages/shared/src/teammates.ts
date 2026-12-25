@@ -9,6 +9,7 @@ import {
   identifierSchema,
 } from "./ids.ts";
 import type { BlueprintId } from "./ids.ts";
+import { interviewLocaleSchema } from "./onboarding.ts";
 import type { RoutinesApi } from "./routines.ts";
 import { isRudeName } from "./soul-names.ts";
 
@@ -60,7 +61,8 @@ export const teammateText = (max: number, body = false) =>
         !/[\p{Zl}\p{Zp}]/u.test(value) &&
         (body || !/[\p{Cc}]/u.test(value))
     )
-    .transform(cleanTeammateText)
+    // It stays text, also in the JSON Schema a model is sent.
+    .overwrite(cleanTeammateText)
     .refine(
       (value) =>
         value.length > 0 &&
@@ -242,6 +244,11 @@ export const teammateInputs = {
      * does, rather than `picked` one of the kinds of work, also its role and kind.
      */
     fromAnswers: z.enum(["picked", "typed"]).optional(),
+    /**
+     * The person's language, where what they `picked` is a ready-made Soul:
+     * its answers stand in English, and its playbook is written in this.
+     */
+    locale: interviewLocaleSchema.optional(),
     ownerId: person.optional(),
     backupId: person.optional(),
   }),
