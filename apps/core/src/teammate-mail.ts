@@ -55,6 +55,19 @@ const withSignature = async (
   return signature === "" ? mailbox : { ...mailbox, signature };
 };
 
+/** Whether `shown`, which a page put under the reply, is the signature its mailbox has now. */
+export const signatureStands = async (
+  env: Env,
+  personId: string,
+  { signature: shown, ...mailbox }: Mailbox
+): Promise<boolean> => {
+  if (shown === undefined) {
+    return true;
+  }
+  const { signature } = await withSignature(env, personId, mailbox);
+  return signature === shown;
+};
+
 /**
  * The mailboxes `person` may send a teammate's reply from, each with its
  * signature. None where they

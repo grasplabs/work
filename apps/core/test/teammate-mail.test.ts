@@ -1684,6 +1684,10 @@ describe("Approving a teammate's reply to be sent", () => {
     // Nothing to read in it is none: core would refuse the empty one.
     const blank = await readWith("<div>\u200B</div>");
     const box = await readWith("<b>Sam Smith</b><br>Acme &amp; Co");
+    // Words of the page's own can't go out as a signature, which counts as no edit.
+    await expect(
+      outcome(second.approveSend(press(card, { ...box, signature: "20% off" })))
+    ).resolves.toBe("teammate.conflict");
     const queued = await second.approveSend(press(card, box));
     const changed = await readWith("Changed since");
     advance(queued);

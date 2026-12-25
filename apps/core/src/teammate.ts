@@ -2607,6 +2607,11 @@ export class Teammate extends CoreObject {
         await this.#requireFound(row, approved);
       }),
     ]);
+    // A signature counts as no edit, so nothing else may stand in its place.
+    const { signatureStands } = await import("./teammate-mail.ts");
+    if (!(await signatureStands(this.env, userId, mailbox))) {
+      return refuse("conflict");
+    }
     const queued = await this.#serial(async () => {
       const row = await live(this.env, userId, key, "review", true);
       const draft = this.#draft(key.draftId);
