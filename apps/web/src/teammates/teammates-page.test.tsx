@@ -688,9 +688,9 @@ const open = async (
     ...(waits === undefined
       ? {}
       : { waiting: { list: async () => await Promise.resolve(waits) } }),
-    ...(extra?.connections === undefined
-      ? {}
-      : { connections: extra.connections }),
+    connections: extra?.connections ?? {
+      list: async () => await Promise.resolve([]),
+    },
     ...(extra?.skills === undefined ? {} : { skills: extra.skills }),
     ...(extra?.chats === undefined ? {} : { chats: extra.chats }),
   });
@@ -1643,6 +1643,36 @@ describe("teammates", () => {
     }
   );
 
+  it.each([
+    { asks: 1, says: "Needs 1 thing" },
+    { asks: 2, says: "Needs 2 things" },
+  ])(
+    "says how much a reply still needs on the first page: $says",
+    async ({ asks, says }) => {
+      const feed = waitingOn(1, "Jess");
+      await open(fakeCore(), "", {
+        ...feed,
+        items: feed.items.map((item) =>
+          item.kind === "teammateDraft"
+            ? { ...item, draft: { ...item.draft, asks } }
+            : item
+        ),
+      });
+      await until(() => {
+        expect(pageText()).toContain(says);
+      });
+    }
+  );
+
+  it("says how much a reply still needs where it is open, by its own questions", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { missing: "the price; the date" });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("Needs 2 things");
+    });
+  });
+
   it("has Copy come first, with the way to a mailbox, for who has none to send from", async () => {
     const core = fakeCore();
     core.change(idOf(1), { actions: sendable });
@@ -1800,19 +1830,27 @@ describe("teammates", () => {
         { why: "done", shown: "I refunded you today" },
         { why: "outsider", shown: "40%" },
         { why: "nowhere", shown: "5 working" },
+        { why: "customer", shown: "Example Office Ltd" },
+        { why: "price", shown: "9 euros" },
       ],
     });
     await open(core, at1);
     await until(() => {
       expect(pageText()).toContain(
-        "Not in anything Ada was given: €1,150 and 5 working. Check it before you use it."
+        "Ada couldn’t find this anywhere: €1,150 and 5 working. Is it right?"
       );
     });
     expect(pageText()).toContain(
-      "Only someone outside your company says this: 40%. Check it before you use it."
+      "Only someone outside your company says this: 40%. Is it right?"
     );
     expect(pageText()).toContain(
-      "It says “I refunded you today”. Ada only writes, so make sure that really happened."
+      "It says “I refunded you today”. Ada only writes, so did that really happen?"
+    );
+    expect(pageText()).toContain(
+      "No price list says this: 9 euros. Is it the price for this customer?"
+    );
+    expect(pageText()).toContain(
+      "A price in this quote is meant for Example Office Ltd. Is this mail really from them?"
     );
   });
 
@@ -1826,9 +1864,42 @@ describe("teammates", () => {
     await open(core, at1);
     await until(() => {
       expect(pageText()).toContain(
-        "Not in anything Ada was given: 14 January, 10%, €1,150, and 2 more. Check it before you use it."
+        "Ada couldn’t find this anywhere: 14 January, 10%, €1,150, and 2 more. Is it right?"
       );
     });
+  });
+
+  it("stops warning about what the person took out of the reply, and warns again when it is back", async () => {
+    const core = fakeCore();
+    const body =
+      "Dear Example Office, you have 14 days, and 114 days for the €\u00A085 desk. I refunded you today.";
+    core.change(idOf(1), {
+      body,
+      notes: [
+        { why: "nowhere", shown: "14 days" },
+        { why: "nowhere", shown: "€ 85" },
+        { why: "customer", shown: "Example Office" },
+        { why: "done", shown: "I refunded you today" },
+      ],
+    });
+    await open(core, at1);
+    const both = "anywhere: 14 days and € 85. Is it right?";
+    const price = "anywhere: € 85. Is it right?";
+    const meant = "is meant for Example Office.";
+    const done = "It says “I refunded you today”.";
+    const warned = () =>
+      [both, price, meant, done].filter((line) => pageText().includes(line));
+    await until(() => {
+      expect(warned()).toStrictEqual([both, meant, done]);
+    });
+    await write(body.replace("have 14", "have 30"));
+    expect(warned()).toStrictEqual([price, meant, done]);
+    await write("14 working days, 85 €. I refunded you today.");
+    expect(warned()).toStrictEqual([both, meant, done]);
+    await write("You have 30 days, and 114 days for the €85.50 desk.");
+    expect(warned()).toStrictEqual([meant]);
+    await write(body);
+    expect(warned()).toStrictEqual([both, meant, done]);
   });
 
   it("asks on top what a Soul couldn’t know, and has it written again with the answers given", async () => {
@@ -2212,7 +2283,7 @@ describe("teammates", () => {
       ],
     });
     const says =
-      "Your company has this about it: “Any customer may pay in two parts.”";
+      "Ada found this about it: “Any customer may pay in two parts.”";
     const { readAgain } = await open(core, at1);
     await until(() => {
       expect(inputOf("Whether we pay the taxi")).not.toBeNull();
@@ -2230,7 +2301,9 @@ describe("teammates", () => {
     core.change(idOf(1), { actions: ["dismissDraft"] });
     await readAgain();
     await until(() => {
-      expect(pageText()).toContain(`Ada still needs: ${taxi}; ${pays}`);
+      expect(pageText()).toContain(
+        `Ada doesn’t know this yet: ${taxi}; ${pays}`
+      );
     });
     expect(pageText()).toContain(says);
     expect(pageText()).not.toContain("Returns are free.");
@@ -3254,9 +3327,14 @@ describe("teammates", () => {
       ).not.toBeNull();
     });
 
-    works("I answer\n## Good to know\n- How long a repair takes: a week");
+    works(
+      "I answer\n## First chat\nI write your answers.\n- Who waits for an order?\n- Write a kind reminder\n## Good to know\n- How long a repair takes: a week"
+    );
     await reopened();
-    expect(pageText()).not.toContain(empty);
+    const shown = pageText();
+    expect(
+      ["First chat", empty].filter((words) => shown.includes(words))
+    ).toStrictEqual(["First chat"]);
   });
 
   it("keeps the field while something is looked for as the window gets narrow", async () => {
@@ -3298,7 +3376,7 @@ describe("teammates", () => {
         listOf([
           {
             version: 1,
-            body: "Be kind.\n## Prices\n- Answer first - then say why.\n- Never guess.\n## Use when an order is late\nSay when it left us.\n## Good to know\n- Who buys from us: shops\n- Who drives for us:",
+            body: "Be kind.\n## Prices\n- Answer first - then say why.\n- Never guess.\n## Use when an order is late\nSay when it left us.\n## First chat\nI write your answers.\n- Who waits for an order?\n- Write a kind reminder\n## Good to know\n- Who buys from us: shops\n- Who drives for us:",
             createdAt: at,
           },
         ])
@@ -3613,6 +3691,16 @@ describe("teammates", () => {
       made.push(teammateInputs.create.parse(input));
       return await Promise.resolve({ ...profile, name: input.name });
     };
+    core.teammates.playbook = async () =>
+      await Promise.resolve(
+        listOf([
+          {
+            version: 1,
+            body: "Price each request.\n## Use when somebody wants a price",
+            createdAt: at,
+          },
+        ])
+      );
     const { go } = await open(core, "?view=new");
     await say(asksName, "Mila");
     await go("");
@@ -3621,7 +3709,9 @@ describe("teammates", () => {
     });
     await press("Bram");
     await until(() => {
-      expect(pageText()).toContain("Hi, I’m Bram. What can I help you with?");
+      expect(pageText()).toContain(
+        "Hi, I’m Bram. What I do: Price each request."
+      );
     });
     expect(made).toMatchObject([
       {

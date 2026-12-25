@@ -35,7 +35,7 @@ import { readCompanyEvidence, toldOf } from "./company-evidence.ts";
 import type { Evidence } from "./company-evidence.ts";
 import { workspace } from "./durable-objects.ts";
 import { companyEvidenceRead } from "./history-access.ts";
-import type { HomeCard, KeptPrepared, Looked } from "./home-brief-cache.ts";
+import type { HomeCard, KeptPrepared } from "./home-brief-cache.ts";
 import {
   areAlike,
   colleaguesAmong,
@@ -85,6 +85,7 @@ import {
 } from "./home-skills.ts";
 import type { HomeSkill, HomeSkills, SpokeRead } from "./home-skills.ts";
 import { soulReplyTo } from "./home-soul.ts";
+import type { SoulReply } from "./home-soul.ts";
 import {
   HomeSpentError,
   homeModelCall,
@@ -883,7 +884,7 @@ interface Written {
   material: Material;
   /** Null for one that doesn't hold up. The card has its title and summary already. */
   draft: Omit<HomeDraftOutput, "cardType" | "summary" | "title"> | null;
-  soul?: { writer: HomeWriter; cited: Evidence[]; looked: Looked | undefined };
+  soul?: Pick<SoulReply, "cited" | "restsOn"> & { writer: HomeWriter };
 }
 
 /** What the card of `written` is given; null without a draft. */
@@ -929,7 +930,7 @@ const preparedOf = async (
     ...prepared,
     revision: await revisionOf(latest, prepared),
     pins: pinsOf(material),
-    looked: soul?.looked,
+    ...soul?.restsOn,
   };
 };
 
@@ -1153,7 +1154,7 @@ const soulsDraftOf = async (
   if (reply === null || reply === "waits") {
     return reply;
   }
-  const { notes, reasons, cited, looked } = reply;
+  const { notes, reasons, cited, restsOn } = reply;
   // It signs nothing: who sends it does, as Home's own draft.
   const body = `${reply.body}\n\n${person.name.split(" ")[0]}`;
   if (body.length > homeBriefLimits.maxReplyLength) {
@@ -1165,7 +1166,7 @@ const soulsDraftOf = async (
     soul: {
       writer: { ...spoke.soul, notes, reasons },
       cited,
-      looked,
+      restsOn,
     },
     material: { ...material, knowledge: reply.evidence, spokes: [] },
     draft: {

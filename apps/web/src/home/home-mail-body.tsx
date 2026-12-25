@@ -531,7 +531,7 @@ export const HomeMailBody = ({
         </div>
       )}
       {draft?.writer === undefined ? null : (
-        <WriterNotes text={text} writer={draft.writer} />
+        <WriterNotes text={text} writer={draft.writer} written={draft.reply} />
       )}
       {prepared === null ? null : <Sources sources={prepared.sources} />}
       {prepared === null || prepared.followUps.length === 0 ? null : (

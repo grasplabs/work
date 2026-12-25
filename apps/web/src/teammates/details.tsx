@@ -963,7 +963,7 @@ const Customers = ({ teammate }: { teammate: Profile }) => {
         </Field>
         {isAddress(whom) ? (
           <Asks
-            about={t`Everything ${name} was asked and wrote for this address goes. You can’t undo this, and ${name} can’t write to it again.`}
+            about={t`Everything ${name} was asked and wrote for this address goes. You can’t undo this, and ${name} can’t write to it again. What was said in a chat stays, and can still be used. Deleting that chat removes it there.`}
             ask={<Trans>Remove this customer</Trans>}
             onYes={async (session) => {
               await session.teammates.eraseContact({
