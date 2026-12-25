@@ -461,6 +461,13 @@ describe("a routine", slow, () => {
 
     const bens = await outcome(ben.api.teammates.routines.run({ id }));
     const all = await chats();
+    // Each answer comes before the test ends: one still being written would be
+    // cut off, and go on a minute later in the middle of another test.
+    await Promise.all(
+      all.map(async (chat) => {
+        await settled(await openTab(ann.api.chats, chat.id));
+      })
+    );
 
     expect({
       bens,
