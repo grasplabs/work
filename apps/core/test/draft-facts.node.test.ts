@@ -661,6 +661,20 @@ describe("what in a draft stands in nothing its writer was given", () => {
       );
     });
 
+    it("tells its reviewer of an amount that only so many of one line of an order and another make", () => {
+      const ours = ["Desk: 45 euros.", "Lamp: 20 euros."];
+      const given = {
+        ours,
+        mail: ["3 desks at 45 euros and 2 lamps at 20 euros, please."],
+        outside: [],
+      };
+      const draft = "That comes to 155 euros.";
+      expect(unfoundedIn(draft, given)).toStrictEqual([
+        { why: "nowhere", shown: "155 euros" },
+      ]);
+      expect(unfoundedIn(draft, { ...given, cited: ours })).toStrictEqual([]);
+    });
+
     it("takes no two amounts that only the company names for a sum, and no weekday with a date of its own for each", () => {
       expect(
         nowhere("That is 142 euros.", ["95 euros.", "47 euros."])

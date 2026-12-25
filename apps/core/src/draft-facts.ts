@@ -496,13 +496,15 @@ const takenOffIn = (remark: string): number[] =>
 const toCents = (values: number[]) =>
   new Set(values.map((value) => Math.round(value * 100)));
 /**
- * Whether `sum` is one of `prices` so many times, that and another of them or
+ * Whether `sum` is one of `prices` so many times, two of them together or one
  * less the other, or one of `shares` of that or what it leaves. All of them
  * stand in the reply or in the mail it answers, so its reader can follow the
  * sum. A price that only the pieces it cites have (`cited`) counts so many
  * times, and beside one that does stand there: two of those alone make too
- * many sums. Its reviewer can follow one more: an amount they took `off`
- * themselves, from any of `all` the company's.
+ * many sums. With such pieces so many of one and another together count too;
+ * without, never, as in an order of ten lines many an amount is one by chance.
+ * Its reviewer can follow one more: an amount they took `off` themselves,
+ * from any of `all` the company's.
  */
 const addsUp = (
   sum: number,
@@ -527,9 +529,10 @@ const addsUp = (
         const others = named.has(price) ? either : named;
         return (
           (count > 1 && times === cents) ||
-          [cents - times, times - cents].some(
-            (other) => other !== price && others.has(other)
-          ) ||
+          ((count === 1 || cited.length > 0) &&
+            [cents - times, times - cents].some(
+              (other) => other !== price && others.has(other)
+            )) ||
           (named.has(price) &&
             shares.some((share) =>
               [share, 100 - share].some(
@@ -651,15 +654,16 @@ const nextDays = [
   String.raw`(?:day\safter\stomorrow|overmorgen|übermorgen|pasado\smañana|après[\s-]demain)`,
 ].map(besideDate);
 /** The days of the week, Sunday first. One that has a date of its own is that day alone, not each: "Thursday 28 January". */
-const weekdays = [4, 5, 6, 7, 8, 9, 10].map((day) => {
-  const names = `(?:${["en", "de", "nl", "es", "fr"]
-    .map((language) =>
-      new Intl.DateTimeFormat(language, {
-        weekday: "long",
-        timeZone: "UTC",
-      }).format(Date.UTC(2026, 0, day))
-    )
-    .join("|")})`;
+const weekdays = [
+  "sunday|sonntag|zondag|domingo|dimanche",
+  "monday|montag|maandag|lunes|lundi",
+  "tuesday|dienstag|dinsdag|martes|mardi",
+  "wednesday|mittwoch|woensdag|miércoles|mercredi",
+  "thursday|donnerstag|donderdag|jueves|jeudi",
+  "friday|freitag|vrijdag|viernes|vendredi",
+  "saturday|samstag|zaterdag|sábado|samedi",
+].map((days) => {
+  const names = `(?:${days})`;
   return {
     ...besideDate(names),
     each: new RegExp(
