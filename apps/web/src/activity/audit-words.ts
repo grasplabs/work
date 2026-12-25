@@ -24,6 +24,10 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "teammate.created", text: msg`Created a Soul` },
   { action: "teammate.changed", text: msg`Changed a Soul` },
   { action: "teammate.playbook.saved", text: msg`Saved a Soul’s playbook` },
+  {
+    action: "teammate.fact.changed",
+    text: msg`Changed what a Soul keeps about someone`,
+  },
   { action: "teammate.erased", text: msg`Deleted a Soul` },
   { action: "teammate.assigned", text: msg`Assigned work to a Soul` },
   { action: "teammate.draft.written", text: msg`Prepared a Soul’s draft` },
@@ -250,10 +254,6 @@ export const actionWordList: readonly ActionWords[] = [
   {
     action: "app.artifact.refused",
     text: msg`A page was refused the App's data`,
-  },
-  {
-    action: "app.output.classified",
-    text: msg`Changed whether an App's data goes to code outside Grasp`,
   },
   { action: "app.webhook.added", text: msg`Added a webhook to an App` },
   {

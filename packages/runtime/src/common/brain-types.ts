@@ -1,5 +1,6 @@
 import type { BrainSignatures } from "./brain-catalog.ts";
 
+/** An operation of the Brain, by its name. */
 export type BrainOperation = keyof BrainSignatures;
 
 // The SDK sees immutable JSON. A request describes what a caller supplies,
@@ -49,7 +50,7 @@ export type BrainPackItem = BrainPack["items"][number];
  * in their own chat in Grasp (or their direct message on a chat app), in a
  * turn they started; elsewhere, only what everyone in the company may read.
  * Never anyone's private chats or personal files. Then the parts of the
- * question nothing it may read holds (`notFound`), and whether the budget
+ * question no passage it may read holds (`notFound`), and whether the budget
  * left out or shortened a passage found (`truncated`).
  */
 export type BrainPack = BrainOutput<"recall">;
@@ -80,9 +81,6 @@ export type BrainEntityKind = BrainEntity["kind"];
 
 /** An entity, as everyone in the company may see it: its ID, kind and earliest name. */
 export type BrainEntity = BrainOutput<"entities.find">["entities"][number];
-
-/** An exact identifier of an entity: an email address, or a reference such as `crm:ACME-1`. */
-export type BrainIdentifier = NonNullable<BrainEntitiesFind["identifier"]>;
 
 /**
  * A memory on a card: what it says (`statement`), the attribute it is
@@ -119,9 +117,6 @@ export type BrainCard = NonNullable<BrainOutput<"entities.get">>;
  * `forget`, which takes one of the App's own memory IDs.
  */
 export type BrainRemember = BrainInput<"remember">;
-
-/** Entities to find (`entities.find`): of a kind, by a whole name, or by an exact identifier. */
-export type BrainEntitiesFind = BrainInput<"entities.find">;
 
 /**
  * `Calls` (each operation's member, by its name) for the operations

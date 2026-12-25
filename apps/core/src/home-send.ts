@@ -30,7 +30,7 @@ import {
 } from "./home-calls.ts";
 import type { HomeReach, HomeSuite, LatestMessage } from "./home-calls.ts";
 import { preparedFor, takenTimesOf } from "./home-drafts.ts";
-import { requireStanding } from "./home-knowledge.ts";
+import { requireLooked, requireStanding } from "./home-knowledge.ts";
 import { timingOf } from "./home-mail-facts.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
@@ -293,6 +293,7 @@ export const sendReply = async (
     }
     await requireFree(env, person, reach, prepared.slots);
   }
+  await requireLooked(env, userId, card);
   const message = await signedBody(env, userId, suite, body, includeSignature);
   // A missing file fails before any write, so it never consumes an attempt.
   const files =

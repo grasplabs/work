@@ -1,9 +1,11 @@
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
+import { memberFromDirectory } from "../src/auth/directory-members.ts";
+import type { ChannelHandoff } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { askIn, codeStep, model, returnedText, says } from "./agent-chat.ts";
@@ -15,6 +17,7 @@ import type { ProviderReply } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
+  handTo,
   kept,
   member,
   memberAnsweredBy,
@@ -92,6 +95,62 @@ describe("in a group chat", setUpTime, () => {
       .bind(ann.userId)
       .all<{ direct: number }>();
     expect(results.map(({ direct }) => direct)).toStrictEqual([0, 1]);
+  });
+
+  it("hands on each person's words as their own when two ask at once", async () => {
+    const ann = await member(idp);
+    const bo = await memberAnsweredBy(idp, ann.provider);
+    const group = newGroup();
+    await onGroupRoster(group, [{ person: ann.teams }, { person: bo.teams }]);
+    const handed: { userId: string; text: string }[] = [];
+    const handing = Promise.withResolvers<null>();
+    const handoff: ChannelHandoff = async ({ userId, message }) => {
+      handed.push({
+        userId,
+        text: message.text.split(" ").slice(-2).join(" "),
+      });
+      if (handed.length === 1) {
+        await handing.promise;
+      }
+    };
+
+    const first = handTo(mentionIn(ann.teams, group, "Ann asks."), handoff);
+    await vi.waitFor(() => {
+      expect(handed).toHaveLength(1);
+    });
+    await handTo(mentionIn(bo.teams, group, "Bo asks."), handoff);
+    handing.resolve(null);
+    await first;
+
+    expect(handed).toStrictEqual([
+      { userId: ann.userId, text: "Ann asks." },
+      { userId: bo.userId, text: "Bo asks." },
+    ]);
+  });
+
+  it("counts someone the directory made a second member for as who signed in", async () => {
+    const ann = await member(idp);
+    const bo = await memberAnsweredBy(idp, ann.provider);
+    await memberFromDirectory(env, bo.teams.aadObjectId, {
+      id: bo.teams.aadObjectId,
+      name: "Bo",
+      email: "",
+      department: "",
+      title: "",
+      manager: null,
+    });
+    const group = newGroup();
+    await onGroupRoster(group, [{ person: ann.teams }, { person: bo.teams }]);
+    const counted: string[] = [];
+
+    await handTo(mentionIn(ann.teams, group, "Hello."), async ({ place }) => {
+      counted.push(...(place.kind === "direct" ? [] : place.audience.members));
+      await Promise.resolve();
+    });
+
+    expect(counted.toSorted()).toStrictEqual(
+      [ann.userId, bo.userId].toSorted()
+    );
   });
 
   it("gives the agent no way to act or hold a write, only to read", async () => {
