@@ -144,6 +144,17 @@ describe("a mail under what a colleague says of it", () => {
     "Hi,\n\nPlease reply soon.\n\nFrom: jess@old.example\n\nHello",
     "Can you answer this one?",
     "Is this still free?\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
+    ...[
+      "See below:",
+      "Zie onderstaande mail.",
+      "Cancel this order.",
+      "Thanks, this is perfect.",
+      "This quote is approved.",
+      "The price below is fine:",
+      "Make this 30 chairs instead.",
+    ].map(
+      (said) => `${said}\n\nFrom: jess@old.example\nSubject: Prices\n\nHello`
+    ),
     "Do this for us.\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
     "Tuesday is fine.\nMake a note of this.\n\nFrom: jess@old.example\n\nHello",
     "Make a quote for this:\n\nHello,\n\n20 chairs?\nNoa",
