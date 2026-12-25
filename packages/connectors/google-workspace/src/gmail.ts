@@ -71,6 +71,13 @@ export const ownMessage = `${ownMessages}/{message}`;
 const mailboxNamed =
   "Name the mailbox in userId by its email address, such as name@company.com: Google's alias me isn't taken.";
 
+/**
+ * What each list of messages says of `snippet`: read as the whole message,
+ * it hides what stands further down.
+ */
+const snippetNamed =
+  "no bodies (snippet is only how a message begins: open the message with gmail.users.messages.get for what it says)";
+
 /** An ID Gmail gives a message. */
 const idArg = v.string().min(1).max(1024).segment();
 
@@ -346,7 +353,7 @@ const rawOf = (
 
 export const gmailTools = {
   "gmail.users.messages.list": tool({
-    description: `Lists the messages of a mailbox by its address, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'. ${mailboxNamed}`,
+    description: `Lists the messages of a mailbox by its address, newest first, with their metadata and ${snippetNamed}: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'. ${mailboxNamed}`,
     args: {
       userId: userIdArg,
       labelIds: labelIdsArg,
@@ -379,8 +386,7 @@ export const gmailTools = {
   // which is read on a person's own connection only, of a sync that takes
   // no place. Its class is the list tool's, by the same declaration.
   "gmail.users.me.messages.list": tool({
-    description:
-      "Lists messages in the connected mailbox, the connected account's own, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'.",
+    description: `Lists messages in the connected mailbox, the connected account's own, newest first, with their metadata and ${snippetNamed}: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'.`,
     args: {
       labelIds: labelIdsArg,
       q: v.string().min(1).max(512).optional(),
