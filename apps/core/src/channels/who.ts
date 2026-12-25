@@ -1,13 +1,13 @@
 import type { DirectoryPerson } from "@grasp-os/shared/directory";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { and, eq, sql } from "drizzle-orm";
+import { and, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { providerIds, signInConfig } from "../auth/config.ts";
+import { signInConfig } from "../auth/config.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
 import { accounts } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { entraPersonOf } from "../directory-ties.ts";
+import { entra, entraPersonOf, namingAccount } from "../directory-ties.ts";
 import { entraDirectoryOf } from "../onboarding/directory.ts";
 import { mayComeIn } from "../onboarding/gate.ts";
 import { personOnChannel } from "./accounts.ts";
@@ -125,10 +125,13 @@ export const teamsMembers = async (
           oid,
           oids.map((each) => each.toLowerCase())
         ),
-        eq(accounts.providerId, providerIds.entra),
+        namingAccount(entra),
         memberMayAct(accounts.userId)
       )
-    );
+    )
+    // Of two under one object id, who signed in, as for a sender
+    // (`entraPersonOf`): the last one stays in the map.
+    .orderBy(sql`${accounts.providerId} = ${entra.signInProvider}`);
   const members = new Map(rows.map((row) => [row.oid, row.userId]));
   return new Map(
     oids.flatMap((each) => {

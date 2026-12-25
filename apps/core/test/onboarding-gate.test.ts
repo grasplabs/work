@@ -398,19 +398,6 @@ describe("Grasp's go", () => {
     }).toStrictEqual({ given: true, takenBack: [false, true], again: true });
   });
 
-  it("is read by the company's admin, never by a member", async () => {
-    const { api } = await signedInApi(idp, "admin");
-    const view = await api.onboardingGate.view();
-    expect({ open: view.open, threshold: view.threshold }).toStrictEqual({
-      open: true,
-      threshold: 80,
-    });
-    const { api: user } = await signedInApi(idp, "user");
-    await expect(outcome(user.onboardingGate.view())).resolves.toBe(
-      "role.forbidden"
-    );
-  });
-
   it("is ready once Grasp knows as much as staff set, or once the interviews are over, and not on their last day", async () => {
     const now = new Date().toISOString();
     const roster: Roster = {

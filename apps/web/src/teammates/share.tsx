@@ -1,3 +1,4 @@
+import { playbookToShare } from "@grasp-os/shared/playbook-parts";
 import type { Profile } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Field, FieldGroup, FieldLabel } from "@grasp-os/ui/components/field";
@@ -134,7 +135,11 @@ export const Share = ({
       { repeatable: true }
     );
     if (book !== undefined) {
-      setGoing({ description: role, playbook: book.items[0]?.body ?? "" });
+      // What its owner noted stays with them: they read over what really goes.
+      setGoing({
+        description: role,
+        playbook: playbookToShare(book.items[0]?.body ?? ""),
+      });
     }
   };
   const share = async (what: Going) => {
