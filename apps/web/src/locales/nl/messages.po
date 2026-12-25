@@ -1374,6 +1374,10 @@ msgstr "{more, plural, one {nog #} other {nog #}}"
 msgid "{more, plural, one {and # more} other {and # more}}"
 msgstr "{more, plural, one {en # meer} other {en # meer}}"
 
+#: src/chat/reply-card.tsx
+msgid "{more, plural, one {Reading {names} and # more} other {Reading {names} and # more}}"
+msgstr "{more, plural, one {Leest {names} en nog #} other {Leest {names} en nog #}}"
+
 #: src/workflows/run-result.tsx
 msgid "{more, plural, one {Show # more item} other {Show # more items}}"
 msgstr "{more, plural, one {Nog # item tonen} other {Nog # items tonen}}"
@@ -1945,6 +1949,7 @@ msgstr "{owner} kan antwoorden"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} voegt de tijden toe"
 
+#: src/chat/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
 msgstr "{ownerName} controleert het straks."
@@ -3627,6 +3632,7 @@ msgid "Add someone"
 msgstr "Iemand toevoegen"
 
 #: src/home/home-mail-body.tsx
+#: src/teammates/mailing.tsx
 msgid "Add someone to send it to first."
 msgstr "Voeg eerst iemand toe om het naar te versturen."
 
@@ -10656,6 +10662,7 @@ msgstr "Voer een naam in van hooguit 100 tekens op één regel, met minstens é�
 
 #: src/chat/draft-people.tsx
 #: src/error-words.ts
+#: src/teammates/mailing.tsx
 msgid "Enter a valid email address."
 msgstr "Voer een geldig e-mailadres in."
 
@@ -21658,6 +21665,10 @@ msgstr "{file} wordt gelezen"
 msgid "Reading {name}"
 msgstr "{name} lezen"
 
+#: src/chat/reply-card.tsx
+msgid "Reading {names}"
+msgstr "Leest {names}"
+
 #: src/chat/thread.tsx
 msgid "Reading {path}"
 msgstr "{path} lezen"
@@ -22503,6 +22514,7 @@ msgctxt "a sample answer in a test"
 msgid "Reply received"
 msgstr "Antwoord ontvangen"
 
+#: src/chat/reply-draft.tsx
 #: src/teammates/on-its-way.tsx
 #: src/teammates/work.tsx
 msgid "Reply to {whom}"
@@ -30468,6 +30480,7 @@ msgstr "Tot"
 #: src/home/home-held-write-body.tsx
 #: src/home/home-mail-envelope.tsx
 #: src/teammates/composer.tsx
+#: src/teammates/send-lines.tsx
 #: src/workflows/step-inspector.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -31965,6 +31978,11 @@ msgstr "Op e-mailantwoorden wachten"
 #: src/workflows/binding-purposes.ts
 msgid "Wait for something to happen"
 msgstr "Wachten tot er iets gebeurt"
+
+#: src/teammates/checking.tsx
+#: src/teammates/mailing.tsx
+msgid "Wait for the answer to your last message. It may change this reply."
+msgstr "Wacht even op het antwoord op je laatste bericht. Dit concept kan nog veranderen."
 
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
@@ -33988,6 +34006,11 @@ msgstr "Schrijft een codestap"
 msgid "Writing it down"
 msgstr "Wordt opgeschreven"
 
+#: src/chat/reply-card.tsx
+#: src/chat/thread.tsx
+msgid "Writing the reply"
+msgstr "Het antwoord schrijven"
+
 #: src/teammates/draft-words.ts
 #: src/teammates/overview.tsx
 msgid "Writing…"
@@ -34018,6 +34041,10 @@ msgstr "Geschreven in een document"
 #: src/chat/thread.tsx
 msgid "Wrote {file}"
 msgstr "{file} geschreven"
+
+#: src/chat/thread.tsx
+msgid "Wrote the reply"
+msgstr "Het antwoord geschreven"
 
 #: src/activity/audit-words.ts
 msgid "Wrote what a workflow keeps between its runs"

@@ -61,6 +61,9 @@ export const writeDocumentName = "writeDocument";
  */
 export const proposeSoulName = "proposeSoul";
 
+/** Has a Soul answer a mail pasted in its chat (chat-teammate-tools.ts). */
+export const teammateWriteName = "teammateWrite";
+
 /**
  * The agent's tools for what it does most (agent-tools.ts) and its docs
  * tools (agent-docs.ts), as their stored calls name them: the chat shows
@@ -87,7 +90,7 @@ export const dedicatedToolNames = [
   readAloneName,
   "teammateDesk",
   "teammateDraft",
-  "teammateWrite",
+  teammateWriteName,
   listRoutinesName,
   proposeRoutineName,
   answerBeforeName,

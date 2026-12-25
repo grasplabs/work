@@ -1482,24 +1482,28 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
   );
 };
 
+/** The teammate that may answer a mail pasted in this turn's chat; none elsewhere. */
+export const mailAnswererOf = ({
+  asked,
+  routines,
+}: Pick<TurnContext, "asked" | "routines">) =>
+  routines === "theirs" || asked === true ? undefined : routines;
+
 /**
  * The APIs of the teammate the chat is with: its desk, for who checks its
  * drafts, the one that has it answer a mail, for everyone, where they are
  * there and alone with it, as for a routine, and the person's routines.
  */
-const soulApis = ({
-  asked,
-  reviews,
-  routines,
-  routine,
-}: TurnContext): AgentApi[] => [
-  ...(reviews === undefined ? [] : [teammateApi(reviews)]),
-  ...(routines === undefined || routines === "theirs" || asked === true
-    ? []
-    : [teammateWriteApi(routines)]),
-  ...(routines === undefined ? [] : [routinesApi(routines)]),
-  ...(routine === true ? [answerBeforeApi] : []),
-];
+const soulApis = (turn: TurnContext): AgentApi[] => {
+  const { reviews, routines, routine } = turn;
+  const answerer = mailAnswererOf(turn);
+  return [
+    ...(reviews === undefined ? [] : [teammateApi(reviews)]),
+    ...(answerer === undefined ? [] : [teammateWriteApi(answerer)]),
+    ...(routines === undefined ? [] : [routinesApi(routines)]),
+    ...(routine === true ? [answerBeforeApi] : []),
+  ];
+};
 
 /** Whether `agent` offers `showSteps` and holds a turn to open steps. */
 const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
