@@ -14676,8 +14676,8 @@ msgid "It answers in no fields yet. Add the first."
 msgstr "Aún no responde en ningún campo. Añade el primero."
 
 #: src/workflows/delete-workflow.tsx
-msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
-msgstr "Se puede eliminar cuando nada lo usa: ningún otro flujo de trabajo lo llama, ningún disparador ni app lo inicia y ninguna de sus ejecuciones sigue en curso."
+msgid "It can be deleted once nothing uses it: no trigger or app starts it, and none of its runs is still going."
+msgstr "Se puede eliminar cuando nada lo usa: ningún disparador ni app lo inicia y ninguna de sus ejecuciones sigue en curso."
 
 #: src/pages/call-failed.tsx
 msgid "It can't reach something it needs, such as a connected app or the Brain."
@@ -29721,8 +29721,8 @@ msgid "This month’s Grasp AI limit of {limit} is already reached. Requests usi
 msgstr "Ya se ha alcanzado el límite de {limit} de Grasp AI para este mes. Las solicitudes que usen Grasp AI se detendrán hasta el mes que viene."
 
 #: src/error-words.ts
-msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
-msgstr "Este nombre todavía lo usa otro flujo de trabajo, un disparador, una aplicación o una ejecución que no ha terminado. Puedes liberarlo cuando nada lo use."
+msgid "This name is still used by a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
+msgstr "Este nombre todavía lo usa un disparador, una aplicación o una ejecución que no ha terminado. Puedes liberarlo cuando nada lo use."
 
 #: src/brain/opportunities-page.tsx
 msgid "This needs {systems}."
@@ -30392,8 +30392,8 @@ msgid "This workflow asks: {names}"
 msgstr "Este flujo de trabajo pregunta a: {names}"
 
 #: src/error-words.ts
-msgid "This workflow can't be deleted: another workflow or a trigger still uses it."
-msgstr "Este flujo de trabajo no se puede eliminar: otro flujo de trabajo o un disparador todavía lo usa."
+msgid "This workflow can't be deleted: a trigger, an App or a run still uses it."
+msgstr "Este flujo de trabajo no se puede eliminar: un disparador, una aplicación o una ejecución todavía lo usa."
 
 #: src/error-words.ts
 msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › What it may use."
