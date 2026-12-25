@@ -1,7 +1,10 @@
 import type { SkillLookup } from "@grasp-os/brain/skill-needs";
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { brainQuestionMaxLength } from "@grasp-os/shared/brain-sources";
+import {
+  bothEnds,
+  brainQuestionMaxLength,
+} from "@grasp-os/shared/brain-sources";
 import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
@@ -52,6 +55,7 @@ import {
 import type { Given } from "./draft-facts.ts";
 import { readableSlots } from "./home-calls.ts";
 import { namesAppointment } from "./home-mail-facts.ts";
+import { ownWordsOf } from "./home-mail-text.ts";
 import { allInOrder } from "./in-order.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
 import { mayAllRead, refuse } from "./teammate-access.ts";
@@ -763,17 +767,37 @@ const requireCurrent = (state: Check) => {
 const toFollow = ({ note, instruction }: Writing): string | undefined =>
   [note, instruction].filter(Boolean).join("\n\n") || undefined;
 /**
- * What the Brain is asked for a draft. The instruction comes before the
- * mail, which is cut where a search stops reading (`asQuestion`). The
- * address comes last: the Brain finds a customer by it, however little the
- * mail says of who they are, but a search counts only the first words of a
- * question, and in front it would take the place of others.
+ * What is asked in `task`, a mail or a request with one in it, within `room`:
+ * a long one by how its own words open and close, without the conversation
+ * it quotes. Short ones may lean on that ("yes, the second one") or only pass
+ * a mail on, so they keep both its ends, and stand last: a search of a long
+ * question leaves out its middle.
+ */
+const mailWithin = (task: string, room: number): string => {
+  if (task.length <= room) {
+    return task;
+  }
+  const own = ownWordsOf(task);
+  return own.length > room / 2
+    ? bothEnds(own, room)
+    : `${bothEnds(task, room - own.length - 2)}\n\n${own}`;
+};
+/**
+ * What the Brain is asked for a draft: no more than a search reads
+ * (`asQuestion`). The instruction comes before the mail, in the room that
+ * leaves, or half of it all. The address comes last: the Brain finds a
+ * customer by it, however little the mail says of who they are, but a search
+ * counts only the first words of a question, and in front it would take the
+ * place of others.
  */
 const questionOf = (work: Writing) => {
   const { to, subject, task } = work;
-  const asked = [subject, toFollow(work), task].filter(Boolean).join("\n\n");
+  const told = [subject, toFollow(work)].filter(Boolean).join("\n\n");
   const about = to === null ? "" : `\n\n${to}`;
-  return asked.slice(0, brainQuestionMaxLength - about.length) + about;
+  const free = brainQuestionMaxLength - about.length;
+  const forTold = Math.max(free - task.length - 2, brainQuestionMaxLength / 2);
+  const above = told && `${bothEnds(told, forTold)}\n\n`;
+  return above + mailWithin(task, free - above.length) + about;
 };
 const draftInput = (
   work: Writing,
