@@ -1577,13 +1577,15 @@ const bringBack = async (
   }
   const here = { place: source.place, listing: source.listing };
   spend(budget, 1);
+  // The plus keeps SQLite to the items named: by the index on `store` it
+  // would read every item the sync holds.
   await write.update(
     brainSyncItems,
     here,
     sql`${brainSyncItems.connectionId} = ${source.connectionId} AND ${brainSyncItems.feed} = ${source.feed} AND ${inList(
       brainSyncItems.itemId,
       back.map(({ itemId }) => itemId)
-    )} AND ${brainSyncItems.store} IS NOT NULL`
+    )} AND +${brainSyncItems.store} IS NOT NULL`
   );
   for (const row of back) {
     rows.set(row.itemId, { ...row, ...here });

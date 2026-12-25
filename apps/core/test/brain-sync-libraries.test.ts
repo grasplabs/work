@@ -826,6 +826,41 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
   );
 
   it(
+    "brings a file back from another library by itself, however much that library holds",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, notesId } = library;
+      await settle(connectionId);
+      const others = 2000;
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE brain_sync_items SET place = 'another library' WHERE connection_id = ?"
+        ).bind(connectionId),
+        env.DB.prepare(
+          "INSERT INTO brain_sync_items (connection_id, feed, item_id, place, key, generation, store, listing) SELECT ?1, ?2, 'a' || value, 'another library', 'a' || value, 1, 'shared', 1 FROM json_each(?3)"
+        ).bind(
+          connectionId,
+          feed,
+          JSON.stringify(Array.from({ length: others }, (_, at) => at))
+        ),
+      ]);
+      await notesChanged(library);
+      const read = await rowsReadBy(async () => {
+        await settle(connectionId);
+      }, /^update "brain_sync_items" set "place" = \?, "listing" = \? where/u);
+      const back = await env.DB.prepare(
+        "SELECT place FROM brain_sync_items WHERE connection_id = ? AND item_id = ?"
+      )
+        .bind(connectionId, notesId)
+        .first();
+
+      expect(back).toStrictEqual({ place: library.docs });
+      expect(read).toBeLessThan(others / 4);
+    }
+  );
+
+  it(
     "looks for what a library's first whole listing left out, and for what to erase once it's un-picked, in that library alone, however much the others hold",
     setUpTime,
     async () => {

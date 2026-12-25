@@ -20,6 +20,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { syncForStaff } from "../src/brain/sync.ts";
 import {
   pickedLibrary,
   settle,
@@ -33,6 +34,7 @@ import {
   ownSourcesOnly,
 } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
+import { planOf, recordedQueries } from "./query-plans.ts";
 import { auditedDuring, routed, signedInApi } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
@@ -168,11 +170,12 @@ describe("sync as Grasp's staff see it", () => {
   );
 
   it("counts each sync's items from an index alone, never reading the items", async () => {
-    const { results } = await env.DB.prepare(
-      "EXPLAIN QUERY PLAN SELECT connection_id, feed, count(*) FROM brain_sync_items WHERE store IS NOT NULL GROUP BY connection_id, feed"
-    ).all<{ detail: string }>();
+    const asked = await recordedQueries(async () => await syncForStaff(env));
+    const counted = asked.find(({ query }) =>
+      query.includes('from "brain_sync_items"')
+    );
 
-    expect(results.map(({ detail }) => detail)).toStrictEqual([
+    expect(counted && (await planOf(counted))).toStrictEqual([
       "SCAN brain_sync_items USING COVERING INDEX brain_sync_items_store_idx",
     ]);
   });
