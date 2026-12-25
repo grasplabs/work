@@ -1570,7 +1570,7 @@ A connection can have hundreds of tools, so find the ones a task needs with \`to
       name: "requestConnection",
       callers: ["model", "code"],
       description:
-        'Asks to use a connection this chat may ask for (`tools.connectionsAvailable`, `scope: "personal"`), with only the actions you need, under `binding` (upper case, such as `MAIL`), saying why in a sentence the person reads. It allows nothing until the person or an admin grants it: tell them it waits for them, and end your turn. Where a routine or another chat asked you, you don\'t go on by yourself once they allow it: say that they allow it and then write in this chat.',
+        'Asks to use a connection this chat may ask for (`tools.connectionsAvailable`, `scope: "personal"`), with only the actions you need, under `binding` (upper case, such as `MAIL`), saying why in a sentence the person reads. It allows nothing until the person or an admin grants it: tell them it waits for them, and end your turn. Where a routine or another chat asked you, you don\'t go on by yourself once they allow it: say that they open your chat, allow it there and then write to you.',
       parameters: obj({
         connectionId: connectionIdParameter,
         resource: opt(

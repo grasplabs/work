@@ -706,7 +706,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
 
       expect({
         told: JSON.stringify(chats.provider.requests[0]?.body).includes(
-          "say that they allow it and then write in this chat"
+          "say that they open your chat, allow it there and then write to you"
         ),
         allowed,
         before,
