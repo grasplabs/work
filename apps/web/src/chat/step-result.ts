@@ -1,3 +1,5 @@
+import { chatIdSchema } from "@grasp-os/shared/ids";
+import type { ChatId } from "@grasp-os/shared/ids";
 import { z } from "zod";
 
 // What a person reads of what a step of an answer gave back. Core hands
@@ -99,4 +101,23 @@ export const stepResultOf = (
         ? undefined
         : { status: run.status, error: run.error },
   };
+};
+
+const askedSchema = z.object({
+  returned: z.object({ soul: z.string(), chat: chatIdSchema }),
+});
+
+/** The Soul that was asked, and the chat it worked in (core's `askSoul`), which holds what it was asked and all it said. */
+export const soulAskedOf = (
+  tool: string,
+  result: { text: string } | undefined
+): { soul: string; chat: ChatId } | undefined => {
+  if (tool !== "askSoul" || result === undefined) {
+    return undefined;
+  }
+  try {
+    return askedSchema.safeParse(JSON.parse(result.text)).data?.returned;
+  } catch {
+    return undefined;
+  }
 };
