@@ -1,5 +1,5 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
-import type { Public as Soul } from "@grasp-os/shared/teammates";
+import type { Profile, Public as Soul } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   SidePanel,
@@ -7,7 +7,7 @@ import {
   SidePanelSection,
 } from "@grasp-os/ui/components/side-panel";
 import { Text } from "@grasp-os/ui/components/text";
-import { ArrowLeftIcon, ChevronRightIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { ChevronRightIcon, Icon, SettingsIcon } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -21,29 +21,38 @@ import {
 import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { Link, useMatch } from "@tanstack/react-router";
+import { lazy, Suspense, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
 import type { Session } from "../core.ts";
 import { PagePanel, PagePanelClose } from "../frame/page-panel.tsx";
-import { LoadingLines } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
+import { PillHead } from "../souls/pill-head.tsx";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { useRequestStands, useStands } from "../teammates/draft-words.ts";
-import { Routines } from "../teammates/routines.tsx";
+import { Routines, useRoutines } from "../teammates/routines.tsx";
+import { useDoes } from "../teammates/soul-does.ts";
 import { useReadAgain, writingPace } from "../teammates/sync.ts";
+import { useAdmin } from "../use-admin.ts";
 import { useCore } from "../use-core.ts";
 import { ChatBar, chatPill } from "./chat-bar.tsx";
 import { ChatMoreMenu, SoulMoreMenu } from "./chat-more.tsx";
 import { canBeAsked, useChatWith } from "./chat-soul.ts";
 import { ConnectionMark } from "./connection-mark.tsx";
 import type { SourceName } from "./sources.tsx";
+import { BackToSouls } from "./stephen-bar.tsx";
 
-// The bar over a chat with a Soul: the way back to its own page, where its
-// work is checked, and in the middle its head and its name on one pill. Behind
-// that, beside the chat, what it works on, what the person asks it at set
-// times, and what the chat read.
+// The bar over a chat with a Soul: the way back to all Souls, and in the
+// middle its head and its name on one pill. Behind that, beside the chat, what
+// it does and the way to its own page, what it works on, what the person asks
+// it at set times, everything its page has under Details, and what the chat
+// read. A part with nothing in it isn't there.
+
+const DetailParts = lazy(async () => {
+  const { DetailParts: parts } = await import("../teammates/details.tsx");
+  return { default: parts };
+});
 
 const styles = stylex.create({
   name: {
@@ -85,6 +94,16 @@ const styles = stylex.create({
     textAlign: "center",
     paddingBlock: `${space["8"]} ${space["4"]}`,
   },
+  does: {
+    margin: 0,
+    marginBlockStart: space["2"],
+    maxWidth: "20rem",
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.foreground,
+    textWrap: "pretty",
+  },
+  page: { marginBlockStart: space["3"] },
   // The section's card draws its edge.
   list: {
     display: "flex",
@@ -135,13 +154,15 @@ interface Work {
 
 /** What it works on that the person may see: all its work, or what they asked of it. */
 const readWork = async ({ teammates }: Session, { teammateId }: Soul) => {
-  const { rights, generation } = await teammates.get({ teammateId });
+  const profile = await teammates.get({ teammateId });
+  const { rights, generation } = profile;
   if (rights.includes("threads")) {
     const { items } = await teammates.threads({ teammateId, generation });
-    return { threads: items, requests: [] };
+    return { profile, threads: items, requests: [] };
   }
   const { items } = await teammates.requests({ limit: 100 });
   return {
+    profile,
     threads: [],
     requests: items.filter(
       (each) =>
@@ -152,7 +173,14 @@ const readWork = async ({ teammates }: Session, { teammateId }: Soul) => {
 };
 
 /** What `soul` works on, as it changes; none before core said. */
-const useWork = (soul: Soul): { work: Work[] | undefined; unread: boolean } => {
+const useWork = (
+  soul: Soul
+): {
+  /** The Soul as this person may see it. */
+  profile: Profile | undefined;
+  work: Work[] | undefined;
+  unread: boolean;
+} => {
   const core = useCore();
   const threadStands = useStands();
   const requestStands = useRequestStands();
@@ -179,6 +207,7 @@ const useWork = (soul: Soul): { work: Work[] | undefined; unread: boolean } => {
     soul.teammateId
   );
   return {
+    profile: read?.profile,
     unread: unread && read === undefined,
     work: read && [
       ...threads.map((thread) => ({
@@ -196,26 +225,25 @@ const useWork = (soul: Soul): { work: Work[] | undefined; unread: boolean } => {
   };
 };
 
-const WorksOn = ({ soul }: { soul: Soul }) => {
+const WorksOn = ({
+  soul: { teammateId: item },
+  work,
+  unread,
+}: Pick<ReturnType<typeof useWork>, "unread" | "work"> & { soul: Soul }) => {
   const { t } = useLingui();
-  const { work, unread } = useWork(soul);
-  const { teammateId: item } = soul;
-  const quiet = (
-    <Text as="p" color="muted" size="sm">
-      {unread ? (
-        <Trans>Its work couldn’t be read just now.</Trans>
-      ) : (
-        <Trans>Nothing right now.</Trans>
-      )}
-    </Text>
-  );
-  let shown = (
-    <div {...stylex.props(styles.quiet)}>
-      {work === undefined && !unread ? <LoadingLines lines={2} /> : quiet}
-    </div>
-  );
-  if (work !== undefined && work.length > 0) {
-    shown = (
+  if (unread) {
+    return (
+      <SidePanelSection title={t`Working on`}>
+        <div {...stylex.props(styles.quiet)}>
+          <Text as="p" color="muted" size="sm">
+            <Trans>Its work couldn’t be read just now.</Trans>
+          </Text>
+        </div>
+      </SidePanelSection>
+    );
+  }
+  return work === undefined || work.length === 0 ? null : (
+    <SidePanelSection title={t`Working on`}>
       <ul
         // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
         role="list"
@@ -234,9 +262,8 @@ const WorksOn = ({ soul }: { soul: Soul }) => {
           </li>
         ))}
       </ul>
-    );
-  }
-  return <SidePanelSection title={t`Working on`}>{shown}</SidePanelSection>;
+    </SidePanelSection>
+  );
 };
 
 /** What the chat read, by name; what the page can't name stays out. */
@@ -270,8 +297,12 @@ const Sources = ({
   );
 };
 
-/** The Soul's pill, and what is behind it. */
-const SoulPill = ({
+/** Who looks at it; nobody where the frame isn't there. */
+const useYou = (): string | undefined =>
+  useMatch({ from: "/_shell", shouldThrow: false })?.context.identity.userId;
+
+/** All that is behind the pill, under who it is. */
+const Behind = ({
   soul,
   sources,
   sourceNames,
@@ -281,12 +312,39 @@ const SoulPill = ({
   sources: readonly string[];
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
+  const { profile, work, unread } = useWork(soul);
+  const admin = useAdmin();
+  const you = useYou();
+  const kept = useRoutines(soul);
+  const routines = <Routines canAdd={canBeAsked(soul)} routines={kept} />;
+  return (
+    <>
+      <WorksOn soul={soul} unread={unread} work={work} />
+      {profile === undefined || you === undefined ? (
+        routines
+      ) : (
+        <Suspense fallback={routines}>
+          <DetailParts admin={admin} open teammate={profile} you={you}>
+            {routines}
+          </DetailParts>
+        </Suspense>
+      )}
+      <Sources ids={sources} names={sourceNames} />
+      {/* Out here one being made stays as the rest comes in around the list. */}
+      {kept.dialog}
+    </>
+  );
+};
+
+/** The Soul's pill, and what is behind it. */
+const SoulPill = ({ soul, ...read }: ComponentProps<typeof Behind>) => {
   const { t } = useLingui();
   const pill = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const { name, role } = soul;
   const mood = soul.state === "paused" ? "paused" : "watching";
   const about = t`About ${name}`;
+  const does = useDoes(soul);
   return (
     <>
       <button
@@ -299,7 +357,7 @@ const SoulPill = ({
         type="button"
         {...stylex.props(chatPill, stylex.defaultMarker(), focusRing)}
       >
-        <SoulHead look={soul} mood={mood} size="xs" />
+        <PillHead look={soul} mood={mood} />
         <span {...stylex.props(styles.name)}>{name}</span>
         <span aria-hidden="true" {...stylex.props(styles.more)}>
           <Icon icon={ChevronRightIcon} />
@@ -327,10 +385,15 @@ const SoulPill = ({
               <Text color="muted" size="sm">
                 {role}
               </Text>
+              <p {...stylex.props(styles.does)}>{does}</p>
+              <Button asChild size="sm" style={styles.page} variant="secondary">
+                <Link search={{ item: soul.teammateId }} to="/teammates">
+                  <Icon icon={SettingsIcon} />
+                  <Trans>Open {name}’s page</Trans>
+                </Link>
+              </Button>
             </div>
-            <WorksOn soul={soul} />
-            <Routines teammate={soul} />
-            <Sources ids={sources} names={sourceNames} />
+            <Behind key={soul.teammateId} soul={soul} {...read} />
           </SidePanelContent>
         </SidePanel>
       </PagePanel>
@@ -346,24 +409,11 @@ export const SoulBar = ({
   /** The chat, once it is read. */
   summary: ChatSummary | undefined;
 }) => {
-  const { t } = useLingui();
   const { chatWith } = useChatWith();
   const { soul, sourceNames } = pill;
-  const { teammateId, name } = soul;
-  const label = t`Back to ${name}`;
   return (
     <ChatBar
-      back={
-        <Button aria-label={label} asChild size="icon" variant="ghost">
-          <Link
-            aria-label={label}
-            search={{ item: teammateId }}
-            to="/teammates"
-          >
-            <Icon icon={ArrowLeftIcon} />
-          </Link>
-        </Button>
-      }
+      back={<BackToSouls />}
       menu={
         summary === undefined ? (
           <SoulMoreMenu soul={soul} />
@@ -374,7 +424,7 @@ export const SoulBar = ({
             {...(canBeAsked(soul)
               ? {
                   onNew: () => {
-                    void chatWith(soul, true);
+                    void chatWith(soul, { fresh: true });
                   },
                 }
               : {})}

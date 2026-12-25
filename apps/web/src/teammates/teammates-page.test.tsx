@@ -7,9 +7,14 @@ import type {
 } from "@grasp-os/shared/connect";
 import { internalErrors } from "@grasp-os/shared/errors";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
-import { blueprintIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
+import {
+  blueprintIdSchema,
+  chatIdSchema,
+  connectionIdSchema,
+} from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Routine } from "@grasp-os/shared/routines";
+import type { ChatSkill } from "@grasp-os/shared/skills";
 import type {
   Card,
   Input,
@@ -36,6 +41,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { act } from "react";
@@ -50,6 +56,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { useSaidBefore } from "../chat/chat-soul.ts";
 import { draftKeyOf } from "../chat/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
@@ -641,30 +648,12 @@ const areaOf = (words: string): HTMLTextAreaElement | null => {
 /** Whether the browser would ask before this page goes. */
 const asksToLeave = (): boolean =>
   !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-/** Writes `text` in the box that gives a teammate work. */
-const give = async (text: string): Promise<void> => {
-  await until(() => {
-    expect(document.querySelector('[role="textbox"]')).not.toBeNull();
-  });
-  await act(async () => {
-    const box = document.querySelector('[role="textbox"]');
-    if (box !== null) {
-      typeInPrompt(box, text);
-    }
-    await Promise.resolve();
-  });
+
+/** What was said as a Soul was made, as its chat's page gets it. */
+const SaidThere = () => {
+  const { chatId } = useParams({ strict: false });
+  return useSaidBefore(chatId)?.map(({ words }) => <p key={words}>{words}</p>);
 };
-
-/** The bar over the person's chat with Finn. */
-const FinnsBar = () => (
-  <SoulBar
-    soul={finn}
-    sourceNames={new Map()}
-    sources={[]}
-    summary={undefined}
-  />
-);
-
 /** Teammates at `search`, over `core`, with what `waits` on the person if core says. */
 const open = async (
   { teammates }: Pick<ReturnType<typeof fakeCore>, "teammates">,
@@ -675,7 +664,10 @@ const open = async (
       list: () => Promise<ListedConnection[]>;
       catalog: () => Promise<OfferedCatalog>;
     };
-    skills?: { forChat: () => Promise<[]> };
+    skills?: { forChat: () => Promise<ChatSkill[]> };
+    chats?: { listForSubject: () => Promise<[]> };
+    soul?: typeof finn;
+    chatBarOnChat?: boolean;
   }
 ) => {
   const core = tabOn({
@@ -687,6 +679,7 @@ const open = async (
       ? {}
       : { connections: extra.connections }),
     ...(extra?.skills === undefined ? {} : { skills: extra.skills }),
+    ...(extra?.chats === undefined ? {} : { chats: extra.chats }),
   });
   tab = core;
   const top = createRootRoute({ component: Outlet });
@@ -703,18 +696,31 @@ const open = async (
     path: "/teammates",
     getParentRoute: () => shell,
   } as never) as AnyRoute;
+  const ChatBar = () => (
+    <SoulBar
+      soul={extra?.soul ?? finn}
+      sourceNames={new Map()}
+      sources={[]}
+      summary={undefined}
+    />
+  );
   const chat = createRoute({
     getParentRoute: () => shell,
     path: "/teammates/chat",
-    component: FinnsBar,
+    component: ChatBar,
   });
   const chats = createRoute({
     getParentRoute: () => shell,
     path: "/chats/$chatId",
+    component: extra?.chatBarOnChat === true ? ChatBar : SaidThere,
   });
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([page, chat, chats])]),
-    history: createMemoryHistory({ initialEntries: [`/teammates${search}`] }),
+    history: createMemoryHistory({
+      initialEntries: [
+        search.startsWith("/chats/") ? search : `/teammates${search}`,
+      ],
+    }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -734,6 +740,8 @@ const open = async (
   });
   return {
     address: () => router.state.location.href,
+    /** What the browser's history keeps of where the person is. */
+    kept: () => JSON.stringify(router.history.location.state),
     go: async (to: string) => {
       await act(async () => {
         await router.navigate({ href: `/teammates${to}` });
@@ -764,6 +772,12 @@ const deskShown = () => ({
   earlier: buttonsNamed("Show earlier").length,
   work: ["Jess", "Liv"].every((who) => pageText().includes(who)),
 });
+
+/** The ways to what a Soul did before, on its page. */
+const earlierWork = () =>
+  [...document.querySelectorAll("a")].filter(
+    ({ textContent }) => textContent === "See earlier work"
+  );
 
 /** The box in which `asked` is answered. */
 const boxFor = (asked: string) =>
@@ -805,6 +819,12 @@ const seeks = () =>
 const asksName = "What shall we call your new Soul?";
 const asksWay =
   "How do you do that today? Tell it as you would to a new colleague.";
+
+/** The heads of whoever speaks as a Soul is made. */
+const speakers = () => [
+  ...document.querySelectorAll<HTMLElement>("[role=log] button[aria-label]"),
+];
+const names = () => speakers().map((each) => each.getAttribute("aria-label"));
 
 describe("teammates", () => {
   beforeEach(() => {
@@ -1683,43 +1703,6 @@ describe("teammates", () => {
     expect(pageText()).not.toContain("You copied this earlier.");
   });
 
-  it("offers for the next quote only the files that gave the last one its prices", async () => {
-    const core = fakeCore();
-    core.teammates.get = async () =>
-      await Promise.resolve({ ...profile, starter: "quotes" });
-    const source = { kind: "reference" as const, cited: true };
-    core.change(idOf(1), {
-      block: "Oak desk × 2 × €450.00 = €900.00\nTotal: €900.00",
-      sources: [
-        {
-          ...source,
-          index: 1,
-          name: "jess-home.pdf",
-          excerpt: "Jess, 1 Main St\nOak desk",
-        },
-        {
-          ...source,
-          index: 2,
-          name: "prices.csv",
-          excerpt: "Oak desk,EUR,450",
-        },
-      ],
-    });
-    const { go } = await open(core, at1);
-    await until(() => {
-      expect(field()?.value).toBe("Hello Jess");
-    });
-
-    await go(workOf(teammateId));
-    await act(async () => {
-      document.querySelector<HTMLElement>('[role="textbox"]')?.focus();
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(buttonsNamed("Use prices.csv again")).toHaveLength(1);
-    });
-  });
-
   it("names the reply that opens by itself in the address, so a bookmark finds it again", async () => {
     const core = fakeCore();
     const { address } = await open(core, workOf(teammateId));
@@ -1837,53 +1820,6 @@ describe("teammates", () => {
     expect(core.asked).not.toContain("dismissDraft");
   });
 
-  it("adds files to the request that is there already once, however often it is pressed", async () => {
-    const core = fakeCore();
-    await open(core, at1);
-    await give("Jess asks");
-    await writeIn(inputOf("To"), "jess@client.example");
-    await writeIn(inputOf("Subject"), "Jess’s question");
-    const picker = document.querySelector<HTMLInputElement>(
-      'input[type="file"][aria-label="Add files"]'
-    );
-    Object.defineProperty(picker, "files", {
-      value: [new File(["Desk,EUR,450"], "new.csv")],
-    });
-    await act(async () => {
-      picker?.dispatchEvent(new Event("change", { bubbles: true }));
-      await Promise.resolve();
-    });
-    const { promise, resolve } = Promise.withResolvers<null>();
-    core.held.set("draft", promise);
-    core.asked.length = 0;
-    const send = document.querySelector<HTMLElement>(
-      'button[aria-label="Ask Ada for a draft"]'
-    );
-    await act(async () => {
-      send?.click();
-      send?.click();
-      await Promise.resolve();
-    });
-    expect(core.asked).toStrictEqual(["draft"]);
-    resolve(null);
-    await until(() => {
-      expect(buttonsNamed("Add new.csv to it")).toHaveLength(1);
-    });
-    const [add] = buttonsNamed("Add new.csv to it");
-    await act(async () => {
-      add?.click();
-      add?.click();
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(pageText()).toContain("Ada is writing…");
-    });
-    expect(core.redrafts.map(({ draftId }) => draftId)).toStrictEqual([
-      idOf(1),
-    ]);
-    expect(core.asked).not.toContain("assign");
-  });
-
   it("keeps who was chosen as backup while core can't save it", async () => {
     const core = fakeCore();
     core.teammates.people = async () =>
@@ -1967,8 +1903,16 @@ describe("teammates", () => {
     const core = fakeCore();
     core.teammates.get = async () =>
       await Promise.resolve({ ...profile, starter: "quotes" });
-    core.teammates.threads = async () => await Promise.resolve(listOf([]));
-    await open(core, workOf(teammateId));
+    core.change(idOf(1), {
+      failure: "prices",
+      reasons: ["missing", "conflict"],
+      unmatched: [core.cardOf(idOf(1)).task],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(buttonsNamed("Change the request")).toHaveLength(1);
+    });
+    await press("Change the request");
     await until(() => {
       expect(buttonsNamed("Add a price list")).toHaveLength(1);
     });
@@ -1985,6 +1929,25 @@ describe("teammates", () => {
     });
     await press("Add a price list");
     expect(saysColumns()).toBeTruthy();
+  });
+
+  it("keeps a routine being made in a Soul's chat as the rest of what is behind its name comes in", async () => {
+    const core = fakeCore();
+    const { promise, resolve } = Promise.withResolvers<Profile>();
+    core.teammates.get = async () => await promise;
+    await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(buttonsNamed("New routine")).toHaveLength(1);
+    });
+    await press("New routine");
+    const task = "What should Finn do?";
+    await writeIn(areaOf(task), "Sum up my mail.");
+    resolve(profile);
+    await until(() => {
+      expect(pageText()).toContain("Who checks");
+    });
+    expect(areaOf(task)?.value).toBe("Sum up my mail.");
   });
 
   it("lets a colleague have a teammate do something at set times: make it, change it, switch it off and delete it", async () => {
@@ -2051,6 +2014,9 @@ describe("teammates", () => {
     });
 
     await press("Morning inbox Weekdays at 08:00 · Line Islands Time");
+    expect(pageText()).toContain("Sum up my mail.");
+    expect(pageText()).not.toContain("Next time");
+    await press("Edit");
     await writeIn(inputOf("Time"), "17:30");
     await press("Save");
     await until(() => {
@@ -2115,6 +2081,70 @@ describe("teammates", () => {
     expect(pageText()).not.toMatch(/Ada’s piece|Finn’s piece 2|Liv’s/u);
   });
 
+  it("has beside a chat with a Soul all its page has under Details, and nothing where it works on nothing", async () => {
+    const core = fakeCore();
+    core.teammates.threads = async () => await Promise.resolve(listOf([]));
+    await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Who checks");
+    });
+    for (const part of ["Routines", "How it works", "Name and look"]) {
+      expect(pageText()).toContain(part);
+    }
+    expect(pageText()).not.toContain("Working on");
+  });
+
+  it("closes a routine view when opening its last answer in the same chat", async () => {
+    const core = fakeCore();
+    core.routines.push({
+      id: "routine-1",
+      teammateId: finn.teammateId,
+      name: "Morning inbox",
+      task: "Sum up my mail.",
+      days: "weekdays",
+      time: "08:00",
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      on: true,
+      lastChatId: chatIdSchema.parse("chat-1"),
+    });
+    await open(core, "/chats/chat-1", undefined, { chatBarOnChat: true });
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Morning inbox");
+    });
+    await press("Morning inbox Weekdays at 08:00");
+    await until(() => {
+      expect(pageText()).toContain("Open the last answer");
+    });
+    await act(async () => {
+      const link = [...document.querySelectorAll("a")].find(
+        (each) => each.textContent === "Open the last answer"
+      );
+      link?.click();
+      await Promise.resolve();
+    });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("hides New routine in a paused Soul's chat panel when it has no routines", async () => {
+    const pausedCore = fakeCore();
+    pausedCore.teammates.threads = async () =>
+      await Promise.resolve(listOf([]));
+    await open(pausedCore, "/chat", undefined, {
+      soul: { ...finn, state: "paused" },
+    });
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Who checks");
+    });
+    // Olga's, whom this chat never reaches.
+    expect(pageText()).toContain(
+      "Nothing goes out before you have checked it."
+    );
+    expect(pageText()).not.toContain("New routine");
+  });
+
   it("offers its backup no details of a Soul that has none for them", async () => {
     const core = fakeCore();
     core.teammates.get = async () =>
@@ -2132,32 +2162,49 @@ describe("teammates", () => {
     expect(buttonsNamed("Details")).toStrictEqual([]);
   });
 
-  it("names nobody as who checks a request where its teammate has lost its owner", async () => {
+  it("asks its owner whether to always do as they corrected it, does as they say, and takes a yes back", async () => {
     const core = fakeCore();
-    const { ownerId: _, ...nobodys } = finn;
-    core.teammates.get = async () =>
-      await Promise.resolve({
-        ...profile,
-        ...nobodys,
-        ownerId: null,
-        ownerName: null,
-        rights: ["assign"],
-        management: null,
-      });
-    core.teammates.assign = async () =>
-      await Promise.withResolvers<never>().promise;
-    await open(core, workOf(finn.teammateId));
-    await give("Please answer jess@client.example about desks");
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>('button[aria-label="Ask Finn for a draft"]')
-        ?.click();
-      await Promise.resolve();
-    });
+    const { threads: work } = core.teammates;
+    const line = {
+      draftId: idOf(1),
+      rule: "Greet people by saying hi.",
+      replaces: "Use a formal tone.",
+    };
+    let asks = true;
+    const answers: Input<"learn">[] = [];
+    const teammates = {
+      ...core.teammates,
+      threads: async (input: Input<"threads">) => ({
+        ...((await work?.(input)) ?? { items: [], next: null }),
+        ...(asks && input.state !== "closed" && { lesson: line }),
+      }),
+      learn: async (input: Input<"learn">) => {
+        await Promise.resolve();
+        answers.push(input);
+        asks = false;
+      },
+    };
+    await open({ teammates }, at1);
     await until(() => {
-      expect(pageText()).toContain("Finn is writing…");
+      expect(pageText()).toContain("Should Ada always do this?");
     });
-    expect(pageText()).not.toContain("will check it");
+    const asked = pageText();
+    await press("Yes, always");
+    await until(() => {
+      expect(pageText()).toContain("Ada does this from now on.");
+    });
+    await press("Undo");
+    await until(() => {
+      expect(pageText()).toContain("Ada won’t ask this again.");
+    });
+    const answer = { teammateId, generation: 1, ...line };
+
+    expect(asked).toContain(line.rule);
+    expect(asked).toContain(`In place of: ${line.replaces}`);
+    expect(answers).toStrictEqual([
+      { ...answer, keep: true },
+      { ...answer, keep: false },
+    ]);
   });
 
   it("reads for a page only what that page shows", async () => {
@@ -2218,9 +2265,9 @@ describe("teammates", () => {
     });
   });
 
-  it("leads from a teammate with a reply to check straight to that reply", async () => {
+  it("leads from a reply that is ready straight to it", async () => {
     const { go } = await open(fakeCore(), "", waitingOn(2, "Liv"));
-    const theirs = 'a[aria-label="Ada, 1 ready for you"]';
+    const theirs = 'a[aria-label^="Look at"]';
     await until(() => {
       expect(document.querySelector(theirs)).not.toBeNull();
     });
@@ -2284,6 +2331,15 @@ describe("teammates", () => {
     await writeIn(search, "Ada");
     await until(() => {
       expect(namesOf(list)).toStrictEqual(["Ada"]);
+    });
+  });
+
+  it("says what a Soul is to someone who has none", async () => {
+    const none = fakeCore();
+    none.teammates.list = async () => await Promise.resolve(listOf([]));
+    await open(none, "");
+    await until(() => {
+      expect(pageText()).toContain("A Soul is a teammate with one job");
     });
   });
 
@@ -2354,25 +2410,10 @@ describe("teammates", () => {
       );
     await open(core, "");
     await until(() => {
-      expect(pageText()).toContain("AdaCustomer questionsChat");
+      expect(pageText()).toContain("AdaCustomer questions");
       expect(pageText()).toContain(
-        "MiraAnswer WriterAnswers customer questionsChat"
+        "MiraAnswer WriterAnswers customer questions"
       );
-    });
-  });
-
-  it("has a colleague's Soul say and offer the same on My Souls as on Company", async () => {
-    const core = fakeCore();
-    core.teammates.list = async ({ view }) =>
-      await Promise.resolve(listOf(view === "mine" ? [] : [finn]));
-    const row = "FinnOlga ParkFinds the answer in your own wordsGet";
-    const { go } = await open(core, "");
-    await until(() => {
-      expect(pageText()).toContain(`From your companySee all${row}`);
-    });
-    await go("?view=company");
-    await until(() => {
-      expect(pageText()).toContain(`All Souls1${row}`);
     });
   });
 
@@ -2465,10 +2506,24 @@ describe("teammates", () => {
       on: true,
       lastChatId: null,
     });
-    const { address } = await open(core, `?item=${teammateId}`);
+    const skill = { version: 1, description: "How we do it." };
+    const { address } = await open(core, `?item=${teammateId}`, undefined, {
+      skills: {
+        forChat: async () =>
+          await Promise.resolve([
+            { ...skill, id: "1", scope: "grasp", name: "chat-research" },
+            { ...skill, id: "2", scope: "company", name: "handle-refunds" },
+            { ...skill, id: "3", scope: "person", name: "my-weekly-notes" },
+          ]),
+      },
+    });
     await until(() => {
       expect(pageText()).toContain("Morning inbox");
+      expect(pageText()).toContain("Handle refunds");
     });
+    expect(pageText()).toContain("My weekly notes");
+    expect(pageText()).not.toContain("Chat research");
+    expect(pageText()).toContain("Can do4");
     expect(namesOf("main h2, section h2")).toStrictEqual([
       "What Ada already knows",
       "What Ada can do",
@@ -2635,7 +2690,7 @@ describe("teammates", () => {
     core.failing.add("requests");
     await open(core, "");
     await until(() => {
-      expect(pageText()).toContain("Finn");
+      expect(pageText()).toContain("My Souls");
     });
     expect(pageText()).toContain("This couldn’t be read just now.");
     // Here core doesn't say what waits either: that is told, not taken for nothing.
@@ -2717,6 +2772,7 @@ describe("teammates", () => {
     expect(made).toMatchObject([
       { name: "Mila", role: "Answer Writer", starter: "answers" },
       {
+        fromAnswers: "picked",
         key: made[0]?.key,
         outsideMail: "review",
         playbook:
@@ -2747,7 +2803,7 @@ describe("teammates", () => {
     await go("");
     await go("?view=new");
     await until(() => {
-      expect(pageText()).toContain("Mila, are you ready?");
+      expect(pageText()).toContain("One moment");
     });
     expect(pageText()).not.toContain("That didn’t work");
     await act(async () => {
@@ -2760,18 +2816,67 @@ describe("teammates", () => {
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
-  it("goes on in the Soul's own chat, with what was written there until then", async () => {
-    vi.useFakeTimers();
+  it("shows who says what by their head, and the name of who is pressed", async () => {
     wantStillness();
     const core = fakeCore();
     core.teammates.create = async ({ name }) =>
       await Promise.resolve({ ...profile, name });
-    const { address } = await open(core, "?view=new");
+    await open(core, "?view=new");
+    expect(names()).toStrictEqual(["Stephen"]);
+    await act(async () => {
+      speakers()[0]?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(document.querySelector("[role=tooltip]")?.textContent).toBe(
+        "Stephen"
+      );
+    });
     await say(asksName, "Mila");
-    await say(
-      "Mila, that’s a good name. What should Mila do for you?",
-      "Answer my mail"
-    );
+    await say("Mila it is. What should Mila do for you?", "Answer my mail");
+    await say(asksWay, "Short and warm");
+    await say("One last thing. When should Mila ask you first?", "About money");
+    await until(() => {
+      expect(names().at(-1)).toBe("Mila");
+    });
+    // Once for each time they speak: twice in a row is one turn.
+    expect(names().filter((name) => name === "Mila")).toHaveLength(1);
+  });
+
+  it("asks for another name where one can't be said to a customer, or is none, and goes on with the next", async () => {
+    wantStillness();
+    await open(fakeCore(), "?view=new");
+    await say(asksName, "Bitch");
+    await until(() => {
+      expect(pageText()).toContain("it has to introduce itself to people");
+    });
+    await say(asksName, "b1tch");
+    await until(() => {
+      expect(pageText()).toContain("I’ll wait for one");
+    });
+    await say(asksName, "asdf");
+    await until(() => {
+      expect(pageText()).toContain("across the office");
+    });
+    expect(pageText()).not.toContain("What should");
+    await say(asksName, "Joke");
+    await until(() => {
+      expect(pageText()).toContain("Joke it is. What should Joke do for you?");
+    });
+  });
+
+  it("goes on in the Soul's own chat, with what was written there until then", async () => {
+    vi.useFakeTimers();
+    wantStillness();
+    const core = fakeCore();
+    const made: Input<"create">[] = [];
+    core.teammates.create = async (input) => {
+      made.push(input);
+      return await Promise.resolve({ ...profile, name: input.name });
+    };
+    const { address, kept } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say("Mila it is. What should Mila do for you?", "Answer my mail");
     await say(asksWay, "Short and warm");
     await say("One last thing. When should Mila ask you first?", "About money");
     await until(() => {
@@ -2786,9 +2891,18 @@ describe("teammates", () => {
       expect(address()).toContain("/chats/");
     });
     const chatId = address().replace("/chats/", "");
+    // What was said stands there, and not in the history, which stays after a sign-out.
+    await until(() => {
+      expect(pageText()).toContain("Short and warm");
+    });
+    expect(kept()).toContain(chatId);
+    expect(kept()).not.toContain("Short and warm");
     expect(
       localStorage.getItem(draftKeyOf(person.userId, chatId, "chat"))
     ).toContain("Good morning");
+    expect(made).toMatchObject([
+      { fromAnswers: "typed", role: "Answer my mail" },
+    ]);
   });
 
   it("takes any answer as core can keep it, keeps one half written, and begins anew where core won't have it", async () => {
@@ -2803,7 +2917,7 @@ describe("teammates", () => {
     const { go } = await open(core, "?view=new");
     await say(asksName, "Mila\u2028van\nDijk");
     const asksWhat =
-      "Mila van Dijk, that’s a good name. What should Mila van Dijk do for you?";
+      "Mila van Dijk it is. What should Mila van Dijk do for you?";
     // The 120th letter of what it does is a pair.
     await say(asksWhat, `${"a".repeat(119)}😀😀`);
     await typeFor(asksWay, "Short and");
@@ -2842,6 +2956,7 @@ describe("teammates", () => {
 
   it("shows existing routines on a paused Soul without New routine, skips mailboxes and lets closed work be reached", async () => {
     const core = fakeCore();
+    core.settle(idOf(1), anna);
     core.teammates.get = async () =>
       await Promise.resolve({
         ...profile,
@@ -2874,7 +2989,7 @@ describe("teammates", () => {
     });
     await act(async () => {
       document
-        .querySelector<HTMLElement>('button[aria-label="Change Morning inbox"]')
+        .querySelector<HTMLElement>('button[aria-label="Open Morning inbox"]')
         ?.click();
       await Promise.resolve();
     });
@@ -2887,17 +3002,58 @@ describe("teammates", () => {
     });
 
     // Closed work is still reachable while paused.
-    const earlier = [...document.querySelectorAll("a")].find(
-      ({ textContent }) => textContent === "See earlier work"
-    );
-    expect(earlier).toBeDefined();
+    expect(earlierWork()).toHaveLength(1);
     await act(async () => {
-      earlier?.click();
+      earlierWork()[0]?.click();
       await Promise.resolve();
     });
     await until(() => {
       expect(address()).toContain("draft=tmdraft_");
     });
+  });
+
+  it("leads to what a Soul at work did before once nothing waits, and nowhere where it did nothing yet", async () => {
+    const core = fakeCore();
+    core.settle(idOf(1), anna);
+    core.settle(idOf(2), anna);
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(earlierWork()).toHaveLength(1);
+    });
+    await act(async () => {
+      earlierWork()[0]?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(deskShown().work).toBeTruthy();
+    });
+    act(() => {
+      root?.unmount();
+    });
+    core.teammates.threads = async () => await Promise.resolve(listOf([]));
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("What Ada can do");
+    });
+    expect(earlierWork()).toHaveLength(0);
+  });
+
+  it("says that the company sends no mail where none is connected, and offers to connect none", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        rights: [...profile.rights, "mailboxes"],
+      });
+    core.connect("off");
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Your company hasn't turned on sending mail from Grasp."
+      );
+    });
+    expect(namesOf("main a, a")).not.toContain("Connect your mail");
+    expect(pageText()).not.toContain("once you press Send");
   });
 
   it("says so when a Soul's routines can't be read", async () => {
@@ -3036,21 +3192,14 @@ describe("teammates", () => {
     expect(pageText()).not.toMatch(/Linear|Slack|Microsoft Entra ID|Jira/u);
   });
 
-  it("shows a first screen when a colleague opens a Soul's work before asking anything", async () => {
+  it("opens the chat with a Soul in the place of its work where nothing was asked yet", async () => {
     const core = fakeCore();
-    core.teammates.get = async () =>
-      await Promise.resolve({
-        ...profile,
-        ...finn,
-        rights: ["assign"],
-        management: null,
-      });
-    await open(core, workOf(finn.teammateId));
+    core.teammates.threads = async () => await Promise.resolve(listOf([]));
+    const { address } = await open(core, workOf(teammateId), undefined, {
+      chats: { listForSubject: async () => await Promise.resolve([]) },
+    });
     await until(() => {
-      expect(pageText()).toContain("What’s the first one?");
-      expect(pageText()).toContain(
-        "Paste a customer’s message. Finn drafts a reply and Olga Park checks it."
-      );
+      expect(address()).toMatch(/^\/chats\//u);
     });
   });
 

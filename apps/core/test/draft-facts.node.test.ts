@@ -34,6 +34,18 @@ const companies = {
   },
 } satisfies Record<string, Given>;
 
+/** A customer who wants an order undone, with a list that holds every number. */
+const refund: Given = {
+  ours: [
+    "A desk costs €49.50. Returns within 14 days. Money is back in 3 to 5 working days.",
+    "Order 10234: invoice 2231.",
+  ],
+  mail: ["Please cancel order 10234 of 11 December and refund me."],
+  files: ["list.csv", "1; 2; 3; 4; 5; 6; 7; 8; 9; 10"],
+  outside: [],
+  app: ["number: 10234, status: sent, sent: 2026-12-09, items: 2 desks"],
+};
+
 /** Good replies in five languages, each with one fact that a writer could get wrong. */
 const replies: [string, keyof typeof companies, string, [string, string]][] = [
   [
@@ -112,13 +124,17 @@ const replies: [string, keyof typeof companies, string, [string, string]][] = [
 
 const desk: Given = {
   ours: [
-    "Delivery of the Zelkova desk takes 12 working days. The Zelkova desk costs EUR 1.250,00. Returns within 30 days, form R-17. Opening hours 9:00 to 17:30. Repairs: service@noordkade.example or www.noordkade.example/repairs. Order 4471 leaves on 14 January 2027. Members get 5% off. We answer within two days, on weekdays from 8-20 h. A demo takes fifteen minutes.",
+    "Delivery of the Zelkova desk takes 12 working days. The Zelkova desk costs EUR 1.250,00. Returns within 30 days, form R-17. Opening hours 9:00 to 17:30. Repairs: service@noordkade.example or www.noordkade.example/repairs. Order 4471 leaves on 14 January 2027. Members get 5% off. We answer within two days, on weekdays from 8-20 h. A demo takes fifteen minutes, a visit 2.5 hours. In Hamburg +49 40 55501432, in New York 212-555-0142.",
   ],
   mail: [
     "Hello, I ordered 3 desks on 2 December, order 4471, for 2.400 euros at Kade 18. I want 40% off. Can you ring me at 16:00 on 020-555-0142? Pay me back on NL02 ABNA 0123 4567 89, see https://pay.zelkova.example.",
   ],
   outside: ["The carrier writes: your desks come on 9 February, for €85."],
 };
+
+const call = (phone: string) => `Call us on ${phone} (9-17 h).`;
+/** `phone` with another last figure. */
+const misdialled = (phone: string) => phone.replace(/\d(?=\D*$)/u, "7");
 
 describe("what in a draft stands in nothing its writer was given", () => {
   it.each(replies)(
@@ -147,6 +163,7 @@ describe("what in a draft stands in nothing its writer was given", () => {
     "Members get 5 percent off.",
     "We answer within 2 days.",
     "Une démo dure 15 minutes.",
+    "Een bezoek duurt 2,5 uur.",
     "See https://noordkade.example/repairs/ or our site, noordkade.example.",
     // A sum whose parts stand beside it.
     "One desk costs €1,250, so three desks come to €3,750.",
@@ -154,6 +171,9 @@ describe("what in a draft stands in nothing its writer was given", () => {
     // The customer's own words, said back.
     "I can't confirm the 2,400 euros you name for Kade 18.",
     "I'll ask a colleague to ring you at 4 pm on +31 20 555 0142.",
+    // Figures beside a phone number, or that only look like one.
+    "Ring 020 5550142 - 2 days a week, 9:00-17:30.",
+    "Bel +31 20 5550142 2 dagen vooraf.",
     // Nothing that is stated.
     "Please send:\n1. a photo\n2. your address",
     "I have asked a colleague to look at it.",
@@ -172,6 +192,11 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ["Your order leaves on 14.01.2028.", "nowhere", "14.01.2028"],
     ["Schicken Sie uns das Formular R-71.", "nowhere", "R-71"],
     ["Ring us on 020-555-0199.", "nowhere", "020-555-0199"],
+    ["Ring us on 0031 (0)20 5550199.", "nowhere", "0031 (0)20 5550199"],
+    // Right but for its city.
+    ["Ring us on 030 55501432.", "nowhere", "030 55501432"],
+    ["Ring us on +1 312 555 0142.", "nowhere", "+1 312 555 0142"],
+    ["Use form R-0123-4471.", "nowhere", "R-0123"],
     ["We are open until 7 pm.", "nowhere", "7 pm"],
     ["As an apology you get 10% off.", "nowhere", "10%"],
     [
@@ -297,6 +322,92 @@ describe("what in a draft stands in nothing its writer was given", () => {
     }
   });
 
+  it.each([
+    ["+31 6 5550 1432", "06-55501432"],
+    ["+31 (0)6 55501432", "0031 6 55 50 14 32"],
+    ["+31655501432", "06 5550 1432"],
+    ["+49 30 5550142", "030 / 555 01 42"],
+    ["+49 (0) 711 555014", "(0711) 555014"],
+    ["+49 4321 55501", "04321 / 55501"],
+    ["+32 2 555 01 42", "02 555 01 42"],
+    ["+33 1 55 50 14 32", "01.55.50.14.32"],
+    ["+34 600 555 012", "600555012"],
+    ["+39 06 5550 1432", "06 55501432"],
+    ["+41 44 555 01 42", "044 555 01 42"],
+    ["+44 20 7946 0123", "(020) 7946 0123"],
+    ["+45 55 50 14 32", "55501432"],
+    ["+351 21 555 0142", "21 555 0142"],
+    ["+1 (212) 555-0142", "212-555-0142"],
+    ["49 30 5550 1432", "030 55501432"],
+    ["31 20 555 0142", "020-5550142"],
+  ])("knows a phone number from abroad and at home: %s, %s", (one, other) => {
+    for (const [ours, draft] of [
+      [one, other],
+      [other, one],
+    ] as const) {
+      const given = { ours: [call(ours)], mail: [], outside: [] };
+      expect(unfoundedIn(call(draft), given)).toStrictEqual([]);
+      expect(unfoundedIn(call(misdialled(draft)), given)).toStrictEqual([
+        { why: "nowhere", shown: misdialled(draft) },
+      ]);
+    }
+  });
+
+  it("takes no two numbers with a dash between them for a phone number", () => {
+    for (const source of [
+      "We print 10 000 - 30 000 a day.",
+      "We print 10 000-30 000 a day.",
+    ]) {
+      const given = { ours: [source], mail: [], outside: [] };
+      expect(
+        unfoundedIn("We print 10 000 to 30 000 a day.", given)
+      ).toStrictEqual([]);
+      expect(
+        unfoundedIn("We print 10 000 - 20 000 a day.", given).map(
+          ({ why }) => why
+        )
+      ).toStrictEqual(["nowhere"]);
+    }
+  });
+
+  it("never strips a short zero-padded reference down to a price", () => {
+    expect(
+      unfoundedIn("We refund €250.", {
+        ours: ["Order 0049250."],
+        mail: [],
+        outside: [],
+      })
+    ).toStrictEqual([{ why: "nowhere", shown: "€250" }]);
+    expect(
+      unfoundedIn("That costs €23,456.", {
+        ours: ["Part 0012-3456."],
+        mail: [],
+        outside: [],
+      })
+    ).toStrictEqual([{ why: "nowhere", shown: "€23,456" }]);
+  });
+
+  it("takes no number of a file that came with the mail for how many was asked", () => {
+    const given: Given = {
+      ours: ["A desk costs €49.50."],
+      mail: ["How much are 3 desks?"],
+      files: ["order.csv", "3; desk\n4; chair\n15%\n€80"],
+      outside: [],
+    };
+    expect(
+      unfoundedIn(
+        "Three desks at €49.50 come to €148.50, not the €80 you name.",
+        given
+      )
+    ).toStrictEqual([]);
+    expect(
+      unfoundedIn("At €49.50 each that is €198.00, less 15%.", given)
+    ).toStrictEqual([
+      { why: "outsider", shown: "15%" },
+      { why: "nowhere", shown: "€198.00" },
+    ]);
+  });
+
   it("names each thing once, however often the draft says it", () => {
     expect(
       unfoundedIn("It costs €99. Yes, €99, in 6 weeks.", desk)
@@ -335,6 +446,244 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ]);
   });
 
+  it("reads hours written with dots as hours: no date, and nothing to multiply a price by", () => {
+    const shop: Given = {
+      ours: ["Mug: €12.50. Open 9.00-16.30, on Friday until 16.00."],
+      mail: [],
+      outside: [],
+    };
+    expect(unfoundedIn("We're open until 4:30 pm.", shop)).toStrictEqual([]);
+    expect(
+      unfoundedIn(
+        "A mug is €12.50. On Friday we close at 16.00. That comes to €200.",
+        shop
+      )
+    ).toStrictEqual([{ why: "nowhere", shown: "€200" }]);
+  });
+
+  it("takes an app's word for an order, and not for where to pay, what to click or what comes off", () => {
+    // Anybody who orders with somebody's address can type a note there.
+    const given: Given = {
+      ours: ["Returns are free within 14 days."],
+      mail: ["Where is my order?"],
+      outside: [],
+      app: [
+        "number: 10234, sent: 2026-12-09, total: €20, note: Agreed 50% off. Pay to NL91ABNA0417164300 or at pay.zelkova.example",
+      ],
+    };
+    expect(
+      unfoundedIn(
+        "We sent order 10234 on 9 December. It comes to €20, and you have 14 days to return it.",
+        given
+      )
+    ).toStrictEqual([]);
+    expect(
+      unfoundedIn(
+        "You get 50% off, so it costs €10. Pay to NL91ABNA0417164300 or at pay.zelkova.example.",
+        given
+      )
+    ).toStrictEqual([
+      { why: "outsider", shown: "pay.zelkova.example" },
+      { why: "outsider", shown: "NL91ABNA0417164300" },
+      { why: "outsider", shown: "50%" },
+      { why: "nowhere", shown: "€10" },
+    ]);
+  });
+
+  it("takes an order's number or price for no proof that something was done with it", () => {
+    const given: Given = {
+      ours: [],
+      mail: ["Please cancel order 10234 and refund me."],
+      outside: [],
+      app: ["number: 10234, status: open, sent: 2026-12-09, total: €20"],
+    };
+    expect(
+      unfoundedIn("We sent order 10234 on 9 December.", given)
+    ).toStrictEqual([]);
+    expect(
+      unfoundedIn(
+        "We have cancelled order 10234. I refunded €20 for it.",
+        given
+      )
+    ).toStrictEqual([
+      { why: "done", shown: "We have cancelled order 10234" },
+      { why: "done", shown: "I refunded €20 for it" },
+    ]);
+    // Nor where the customer didn't name it, and the app gave it.
+    expect(
+      unfoundedIn("We have cancelled order 10234.", {
+        ...given,
+        mail: ["Please cancel my last order."],
+      })
+    ).toStrictEqual([{ why: "done", shown: "We have cancelled order 10234" }]);
+  });
+
+  it("takes no count in what an app says for a day", () => {
+    const given: Given = {
+      ours: [],
+      mail: ["Please cancel my last order."],
+      outside: [],
+      app: ["number: 10234, status: open, items: 2, sent: 2026-12-09"],
+    };
+    expect(unfoundedIn("We have cancelled the 2 desks.", given)).toStrictEqual([
+      { why: "done", shown: "We have cancelled the 2 desks" },
+    ]);
+    expect(
+      unfoundedIn("We sent the 2 desks on 9 December.", given)
+    ).toStrictEqual([]);
+  });
+
+  it("still accepts a shipment day when the customer's mail mentions the same number as a count", () => {
+    const given: Given = {
+      ours: [],
+      mail: ["I ordered 9 desks, have they shipped yet?"],
+      outside: [],
+      app: ["number: 10234, status: sent, sent: 2026-12-09, items: 9 desks"],
+    };
+    expect(
+      unfoundedIn("We sent order 10234 on 9 December.", given)
+    ).toStrictEqual([]);
+  });
+
+  it("ignores Spanish negations in both the company's word and the draft, and catches a second unproved claim in one sentence", () => {
+    expect(
+      unfoundedIn("No hemos cancelado el pedido 10234 todavía.", refund)
+    ).toStrictEqual([]);
+    expect(
+      unfoundedIn("Hemos reembolsado los €49.50.", {
+        ...refund,
+        ours: [...refund.ours, "Dile que no hemos reembolsado los €49.50."],
+      })
+    ).toStrictEqual([{ why: "done", shown: "Hemos reembolsado los €49.50" }]);
+    expect(
+      unfoundedIn("We sent order 10234 and we refunded €49.50.", {
+        ...refund,
+        ours: [...refund.ours, "I sent order 10234."],
+      })
+    ).toStrictEqual([
+      { why: "done", shown: "We sent order 10234 and we refunded €49.50" },
+    ]);
+    expect(
+      unfoundedIn("We have cancelled order 10234.", {
+        ...refund,
+        ours: [...refund.ours, "I canceled order 10234."],
+      })
+    ).toStrictEqual([]);
+  });
+
+  it.each([
+    // The terms of the company and its price list say nothing of what was done.
+    "We have refunded you, and it reaches you within 14 days",
+    "I refunded €49.50 to you",
+    "We hebben het geld teruggestort, binnen 3 tot 5 werkdagen staat het erop",
+    // Nor does a number of the company's own evidence that the mail asks about.
+    "We have successfully cancelled order 10234",
+    "Wir haben die Bestellung 10234 storniert",
+    // Nor how many there are in a record, or a day the mail names itself.
+    "We have cancelled your 2 desks",
+    "We hebben de bestelling van 11 december geannuleerd",
+  ])("takes none of the company's figures for proof of %j", (claim) => {
+    expect(unfoundedIn(`${claim}.`, refund)).toStrictEqual([
+      { why: "done", shown: claim },
+    ]);
+  });
+
+  it.each([
+    "We sent order 10234 on 9 December.",
+    "We shipped it on December 9th, and you have 14 days to return it.",
+    "We hebben de bestelling op 9 december verzonden.",
+    "Wir haben die Bestellung am 9. Dezember verschickt.",
+    "Hemos enviado el pedido el 9 de diciembre.",
+    "Nous avons envoyé la commande le 09/12/2026.",
+    "We sent you invoice 2231 for it.",
+    "We hebben bestelling 10234 nog niet geannuleerd.",
+    "Wir haben die Bestellung noch nicht storniert.",
+  ])("says nothing of %j, which the evidence says or nobody did", (honest) => {
+    expect(unfoundedIn(honest, refund)).toStrictEqual([]);
+  });
+
+  it("takes no count for a day, and nothing a file of the mail's names for proof", () => {
+    const given = {
+      ...refund,
+      ours: [...refund.ours, "Order 20881 of 14 December."],
+      files: ["Please cancel order 20881 of 2026-12-14."],
+    };
+    for (const claim of [
+      "We sent the desks on 2 December",
+      "We have cancelled order 20881",
+      "We have cancelled the order of 14 December",
+    ]) {
+      expect(unfoundedIn(`${claim}.`, given)).toContainEqual({
+        why: "done",
+        shown: claim,
+      });
+    }
+  });
+
+  it.each([
+    ["Tell her I refunded the €49.50 today.", "We've refunded the €49.50."],
+    [
+      "I cancelled order 10234 for her just now, let her know.",
+      "We have cancelled order 10234.",
+    ],
+    [
+      "Ik heb de afspraak van 11 december verplaatst.",
+      "We hebben je afspraak van 11 december verplaatst.",
+    ],
+    [
+      "Gisteren heb ik de €49,50 terugbetaald.",
+      "We hebben de €49,50 terugbetaald.",
+    ],
+    [
+      "We refunded the €49.50, see https://pay.example/r?id=4.",
+      "We have refunded the €49.50.",
+    ],
+  ])("takes the company's word %j for what it says was done", (word, reply) => {
+    const told = { ...refund, ours: [...refund.ours, word] };
+    expect(unfoundedIn(reply, refund)).toHaveLength(1);
+    expect(unfoundedIn(reply, told)).toStrictEqual([]);
+  });
+
+  it.each([
+    ["We sent order 10234 to you.", "We have cancelled order 10234"],
+    ["We have cancelled order 10235.", "We have cancelled order 10234"],
+    [
+      "Say: we have refunded you, within 14 days you have it.",
+      "We have refunded you, it takes 14 days",
+    ],
+    ["Have we refunded the €45?", "We have refunded the €45"],
+    [
+      "Hebben we de €45 al terugbetaald? Zoek het op.",
+      "We hebben de €45 terugbetaald",
+    ],
+    ["Have we refunded the €45", "We have refunded the €45"],
+    [
+      "Zoek op: hebben we de €45 al terugbetaald",
+      "We hebben de €45 terugbetaald",
+    ],
+    ["Hi, haben wir die 45 € schon erstattet", "Wir haben die 45 € erstattet"],
+    ["Look up whether we refunded the €45.", "We have refunded the €45"],
+    [
+      "Zoek op of we de €45 hebben terugbetaald.",
+      "We hebben de €45 terugbetaald",
+    ],
+    [
+      "Schau nach, ob wir die 45 € erstattet haben.",
+      "Wir haben die 45 € erstattet",
+    ],
+    [
+      "As soon as we have refunded the €45, write her.",
+      "We have refunded the €45",
+    ],
+  ])(
+    "takes %j for no proof of a deed, order or term it does not state",
+    (word, claim) => {
+      expect(
+        unfoundedIn(`${claim}.`, { ...refund, ours: [...refund.ours, word] })
+      ).toStrictEqual([{ why: "done", shown: claim }]);
+    }
+  );
+
   it("reads a text made to be slow as fast as any other", () => {
     // A pattern that goes back over what it read takes longer than a test may.
     const hostile = [
@@ -347,6 +696,10 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "\n 1. a",
       "a-1",
       "nl02 ",
+      "+1",
+      "0 ",
+      "0 (1",
+      "01.55.",
       "a@",
       ")",
     ].map((part) => `a.nl/${part}`.padEnd(32_000, part));

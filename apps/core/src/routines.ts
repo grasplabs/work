@@ -289,6 +289,25 @@ export class Routines {
     return this.#get(id)?.teammateId ?? refuse("not_found");
   }
 
+  /**
+   * The chat the routine that asks in `chatId` asked in the time before;
+   * null for its first, and for a chat no routine asked in last. It may
+   * still be about to note that it asked there.
+   */
+  chatBefore(chatId: ChatId): ChatId | null {
+    const asking = this.#db
+      .select({ last: routines.chatId, before: routines.beforeChatId })
+      .from(routines)
+      .where(
+        or(
+          eq(routines.chatId, chatId),
+          sql`${routines.claim} ->> 'chatId' = ${chatId}`
+        )
+      )
+      .get();
+    return (asking?.last === chatId ? asking.before : asking?.last) ?? null;
+  }
+
   /** Off, it forgets a time it has yet to ask for; either way, why it couldn't. */
   async switch(
     id: string,
@@ -580,7 +599,12 @@ export class Routines {
       );
       this.#storage.transactionSync(() => {
         // It asked, also where it was switched off or removed meanwhile.
-        this.#settle(id, chatId, { claim: null, refused: null, chatId });
+        this.#settle(id, chatId, {
+          claim: null,
+          refused: null,
+          chatId,
+          beforeChatId: now.chatId,
+        });
         this.#audit(by, "asked", now, { person, chat: chatId });
       });
       this.#own.deliver();

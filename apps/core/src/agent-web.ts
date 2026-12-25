@@ -18,6 +18,7 @@ import {
 import { webSourceExcerptMaxLength } from "@grasp-os/shared/chat";
 import type { WebSource } from "@grasp-os/shared/chat";
 import { withinTime } from "@grasp-os/shared/deadline";
+import { goalOf } from "@grasp-os/shared/routines";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import {
@@ -42,6 +43,7 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
   batchQueryGuard,
   connectedLabelsOf,
+  copyGuard,
   groundedQueries,
   offersWebSearch,
   webSourcesProgress,
@@ -53,7 +55,7 @@ Look up what changes (prices, versions, news, people's roles) or what you aren't
 - Write concise 3–7 word keyword queries—never full sentences or instructions.
 - Use 1 query by default (facts, prices, versions, roles, docs). Use 2 queries only when a second language or distinct angle genuinely improves coverage (e.g. breaking EU or local-language news in English + local language). Use 3 only for explicit multi-item comparisons—never pad to 3.
 - Set \`freshness\` (\`"day"\` for today/latest news, \`"week"\` for this week, \`"month"\` for recent developments) only for breaking or recent news—never on prices, roles, docs or undated official pages.
-- Stop after the first search once it answers the question—never chain sequential searches for a news or briefing question; search a second time only if a critical fact is missing or sources conflict.
+- Stop after the first search once it answers the question—never chain sequential searches for a news or briefing question; search a second time only if a critical fact is missing or sources conflict, or for each of several things you are asked to look at.
 - Search for the public part only: never put in a query what you read in their mail, files, records or the Brain.
 - Cross-check sources: prefer primary or multi-source facts, attribute statements to the right speaker or outlet, label yesterday's or background context explicitly, and say when pages disagree or are dated.
 - Cite claims using each result's short \`id\` (\`[1](w1)\`, \`[2](w2)\`) right at the end of the sentence or bullet they support—never full URLs and never parenthetical source lists like \`(Reuters, AP)\`.
@@ -153,6 +155,28 @@ const readMatches = async (
 };
 
 /**
+ * Whether a new routine's brief holds, past what its card shows at once, a
+ * name or an identifier the chat read and its person didn't type (`typed`).
+ * Its runs may search the web for each word of it.
+ */
+export const hidesRead = async (
+  conversation: Conversation,
+  request: TurnRequest,
+  brief: string,
+  typed: string
+): Promise<boolean> => {
+  // On one line: the guard takes a line's end for an unseen character.
+  const line = brief.replaceAll("\n", " ");
+  const copies = copyGuard(line, `${typed}\n${goalOf(brief)}`, {
+    phrases: false,
+  });
+  return (
+    copies === "refuse" ||
+    (copies !== "allow" && (await readMatches(conversation, request, copies)))
+  );
+};
+
+/**
  * Highest citation index (`wN`) already emitted by prior `webSearch` tool
  * results across the conversation. Keeps short citation IDs strictly monotonic
  * across multiple searches, turns, and Durable Object restarts so an earlier
@@ -200,7 +224,7 @@ export const webFor = async (
   conversation: Conversation,
   reads: ChatOwn["webReads"],
   waited: (tx: Tx, ms: number) => Promise<void>,
-  said: () => Promise<string>
+  said: () => Promise<{ said: string; typed: string }>
 ): Promise<{ tool: ToolRegistration; prompt: string } | undefined> => {
   const { scope, env } = turn;
   if (
@@ -265,8 +289,8 @@ export const webFor = async (
           }, context);
         }
         const { queries, freshness } = held?.search ?? args;
-        const latest = await said();
-        const checked = batchQueryGuard(queries, latest);
+        const { said: latest, typed } = await said();
+        const checked = batchQueryGuard(queries, latest, typed);
         const refused =
           checked === "refuse" ||
           (checked.matches !== "allow" &&

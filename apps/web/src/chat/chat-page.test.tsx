@@ -1149,6 +1149,25 @@ describe("a chat's own page", () => {
     );
   });
 
+  it("offers no Rename in a chat begun with Stephen, whose bar has no title to rename in", async () => {
+    const { router } = await opened("leave");
+    await act(async () => {
+      await router.navigate({
+        to: "/chats/$chatId",
+        params: { chatId: "leave" },
+        state: { withStephen: "leave" },
+      });
+    });
+    await settled();
+    await press(buttonLabelled("More for this chat"));
+    const menu = [...document.querySelectorAll('[role="menuitem"]')].map(
+      wordsOf
+    );
+    expect(document.querySelector("header")?.textContent).toContain("Stephen");
+    expect(menu).toContain("Delete");
+    expect(menu).not.toContain("Rename");
+  });
+
   it("keeps the typed title in the field and says so when the rename fails, and Escape brings the original back", async () => {
     const { rename } = await opened("leave");
     rename.mockRejectedValueOnce(new Error("Core refused"));
@@ -3101,15 +3120,20 @@ describe("a chat's own page", () => {
   });
 
   it.each([
-    { where: "its Soul's chat", with: {}, soul: [], line: "Morning inbox" },
     {
-      where: "any other chat, with its Soul",
-      with: { soul: "Finn" },
+      where: "its Soul's chat, the rest of its brief one press away",
+      with: {},
+      soul: [],
+      line: "Morning inbox",
+    },
+    {
+      where: "any other chat, with its Soul and whole where core says so",
+      with: { soul: "Finn", whole: true as const },
       soul: ["Finn"],
       line: "Morning inbox · Finn",
     },
   ])(
-    "shows a routine proposed in $where whole, keeps it on a yes at the page's own time, and then says so in one line",
+    "shows a routine proposed in $where, keeps it on a yes at the page's own time, and then says so in one line",
     async ({ with: named, soul, line }) => {
       const ask = {
         id: "ask-1",
@@ -3120,7 +3144,7 @@ describe("a chat's own page", () => {
           id: "routine-1",
           teammateId: teammateIdSchema.parse(`tm_${crypto.randomUUID()}`),
           name: "Morning inbox",
-          task: "Sum up what came in overnight.\nThen what needs me.",
+          task: "What came in overnight, so you start calm.\n\nSteps: read the inbox.",
           days: "weekdays" as const,
           time: "08:00",
           timeZone: null,
@@ -3149,10 +3173,17 @@ describe("a chat's own page", () => {
       );
       await settled();
       const card = document.querySelector('[aria-label="New routine"]');
-      const facts = Array.from(
-        card?.querySelectorAll("dd") ?? [],
-        (node) => node.textContent
-      );
+      const factsShown = () =>
+        Array.from(
+          card?.querySelectorAll("dd") ?? [],
+          (node) => node.textContent
+        );
+      const facts = factsShown();
+      const folded = !("whole" in named);
+      if (folded) {
+        await press(buttonNamed("Show more"));
+      }
+      const brief = factsShown().at(-1);
       const { stop } = offered();
       await press(buttonNamed("Create"));
       await act(async () => {
@@ -3217,13 +3248,16 @@ describe("a chat's own page", () => {
       });
       await settled();
 
-      expect({ facts, stop }).toStrictEqual({
+      expect({ facts, brief, stop }).toStrictEqual({
         facts: [
           ask.routine.name,
           ...soul,
           "Weekdays at 08:00",
-          ask.routine.task,
+          folded
+            ? "What came in overnight, so you start calm.Show more"
+            : ask.routine.task,
         ],
+        brief: `${ask.routine.task}${folded ? "Show less" : ""}`,
         stop: true,
       });
       expect(asked).toStrictEqual([
