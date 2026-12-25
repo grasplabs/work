@@ -20,13 +20,13 @@ import {
 } from "./app-provenance.ts";
 import type { AppSources, OnSourceFailure } from "./app-provenance.ts";
 import { memberFrom, memberReads } from "./auth/identity.ts";
-import { guestNow } from "./auth/membership-sql.ts";
 import {
-  apps,
-  appMembers,
-  permissions,
-  teamMembers,
-} from "./db/core/schema.ts";
+  activeMember,
+  buildsNow,
+  guestNow,
+  rowsOfNow,
+} from "./auth/membership-sql.ts";
+import { apps, appMembers, permissions } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import {
   ceilingOf,
@@ -492,13 +492,6 @@ export const appsFoundBy = (env: Env, by: Person): SQL | undefined => {
 };
 
 /**
- * That an `app_members` row is `by`'s when the statement runs: their own,
- * or a team's they are in then.
- */
-const theirRows = (by: Pick<Person, "userId">): SQL =>
-  sql`((${appMembers.memberType} = 'person' AND ${appMembers.memberId} = ${by.userId}) OR (${appMembers.memberType} = 'team' AND ${appMembers.memberId} IN (SELECT ${teamMembers.teamId} FROM ${teamMembers} WHERE ${teamMembers.userId} = ${by.userId})))`;
-
-/**
  * The Apps `userId` owns or is shared with when the statement runs, as a
  * person or through a team they are in then, as a condition on `apps`:
  * those they have a role in unless they are an admin, who has one in
@@ -507,57 +500,47 @@ const theirRows = (by: Pick<Person, "userId">): SQL =>
  * away yet.
  */
 export const appsOwnedOrSharedNow = (userId: string): SQL =>
-  sql`(${apps.ownerId} = ${userId} OR EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${apps.id} AND ${theirRows({ userId })}))`;
+  sql`(${apps.ownerId} = ${userId} OR EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${apps.id} AND ${rowsOfNow(appMembers, userId)}))`;
 
 /** That `by` owns App `app` when the statement runs. */
 const ownedBy = (by: Pick<Person, "userId">, app: AppId): SQL =>
   sql`EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${app} AND ${apps.ownerId} = ${by.userId})`;
-
-/**
- * That `by` owns App `app` or has it shared with them as a builder when
- * the statement runs, whatever their role in the organization.
- */
-const buildRole = (by: Pick<Person, "userId">, app: AppId): SQL =>
-  sql`${ownedBy(by, app)} OR EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${app} AND ${appMembers.role} = 'builder' AND ${theirRows(by)})`;
 
 /** That App `app` isn't removed (app-removal.ts) when the statement runs. */
 const kept = (app: AppId): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${app} AND ${apps.removedAt} IS NOT NULL)`;
 
 /**
- * That `by` still has a role in `app` when the statement runs, as SQL: an
- * admin (as their session said), the App's owner, or someone it is shared
- * with, as a person or through a team they are in then. For guarding a
- * write that an earlier check allowed, so a role lost since stops it.
- * What the App read (`app.unreadable`) can't be decided in SQL, and isn't
- * part of it.
- */
-export const stillOpenTo = (by: Person, app: AppId): SQL => {
-  if (isAdmin(by.role)) {
-    return kept(app);
-  }
-  const role = sql`(${ownedBy(by, app)} OR EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${app} AND ${theirRows(by)}))`;
-  // As `openInItsStatus`, read when the statement runs.
-  const builds = canBuild(by.role) ? sql` OR ${buildRole(by, app)}` : sql``;
-  return sql`(${role} AND (EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${app} AND ${openToUsersSql})${builds}) AND ${kept(app)})`;
-};
-
-/**
- * That `by` still builds `app` when the statement runs, as SQL, as
- * `appsBuiltBy` decides it: an admin (as their session said), or one whose
- * role in the organization builds and who owns the App or has it shared
- * with them (or a team of theirs) as builders. For guarding a builder's
+ * That `by` still builds `app` when the statement runs, as SQL, by their
+ * role, teams and shares then (`buildsNow`). For guarding a builder's
  * write an earlier check allowed, so a role lost since stops it.
  */
-export const stillBuiltBy = (by: Person, app: AppId): SQL => {
-  if (isAdmin(by.role)) {
-    return kept(app);
-  }
-  if (!canBuild(by.role)) {
-    return sql`0`;
-  }
-  return sql`((${buildRole(by, app)}) AND ${kept(app)})`;
-};
+export const stillBuiltBy = (
+  env: Pick<Env, "SIGN_IN">,
+  by: Pick<Person, "userId">,
+  app: AppId
+): SQL =>
+  sql`(${buildsNow(env, by.userId, {
+    owns: ownedBy(by, app),
+    shared: sql`EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${app} AND ${appMembers.role} = 'builder' AND ${rowsOfNow(appMembers, by.userId)})`,
+  })} AND ${kept(app)})`;
+
+/**
+ * That `by` still has a role in `app` when the statement runs, as SQL: one
+ * who builds it (`stillBuiltBy`), or, while it is open to users, an active
+ * member who owns it or has it shared with them. For guarding a write that
+ * an earlier check allowed, so a role lost since stops it. What the App
+ * read (`app.unreadable`) can't be decided in SQL, and isn't part of it.
+ */
+export const stillOpenTo = (
+  env: Pick<Env, "SIGN_IN">,
+  by: Pick<Person, "userId">,
+  app: AppId
+): SQL =>
+  sql`(${stillBuiltBy(env, by, app)} OR (${activeMember(env, by.userId)}
+    AND EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${app} AND ${openToUsersSql})
+    AND (${ownedBy(by, app)} OR EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${app} AND ${rowsOfNow(appMembers, by.userId)}))
+    AND ${kept(app)}))`;
 
 /** What `functionRoles` answers. */
 export interface FunctionRoles {
