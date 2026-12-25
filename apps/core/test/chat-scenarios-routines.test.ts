@@ -601,7 +601,13 @@ describe("a routine", slow, () => {
       ...codeStep("return 1;"),
       outputTokens: 1_000_000,
     };
-    const provider = await fakeProvider(dear, dear, says("Two new orders."));
+    // Once continued, a second step still spends over the 5 dollars already
+    // spent, without exceeding the model's context window and compacting.
+    const provider = await fakeProvider(
+      dear,
+      codeStep("return 1;"),
+      says("Two new orders.")
+    );
     const { chats } = await routineOf(ann);
     await own(ann).askRoutines(Date.now() + 2 * day);
     const stopped = await told(ann);
