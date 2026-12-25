@@ -1,4 +1,4 @@
-import { fromBase64 } from "@grasp-os/shared/encoding";
+import { fromBase64, toBase64 } from "@grasp-os/shared/encoding";
 import { z } from "zod";
 
 import type { ToolErrorCode } from "./server.ts";
@@ -191,11 +191,7 @@ const formEncoded = (text: string): string =>
   new URLSearchParams({ text }).toString().slice("text=".length);
 
 const base64Of = (text: string): string =>
-  btoa(
-    Array.from(new TextEncoder().encode(text), (byte) =>
-      String.fromCodePoint(byte)
-    ).join("")
-  );
+  toBase64(new TextEncoder().encode(text));
 
 /**
  * What `token` decodes to as base64 or base64url, from each of the four
