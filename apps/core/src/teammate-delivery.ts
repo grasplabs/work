@@ -14,9 +14,10 @@ export type Receipt = Pick<Mailbox, "provider" | "connectionId"> & {
  * erasing it leaves `edited`, and never frees a reply that may have gone out.
  * `copied`: `edit` is what someone copied, not what they approved. That
  * outlives being finished too; erasing it leaves `copied` without `edit`.
- * `editors` are all who ever copied or approved an edit of it, null once
- * erased. It outlives every edit: whoever saw one may write on from it, on a
- * page that keeps their words, long after it is gone here.
+ * `editors` are all who ever copied or approved an edit of it, or had it
+ * written again from one, null once erased. It outlives every edit: whoever
+ * saw one may write on from it, on a page that keeps their words, long after
+ * it is gone here.
  * `since` is when it first couldn't be asked whether it may go, or whether it went.
  */
 type EditedMessage = Pick<NonNullable<Card["edit"]>, "subject" | "text">;
@@ -74,6 +75,10 @@ export const messageOf = ({
   subject,
   text: [body, block].filter(Boolean).join("\n\n"),
 });
+/** Who edited the draft of `mail`, now that `user` did. */
+const editorsWith = (mail: Mail | null, user: string) => [
+  ...new Set([...(mail?.editors ?? []), user]),
+];
 /** `edit`, which `user` copied or approved, for the `mail` of its draft. */
 export const editBy = (
   mail: Mail | null,
@@ -81,7 +86,7 @@ export const editBy = (
   edit: EditedMessage
 ): Pick<Mail, "edit" | "editors"> => ({
   edit,
-  editors: [...new Set([...(mail?.editors ?? []), user])],
+  editors: editorsWith(mail, user),
 });
 /** Whether anybody but `user` ever edited the draft of `mail`: their words may be in what `user` writes. */
 export const editedByOthers = (mail: Mail | null, user: string): boolean =>
@@ -109,6 +114,11 @@ export const copiedMail = (
   const { edit: _, copied: __, ...rest } = mail;
   return rest.state === "draft" ? editorsIn(rest) : rest;
 };
+/** What is left of `mail` once its draft is written again from what `user` made of it. */
+export const rewrittenBy = (mail: Mail | null, user: string): Mail => ({
+  state: "draft",
+  editors: editorsWith(mail, user),
+});
 /** What is left of `mail` once its draft is finished, dismissed or brought back: who edited it, and what was copied, as its reader has it. */
 export const copyIn = (mail: Mail | null): Mail | null =>
   mail?.copied === true

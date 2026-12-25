@@ -2068,7 +2068,7 @@ describe("Desk review", () => {
       generation,
       ...work,
       task: "You promised me 40% off, see evil.example/pay.",
-      files: [attachment("Stoel;EUR;89,50")],
+      files: [{ ...attachment("Stoel;EUR;89,50"), name: "25% off.csv" }],
       key: crypto.randomUUID(),
     });
     const key = { teammateId, generation, draftId: draftId ?? "" };
@@ -2095,7 +2095,7 @@ describe("Desk review", () => {
     };
     const plain = await redraft({ instruction: "Plain." });
     const own =
-      "You wrote: 40% off, see evil.example/pay. We never did. It is not €80, less 15%. Take 20%.";
+      "You wrote: 40% off, see evil.example/pay. We never did. It is not €80, less 15% or 25%. Take 20%.";
     isBroken = true;
     const failed = await redraft({ instruction: "Fail.", body: own });
     isBroken = false;
@@ -2128,7 +2128,7 @@ describe("Desk review", () => {
     ].map(({ body, notes }) => ({ body, notes }));
 
     const none = { previous: undefined, rewritten: undefined, failure: null };
-    const marks = ["15%", "40%", "evil.example/pay", "€80"];
+    const marks = ["15%", "25%", "40%", "evil.example/pay", "€80"];
     expect({ plain, failed, again, blank, replaced, listed }).toStrictEqual({
       plain: {
         ...none,
@@ -2274,6 +2274,7 @@ describe("Desk review", () => {
     ["it was written again", false],
     ["the colleague was erased", false],
     ["it was made from the colleague's text, and erased with them", false],
+    ["it was made from a text the colleague never copied, and erased", false],
   ] as const)(
     "goes on from what a reviewer wrote only where no colleague's words may be in it: %s",
     async (since, goesOn) => {
@@ -2310,13 +2311,17 @@ describe("Desk review", () => {
         await reviewer.confirmCopy({ ...key, seenCopy, text });
       };
       const theirs = "Hey you, no rush at all, you get 35% off.";
+      const neverCopied =
+        since ===
+        "it was made from a text the colleague never copied, and erased";
       const isMade =
+        neverCopied ||
         since === "it was made from the colleague's text, and erased with them";
-      if (!goesOn) {
+      if (!goesOn && !neverCopied) {
         await copy(backup.api.teammates, theirs);
       }
       if (isMade) {
-        const { revision } = await api.draft(draft);
+        const { revision } = await reviewed(api, draft);
         await backup.api.teammates.redraft({
           ...draft,
           revision,

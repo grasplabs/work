@@ -74,6 +74,7 @@ import {
   isLocked,
   mailOf,
   messageOf,
+  rewrittenBy,
   wentOut,
 } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
@@ -2028,7 +2029,10 @@ export class Teammate extends CoreObject {
                 ...texts,
                 draft.subject,
                 draft.task,
-                ...this.#files(draft).map((file) => file.text),
+                ...this.#files(draft).flatMap(({ name, text: said }) => [
+                  name,
+                  said,
+                ]),
                 ...stood,
               ],
               rewritten
@@ -2182,9 +2186,11 @@ export class Teammate extends CoreObject {
             );
           }
           // What was copied is what its reader got, until it is written again.
-          const mail = (redraft ? editorsIn : copyIn)(
-            mailOf(this.#draft(draft.id))
-          );
+          const before = mailOf(this.#draft(draft.id));
+          const mail =
+            rewritten === undefined
+              ? (redraft ? editorsIn : copyIn)(before)
+              : rewrittenBy(before, by.userId);
           const { rowsWritten } = this.#sql.exec(
             "update drafts set mail=?,lease_until=null,state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
             mail && JSON.stringify(mail),
