@@ -1,0 +1,356 @@
+import { recipientEmailSchema } from "./held-edits.ts";
+
+// What a pasted message says of itself: who wrote it, where exactly one
+// address stands in it, and what it is about, from its subject line or its
+// first words. Only the newest message counts: the ones it answers, under
+// it, were written by and to other people about other things. A start the
+// person sees and can change. What a colleague says over a mail they paste
+// ("Answer this one, keep it short:") is no part of it. Pure.
+
+const subjectMax = 80;
+
+/** A mail program's own line for the subject, in the languages Grasp speaks. */
+const subjectLine =
+  /^\s*(?:subject|betreff|onderwerp|asunto|objet)\s*:\s*(?<about>\S.*)$/imu;
+
+/** A line of a mail's head, as mail programs print it over a message. */
+const headLine =
+  /^\s*[*_]{0,2}(?:from|van|von|de|sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha|to|aan|an|para|à|cc|subject|betreff|onderwerp|asunto|objet)\s*:[*_]{0,2}\s*\S/iu;
+
+/** A line that only divides: what stands under it is an older message. */
+const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
+
+/** Whom a message is from, or who it was sent to, on a line of a head. */
+const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
+const recipientLine = /^\s*[*_]{0,2}(?:to|aan|an|para|à|cc|bcc|cco|cci)\s*:/iu;
+
+const isQuoted = (line: string): boolean => line.trimStart().startsWith(">");
+
+/**
+ * Whether the message under `lines[at]` is introduced there: "On Monday Jo
+ * <jo@example.com> wrote:" in any language, which names an address and ends
+ * in a colon, over two lines where it was wrapped, or stands right over
+ * quoted lines.
+ */
+const introduces = (lines: readonly string[], at: number): boolean => {
+  const line = lines[at]?.trim() ?? "";
+  const next = lines[at + 1]?.trim() ?? "";
+  if (line === "" || headLine.test(line)) {
+    return false;
+  }
+  if (line.endsWith(":")) {
+    const under = lines.slice(at + 1).find((each) => each.trim() !== "");
+    return line.includes("@") || (under !== undefined && isQuoted(under));
+  }
+  return (
+    next.endsWith(":") &&
+    !headLine.test(next) &&
+    /<[^<>\s]+@/u.test(line + next)
+  );
+};
+
+/** A line that greets whoever a mail is to, as most begin. */
+const greeting =
+  /^\s*(?:hi|hello|hey|dear|good (?:morning|afternoon|evening)|hallo|hoi|beste|geachte|goede(?:morgen|middag|navond)|dag|liebe[rs]?|sehr geehrte[rs]?|guten (?:tag|morgen|abend)|hola|buen[oa]s|estimad[oa]s?|querid[oa]s?|bonjour|bonsoir|salut|ch(?:er|ère)s?|madame|monsieur)(?!\p{L})/iu;
+
+/** What only somebody says who has a mail answered, not who wrote it. */
+const asksAnswer =
+  /(?:^|[,.;:\n]\s*)(?:(?:answer|reply to|respond to|write back to)\s+(?:this|it|that|the|below|them|her|him)|keep it\s+(?:short|brief|polite|friendly|warm|formal|simple|concise)|tell (?:them|her|him)|beantwoord(?:en)?\s+(?:deze|dit|die|het|onderstaande)|reageer\s+op\s+(?:deze|dit|die|het)|hou(?:d)? het\s+(?:kort|beleefd|vriendelijk|formeel|simpel|bondig)|zeg\s+(?:(?:maar\s+)?tegen\s+)?(?:hem|haar|ze)|(?:be)?antworte(?:n)?\s+(?:das|dies(?:e[snmr]?)?|es|hierauf|darauf|ihm|ihr|ihnen)|halte? es\s+(?:kurz|h[öo]flich|freundlich|formell|einfach|knapp)|sag\s+(?:ihm|ihr|ihnen)|(?:responde|contesta)(?:r)?\s+(?:a\s+)?(?:est[aeo]|eso|ello)|(?:resp[oó]nde|cont[eé]sta)(?:le|les)|dile|diles|r[eé]pond(?:s|re)\s+(?:[àa]\s+(?:ce(?:ci|tte|t|la)?|ça)|(?:lui|leur))|r[eé]pond(?:s|re)-(?:lui|leur)|dis[- ](?:lui|leur))(?!\p{L})/iu;
+
+/**
+ * A quote asked for of what stands under it: "Make a quote for this", "Work
+ * out what this costs:". Straight over a head that is enough. Only pointing
+ * at it isn't: "See below", "Cancel this order", "This quote is fine", and a
+ * customer's "Please prepare a quote for this:" are theirs, over the mail
+ * they answer or send on.
+ */
+const asksQuote =
+  /^(?!.*\?)(?:quote\s*[:,].*:$|(?=.*(?:quot|offer|pric|cost|prij[sz]|kost|preis|angebot|devis|prix|co[uû]t|presupuest|preci|cuest))(?:make|prepare|write|work out|calculate|maak|schrijf|reken|bereken|mache?|erstelle?|schreibe?|berechne|rechne|fais|pr[eé]pare|calcule|haz|prepara|calcula)(?!\p{L})(?:.*(?<!\p{L})(?:this|these|below|dit|deze|hier(?:op|voor|onder|van)?|onderstaande?|dies(?:e[mnrs]?)?|hier(?:auf|für|zu)|unten|ceci|cet?|cette|ci-dessous|est[aeo]|abajo)(?!\p{L})|.*:$))/iu;
+
+/** Most words such a line has. */
+const quoteWordsMax = 15;
+
+/** Somebody who writes of what is theirs, or addresses a vendor formally, wrote the mail. */
+const ofTheirOwn =
+  /(?<!\p{L})(?:i|i'(?:m|ve|d|ll)|we|we'(?:re|ve|d|ll)|me|my|our|us|ik|wij|mijn|mij|ons|onze|u|uw|ich|wir|mein\p{L}*|mir|uns|unser\p{L}*|yo|nosotr[oa]s|mi|mis|nuestr\p{L}*|usted(?:es)?|je|j'|nous|moi|mon|ma|mes|notre|nos|vous|votre|vos)(?!\p{L})/iu;
+const formalGerman = /(?<!\p{L})(?:Sie|Ihr\p{L}*)(?!\p{L})/u;
+/** Customer politeness markers that should not turn a top-reply into a reviewer note, even with a comma. */
+const polite = /(?<!\p{L})(?:please|graag|bitte|por favor|merci de)(?!\p{L})/iu;
+
+/** Most a colleague's own words over a mail take: more is a message by itself. */
+const ownLinesMax = 3;
+const ownWordsMax = 25;
+
+/** Whether an older message, or a mail pasted whole, begins at `lines[at]`. */
+const begins = (lines: readonly string[], at: number): boolean => {
+  const line = lines[at] ?? "";
+  return (
+    isQuoted(line) ||
+    divider.test(line) ||
+    introduces(lines, at) ||
+    headLine.test(line)
+  );
+};
+
+/** The lines of the head `lines` begin with, under what divides it from what was written above. */
+const headIn = (lines: readonly string[]): string[] => {
+  const from = lines.findIndex(
+    (line) => line.trim() !== "" && !divider.test(line)
+  );
+  const under = from === -1 ? [] : lines.slice(from);
+  const end = under.findIndex((line) => !headLine.test(line));
+  return end === -1 ? under : under.slice(0, end);
+};
+
+/** Every address in `text`, once. */
+const addressesOf = (text: string): string[] => [
+  ...new Set(
+    text
+      .split(/[\s<>()[\]",;:]+/u)
+      .filter((word) => word.includes("@"))
+      .map((word) => word.replace(/[.!?]+$/u, "").toLowerCase())
+      .filter((word) => recipientEmailSchema.safeParse(word).success)
+  ),
+];
+
+/** Whether `lines` from `at` begin with a real mail head (not a lone `Date:` or `To:` note). */
+const hasMailHead = (lines: readonly string[], at: number): boolean => {
+  const head = headIn(lines.slice(at));
+  if (head.length === 0) {
+    return false;
+  }
+  const from = head.find((line) => fromLine.test(line));
+  if (from !== undefined) {
+    return head.length >= 2 || addressesOf(from).length > 0;
+  }
+  return head.length >= 2 && head.some((line) => addressesOf(line).length > 0);
+};
+
+/** Whether what stands under `lines[at]` is what the words above it answer: nobody pastes a mail to answer as a quote or divider. */
+const answered = (lines: readonly string[], at: number): boolean =>
+  isQuoted(lines[at] ?? "") ||
+  divider.test(lines[at] ?? "") ||
+  introduces(lines, at);
+
+/**
+ * A mail as a colleague pasted it, `mail`, and `own`, what they say to
+ * whoever answers it in a line or so above. Only where the mail clearly
+ * begins, with a mail head or a greeting after an empty line, and the words
+ * above explicitly ask to answer or quote it: what a customer wrote over an
+ * older mail ("Please reply before Friday." over "From: Jo") is theirs, and
+ * taken for a colleague's it would be followed, and the reply go to whoever
+ * wrote before. Else all of it is the mail. Nothing in `own` is a fact,
+ * though: over a head, too, a customer may have written it.
+ */
+/** Whether `said`, one contiguous paragraph above a mail, is a colleague's own short direction to answer or quote it. */
+const isOwnNote = (said: readonly string[], headed: boolean): boolean => {
+  const own = said.join("\n").trim();
+  const words = own.split(/\s+/u).length;
+  if (
+    said.length > ownLinesMax ||
+    words > ownWordsMax ||
+    own.includes("@") ||
+    own.includes("?") ||
+    ofTheirOwn.test(own) ||
+    formalGerman.test(own) ||
+    polite.test(own)
+  ) {
+    return false;
+  }
+  return (
+    asksAnswer.test(own) ||
+    (said.length === 1 &&
+      headed &&
+      words <= quoteWordsMax &&
+      asksQuote.test(own))
+  );
+};
+
+export const pastedIn = (text: string): { own: string; mail: string } => {
+  const whole = { own: "", mail: text };
+  const lines = text.split(/\r?\n/u);
+  const first = lines.findIndex((line) => line.trim() !== "");
+  const at = lines.findIndex(
+    (line, each) =>
+      each > first &&
+      (isQuoted(line) ||
+        divider.test(line) ||
+        introduces(lines, each) ||
+        (headLine.test(line) && hasMailHead(lines, each)) ||
+        (lines[each - 1]?.trim() === "" && greeting.test(line)))
+  );
+  if (
+    at === -1 ||
+    answered(lines, at) ||
+    begins(lines, first) ||
+    greeting.test(lines[first] ?? "")
+  ) {
+    return whole;
+  }
+  const block = lines.slice(first, at);
+  while (block.length > 0 && block.at(-1)?.trim() === "") {
+    block.pop();
+  }
+  if (block.some((line) => line.trim() === "")) {
+    return whole;
+  }
+  return isOwnNote(block, hasMailHead(lines, at))
+    ? { own: block.join("\n").trim(), mail: lines.slice(at).join("\n") }
+    : whole;
+};
+
+const angleAddress = /<(?<address>[^<>\s]+@[^<>\s]+)>/u;
+
+/** Whether `lines[at]` introduces a quoted mail with an angle-bracketed sender address (`On Mon, Jo <jo@x> wrote:`). */
+const introducesMail = (lines: readonly string[], at: number): boolean => {
+  if (!introduces(lines, at)) {
+    return false;
+  }
+  const line = lines[at]?.trim() ?? "";
+  const next = lines[at + 1]?.trim() ?? "";
+  const header = line.endsWith(":") ? line : `${line} ${next}`;
+  const match = angleAddress.exec(header)?.groups?.address;
+  const under = line.endsWith(":") ? lines.slice(at + 1) : lines.slice(at + 2);
+  return (
+    match !== undefined &&
+    addressesOf(match).length > 0 &&
+    under.some((each) => each.trim() !== "")
+  );
+};
+
+/** Whether `text` clearly holds a mail: a mail head block, or a quote introduction naming an address in angle brackets. */
+export const holdsMail = (text: string): boolean => {
+  const lines = text.split(/\r?\n/u);
+  return lines.some((line, at) => {
+    if ((headLine.test(line) || divider.test(line)) && hasMailHead(lines, at)) {
+      return true;
+    }
+    return introducesMail(lines, at);
+  });
+};
+
+/**
+ * The newest message in `text`: what stands over the first one it answers.
+ * Under words of its own, one line that says whom a message is from, or has
+ * an address as a head does, is the start of an older one: better no
+ * address than that of someone who wrote long ago. A colleague's words over a
+ * mail they pasted (`pastedIn`) are none of its own.
+ */
+const newestIn = (text: string): string => {
+  const { mail } = pastedIn(text);
+  const lines = mail.split(/\r?\n/u);
+  // Its own head, or whatever introduces it, is the first thing there.
+  let begun = false;
+  const end = lines.findIndex((line, at) => {
+    const older =
+      isQuoted(line) ||
+      divider.test(line) ||
+      introduces(lines, at) ||
+      (headLine.test(line) &&
+        (headLine.test(lines[at + 1] ?? "") ||
+          (begun && (fromLine.test(line) || line.includes("@")))));
+    if (begun && older) {
+      return true;
+    }
+    begun ||= line.trim() !== "" && !headLine.test(line) && !older;
+    return false;
+  });
+  return end === -1 ? mail : lines.slice(0, end).join("\n");
+};
+
+/** The one address the head of `mail` says it is from: a name beside it may look like another. */
+const senderIn = (mail: string): string | undefined => {
+  const from = headIn(mail.split(/\r?\n/u)).filter((line) =>
+    fromLine.test(line)
+  );
+  const [line = ""] = from;
+  const inBrackets = /<(?<address>[^<>]*)>\s*$/u.exec(line)?.groups?.address;
+  const found = addressesOf(inBrackets ?? line);
+  return from.length === 1 && found.length === 1 ? found[0] : undefined;
+};
+
+/** `lines` without `To:`/`Cc:`/`Bcc:` header lines and their folded continuations. */
+const withoutRecipientHeaders = (lines: readonly string[]): string => {
+  const kept: string[] = [];
+  let skipping = false;
+  for (const line of lines) {
+    if (recipientLine.test(line)) {
+      skipping = true;
+    } else if (!skipping || !/^[ \t]+\S/u.test(line)) {
+      skipping = false;
+      kept.push(line);
+    }
+  }
+  return kept.join("\n");
+};
+
+/**
+ * Whom an answer to the newest message goes to: who its head says it is from,
+ * else the one address in its body (never `To:`/`Cc:`/`Bcc:`, unless the head
+ * says the mail is from one of `ours`), and none where there are several or
+ * only `ours`, as then nobody can tell whose it is.
+ */
+export const addressIn = (
+  text: string,
+  ours: readonly string[] = []
+): string | undefined => {
+  const newest = newestIn(text);
+  const own = new Set(ours.map((each) => each.toLowerCase()));
+  const lines = newest.split(/\r?\n/u);
+  const from = headIn(lines).filter((line) => fromLine.test(line));
+  const sender = senderIn(newest);
+  if (sender !== undefined && !own.has(sender)) {
+    return sender;
+  }
+  if (from.length > 0 && sender === undefined) {
+    return undefined;
+  }
+  const scan =
+    sender !== undefined && own.has(sender)
+      ? newest
+      : withoutRecipientHeaders(lines);
+  const others = addressesOf(scan).filter((each) => !own.has(each));
+  const [one, ...more] = others;
+  return more.length === 0 ? one : undefined;
+};
+
+/** What the newest message is about, in one short line. */
+export const subjectFrom = (text: string): string => {
+  const newest = newestIn(text);
+  const named = subjectLine.exec(newest)?.groups?.about;
+  const said = newest.split("\n").filter((line) => line.trim() !== "");
+  const first = (
+    named ??
+    said.find((line) => !greeting.test(line) || !/,\s*$/u.test(line)) ??
+    said[0] ??
+    ""
+  )
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+  if (first.length <= subjectMax) {
+    return first;
+  }
+  const cut = first.slice(0, subjectMax);
+  const end = cut.lastIndexOf(" ");
+  return `${(end > 20 ? cut.slice(0, end) : cut).trimEnd()}…`;
+};
+
+/**
+ * Whether there is something to answer in `text`: two words at least, apart
+ * from addresses, numbers and what a head calls its lines.
+ */
+export const hasWords = (text: string): boolean => {
+  const words = newestIn(text)
+    .split("\n")
+    .map((line) =>
+      headLine.test(line) ? line.slice(line.indexOf(":") + 1) : line
+    )
+    .join(" ")
+    .split(/\s+/u)
+    .filter((word) => !word.includes("@") && /\p{L}{2}/u.test(word));
+  return words.length > 1;
+};
+
+/** A message to read here: the blank lines its mail program doubled are one again. */
+export const withoutGaps = (text: string): string =>
+  text.replaceAll(/(?:[^\S\n]*\n){3,}/gu, "\n\n").trim();
