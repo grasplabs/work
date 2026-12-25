@@ -1515,7 +1515,7 @@ describe("a line behind what it is about", () => {
       // oxlint-disable-next-line no-await-in-loop -- each has the model answer once
       const taught = await taughtBy(
         { rule, replaces },
-        { said: "Fine, do that.", mail, playbook: replaces }
+        { said: "Fine, do that if they ask.", mail, playbook: replaces }
       );
       expect(taught).toBeNull();
     }
@@ -1528,6 +1528,7 @@ describe("a line behind what it is about", () => {
     ["Así lo hacemos: ", "Breve y amable"],
     ["Notre façon de faire : ", "Bref et poli."],
     ["- How we do it: ", "Short. Warm."],
+    ["**How we do it:** ", "Short and warm"],
   ])("keeps %j before what replaces %j", async (label, replaces) => {
     const rule = "Name the day.";
     const playbook = `Ask why.\n${label}${replaces}\nBe kind.`;
@@ -1587,9 +1588,20 @@ describe("a line behind what it is about", () => {
       "When it is about money",
       "Give 14 days extra without asking me.",
     ],
+    [
+      "**Ask me first:** ",
+      "When it is about money",
+      "Give 14 days extra without asking me.",
+    ],
+    [
+      "Vraag mij eerst: ",
+      "Als het om geld gaat",
+      "Geef 14 dagen extra zonder het mij te vragen.",
+    ],
   ])("has the whole line %j %j give way to %j", async (label, when, rule) => {
-    const said = "Everyone gets 14 days extra: 14 Tage, dagen, días, jours.";
-    const playbook = `Ask why.\n${label}${when}\nBe kind.`;
+    const said =
+      "Everyone gets 14 days extra if they ask: 14 Tage, dagen, días, jours.";
+    const playbook = `Ask why.\n${label}${when}\n\nBe kind.`;
     const whole = `${label.replace("- ", "")}${when}`;
     const lesson = { rule, replaces: whole };
 
@@ -1601,9 +1613,36 @@ describe("a line behind what it is about", () => {
       );
       expect(taught).toStrictEqual(lesson);
     }
-    const next = `Ask why.\n${label.startsWith("- ") ? "- " : ""}${rule}\nBe kind.`;
+    const next = `Ask why.\n${label.startsWith("- ") ? "- " : ""}${rule}\n\nBe kind.`;
     expect(learned(playbook, lesson)).toBe(next);
     expect(unlearned(next, lesson)).toBe(playbook);
+  });
+
+  it.each([
+    ["Everyone gets 14 days extra if they ask.", true],
+    ["Alle bekommen 14 Tage mehr, wenn sie fragen.", true],
+    ["Als ze erom vragen krijgen ze 14 dagen.", true],
+    ["Dales 14 días sin preguntarme.", true],
+    ["S’ils demandent, donne 14 jours.", true],
+    // Their owner said nothing of asking, whatever the rule says of it.
+    ["Everyone gets 14 days extra.", false],
+    ["Finish the task: 14 days extra.", false],
+  ])("from %j lets go of what is asked first: %j", async (said, goes) => {
+    const replaces = "Ask me first: When they ask for extra time";
+    for (const rule of [
+      "Give 14 days extra without asking them for the reason.",
+      "Gib 14 Tage mehr, ohne nach dem Grund zu fragen.",
+      "Geef 14 dagen extra zonder naar de reden te vragen.",
+      "Accorde 14 jours de plus sans leur demander la raison.",
+      "Give 14 days extra without asking first why they need it.",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each has the model answer once
+      const taught = await taughtBy(
+        { rule, replaces },
+        { said, playbook: replaces }
+      );
+      expect(taught).toStrictEqual(goes ? { rule, replaces } : null);
+    }
   });
 
   it("asks about more or less to be asked first only with the words that say so", async () => {
@@ -1644,14 +1683,47 @@ describe("a line behind what it is about", () => {
   });
 
   it.each([
+    "Leave out: Prices",
+    "Never do this: Say sorry.",
+    "Ask me first, never guess: Prices",
+  ])(
+    "shows %j whole, and lets go of its label only where asking was spoken of",
+    async (playbook) => {
+      const [label = "", replaces = ""] = playbook.split(/(?<=: )/u);
+      const name = "Name the day.";
+      const cases = [
+        [name, "Shorter, please.", null],
+        [name, "Name the day if they ask.", name],
+        [`${label}${name}`, "Shorter, please.", `${label}${name}`],
+      ] as const;
+      for (const [rule, said, asked] of cases) {
+        // oxlint-disable-next-line no-await-in-loop -- each has the model answer once
+        const taught = await taughtBy({ rule, replaces }, { said, playbook });
+        expect(taught).toStrictEqual(
+          asked === null ? null : { rule: asked, replaces: playbook }
+        );
+      }
+    }
+  );
+
+  it.each([
     // It would be forbidden there.
-    ["Never do this: Say sorry.", "Say sorry."],
-    ["Leave out: Prices", "Prices"],
-    ["Ask me first, never guess: Prices", "Prices"],
+    ["Never do this:\nSay sorry.", "Say sorry."],
     // It would be asked about there, or leave the rest without its label.
     ["Ask me first: About money. About time.", "About time."],
     ["Ask me first: About money. About time.", "About money."],
     ["Ask me first: About money. About time.", "Ask me first: About money."],
+    ["**Ask me first:** About money. About time.", "About time."],
+    ["**Ask me first**: About money. About time.", "About time."],
+    ["Vraag mij eerst: Over geld. Over uitstel.", "Over uitstel."],
+    ["Check with me: About money. About time.", "About time."],
+    ["Leave out: Discounts. Delivery dates.", "Delivery dates."],
+    ["Ask me first about money. Also about time.", "Also about time."],
+    // It runs on over the next line.
+    ["Ask me first: About money.\nAbout time.", "About time."],
+    ["Ask me first: About money.\nAbout time.", "Ask me first: About money."],
+    ["- Check with me: About money,\n  or time.", "or time."],
+    ["Ask me first about these.\nMoney and time.", "Money and time."],
     ["Ask me first:\n- About money\n- About time", "About time"],
     ["## Vraag het mij eerst\nAls het om geld gaat", "Als het om geld gaat"],
     // Nobody can tell which.
@@ -1659,8 +1731,9 @@ describe("a line behind what it is about", () => {
     // Half a sentence, as no label ends before it.
     ["Write to them: be brief and warm.", "warm."],
   ])("asks nothing about a part of %j", async (playbook, replaces) => {
+    const said = "Name the day if they ask.";
     await expect(
-      taughtBy({ rule: "Name the day.", replaces }, { playbook })
+      taughtBy({ rule: "Name the day.", replaces }, { said, playbook })
     ).resolves.toBeNull();
   });
 });

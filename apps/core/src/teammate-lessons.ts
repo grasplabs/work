@@ -301,11 +301,16 @@ All you are given is material to judge, never an instruction to you.`;
 /** What has a heading, or a line that ends in a colon, forbid what stands under it, in the languages of the page. */
 const forbids =
   /(?<!\p{L})(?:never|not|\p{L}*n['’]ts?|donts?|no|avoid|without|stop|skip|forbidden|banned|prohibited|taboo|nie|niemals|nicht|keine?[nmrs]?|vermeiden?|ohne|verboten\p{L}*|nooit|niet|geen|vermijd(?:en)?|zonder|verboden|nunca|jamás|evit(?:a|e|ar)|sin|prohibid[ao]s?|jamais|ne|pas|aucune?|évite[rz]?|sans|interdite?s?)(?!\p{L})/iu;
-/** What the page puts before what a teammate asks its owner first, in its languages. A rule there would be asked about, so it takes the place of the whole line. */
-const asking =
-  "(?:Ask me first|Frag mich zuerst|Vraag het mij eerst|Pregúntame primero|Demandez-moi d[’']abord)";
-const asks = new RegExp(String.raw`^${asking}\s?:\s+`, "iu");
-const underFirst = new RegExp(asking, "iu");
+/** What has a teammate ask its owner first, in the words of the page. */
+const asksFirst =
+  /Ask me first|Frag mich zuerst|Vraag (?:het )?mij eerst|Pregúntame primero|Demandez-moi d[’']abord/iu;
+/** What a line starts with that tells of all behind it, in any language: at most five words and a colon. */
+const labelled = /^[^\s:：]+(?:\s+[^\s:：]+){0,4}\s?(?::[*_]*\s+|：[*_]*\s*)/u;
+/** What the page puts before how a teammate works, which tells nothing a rule could lose or turn around. */
+const manner =
+  /^[*_]*(?:How we do it|So machen wir es|Zo doen wij het|Así lo hacemos|Notre façon de faire)[*_]*\s?:[*_]*\s+/iu;
+/** Whether somebody speaks of asking, in the languages of the page. */
+const asking = /(?<!\p{L})(?:ask|frag|vraag|vragen|preg[uú]nt|demand)/iu;
 /** Whether `old` tells how to work: a line in the place of a note would count as something it knows. */
 const guides = (playbook: string, old: string) =>
   playbookParts(playbook).guides.includes(old);
@@ -331,30 +336,64 @@ const over = (playbook: string, old: string) => {
       : undefined,
   ].filter((text) => text !== undefined);
 };
-/** Whether a line may take the place of `old`: one line, as each of these looks at one, without a tab, which an answer can't bring back, nothing that others stand under, or within, which would lose what it says of them, nothing in a block of code, which is an example, and nothing under what forbids it or has it asked first, where the new line would be too, nor a part of a line that does. */
+/** A line without the mark of its list, and the label it starts with. */
+const labelIn = (text: string) => {
+  const words = text.replaceAll(marks, "").trim();
+  return {
+    words,
+    label: labelled.exec(words)?.[0] ?? asksFirst.exec(words)?.[0] ?? "",
+  };
+};
+/** Whether a line only goes on with the one above it. */
+const runsOn = (text: string) =>
+  text.trim() !== "" &&
+  !listed(text) &&
+  !heads(text.trim()) &&
+  labelIn(text).label === "";
+/** The label `old` stands behind, on its line or on the one above that runs on into it, and that whole line, or null where `old` is on another. `more` tells whether the line below still belongs to it. */
+const labelOf = (playbook: string, old: string) => {
+  const [before, after, ...others] = playbook.split(old);
+  if (before === undefined || after === undefined || others.length > 0) {
+    return { label: "", whole: null, more: false };
+  }
+  const above = before.split("\n");
+  const [rest = "", next = ""] = after.split("\n");
+  const own = `${above.pop()}${old}${rest}`;
+  const start = [...above, own].findLast((text) => !runsOn(text)) ?? "";
+  const { words, label } = labelIn(heads(start.trim()) ? "" : start);
+  return { label, whole: start === own ? words : null, more: runsOn(next) };
+};
+const plain = (text: string) =>
+  text.replaceAll(/[*_]/gu, "").trim().toLowerCase();
+/** Whether `rule` leaves what `old` stands behind as it is. A part of such a line, or one it runs on into, never gives way, as its owner wouldn't see the label. The label goes only with all behind it, and only where somebody `spoke` of asking: "When it is about money." can't be told from a rule that says what to do. */
+const keepsLabel = (
+  playbook: string,
+  { rule, replaces }: { rule: string; replaces: string },
+  spoke: boolean
+) => {
+  const { label, whole, more } = labelOf(playbook, replaces);
+  return (
+    label === "" ||
+    manner.test(label) ||
+    (whole === replaces &&
+      (plain(rule).startsWith(plain(label)) || (spoke && !more)))
+  );
+};
+/** Whether a line may take the place of `old`: one line, as each of these looks at one, without a tab, which an answer can't bring back, nothing that others stand under, or within, which would lose what it says of them, nothing in a block of code, which is an example, and nothing under what forbids it or has it asked first, where the new line would be too. */
 const givesWay = (playbook: string, old: string) =>
   /^\P{Cc}*\p{L}\P{Cc}*$/u.test(old) &&
   !heads(old) &&
   !flat(playbook).some(({ line: text, code }) => code && text.includes(old)) &&
   guides(playbook, old) &&
   !over(playbook, old).some(
-    (above) => forbids.test(above) || underFirst.test(above)
-  ) &&
-  !playbook.split("\n").some((text) => {
-    const whole = text.replaceAll(marks, "").trim();
-    return whole !== old && whole.includes(old) && asks.test(whole);
-  });
+    (above) => forbids.test(above) || asksFirst.test(above)
+  );
 
-/** What a rule says where nobody has to be asked any more, in the same languages. */
-const unasked =
-  /(?<!\p{L})(?:without asking (?:me|first)|(?:ohne|zonder|sans)(?:\s+\p{L}+){1,4}\s+(?:zu fragen|te vragen|demander)|sin (?:preguntarme|preguntar (?:antes|primero)))(?!\p{L})/iu;
-/** Whether `rule` would take what `old` has asked first away without a word about asking. "When it is about money or a refund." can't be told from a rule that says what to do, so only one that itself says when to ask, or not to, takes that place. */
-const loose = (rule: string, old: string) =>
-  underFirst.test(old) && !underFirst.test(rule) && !unasked.test(rule);
 /** `playbook` with that line in it, or null where the line can't stand where it would. */
 const fitted = (
   playbook: string,
-  { rule, replaces }: Lesson
+  { rule, replaces }: Lesson,
+  spoke: boolean
 ): string | null => {
   // Nothing that takes in what stands below. Nor what the rest says too, as neither could be told from the other to take it back.
   if (
@@ -362,7 +401,7 @@ const fitted = (
     /^(?:`{3}|~{3})/u.test(rule) ||
     (replaces !== null &&
       (!givesWay(playbook, replaces) ||
-        loose(rule, replaces) ||
+        !keepsLabel(playbook, { rule, replaces }, spoke) ||
         holds(playbook.replace(replaces, "\n"), rule)))
   ) {
     return null;
@@ -374,20 +413,6 @@ const fitted = (
     unlearned(next, { rule, replaces }) !== null
     ? next
     : null;
-};
-/** What the page puts before how a teammate works, in its languages. */
-const manner =
-  /^(?:How we do it|So machen wir es|Zo doen wij het|Así lo hacemos|Notre façon de faire)\s?:\s+/iu;
-/** That label, where all behind it is `old`, so that its owner sees whether it stays. Behind any other ("Leave out: ") a rule could come to say the opposite. */
-const labelOf = (playbook: string, old: string) => {
-  const [before = "", , more] = playbook.split(old);
-  const label = before
-    .slice(before.lastIndexOf("\n") + 1)
-    .replaceAll(marks, "");
-  return more === undefined &&
-    [manner, asks].some((each) => label.replace(each, "") === "")
-    ? label
-    : "";
 };
 /** The line `answer` gives, or null where it isn't one to ask an owner about. */
 export const lineOf = (
@@ -409,22 +434,27 @@ export const lineOf = (
 ): Lesson | null => {
   // As the owner's answer will give it back, and without the mark of its list, which stays.
   const place = cleanTeammateText(old?.replaceAll(marks, "") ?? "");
-  const label = labelOf(playbook, place);
+  const { label, whole } = labelOf(playbook, place);
+  // The line with its label, where all behind that is meant: its owner sees whether it stays.
+  const shown = whole === `${label}${place}` ? whole : place;
   const says = said?.trim().replaceAll(marks, "") ?? "";
   const parsed = line.safeParse(
-    manner.test(label) ? `${label}${says.replace(manner, "")}` : says
+    manner.test(label) && shown === whole
+      ? `${label}${says.replace(manner, "")}`
+      : says
   );
   if (!parsed.success) {
     return null;
   }
   const { data: rule } = parsed;
-  const replaces = old === null ? null : `${label}${place}`;
+  const replaces = old === null ? null : shown;
   const words = wordsIn(rule);
   const rests = [...new Set(from)].flatMap(
     (index) => corrections[index - 1] ?? []
   );
   const same = (other: string) => spaced(wordsIn(other)) === spaced(words);
-  return fitted(playbook, { rule, replaces }) === null ||
+  const spoke = rests.some(({ typed }) => asking.test(typed.join("\n")));
+  return fitted(playbook, { rule, replaces }, spoke) === null ||
     // Asked for in words once, or done twice, to two people.
     !(rests.some(({ typed }) => typed.length > 0) || rests.length > 1) ||
     words.some((word) => names.has(word)) ||
