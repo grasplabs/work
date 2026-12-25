@@ -266,6 +266,11 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   if (reasons.includes("changed")) {
     notes.push(t`Something changed since this was written. Redraft it first.`);
   }
+  if (reasons.includes("playbook")) {
+    notes.push(
+      t`How ${name} works changed since this was written. Redraft it first.`
+    );
+  }
   // Of a quote's prices, what is in doubt is said above.
   if (reasons.includes("conflict") && failure !== "prices") {
     notes.push(t`Two sources disagree. Check which one is right.`);
@@ -894,30 +899,35 @@ const Finish = ({
 
 /** Has it written again: at once where there is nothing to say about it, else asked what should change. */
 const Again = ({
-  card: { failure, body },
+  card,
   doing: { busy, redraft },
   onChange,
 }: {
   card: DraftCard;
   doing: Doing;
   onChange: () => void;
-}) => (
-  <Button
-    disabled={busy}
-    focusableWhenDisabled
-    onClick={() => {
-      if (failure === "writing" || body === null) {
-        void redraft({});
-      } else {
-        onChange();
-      }
-    }}
-    size="sm"
-    variant={failure === "writing" ? "default" : "ghost"}
-  >
-    {failure === "writing" ? <Trans>Try again</Trans> : <Trans>Redraft</Trans>}
-  </Button>
-);
+}) => {
+  const failed = card.failure === "writing";
+  // Nothing else can be done with it before; what somebody copied isn't replaced unasked.
+  const first = failed || (card.copied === null && isOutdated(card));
+  return (
+    <Button
+      disabled={busy}
+      focusableWhenDisabled
+      onClick={() => {
+        if (first || card.body === null) {
+          void redraft({});
+        } else {
+          onChange();
+        }
+      }}
+      size="sm"
+      variant={first ? "default" : "ghost"}
+    >
+      {failed ? <Trans>Try again</Trans> : <Trans>Redraft</Trans>}
+    </Button>
+  );
+};
 
 /** Puts it away unused: in words where there is room for them, by its mark on a phone. */
 const Dismiss = ({ doing: { busy, settle } }: { doing: Doing }) => {
@@ -1120,7 +1130,10 @@ const Answers = ({
               }}
               size="sm"
               variant={
-                usedFirst || pricesFirst || mailing !== undefined
+                usedFirst ||
+                pricesFirst ||
+                mailing !== undefined ||
+                isOutdated(card)
                   ? "outline"
                   : "default"
               }

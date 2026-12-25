@@ -384,13 +384,15 @@ describe("a line a correction teaches", () => {
     const by = await asks(api, key, { to: "by@example.com" });
     await notShort();
     const taken = await outcome(copyOut(api, by));
+    const { reasons } = await api.draft(by);
     const still = await outcome(copyOut(api, before));
     // Its words are those it was written by again, with a line added.
     await noHi();
     await teach("c@example.com", late);
 
-    expect({ taken, still }).toStrictEqual({
+    expect({ taken, why: reasons[0], still }).toStrictEqual({
       taken: "teammate.conflict",
+      why: "playbook",
       still: "ok",
     });
     await expect(outcome(copyOut(api, before))).resolves.toBe("ok");
