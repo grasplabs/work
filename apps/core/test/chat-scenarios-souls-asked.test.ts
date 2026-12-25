@@ -1019,6 +1019,15 @@ describe("a part of the work another Soul does", slow, () => {
       expect(refusedOf(await askedIn(ann, chatId))).toBe(1);
     }, soon);
     held.release();
+    // A Soul that is done before its call sleeps isn't heard, and the chat looks
+    // by itself after 20 seconds: a round may take that long, so each has a wait.
+    for (const asked of [6, 11, 13]) {
+      // oxlint-disable-next-line no-await-in-loop -- one round after the other
+      await vi.waitFor(async () => {
+        const came = await askedIn(ann, chatId);
+        expect(came.length).toBeGreaterThanOrEqual(asked);
+      }, soon);
+    }
     await answered(tab, "Do it all.");
     const results = await askedIn(ann, chatId);
 
