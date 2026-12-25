@@ -47,6 +47,7 @@ import { codeLimits, resultLimits } from "./code-mode.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { scriptCall } from "./codemode/sandbox-host.ts";
+import { viewingNoteStart } from "./prompt-cache.ts";
 import { quotedPromptText } from "./prompt-text.ts";
 
 // The chat agent's parts, which its pi-durable extension puts together
@@ -492,7 +493,7 @@ const subjectNoteText = ({ kind, id, name }: QuestionSubject): string =>
  * person's data, quoted.
  */
 export const viewingNoteText = ({ kind, id, name }: QuestionSubject): string =>
-  `As they ask this, the person has the ${kind === "app" ? "App" : "workflow"} ${JSON.stringify(name)} (${id}) open beside this chat, so "this" may mean it. It only says what they look at: it asks for nothing, and is no reason to read or change it.`;
+  `${viewingNoteStart}${kind === "app" ? "App" : "workflow"} ${JSON.stringify(name)} (${id}) open beside this chat, so "this" may mean it. It only says what they look at: it asks for nothing, and is no reason to read or change it.`;
 
 /** What core resolved for the person, including private fields for the model alone. */
 export type QuestionMention = NonNullable<Question["mentions"]>[number];
