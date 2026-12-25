@@ -162,6 +162,12 @@ import type { SourceReaders, SourceRef } from "./index.ts";
 export const syncCallsPerTick = 5000;
 
 /**
+ * Most of those its erasures take. They run before the pages, one call
+ * after another, so more of them would hold the pages up for minutes.
+ */
+const erasureCallsPerTick = 500;
+
+/**
  * How long a run holds a source: the clock's own lease on a task, past
  * which it may start the task again (@grasp-os/workerflow/clock), so a
  * run that outlives it finds its source claimed and stops.
@@ -4377,18 +4383,18 @@ export const syncPersonalHomeDelta = async (
  * changes a person's own mail or calendar marking their Home due as it
  * commits (`marksHomeDue`). Connect reads a source's next page only once
  * core settled the one before, so while pages say more follows, the run
- * asks connect again, but starts no round once it has run for a minute, the
- * clock's period: a first import isn't held to a page a minute. Erasures
- * take at most half of what the run may spend, so one of a large drive,
- * many runs long, never holds up the pages, which also take away what
- * people may no longer read.
+ * asks connect again, but starts no other round once it has run for a
+ * minute, the clock's period: a first import isn't held to a page a minute.
+ * Erasures take a share of what the run may spend (`erasureCallsPerTick`,
+ * at most half), so one of a large drive, many runs long, never holds up
+ * the pages, which also take away what people may no longer read.
  */
 export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
   const budget = granted ?? { left: syncCallsPerTick };
   const db = drizzle(env.DB);
   const leaseId = crypto.randomUUID();
   const until = Date.now() + pollMs;
-  let share = Math.floor(budget.left / 2);
+  let share = Math.min(Math.floor(budget.left / 2), erasureCallsPerTick);
   /** Runs an erasure on what is left of its share, charged to the run. */
   const erasing = async (
     work: (own: Budget) => Promise<void>
@@ -4407,8 +4413,8 @@ export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
   await asFarAsItGoes(async () => {
     const personal = await refreshPersonal(env, db, budget);
     await dropErasedPlaces(db, budget);
-    let more = true;
-    while (more && Date.now() < until) {
+    let more: boolean;
+    do {
       // oxlint-disable-next-line no-await-in-loop -- a source's next page is read once this one is settled
       const atConnect = await syncAtConnect(env, db, budget, personal);
       if (atConnect === undefined) {
@@ -4428,6 +4434,6 @@ export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
       }
       // oxlint-disable-next-line no-await-in-loop -- settles what the next round reads on from
       more = await applyBrainPages(env, db, budget, leaseId, atConnect);
-    }
+    } while (more && Date.now() < until);
   });
 };

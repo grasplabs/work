@@ -173,4 +173,16 @@ describe("applying OneDrive pages", setUpTime, () => {
     await run(box);
     expect(box.acks.done).toHaveLength(3);
   });
+
+  it("applies the pages of a run that began with a minute of other work", async () => {
+    const owner = await signedInApi(idp, "user");
+    const { box, offer } = await oneDrivePages(owner);
+    offer([{ id: "memo", text: markerOf() }]);
+    box.afterNextListing(async () => {
+      vi.setSystemTime(Date.now() + pollMs + 1);
+      await Promise.resolve();
+    });
+    await run(box);
+    expect(box.acks.done).toHaveLength(1);
+  });
 });
