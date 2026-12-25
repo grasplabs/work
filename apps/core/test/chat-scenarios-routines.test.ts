@@ -501,6 +501,84 @@ describe("a routine", slow, () => {
     });
   });
 
+  it("asks a question once when its alarm tries it again while a press still asks it", async () => {
+    const ann = await member(idp);
+    await fakeProvider(says("Two new orders."), says("Asked twice."));
+    const { chats, id } = await routineOf(ann);
+    const claimed = async () =>
+      await runInDurableObject(
+        own(ann),
+        (_instance, state) =>
+          drizzle(state.storage).select().from(routines).get()?.claim ?? null
+      );
+
+    const running = ann.api.teammates.routines.run({ id });
+    const seen = await vi.waitFor(
+      async () => {
+        const claim = await claimed();
+        expect(claim).not.toBeNull();
+        return claim;
+      },
+      { timeout: 10_000, interval: 1 }
+    );
+    await own(ann).askRoutines(Date.now() + 2 * minute);
+    const ran = await running;
+    const tab = await openTab(ann.api.chats, ran ?? "");
+    await settled(tab);
+    const home = await homeOf(ann);
+    const all = await chats();
+
+    expect({
+      ran,
+      claim: await claimed(),
+      home: home.map(({ state }) => state),
+      chats: all.map((chat) => chat.id),
+      shown: tab.shown().map(({ text }) => text),
+    }).toStrictEqual({
+      ran: seen?.chatId,
+      claim: null,
+      home: ["done"],
+      chats: [seen?.chatId],
+      shown: [said.task, "Two new orders."],
+    });
+    const events = await allEvents();
+    expect(
+      events.filter(
+        ({ action, target }) => action === "routine.asked" && target?.id === id
+      )
+    ).toHaveLength(1);
+  });
+
+  it("starts one more chat for each press, also while the one before still answers", async () => {
+    const ann = await member(idp);
+    const first = pausedReply(says("The first."), 3);
+    await fakeProvider(first.reply, says("The second."), says("The third."));
+    const { chats, id, list } = await routineOf(ann);
+    const { routines: anns } = ann.api.teammates;
+
+    const one = await anns.run({ id });
+    await first.reached;
+    const two = await anns.run({ id });
+    const three = await anns.run({ id });
+    await settled(await openTab(ann.api.chats, three ?? ""));
+    first.release();
+    const tab = await openTab(ann.api.chats, one ?? "");
+    await settled(tab);
+    const all = await chats();
+
+    expect({
+      apart: new Set([one, two, three]).size,
+      chats: all.length,
+      list: await list(),
+      first: tab.shown().map(({ text }) => text),
+    }).toMatchObject({
+      apart: 3,
+      chats: 3,
+      list: [{ lastChatId: three }],
+      first: [said.task, "The first."],
+    });
+  });
+
   it("asks once when its person's object lost that the chat took the question", async () => {
     const ann = await member(idp);
     const provider = await fakeProvider(says("Two new orders."));
@@ -1051,6 +1129,23 @@ describe("a routine", slow, () => {
       await own(ann).askRoutines(Date.now() + 15 * minute + 2000);
 
       expect(provider.requests).toHaveLength(before);
+    });
+
+    it("is let go once its person has it ask anew", async () => {
+      const ann = await member(idp);
+      const provider = await fakeProvider(down, says("Two new orders."));
+      const { chats, id } = await routineOf(ann);
+      await own(ann).askRoutines(Date.now() + 2 * day);
+      await cutOff(ann, 1);
+      const ran = await ann.api.teammates.routines.run({ id });
+      await expect(told(ann)).resolves.toMatchObject({ state: "done" });
+      const before = provider.requests.length;
+      await own(ann).askRoutines(Date.now() + 15 * minute + 1000);
+      const all = await chats();
+
+      expect(provider.requests).toHaveLength(before);
+      expect(all.map((chat) => chat.id)).toContain(ran);
+      expect(all).toHaveLength(2);
     });
 
     it("waits out an outage that comes long after the one before as it did that one", async () => {

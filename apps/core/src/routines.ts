@@ -622,6 +622,10 @@ export class Routines {
         key
       );
       this.#storage.transactionSync(() => {
+        // The alarm and a press may both have tried it: noted by the first.
+        if (this.#get(id)?.chatId === chatId) {
+          return;
+        }
         // It asked, also where it was switched off or removed meanwhile.
         this.#settle(id, chatId, {
           claim: null,
