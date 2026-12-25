@@ -8,6 +8,7 @@ import type {
   HomeOfferedAction,
   HomePrepared,
   HomeRecipients,
+  HomeWriter,
   NamedMail,
   PreparedCard,
   PreparedCards,
@@ -27,6 +28,7 @@ import { z } from "zod";
 
 import { ownSyncedReaderAs } from "./brain/index.ts";
 import type { OwnSyncedReader } from "./brain/index.ts";
+import type { HomeSkillCard } from "./brain/skill-selection.ts";
 import { companyDayOf } from "./company-day.ts";
 import { readCompanyEvidence, toldOf } from "./company-evidence.ts";
 import type { Evidence } from "./company-evidence.ts";
@@ -81,6 +83,7 @@ import {
   runBoundedSpokeReads,
 } from "./home-skills.ts";
 import type { HomeSkill, HomeSkills, SpokeRead } from "./home-skills.ts";
+import { soulReplyTo } from "./home-soul.ts";
 import {
   HomeSpentError,
   homeModelCall,
@@ -395,6 +398,8 @@ interface Run {
   reach: HomeReach;
   reader: OwnSyncedReader;
   routed: readonly HomeSkill[];
+  /** The person's own Souls a card was routed to. */
+  souls: readonly HomeSkillCard[];
   inputs: ToolInputs;
   /** The language the person has Grasp in, where a page has said. */
   language: PageLanguage | undefined;
@@ -718,7 +723,7 @@ const followUpLeaks = (
 
 /** The follow-ups of a draft a card may offer, each with the connection it goes through. */
 const followUpsOf = (
-  draft: HomeDraftOutput,
+  draft: Pick<HomeDraftOutput, "followUpActions">,
   material: Material,
   run: Run
 ): HomeOfferedAction[] => {
@@ -792,6 +797,18 @@ const isOffered = (
   return asked.has(hour) || asked.has(hour % 12 || 12);
 };
 
+/** A draft with nothing in it to send, ask or offer. */
+const undrafted = {
+  primaryDraft: null,
+  declineDraft: null,
+  recommendation: null,
+  options: [],
+  missingDetail: null,
+  clarifyPrompt: null,
+  proposedSlots: [],
+  followUpActions: [],
+} satisfies Partial<HomeDraftOutput>;
+
 /**
  * The draft of `material` in `raw`, or null for one that isn't the
  * skill's, that carries what isn't for who gets it (`carries`), or that
@@ -837,15 +854,9 @@ const draftOf = (
     }
     return {
       ...parsed.data,
+      ...undrafted,
       confidence: "low",
-      primaryDraft: null,
-      declineDraft: null,
-      options: [],
-      recommendation: null,
-      missingDetail: null,
       clarifyPrompt,
-      proposedSlots: [],
-      followUpActions: [],
     };
   }
   if (
@@ -862,14 +873,19 @@ const draftOf = (
 
 const pinsOf = ({ knowledge }: Material) => knowledge.map(({ pin }) => pin);
 
-/** What `raw`, the model's answer, gives the card of `material`; null for one that doesn't hold up. */
+/** A draft, what it was written from, and the Soul that wrote it, if one did, with what it used of that. */
+interface Written {
+  material: Material;
+  /** Null for one that doesn't hold up. The card has its title and summary already. */
+  draft: Omit<HomeDraftOutput, "cardType" | "summary" | "title"> | null;
+  soul?: { writer: HomeWriter; cited: Evidence[] };
+}
+
+/** What the card of `written` is given; null without a draft. */
 const preparedOf = async (
-  material: Material,
-  raw: z.output<typeof answerSchema>,
-  free: FreeTime,
+  { material, draft, soul }: Written,
   run: Run
 ): Promise<KeptPrepared | null> => {
-  const draft = draftOf(material, free, raw);
   if (draft === null) {
     return null;
   }
@@ -896,11 +912,12 @@ const preparedOf = async (
     sender: (latest?.own === true ? recipients?.to[0] : latest?.from) ?? null,
     sources: [
       ...new Set(
-        knowledge.map(({ title = "", text }) =>
+        (soul?.cited ?? knowledge).map(({ title = "", text }) =>
           cutText(title.trim() || text, homeBriefLimits.maxSourceTitle).trim()
         )
       ),
     ],
+    ...(soul && { writer: soul.writer }),
     followUps: followUpsOf(draft, material, run),
   };
   return {
@@ -1061,6 +1078,89 @@ const answerFor = async (
   );
 };
 
+/**
+ * The reply one of the person's own Souls writes to the card of `material`,
+ * or null where none is for it: it answers what one person outside asks.
+ * A decision, a time, a reminder and a colleague's mail stay Home's.
+ */
+const soulsDraftOf = async (
+  { env, person, reach, souls }: Run,
+  material: Material,
+  { now, timeZone }: FreeTime,
+  ahead: boolean
+): Promise<Written | null> => {
+  const { latest, external, text, related, earlier } = material;
+  const { entry } = material.card;
+  const spoke = souls.find(({ card }) =>
+    entry.consultSkills.includes(card.name)
+  );
+  // Everyone on it: answered alone, its sender would answer for the others.
+  const whom =
+    latest === null
+      ? null
+      : recipientsOf(latest, reach.own, { all: true, introduced: false });
+  const [to, ...others] = whom === null ? [] : [...whom.to, ...whom.cc];
+  if (
+    spoke?.soul === undefined ||
+    to === undefined ||
+    others.length > 0 ||
+    !external ||
+    entry.card !== "needs_reply" ||
+    entry.needsCalendar ||
+    entry.followUpOn !== undefined
+  ) {
+    return null;
+  }
+  const before = [...earlier, ...related].toSorted((a, b) => b.at - a.at);
+  const reply = await soulReplyTo(
+    env,
+    person,
+    { teammateId: spoke.soul.teammateId, generation: spoke.card.version },
+    {
+      to,
+      subject: entry.subject ?? "",
+      // What was said before stands below it, the latest first, as in any mail.
+      task: [
+        text,
+        ...before.map(
+          (mail) =>
+            `${new Date(mail.at).toISOString()}, ${mail.yours ? person.name : (mail.from ?? "")}:\n${mail.text}`
+        ),
+      ].join("\n\n"),
+      provenance: [...entry.cites.slice(0, 1), ...before].map(({ key }) => key),
+    },
+    { day: companyDayOf(now, timeZone), ahead }
+  );
+  if (reply === null) {
+    return null;
+  }
+  const { notes, reasons } = reply;
+  const sure =
+    reply.missing === null && notes.length === 0 && reasons.length === 0;
+  return {
+    soul: {
+      writer: { ...spoke.soul, notes, reasons },
+      cited: reply.cited,
+    },
+    material: { ...material, knowledge: reply.evidence, spokes: [] },
+    draft: {
+      ...undrafted,
+      confidence: sure ? "high" : "medium",
+      whyContext: null,
+      primaryDraft: {
+        mode: "reply",
+        // It signs nothing: who sends it does, as Home's own draft.
+        body: `${reply.body}\n\n${person.name.split(" ")[0]}`,
+        moveIntroducerToBcc: false,
+      },
+      missingDetail:
+        reply.missing === null
+          ? null
+          : cutText(reply.missing, homeSkillLimits.summary),
+    },
+  };
+};
+
 /** Prepares `cards`, at most three (`maxPrepared`), side by side. */
 const draftCards = async (
   env: Env,
@@ -1089,7 +1189,13 @@ const draftCards = async (
       cards.flatMap(({ entry }) => routedSpokesOf(suite, entry.consultSkills))
     ),
   ];
-  const routed = await readRoutedSpokes(env, reach.authority, held, consulted);
+  const souls = consulted.filter(({ soul }) => soul !== undefined);
+  const routed = await readRoutedSpokes(
+    env,
+    reach.authority,
+    held,
+    consulted.filter(({ soul }) => soul === undefined)
+  );
   const named = new Set(
     routed.flatMap(({ home }) => [...home.readTools, ...home.writeTools])
   );
@@ -1105,6 +1211,7 @@ const draftCards = async (
     reach,
     reader,
     routed,
+    souls,
     inputs,
     language,
   };
@@ -1122,8 +1229,21 @@ const draftCards = async (
   const unreachable = unreachableAmong(cards, all);
   const answers = await Promise.allSettled(
     materials.map(
-      async (material) =>
-        await answerFor(run, { ...suite, draftSkill }, material, free, ahead)
+      async (material): Promise<Written> =>
+        (await soulsDraftOf(run, material, free, ahead)) ?? {
+          material,
+          draft: draftOf(
+            material,
+            free,
+            await answerFor(
+              run,
+              { ...suite, draftSkill },
+              material,
+              free,
+              ahead
+            )
+          ),
+        }
     )
   );
   const made: Drafted["made"] = {};
@@ -1133,7 +1253,7 @@ const draftCards = async (
     const { key } = material.card.entry;
     if (answer?.status === "fulfilled") {
       // oxlint-disable-next-line no-await-in-loop -- hashes alone, three at most
-      const prepared = await preparedOf(material, answer.value, free, run);
+      const prepared = await preparedOf(answer.value, run);
       if (prepared !== null) {
         made[key] = prepared;
       }

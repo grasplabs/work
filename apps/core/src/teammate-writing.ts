@@ -871,16 +871,17 @@ export const writeDraft = async (env: Env, work: Writing) => {
     signal: work.signal,
   } as const;
   const asked = JSON.stringify(input);
-  const { output: first } = await models(env).call({
+  const { output: first, cost } = await models(env).call({
     ...request,
     input: asked,
     timeoutMs: 120_000,
   });
+  let spent = cost;
   const { output, notes } = await grounded({
     first,
     given: givenIn(work, evidence, found, input.context),
-    ask: async (wrong) =>
-      await models(env).call({
+    ask: async (wrong) => {
+      const again = await models(env).call({
         ...request,
         messages: [
           { role: "user", content: asked },
@@ -889,7 +890,10 @@ export const writeDraft = async (env: Env, work: Writing) => {
         ],
         askAgain: false,
         timeoutMs: 60_000,
-      }),
+      });
+      spent += again.cost;
+      return again;
+    },
   });
   // The answer is paid for, so it outlives a moment in which nobody can say.
   // Whatever stopped a second one: evidence that is gone stops the first too.
@@ -962,5 +966,12 @@ export const writeDraft = async (env: Env, work: Writing) => {
     }),
     ...given,
   };
-  return { proof, reasons, sources: previews(from, proof) };
+  return {
+    proof,
+    reasons,
+    sources: previews(from, proof),
+    evidence,
+    /** In US dollars. */
+    cost: spent,
+  };
 };
