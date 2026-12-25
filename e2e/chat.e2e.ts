@@ -842,6 +842,14 @@ test("a reader scrolls from either margin and the question rail while the chat c
   // starts clear of it, though a long title spans the column.
   await page.setViewportSize({ width: 390, height: 840 });
   await expect(rail).toBeHidden();
+  // The room over that question glides to its height there, and the log
+  // moves with it until it is there.
+  await expect
+    .poll(
+      async () =>
+        await log.evaluate((el) => el.getAnimations({ subtree: true }).length)
+    )
+    .toBe(0);
   const header = page.locator('[data-slot="chat-page"] header');
   await page.mouse.move(195, 400);
   await page.mouse.wheel(0, -10_000);

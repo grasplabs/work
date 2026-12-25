@@ -15,6 +15,7 @@ import type {
   ConnectorContractAction,
   NativeOperation,
 } from "@grasp-os/shared/connect";
+import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -207,12 +208,21 @@ const outlineKeys: ReadonlySet<string> = new Set([
   "additionalProperties",
   "anyOf",
   "oneOf",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "maxLength",
+  "minItems",
+  "maxItems",
+  "format",
 ]);
 
 /**
  * What a search shows of an input schema (core's tool-search.ts): its
- * types `levels` schemas deep, without descriptions or anything else, so
- * a connector of thousands of tools hands each search a small answer.
+ * types and limits `levels` schemas deep, without descriptions or
+ * anything else, so a connector of thousands of tools hands each search a
+ * small answer.
  */
 const outlineOf = (schema: unknown, levels: number): unknown => {
   if (!isRecord(schema)) {
@@ -241,6 +251,19 @@ const outlineOf = (schema: unknown, levels: number): unknown => {
     }
   }
   return outlined;
+};
+
+/**
+ * `input` without the place for a workflow's run files (`toolContractOf`):
+ * whoever reads a tool here has none to name.
+ */
+const withoutFiles = (input: Record<string, unknown>) => {
+  const { [attachmentsProperty]: _files, ...properties } = isRecord(
+    input.properties
+  )
+    ? input.properties
+    : {};
+  return { ...input, properties };
 };
 
 /**
@@ -273,10 +296,11 @@ const describedTools = async (
     return [];
   }
   return Object.entries(manifest.actions).map(
-    ([name, { description, contract }]) => ({
+    ([name, { description, contract, takesFiles }]) => ({
       name,
       description,
-      input: contract.input,
+      input:
+        takesFiles === true ? withoutFiles(contract.input) : contract.input,
       output: contract.output,
     })
   );

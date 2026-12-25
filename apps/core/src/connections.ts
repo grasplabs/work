@@ -107,7 +107,7 @@ import {
   sharedFor,
 } from "./connection-audiences.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { adminReaches } from "./console-signed.ts";
 import {
   accounts,
@@ -324,7 +324,7 @@ const eraseCapturesSoon = async (
   connectionId: string
 ): Promise<void> => {
   try {
-    const [owner] = await connectionOwnersOf(env, [connectionId]);
+    const [owner] = await connectionAccessOf(env, [connectionId]);
     if (owner !== undefined && mayHoldCapturesOf(owner, person.userId)) {
       await eraseCaptures(env, person.userId, connectionId);
     }
@@ -1197,7 +1197,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   async disconnect(connectionId: string): Promise<{ revoked: boolean }> {
     const person = await this.#person();
     // Whose it is, read before connect stops it (it keeps its owner).
-    const [owner] = await connectionOwnersOf(this.#env, [connectionId]);
+    const [owner] = await connectionAccessOf(this.#env, [connectionId]);
     // A revocation never waits on the Brain: connect stops it first, and
     // what the Brain kept through it goes in the background
     // (`eraseCapturesSoon`), so a slow store never holds the answer up.
