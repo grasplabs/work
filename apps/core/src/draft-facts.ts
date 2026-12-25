@@ -493,40 +493,54 @@ const takenOffIn = (remark: string): number[] =>
         .slice(0, 1)
     );
 
-const inCents = (values: number[]) =>
+const toCents = (values: number[]) =>
   new Set(values.map((value) => Math.round(value * 100)));
 /**
  * Whether `sum` is one of `prices` so many times, two of them together or one
  * less the other, or one of `shares` of that or what it leaves. All of them
  * stand in the reply or in the mail it answers, so its reader can follow the
- * sum. Its reviewer can follow one more: an amount they took `off` themselves,
+ * sum. A price that only the pieces it cites have (`cited`) counts so many
+ * times, and beside one that does stand there: two of those alone make too
+ * many sums. With such pieces so many of one and another together count too;
+ * without, never, as in an order of ten lines many an amount is one by chance.
+ * Its reviewer can follow one more: an amount they took `off` themselves,
  * from any of `all` the company's.
  */
 const addsUp = (
   sum: number,
   {
     prices,
+    cited,
     counts,
     shares,
     all,
     off,
-  }: Record<"prices" | "counts" | "shares" | "all" | "off", number[]>
+  }: Record<"prices" | "cited" | "counts" | "shares" | "all" | "off", number[]>
 ): boolean => {
   const cents = Math.round(sum * 100);
-  const each = inCents(prices);
-  const known = inCents(all);
+  const named = toCents(prices);
+  const either = toCents([...prices, ...cited]);
+  const known = toCents(all);
   return (
-    [...inCents(off)].some((less) => known.has(cents + less)) ||
-    prices.some(
-      (price) =>
-        each.has(cents - Math.round(price * 100)) ||
-        each.has(cents + Math.round(price * 100)) ||
-        [1, ...counts].some((count) =>
-          [0, ...shares.flatMap((share) => [share, 100 - share])].some(
-            (less) =>
-              Math.round(price * count * (1 - less / 100) * 100) === cents
-          )
-        )
+    [...toCents(off)].some((less) => known.has(cents + less)) ||
+    [...either].some((price) =>
+      [1, ...counts].some((count) => {
+        const times = price * count;
+        const others = named.has(price) ? either : named;
+        return (
+          (count > 1 && times === cents) ||
+          ((count === 1 || cited.length > 0) &&
+            [cents - times, times - cents].some(
+              (other) => other !== price && others.has(other)
+            )) ||
+          (named.has(price) &&
+            shares.some((share) =>
+              [share, 100 - share].some(
+                (part) => Math.round((times * part) / 100) === cents
+              )
+            ))
+        );
+      })
     )
   );
 };
@@ -620,42 +634,81 @@ const isoOf = (
   );
 };
 
+/** Finds a day's date close behind or before any of its `names`. */
+const besideDate = (names: string) => {
+  const words = String.raw`(?:[\s,(\p{Pd}]+\p{L}+){0,4}[\s,(\p{Pd}]+`;
+  return {
+    before: new RegExp(String.raw`(?<!\p{L})${names}${words}$`, "iu"),
+    after: new RegExp(
+      String.raw`^(?:,?\s(?:de\s)?\d{4})?${words}${names}(?!\p{L})`,
+      "iu"
+    ),
+  };
+};
 /** What a reply calls the days after today, and never a morning: "am Morgen", "por la mañana". */
 const nextDays = [
   String.raw`(?<!(?:after|pasado|après|guten|goede|jeden|diesen|heute|am|la|una|esta|cada)[\s-])(?:tomorrow|morgen(?:ochtend|middag|avond)?|mañana|demain)`,
   String.raw`(?:day\safter\stomorrow|overmorgen|übermorgen|pasado\smañana|après[\s-]demain)`,
-].map((name) => {
-  const words = String.raw`(?:[\s,(\p{Pd}]+\p{L}+){0,4}[\s,(\p{Pd}]+`;
+].map(besideDate);
+/** The days of the week, Sunday first. One that has a date of its own is that day alone, not each: "Thursday 28 January". */
+const weekdays = [
+  "sunday|sonntag|zondag|domingo|dimanche",
+  "monday|montag|maandag|lunes|lundi",
+  "tuesday|dienstag|dinsdag|martes|mardi",
+  "wednesday|mittwoch|woensdag|miércoles|mercredi",
+  "thursday|donnerstag|donderdag|jueves|jeudi",
+  "friday|freitag|vrijdag|viernes|vendredi",
+  "saturday|samstag|zaterdag|sábado|samedi",
+].map((days) => {
+  const names = `(?:${days})`;
   return {
-    before: new RegExp(String.raw`(?<!\p{L})${name}${words}$`, "iu"),
-    after: new RegExp(
-      String.raw`^(?:,?\s(?:de\s)?\d{4})?${words}${name}(?!\p{L})`,
+    ...besideDate(names),
+    each: new RegExp(
+      String.raw`(?<!\p{L})${names}s?(?!\p{L}|,?\s(?:(?:den|de|el|le)\s)?(?:\d|${month}))`,
       "iu"
     ),
   };
 });
-/** The ISO days after `today` that `text` names as such beside their date: "tomorrow, Wednesday 13 January". */
+/**
+ * The ISO days after `today` that `text` names as such beside their date:
+ * "tomorrow, Wednesday 13 January", and "Thursday 14 January" where one of
+ * the `pieces` it cites says "delivered on Thursday".
+ */
 const nextDaysIn = (
   text: string,
   facts: readonly Fact[],
+  pieces: readonly string[],
   today: string
 ): string[] => {
   const read = seen(text);
-  return nextDays.flatMap(({ before, after }, at) => {
-    const next = addDays(today, at + 1);
+  return [1, 2, 3, 4, 5, 6, 7].flatMap((ahead) => {
+    const next = addDays(today, ahead);
+    const weekday = weekdays[new Date(`${next}T12:00:00Z`).getUTCDay()];
+    const names = [
+      nextDays[ahead - 1],
+      pieces.some((piece) => weekday?.each.test(seen(piece)) === true)
+        ? weekday
+        : undefined,
+    ].filter((name) => name !== undefined);
     // However often the draft says it, it is looked for once.
-    const names = new Set(
+    const dates = new Set(
       facts.flatMap(({ date, shown }) =>
-        date !== undefined && isoOf(date, today).includes(next) ? [shown] : []
+        names.length > 0 &&
+        date !== undefined &&
+        isoOf(date, today).includes(next)
+          ? [shown]
+          : []
       )
     );
-    const isCalled = [...names].some((name) =>
+    const isCalled = [...dates].some((date) =>
       read
-        .split(name)
-        .some(
-          (piece, part, { length }) =>
-            (part < length - 1 && before.test(piece)) ||
-            (part > 0 && after.test(piece))
+        .split(date)
+        .some((piece, part, { length }) =>
+          names.some(
+            ({ before, after }) =>
+              (part < length - 1 && before.test(piece)) ||
+              (part > 0 && after.test(piece))
+          )
         )
     );
     return isCalled ? [next] : [];
@@ -711,16 +764,27 @@ const unsaid = new RegExp(
   "iu"
 );
 
+/** The dates among `facts` that name their day. */
+const datesOf = (facts: readonly Fact[]): Dated[] =>
+  facts.flatMap(({ date }) => (date?.day === undefined ? [] : [date]));
 /** The days `text` names with their month: "14 days" and "2 desks" are none. */
 const daysIn = (text: string): string[] =>
   factsOf(text).flatMap(({ date }) =>
     date?.day === undefined ? [] : [`${date.day}/${date.month}`]
   );
 
+/** More amounts and days than this in one piece make it a list. */
+const listed = 10;
+
 /** What the writer of a draft was given, by whose word it is. */
 export interface Given {
   /** The company's own: its evidence, the playbook, what a person asked for and the files they added to a draft. */
   ours: readonly string[];
+  /**
+   * The pieces of it that the reply says it rests on. What follows from those
+   * can be reckoned with, though the reply doesn't name each amount or day.
+   */
+  cited?: readonly string[];
   /** What in it its reviewers said of the reply, such as "30 euros off". */
   remarks?: readonly string[];
   /** What was sent to it: the mail it answers. */
@@ -784,6 +848,7 @@ export const unfoundedIn = (
   draft: string,
   {
     ours,
+    cited = [],
     remarks = [],
     mail,
     files = [],
@@ -805,11 +870,22 @@ export const unfoundedIn = (
   const mailed = mail.flatMap(factsOf);
   const given = [...ours, ...app].flatMap(factsOf);
   const ourParts = new Set(ours.flatMap(partsIn));
+  // Not a list: with many amounts or days, any figure follows from some.
+  const pieces = cited.filter(
+    (text) =>
+      factsOf(text).filter(
+        ({ kind, date }) => kind === "money" || date !== undefined
+      ).length <= listed
+  );
   const parts = {
     prices: valuesOf(["money"], [...facts, ...mailed].filter(isOwn)),
+    cited: valuesOf(["money"], pieces.flatMap(factsOf)),
     shares: [
       ...valuesOf(["percent"], facts.filter(isOwn)),
-      ...partsIn(draft).filter((share) => ourParts.has(share)),
+      ...new Set([
+        ...partsIn(draft).filter((share) => ourParts.has(share)),
+        ...pieces.flatMap(partsIn),
+      ]),
     ],
     counts: [
       ...new Set([
@@ -834,11 +910,14 @@ export const unfoundedIn = (
   // that stands in an app alone: a customer can have typed that. Back only by
   // what the company says to be before something ("10 days ahead"), as by any
   // term there would be a day for most that a model can make up. That may be
-  // before a day of the customer's own: "your course of 15 January".
+  // before a day of the customer's own: "your course of 15 January". A day only
+  // the pieces the reply cites have counts for a term the reply names: "within
+  // 14 days of leaving, so by 7 April".
   const ourTerms = new Map(ours.flatMap((text) => [...termsIn(text)]));
   const ourTermsAhead = new Map(
     ours.flatMap((text) => [...termsIn(text, termAhead, -1)])
   );
+  const saidTerms = termsIn(draft);
   const isNamed = (said: Dated) =>
     facts.some(
       ({ date }) =>
@@ -851,20 +930,24 @@ export const unfoundedIn = (
       .flatMap(({ date }) => (date?.year === undefined ? [] : isoOf(date, "")))
       .slice(0, 1)
       .flatMap((day) => {
-        const next = nextDaysIn(draft, facts, day);
-        const namedIn = (said: Fact[]) =>
-          said.flatMap(({ date }) =>
-            date !== undefined && isNamed(date) ? isoOf(date, day) : []
-          );
+        const next = nextDaysIn(draft, facts, pieces, day);
+        const isoIn = (dates: readonly Dated[]) =>
+          dates.flatMap((date) => isoOf(date, day));
+        const namedIn = (said: readonly Fact[]) =>
+          isoIn(datesOf(said).filter(isNamed));
+        const cites = isoIn(datesOf(pieces.flatMap(factsOf)));
         const from = new Set([day, ...next, ...namedIn(given)]);
         const before = new Set(namedIn([...given, ...mailed]));
         return [
           ...next,
-          ...[...from].flatMap((start) =>
-            [...ourTerms.values()].map(({ ends: endsFrom }) => endsFrom(start))
+          ...[...ourTerms].flatMap(([key, { ends: endsFrom }]) =>
+            [
+              ...from,
+              ...(saidTerms.has(key) && !ourTermsAhead.has(key) ? cites : []),
+            ].map(endsFrom)
           ),
-          ...[...before].flatMap((start) =>
-            [...ourTermsAhead.values()].map(({ ends: began }) => began(start))
+          ...[...ourTermsAhead].flatMap(([key, { ends: began }]) =>
+            [...before, ...(saidTerms.has(key) ? cites : [])].map(began)
           ),
         ];
       })
@@ -897,10 +980,12 @@ export const unfoundedIn = (
     );
   const isSum = ({ kind, value }: Fact) =>
     kind === "money" && value !== undefined && addsUp(value, parts);
+  // A sum the reply names can be gone on from: "135 euros, half of it now, 67.50".
+  parts.prices.push(...valuesOf(["money"], facts.filter(isSum)));
   // "620 euros now and the other 620 within 30 days": the second is the first
   // again, unless the reply counts days or months by that number.
   const again = new Set(facts.filter(isSum).map(({ key }) => key));
-  for (const { said } of termsIn(draft).values()) {
+  for (const { said } of saidTerms.values()) {
     again.delete(String(said));
   }
   const whyNot = (fact: Fact): Note["why"] | null => {

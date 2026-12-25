@@ -1,17 +1,13 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
-import type { OnboardingDocument } from "./onboarding-documents.ts";
-import { interviewLocaleSchema } from "./onboarding.ts";
 
-// Where the company's documents live (GRA-370): in the onboarding's
-// documents step, the admin connects SharePoint and OneDrive, or Google
-// Drive, and picks procedures there instead of downloading and dropping
-// them. A read-only admin connection of its own, apart from the suite's
-// mail and calendars, lists the places, the folders in them and the files
-// in those, and fetches a file the admin picked; nothing else in a place
-// is read, and nothing is indexed. Core reads each picked file the way it
-// reads a dropped one (onboarding-documents.ts).
+// Where the company's documents live (GRA-370), as connect reads them: a
+// read-only admin connection to SharePoint and OneDrive, or Google Drive,
+// apart from the suite's mail and calendars, lists the places, the folders
+// in them and the files in those, and fetches one file; nothing else in a
+// place is read, and nothing is indexed. No page starts one or asks for
+// its files.
 
 /** The documents' connections, one per suite: SharePoint and OneDrive, and Google Drive. */
 export const placesProviderSchema = z.enum([
@@ -20,18 +16,10 @@ export const placesProviderSchema = z.enum([
 ]);
 export type PlacesProvider = z.infer<typeof placesProviderSchema>;
 
-/** The suites whose places are read: the ones people sign in with. */
-export const placesSuiteSchema = z.enum(["microsoft", "google"]);
-export type PlacesSuite = z.infer<typeof placesSuiteSchema>;
-
-/** Each suite's documents connection. */
-export const placesProviders: Readonly<Record<PlacesSuite, PlacesProvider>> = {
-  microsoft: "microsoft-documents",
-  google: "google-documents",
-};
-
 /** The suite a documents connection reads. */
-export const placesSuiteOf = (provider: PlacesProvider): PlacesSuite =>
+export const placesSuiteOf = (
+  provider: PlacesProvider
+): "microsoft" | "google" =>
   provider === "microsoft-documents" ? "microsoft" : "google";
 
 /** Bounds on what connect answers, so no place can bloat a read. */
@@ -93,7 +81,7 @@ export interface PlaceItemsRead {
   next: string | null;
 }
 
-/** A file fetched from a place, for core to read as a dropped one. */
+/** A file fetched from a place. */
 export interface PlaceFile {
   tenant: string;
   /** As in `PlaceItem`: the name it is shared by. */
@@ -113,25 +101,20 @@ export interface PlacesConnection {
 
 const idSchema = z.string().min(1).max(placesLimits.idLength);
 
-/** What a read of a place's folder or search names, as core and the browser ask it. */
-export const placeItemsSchema = z.strictObject({
-  place: idSchema,
-  /** Null for the place's top. */
-  folder: idSchema.nullable(),
-  /** A search of the place instead of a folder; null for none. */
-  query: z.string().trim().min(1).max(placesLimits.queryLength).nullable(),
-  cursor: z.string().min(1).max(placesLimits.cursorLength).nullable(),
-});
-export type PlaceItemsInput = z.input<typeof placeItemsSchema>;
-
 /** What core asks connect to list. */
 export const placesReadRequestSchema = z.strictObject({
   connectionId: z.string().min(1).max(128),
 });
 
 /** What core asks connect to read of a place. */
-export const placeItemsRequestSchema = placeItemsSchema.extend({
+export const placeItemsRequestSchema = z.strictObject({
   connectionId: z.string().min(1).max(128),
+  place: idSchema,
+  /** Null for the place's top. */
+  folder: idSchema.nullable(),
+  /** A search of the place instead of a folder; null for none. */
+  query: z.string().trim().min(1).max(placesLimits.queryLength).nullable(),
+  cursor: z.string().min(1).max(placesLimits.cursorLength).nullable(),
 });
 export type PlaceItemsRequest = z.input<typeof placeItemsRequestSchema>;
 
@@ -143,47 +126,9 @@ export const placeFileRequestSchema = z.strictObject({
 });
 export type PlaceFileRequest = z.input<typeof placeFileRequestSchema>;
 
-/** A file the admin picked, to share as a document. */
-export const sharePlaceFileSchema = z.strictObject({
-  locale: interviewLocaleSchema,
-  place: idSchema,
-  item: idSchema,
-});
-export type SharePlaceFileInput = z.input<typeof sharePlaceFileSchema>;
-
-/** The documents connection of the onboarding, as its admin sees it. */
-export interface OnboardingPlaces {
-  suite: PlacesSuite;
-  /** Needs reconnecting: its grant ran out, or now grants other access. */
-  status: "active" | "needs_reauth";
-}
-
-/** Where the documents live, for the client's admin. */
-export interface OnboardingPlacesApi {
-  /** The documents connection; null before one is connected. */
-  documentPlaces: () => Promise<OnboardingPlaces | null>;
-  /**
-   * Starts connecting the places of `suite`: where to send the browser,
-   * which comes back to `returnTo` once the admin consented.
-   */
-  connectDocumentPlaces: (
-    suite: PlacesSuite,
-    returnTo: string
-  ) => Promise<{ url: string }>;
-  /** The places the connection reaches. */
-  listDocumentPlaces: () => Promise<DocumentPlace[]>;
-  /** A folder of a place, or a search of it, a page at a time. */
-  placeItems: (
-    input: PlaceItemsInput
-  ) => Promise<{ items: PlaceItem[]; next: string | null }>;
-  /** Fetches a file the admin picked, on the record, and shares it as a dropped one is. */
-  sharePlaceFile: (input: SharePlaceFileInput) => Promise<OnboardingDocument>;
-}
-
 /** Why a place couldn't be read. */
 export const placeErrors = defineErrorFamily({
   "place.not_found": "This connection no longer exists. Reload the page.",
-  "place.not_connected": "Nothing to pick documents from is connected yet.",
   "place.inactive":
     "This connection stopped working and needs to be connected again.",
   "place.no_item": "This folder or file is no longer there.",
@@ -194,7 +139,5 @@ export const placeErrors = defineErrorFamily({
     "The service is limiting how often Grasp can read it. Try again in a few minutes.",
   "place.provider_failed":
     "The service didn't respond. Try again in a few minutes.",
-  "place.other_tenant":
-    "These files aren't in the account your company signs in to Grasp with.",
   "place.invalid": "That isn't a valid request for a place.",
 });

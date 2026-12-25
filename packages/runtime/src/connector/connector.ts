@@ -283,8 +283,8 @@ export {
   fromBase64,
   maxContentBytes,
   maxReadBytes,
-  toBase64,
 } from "./content.ts";
+export { toBase64 } from "@grasp-os/shared/encoding";
 export { http, httpProblem } from "./http.ts";
 export { httpServer } from "./http-server.ts";
 export type { HttpCall } from "./http-server.ts";
