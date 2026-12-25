@@ -5,7 +5,7 @@ import { forgetStoredUnder } from "../stored.ts";
 // person typed (`storeOverStills`), and go when the person signs out.
 
 /** Every still's key begins with it; another number once heads are drawn otherwise. */
-const prefix = "grasp-soul-head-1:";
+const prefix = "grasp-soul-head-2:";
 const known = new Map<string, string>();
 
 /** Forgets those in the browser's storage. */

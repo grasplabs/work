@@ -291,6 +291,7 @@ const googleWorkspace = {
   Calendar: [
     "calendar.calendars.events.list",
     "calendar.calendars.primary.events.list",
+    "calendar.calendars.primary.events.get",
     "calendar.calendars.events.get",
     "calendar.calendars.events.create",
   ],

@@ -8,12 +8,14 @@ import type {
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 
 import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
 import { brainRecords } from "../db/core/schema.ts";
 import { retriedBatch } from "../db/d1.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
 import {
   recordSourceId,
   settleRecordProjections,
@@ -133,11 +135,13 @@ const previewOf = (
  * by what stays of it, and audited by its key alone, only when it was
  * still there to take. The same guard makes it safe to retry a batch
  * whose reply was lost, even if the clock took the record meanwhile.
+ * Only while `holds`, for who asks.
  */
 const takeOut = async (
   env: Env,
   actor: AuditActor,
-  going: readonly Going[]
+  going: readonly Going[],
+  holds?: SQL
 ): Promise<void> => {
   const db = drizzle(env.DB);
   const forgottenAt = new Date();
@@ -148,7 +152,11 @@ const takeOut = async (
         .update(brainRecords)
         .set({ body: forgottenBodyOf(record), forgottenAt, ...withdraw })
         .where(
-          and(eq(brainRecords.id, record.id), isNull(brainRecords.forgottenAt))
+          and(
+            eq(brainRecords.id, record.id),
+            isNull(brainRecords.forgottenAt),
+            holds
+          )
         ),
       outboxedIfChanged(db, {
         actor,
@@ -166,7 +174,8 @@ const takeOut = async (
                 and(
                   inArray(brainRecords.type, ["statement", "tool", "team"]),
                   eq(recordSourceId, record.id),
-                  isNull(brainRecords.forgottenAt)
+                  isNull(brainRecords.forgottenAt),
+                  holds
                 )
               ),
           ]
@@ -239,12 +248,15 @@ export const forget = async (
     input
   );
   const actor = actorOf(person);
+  const admin = stillAdminSql(env, person);
   const source = await sourceOf(env, target);
   if (source !== null) {
-    await takeOut(env, actor, [source]);
+    await takeOut(env, actor, [source], admin);
   }
   const statements = await statementsOf(env, target);
-  await takeOut(env, actor, statements);
+  await takeOut(env, actor, statements, admin);
+  // Demoted meanwhile, what was left stays: refused, not told it all went.
+  await requireStillAdmin(env, person);
   await settleRecordProjections(env, "erase");
   return previewOf(source, statements);
 };

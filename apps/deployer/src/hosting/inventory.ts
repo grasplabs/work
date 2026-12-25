@@ -10,10 +10,6 @@
  * by name and owner, and no resource is adopted because its name happens
  * to match. Rendering maps a release's bindings onto one client's
  * inventory, and refuses anything it can't map, before any upload.
- *
- * This is the target model, alongside the account-per-client deploy path
- * (src/deploy/), which doesn't read it yet: the real-account qualification
- * comes first.
  */
 import type { InventoryErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 import { packageBuilderService } from "@grasp-os/shared/gateway";
@@ -471,16 +467,7 @@ export const recordProviderId = async (
   if (row?.providerId === providerId) {
     return;
   }
-  if (
-    held !== undefined &&
-    !(await holdsClient(
-      db,
-      held.clientId,
-      held.runId,
-      held.attempt,
-      held.attemptKey
-    ))
-  ) {
+  if (held !== undefined && !(await holdsClient(db, held))) {
     throw new InventoryError(
       "runner_replaced",
       `${held.runId} no longer holds ${clientId}`

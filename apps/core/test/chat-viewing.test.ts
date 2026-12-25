@@ -2,9 +2,11 @@ import type { ChatUpdate } from "@grasp-os/shared/chat";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import {
   chatObjectOf,
+  codeStep,
   model,
   pausedReply,
   personalChatsOf,
@@ -99,6 +101,38 @@ const twoApps = async () => {
   return { builder, desk, ledger, stub, chat, ask, told, kept };
 };
 
+const blockSchema = z.looseObject({ cache_control: z.unknown().optional() });
+
+const cachedSchema = z.object({
+  tools: z.array(blockSchema),
+  system: z.array(blockSchema),
+  messages: z.array(
+    z.object({
+      role: z.string(),
+      content: z.union([z.string(), z.array(blockSchema)]),
+    })
+  ),
+});
+
+/** What each cache breakpoint of a request to Anthropic has it keep: all that is sent up to there. */
+const keptBy = (sent: SentRequest | undefined): string[] => {
+  const { tools, system, messages } = cachedSchema.parse(sent?.body);
+  let before = "";
+  return [
+    ...tools,
+    ...system,
+    ...messages.flatMap(({ role, content }): z.infer<typeof blockSchema>[] =>
+      typeof content === "string"
+        ? [{ role, content }]
+        : content.map((block) => ({ role, ...block }))
+    ),
+  ].flatMap((block) => {
+    const { cache_control: breakpoint, ...rest } = blockSchema.parse(block);
+    before += JSON.stringify(rest);
+    return breakpoint === undefined ? [] : [before];
+  });
+};
+
 describe("what a person has open as they ask", { timeout: 120_000 }, () => {
   it("is told with that question alone, after all that is sent before it, and kept nowhere once it is answered", async () => {
     const { builder, desk, ledger, chat, ask, told, kept } = await twoApps();
@@ -133,6 +167,39 @@ describe("what a person has open as they ask", { timeout: 120_000 }, () => {
       afterFirst: 0,
       after: 0,
       about: null,
+    });
+  });
+
+  it("leaves what came before the last question cached for the next one's, within the breakpoints a request may have", async () => {
+    const { builder, desk, chat, ask } = await twoApps();
+    const provider = await answeringProvider(({ length }) =>
+      length === 2 ? codeStep("return 1;") : says("Noted.")
+    );
+    // The second question's turn takes a step, the others none.
+    const asked = ["What is this?", "And who uses it?", "And since when?"];
+    for (const text of asked) {
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await ask(text, app(desk));
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await idle(builder, chat.id);
+    }
+    const requests = provider.requests.map((sent) => keptBy(sent));
+    const earlier = new Set<string>();
+    /** The questions in the longest part each request sends that one before it had kept. */
+    const read = requests.map((ends) => {
+      const found = ends.findLast((end) => earlier.has(end)) ?? "";
+      for (const end of ends) {
+        earlier.add(end);
+      }
+      return asked.filter((text) => found.includes(text));
+    });
+
+    expect({
+      read,
+      most: Math.max(...requests.map(({ length }) => length)),
+    }).toStrictEqual({
+      read: [[], asked.slice(0, 1), asked.slice(0, 2), asked.slice(0, 2)],
+      most: 4,
     });
   });
 

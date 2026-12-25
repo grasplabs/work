@@ -145,11 +145,6 @@ export interface Live {
    * said in the room goes on, but nothing of it is played.
    */
   hush: (hushed: boolean) => void;
-  /**
-   * Their words as our own ear's live line sends them while they talk: no longer shown (the
-   * agent's own words for their turn are), only taken as a sign they are still talking.
-   */
-  overheard: (text: string, settled: boolean) => void;
   /** How loud he is, 0 to 1, as the conversation plays him now. */
   levels: () => { his: number };
   /** Ends the conversation; again does nothing. */
@@ -431,10 +426,8 @@ export const joinAgent = async (
   let fail: (() => void) | null = null;
   /**
    * The agent's own words for their turn so far, while they talk (its `tentative_user_transcript`):
-   * the same ear that writes their turn down, so the same quality. Our own live ear's words are no
-   * longer shown: they came quicker but read badly next to the words kept a moment later (Ruben,
-   * 2026-11-28: "genuinely bad" while talking, "very good" once saved). Our ear still tells the
-   * agent they are talking, so it waits for them (loop.ts `overhearLive`).
+   * the same ear that writes their turn down, so the same quality. Our own
+   * ear only tells the agent they are talking, so it waits for them (loop.ts `overhearLive`).
    */
   let tentative = "";
   /** Their turn's words so far, over the box, as the agent hears them. */
@@ -714,7 +707,7 @@ export const joinAgent = async (
           }
           keep({ from: "person", text: message });
           turns += 1;
-          // The agent's words for their turn stand in for what our ear heard of it.
+          // The agent's settled words for their turn take the place of its guess at them.
           takeUpOverheard();
           on.segment({
             id: `you-${theirs}`,
@@ -894,12 +887,6 @@ export const joinAgent = async (
       pass: join.pass,
       textOnly,
       said: () => [...said],
-      overheard: () => {
-        // Their words as our ear hears them: never shown (above), only that they are talking.
-        if (!closed) {
-          heardAt = performance.now();
-        }
-      },
       levels: () => ({ his: closed ? 0 : conversation.getOutputVolume() }),
       type: (text) => {
         if (closed || ending !== null) {
