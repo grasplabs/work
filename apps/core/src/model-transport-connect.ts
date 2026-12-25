@@ -360,7 +360,7 @@ export interface SentBy {
 
 /**
  * The URL of `path` at `target`'s provider, for a platform feature's
- * request of its own (speech, a recording written down): the host its
+ * request of its own (speech): the host its
  * project's region sends to (`platformRouteOf`). None for a provider
  * without a fixed one.
  */
@@ -370,8 +370,8 @@ const platformUrl = (target: ConnectTarget, path: string): URL | undefined => {
 };
 
 /**
- * Sends one request of a platform feature (speech, a recording written
- * down, an agent's conversation token) to `path` at `target`'s provider
+ * Sends one request of a platform feature (speech, an agent's
+ * conversation token) to `path` at `target`'s provider
  * through connect, as `sentBy` names it: the placeholder where the key
  * goes, which connect replaces with Grasp's key, and only the headers
  * given. A POST with its body, or the GET for an agent's token, with none.
@@ -432,7 +432,7 @@ export const connectSocket = async (
   env: ConnectEnv,
   target: ConnectTarget,
   pathAndQuery: string,
-  { providerRequest, endsAt, signal }: SentBy
+  { providerRequest, endsAt }: Omit<SentBy, "signal">
 ): Promise<WebSocket> => {
   const url = platformUrl(target, pathAndQuery);
   if (url === undefined) {
@@ -452,10 +452,7 @@ export const connectSocket = async (
     [aiGrantHeader]: grant,
     ...placeholderHeaders(target.provider),
   });
-  const answered = await env.CONNECT.fetch(url, {
-    headers,
-    ...(signal === undefined ? {} : { signal }),
-  });
+  const answered = await env.CONNECT.fetch(url, { headers });
   const socket = answered.webSocket;
   if (socket === null) {
     await answered.body?.cancel();

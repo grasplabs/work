@@ -12,6 +12,7 @@ import type {
 import { bestSkills, skillNameSchema } from "@grasp-os/brain/skills";
 import { brainCatalog } from "@grasp-os/runtime/brain";
 import { skillProviderSchema } from "@grasp-os/shared/connect";
+import type { HomeSoul } from "@grasp-os/shared/home-preferences";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -403,6 +404,8 @@ export const chatSkillsFor = async (
 export interface HomeSkillCard {
   card: SkillCard;
   home: HomeSkillMeta;
+  /** The person's own Soul it stands for (home-skills-resolve.ts); none for a skill. */
+  soul?: HomeSoul;
 }
 
 /**

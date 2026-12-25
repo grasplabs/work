@@ -25,7 +25,7 @@ import {
 import { releaseRun, stillHolds } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import { stopReason } from "../workflow-steps.ts";
-import { runningRelease, targetClient } from "./targets.ts";
+import { oneRelease, targetClient } from "./targets.ts";
 
 /** The code at the front of a stop's reason (`<code>: <words>`). */
 export const codeOf = (reason: string): string =>
@@ -153,7 +153,7 @@ const stillRunning = async (
     provisionOf(db, clientId),
     targetClient(db, clientId),
   ]);
-  const running = client === undefined ? null : runningRelease(client);
+  const running = client === undefined ? null : oneRelease(client.workers);
   return operation?.runId === runId &&
     databasesAtOf(operation) === running &&
     operation.error !== null &&
@@ -209,7 +209,7 @@ const alertEnd = async (
   } else {
     const client =
       restored === true ? await targetClient(db, clientId) : undefined;
-    const runs = client === undefined ? null : runningRelease(client);
+    const runs = client === undefined ? null : oneRelease(client.workers);
     await alert(db, {
       kind: "deploy_failed",
       clientId,
@@ -292,9 +292,7 @@ export const recordEnd = async (
           },
         },
     [
-      ...(gaveBack
-        ? []
-        : [releaseRun(db, clientId, runId, held?.attempt, held?.attemptKey)]),
+      ...(gaveBack ? [] : [releaseRun(db, held ?? { clientId, runId })]),
       // A release staff let deploy outside the client's window, once it's
       // done: a later deploy of it (shared secrets, a set-back) waits for
       // the window again (src/rollout/channels.ts, `deployOutsideWindow`).

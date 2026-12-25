@@ -883,21 +883,20 @@ const startRun = async (
         authorityOf(requester),
         resolved.alias,
         { args, key: coreStartKey("page", key) },
-        undefined,
-        // The binding still names the workflow the release's seal binds.
-        bindingNamesSql(requester.app, resolved.alias, workflowId),
-        undefined,
-        null,
-        // The App's files the person may read now, which its run gets
-        // copies of.
-        appStartFiles(
-          env,
-          requester.by.userId,
-          requester.app,
-          requester.release,
-          { kind: "page", agent: null }
-        ),
-        lastDecision
+        {
+          // The binding still names the workflow the release's seal binds.
+          requires: bindingNamesSql(requester.app, resolved.alias, workflowId),
+          // The App's files the person may read now, which its run gets
+          // copies of.
+          files: appStartFiles(
+            env,
+            requester.by.userId,
+            requester.app,
+            requester.release,
+            { kind: "page", agent: null }
+          ),
+          lastDecision,
+        }
       )
   );
   return {
