@@ -2817,6 +2817,7 @@ describe("teammates", () => {
     expect(made).toMatchObject([
       { name: "Mila", role: "Answer Writer", starter: "answers" },
       {
+        fromAnswers: "picked",
         key: made[0]?.key,
         outsideMail: "review",
         playbook:
@@ -2847,7 +2848,7 @@ describe("teammates", () => {
     await go("");
     await go("?view=new");
     await until(() => {
-      expect(pageText()).toContain("Mila, are you ready?");
+      expect(pageText()).toContain("One moment");
     });
     expect(pageText()).not.toContain("That didn’t work");
     await act(async () => {
@@ -2894,8 +2895,11 @@ describe("teammates", () => {
     vi.useFakeTimers();
     wantStillness();
     const core = fakeCore();
-    core.teammates.create = async ({ name }) =>
-      await Promise.resolve({ ...profile, name });
+    const made: Input<"create">[] = [];
+    core.teammates.create = async (input) => {
+      made.push(input);
+      return await Promise.resolve({ ...profile, name: input.name });
+    };
     const { address, kept } = await open(core, "?view=new");
     await say(asksName, "Mila");
     await say(
@@ -2925,6 +2929,9 @@ describe("teammates", () => {
     expect(
       localStorage.getItem(draftKeyOf(person.userId, chatId, "chat"))
     ).toContain("Good morning");
+    expect(made).toMatchObject([
+      { fromAnswers: "typed", role: "Answer my mail" },
+    ]);
   });
 
   it("takes any answer as core can keep it, keeps one half written, and begins anew where core won't have it", async () => {

@@ -425,8 +425,10 @@ describe("the native tools on by default", () => {
       classes: ["change-own", "read-own"],
       tools: [
         "google calendar.calendars.events.create",
-        // The person's own primary calendar, by Google's keyword: the read
-        // action of the Brain's calendar sync.
+        // The person's own primary calendar, by Google's keyword: one event
+        // as they see it when they open it, and the read action of the
+        // Brain's calendar sync, whose text holds the same.
+        "google calendar.calendars.primary.events.get",
         "google calendar.calendars.primary.events.list",
         "google drive.changes.list",
         // The files the person owns in their My Drive, listed: metadata

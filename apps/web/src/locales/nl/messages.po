@@ -19182,6 +19182,7 @@ msgid "One mail folder"
 msgstr "Eén e-mailmap"
 
 #: src/interview/route.tsx
+#: src/teammates/creator.tsx
 msgid "One moment"
 msgstr "Even geduld"
 
