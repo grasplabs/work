@@ -147,6 +147,20 @@ describe("what a person adds to a draft", () => {
   });
 });
 
+/** What is marked in a reply about a price, once its reviewer said `remark` of it. */
+const afterRemark = (
+  remark: string,
+  draft: string,
+  given: Partial<Given> = {}
+) =>
+  unfoundedIn(draft, {
+    ours: ["Invoice 12: 285 euros. A table is 400 euros.", remark],
+    remarks: [remark],
+    mail: ["What do I have to pay?"],
+    outside: [],
+    ...given,
+  }).map(({ shown }) => shown);
+
 describe("what in a draft stands in nothing its writer was given", () => {
   it.each(replies)(
     "lets a good reply be, and finds the one fact made up in it: %s, %s",
@@ -308,11 +322,8 @@ describe("what in a draft stands in nothing its writer was given", () => {
       ours: [],
       mail: [],
       outside: [],
-      around: [
-        "Thursday, 24 December 2026",
-        "customer@example.com",
-        "Tuesday, 5 January 2027 at 14:00",
-      ],
+      around: ["customer@example.com", "Tuesday, 5 January 2027 at 14:00"],
+      today: "Thursday, 24 December 2026",
     };
     const said = (draft: string) => unfoundedIn(draft, given);
 
@@ -396,6 +407,336 @@ describe("what in a draft stands in nothing its writer was given", () => {
         outside: [],
       })
     ).toStrictEqual([{ why: "nowhere", shown: "€23,456" }]);
+  });
+
+  // What the company allows, and the mail that names the same invoice.
+  const terms: Given = {
+    ours: [
+      "Invoice 2231: 1,240 euros. An invoice may be paid in two parts: half now and the rest within 30 days. A new top comes within five working days. A claim is answered within 2 weeks, at the latest within three months. A deposit of 30% holds a table of €900. Guarantee: 2 years. Delivered on 3 November 2026.",
+    ],
+    mail: ["I can't pay the 1,240 euros of invoice 2231 in one go."],
+    outside: [],
+    today: "Tuesday 12 January 2027",
+  };
+
+  it.each([
+    "That is 620 euros now and 620 euros within 30 days, so by 11 February if you pay the first half today.",
+    "Das sind jetzt 620 €, die Hälfte, und der Rest in 30 Tagen, also bis zum 11. Februar 2027.",
+    "Je betaalt nu de helft, € 620, en de rest binnen 30 dagen: uiterlijk 11 februari.",
+    "Paga ahora la mitad, 620 €, y el resto en 30 días, antes del 11 de febrero de 2027.",
+    "Vous payez la moitié, 620 €, puis le reste sous 30 jours, avant le 11/02/2027.",
+    // Working days, weeks, months and years, however the company counts them.
+    "Het nieuwe blad komt binnen vijf werkdagen, dus uiterlijk dinsdag 19 januari.",
+    "The new top comes within 5 working days, by January 19, 2027.",
+    "We answer within two weeks, by 26 January.",
+    "Nous répondons sous trois mois, avant le 12 avril.",
+    // From a day the reply names, and into another year.
+    "It came on 3 November with 2 years of guarantee, so until 3 November 2028.",
+    // A share of a price, and what it leaves.
+    "A deposit of 30% on the €900 is €270, which leaves €630.",
+    // The company says "in two parts" too, and the second is the first again.
+    "You can pay in two parts: 620 euros now and the other 620 within 30 days.",
+    "Sie zahlen in zwei Raten: 620 € jetzt, die anderen 620 in 30 Tagen.",
+    "U betaalt in twee termijnen: nu € 620 en de andere 620 binnen 30 dagen.",
+    "Puede pagar en dos plazos: 620 € ahora y los otros 620 en 30 días.",
+    "Vous payez en deux fois : 620 € maintenant et les autres 620 sous 30 jours.",
+    // A short reply names the day alone.
+    "Pay the other half by 11 February.",
+    "Sie zahlen den Rest bis zum 11. Februar 2027.",
+    "Het nieuwe blad is er uiterlijk dinsdag 19 januari.",
+    "It came on 3 November, so it's under guarantee until 3 November 2028.",
+    // The days after today, called that.
+    "We come tomorrow, Wednesday 13 January, or the day after tomorrow, January 14.",
+    "Wir kommen morgen früh, am Mittwoch, den 13. Januar 2027, oder übermorgen (14.01.2027).",
+    "We halen het morgen, woensdag 13 januari, op. Of op 14 januari, overmorgen.",
+    "Vamos mañana, miércoles 13 de enero de 2027, o pasado mañana, jueves 14 de enero.",
+    "Nous venons demain, mercredi 13 janvier, ou après-demain, jeudi 14 janvier.",
+    "Pay the half tomorrow, 13 January, and the rest within 30 days, by 12 February.",
+    // The guarantee, from the day it was delivered.
+    "It's under guarantee until November 2028.",
+    "Sie haben Garantie bis November 2028, genau bis zum 3. November 2028.",
+    "U hebt garantie tot november 2028.",
+    "Tiene garantía hasta noviembre de 2028.",
+    "Il est sous garantie jusqu'en novembre 2028.",
+  ])("takes for given what follows from it: %j", (draft) => {
+    expect(unfoundedIn(draft, terms)).toStrictEqual([]);
+  });
+
+  it.each([
+    // Next to right.
+    ["Pay the other half within 30 days, by 12 February.", "12 February"],
+    ["Pay the other half within 30 days, by 11 March.", "11 March"],
+    ["Half now is 640 euros.", "640 euros"],
+    // Counted as another kind of day than the company's.
+    ["It comes within five working days, by 17 January.", "17 January"],
+    ["It comes within 5 days, by 17 January.", "17 January"],
+    // Its reader can't see what it follows from.
+    ["You pay 620 euros now.", "620 euros"],
+    // Not the end of any term, or of one from a day only the company knows.
+    ["Pay the rest by 12 February.", "12 February"],
+    ["We answered by 17 November.", "17 November"],
+    // The hour isn't a share.
+    ["Come at half past nine and bring 620 euros.", "620 euros"],
+    ["You pay in three parts, 620 euros each.", "620 euros"],
+    ["Pay half now, 620 euros, and the other 640 later.", "640 later"],
+    // A sum is no number of days.
+    ["The half of 1,240 euros is 620 euros, within 620 days.", "620 days"],
+    // Not the day it is called, or not called that.
+    ["We come tomorrow, Thursday 14 January.", "14 January"],
+    ["We come the day after tomorrow, 13 January.", "13 January"],
+    ["We come on 13 January.", "13 January"],
+    ["We call tomorrow. It comes on 13 January.", "13 January"],
+    ["Wir kommen am Morgen, am 13. Januar.", "13. Januar"],
+    ["Vamos por la mañana, el 13 de enero.", "13 de enero"],
+    // Next to the end of the guarantee.
+    ["It's under guarantee until December 2028.", "December 2028"],
+    ["It's under guarantee until November 2029.", "November 2029"],
+    ["It's under guarantee until 4 November 2028.", "4 November"],
+  ])("finds what doesn't follow in %j: %s", (draft, shown) => {
+    expect(
+      unfoundedIn(draft, terms).filter((note) => note.shown === shown)
+    ).toStrictEqual([{ why: "nowhere", shown }]);
+  });
+
+  it("counts from no day of the company's that no calendar has", () => {
+    const ours = [
+      ...terms.ours,
+      "Seen on 31.12.9999, 31.02.2027 and 01/15/2026.",
+    ];
+    expect(
+      unfoundedIn(
+        "It came on 31.12.9999, 31.02.2027 or 01/15/2026: within 30 days, so by 31 March 2027.",
+        { ...terms, ours }
+      )
+    ).toStrictEqual([{ why: "nowhere", shown: "31 March" }]);
+  });
+
+  it.each([
+    // The mail's day, though the company has a 3 of its own; and one that is nobody's.
+    [
+      "Delivery takes 3 to 5 working days. Guarantee: 2 years.",
+      "It arrived on 3 November 2026, so it's under guarantee until 3 November 2028.",
+      "2028",
+    ],
+    [
+      "Delivery takes 3 to 5 working days. Returns within 30 days.",
+      "It arrived on 5 December, so you can return it until 4 January 2027.",
+      "4 January",
+    ],
+    // The company's day, in a year that isn't its own.
+    [
+      "Delivered on 3 November 2024. Guarantee: 2 years.",
+      "It arrived on 3 November 2026, so it's under guarantee until 3 November 2028.",
+      "2028",
+    ],
+    [
+      "Delivered on 3 June 2024. Guarantee: 2 years.",
+      "It arrived on 3 June, so it's under guarantee until 3 June 2029.",
+      "2029",
+    ],
+  ])(
+    "counts no term of %j from a day of somebody else's: %s",
+    (our, draft, shown) => {
+      expect(
+        unfoundedIn(draft, {
+          ...terms,
+          ours: [our],
+          mail: ["My desk arrived on 3 November 2026. Is it under guarantee?"],
+        })
+      ).toStrictEqual([{ why: "nowhere", shown }]);
+    }
+  );
+
+  it("takes no term from an order, where its customer can have typed it", () => {
+    const draft =
+      "It's under guarantee until November 2036. You can return it until 12 April 2027.";
+    const given = {
+      ...terms,
+      ours: ["Guarantee: 2 years. Returns within 14 days."],
+      app: [
+        "number: 10234, delivered: 2026-11-03, note: agreed 10 years of guarantee and 90 days to return",
+      ],
+    };
+    expect(unfoundedIn(draft, given).map(({ shown }) => shown)).toStrictEqual([
+      "12 April",
+      "November 2036",
+    ]);
+    // The day it was delivered is the order's to say.
+    expect(
+      unfoundedIn("It's under guarantee until November 2028.", given)
+    ).toStrictEqual([]);
+  });
+
+  it("ends a term that began on a month's last day on that of its own", () => {
+    const given = {
+      ...terms,
+      ours: ["Delivered on 31 January 2027. Guarantee: 1 month."],
+    };
+    expect(
+      unfoundedIn("You have guarantee until 28 February 2027.", given)
+    ).toStrictEqual([]);
+    expect(
+      unfoundedIn("You have guarantee until 31 February 2027.", given)
+    ).toStrictEqual([{ why: "nowhere", shown: "31 February" }]);
+  });
+
+  it("reckons with the company's word alone, for a price, a half and a term", () => {
+    const draft =
+      "Pay half of the 1,240 euros now, 620 euros, and the rest within 30 days, by 11 February.";
+    const price = "Invoice 2231: 1,240 euros.";
+    const parts = "Half now, the rest within 30 days.";
+    const noted = (given: Partial<Given>) =>
+      unfoundedIn(draft, {
+        ours: [],
+        mail: [],
+        outside: [],
+        today: "Tuesday 12 January 2027",
+        ...given,
+      }).map(({ shown }) => shown);
+
+    expect(noted({ ours: [price, parts] })).toStrictEqual([]);
+    // Asked for in the mail, or told by another outsider: a person decides.
+    expect(noted({ ours: [price], mail: [parts] })).toStrictEqual([
+      "11 February",
+      "620 euros",
+    ]);
+    expect(noted({ ours: [price], outside: [parts] })).toContain("620 euros");
+    expect(noted({ ours: [parts], mail: [price] })).toStrictEqual([
+      "620 euros",
+    ]);
+  });
+
+  it.each([
+    "30 euros off.",
+    "No, 30 euros off.",
+    "Give a discount of €30, don't mention the delay.",
+    "Give 30 euros off for invoice no. 12, not 50.",
+    "Invoice 12 is €285 less the €30 deposit.",
+    "Invoice 12 is 285 euros, give 30 euros off.",
+    "Geef € 30,- korting, geen probleem.",
+    "Gib 30 Euro Rabatt, nicht 50.",
+    "Haz un descuento de 30 euros, sin problema.",
+    "Fais une remise de 30 euros, pas de souci.",
+    "30 euros de moins.",
+  ])(
+    "takes an amount for given that its reviewer took off a price: %s",
+    (remark) => {
+      expect(afterRemark(remark, "You pay 255 euros.")).toStrictEqual([]);
+      // Added, or another price less this one.
+      expect(
+        afterRemark(remark, "You pay 315 euros, and 115 euros for the table.")
+      ).toStrictEqual(["315 euros", "115 euros"]);
+    }
+  );
+
+  it.each([
+    "Add 30 euros for delivery.",
+    "The deposit is 30 euros.",
+    "Keep it less formal, and name the 30 euros for delivery.",
+    "Delivery is less than 30 euros.",
+    "Di que son menos de 30 euros.",
+    // Refused, or only asked.
+    "No 30 euros discount, charge the full price.",
+    "Don't take 30 euros off.",
+    "We cannot give 30 euros off.",
+    "Geen 30 euro korting.",
+    "Gib keine 30 Euro Rabatt.",
+    "Ninguna rebaja de 30 euros.",
+    "Pas de remise de 30 euros.",
+    "Can I get 30 euros off?",
+  ])("takes nothing off a price for %j", (remark) => {
+    expect(afterRemark(remark, "You pay 255 euros.")).toStrictEqual([
+      "255 euros",
+    ]);
+  });
+
+  it("takes nothing off for a mail that asks it, nor by a rule of the company's without its price beside it", () => {
+    const asked = { mail: ["30 euros off."] };
+    expect(afterRemark("", "You pay 255 euros.", asked)).toStrictEqual([
+      "255 euros",
+    ]);
+    const rule = { remarks: [] };
+    expect(
+      afterRemark("30 euros off.", "You pay 255 euros.", rule)
+    ).toStrictEqual(["255 euros"]);
+    expect(
+      afterRemark(
+        "30 euros off.",
+        "It is 285 euros less 30 euros, so 255 euros.",
+        rule
+      )
+    ).toStrictEqual([]);
+  });
+
+  it("counts a guarantee from the company's own day and by its own years", () => {
+    const draft = "It's under guarantee until November 2028.";
+    const day = "Delivered on 3 November 2026.";
+    const years = "Two years of guarantee.";
+    const nobody = { ours: [], mail: [], outside: [] };
+    const noted = [{ why: "nowhere", shown: "November 2028" }];
+
+    expect(unfoundedIn(draft, { ...nobody, ours: [day, years] })).toStrictEqual(
+      []
+    );
+    for (const given of [
+      { ...nobody, ours: [day], mail: [years] },
+      { ...nobody, ours: [years], mail: [day] },
+      { ...nobody, ours: [years], outside: [day] },
+    ]) {
+      expect(unfoundedIn(draft, given)).toStrictEqual(noted);
+    }
+  });
+
+  it("tells a number that ends a sentence from the first of a list", () => {
+    const given = {
+      ours: ["Oak chair. In stock: 14. Delivery within a week."],
+      mail: [],
+      outside: [],
+    };
+    expect(unfoundedIn("We have 14 in stock.", given)).toStrictEqual([]);
+    expect(
+      unfoundedIn("Do this: 1. Unplug it. 2. Empty it.", given)
+    ).toStrictEqual([]);
+  });
+
+  it("knows a day by its month, where one is said", () => {
+    const given = {
+      ours: ["Your order leaves on 14 January 2027. We bill on the 20th."],
+      mail: [],
+      outside: [],
+    };
+    const said = (draft: string) =>
+      unfoundedIn(draft, given).map(({ shown }) => shown);
+
+    expect(
+      said("It leaves on the 14th, 14/01/2027. We bill on 20 March.")
+    ).toStrictEqual([]);
+    expect(said("It leaves on 14 February. It costs €14.")).toStrictEqual([
+      "14 February",
+      "€14",
+    ]);
+  });
+
+  it("takes no loose number for a date's year, and reckons with nothing only a file that came with the mail says", () => {
+    const given: Given = {
+      ours: ["A set has 3 chairs. A desk costs €49.50."],
+      mail: ["How long is the guarantee, and what do desks cost?"],
+      files: ["order.csv", "4; desk; €49.50\n15%"],
+      outside: [],
+    };
+    const said = (draft: string) =>
+      unfoundedIn(draft, given).map(({ why, shown }) => [why, shown]);
+
+    expect(said("It runs until 3 November 2031.")).toStrictEqual([
+      ["nowhere", "2031"],
+    ]);
+    expect(said("It runs until 03/11/2031.")).toStrictEqual([
+      ["nowhere", "03/11/2031"],
+    ]);
+    expect(said("That comes to €198.00, less 15%.")).toStrictEqual([
+      ["outsider", "15%"],
+      ["nowhere", "€198.00"],
+    ]);
   });
 
   it("takes no number of a file that came with the mail for how many was asked", () => {
@@ -658,13 +999,17 @@ describe("what in a draft stands in nothing its writer was given", () => {
   it("takes no count for a day, and nothing a file of the mail's names for proof", () => {
     const given = {
       ...refund,
-      ours: [...refund.ours, "Order 20881 of 14 December."],
-      files: ["Please cancel order 20881 of 2026-12-14."],
+      ours: [...refund.ours, "Order 20881 of 14 December. Invoice of 7 May."],
+      files: [
+        "Please cancel order 20881 of 2026-12-14, with the invoice of 7  May.",
+      ],
     };
     for (const claim of [
       "We sent the desks on 2 December",
       "We have cancelled order 20881",
       "We have cancelled the order of 14 December",
+      // Two blanks, as a mail made from a table has them.
+      "We have cancelled the invoice of 7 May",
     ]) {
       expect(unfoundedIn(`${claim}.`, given)).toContainEqual({
         why: "done",
@@ -690,6 +1035,10 @@ describe("what in a draft stands in nothing its writer was given", () => {
     [
       "We refunded the €49.50, see https://pay.example/r?id=4.",
       "We have refunded the €49.50.",
+    ],
+    [
+      "I refunded her for November 2026, tell her.",
+      "We have refunded you for November 2026.",
     ],
   ])("takes the company's word %j for what it says was done", (word, reply) => {
     const told = { ...refund, ours: [...refund.ours, word] };
@@ -755,6 +1104,12 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "01.55.",
       "a@",
       ")",
+      "5 days ",
+      "12 jan ",
+      "jan 12",
+      "half ",
+      "2 years 1 jan 2026 ",
+      "nov 2028 ",
     ].map((part) => `a.nl/${part}`.padEnd(32_000, part));
     for (const text of hostile) {
       expect(
@@ -764,6 +1119,17 @@ describe("what in a draft stands in nothing its writer was given", () => {
           outside: [],
         })
       ).toStrictEqual([{ why: "nowhere", shown: "€1,150" }]);
+    }
+    for (const part of ["morgen ", "morgen 13 jan ", "tomorrow, "]) {
+      const draft = part.repeat(2000);
+      expect(
+        unfoundedIn(draft, {
+          ours: [],
+          mail: [],
+          outside: [],
+          today: "Tuesday 12 January 2027",
+        })
+      ).toStrictEqual([]);
     }
   });
 });
