@@ -176,6 +176,8 @@ export type Proof = {
     role: string;
     /** The owner whose access found what it rests on: it goes when they do. */
     reader: string;
+    /** Whose access found the text it goes on from, an owner before this one perhaps: it goes with them too. */
+    readers?: string[];
     /** The company's skill it was given, whether it follows it or not. */
     skill?: SkillPin;
     /**
@@ -946,6 +948,9 @@ export const writeDraft = async (env: Env, work: Writing) => {
     bookVersion: work.bookVersion,
     role: setup.role,
     reader,
+    ...(previous && {
+      readers: [...new Set([previous.reader, ...(previous.readers ?? [])])],
+    }),
     ...given,
   };
   return { proof, reasons, sources: previews(from, cited) };

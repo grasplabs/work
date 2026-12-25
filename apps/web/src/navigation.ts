@@ -158,3 +158,30 @@ export const keepNoFailedPreload = (
     });
   });
 };
+
+/**
+ * Starts each page at the top of what scrolls it, the element `selector`
+ * finds, and leaves it where the person is reading while the page they are
+ * on is read again: the router says of that too that a page was shown, and
+ * a page with something being written on it is read again every few seconds
+ * (teammates/sync.ts).
+ */
+export const startPagesAtTheirTop = (
+  router: Pick<AnyRouter, "latestLocation" | "subscribe" | "update">,
+  selector: string
+): void => {
+  /** The visit whose page is on screen. */
+  let shown: string | undefined;
+  router.update({
+    scrollToTopSelectors: [
+      () =>
+        router.latestLocation.state.__TSR_key === shown
+          ? null
+          : document.querySelector(selector),
+    ],
+  });
+  // After the router's own, which asks for what goes to its top.
+  router.subscribe("onRendered", ({ toLocation }) => {
+    shown = toLocation.state.__TSR_key;
+  });
+};

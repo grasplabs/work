@@ -15,7 +15,6 @@ import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
 import { layout, prose, surface } from "../home/home-mail-styles.ts";
 import { mailTime } from "../home/home-mail-words.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
-import { SoulHead } from "../souls/soul-head.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Checking } from "./checking.tsx";
@@ -80,7 +79,6 @@ export const Writing = ({
   const waits = why !== "";
   return (
     <div {...stylex.props(layout.edge, styles.writing)}>
-      <SoulHead look={writer.look} mood={waits ? "watching" : "working"} />
       <output {...stylex.props(look.stack, look.small, look.grow)}>
         {waits ? why : <Shimmer>{t`${name} is writing…`}</Shimmer>}
         <span {...stylex.props(look.tiny, look.muted)}>
