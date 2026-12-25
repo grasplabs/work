@@ -14,7 +14,7 @@ import { text } from "node:stream/consumers";
 import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { parseJsonc } from "../../scripts/wrangler-config-rules.ts";
+import { parseJsonc } from "../../scripts/jsonc.ts";
 import { bundleCore } from "./bundle.ts";
 
 // A local stack's own code in core: its routes under `/api/dev/`

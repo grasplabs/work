@@ -25,10 +25,10 @@ const ALLOWED = [
 
 const files = execFileSync(
   "git",
-  ["ls-files", "--cached", "--others", "--exclude-standard"],
+  ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
   { encoding: "utf-8" }
 )
-  .split("\n")
+  .split("\0")
   .filter((file) => MARKDOWN.test(file));
 
 const disallowed = files.filter(

@@ -9,9 +9,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { vendorServers } from "../../../packages/connectors/testing.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
+import { requireOfferedUse } from "../src/connections.ts";
 import { requestGranted } from "./apps.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { consoleLines } from "./console-lines.ts";
+import { withEarlierConnect } from "./earlier-connect.ts";
 import { mockIdp } from "./idp.ts";
 import {
   linearConsentUrl,
@@ -994,6 +996,11 @@ describe("offering catalog entries", () => {
       connection: "active",
       permissions: [{ id: granted, status: "active" }],
     });
+    // Never used as offered in a rollback's moment, when connect is back on
+    // a release that doesn't say what a connection is to.
+    await expect(
+      requireOfferedUse(withEarlierConnect(), connectionId)
+    ).rejects.toThrow("Connect is of an earlier release than core");
     const offered = await auditedDuring(async () => {
       await admin.connections.setOffered("native", "google", true);
       await admin.connections.setOffered("connector", connector, true);

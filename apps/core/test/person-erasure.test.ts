@@ -1416,6 +1416,65 @@ describe("erasing a person", () => {
     });
   });
 
+  it("counts and logs a teammate that still holds what it knows of them past that bound, once, and nothing before", async () => {
+    const { admin, person } = await removedPerson();
+    const teammate = `stuck-${crypto.randomUUID()}`;
+    // A hand-over no pass takes up again: its next try is years away.
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO teammates (id, create_key, create_hash, state, generation, created_at, updated_at) VALUES (?1, ?1, ?1, 'erased', 1, 1, 1)"
+      ).bind(teammate),
+      env.DB.prepare(
+        "INSERT INTO teammate_erasures (teammate_id, kind, lookup, phase, operation_id, next_at) VALUES (?, 'person', ?, 'pending', 'stuck', ?)"
+      ).bind(teammate, person.userId, Date.UTC(2100, 0)),
+    ]);
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args) => {
+      logged.push(JSON.stringify(args));
+    });
+    onTestFinished(() => {
+      spy.mockRestore();
+    });
+    const now = async () => ({
+      area: await env.DB.prepare(
+        "SELECT attempts, state FROM person_erasure_areas WHERE user_id = ? AND area = 'teammates'"
+      )
+        .bind(person.userId)
+        .first(),
+      failedLogged: logged.filter((line) =>
+        line.includes("member.erasure_failed")
+      ).length,
+    });
+
+    await admin.api.members.erase(person.userId, String(person.person.name));
+    await runMinuteTasks();
+    const waiting = await now();
+    const askedAt = Date.now() - stillDeletingAtMostMs - 60_000;
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE person_erasures SET requested_at = ? WHERE user_id = ?"
+      ).bind(askedAt, person.userId),
+      env.DB.prepare(
+        "UPDATE person_erasure_areas SET updated_at = ? WHERE user_id = ? AND area = 'teammates'"
+      ).bind(askedAt, person.userId),
+    ]);
+    await runMinuteTasks();
+    await runMinuteTasks();
+    const stuck = await now();
+    await env.DB.prepare(
+      "UPDATE teammate_erasures SET phase = 'done', next_at = NULL, completed_at = 1 WHERE teammate_id = ?"
+    )
+      .bind(teammate)
+      .run();
+    await runMinuteTasks();
+
+    expect({ waiting, stuck, done: await now() }).toStrictEqual({
+      waiting: { area: { attempts: 0, state: "pending" }, failedLogged: 0 },
+      stuck: { area: { attempts: 1, state: "pending" }, failedLogged: 1 },
+      done: { area: { attempts: 1, state: "complete" }, failedLogged: 1 },
+    });
+  });
+
   it("is finished by the clock once an area failed, however it stopped", async () => {
     const { admin, person } = await removedPerson();
     const name = String(person.person.name);

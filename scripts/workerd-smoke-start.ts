@@ -82,19 +82,6 @@ export const coreStarted = async (
   }
 };
 
-/**
- * A failure the on-prem profile is known to have today, excused only for
- * its exact event, error and the function that threw it, with why: the
- * smoke names each one it sees.
- */
-export interface KnownGap {
-  event: string;
-  errorMessage: string;
-  /** The function the error was thrown in: its stack's top frame. */
-  thrownIn: string;
-  why: string;
-}
-
 /** One line workerd wrote: its structured log level and message. */
 interface LogLine {
   level: string;
@@ -123,74 +110,38 @@ export const parseLogLine = (line: string): LogLine => {
  * A field of a logged object, as workerd prints it (`{ event: 'x', ... }`):
  * its string value, quoted with ', " or ` as the value needs.
  */
-export const logField = (message: string, name: string): string | undefined =>
+const logField = (message: string, name: string): string | undefined =>
   new RegExp(`\\b${name}: (['"\`])((?:\\\\.|(?!\\1)[\\s\\S])*)\\1`, "u").exec(
     message
   )?.[2];
 
 const rawError = /\berror\b/iu;
-// A frame's line, as workerd prints a logged stack: after a newline, or at
-// the start of a quoted piece of a long one.
-const topFrame =
-  /errorStack:[\s\S]*?(?:\\n|')\s+at (?:async )?(?<name>[^\s(]+)/u;
-
-/** The function a logged error was thrown in: its stack's top frame. */
-export const thrownIn = (message: string): string | undefined =>
-  topFrame.exec(message)?.groups?.name;
-
-/** What's wrong with a line, given the known gaps; nothing when it's fine. */
-const failureOf = (
-  { level, message }: LogLine,
-  knownGaps: readonly KnownGap[]
-): { failure?: string; gap?: KnownGap } => {
-  const event = logField(message, "event");
-  const failed =
-    level === "error" ||
-    (event !== undefined && event.endsWith("_failed")) ||
-    (level === "raw" && rawError.test(message));
-  if (!failed) {
-    return {};
-  }
-  const errorMessage = logField(message, "errorMessage");
-  const frame = thrownIn(message);
-  const gap = knownGaps.find(
-    (known) =>
-      known.event === event &&
-      known.errorMessage === errorMessage &&
-      known.thrownIn === frame
-  );
-  return gap === undefined ? { failure: message } : { gap };
-};
 
 /**
- * Reads workerd's output until core's built-ins are installed: resolves with
- * the known gaps it excused, rejects on the first failure. Every error-level
- * line, `*_failed` event, or error workerd itself writes fails it, unless a
- * known gap names it exactly. A partial install passes only when a known
- * gap was excused, which is what made it partial; otherwise it must be
- * complete.
+ * Whether a line is a failure: an error-level line, a `*_failed` event, or
+ * an error workerd itself writes.
+ */
+const isFailure = ({ level, message }: LogLine): boolean =>
+  level === "error" ||
+  logField(message, "event")?.endsWith("_failed") === true ||
+  (level === "raw" && rawError.test(message));
+
+/**
+ * Reads workerd's output until core's built-ins are installed, all of them:
+ * rejects on the first failure (`isFailure`) and on a partial install.
  */
 export const builtinsInstalled = async (
-  lines: AsyncIterable<string> | Iterable<string>,
-  knownGaps: readonly KnownGap[]
-): Promise<KnownGap[]> => {
-  const excused = new Set<KnownGap>();
+  lines: AsyncIterable<string> | Iterable<string>
+): Promise<void> => {
   for await (const line of lines) {
     const parsed = parseLogLine(line);
-    const { failure, gap } = failureOf(parsed, knownGaps);
-    if (failure !== undefined) {
-      throw new Error(`core logged a failure on workerd: ${failure}`);
-    }
-    if (gap !== undefined) {
-      excused.add(gap);
+    if (isFailure(parsed)) {
+      throw new Error(`core logged a failure on workerd: ${parsed.message}`);
     }
     if (logField(parsed.message, "event") === "builtins.installed") {
       const outcome = logField(parsed.message, "outcome");
-      if (
-        outcome === "complete" ||
-        (outcome === "partial" && excused.size > 0)
-      ) {
-        return [...excused];
+      if (outcome === "complete") {
+        return;
       }
       throw new Error(`built-in content installed ${String(outcome)}`);
     }
@@ -198,15 +149,12 @@ export const builtinsInstalled = async (
   throw new Error("workerd's output ended before the built-ins were installed");
 };
 
-/** Rejects on the first line of `lines` that is a failure no known gap names. */
-const firstFailure = async (
-  lines: AsyncIterable<string>,
-  knownGaps: readonly KnownGap[]
-): Promise<never> => {
+/** Rejects on the first line of `lines` that is a failure (`isFailure`). */
+const firstFailure = async (lines: AsyncIterable<string>): Promise<never> => {
   for await (const line of lines) {
-    const { failure } = failureOf(parseLogLine(line), knownGaps);
-    if (failure !== undefined) {
-      throw new Error(`workerd logged a failure: ${failure}`);
+    const parsed = parseLogLine(line);
+    if (isFailure(parsed)) {
+      throw new Error(`workerd logged a failure: ${parsed.message}`);
     }
   }
   throw new Error("workerd's output ended");
@@ -224,13 +172,12 @@ const failWith = async (failure: Promise<string>): Promise<never> => {
 export const installedOnWorkerd = async (
   workerd: WorkerdProcess,
   lines: AsyncIterable<string>,
-  knownGaps: readonly KnownGap[],
   timeoutMs: number
-): Promise<KnownGap[]> => {
+): Promise<void> => {
   const timeout = new AbortController();
   try {
-    return await Promise.race([
-      builtinsInstalled(lines, knownGaps),
+    await Promise.race([
+      builtinsInstalled(lines),
       failWith(exited(workerd, "the built-ins were installed")),
       failWith(
         sleep(
@@ -248,13 +195,12 @@ export const installedOnWorkerd = async (
 /**
  * Resolves with what `check` settles to, once it does, while every line
  * workerd writes meanwhile is checked as the install's are: rejects on the
- * first failure no known gap names, when workerd exits first, or after
+ * first failure, when workerd exits first, or after
  * `timeoutMs` with `what` (`check` gets an abort signal for that).
  */
 export const checkedOnWorkerd = async <T>(
   workerd: WorkerdProcess,
   lines: AsyncIterable<string>,
-  knownGaps: readonly KnownGap[],
   what: string,
   check: (signal: AbortSignal) => Promise<T>,
   timeoutMs: number
@@ -263,7 +209,7 @@ export const checkedOnWorkerd = async <T>(
   try {
     return await Promise.race([
       check(timeout.signal),
-      firstFailure(lines, knownGaps),
+      firstFailure(lines),
       failWith(exited(workerd, what)),
       failWith(
         sleep(timeoutMs, `${timeoutMs} ms went by before ${what}`, {

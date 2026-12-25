@@ -361,7 +361,7 @@ describe("the Brain's sources, as a person reads them", () => {
     ).toStrictEqual([
       { found: true, notFound: [], truncated: true },
       { found: true, notFound: [missing], truncated: true },
-      { found: false, notFound: [missing, missing], truncated: false },
+      { found: false, notFound: [missing], truncated: false },
     ]);
   });
 
