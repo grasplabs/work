@@ -161,12 +161,15 @@ export const StateWord = ({
 export const OfferSetting = ({
   app,
   offered,
+  busy = false,
   membersConnect,
   onChange,
   words,
 }: {
   app: string;
   offered: boolean;
+  /** A change is being saved: it takes no other. */
+  busy?: boolean;
   membersConnect: boolean;
   onChange: (offered: boolean) => void;
   words: AppIntegrationWords;
@@ -187,6 +190,7 @@ export const OfferSetting = ({
         aria-labelledby={`${id}-title`}
         checked={offered}
         onCheckedChange={onChange}
+        readOnly={busy}
       />
     </div>
   );

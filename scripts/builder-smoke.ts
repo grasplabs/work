@@ -35,6 +35,8 @@ import {
 } from "@grasp-os/shared/packages";
 import { getPlatformProxy } from "wrangler";
 
+import { field } from "./jsonc.ts";
+
 /** The value after argument `name`, if given. */
 const argument = (name: string): string | undefined => {
   const at = process.argv.indexOf(name);
@@ -59,12 +61,6 @@ const versions = [
   ["ms", "2.1.3"],
   ["escape-string-regexp", "5.0.0"],
 ] as const;
-
-/** `value[key]` where `value` is an object, else undefined. */
-const field = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null
-    ? Reflect.get(value, key)
-    : undefined;
 
 /** Each version as a lock has it, its integrity as the registry publishes it. */
 const locked = await Promise.all(

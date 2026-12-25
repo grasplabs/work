@@ -101,6 +101,8 @@ const schemaApplyOf = async (
  * current in D1 read after it, its migrations run, then the change
  * applied only over the state read (see the header). Refused with
  * `draft.conflict` once D1's current version is no longer `basedOn`.
+ * `admit` throws once the change may no longer be made: asked last, just
+ * before the store changes, as migrations may run for minutes.
  * Putting the current version's schema back over what a publish of
  * `basedOn` applied at `appliedAt` (`unfinishedPublish`): refused at once
  * once the store holds anything else (`migration.busy`), and only while
@@ -114,7 +116,10 @@ export const applyVersionSchema = async (
   by: Identity,
   release: Release,
   basedOn: number | null,
-  appliedAt?: number
+  {
+    appliedAt,
+    admit,
+  }: { appliedAt?: number; admit?: () => Promise<unknown> } = {}
 ): Promise<AppliedSchema | null> => {
   const app = appIdSchema.parse(release.manifest.resourceId);
   const storeId = release.store?.storeId ?? (await liveStoreOf(env, app));
@@ -143,6 +148,7 @@ export const applyVersionSchema = async (
       ({ fromSchema }) => fromSchema === state.schemaHash
     );
   if (!hasDueMigration) {
+    await admit?.();
     return await store.applySchema({
       ...change,
       onlyIfAppliedAt: state.appliedAt,
@@ -159,6 +165,7 @@ export const applyVersionSchema = async (
     change.ids,
     started
   );
+  await admit?.();
   return await store.applySchema({
     ...change,
     onlyIfAppliedAt: started.appliedAt,
@@ -257,7 +264,7 @@ export const unfinishedPublish = async (
       by,
       await readBackRelease(env, app, currentVersion),
       version,
-      appliedAt
+      { appliedAt }
     );
     return;
   } catch (error) {

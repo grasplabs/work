@@ -109,8 +109,9 @@ import { triggersDeleted } from "./triggers-deleted.ts";
 import {
   isOutdated,
   readContract,
+  storedInput,
   readWorkflowDefinition,
-  readWorkflowRow,
+  readWorkflowBuild,
   readWorkflowVersion,
 } from "./versions.ts";
 import type {
@@ -334,6 +335,30 @@ const rolesIn = async (
     }
   }
   return roles;
+};
+
+/**
+ * `by`'s role in each live workflow of `ids`, by ID (`rolesIn`): what
+ * `requireWorkflowRole` reads for one, for a whole listing at once.
+ */
+export const workflowRoles = async (
+  env: Env,
+  by: Acting,
+  ids: readonly string[]
+): Promise<Map<string, MemberRole>> => {
+  if (ids.length === 0) {
+    return new Map();
+  }
+  const live = await drizzle(env.DB)
+    .select({ id: workflowResources.id, owner: workflowResources.ownerId })
+    .from(workflowResources)
+    .where(
+      and(
+        inList(workflowResources.id, [...new Set(ids)]),
+        isNull(workflowResources.deletedAt)
+      )
+    );
+  return await rolesIn(env, by, live);
 };
 
 /** `by`'s role in `workflow` (`rolesIn`), undefined when they have none. */
@@ -1718,8 +1743,15 @@ const steeringReview = async (
   return mergedWrites(tasks.flatMap(taskWrites));
 };
 
-/** A version's row as a listing reads it: all of it but its contract. */
-type ListedVersionRow = Omit<WorkflowVersionRow, "contract">;
+/** A version's row as a listing reads it: not its definition or contract. */
+type ListedVersionRow = Omit<WorkflowVersionRow, "contract" | "definition">;
+
+/** The columns of a `ListedVersionRow`. */
+const {
+  contract: _contract,
+  definition: _definition,
+  ...listedVersionColumns
+} = getTableColumns(workflowResourceVersions);
 
 /**
  * The tasks version `row`'s build seals, for its review (GRA-727): read
@@ -1744,9 +1776,49 @@ const versionTasksOf = async (
   );
 };
 
+/** A version's contract: its args, returns and parameters. */
+export type VersionContract = StoredContract;
+
 /**
- * Whether version `version` of workflow `id` is outdated
- * (versions.ts, `readWorkflowVersion`): its draft is then published
+ * The contract of `read`, a version read (versions.ts), checked against
+ * its hash (`workflow.version_corrupt` otherwise; versions.ts
+ * `readContract`), its input one this release reads (`storedInput`): what
+ * a start, a form and a new version go by. A run under way took its input
+ * already, and reads its contract without this.
+ */
+export const checkedContract = async ({
+  row,
+}: WorkflowVersionRead): Promise<VersionContract> => {
+  const contract = await readContract(row);
+  storedInput(JSON.stringify(contract.args));
+  return contract;
+};
+
+/**
+ * The contract of version `version` of workflow `id`, read
+ * (`readWorkflowVersion`) and checked (`checkedContract`); undefined for
+ * a version it never published.
+ */
+export const versionContract = async (
+  env: Env,
+  id: string,
+  version: number
+): Promise<VersionContract | undefined> => {
+  let read: WorkflowVersionRead;
+  try {
+    read = await readWorkflowVersion(env, id, version);
+  } catch (error) {
+    if (workflowResourceErrors.codeOf(error) === "workflow.version_not_found") {
+      return undefined;
+    }
+    throw error;
+  }
+  return await checkedContract(read);
+};
+
+/**
+ * Whether version `version` of workflow `id` is outdated, its contract's
+ * input included (`versionContract`): its draft is then published
  * unchanged, the same definition sealed as a new version on this release
  * (`PublishSteps.outdated`).
  */
@@ -1756,7 +1828,7 @@ export const versionOutdated = async (
   version: number
 ): Promise<boolean> => {
   try {
-    await readWorkflowVersion(env, id, version);
+    await versionContract(env, id, version);
     return false;
   } catch (error) {
     if (isOutdated(error)) {
@@ -1767,16 +1839,32 @@ export const versionOutdated = async (
 };
 
 /**
- * A version's row, as the registry answers it, read (versions.ts,
- * `readWorkflowRow`): one an earlier Grasp stored is listed as refused
- * (`version.outdated`), with nothing of its build, where its run, start,
- * review and export are refused.
+ * Why a version that `error` ended the read of is listed as refused: an
+ * earlier Grasp stored it, or what it stores is damaged. Undefined for any
+ * other error.
+ */
+const refusalOf = (error: unknown): WorkflowResourceVersion["refused"] => {
+  const code = isOutdated(error)
+    ? "version.outdated"
+    : workflowResourceErrors.codeOf(error);
+  return code === "version.outdated" || code === "workflow.version_corrupt"
+    ? { code, message: messageOf(error) }
+    : undefined;
+};
+
+/**
+ * A version's row, as the registry answers it: one an earlier Grasp stored,
+ * or a damaged one, is listed as refused, with nothing of its build, where
+ * its run, start, review and export are refused. So one version never hides
+ * the others. Read `whole` (`versionContract`), that covers its definition and
+ * contract; else its build alone (versions.ts, `readWorkflowBuild`).
  */
 const versionOf = async (
   env: Env,
   lookup: CatalogLookup,
   row: ListedVersionRow,
-  bindings: WorkflowVersionBinding[]
+  bindings: WorkflowVersionBinding[],
+  whole: boolean
 ): Promise<WorkflowResourceVersion> => {
   const listed = {
     kind: "workflow" as const,
@@ -1791,27 +1879,25 @@ const versionOf = async (
     author: row.authorId,
     createdAt: row.createdAt.toISOString(),
   };
-  let read: WorkflowVersionRead<ListedVersionRow>;
   try {
-    read = await readWorkflowRow(row);
+    if (whole) {
+      await versionContract(env, row.workflowResourceId, row.version);
+    }
+    const build = await readWorkflowBuild(row);
+    const sealedBindings = sealedBindingsOf(row);
+    const modelSteeredWrites = await steeringReview(
+      lookup,
+      sealedBindings,
+      await versionTasksOf(env, row, sealedBindings)
+    );
+    return { ...listed, modelSteeredWrites, build: buildSummary(build) };
   } catch (error) {
-    if (!isOutdated(error)) {
+    const refused = refusalOf(error);
+    if (refused === undefined) {
       throw error;
     }
-    return {
-      ...listed,
-      modelSteeredWrites: [],
-      build: null,
-      refused: { code: "version.outdated", message: messageOf(error) },
-    };
+    return { ...listed, modelSteeredWrites: [], build: null, refused };
   }
-  const sealedBindings = sealedBindingsOf(row);
-  const modelSteeredWrites = await steeringReview(
-    lookup,
-    sealedBindings,
-    await versionTasksOf(env, row, sealedBindings)
-  );
-  return { ...listed, modelSteeredWrites, build: buildSummary(read.build) };
 };
 
 /** The bindings of the versions of `id` (only `versions`', if given), by version. */
@@ -1846,40 +1932,6 @@ export const versionBindingsOf = async (
     byVersion.set(row.resourceVersion, list);
   }
   return byVersion;
-};
-
-/** A version's contract: its args, returns and parameters. */
-export type VersionContract = StoredContract;
-
-/**
- * The contract of `read`, a version read (versions.ts), checked against
- * its hash (`workflow.version_corrupt` otherwise): versions.ts
- * `readContract`.
- */
-export const checkedContract = async ({
-  row,
-}: WorkflowVersionRead): Promise<VersionContract> => await readContract(row);
-
-/**
- * The contract of version `version` of workflow `id`, read
- * (`readWorkflowVersion`) and checked (`checkedContract`); undefined for
- * a version it never published.
- */
-export const versionContract = async (
-  env: Env,
-  id: string,
-  version: number
-): Promise<VersionContract | undefined> => {
-  let read: WorkflowVersionRead;
-  try {
-    read = await readWorkflowVersion(env, id, version);
-  } catch (error) {
-    if (workflowResourceErrors.codeOf(error) === "workflow.version_not_found") {
-      return undefined;
-    }
-    throw error;
-  }
-  return await checkedContract(read);
 };
 
 /** The number of workflow `id`'s latest version; 0 while it has none. */
@@ -2272,12 +2324,8 @@ export const workflowVersions = async (
           z.int().min(1),
           before
         );
-  // Every column but the contract, which no listing reads.
-  const { contract: _contract, ...listedColumns } = getTableColumns(
-    workflowResourceVersions
-  );
   const rows = await drizzle(env.DB)
-    .select(listedColumns)
+    .select(listedVersionColumns)
     .from(workflowResourceVersions)
     .where(
       and(
@@ -2296,10 +2344,18 @@ export const workflowVersions = async (
   );
   // One lookup for the whole listing: each contract read once.
   const lookup = catalogOnce(env);
+  // The live version whole, as it is the one that runs: checking every
+  // older one's definition would cost each visit to the workflow's page.
   return await Promise.all(
     rows.map(
       async (row) =>
-        await versionOf(env, lookup, row, bindings.get(row.version) ?? [])
+        await versionOf(
+          env,
+          lookup,
+          row,
+          bindings.get(row.version) ?? [],
+          row.version === workflow.currentVersion
+        )
     )
   );
 };
@@ -2315,7 +2371,7 @@ export const workflowVersion = async (
   const row =
     typeof version === "number" && Number.isSafeInteger(version)
       ? await drizzle(env.DB)
-          .select()
+          .select(listedVersionColumns)
           .from(workflowResourceVersions)
           .where(
             and(
@@ -2333,7 +2389,8 @@ export const workflowVersion = async (
     env,
     catalogOnce(env),
     row,
-    bindings.get(row.version) ?? []
+    bindings.get(row.version) ?? [],
+    true
   );
 };
 
