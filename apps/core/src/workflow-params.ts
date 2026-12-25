@@ -18,8 +18,9 @@ import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { workflowResourceParams, workflowResources } from "./db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
-import { requireWorkflowRole, versionContract } from "./workflow-resources.ts";
-import type { VersionContract } from "./workflow-resources.ts";
+import { requireWorkflowRole } from "./workflow-resources.ts";
+import { versionContract } from "./workflow-versions.ts";
+import type { VersionContract } from "./workflow-versions.ts";
 
 // The parameter configuration of independent workflows (platform
 // specification 13.2): the values people set for the parameters a version

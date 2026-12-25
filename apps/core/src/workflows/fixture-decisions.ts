@@ -12,7 +12,7 @@ import { z } from "zod";
 import { appTestDecisions, appTestRuns } from "../db/core/schema.ts";
 import { decisionEventType } from "../decisions/decisions.ts";
 import type { DecisionOutcome } from "../decisions/decisions.ts";
-import { versionBindingsOf } from "../workflow-resources.ts";
+import { versionBindingsOf } from "../workflow-versions.ts";
 import { runEngine, runObjectOf } from "./engine.ts";
 import { contractOf, requireShape } from "./resource-calls.ts";
 import {

@@ -1711,7 +1711,7 @@ export const sdkReleasePins = sqliteTable(
  * The bindings each version declares that an admin approves (spec 24),
  * by alias: an App release's (`resource_id` the App's, recorded as it is
  * sealed, app-releases.ts) and a workflow version's (`resource_id` the
- * workflow resource's, recorded as it is published, workflow-resources.ts),
+ * workflow resource's, recorded as it is published, workflow-versions.ts),
  * each by the contract it asks for (`contract_id`) and its declaration's
  * hash (`schema_hash`: an App's declaration's SHA-256, a workflow's
  * catalog contract fingerprint). What an approval of the subject serves
@@ -4517,7 +4517,7 @@ export const workflowStartReceipts = sqliteTable(
  * pinned to the same) and is the only authority on where it is, which
  * `status` follows by the engine's notifications, each applied only if
  * newer than the last (`engine_sequence`). A run that hasn't ended keeps
- * its workflow from being deleted (workflow-resources.ts). It holds no
+ * its workflow from being deleted (workflow-deletion.ts). It holds no
  * details: its input and parameters are the receipt's, its output and
  * failure the engine's, both under run retention.
  */

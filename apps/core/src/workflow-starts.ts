@@ -61,15 +61,12 @@ import { releaseRevocationSql } from "./release-in-force.ts";
 import { readWorkflowRow } from "./versions.ts";
 import { frozenParams } from "./workflow-params.ts";
 import { isPaused } from "./workflow-pause.ts";
-import {
-  versionBindingsOf,
-  checkedContract,
-  requireWorkflowRole,
-} from "./workflow-resources.ts";
-import type { VersionContract } from "./workflow-resources.ts";
+import { requireWorkflowRole } from "./workflow-resources.ts";
 import { workflowRoleSql } from "./workflow-roles.ts";
 import { sourceAudienceHolds } from "./workflow-source-access.ts";
 import { readableStateOf } from "./workflow-state.ts";
+import { versionBindingsOf, checkedContract } from "./workflow-versions.ts";
+import type { VersionContract } from "./workflow-versions.ts";
 import { acceptedBy } from "./workflows/accepted-values.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
 import { triggeredAccountClaimed } from "./workflows/quotas.ts";

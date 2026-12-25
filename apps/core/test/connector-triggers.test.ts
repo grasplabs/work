@@ -40,12 +40,10 @@ import {
   listWorkflowTriggers,
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import {
   holdsKeptMs,

@@ -545,9 +545,10 @@ const typeRules: readonly {
   // resetting it (core's src/workflow-state.ts).
   { action: "workflow.state", type: "action" },
   // An independent workflow's own settings (core's workflow-resources.ts,
-  // workflow-params.ts, workflow-pause.ts): made, named, described, who may
-  // ask for it, its parameters, paused or resumed, its name released, its
-  // contract published, and deleted, or refused one of those.
+  // workflow-deletion.ts, workflow-params.ts, workflow-pause.ts): made,
+  // named, described, who may ask for it, its parameters, paused or resumed,
+  // its name released, its contract published, and deleted, or refused one
+  // of those.
   { action: "workflow.created", type: "config" },
   { action: "workflow.create_refused", type: "config" },
   { action: "workflow.title_set", type: "config" },
