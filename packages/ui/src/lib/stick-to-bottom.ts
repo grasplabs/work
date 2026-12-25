@@ -31,6 +31,8 @@
 //   until something else scrolls the log (not when the hold's own scroll comes back as a scroll
 //   event): a row just drawn above, still at the browser's guess of its size, is never taken for
 //   it.
+// - What came last can have a place it is read from (`readFrom`): as it grows, the log goes no
+//   further than there and lets go, so something taller than the view opens at its head.
 //
 // Every scroll, resize and command only asks for the next frame; that frame reads the scroller
 // once and writes it at most once.
@@ -53,6 +55,11 @@ export interface StickToBottomOptions {
    * @default true
    */
   initial?: boolean;
+  /**
+   * The scroll at which what came last is to be read from, where it has such a place: growth takes
+   * the log no further than there, and it lets go. Asked for each frame it follows.
+   */
+  readFrom?: (scroller: HTMLElement) => number | undefined;
 }
 
 /** What createStickToBottom returns. */
@@ -269,6 +276,7 @@ const firstInView = (element: HTMLElement): Pinned | undefined => {
 export const createStickToBottom = ({
   threshold = 24,
   initial = true,
+  readFrom,
 }: StickToBottomOptions = {}): StickToBottom => {
   let state: StickToBottomState = { following: initial };
   const listeners = new Set<() => void>();
@@ -407,6 +415,19 @@ export const createStickToBottom = ({
     pin(element);
   };
 
+  /**
+   * Where growth stops short of the end: the place what came last is read from, while the log has
+   * not gone past it. The reader who asked for the end, or is past it, is not taken back.
+   */
+  const stopOf = (element: HTMLElement, end: number): number | undefined => {
+    const place = asked ? undefined : readFrom?.(element);
+    return place !== undefined &&
+      end - place > threshold &&
+      element.scrollTop <= place + 1
+      ? Math.max(0, place)
+      : undefined;
+  };
+
   /** One frame: read the scroller once, write it at most once. */
   const tick = (now: number) => {
     frame = 0;
@@ -415,15 +436,15 @@ export const createStickToBottom = ({
       return;
     }
     const top = element.scrollTop;
-    const end = endOf(element);
+    const foot = endOf(element);
     if (!state.following) {
       last = 0;
       // The reader scrolled back to the end: it follows again.
-      if (left && end - top <= threshold) {
+      if (left && foot - top <= threshold) {
         rest = top;
         set(true);
       } else {
-        left ||= end - top > threshold;
+        left ||= foot - top > threshold;
         // A row above that changed size since it was noted is undone first (its resize may not
         // have been reported yet); else the row now first in view is noted.
         if (!hold(element)) {
@@ -432,6 +453,8 @@ export const createStickToBottom = ({
       }
       return;
     }
+    const place = stopOf(element, foot);
+    const end = place ?? foot;
     let next = end;
     // Moved by something else (the browser's clamp, the view changing size) or more than a view
     // away: it stands at the end, or a view from it, before this frame is drawn; with reduced
@@ -458,9 +481,11 @@ export const createStickToBottom = ({
     if (end - next >= 0.5) {
       last = now;
       frame = requestAnimationFrame(tick);
-    } else {
+    } else if (place === undefined) {
       last = 0;
       asked = false;
+    } else {
+      letGo(element);
     }
   };
 
@@ -494,7 +519,13 @@ export const createStickToBottom = ({
             note(element);
           }
         } else if (reduced?.matches === true) {
-          atEnd(element);
+          const place = stopOf(element, endOf(element));
+          if (place === undefined) {
+            atEnd(element);
+          } else {
+            element.scrollTop = place;
+            letGo(element);
+          }
         } else {
           soon();
         }
