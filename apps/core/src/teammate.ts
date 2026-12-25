@@ -89,6 +89,8 @@ import type {
   previews,
   Proof,
   Reference,
+  Said,
+  Writing,
   WrittenFrom,
 } from "./teammate-writing.ts";
 
@@ -174,6 +176,8 @@ interface Draft extends Record<string, SqlStorageValue>, MailRow {
   task: string;
   /** What whoever asked said of the mail that `task` holds, in their own words (`keptWith`). */
   note: string | null;
+  /** Whether a customer may have written `note` (`Reference.unsure`). */
+  unsure: number | null;
   audience: "member" | "former" | "outside";
   suggest_times: number;
   author: string | null;
@@ -300,6 +304,22 @@ const notedOf = (own: string, task: string, checks: boolean) => {
     ? { note: own, asked: task }
     : { note: null, asked: `${own}\n\n${task}` };
 };
+/** What whoever asked said of `draft`'s mail, as its request keeps it. */
+const saidOf = ({ note, unsure }: Draft): Said | null =>
+  note === null ? null : { text: note, unsure: unsure !== null };
+/** What the writer of `draft` is told to follow: what was said of its mail, and of how to write it again (`again`). */
+const toFollow = (
+  draft: Draft,
+  again: string | null | undefined
+): Pick<Writing, "instruction" | "unsure"> => {
+  const said = saidOf(draft);
+  return said?.unsure === true
+    ? { instruction: again ?? undefined, unsure: said.text }
+    : {
+        instruction:
+          [said?.text, again].filter(Boolean).join("\n\n") || undefined,
+      };
+};
 const isClosed = ({ state }: Draft) =>
   state === "done" || state === "dismissed";
 const actor = (row: Row) =>
@@ -322,7 +342,7 @@ const audience =
 const joined = `t.contact,t.contact_hash,t.subject,${audience},t.person_id participant,m.person_id author,m.workflow from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id`;
 // Never the request's files, up to 512 KB of text: who shows or writes from
 // them reads them (`#files`).
-const fields = `select d.*,m.suggest_times,m.body task,(select value->>'text' from json_each(m.files) where value->>'note') note,${joined}`;
+const fields = `select d.*,m.suggest_times,m.body task,(select value->>'text' from json_each(m.files) where value->>'note') note,(select 1 from json_each(m.files) where value->>'unsure') unsure,${joined}`;
 const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit') mail,d.mail_due,d.decided_by,json_extract(d.proof,'$.reader') reader,${became} became,${joined}`;
 /** A draft as a list of them has it. */
 export type Summary = Parties &
@@ -1030,7 +1050,7 @@ export class Teammate extends CoreObject {
     input: Omit<Input<"assign">, "generation" | "to"> &
       Partial<Key> & { to: string | null },
     run?: { workflow: string; run: string },
-    chat?: { own: string; files: Reference[] }
+    chat?: { own: string; sure: boolean; files: Reference[] }
   ): ReturnType<TeammatesApi["assign"]> {
     const { teammateId, subject, task, suggestTimes } = input;
     const seen = { teammateId, generation: input.generation };
@@ -1187,7 +1207,14 @@ export class Teammate extends CoreObject {
             run?.workflow ?? null,
             run?.run ?? null,
             asked,
-            JSON.stringify(keptWith(files, note)),
+            JSON.stringify(
+              keptWith(
+                files,
+                note === null
+                  ? null
+                  : { text: note, unsure: chat?.sure !== true }
+              )
+            ),
             Number(suggestTimes)
           );
           this.#sql.exec(
@@ -1360,9 +1387,7 @@ export class Teammate extends CoreObject {
       const written = await writeDraft(this.env, {
         reader,
         initiator: by,
-        instruction:
-          [draft.note, redraft?.instruction].filter(Boolean).join("\n\n") ||
-          undefined,
+        ...toFollow(draft, redraft?.instruction),
         previous: previous ?? undefined,
         trigger: writer,
         provenance: [teammateId, id],
@@ -2468,7 +2493,7 @@ export class Teammate extends CoreObject {
             }
             this.#sql.exec(
               "update messages set files=? where id=?",
-              JSON.stringify(keptWith(files, draft.note)),
+              JSON.stringify(keptWith(files, saidOf(draft))),
               draft.message_id
             );
           }
@@ -2736,6 +2761,7 @@ export class Teammate extends CoreObject {
           subject: "",
           task: "",
           note: null,
+          unsure: null,
         };
         return Teammate.#card(
           row,

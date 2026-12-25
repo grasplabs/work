@@ -56,10 +56,6 @@ const greeting =
 const asksAnswer =
   /(?<!\p{L})(?:answer|repl(?:y|ies)|respond|write back|draft|keep it|tell (?:them|her|him)|this one|(?:be)?antwoord(?:en)?|reageer|reageren|hou(?:d)? het|zeg (?:maar|hem|haar|ze)|deze|(?:be)?antworte[nt]?|halte? es|sag (?:ihm|ihr|ihnen)|diese[rs]? hier|responde(?:r|le|les)?|contesta(?:r|le|les)?|dile|diles|r[eé]pond(?:s|re|ez)|dis[- ](?:lui|leur)|celui-ci|celle-ci)(?!\p{L})/iu;
 
-/** What they allow in it, said of nothing else only over a greeting. */
-const allows =
-  /(?<!\p{L})(?:(?:is|are) (?:fine|ok(?:ay)?|good)|(?:is|zijn) (?:goed|prima|ok[eé]?)|mag|mogen|(?:ist|sind) (?:ok(?:ay)?|gut|in ordnung)|est[aá]n? bien|(?:est|sont) (?:ok|d'accord))(?!\p{L})/iu;
-
 /** Somebody who writes of what is theirs wrote the mail: "please answer my question". */
 const ofTheirOwn =
   /(?<!\p{L})(?:me|my|our|us|mijn|mij|me|ons|onze|mein\p{L}*|mir|uns|unser\p{L}*|mi|mis|nuestr\p{L}*|moi|mon|mes|notre|nos)(?!\p{L})/iu;
@@ -78,22 +74,37 @@ const begins = (lines: readonly string[], at: number): boolean => {
   );
 };
 
+/** The lines of the head `lines` begin with, under what divides it from what was written above. */
+const headIn = (lines: readonly string[]): string[] => {
+  const from = lines.findIndex(
+    (line) => line.trim() !== "" && !divider.test(line)
+  );
+  const under = from === -1 ? [] : lines.slice(from);
+  const end = under.findIndex((line) => !headLine.test(line));
+  return end === -1 ? under : under.slice(0, end);
+};
+
 /**
  * A mail as a colleague pasted it, `mail`, and `own`, what they say to
  * whoever answers it in a line or so above. Only where the mail clearly
  * begins, with a head, a line that introduces it or a greeting after an empty
  * line, and the words above ask for an answer to it: what a customer wrote
  * over an older mail is theirs, and taken for a colleague's it would be
- * followed, and the reply go to whoever wrote before. Else all of it is the mail.
+ * followed, and the reply go to whoever wrote before. Else all of it is the
+ * mail. `sure` where the mail has its own head: without one a customer may
+ * have written the words above too, so nothing in them is a fact.
  */
-export const pastedIn = (text: string): { own: string; mail: string } => {
-  const whole = { own: "", mail: text };
+export const pastedIn = (
+  text: string
+): { own: string; mail: string; sure: boolean } => {
+  const whole = { own: "", mail: text, sure: false };
   const lines = text.split(/\r?\n/u);
   const first = lines.findIndex((line) => line.trim() !== "");
-  const greets = (at: number) =>
-    lines[at - 1]?.trim() === "" && greeting.test(lines[at] ?? "");
   const at = lines.findIndex(
-    (_, each) => each > first && (begins(lines, each) || greets(each))
+    (line, each) =>
+      each > first &&
+      (begins(lines, each) ||
+        (lines[each - 1]?.trim() === "" && greeting.test(line)))
   );
   if (at === -1 || begins(lines, first) || greeting.test(lines[first] ?? "")) {
     return whole;
@@ -103,8 +114,12 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
   return said.length <= ownLinesMax &&
     !own.includes("@") &&
     !ofTheirOwn.test(own) &&
-    (asksAnswer.test(own) || (greets(at) && allows.test(own)))
-    ? { own, mail: lines.slice(at).join("\n") }
+    asksAnswer.test(own)
+    ? {
+        own,
+        mail: lines.slice(at).join("\n"),
+        sure: headIn(lines.slice(at)).length > 0,
+      }
     : whole;
 };
 
@@ -146,16 +161,48 @@ const newestIn = (text: string): string => {
   return end === -1 ? mail : lines.slice(0, end).join("\n");
 };
 
-/** The one address in the newest message; none where there are several, as then nobody can tell whose it is. */
-export const addressIn = (text: string): string | undefined => {
-  const found = new Set(
-    newestIn(text)
+/** Every address in `text`, once. */
+const addressesOf = (text: string): string[] => [
+  ...new Set(
+    text
       .split(/[\s<>()[\]",;:]+/u)
       .filter((word) => word.includes("@"))
       .map((word) => word.replace(/[.!?]+$/u, "").toLowerCase())
       .filter((word) => recipientEmailSchema.safeParse(word).success)
+  ),
+];
+
+/** The one address the head of `mail` says it is from: a name beside it may look like another. */
+const senderIn = (mail: string): string | undefined => {
+  const from = headIn(mail.split(/\r?\n/u)).filter((line) =>
+    fromLine.test(line)
   );
-  return found.size === 1 ? [...found][0] : undefined;
+  const [line = ""] = from;
+  const inBrackets = /<(?<address>[^<>]*)>\s*$/u.exec(line)?.groups?.address;
+  const found = addressesOf(inBrackets ?? line);
+  return from.length === 1 && found.length === 1 ? found[0] : undefined;
+};
+
+/**
+ * Whom an answer to the newest message goes to: who its head says it is from,
+ * else the one address in it, and none where there are several, as then nobody
+ * can tell whose it is. One of the `ours` who answer it is that only where
+ * there is no other.
+ */
+export const addressIn = (
+  text: string,
+  ours: readonly string[] = []
+): string | undefined => {
+  const newest = newestIn(text);
+  const own = new Set(ours.map((each) => each.toLowerCase()));
+  const sender = senderIn(newest);
+  if (sender !== undefined && !own.has(sender)) {
+    return sender;
+  }
+  const found = addressesOf(newest);
+  const others = found.filter((each) => !own.has(each));
+  const [one, ...more] = others.length === 0 ? found : others;
+  return more.length === 0 ? one : undefined;
 };
 
 /** What the newest message is about, in one short line. */

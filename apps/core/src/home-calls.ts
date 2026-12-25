@@ -208,7 +208,7 @@ const toolsOf = (owner: ConnectionOwner) =>
  */
 export const homeReachOf = async (
   env: Env,
-  person: Identity,
+  person: Omit<Identity, "expiresAt">,
   connections?: HomeConnections
 ): Promise<HomeReach> => {
   const authority = homeAuthority(person.userId);

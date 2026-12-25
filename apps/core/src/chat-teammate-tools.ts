@@ -12,6 +12,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { expectedMessageOf } from "@grasp-os/shared/errors";
+import { errorFields, log } from "@grasp-os/shared/log";
 import {
   addressIn,
   hasWords,
@@ -29,10 +30,12 @@ import { chatFileOf } from "./agent-chat-files.ts";
 import { asPerson } from "./agent-person.ts";
 import type { PersonRead } from "./agent-person.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import type { Member } from "./auth/identity.ts";
 import { recordBrainReads } from "./brain/search.ts";
 import { chatSession, teammateObject } from "./durable-objects.ts";
 import { companyEvidenceRead, encodeBrainPin } from "./history-access.ts";
 import type { DraftAbout } from "./history-access.ts";
+import { homeReachOf } from "./home-calls.ts";
 import { live } from "./teammate-access.ts";
 import { messageOf } from "./teammate-delivery.ts";
 import type { Reference } from "./teammate-writing.ts";
@@ -304,7 +307,7 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
 //   no words. Core takes what the person typed, as they typed it.
 // - A mail, or a file, has the reply go to somebody else: the tool takes no
 //   address. Core reads the one the mail gives of itself, and leaves it open
-//   where there are several. Nothing is sent from here: a person checks it.
+//   where it can't tell. Nothing is sent from here: a person checks it.
 // - A customer's words pass for a colleague's: only what stands clearly over
 //   the mail and asks for an answer to it is theirs (`pastedIn`), and counts
 //   as an instruction only from who checks the teammate's drafts.
@@ -336,8 +339,30 @@ const mailIn = (
   if (found === undefined) {
     return null;
   }
-  const { own, mail } = pastedIn(found);
-  return { own: [own, last].filter(Boolean).join("\n"), mail };
+  const { own, mail, sure } = pastedIn(found);
+  return {
+    own: [own, last].filter(Boolean).join("\n"),
+    mail,
+    sure: sure || own === "",
+  };
+};
+
+/** Every address of `person`: a reply goes to one only where its mail names nobody else. */
+const addressesOf = async (env: Env, person: Member): Promise<string[]> => {
+  const known = await env.DB.prepare("select name,email from users where id=?")
+    .bind(person.userId)
+    .first<{ name: string; email: string }>();
+  if (known === null) {
+    return [];
+  }
+  try {
+    const { own } = await homeReachOf(env, { ...person, ...known });
+    return [...own];
+  } catch (error) {
+    // Which mailboxes they have can't be told now: the one they sign in with is known.
+    log.warn("teammate.mailboxes_unread", errorFields(error));
+    return [known.email];
+  }
 };
 
 /** What of it a request may be (teammates.ts `assign`); a person's own words as long as a mail. */
@@ -443,7 +468,8 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
               throw teammateErrors.create("teammate.invalid");
             }
             const { own, subject, task } = parsed.data;
-            const to = addressIn(found.mail) ?? null;
+            const to =
+              addressIn(found.mail, await addressesOf(env, person)) ?? null;
             const { draftId, existing } = await teammateObject(
               env,
               teammateId
@@ -459,7 +485,11 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
                 key: crypto.randomUUID(),
               },
               undefined,
-              { own, files: await filesOf(env, scope, fileIds) }
+              {
+                own,
+                sure: found.sure,
+                files: await filesOf(env, scope, fileIds),
+              }
             );
             return { draftId, subject, to, existing };
           },

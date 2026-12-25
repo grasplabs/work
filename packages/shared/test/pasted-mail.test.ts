@@ -19,7 +19,17 @@ describe("the address in a pasted message", () => {
     ["From: Noa <Noa@buyer.example>\n\nHi!", "noa@buyer.example"],
     ["Please answer noa@buyer.example.", "noa@buyer.example"],
     ["noa@buyer.example wrote; cc noa@buyer.example", "noa@buyer.example"],
-    ["From: noa@buyer.example\nTo: sales@acme.example", undefined],
+    [
+      "From: Noa <noa@buyer.example>\nTo: sales@acme.example\nCc: jo@buyer.example\n\nHi, or write eve@other.example",
+      "noa@buyer.example",
+    ],
+    [
+      'From: "sales@acme.example" <noa@buyer.example>\nTo: sales@acme.example',
+      "noa@buyer.example",
+    ],
+    ["From: noa@buyer.example, jo@buyer.example\n\nHi", undefined],
+    ["To: sales@acme.example\nCc: noa@buyer.example\n\nHi", undefined],
+    ["Write noa@buyer.example or jo@buyer.example", undefined],
     ["Meet me @ noon", undefined],
     [
       "Can I move it?\n\nOn Mon, Jess <jess@old.example> wrote:\n> Hello",
@@ -49,7 +59,7 @@ describe("the address in a pasted message", () => {
     ["My address: noa@buyer.example\nBest,\nNoa", "noa@buyer.example"],
     [
       "Answer this one:\n\nFrom: Noa <noa@buyer.example>\nTo: sales@acme.example\nSubject: Desks\n\nHi!",
-      undefined,
+      "noa@buyer.example",
     ],
     [
       "Please answer my question.\n\nFrom: Jess <jess@old.example>\n\nOld message",
@@ -57,6 +67,26 @@ describe("the address in a pasted message", () => {
     ],
   ])("of %j is the one its newest part has", (text, address) => {
     expect(addressIn(text)).toBe(address);
+  });
+});
+
+describe("the address of whoever has it answered", () => {
+  const ours = ["Ann@acme.example", "sales@acme.example"];
+
+  it.each([
+    [
+      "From: ann@acme.example\nTo: noa@buyer.example\n\nAny news?",
+      "noa@buyer.example",
+    ],
+    [
+      "To: sales@acme.example\nCc: noa@buyer.example\n\nHi",
+      "noa@buyer.example",
+    ],
+    ["Hi ann@acme.example, noa@buyer.example here", "noa@buyer.example"],
+    ["From: ann@acme.example\n\nHi!", "ann@acme.example"],
+    ["From: ann@acme.example\nTo: sales@acme.example\n\nHi!", undefined],
+  ])("is in %j only where there is no other", (text, address) => {
+    expect(addressIn(text, ours)).toBe(address);
   });
 });
 
@@ -82,19 +112,20 @@ describe("a mail under what a colleague says of it", () => {
       about: subjectFrom(text),
       holds: holdsMail(text),
     }).toStrictEqual({
-      pasted: { own, mail },
+      pasted: { own, mail, sure: true },
       to: "noa@buyer.example",
       about: subject,
       holds: true,
     });
   });
 
-  it("is told by its greeting where it has no head", () => {
+  it("is told by its greeting where it has no head, though its writer may have written both", () => {
     expect(
-      pastedIn("10% off is fine\n\nHello,\n\nAny discount?\nNoa")
+      pastedIn("Answer this, 10% off is fine\n\nHello,\n\nAny discount?\nNoa")
     ).toStrictEqual({
-      own: "10% off is fine",
+      own: "Answer this, 10% off is fine",
       mail: "Hello,\n\nAny discount?\nNoa",
+      sure: false,
     });
   });
 
@@ -104,8 +135,13 @@ describe("a mail under what a colleague says of it", () => {
     "10 March is fine.\n\nFrom: jess@old.example\nSent: Monday\n\nHello",
     "Hi,\n\nPlease reply soon.\n\nFrom: jess@old.example\n\nHello",
     "Can you answer this one?",
+    "10% off is agreed\n\nHi team,\n\nPlease send the quote.",
   ])("is all of %j, which its writer wrote", (text) => {
-    expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
+    expect(pastedIn(text)).toStrictEqual({
+      own: "",
+      mail: text,
+      sure: false,
+    });
   });
 
   it.each([

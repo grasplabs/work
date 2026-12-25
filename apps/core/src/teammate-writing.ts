@@ -142,13 +142,17 @@ export interface Reference {
   added?: true;
   /** What whoever asked says of the mail, in their own words, not a file: whoever checks the teammate's drafts said it (`keptWith`). */
   note?: true;
+  /** Of a `note` over a mail without a head: a customer may have written it, so nothing in it is a fact (`Writing.unsure`). */
+  unsure?: true;
+}
+/** What a person said of the mail they had answered, in their own words. */
+export interface Said {
+  text: string;
+  unsure: boolean;
 }
 /** `files` as a request keeps them, with what a person said of the mail they had answered, if anything. */
-export const keptWith = (
-  files: Reference[],
-  text: string | null
-): Reference[] =>
-  text === null
+export const keptWith = (files: Reference[], words: Said | null): Reference[] =>
+  words === null
     ? files
     : [
         ...files,
@@ -156,9 +160,10 @@ export const keptWith = (
           name: "",
           type: "text/plain",
           bytes: 0,
-          text,
+          text: words.text,
           digest: "",
           note: true,
+          ...(words.unsure && { unsure: true }),
         },
       ];
 export type Proof = {
@@ -353,7 +358,9 @@ const examples = (zone: string, now: Date): Slot[] => {
 export interface Writing {
   reader: string;
   initiator?: string;
-  instruction?: string;
+  instruction?: string | undefined;
+  /** What stands over the mail and is followed, but that a customer may have written: no fact in it is the company's word. */
+  unsure?: string | undefined;
   previous?: Proof;
   trigger: AuditActor;
   provenance: string[];
@@ -593,7 +600,7 @@ const saidIn = (files: Reference[]) =>
   files.flatMap(({ name, text }) => [name, text]);
 /** By whose word the writer has what it was given. */
 const givenIn = (
-  { to, subject, task, instruction, setup, files }: Writing,
+  { to, subject, task, unsure, instruction, setup, files }: Writing,
   evidence: Evidence[],
   found: Found | null,
   {
@@ -618,7 +625,12 @@ const givenIn = (
     ...toldBy(evidence, false),
     ...saidIn(files.filter(({ added }) => added)),
   ].filter((text) => typeof text === "string"),
-  mail: [subject, task, ...saidIn(files.filter(({ added }) => !added))],
+  mail: [
+    subject,
+    task,
+    ...(unsure === undefined ? [] : [unsure]),
+    ...saidIn(files.filter(({ added }) => !added)),
+  ],
   outside: toldBy(evidence, true),
   around: [
     ...(to === null ? [] : [to]),
@@ -671,6 +683,9 @@ const requireCurrent = (state: Check) => {
     refuse(state === "unavailable" ? "unavailable" : "changed");
   }
 };
+/** What the writer is told to follow. */
+const toFollow = ({ unsure, instruction }: Writing): string | undefined =>
+  [unsure, instruction].filter(Boolean).join("\n\n") || undefined;
 /**
  * What the Brain is asked for a draft. The instruction comes before the
  * mail, which is cut where a search stops reading (`asQuestion`). The
@@ -678,8 +693,9 @@ const requireCurrent = (state: Check) => {
  * mail says of who they are, but a search counts only the first words of a
  * question, and in front it would take the place of others.
  */
-const questionOf = ({ to, subject, instruction, task }: Writing) => {
-  const asked = [subject, instruction, task].filter(Boolean).join("\n\n");
+const questionOf = (work: Writing) => {
+  const { to, subject, task } = work;
+  const asked = [subject, toFollow(work), task].filter(Boolean).join("\n\n");
   const about = to === null ? "" : `\n\n${to}`;
   return asked.slice(0, brainQuestionMaxLength - about.length) + about;
 };
@@ -691,7 +707,7 @@ const draftInput = (
   offered: Slot[]
 ) => ({
   context: {
-    instruction: work.instruction,
+    instruction: toFollow(work),
     skill: sources.skill && {
       index: sources.skill.index,
       name: sources.skill.name,
