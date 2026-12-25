@@ -180,6 +180,10 @@ const OwnBar = ({
   );
 };
 
+/** Where its first row starts: under its bar, or under the pill of whom it is with. */
+const topFor = (withSoul: boolean, stephens: boolean) =>
+  withSoul || stephens ? readingStyles.underPill : readingStyles.underBar;
+
 /** Chat `chatId`'s page; `title` as core named it when the page loaded. */
 export const ChatPage = ({
   chatId,
@@ -278,7 +282,7 @@ export const ChatPage = ({
         aria-label={name}
         {...stylex.props(
           chatColumn.canvas,
-          readingStyles.underBar,
+          topFor(soul !== undefined, stephens),
           styles.thread
         )}
       >

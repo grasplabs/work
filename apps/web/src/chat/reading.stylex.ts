@@ -48,6 +48,8 @@ export const readingStyles = stylex.create({
       [chatPage.wide]: size.appShellBar,
     },
   },
+  /** With a Soul the pill with its name stands in the middle on every width: the first row starts clear of it. */
+  underPill: { [threadTop.room]: space["20"] },
   topRoom: {
     flexShrink: 0,
     height: threadTop.room,

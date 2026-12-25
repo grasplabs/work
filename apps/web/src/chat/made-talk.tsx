@@ -37,7 +37,7 @@ const styles = stylex.create({
     transitionDuration: duration.open,
   },
   // An answer, and what comes of it.
-  turn: { marginBlockStart: space["2"] },
+  turn: { marginBlockStart: { default: space["2"], ":first-child": 0 } },
   comes: {
     animationName: { default: comes, [media.reducedMotion]: "none" },
     animationDuration: duration.open,

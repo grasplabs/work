@@ -1142,7 +1142,7 @@ const Talk = ({
         <div
           ref={talk}
           {...stylex.props(
-            readingStyles.underBar,
+            readingStyles.underPill,
             styles.talk,
             (phase === "up" || phase === "here") && styles.whole
           )}
