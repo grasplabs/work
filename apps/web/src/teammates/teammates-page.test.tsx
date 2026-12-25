@@ -3072,7 +3072,7 @@ describe("teammates", () => {
     });
 
     works(
-      "I answer\n## Good to know\n- How long a repair takes: a week\n## First chat\nI write your answers.\n- Who waits for an order?\n- Write a kind reminder"
+      "I answer\n## First chat\nI write your answers.\n- Who waits for an order?\n- Write a kind reminder\n## Good to know\n- How long a repair takes: a week"
     );
     await reopened();
     const shown = pageText();
@@ -3120,7 +3120,7 @@ describe("teammates", () => {
         listOf([
           {
             version: 1,
-            body: "Be kind.\n## Prices\n- Answer first - then say why.\n- Never guess.\n## Use when an order is late\nSay when it left us.\n## Good to know\n- Who buys from us: shops\n- Who drives for us:\n## First chat\nI write your answers.\n- Who waits for an order?\n- Write a kind reminder",
+            body: "Be kind.\n## Prices\n- Answer first - then say why.\n- Never guess.\n## Use when an order is late\nSay when it left us.\n## First chat\nI write your answers.\n- Who waits for an order?\n- Write a kind reminder\n## Good to know\n- Who buys from us: shops\n- Who drives for us:",
             createdAt: at,
           },
         ])

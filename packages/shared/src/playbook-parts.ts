@@ -13,7 +13,7 @@ const fenceLine =
 const notesLine = /^[^\p{L}#]*(?<marks>#+)(?!#)\P{L}*good\s+to\s+know\P{L}*$/iu;
 /** `## Use when …`: a skill of its own, for that request. */
 const useWhen = /^[\s*_]*use\s+when[\s:*_]+[^\s:*_]/iu;
-/** `## First chat`: under it what it says there first and two asks, a line each. */
+/** `## First chat`: under it what it says there first and two asks, a line each. It stands above the notes, so that a line typed at the very bottom is a note, and what it says is never shared. */
 const firstChat = /^[\s*_]*first\s+chat[\s:*_#]*$/iu;
 const firstChatLines = 3;
 
@@ -68,7 +68,7 @@ const kindBy = (says: string): "start" | "skill" | undefined => {
   }
   return useWhen.test(says) ? "skill" : undefined;
 };
-/** Whether `line` stands below a first chat that has all its lines. It stands last, so what somebody types below it counts for every reply. */
+/** Whether `line` stands below a first chat that has all its lines. What somebody types there counts for every reply. */
 const isPast = ({ kind, lines }: Part, line: string): boolean =>
   kind === "start" &&
   line.trim() !== "" &&

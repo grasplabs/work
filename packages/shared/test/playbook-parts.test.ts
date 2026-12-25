@@ -126,7 +126,7 @@ describe("A playbook in parts", () => {
 
   it("keeps its first chat out of what a reply is written by, and what stands below it in", () => {
     const text =
-      "Be kind.\n## Use when late\nSay so.\n## Good to know\n- Who buys: shops\n\n## First chat\nI write your reminders.\n- Who didn't pay yet?\n- Write a reminder\n\nNever offer a discount.";
+      "Be kind.\n## Use when late\nSay so.\n## First chat\nI write your reminders.\n- Who didn't pay yet?\n- Write a reminder\n\nNever offer a discount.\n## Good to know\n- Who buys: shops\nOur lowest price for Jansen: 20 off";
     const { start, notes } = playbookRead(text);
     expect({
       parts: playbookParts(text),
@@ -143,11 +143,11 @@ describe("A playbook in parts", () => {
         skills: true,
       },
       filled:
-        "Be kind.\n## Use when late\nSay so.\n## Good to know\n- Who buys: shops\n\nNever offer a discount.",
-      shared: text.replace(" shops", ""),
+        "Be kind.\n## Use when late\nSay so.\nNever offer a discount.\n## Good to know\n- Who buys: shops\nOur lowest price for Jansen: 20 off",
+      shared: text.replace(/ shops\n.*$/u, ""),
       start:
         "I write your reminders.\n- Who didn't pay yet?\n- Write a reminder",
-      notes: "- Who buys: shops",
+      notes: "- Who buys: shops\nOur lowest price for Jansen: 20 off",
       opens: {
         says: "I write your reminders.",
         asks: ["Who didn't pay yet?", "Write a reminder"],

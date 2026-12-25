@@ -119,9 +119,14 @@ describe("the first playbook of a Soul made from a few answers", () => {
     const other = await signedInApi(idp, "user");
     await appConnection([], [], { name: "Repair desk", owner: userId });
     await appConnection([], [], { name: "Not theirs", owner: other.userId });
+    await appConnection([], [], { name: "Price list", audience: "everyone" });
+    await appConnection([], [], { name: "Payroll" });
     const start =
       "## First chat\nI write your answers about repairs.\n- Which repairs wait for an answer?\n- Write that a bike is ready";
-    const book = `${whole()}\n${start}`;
+    const book = whole().replace(
+      "## Good to know",
+      (notes) => `${start}\n${notes}`
+    );
     const provider = await answeringProvider((requests) =>
       JSON.stringify(requests.at(-1)).includes("You set up a new Soul")
         ? writes(book)
@@ -144,8 +149,11 @@ describe("the first playbook of a Soul made from a few answers", () => {
     const [writer = "", ...replies] = provider.requests.map((request) =>
       sentText([request])
     );
-    expect(writer).toContain("Repair desk");
-    expect(writer).not.toContain("Not theirs");
+    expect(
+      ["Repair desk", "Price list", "Not theirs", "Payroll"].filter((name) =>
+        writer.includes(name)
+      )
+    ).toStrictEqual(["Repair desk", "Price list"]);
     await expect(playbookOf(api.teammates, made)).resolves.toStrictEqual([
       { version: 1, body: book },
     ]);

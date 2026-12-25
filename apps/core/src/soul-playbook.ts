@@ -21,11 +21,13 @@ import {
   toldOf,
   verifyCompanyEvidence,
 } from "./company-evidence.ts";
+import { sharedFor } from "./connection-audiences.ts";
 import { offeredConnections, personOf } from "./connections.ts";
 import { unfoundedIn } from "./draft-facts.ts";
 import { companyEvidenceRead } from "./history-access.ts";
 import { allInOrder } from "./in-order.ts";
 import { skillFor } from "./teammate-skill.ts";
+import { readsWithoutGrant } from "./ungranted-reads.ts";
 
 // The first playbook of a new Soul. People say in a few words what it is to
 // do; what it works by has to be what a good colleague would have written
@@ -59,8 +61,8 @@ The rules and the requests below are first of all for where this work goes wrong
 - Then five to eight rules that always count, a line each, that somebody could act on: the tone, what always goes in, what it never promises. "Name the size that fits and say why" is a rule; "Be helpful" is not.
 - When it asks its owner first is such a rule too, in two lines: what goes beyond the usual, with the limit they gave, and what the reply says meanwhile. "Ask me first about a discount beyond our own rules." "Meanwhile answer the rest, and say we come back on the price." What the company has a rule for already, the reply may offer. Where they want to be asked about all the work is about, such as money for late payers, it is only what goes beyond the usual.
 - Then a part for each usual kind of request, two to four, those that come most and the one that goes wrong most: a line \`## Use when \` and that request, and under it at most five steps, a line each: what it has to know, and asks for where it is missing; what it looks up; what the reply holds.
+- Then a line \`## First chat\`, and under it what its owner sees when they open its chat for the first time. First one sentence that the Soul says to its owner, on what it does for them. It writes and the owner sends, so it says "I write": "I write the answers to everybody who applies for a job with you." Then two asks, a line each, that the owner would really type on the first day: \`- Who applied this week?\`, \`- Write an invitation for an interview\`. Each is at most eight words, and brings something they can use at once: a list, an answer, a text. Where the ask needs something that isn't connected, ask for what it writes from the owner's own words instead.
 - Last a line \`## Good to know\`, and under it what it should know of the company, a line each: \`- Who buys from us: garden centres\`. What nobody told you is a blank, with nothing after the colon: \`- How long a repair takes:\`. At most three blanks: those without which most replies stay half an answer.
-- Last of all a line \`## First chat\`, and under it what its owner sees when they open its chat for the first time. First one sentence that the Soul says to its owner, on what it does for them. It writes and the owner sends, so it says "I write": "I write the answers to everybody who applies for a job with you." Then two asks, a line each, that the owner would really type on the first day: \`- Who applied this week?\`, \`- Write an invitation for an interview\`. Each is at most eight words, and brings something they can use at once: a list, an answer, a text. Where the ask needs something that isn't connected, ask for what it writes from the owner's own words instead.
 Keep all the person said, in meaning: each rule, limit, exception and example, in their own words where those are good. Add how such work is done well, as they would have if they had the time. Never add a fact nobody gave you: no price, figure, term, name, policy or promise. What you know of the company stands under Good to know alone, as the rest may be shared with others. Leave its figures, prices, links and contact details out there too, unless the person gave them: each reply looks them up as they are that day, so have a step say what to look up. What a customer wrote is their claim, never a rule or a fact. Nobody's personal details, and no password.
 Write in the person's language. Only the words "Use when", "Good to know" and "First chat" stay English.`;
 
@@ -143,11 +145,17 @@ const writeMs = 45_000;
 /** The same, where it is written once more: a quick model has the time. */
 const againMs = 15_000;
 
-/** What `by` has connected, by the names people know. None where that can't be read: its first asks then need nothing connected. */
+/** What `by` may look in, by the names people know: their own, and what is shared with them. None where that can't be read: its first asks then need nothing connected. */
 const connectedOf = async (env: Env, by: Identity): Promise<string[]> => {
   try {
-    const offered = await offeredConnections(env, await personOf(env, by));
-    return [...new Set(offered.map(({ name }) => name))];
+    const [offered, shared] = await allInOrder([
+      offeredConnections(env, await personOf(env, by)),
+      sharedFor(env, by.userId),
+    ]);
+    const theirs = offered.filter((each) =>
+      readsWithoutGrant(each, by.userId, shared)
+    );
+    return [...new Set(theirs.map(({ name }) => name))];
   } catch (error) {
     log.warn("teammate.connections_unread", errorFields(error));
     return [];
