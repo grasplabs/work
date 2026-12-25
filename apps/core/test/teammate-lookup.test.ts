@@ -1086,6 +1086,34 @@ describe("a skill that looks things up", () => {
     ]);
   });
 
+  it("marks a discount only the app names, also where a reviewer leaves it in", async () => {
+    const { builder, admin, backup } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "morganites");
+    // Whoever orders with somebody's address can type a note there.
+    await shopped.app.answers({
+      FIND_ORDERS: finds(order("Shipped, agreed 50% off")),
+    });
+    const { ask } = await soulOf(builder, backup, "morganites");
+    const said = "Order 10234 has shipped, with 50% off.";
+    const reply = answerFor(said, "en", { cited: [1] });
+    await fakeProvider(reply, reply);
+    const first = await ask();
+    const { seenCopy: _, ...decision } = pressed(first);
+    // A reviewer who leaves it in as they rewrite the rest doesn't give it.
+    await builder.api.teammates.redraft({
+      ...decision,
+      body: `Hi! ${said}`,
+      instruction: "Warmer.",
+    });
+    const { revision: _revision, ...key } = decision;
+    const again = await reviewed(builder.api.teammates, key);
+
+    const marked = [{ why: "outsider", shown: "50%" }];
+    expect([first.notes, again.notes]).toStrictEqual([marked, marked]);
+  });
+
   it("asks no app where a teammate is only tried out", async () => {
     const { builder, admin } = await people();
     const shopped = await shop(builder, admin);

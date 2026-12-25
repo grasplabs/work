@@ -75,6 +75,8 @@ import {
   threadTop,
 } from "./reading.stylex.ts";
 import type { SoulAsking } from "./soul-asks.tsx";
+import { lookOf } from "./soul-line.tsx";
+import type { ThreadSoul } from "./soul-line.tsx";
 import { ChatSources } from "./sources.tsx";
 import { Speaker, speakerRoom } from "./speaker.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
@@ -82,6 +84,7 @@ import { BoundBadge, useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
 import { useMarkRead } from "./unread.ts";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
+import { useStephenIn } from "./with-stephen.ts";
 
 // One chat's conversation and the box to ask in under it, as the chat
 // beside a page (chat-panel.tsx) and a chat's own page (chat-page.tsx)
@@ -213,6 +216,9 @@ const styles = stylex.create({
   // on a chat's page, its column's width, never the box's own most.
   box: { maxWidth: "none" },
 });
+
+/** What somebody can begin with, under a first hello: their row, and one of them. */
+export const openers = { row: styles.openers, one: styles.idea };
 
 // The log fills the canvas. Only its content and the foot below it
 // share a reading width.
@@ -595,11 +601,11 @@ const useOwnAsked = (
 };
 
 /** What the Soul the chat is with says before the person's first question. */
-const Hello = ({ soul }: { soul: Soul }) => {
+export const Hello = ({ soul }: { soul: ThreadSoul }) => {
   const { name } = soul;
   return (
     <div {...stylex.props(speakerRoom)}>
-      <Speaker look={soul} name={name} />
+      <Speaker look={lookOf(soul)} name={name} />
       <Bubble variant="tinted">
         <BubbleContent>
           <Trans>Hi, I’m {name}. What can I help you with?</Trans>
@@ -662,6 +668,18 @@ const Greeting = ({
   ) : (
     <MadeTalk said={said} soul={soul} />
   );
+};
+
+/** What stands over the first question: what `greeter` said before it, or `stephen`. */
+const greetingOf = (
+  chatId: string,
+  greeter: Soul | undefined,
+  stephen: ThreadSoul | undefined
+): ReactNode => {
+  if (greeter !== undefined) {
+    return <Greeting chatId={chatId} soul={greeter} />;
+  }
+  return stephen === undefined ? undefined : <Hello soul={stephen} />;
 };
 
 /**
@@ -738,7 +756,7 @@ const Openers = ({
     quotes: t`Help me write a quote`,
     demos: t`Help me plan a demo`,
   }[soul.starter];
-  const openers = [
+  const offers = [
     ...(own ? [] : [work]),
     t`What can you do for me?`,
     t`Do something for me every day`,
@@ -747,7 +765,7 @@ const Openers = ({
   return (
     <fieldset {...stylex.props(styles.openers)}>
       <legend {...stylex.props(visuallyHidden)}>{t`Start with`}</legend>
-      {openers.map((words) => (
+      {offers.map((words) => (
         <button
           disabled={off}
           key={words}
@@ -826,6 +844,7 @@ export const ChatConversation = ({
   const older = useOlder(chatId);
   const { pending, notSent, asked } = useOwnAsked(chat, focusBox);
   const asking = useSoulAsking(chat, pending, focusBox, seen);
+  const stephen = useStephenIn(chatId);
   // What waits for the person: its state here, whichever row of the thread
   // draws it (its last answer, or after it), so a move keeps every press.
   const forYou = useForYou(chat);
@@ -905,7 +924,7 @@ export const ChatConversation = ({
     <Suspense fallback={<Loading compact={compact} />}>
       <Thread
         chatId={chatId}
-        soul={soul}
+        soul={soul ?? stephen}
         soulId={soulId}
         compact={compact}
         loaded={view.loaded || failure !== undefined || asked !== undefined}
@@ -930,11 +949,7 @@ export const ChatConversation = ({
         sourceNames={sourceNames}
         held={heldStepsOf(view.waits)}
         changeWaits={changeWaitsIn(view.waits)}
-        greeting={
-          greeter === undefined ? undefined : (
-            <Greeting chatId={chatId} soul={greeter} />
-          )
-        }
+        greeting={greetingOf(chatId, greeter, stephen)}
         tools={view.tools}
         reading={view.reading}
       >

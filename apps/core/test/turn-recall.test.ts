@@ -1187,23 +1187,38 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ past500: true, found: true });
   });
 
-  it.each([
-    ["under it", (mail: string, ask: string) => `${mail}\n\n${ask}`],
+  /** A mail longer than a search takes. */
+  const longMail = Array.from(
+    { length: 120 },
+    (_, i) => `Pallet${i} leaves dock${i} tomorrow.`
+  ).join(" ");
+  const signature =
+    "Ana Peeters | Sales\nT +32 3 555 01 99 | M +32 470 55 01 88\nhttps://example.com";
+
+  const pasted: [place: string, message: (ask: string) => string][] = [
+    ["under it", (ask) => `${longMail}\n\n${ask}`],
     [
       "under it, before a long goodbye",
-      (mail: string, ask: string) =>
-        `${mail}\n\n${ask}\nThanks a lot in advance, and have a great weekend, best, Ruth`,
+      (ask) =>
+        `${longMail}\n\n${ask}\nThanks a lot in advance, and have a great weekend, best, Ruth`,
     ],
     [
       "above it, when it ends in a signature and a long link",
-      (mail: string, ask: string) =>
-        `${ask}\n\n${mail}\nAna Peeters | Sales\nT +32 3 555 01 99 | M +32 470 55 01 88\nhttps://example.com/unsubscribe/news-letter/a1-b2-c3-d4-e5-f6-g7-h8-i9-j10`,
+      (ask) =>
+        `${ask}\n\n${longMail}\n${signature}/unsubscribe/news-letter/a1-b2-c3-d4-e5-f6-g7-h8-i9-j10`,
+    ],
+    [
+      "above it in a chatty sentence, when it ends in a signature",
+      (ask) =>
+        `Hi! I just received this mail from our supplier, could you please check something quickly for me: ${ask}\n\n${longMail}\n${signature}`,
     ],
     [
       "above it, when it ends in a file's bytes",
-      (mail: string, ask: string) => `${ask}\n\n${mail}\n${"QUJD".repeat(750)}`,
+      (ask) => `${ask}\n\n${longMail}\n${"QUJD".repeat(750)}`,
     ],
-  ])(
+  ];
+
+  it.each(pasted)(
     "finds by words alone what is asked with a pasted mail longer than a search takes, %s",
     async (_place, message) => {
       const customer = word();
@@ -1212,17 +1227,142 @@ describe("the recall before a chat's question", setUpTime, () => {
         `Storage for ${customer} is free until March`,
         owner(chat.personId)
       );
-      const mail = Array.from(
-        { length: 120 },
-        (_, i) => `Pallet${i} leaves dock${i} tomorrow.`
-      ).join(" ");
 
-      await chat.ask(message(mail, `What did we agree with ${customer}?`));
+      await chat.ask(message(`What did we agree with ${customer}?`));
 
-      expect(mail.length).toBeGreaterThan(2000);
+      expect(longMail.length).toBeGreaterThan(2000);
       expect(recallIn(chat.provider.requests[0]?.body)).toContain(
         `Storage for ${customer} is free until March`
       );
+    }
+  );
+
+  it.each(pasted)(
+    "searches a pasted mail in a chat others share by what is asked with it, for what everyone may read alone, %s",
+    async (_place, message) => {
+      const person = await signedInWithRole(idp, "user");
+      const [customer, own, company] = [word(), word(), word()];
+      await added(`Storage for ${customer} costs ${own}`, owner(person.userId));
+      await temporaryCompanyUpload(`Storage for ${customer} ends ${company}`);
+      const provider = await fakeProvider(says("Noted."));
+
+      await conversationTurn(
+        person.userId,
+        message(`What did we agree with ${customer}?`),
+        {
+          kind: "group",
+          audience: { members: [person.userId], outsiders: false },
+        }
+      );
+
+      const sent = JSON.stringify(provider.requests.map(({ body }) => body));
+      expect({
+        company: sent.includes(company),
+        own: sent.includes(own),
+      }).toStrictEqual({ company: true, own: false });
+    }
+  );
+
+  it("says what it didn't find of a long message's opening and of its closing", async () => {
+    const [contract, order] = ["KX", "PO"].map(
+      (kind) => `${kind}-${crypto.randomUUID().slice(0, 8)}`
+    );
+    const chat = await recallingChat(says("Nothing on either."));
+
+    await chat.ask(
+      `What did we agree on ${contract}?\n\n${longMail}\nOrder ${order}`
+    );
+
+    expect(handedIn(chat.provider.requests[0]?.body).notFound).toStrictEqual(
+      expect.arrayContaining([contract, order])
+    );
+  });
+
+  it.each([
+    ["fails", async () => await Promise.reject(new Error("No answer"))],
+    ["never answers", async () => await Promise.withResolvers<never>().promise],
+    [
+      "runs just after another source changed",
+      async () => {
+        const source = await temporaryCompanyUpload("The gate is green");
+        await temporaryCompanyUpload("The gate is blue", source);
+      },
+    ],
+  ])(
+    "keeps what a long message's opening found when the search by its closing %s",
+    async (_how, beforeClosing) => {
+      const customer = word();
+      const chat = await recallingChat(says("Until March."));
+      const fact = `Storage for ${customer} is free until March`;
+      await added(fact, owner(chat.personId));
+      const message = `What did we agree with ${customer}?\n\n${longMail}\n${signature}`;
+      let closings = 0;
+      await withEnv(
+        chat,
+        {
+          BRAIN_STORE: answering(
+            env.BRAIN_STORE,
+            "find",
+            async (own, req, ...rest) => {
+              if (
+                typeof req === "object" &&
+                req !== null &&
+                "question" in req &&
+                typeof req.question === "string" &&
+                !message.startsWith(req.question)
+              ) {
+                closings += 1;
+                await beforeClosing();
+              }
+              return await own(req, ...rest);
+            }
+          ),
+        },
+        async () => await chat.ask(message)
+      );
+
+      expect(closings).toBeGreaterThan(0);
+      expect(recallIn(chat.provider.requests[0]?.body)).toContain(fact);
+    }
+  );
+
+  it.each([
+    ["above", (ends: string, ask: string) => `${ask}\n\n${longMail}\n${ends}`],
+    ["under", (ends: string, ask: string) => `${ends}\n${longMail}\n\n${ask}`],
+  ])(
+    "finds what is asked %s a long mail when many sources match its other end",
+    async (_place, message) => {
+      const person = await signedInWithRole(idp, "user");
+      const [customer, company, sender] = [word(), word(), word()];
+      const [contract, order] = ["KX", "PO"].map(
+        (kind) => `${kind}-${crypto.randomUUID().slice(0, 8)}`
+      );
+      const filler = "and the crane comes later than we planned ".repeat(8);
+      await temporaryCompanyUpload(
+        `Storage for ${customer} ends ${company} ${filler}`
+      );
+      await Promise.all(
+        Array.from({ length: 10 }, async (_, i) => {
+          await temporaryCompanyUpload(`Call ${i} with ${sender} ${filler}`);
+          await temporaryCompanyUpload(`Note ${i} on ${contract} ${filler}`);
+          await temporaryCompanyUpload(`Bill ${i} for ${order} ${filler}`);
+        })
+      );
+      const provider = await fakeProvider(says("Noted."));
+      await conversationTurn(
+        person.userId,
+        message(
+          `${sender}, contract ${contract}, order ${order}`,
+          `What did we agree with ${customer}?`
+        ),
+        {
+          kind: "group",
+          audience: { members: [person.userId], outsiders: false },
+        }
+      );
+
+      const sent = JSON.stringify(provider.requests.map(({ body }) => body));
+      expect(sent).toContain(company);
     }
   );
 
