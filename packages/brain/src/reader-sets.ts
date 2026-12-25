@@ -88,23 +88,30 @@ const accessOfPrincipals = (
     : undefined;
 };
 
+/** The principals `key` was written from ({@link keyOf}): undefined for text that isn't a key. */
+const principalsOfKey = (key: string) => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(key);
+  } catch {
+    parsed = undefined;
+  }
+  return keyPrincipalsSchema.safeParse(parsed).data;
+};
+
+/** The principals the set of readers keyed `key` holds, each as written there: none for text that isn't a key. */
+const principalsHeld = (key: string): ReadonlySet<string> =>
+  new Set(
+    (principalsOfKey(key) ?? []).map((principal) => JSON.stringify(principal))
+  );
+
 /**
  * Whether `access` names a principal the set of readers keyed `before`
  * doesn't: a change of readers that adds one. A key that isn't one adds
  * every principal.
  */
 export const addsReaders = (before: string, access: Access): boolean => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(before);
-  } catch {
-    return true;
-  }
-  const held = new Set(
-    (keyPrincipalsSchema.safeParse(parsed).data ?? []).map((principal) =>
-      JSON.stringify(principal)
-    )
-  );
+  const held = principalsHeld(before);
   return principalsOf(access).some(
     ({ kind, principal }) => !held.has(JSON.stringify([kind, principal]))
   );
@@ -117,17 +124,7 @@ export const addsReaders = (before: string, access: Access): boolean => {
  * `before` isn't a key: a key it can't read gives nobody anything.
  */
 export const narrowedAccess = (before: string, access: Access): Access => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(before);
-  } catch {
-    return { kind: "none" };
-  }
-  const held = new Set(
-    (keyPrincipalsSchema.safeParse(parsed).data ?? []).map((principal) =>
-      JSON.stringify(principal)
-    )
-  );
+  const held = principalsHeld(before);
   const kept = principalsOf(access).flatMap(({ kind, principal }) =>
     held.has(JSON.stringify([kind, principal]))
       ? [[kind, principal] as const]
@@ -143,17 +140,9 @@ export const narrowedAccess = (before: string, access: Access): Access => {
  * never read as someone's.
  */
 export const accessOfKey = (key: string): Access | undefined => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(key);
-  } catch {
-    return undefined;
-  }
-  const principals = keyPrincipalsSchema.safeParse(parsed);
-  if (!principals.success) {
-    return undefined;
-  }
-  const access = accessOfPrincipals(principals.data);
+  const principals = principalsOfKey(key);
+  const access =
+    principals === undefined ? undefined : accessOfPrincipals(principals);
   return access !== undefined && readerSetKeyOf(access) === key
     ? access
     : undefined;

@@ -368,8 +368,6 @@ interface Into {
   /** The add's readers, by their set's key (`reader_sets.key`). */
   readers: string;
   reader: Adding["reader"];
-  /** Whether the add is to the shared store. */
-  shared: boolean;
   /** Each source the add names, by its SHA-256 as the erasure ledger names it. */
   subjects: ReadonlyMap<string, string>;
   /** Each writer the add names, by the SHA-256 of its lineage, as the ledger names it. */
@@ -963,165 +961,156 @@ export const writeAdd = (
   // Refused as asked, before anything is left out of it.
   planOf(asked, vocabulary);
   const { sql } = storage;
-  {
-    // Nothing is added while a restore runs (restoring.ts): it writes a
-    // lineage's memories in their order, which an add between would break.
-    if (isRestoring(sql)) {
-      throw new Error(restoringNow);
-    }
-    if (asked.writerEpoch !== undefined) {
-      for (const subject of writers.values()) {
-        requireWriterEpoch(sql, subject, asked.writerEpoch);
-      }
-    }
-    const [before] = sql
-      .exec<{ hash: string; answer: string }>(
-        "SELECT hash, answer FROM memory_changes WHERE key = ?",
-        key
-      )
-      .toArray();
-    if (before !== undefined) {
-      if (before.hash !== hash) {
-        throw new Error(changeReused);
-      }
-      return answerSchema.parse(JSON.parse(before.answer));
-    }
-    // An identifier a person's erasure closed (people.ts) is left out,
-    // and the rest written: answered as for an identifier the store holds
-    // nowhere, so an add learns nothing of an erasure. Drawn from a source
-    // (a memory rests on a version, or it marks one extracted), the erased
-    // person's card is left out too, with what is about it or relates to
-    // it: it is answered for none of them. Only extraction
-    // speaks for an internal person in the shared store, and it leaves out
-    // what is in an erased person's word before it writes: one here is a
-    // host's fault. A repeat of an add made before answers above, as it was.
-    // What each memory replaces, judged on the add as asked, before any
-    // other refusal and anything an erasure leaves out (`replacedRowsOf`).
-    const readers = readerSetKeyOf(asked.access);
-    const replaced = replacedRowsOf(sql, asked, readers);
-    if (naming.speakers.some((person) => isErasedPerson(sql, person))) {
-      throw refused("it is in the word of a person an erasure took");
-    }
-    // Every check on the add as asked, then what an erasure leaves out,
-    // then the write: whether and how an add is refused never depends on
-    // who was erased.
-    const basedReaders = checkAsAsked(sql, shared, asked, readers);
-    const drawn =
-      asked.extracted !== undefined ||
-      asked.memories.some(({ basis }) => basis.kind === "source");
-    const adding: Adding = {
-      ...asked,
-      ...(drawn
-        ? leavingOutCards(sql, asked, naming.identifiers, vocabulary)
-        : {
-            entities: strippedOf(
-              sql,
-              asked.entities,
-              naming.identifiers,
-              vocabulary
-            ).entities,
-          }),
-    };
-    const planned = planOf(adding, vocabulary);
-    // The set is stored (read sets match readers by it); memories name it
-    // by its key alone, never its row id.
-    readerSetOf(db, adding.access);
-    // A supplied id can add evidence beyond the original signature. Retire
-    // it before any implicit mention in this very add can reuse the anchor.
-    for (const entity of adding.entities) {
-      if (entity.id !== undefined) {
-        sql.exec(
-          "UPDATE entities SET address=NULL WHERE id=? AND address IS NOT NULL",
-          entity.id
-        );
-      }
-    }
-    const addresses = addressesOf(
-      asked,
-      naming,
-      readers,
-      basedReaders,
-      writers
-    );
-    // Erasure strips identifiers inside this transaction, after hashing.
-    // Never use an address that includes a stripped identifier.
-    const original = new Map(
-      asked.entities.map((entity) => [entity.key, entity])
-    );
-    const rows = adding.entities.map((entity) =>
-      anchorOf(
-        sql,
-        entity,
-        original.get(entity.key) === entity
-          ? (addresses.get(entity.key) ?? null)
-          : null
-      )
-    );
-    const ids = rows.map(
-      (row) =>
-        sql
-          .exec<{ id: string }>("SELECT id FROM entities WHERE row = ?", row)
-          .one().id
-    );
-    const into: Into = {
-      sql,
-      entities: adding.entities,
-      rows,
-      ids,
-      readers,
-      reader: asked.reader,
-      shared,
-      subjects,
-      writers,
-      restatements,
-      saidAt: asked.saidAt ?? null,
-      extractors: asked.extractors,
-      replaced,
-      learnedAt: stampWrite(sql),
-      memo: new Map(),
-      spans: storedSpans(sql, adding.memories, ({ basis }) =>
-        basis.kind === "source" ? basis : undefined
-      ),
-    };
-    // Each memory by its place in the add as asked: its restatement, and
-    // what a refusal names.
-    const made = adding.memories.map((memory, index) =>
-      writeMemory(into, memory, planned[index], asked.memories.indexOf(memory))
-    );
-    const written = made.map((memory) => memory.written);
-    judgeLate(sql, written, texts);
-    const first = written.at(0);
-    const last = written.at(-1);
-    if (first !== undefined && last !== undefined) {
-      // New evidence can split an identity, invalidating a pinned placement.
-      invalidateAccess(sql);
-      markJudged(sql, first.row, last.row);
-    }
-    const memories = made.map((memory) => memory.id);
-    if (adding.extracted !== undefined) {
-      markExtracted(sql, adding.extracted, into);
-    }
-    const receipts = identityBatches(rows, (batch) => {
-      const identity = resolveIdentity(sql, readers, into.learnedAt, batch);
-      return batch.map(identity.receipt);
-    });
-    const answer: AddedMemories = {
-      memories,
-      entities: Object.fromEntries(
-        adding.entities.map(({ key: entityKey }, index) => [
-          entityKey,
-          receipts[index] ?? ids[index] ?? "",
-        ])
-      ),
-    };
-    sql.exec(
-      "INSERT INTO memory_changes (key, hash, answer) VALUES (?, ?, ?)",
-      key,
-      hash,
-      JSON.stringify(answer)
-    );
-    return answer;
+  // Nothing is added while a restore runs (restoring.ts): it writes a
+  // lineage's memories in their order, which an add between would break.
+  if (isRestoring(sql)) {
+    throw new Error(restoringNow);
   }
+  if (asked.writerEpoch !== undefined) {
+    for (const subject of writers.values()) {
+      requireWriterEpoch(sql, subject, asked.writerEpoch);
+    }
+  }
+  const [before] = sql
+    .exec<{ hash: string; answer: string }>(
+      "SELECT hash, answer FROM memory_changes WHERE key = ?",
+      key
+    )
+    .toArray();
+  if (before !== undefined) {
+    if (before.hash !== hash) {
+      throw new Error(changeReused);
+    }
+    return answerSchema.parse(JSON.parse(before.answer));
+  }
+  // An identifier a person's erasure closed (people.ts) is left out,
+  // and the rest written: answered as for an identifier the store holds
+  // nowhere, so an add learns nothing of an erasure. Drawn from a source
+  // (a memory rests on a version, or it marks one extracted), the erased
+  // person's card is left out too, with what is about it or relates to
+  // it: it is answered for none of them. Only extraction
+  // speaks for an internal person in the shared store, and it leaves out
+  // what is in an erased person's word before it writes: one here is a
+  // host's fault. A repeat of an add made before answers above, as it was.
+  // What each memory replaces, judged on the add as asked, before any
+  // other refusal and anything an erasure leaves out (`replacedRowsOf`).
+  const readers = readerSetKeyOf(asked.access);
+  const replaced = replacedRowsOf(sql, asked, readers);
+  if (naming.speakers.some((person) => isErasedPerson(sql, person))) {
+    throw refused("it is in the word of a person an erasure took");
+  }
+  // Every check on the add as asked, then what an erasure leaves out,
+  // then the write: whether and how an add is refused never depends on
+  // who was erased.
+  const basedReaders = checkAsAsked(sql, shared, asked, readers);
+  const drawn =
+    asked.extracted !== undefined ||
+    asked.memories.some(({ basis }) => basis.kind === "source");
+  const adding: Adding = {
+    ...asked,
+    ...(drawn
+      ? leavingOutCards(sql, asked, naming.identifiers, vocabulary)
+      : {
+          entities: strippedOf(
+            sql,
+            asked.entities,
+            naming.identifiers,
+            vocabulary
+          ).entities,
+        }),
+  };
+  const planned = planOf(adding, vocabulary);
+  // The set is stored (read sets match readers by it); memories name it
+  // by its key alone, never its row id.
+  readerSetOf(db, adding.access);
+  // A supplied id can add evidence beyond the original signature. Retire
+  // it before any implicit mention in this very add can reuse the anchor.
+  for (const entity of adding.entities) {
+    if (entity.id !== undefined) {
+      sql.exec(
+        "UPDATE entities SET address=NULL WHERE id=? AND address IS NOT NULL",
+        entity.id
+      );
+    }
+  }
+  const addresses = addressesOf(asked, naming, readers, basedReaders, writers);
+  // Erasure strips identifiers inside this transaction, after hashing.
+  // Never use an address that includes a stripped identifier.
+  const original = new Map(
+    asked.entities.map((entity) => [entity.key, entity])
+  );
+  const rows = adding.entities.map((entity) =>
+    anchorOf(
+      sql,
+      entity,
+      original.get(entity.key) === entity
+        ? (addresses.get(entity.key) ?? null)
+        : null
+    )
+  );
+  const ids = rows.map(
+    (row) =>
+      sql
+        .exec<{ id: string }>("SELECT id FROM entities WHERE row = ?", row)
+        .one().id
+  );
+  const into: Into = {
+    sql,
+    entities: adding.entities,
+    rows,
+    ids,
+    readers,
+    reader: asked.reader,
+    subjects,
+    writers,
+    restatements,
+    saidAt: asked.saidAt ?? null,
+    extractors: asked.extractors,
+    replaced,
+    learnedAt: stampWrite(sql),
+    memo: new Map(),
+    spans: storedSpans(sql, adding.memories, ({ basis }) =>
+      basis.kind === "source" ? basis : undefined
+    ),
+  };
+  // Each memory by its place in the add as asked: its restatement, and
+  // what a refusal names.
+  const made = adding.memories.map((memory, index) =>
+    writeMemory(into, memory, planned[index], asked.memories.indexOf(memory))
+  );
+  const written = made.map((memory) => memory.written);
+  judgeLate(sql, written, texts);
+  const first = written.at(0);
+  const last = written.at(-1);
+  if (first !== undefined && last !== undefined) {
+    // New evidence can split an identity, invalidating a pinned placement.
+    invalidateAccess(sql);
+    markJudged(sql, first.row, last.row);
+  }
+  const memories = made.map((memory) => memory.id);
+  if (adding.extracted !== undefined) {
+    markExtracted(sql, adding.extracted, into);
+  }
+  const receipts = identityBatches(rows, (batch) => {
+    const identity = resolveIdentity(sql, readers, into.learnedAt, batch);
+    return batch.map(identity.receipt);
+  });
+  const answer: AddedMemories = {
+    memories,
+    entities: Object.fromEntries(
+      adding.entities.map(({ key: entityKey }, index) => [
+        entityKey,
+        receipts[index] ?? ids[index] ?? "",
+      ])
+    ),
+  };
+  sql.exec(
+    "INSERT INTO memory_changes (key, hash, answer) VALUES (?, ?, ?)",
+    key,
+    hash,
+    JSON.stringify(answer)
+  );
+  return answer;
 };
 
 /**
