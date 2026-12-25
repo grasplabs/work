@@ -966,30 +966,28 @@ const Options = ({
     )
   );
   const [reached, setReached] = useState<ReadonlySet<string>>(new Set());
-  const reach = (key: string) => {
-    setReached((keys) => new Set([...keys, key]));
+  const reach = (...adding: string[]) => {
+    setReached((keys) => new Set([...keys, ...adding]));
   };
-  // A run the highlight needs, wherever a change of the words leaves it: its own, and the one before,
-  // so nothing above it in view is drawn later, taller for a name on two lines, and pushes it away.
+  // Every run the highlight needs, wherever a change of the words leaves it: its own, and the ones
+  // in the run before, so nothing above it in view is drawn later, taller for a name on two lines,
+  // and pushes it away. Added together, so many small groups before the highlight never loop.
+  const needed = (at: string | null) => {
+    const place = at === null ? undefined : places.get(at);
+    return place === undefined
+      ? []
+      : later.filter(
+          ({ key, start, items: { length } }) =>
+            start <= place && start + length > place - RUN && !reached.has(key)
+        );
+  };
   const wanted = useSyncExternalStore(
     highlight.subscribe,
-    () => {
-      const place = places.get(highlight.at() ?? "");
-      const run =
-        place === undefined
-          ? undefined
-          : later.find(
-              ({ key, start, items: { length } }) =>
-                start <= place &&
-                start + length > place - RUN &&
-                !reached.has(key)
-            );
-      return run?.key ?? null;
-    },
+    () => needed(highlight.at())[0]?.key ?? null,
     () => null
   );
   if (wanted !== null) {
-    reach(wanted);
+    reach(...needed(highlight.at()).map(({ key }) => key));
   }
 
   // The highlight moved to a row that was not there to be scrolled to: shown once it is drawn.
@@ -1001,13 +999,20 @@ const Options = ({
       setDue({ value });
     }
   });
-  useLayoutEffect(
-    () =>
-      highlight.subscribe(() => {
-        moved();
-      }),
-    [highlight]
-  );
+  const revealCurrent = useEffectEvent(() => {
+    const value = highlight.at();
+    const row =
+      value !== null && places.has(value) ? rows.current.get(value) : undefined;
+    if (row !== undefined) {
+      reveal(row);
+    }
+  });
+  useLayoutEffect(() => {
+    revealCurrent();
+    return highlight.subscribe(() => {
+      moved();
+    });
+  }, [highlight]);
   useLayoutEffect(() => {
     const row = due === null ? undefined : rows.current.get(due.value);
     if (row !== undefined) {

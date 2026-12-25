@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { Combobox } from "@grasp-os/ui/components/combobox";
+import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
@@ -224,5 +226,86 @@ describe("who can be added, of a thousand people", () => {
     expect(rows().map(nameOf)).toStrictEqual(
       candidates.slice(0, rows().length).map(({ name }) => name)
     );
+  });
+
+  it("reaches the end of a long list with many small groups without hitting a render loop", async () => {
+    vi.stubGlobal("IntersectionObserver", InView);
+    const grouped: ComboboxItems = Array.from({ length: 60 }, (_, group) => ({
+      type: "group",
+      label: `Team ${group}`,
+      items: [
+        { value: `item-${group * 2}`, label: `Person ${group * 2}` },
+        { value: `item-${group * 2 + 1}`, label: `Person ${group * 2 + 1}` },
+      ],
+    }));
+    const host = document.createElement("div");
+    document.body.append(host);
+    act(() => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <Combobox aria-label="Grouped people" items={grouped} />
+        </I18nProvider>
+      );
+    });
+
+    await press("ArrowDown");
+    await press("ArrowUp");
+
+    expect(active()).toBe("Person 119, 120 of 120");
+    expect(rows().length).toBeLessThan(120);
+  });
+
+  it("draws a pre-selected value past the first run and updates list positions when filtering", async () => {
+    vi.stubGlobal("IntersectionObserver", InView);
+    const items: ComboboxItems = Array.from({ length: 200 }, (_, index) => ({
+      value: `person-${index}`,
+      label: `Person ${index}`,
+    }));
+    const host = document.createElement("div");
+    document.body.append(host);
+    act(() => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <Combobox
+            aria-label="Single person"
+            defaultValue="person-150"
+            items={items}
+          />
+        </I18nProvider>
+      );
+    });
+
+    await press("ArrowDown");
+    const chosen = active();
+    const chosenRow = document.querySelector(
+      `[id="${field().getAttribute("aria-activedescendant") ?? ""}"]`
+    );
+    const drawnOnOpen = rows().length;
+
+    // Narrow to <= 50 matches: every match draws without manual position attributes.
+    await type("Person 15");
+    const narrowedCount = rows().length;
+    const narrowedAttrs = rows().map((row) => [
+      row.getAttribute("aria-posinset"),
+      row.getAttribute("aria-setsize"),
+    ]);
+
+    expect({
+      chosen,
+      selected: chosenRow?.getAttribute("aria-selected"),
+      drawnOnOpenLessThanAll: drawnOnOpen < 200,
+      narrowedCount,
+      narrowedHasManualPositions: narrowedAttrs.some(
+        ([pos, size]) => pos !== null || size !== null
+      ),
+    }).toStrictEqual({
+      chosen: "Person 150, 151 of 200",
+      selected: "true",
+      drawnOnOpenLessThanAll: true,
+      narrowedCount: 11,
+      narrowedHasManualPositions: false,
+    });
   });
 });
