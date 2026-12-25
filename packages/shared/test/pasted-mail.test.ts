@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   addressIn,
+  hasOtherInNote,
   hasWords,
   holdsMail,
   holdsOtherMail,
@@ -338,10 +339,6 @@ describe("another mail beside the one to answer", () => {
       `${broken}\n\nVan: Amsterdam\nAan: Utrecht\nDatum: 3 januari`,
     ],
     [
-      "a reply thread with a polite colleague note above it",
-      `Please answer this:\n\n${outlook(noa, sales, "Re: Broken chair", "Yes please.")}\n\n${outlook("Ann <ann@acme.example>", noa, "Re: Broken chair", "A new one?")}`,
-    ],
-    [
       "a B2B colleague CC'd on the same reply thread",
       `From: ${noa}\nTo: ${sales}\nCc: Eva <eva@buyer.example>\nSubject: Re: Broken chair\n\nYes please.\n\n${outlook("Eva <eva@buyer.example>", sales, "Broken chair", "It broke.")}`,
     ],
@@ -356,6 +353,18 @@ describe("another mail beside the one to answer", () => {
     [
       "a colleague-initiated Gmail screen thread",
       `${gmailScreen("Ben <ben@acme.example>", "to Noa", "Any news?")}\n\n${gmailScreen(noa, "to me", "All good.")}`,
+    ],
+    [
+      "a single mail mentioning a colleague's address above a line starting with 'to'",
+      `From: ${noa}\nTo: ${sales}\nSubject: Delivery\n\nHi,\n\nPlease contact Bob <bob@buyer.example>\nto confirm the delivery date.\n\nBest,\nNoa`,
+    ],
+    [
+      "a single mail mentioning a colleague's address above a line starting with 'an'",
+      `From: ${noa}\nTo: ${sales}\nSubject: Order\n\nHi,\n\nMy colleague Eva <eva@buyer.example> is on vacation.\nCould you please send\nan update on the delivery?\n\nBest,\nNoa`,
+    ],
+    [
+      "a Gmail screen thread with stacked Inbox and External chips",
+      `Broken chair\nInbox\nExternal\n\n${gmailScreen(noa, "to me", "It broke.")}`,
     ],
   ])("isn't there in %s", (_, text) => {
     expect(
@@ -377,6 +386,54 @@ describe("another mail beside the one to answer", () => {
     [
       "headless first customer mail without an address over a Gmail screen mail",
       `Hi,\n\nMy chair broke.\n\nBest,\nNoa\n\n${gmailScreen(tom, "to me", "Can I pay later?")}`,
+    ],
+    [
+      "headless first customer mail over a second customer's Re: mail",
+      `Hi,\n\nMy chair broke.\n\nBest,\nNoa\n\n${outlook(tom, sales, "Re: Invoice 2231", "Can I pay later?")}`,
+    ],
+    [
+      "headless first customer mail over a second customer's Gmail wrote line",
+      `Hi,\n\nMy chair broke.\n\nBest,\nNoa\n\nOn Mon, Dec 21, 2026 at 9:20 AM ${tom} wrote:\n> Can I pay invoice 2231 later?`,
+    ],
+    [
+      "a third unrelated customer after a legitimately forwarded message",
+      `From: ${noa}\nTo: <sales@acme.example>\nSubject: Fwd: Invoice\n\nWhere is it?\n\n---------- Forwarded message ---------\nFrom: Shop <no-reply@shop.example>\nTo: <info@buyer.example>\nSubject: Invoice\n\nYour order.\n\n${outlook(tom, "Billing <billing@other.example>", "Invoice", "Can I pay later?")}`,
+    ],
+    [
+      "a second customer with name-only To under a manual divider and Fwd subject",
+      `From: ${noa}\nTo: <sales@acme.example>\nSubject: Fwd: Invoice\n\nPlease see below.\n\n--- and this one ---\n\nFrom: ${tom}\nTo: Sales\nSubject: Invoice\n\nCan I pay later?`,
+    ],
+    [
+      "two customers with folded From headers and no subject",
+      "From: Noa Smit\n  <noa@buyer.example>\nDate: Mon\nTo: Sales <sales@acme.example>\n\nIt broke.\n\nFrom: Tom Bakker\n  <tom@other.example>\nDate: Tue\nTo: Sales <sales@acme.example>\n\nCan I pay later?",
+    ],
+    [
+      "two contact-form mails with folded Reply-To sharing a display name",
+      "From: Form <form@acme.example>\nReply-To: Customer\n  <noa@buyer.example>\nSubject: Re: New message\n\nIt broke.\n\nFrom: Form <form@acme.example>\nReply-To: Customer\n  <tom@other.example>\nSubject: New message\n\nCan I pay later?",
+    ],
+    [
+      "two name-only Outlook mails with Importance between To and Subject",
+      "From: Noa Smit\nTo: Sales\nImportance: High\nSubject: Broken chair\n\nIt broke.\n\nFrom: Tom Bakker\nTo: Sales\nImportance: Normal\nSubject: Invoice 2231\n\nCan I pay later?",
+    ],
+    [
+      "quoted comma display name in To matched against another sender sharing surname",
+      'From: Sales <sales@acme.example>\nTo: "Smit, Noa" <noa@buyer.example>, "Bos, Ann" <ann@acme.example>\nSubject: Re: Reminder\n\nWill you pay?\n\nFrom: Smit <tom@other.example>\nTo: Sales <sales@acme.example>\nSubject: Re: Reminder\n\nCannot pay.',
+    ],
+    [
+      "name-only shared mailbox as first sender with another customer replying to it",
+      `${outlookNl("Verkoop", "Noa Smit", "Re: Herinnering", "Betaalt u?")}\n\n${outlookNl("Tom Bakker", "Verkoop", "Re: Herinnering", "Kan niet betalen.")}`,
+    ],
+    [
+      "two subjectless Apple Mail external contact-form mails",
+      `From: Form <forms@typeform.example>\nDate: Mon\nTo: ${sales}\n\nNoa: it broke.\n\nFrom: Form <forms@typeform.example>\nDate: Tue\nTo: ${sales}\n\nTom: can I pay later?`,
+    ],
+    [
+      "two external contact-form mails on Gmail's screen addressed to sales",
+      `${gmailScreen("Form <forms@typeform.example>", "to sales", "Noa: it broke.")}\n\n${gmailScreen("Form <forms@typeform.example>", "to sales", "Tom: can I pay later?")}`,
+    ],
+    [
+      "a second customer introduced by a bare-address wrote line over quotes",
+      `${broken}\n\nOn Mon, Dec 21, 2026 at 9:20 AM tom@other.example wrote:\n> Can I pay invoice 2231 later?`,
     ],
     [
       "two customers, from Outlook in Dutch, with names alone",
@@ -506,8 +563,64 @@ describe("another mail beside the one to answer", () => {
     ).toStrictEqual([true, true]);
   });
 
-  it("recognizes a Gmail screen mail in holdsMail", () => {
+  it("recognizes a Gmail screen mail in holdsMail, and rejects prose with angle brackets", () => {
     expect(holdsMail(gmailScreen(noa, "to me", "It broke."))).toBeTruthy();
+    expect(
+      holdsMail("Call Bob <bob@buyer.example> tomorrow\nan update is needed")
+    ).toBeFalsy();
+  });
+
+  it("checks follow-up notes for another customer's mail without rejecting colleague or same-customer addresses", () => {
+    const ours = ["ann@acme.example"];
+    expect(
+      hasOtherInNote(
+        broken,
+        "Hi,\nCan I pay invoice 2231 later? CC finance@other.example please.\nTom <tom@other.example>",
+        ours
+      )
+    ).toBeTruthy();
+    expect(
+      hasOtherInNote(broken, "Cc: tom@other.example\nHi, pay later?", ours)
+    ).toBeTruthy();
+    expect(
+      hasOtherInNote(
+        broken,
+        "Hi,\n\nCan I pay invoice 2231 later?\n\nBest,\nTom",
+        ours,
+        "Hi,\n\nCan I pay invoice 2231 later?\n\nBest,\nTom"
+      )
+    ).toBeTruthy();
+    expect(
+      hasOtherInNote(
+        broken,
+        "Yes, tell them to reach out to ben@acme.example",
+        ours,
+        "Yes, tell them to reach out to ben@acme.example"
+      )
+    ).toBeFalsy();
+    expect(
+      hasOtherInNote(
+        broken,
+        "Mention noa@buyer.example's previous order",
+        ours,
+        "Mention noa@buyer.example's previous order"
+      )
+    ).toBeFalsy();
+  });
+
+  it("allows a single polite colleague note above a reply thread", () => {
+    const thread = `${outlook(noa, sales, "Re: Broken chair", "Yes please.")}\n\n${outlook("Ann <ann@acme.example>", noa, "Re: Broken chair", "A new one?")}`;
+    expect(
+      holdsOtherMail(`Please answer this:\n\n${thread}`, ["ann@acme.example"])
+    ).toBeFalsy();
+  });
+
+  it("handles huge repetitive line inputs in linear time", () => {
+    expect(pastedIn("a <a@b.c>\n".repeat(10_000)).own).toBe("");
+    expect(holdsMail("foo <a@b>:\n".repeat(10_000))).toBeFalsy();
+    expect(
+      holdsOtherMail(`${"a:\n".repeat(5000)}${"\n".repeat(5000)}`)
+    ).toBeFalsy();
   });
 });
 

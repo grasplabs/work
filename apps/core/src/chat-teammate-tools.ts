@@ -15,6 +15,7 @@ import { expectedMessageOf } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   addressIn,
+  hasOtherInNote,
   hasWords,
   holdsMail,
   holdsOtherMail,
@@ -338,7 +339,9 @@ const mailIn = (
   typed: readonly Typed[],
   earlier: boolean,
   checks: boolean
-): (ReturnType<typeof pastedIn> & { questions: number[] }) | null => {
+):
+  | (ReturnType<typeof pastedIn> & { questions: number[]; followUp?: string })
+  | null => {
   const last = typed.at(-1);
   if (last === undefined) {
     return null;
@@ -368,6 +371,7 @@ const mailIn = (
     own: checks ? [own, text].filter(Boolean).join("\n") : own,
     mail,
     questions: checks ? [found.question, question] : [found.question],
+    ...(checks ? { followUp: text } : {}),
   };
 };
 
@@ -535,9 +539,7 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
             const ours = await addressesOf(env, person);
             if (
               holdsOtherMail(found.mail, ours) ||
-              (found.own !== "" &&
-                (addressIn(found.own, ours) !== undefined ||
-                  holdsOtherMail(`${found.mail}\n\n${found.own}`, ours)))
+              hasOtherInNote(found.mail, found.own, ours, found.followUp)
             ) {
               return {
                 ok: false,
