@@ -211,7 +211,6 @@ const outlineKeys: ReadonlySet<string> = new Set([
   "maximum",
   "exclusiveMinimum",
   "exclusiveMaximum",
-  "minLength",
   "maxLength",
   "minItems",
   "maxItems",

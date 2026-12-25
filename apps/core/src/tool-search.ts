@@ -231,12 +231,23 @@ const boundOf = (value: unknown): number | undefined =>
     ? value
     : undefined;
 
+/** `value`, if it is a non-negative integer count (`minItems`, `maxLength`). */
+const countOf = (value: unknown): number | undefined => {
+  const bound = boundOf(value);
+  return bound !== undefined && Number.isInteger(bound) && bound >= 0
+    ? bound
+    : undefined;
+};
+
 /** The bounds `least` and `most` in words, or none. */
 const rangeOf = (least?: number, most?: number): string => {
   if (most === undefined) {
     return least === undefined ? "" : `at least ${least}`;
   }
-  return least === undefined ? `up to ${most}` : `${least} to ${most}`;
+  if (least === undefined) {
+    return `up to ${most}`;
+  }
+  return least > most ? "" : `${least} to ${most}`;
 };
 
 /** What `schema` holds a value of `type` to, which its type can't say. */
@@ -253,7 +264,11 @@ const limitOf = (schema: Record<string, unknown>, type: unknown): string => {
       .join(", ");
   }
   if (type === "array") {
-    const items = rangeOf(boundOf(schema.minItems), boundOf(schema.maxItems));
+    const min = countOf(schema.minItems);
+    const items = rangeOf(
+      min === 0 ? undefined : min,
+      countOf(schema.maxItems)
+    );
     return items === "" ? "" : `${items} items`;
   }
   if (type !== "string") {
@@ -264,7 +279,7 @@ const limitOf = (schema: Record<string, unknown>, type: unknown): string => {
     return formatPattern.test(format) ? format : "";
   }
   // Never the shortest: Grasp's own schemas write half of it (json-schema.ts).
-  const most = boundOf(schema.maxLength) ?? maxToldLength;
+  const most = countOf(schema.maxLength) ?? maxToldLength;
   return most < maxToldLength ? `up to ${most} characters` : "";
 };
 
@@ -369,9 +384,12 @@ const typeOf = (schema: unknown, style: TypeStyle, indent = ""): string => {
       ...new Set(union.map((member) => typeOf(member, style, indent))),
     ].join(" | ");
   }
-  // Each type once: a list that repeats one writes it once.
+  // Each type once: a list that repeats one (or names both number and integer) writes it once.
+  const rawTypes: unknown[] = Array.isArray(schema.type)
+    ? schema.type
+    : [schema.type];
   const types = new Set<unknown>(
-    Array.isArray(schema.type) ? schema.type : [schema.type]
+    rawTypes.map((type) => (type === "integer" ? "number" : type))
   );
   const plain = (type: unknown): string => {
     switch (type) {

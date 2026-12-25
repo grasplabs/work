@@ -188,6 +188,154 @@ describe("a tool's types", () => {
     }).toStrictEqual({ named: names, first: true, last: true });
   });
 
+  it("keeps limits bounded right at the 200- and 1000-character edges without losing names", async () => {
+    // Each limit is "up to 100 characters" (20 chars): 10 fit in 200, 50 in 1000.
+    const compactNames = Array.from({ length: 11 }, (_, index) => `c${index}`);
+    const compactTool = toolOf({
+      type: "object",
+      properties: Object.fromEntries(
+        compactNames.map((name) => [name, { type: "string", maxLength: 100 }])
+      ),
+    });
+    const declaredNames = Array.from({ length: 51 }, (_, index) => `d${index}`);
+    const declaredTool = toolOf({
+      type: "object",
+      properties: Object.fromEntries(
+        declaredNames.map((name) => [name, { type: "string", maxLength: 100 }])
+      ),
+    });
+
+    const [found] = await searchTools([compactTool], ["deals"]);
+    const compactInput = found?.matches[0]?.input ?? "";
+    const declaredInput =
+      declarationOf(declaredTool).split("Promise<")[0] ?? "";
+
+    expect({
+      compactLastWithLimit: compactInput.includes(
+        "c9?: string /* up to 100 characters */"
+      ),
+      compactOverEdge: compactInput.includes("c10?: string }"),
+      declaredLastWithLimit: declaredInput.includes(
+        "d49?: string /* up to 100 characters */;"
+      ),
+      declaredOverEdge: declaredInput.includes("d50?: string;"),
+    }).toStrictEqual({
+      compactLastWithLimit: true,
+      compactOverEdge: true,
+      declaredLastWithLimit: true,
+      declaredOverEdge: true,
+    });
+  });
+
+  it("ignores broken or hostile bounds, formats, refs and self-references from outside schemas", async () => {
+    const raw = JSON.stringify({
+      type: "object",
+      properties: {
+        // Negative numbers are valid numeric bounds, never valid counts or lengths.
+        lat: { type: "number", minimum: -90, maximum: 90 },
+        negLen: { type: "string", maxLength: -5 },
+        fracLen: { type: "string", maxLength: 3.5 },
+        negItems: {
+          type: "array",
+          items: { type: "string" },
+          minItems: -3,
+          maxItems: -1,
+        },
+        fracItems: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1.5,
+          maxItems: 2.5,
+        },
+        invertedNum: { type: "integer", minimum: 10, maximum: 5 },
+        invertedItems: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 10,
+          maxItems: 5,
+        },
+        zeroMinItems: { type: "array", items: { type: "string" }, minItems: 0 },
+        textBound: { type: "integer", minimum: "1", maximum: "25" },
+        hugeBound: { type: "number", maximum: 1e30 },
+        badNewline: { type: "string", format: "email\n*/ alert()" },
+        tooLongFormat: { type: "string", format: "a".repeat(21) },
+        nested: {
+          type: "array",
+          maxItems: 5,
+          items: {
+            type: "array",
+            maxItems: 10,
+            items: { type: "string", format: "email" },
+          },
+        },
+        union: {
+          anyOf: [
+            { type: "integer", minimum: 1, maximum: 25 },
+            { type: "null" },
+          ],
+        },
+        one: {
+          oneOf: [
+            { type: "string", format: "date" },
+            { type: "string", maxLength: 20 },
+          ],
+        },
+        self: { $ref: "#" },
+        bothNums: { type: ["number", "integer"], minimum: 1, maximum: 10 },
+      },
+    }).replace("1e+30", "1e400");
+    const tool: SearchableTool = { ...toolOf({}), input: raw, output: raw };
+
+    const [found] = await searchTools([tool], ["deals"]);
+    const declaredInput = declarationOf(tool).split("Promise<")[0] ?? "";
+
+    expect({
+      lat: declaredInput.includes("lat?: number /* -90 to 90 */;"),
+      negLen: declaredInput.includes("negLen?: string;"),
+      fracLen: declaredInput.includes("fracLen?: string;"),
+      negItems: declaredInput.includes("negItems?: string[];"),
+      fracItems: declaredInput.includes("fracItems?: string[];"),
+      invertedNum: declaredInput.includes("invertedNum?: number;"),
+      invertedItems: declaredInput.includes("invertedItems?: string[];"),
+      zeroMinItems: declaredInput.includes("zeroMinItems?: string[];"),
+      textBound: declaredInput.includes("textBound?: number;"),
+      hugeBound: declaredInput.includes("hugeBound?: number;"),
+      badNewline: declaredInput.includes("badNewline?: string;"),
+      tooLongFormat: declaredInput.includes("tooLongFormat?: string;"),
+      nested: declaredInput.includes(
+        "nested?: ((string /* email */)[] /* up to 10 items */)[] /* up to 5 items */;"
+      ),
+      union: declaredInput.includes("union?: number /* 1 to 25 */ | null;"),
+      one: declaredInput.includes(
+        "one?: string /* date */ | string /* up to 20 characters */;"
+      ),
+      self: declaredInput.includes("self?: unknown;"),
+      bothNums: declaredInput.includes("bothNums?: number /* 1 to 10 */;"),
+      searched: found?.matches[0]?.input.includes(
+        "lat?: number /* -90 to 90 */;"
+      ),
+    }).toStrictEqual({
+      lat: true,
+      negLen: true,
+      fracLen: true,
+      negItems: true,
+      fracItems: true,
+      invertedNum: true,
+      invertedItems: true,
+      zeroMinItems: true,
+      textBound: true,
+      hugeBound: true,
+      badNewline: true,
+      tooLongFormat: true,
+      nested: true,
+      union: true,
+      one: true,
+      self: true,
+      bothNums: true,
+      searched: true,
+    });
+  });
+
   it("write an object that takes no properties as one", () => {
     const tool = toolOf({ type: "object", additionalProperties: false });
 
