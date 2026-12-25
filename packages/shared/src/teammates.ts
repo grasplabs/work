@@ -42,6 +42,8 @@ export const teammateErrors = defineErrorFamily({
   "teammate.paused": "This Soul is paused. Its owner can wake it up.",
   "teammate.outside_off":
     "This Soul may not write to people outside the company.",
+  "teammate.fact_limit":
+    "This Soul keeps enough about this person already. Forget something first.",
   "teammate.routine_limit":
     "You’ve reached the most routines you can have on. Switch one off first.",
   "teammate.routine_changed":
@@ -225,6 +227,32 @@ const files = z
   );
 const person = identifierSchema;
 const blueprint = z.strictObject({ blueprint: blueprintIdSchema });
+/** Most characters of a rule for all replies, and of a fact about one person. */
+export const noteLimits = { rule: 200, fact: 300 };
+/** Most facts a teammate keeps about one person. */
+export const factsMax = 4;
+/**
+ * What somebody who checks a teammate's replies tells it for good: `says`,
+ * for all its replies, in place of `replaces`, or `about` one person. With
+ * nothing said, what it replaces is taken away.
+ */
+const note = z.strictObject({
+  teammateId: teammateIdSchema,
+  about: email.nullable(),
+  says: teammateText(2000).nullable(),
+  replaces: teammateText(2000).nullable(),
+});
+const within = (says: string | null, max: number) =>
+  says === null || Array.from(says, (point) => point).length <= max;
+/** What a chat may propose of that: about a person also nothing, to see what is kept, and never what a fact takes the place of. `quote` is what the person said that it rests on. */
+export const noteProposalSchema = note
+  .extend({ name, quote: teammateText(500, true) })
+  .refine(({ about, says, replaces }) =>
+    about === null
+      ? (says !== null || replaces !== null) && within(says, noteLimits.rule)
+      : replaces === null && within(says, noteLimits.fact)
+  );
+export type NoteProposal = z.infer<typeof noteProposalSchema>;
 export const teammateInputs = {
   markBlueprint: key.extend(
     soulDefinitionSchema.pick({ description: true, playbook: true }).shape
@@ -292,6 +320,14 @@ export const teammateInputs = {
     replaces: teammateText(20_000).nullable(),
     keep: z.boolean(),
   }),
+  // Words of the playbook that a rule took the place of come back whole. A
+  // fact is told or forgotten, never both.
+  tell: note.refine(({ about, says, replaces }) =>
+    about === null
+      ? says !== null || replaces !== null
+      : (says === null) !== (replaces === null) && within(says, noteLimits.fact)
+  ),
+  facts: note.pick({ teammateId: true }).extend({ about: email }),
   assign: key.extend({
     to: email,
     subject,
@@ -394,15 +430,18 @@ export interface Slot {
   end: string;
   zone: string;
 }
-export interface Preview {
+export type Preview = {
   name: string | null;
   index: number;
-  kind: "passage" | "memory" | "reference" | "found" | "skill";
   excerpt: string;
   cited: boolean;
   /** What is still open (`missing`) that it says something about, where it is the company's own word. */
   open?: string[];
-}
+} & (
+  | { kind: "passage" | "memory" | "reference" | "found" | "skill" }
+  /** What somebody who checks its replies had it keep about whom it writes to, and when. */
+  | { kind: "fact"; at: string }
+);
 /**
  * Why a reviewer has to look at a draft.
  * changed: what it was written from says something else now. playbook: how
@@ -659,6 +698,14 @@ export interface TeammatesApi {
   savePlaybook: (input: Input<"savePlaybook">) => Promise<{ version: number }>;
   /** The owner's answer to a line the teammate asks about, or taking back the one they kept. */
   learn: (input: Input<"learn">) => Promise<void>;
+  /**
+   * What it is told for good, in the exact words the person saw: a rule for
+   * all its replies by its owner, or a fact about one person by whoever
+   * checks them. The same thing told twice is kept once.
+   */
+  tell: (input: Input<"tell">) => Promise<void>;
+  /** What it keeps about one person, the oldest first, for whoever checks its replies. */
+  facts: (input: Input<"facts">) => Promise<string[]>;
   assign: (
     input: Input<"assign">
   ) => Promise<Receipt & { draftId: string | null; existing: boolean }>;

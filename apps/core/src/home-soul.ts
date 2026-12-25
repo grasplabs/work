@@ -7,7 +7,7 @@ import type { Key } from "@grasp-os/shared/teammates";
 
 import type { Evidence } from "./company-evidence.ts";
 import { teammateObject, workspace } from "./durable-objects.ts";
-import type { Looked } from "./home-brief-cache.ts";
+import type { KeptPrepared, Looked } from "./home-brief-cache.ts";
 import { homeSpendLimits, soulsShareOf } from "./home-spend.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { live, refuse } from "./teammate-access.ts";
@@ -29,6 +29,8 @@ import type { Found } from "./teammate-lookup.ts";
 //   always did.
 // - What an app says is asked for the one address the mail is with, and
 //   again before the reply goes out (home-knowledge.ts).
+// - What it was told to keep about that address counts here too, and takes
+//   the reply along once it is forgotten or erased (home-knowledge.ts).
 // - A flood of mail: what these replies may cost on a day is bounded, apart
 //   from Home's own calls, which cost a fraction of it and would stop for
 //   them. Past it the mail waits for its person to ask for a reply: one
@@ -40,13 +42,13 @@ const reserved = 50_000;
 /** The longest a Soul may take: with Home's own call after it, inside a claim (`homeCardClaimMs`). */
 const writingMs = 80_000;
 
-/** What a Soul wrote: what to look at first, what it still needs from the person, what the company knows that it was given, and what of that it used. */
-interface SoulReply extends Pick<HomeWriter, "notes" | "reasons"> {
+/** What a Soul wrote: what to look at first, what it still needs from the person, what the company knows that it was given, what of that and of what it keeps itself it used, and what the reply goes with. */
+export interface SoulReply extends Pick<HomeWriter, "notes" | "reasons"> {
   body: string;
   missing: string | null;
   evidence: Evidence[];
-  cited: Evidence[];
-  looked: Looked | undefined;
+  cited: Pick<Evidence, "text" | "title">[];
+  restsOn: Pick<KeptPrepared, "looked" | "noted">;
 }
 
 /** What is kept of `found`, which `actor` had an app say of `address`. */
@@ -83,12 +85,14 @@ export const soulReplyTo = async (
       parties: { author: null, participant: null, contact_hash: hash },
       acting: true,
     });
-    const playbook = await teammateObject(env, key.teammateId).instructions(
-      userId,
-      key
-    );
+    const { teammateId } = key;
+    const desk = teammateObject(env, teammateId);
+    const [playbook, noted] = await Promise.all([
+      desk.instructions(userId, key),
+      desk.facts(userId, { teammateId, about: to }),
+    ]);
     return row.outside_mail === "review"
-      ? { row, playbook }
+      ? { row, playbook, noted }
       : refuse("outside_off");
   };
   const may = await allowed().catch((error: unknown) => {
@@ -101,7 +105,19 @@ export const soulReplyTo = async (
   if (may === null) {
     return null;
   }
-  const { row, playbook } = may;
+  const { row, playbook, noted } = may;
+  /** Refuses it once the Soul may no longer write it, or not with what it was told. */
+  const standing = async () => {
+    const now = await allowed();
+    if (
+      now.playbook !== playbook ||
+      now.row.role !== row.role ||
+      // Forgotten while it is written.
+      noted.some(({ id }) => !now.noted.some((fact) => fact.id === id))
+    ) {
+      refuse("conflict");
+    }
+  };
   const own = workspace(env, personalWorkspaceId(userId));
   const share = soulsShareOf(day);
   const limit = ahead ? homeSpendLimits.souls : null;
@@ -129,6 +145,7 @@ export const soulReplyTo = async (
     task: cleanTeammateText(task),
     audience: "outside",
     files: [],
+    noted,
     bookVersion: 0,
     suggestTimes: false,
     sample: false,
@@ -144,17 +161,14 @@ export const soulReplyTo = async (
       });
     },
     check: async () => {
-      const now = await allowed();
-      if (now.playbook !== playbook || now.row.role !== row.role) {
-        refuse("conflict");
-      }
+      await standing();
       asked = true;
     },
     signal,
   })
     // May they still have it, now that it is written?
     .then(async (made) => {
-      await allowed();
+      await standing();
       return made;
     })
     .catch(async (error: unknown) => {
@@ -187,7 +201,17 @@ export const soulReplyTo = async (
       (reason) => reason === "conflict" || reason === "lookup"
     ),
     evidence,
-    cited: evidence.filter((_, at) => proof.cited.includes(at + 1)),
-    looked: found && (await lookedUp(trigger, to, found)),
+    // As the writer was given them (`sourcesOf`).
+    cited: [...evidence, ...noted].filter((_, at) =>
+      proof.cited.includes(at + 1)
+    ),
+    restsOn: {
+      looked: found && (await lookedUp(trigger, to, found)),
+      noted: proof.noted && {
+        teammateId: key.teammateId,
+        address: to,
+        ids: proof.noted,
+      },
+    },
   };
 };

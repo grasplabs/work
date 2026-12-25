@@ -14,6 +14,7 @@ import {
   lessonFrom,
   lineOf,
   namesOf,
+  toldTo,
   unlearned,
 } from "../src/teammate-lessons.ts";
 import { pausedReply, says } from "./agent-chat.ts";
@@ -1152,6 +1153,81 @@ describe("a line a correction teaches", () => {
       });
     }
   );
+
+  it("asks nothing any more, and takes no yes, once what another reply it rests on was written from is erased, also before anybody opens it", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const line = { rule: "Leave out closing phrases.", replaces: null };
+    const { held } = await teaching(line);
+    const source = newSource();
+    const readers = { kind: "everyone" } as const;
+    await addSource(env, {
+      source,
+      readers,
+      text: "Poudretteite ships by canoe.",
+      change: crypto.randomUUID(),
+    });
+    held.push(answerFor(`By canoe. ${written}`, "en", { cited: [1] }));
+    const key = await soulOf(owner);
+    const shorter = "We are checking your order.";
+    const cites = await asks(api, key, {
+      to: "other@example.net",
+      task: "How does Poudretteite ship?",
+    });
+    await copyOut(api, cites, shorter);
+    const own = await asks(api, key);
+    await copyOut(api, own, shorter);
+    const before = await askedLine(api, key);
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    const { lesson: after } = await api.threads(key);
+    const yes = await outcome(
+      api.learn({ ...key, draftId: own.draftId, ...line, keep: true })
+    );
+
+    expect({ before, after, yes }).toStrictEqual({
+      before: { ...line, draftId: own.draftId },
+      after: undefined,
+      yes: "teammate.not_found",
+    });
+  });
+
+  it("gives the model nothing that is kept about whom a reply went to, and asks nothing any more once that is forgotten", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const line = { rule: "Leave out closing phrases.", replaces: null };
+    const { looks } = await teaching(line);
+    const key = await soulOf(owner);
+    const told = {
+      teammateId: key.teammateId,
+      about: work.to,
+      says: "Canoe Post carries all her parcels.",
+      replaces: null,
+    };
+    await api.tell(told);
+    const draft = await asks(api, key);
+    await rewrite(
+      api,
+      draft,
+      "Add that Canoe Post carries all her parcels. No closing phrase."
+    );
+    await copyOut(api, draft);
+    const before = await askedLine(api, key);
+    await api.tell({ ...told, says: null, replaces: told.says });
+    const { lesson: after } = await api.threads(key);
+
+    expect({
+      looks: looks().map(({ text }) => [
+        text.includes("No closing phrase."),
+        text.includes("Canoe Post"),
+      ]),
+      before,
+      after,
+    }).toStrictEqual({
+      looks: [[true, false]],
+      before: { ...line, draftId: draft.draftId },
+      after: undefined,
+    });
+  });
 });
 
 describe("what a line may hold", () => {
@@ -1542,6 +1618,7 @@ describe("what a line may hold", () => {
 
   it("leaves no half a line behind", () => {
     const line = { rule: "Say hi.", replaces: "Ask why." };
+    const gone = { says: null, replaces: "Be brief." };
 
     expect([
       // Their owner wrote on in the line since, or a skill's holds it.
@@ -1555,7 +1632,21 @@ describe("what a line may hold", () => {
         rule: "Say hi. Be quick.",
         replaces: "Ask why.",
       }),
-    ]).toStrictEqual([null, null, "Be kind. Ask why. Sign off."]);
+      // No full stop: it would run into the next.
+      toldTo("Be kind. Ask why. Sign off.", {
+        says: "Say hi",
+        replaces: "Ask why.",
+      }),
+      toldTo("- When late, ask why. Be brief. Offer a call.", gone),
+      toldTo("## Tone\n- Ask why. Be brief.\n- Sign off.", gone),
+    ]).toStrictEqual([
+      null,
+      null,
+      "Be kind. Ask why. Sign off.",
+      null,
+      "- When late, ask why. Offer a call.",
+      "## Tone\n- Ask why. \n- Sign off.",
+    ]);
   });
 });
 
@@ -1590,6 +1681,7 @@ const taughtBy = async (
         task: mail,
         files: [{ text: file }],
         found: undefined,
+        noted: [],
         pins: [],
         typed: [said],
         textless: [],

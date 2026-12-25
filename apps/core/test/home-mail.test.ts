@@ -2435,6 +2435,90 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
+  it("tells a Soul what it keeps about whom it answers, and of nobody else, and drops the reply once that is forgotten", async () => {
+    const person = await signedInApi(idp, "builder");
+    const { key, skill } = await payingSoul(person, "Ada");
+    const { home, teammates } = person.api;
+    const says = "Bob pays after thirty days.";
+    const kept = { teammateId: key.teammateId, about: "bob@customer.test" };
+    await teammates.tell({ ...kept, says, replaces: null });
+    const model = await homeModel({
+      triage: () => ({
+        cards: ["t1", "t2"].map((id) =>
+          triaged(id, { consultSkills: [skill] })
+        ),
+      }),
+      draft: () => drafted("Home wrote this."),
+      // It uses all it is told of who gets the reply.
+      soul: (asked) => ({
+        ...soulsAnswer,
+        body: "I'll look into it.",
+        cited: [...asked.matchAll(/noted\W+index\W+(?<at>\d+)/gu)].map(
+          ({ groups }) => Number(groups?.at)
+        ),
+      }),
+    });
+    const gmail = await ownGmail(person, new Date());
+    await gmail.receive(contract);
+    await gmail.receive(quote);
+    await home.makeBrief();
+    const cards = await cardsOf(person);
+    const itemIds = cards.map(({ id }) => id);
+    /** What each reply says it rests on, or how its card stands. */
+    const written = async () => {
+      const made = await home.prepareCards({ itemIds, ahead: false });
+      return Object.values(made.cards).flatMap((each) =>
+        each.status === "ready" ? each.prepared.sources : [each.status]
+      );
+    };
+    const first = await written();
+    await teammates.tell({ ...kept, says: null, replaces: says });
+    const left = await cardsOf(person);
+    const again = await written();
+
+    expect({
+      first,
+      left: left.filter(({ prepared }) => prepared !== null).length,
+      again,
+      told: model
+        .souls()
+        .filter((asked) => asked.includes(says))
+        .map((asked) => asked.includes(contract.body)),
+    }).toStrictEqual({ first: [says], left: 1, again: [], told: [true] });
+  });
+
+  it("writes the reply itself where what its Soul was told is forgotten meanwhile", async () => {
+    const person = await signedInApi(idp, "builder");
+    const { key, skill } = await payingSoul(person, "Ada");
+    const { home, teammates } = person.api;
+    const says = "Bob pays after thirty days.";
+    const kept = { teammateId: key.teammateId, about: "bob@customer.test" };
+    await teammates.tell({ ...kept, says, replaces: null });
+    const { souls } = await homeModel({
+      triage: () => ({ cards: [triaged("t1", { consultSkills: [skill] })] }),
+      draft: () => drafted("Home wrote this."),
+      soul: async () => {
+        await teammates.tell({ ...kept, says: null, replaces: says });
+        return { ...soulsAnswer, body: "You pay after thirty days." };
+      },
+    });
+    const gmail = await ownGmail(person, new Date());
+    await gmail.receive(contract);
+    await home.makeBrief();
+    const [card] = await cardsOf(person);
+    const { reply, writer } = await opened(person, card?.id);
+
+    expect({
+      reply,
+      writer,
+      told: souls().map((asked) => asked.includes(says)),
+    }).toStrictEqual({
+      reply: "Home wrote this.",
+      writer: undefined,
+      told: [true],
+    });
+  });
+
   it("rewrites nothing in the name of a Soul that is gone", async () => {
     const person = await signedInApi(idp, "builder");
     const ada = await payingSoul(person, "Ada");

@@ -1102,6 +1102,37 @@ export const holdsMail = (text: string): boolean => {
   return headsIn(lines).length > 0;
 };
 
+/**
+ * What of `text` somebody surely says themselves, for what is kept by their
+ * word. Stricter than `pastedIn`, as asking them again costs a line: over
+ * anything that looks like a mail only what is clearly theirs, and of
+ * "Answer this, 10% off:" or "Make a quote for this:" with something under
+ * it, only that line up to its colon. A line that only asks for an answer
+ * says nothing to keep.
+ */
+export const ownIn = (text: string): string => {
+  const { own } = pastedIn(text);
+  const lines = linesOf(text).filter((line) => line.trim() !== "");
+  if (
+    own === "" &&
+    (holdsMail(text) ||
+      lines.some(
+        (line, at) =>
+          begins(lines, at) || (greeting.test(line) && lines.length > at + 1)
+      ))
+  ) {
+    return "";
+  }
+  const [line = "", ...under] = lines.map((each) => each.trim());
+  const asks = line.replace(/:.*$/u, ":");
+  const isOver =
+    under.length > 0 &&
+    // Without its colon it may be about the Soul's own quote.
+    (asksAnswer.test(line) || (asks.endsWith(":") && asksQuote.test(asks)));
+  const said = own !== "" || isOver ? asks : text;
+  return onlyAsksAnswer(said) ? "" : said;
+};
+
 /** Whether the first mail has a head. On a screen its subject+label stands over that. */
 const startsWithHead = (
   lines: readonly string[],
