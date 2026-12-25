@@ -1374,24 +1374,24 @@ export const definitions: Record<string, WorkflowDefinition> = {
   // Two branches awaited together, then a sleep, so the run replays. The
   // first run reaches step "a" at once and "b" lands later, so "a"'s
   // outcome is journaled first; a replay reaches "a" only after a timer
-  // of the author's own, with "b" read back at once. With `jitter`, every
-  // call comes after a random delay of up to that many ms, as a host's
-  // I/O before its step would put it.
+  // of the author's own, with "b" read back at once. `lags` is how many ms
+  // "a"'s call and "b"'s come after, as a host's I/O before its step would
+  // put them.
   "late-branch": {
     run: async (event, step) => {
       const { instanceId } = event;
-      const jitter = Number(paramOf(event.payload, "jitter") ?? 0);
+      const lags = paramOf(event.payload, "lags");
+      const [lagA = 0, lagB = 0] = Array.isArray(lags) ? lags.map(Number) : [];
       const first = (await checkpoint(instanceId, "late-branch")) === 1;
       const a = async (): Promise<string> => {
-        await lag(first ? 0 : 300);
-        await lag(Math.random() * jitter);
+        await lag((first ? 0 : 300) + lagA);
         return await step.do("a", async (context) => {
           await effect(instanceId, "a", context);
           return "a";
         });
       };
       const b = async (): Promise<string> => {
-        await lag(Math.random() * jitter);
+        await lag(lagB);
         return await step.do("b", async (context) => {
           await lag(first ? 100 : 0);
           await effect(instanceId, "b", context);

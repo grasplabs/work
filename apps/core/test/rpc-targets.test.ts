@@ -84,7 +84,7 @@ type Leaf =
   | ArrayBuffer
   | ArrayBufferView
   | Blob
-  // A download (`audit.export`): read, not called.
+  // A download (an App table's `export`): read, not called.
   | ReadableStream;
 
 /** How deep the check looks: past any data a call answers. */

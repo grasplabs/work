@@ -527,7 +527,7 @@ export default defineConfig({
         rules: {
           "no-restricted-imports": [
             "error",
-            { patterns: [...brainPrivateImports, adminSourceImports] },
+            { patterns: [...brainInternals, adminSourceImports] },
           ],
         },
       },
@@ -926,6 +926,9 @@ export default defineConfig({
             "apps/connect/build.test.ts",
           ],
           environment: "node",
+          // They run beside core's tests on the same CI runner. The same
+          // default as core's (apps/core/vite.config.ts).
+          testTimeout: 60_000,
         },
       },
     ],

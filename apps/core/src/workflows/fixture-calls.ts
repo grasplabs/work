@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { appTestRuns } from "../db/core/schema.ts";
 import { versionBindingsOf } from "../workflow-resources.ts";
+import { callDenied } from "./call-receipts.ts";
 import { taskIdSchema } from "./fixture-decisions.ts";
 import type { FixtureDecisionRun } from "./fixture-decisions.ts";
 import { requireModelRequest, requireShape } from "./resource-calls.ts";
@@ -44,8 +45,6 @@ import type { BuiltCall, Effect } from "./resource-calls.ts";
 
 /** What a test's fixture gives a run's model bindings. */
 const answersSchema = z.record(z.string(), z.json());
-
-const callDenied = () => workflowResourceErrors.create("workflow.call_denied");
 
 const unfixtured = () =>
   workflowResourceErrors.create("workflow.test_unfixtured", {
