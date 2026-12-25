@@ -1,7 +1,8 @@
 // Records how long each test file takes, for the split between CI's
 // shards (scripts/test-shards.ts), from the shards' test-progress
 // artifacts (scripts/stall-reporter.ts writes them), of the merge
-// queue's last passing runs, which run every shard:
+// queue's last passing runs, which run every shard (without core's tests
+// when the change can't reach them, scripts/test-reach.ts):
 //
 //   gh run list --workflow ci.yml --event merge_group --status success \
 //     --limit 5 --json databaseId -q '.[].databaseId' |

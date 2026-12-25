@@ -11,6 +11,7 @@ import { BaseSequencer } from "vite-plus/test/node";
 import type { TestSpecification } from "vite-plus/test/node";
 
 import { durationsFile, parseDurations } from "./test-durations.ts";
+import { changedSince, reaches } from "./test-reach.ts";
 import { byKey, splitIntoShards, startsFirst } from "./test-shards.ts";
 import type { ShardFile, TimedFile } from "./test-shards.ts";
 
@@ -46,6 +47,27 @@ export const shardFileOf = (spec: TestSpecification): ShardFile => ({
   seconds: secondsOf(spec),
 });
 
+/**
+ * `files` without the projects the change under test can't reach
+ * (scripts/test-reach.ts). Only the merge queue names what the change is
+ * against (`GRASP_CHANGED_SINCE`, .github/workflows/ci.yml): the nightly
+ * run and one by hand run every file.
+ */
+const reached = (files: TestSpecification[]): TestSpecification[] => {
+  const base = process.env.GRASP_CHANGED_SINCE ?? "";
+  if (base === "") {
+    return files;
+  }
+  const changed = changedSince(base);
+  const kept = files.filter((spec) => reaches(changed, spec.project.name));
+  if (kept.length < files.length) {
+    console.log(
+      `Left out ${files.length - kept.length} of ${files.length} test files: this change can't reach core (scripts/test-reach.ts).`
+    );
+  }
+  return kept;
+};
+
 export default class DurationSequencer extends BaseSequencer {
   override async shard(
     files: TestSpecification[]
@@ -54,8 +76,10 @@ export default class DurationSequencer extends BaseSequencer {
     if (shard === undefined || shard === null) {
       return await super.shard(files);
     }
-    const specs = new Map(files.map((spec) => [keyOf(spec), spec]));
-    const split = splitIntoShards(files.map(shardFileOf), shard.count);
+    // Before the split, so every shard splits the same files.
+    const run = reached(files);
+    const specs = new Map(run.map((spec) => [keyOf(spec), spec]));
+    const split = splitIntoShards(run.map(shardFileOf), shard.count);
     return (split[shard.index - 1] ?? []).flatMap(({ key }) => {
       const spec = specs.get(key);
       return spec === undefined ? [] : [spec];
