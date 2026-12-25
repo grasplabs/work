@@ -3,6 +3,7 @@ import { ClockObject } from "@grasp-os/workerflow/clock";
 import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
 
 import { resealAiProviderKeys } from "./ai-providers.ts";
+import { pruneCallChanges } from "./changes.ts";
 import { purgeExpiredChatSecrets } from "./chat-secrets.ts";
 import { resealConnectorSecrets } from "./connector-providers.ts";
 import { purgeExpiredFlows } from "./oauth.ts";
@@ -31,6 +32,8 @@ export const clockTasks: readonly ClockTask<Env>[] = [
   { name: "held.ended", period: "minute", run: expireHeldActions },
   // Web searches of past days (src/web-search/index.ts).
   { name: "web_search.usage", period: "minute", run: pruneWebSearchUsage },
+  // What calls changed, as long as the audit log keeps an event.
+  { name: "calls.changes", period: "minute", run: pruneCallChanges },
   // What a rotated key sealed, sealed again: each kind connect keeps for
   // longer than a while (src/vault.ts).
   { name: "vault.tokens", period: "minute", run: resealTokens },
