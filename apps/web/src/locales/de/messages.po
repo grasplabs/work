@@ -25411,6 +25411,10 @@ msgstr "Einige Ereignisse dort passten nicht zu dem, was der Konnektor der Verbi
 msgid "Some items may be missing."
 msgstr "Einige Einträge fehlen möglicherweise."
 
+#: src/teammates/soul-page.tsx
+msgid "Some lines are still empty. <0>Fill in what you know.</0>"
+msgstr "Einige Zeilen sind noch leer. <0>Tragen Sie ein, was Sie wissen.</0>"
+
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Einige ihrer Verbindungen werden noch getrennt. Grasp löscht ihre Daten danach von selbst zu Ende."
