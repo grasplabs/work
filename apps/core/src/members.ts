@@ -447,8 +447,8 @@ const recordRemoval = async (
 
 /**
  * Records that connect completed disconnecting `userIds`, so the clock
- * trigger stops retrying them once a flow can no longer finish
- * (`retryDisconnects`).
+ * trigger stops retrying them once the time it leaves for a connection
+ * that lands late is over (`retryDisconnects`).
  */
 const markDisconnected = async (
   env: Env,
@@ -735,14 +735,14 @@ const disconnectBatchesAtOnce = 4;
  * Disconnects what is still connected for removed people: everyone whose
  * disconnect hasn't completed yet, however long ago they were removed and
  * however many there are, and everyone removed within the last OAuth flow
- * lifetime, completed or not. A flow the person took back before the
- * removal (taking it needs their session) can still finish into a
- * connection after their disconnect completed; the flow's lifetime bounds
- * that with room to spare. First it revokes what their chats' agent was
- * granted or asked for (as the system), as `disconnectPersonal` does, so
- * a removal whose revoke failed ends revoked too. When nobody is pending,
- * it doesn't call connect at all. The clock calls it. Answers how many
- * people's revokes and batches of disconnects failed.
+ * lifetime, completed or not: a connection they were making with a key as
+ * they were removed can still land after their disconnect completed (a
+ * sign-in can't, its flow being spent), well within that time. First it revokes
+ * what their chats' agent was granted or asked for (as the system), as
+ * `disconnectPersonal` does, so a removal whose revoke failed ends revoked
+ * too. When nobody is pending, it doesn't call connect at all. The clock
+ * calls it. Answers how many people's revokes and batches of disconnects
+ * failed.
  */
 export const retryDisconnects = async (env: Env): Promise<number> => {
   const pending = await drizzle(env.DB)
