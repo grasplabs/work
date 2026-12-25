@@ -300,22 +300,37 @@ const heldStatusOf = ({ calls }: ChatHeldStep): HeldStatus => {
   return calls.some(({ state }) => state === "sending") ? "running" : "done";
 };
 
+/** The tool whose call sleeps until its person answers, by the kind it waits as. */
+const askingTools = { webSearch: "webSearch", routine: "proposeRoutine" };
+
 /**
- * The step that holds a change for the person (`ChatHeldStep`), by its
+ * The step that holds a change for the person (`ChatHeldStep`), or asks them
+ * something (`askingTools`: its last call, with no result yet), by its
  * call's ID, as the change stands in connect's record: waiting for them
  * while a call of it does, being sent while one is, else decided. The
  * card says how each call was decided.
  */
 const heldStepsOf = (
-  waits: ChatWaits | undefined
-): ReadonlyMap<string, HeldStatus> => {
-  const steps = waits === undefined ? undefined : waitingOf(waits, "step");
-  return new Map(
-    steps === undefined || !("found" in steps)
-      ? []
-      : steps.found.map((step) => [step.step, heldStatusOf(step)])
+  waits: ChatWaits | undefined,
+  messages: ChatView["messages"]
+): ReadonlyMap<string, HeldStatus> =>
+  new Map(
+    (waits?.waiting ?? []).flatMap((each): [string, HeldStatus][] => {
+      if (each.kind === "step") {
+        return [[each.item.step, heldStatusOf(each.item)]];
+      }
+      if (each.kind !== "webSearch" && each.kind !== "routine") {
+        return [];
+      }
+      const tool = askingTools[each.kind];
+      const call = messages
+        .flatMap((message) =>
+          message.role === "assistant" ? message.tools : []
+        )
+        .findLast((made) => made.tool === tool);
+      return call === undefined ? [] : [[call.callId, "waiting"]];
+    })
   );
-};
 
 /**
  * Whether a change waits for the person's decision (`ChatHeldStep`): a
@@ -859,7 +874,7 @@ export const ChatConversation = ({
           <ChatSources names={sourceNames} sources={view.provenance.sources} />
         }
         sourceNames={sourceNames}
-        held={heldStepsOf(view.waits)}
+        held={heldStepsOf(view.waits, view.messages)}
         changeWaits={changeWaitsIn(view.waits)}
         greeting={
           greeter === undefined ? undefined : (
