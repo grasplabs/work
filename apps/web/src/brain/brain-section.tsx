@@ -45,6 +45,7 @@ import { BrainTree } from "./brain-tree.tsx";
 import type { TreeNode } from "./brain-tree.tsx";
 import type { Note } from "./brain.ts";
 
+// Loads the first time it opens: this section is in the sidebar of every page.
 const OrganizeSpacesDialog = lazy(async () => {
   const { OrganizeSpacesDialog: dialog } =
     await import("./organize-spaces-dialog.tsx");
@@ -162,8 +163,9 @@ const SpacesTreeBlock = ({
   workspace: Workspace;
 }) => {
   const { t } = useLingui();
-  // Undefined until it is first opened: only then is it read.
-  const [organizeOpen, setOrganizeOpen] = useState<boolean>();
+  const [organizeOpen, setOrganizeOpen] = useState(false);
+  // Kept once opened, so it closes as a dialog does, not all at once.
+  const [organized, setOrganized] = useState(false);
   const expanded = activeSpaceValues(items, current);
   const label = useId();
 
@@ -178,6 +180,7 @@ const SpacesTreeBlock = ({
           <button
             onClick={() => {
               setOrganizeOpen(true);
+              setOrganized(true);
             }}
             type="button"
             {...stylex.props(styles.organizeBtn, focusRing)}
@@ -193,15 +196,15 @@ const SpacesTreeBlock = ({
         items={items}
         key={expanded[0] ?? "collapsed"}
       />
-      <Suspense fallback={null}>
-        {canOrganize && organizeOpen !== undefined ? (
+      {canOrganize && organized ? (
+        <Suspense fallback={null}>
           <OrganizeSpacesDialog
             onOpenChange={setOrganizeOpen}
             open={organizeOpen}
             workspace={workspace}
           />
-        ) : null}
-      </Suspense>
+        </Suspense>
+      ) : null}
     </div>
   );
 };

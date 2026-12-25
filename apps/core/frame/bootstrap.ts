@@ -35,8 +35,8 @@ import {
 
 // It also tells the page each time the person acts in this
 // frame, on the one port the page's bridge runs over: the page counts a
-// page's navigation, a save or a link as the person's only on such an
-// act (frame-acts.ts), never on activation the frame may have focused
+// page's navigation or a save as the person's only on such an act
+// (frame-acts.ts), never on activation the frame may have focused
 // itself into. The page's code shares this realm, so what reports runs
 // before any of it, and keeps what it needs where that code never
 // reaches:
@@ -74,9 +74,9 @@ import {
 // outlives new input, and a click's own press goes before it.
 // What the frame sends once its own activation has ended (which this
 // script reads with the getter taken at start, in the frame's own order)
-// goes after `false` too: a save or a link asked long after its click
-// pays with none. So a save or a link is asked in a click's handler; one
-// asked on a press alone gets no act (a link asks the person first). The
+// goes after `false` too: a save asked long after its click pays with
+// none. So a save is asked in a click's handler; one asked on a press
+// alone gets no act. A link needs none: the page always asks. The
 // report carries nothing: what counts is that it came over this port as
 // no text, which only this script posts. The page's own port and the
 // page's window are its own to post on, and the page reads no act from
@@ -1893,8 +1893,8 @@ const runFrame = (bundle: FrameConfig): void => {
   // sent, the ask a click's handler makes after that click's `true`. Where
   // the person acts (`acting`), what the frame sends once its own
   // activation has ended goes after a word that it ended (`false`), which
-  // drops every act before it: a save or a link asked long after its click
-  // pays with no act.
+  // drops every act before it: a save asked long after its click pays with
+  // no act.
   const relayed = (port: MessagePort, acting: boolean): MessagePort => {
     const channel = new Channel();
     const port1 = port1Of(channel);

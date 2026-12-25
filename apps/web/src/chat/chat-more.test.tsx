@@ -27,6 +27,11 @@ import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// What writes a chat as Markdown, which the menu loads the first time it is
+// asked for: fetched while this file loads, before any hook or test runs, so
+// none of the time one is given goes to it, however busy the machine is.
+await import("./chat-markdown.ts");
+
 const question = "How long is leave?";
 const answer = "Twenty-five days a year.";
 
@@ -269,10 +274,6 @@ const openMenu = async (): Promise<void> => {
 const choose = async (name: string): Promise<void> => {
   await openMenu();
   await press(byRole("menuitem", name));
-  // Copying reads its Markdown module first.
-  await act(async () => {
-    await vi.dynamicImportSettled();
-  });
 };
 
 /** The chat's name, F2 away from renaming it. */
@@ -367,6 +368,13 @@ const dialogButton = (name: string): HTMLButtonElement => {
   return found;
 };
 
+/** The first copy is there: what writes it loads as it is asked for. */
+const copiedOne = async () => {
+  await vi.waitFor(() => {
+    expect(copied).toHaveLength(1);
+  });
+};
+
 const disabled = (name: string): string | null =>
   byRole("menuitem", name).getAttribute("aria-disabled");
 
@@ -397,7 +405,7 @@ describe("the open chat's menu", () => {
     });
     const { writes } = await opened(leave, { paged: true });
     await choose("Copy as Markdown");
-    await settled();
+    await copiedOne();
     // Read for the copy, never into the view the thread draws: a second
     // copy reads it again.
     await choose("Copy as Markdown");
@@ -435,7 +443,7 @@ describe("the open chat's menu", () => {
     try {
       await opened(leave, { paged: true });
       await choose("Copy as Markdown");
-      await settled();
+      await copiedOne();
       const whole = copied[0] ?? "";
       act(() => {
         root?.unmount();

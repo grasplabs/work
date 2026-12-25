@@ -183,7 +183,7 @@ describe("applying a client's settings", () => {
       .then(() => false)
       .catch(() => true);
     // Its runner gives the client back, as a run that ends does.
-    await releaseRun(db, client.clientId, held.runId);
+    await releaseRun(db, held);
 
     const runId = await applySettings(env, staff, client.clientId);
     const ended = await runEnded(adminWorkflows.applyClient, runId);
