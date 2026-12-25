@@ -71,6 +71,8 @@ describe("a Soul", () => {
   it("gives its stills up for a new one where the storage is full, and leaves what else is there", () => {
     localStorage.setItem("grasp.chat.draft.one.chat-1", "Who owes us?");
     keepStill("orb-coral-open-40", still, true);
+    // One of a head as it was drawn before.
+    localStorage.setItem("grasp-soul-head-1:orb-coral-open-40", still);
     const stored = localStorage;
     vi.spyOn(globalThis, "localStorage", "get").mockReturnValue(
       withRoomFor(2, stored)

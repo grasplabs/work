@@ -4,13 +4,15 @@ import { forgetStoredUnder } from "../stored.ts";
 // there from the first paint. They are only pictures: they give way to what a
 // person typed (`storeOverStills`), and go when the person signs out.
 
-/** Every still's key begins with it; another number once heads are drawn otherwise. */
-const prefix = "grasp-soul-head-2:";
+/** Every still's key begins with it, those of heads as they were drawn before too. */
+const everyStill = "grasp-soul-head-";
+/** Those of heads as they are drawn now: another number once they are drawn otherwise. */
+const prefix = `${everyStill}2:`;
 const known = new Map<string, string>();
 
 /** Forgets those in the browser's storage. */
 export const forgetStills = (): void => {
-  forgetStoredUnder(() => localStorage, prefix);
+  forgetStoredUnder(() => localStorage, everyStill);
 };
 
 export const keptStill = (name: string): string | undefined => {
