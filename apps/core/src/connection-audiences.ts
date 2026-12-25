@@ -25,7 +25,7 @@ import {
 } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { teamsOf } from "./auth/identity.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import {
   brainSyncSources,
   connectionAudiences,
@@ -150,12 +150,12 @@ export const activeAudiences = async <Row extends AudienceRow>(
   env: Pick<Env, "CONNECT">,
   audiences: readonly Row[]
 ): Promise<Row[]> => {
-  const owners = await connectionOwnersOf(
+  const access = await connectionAccessOf(
     env,
     audiences.map(({ connectionId }) => connectionId)
   );
   const active = new Set(
-    owners.flatMap(({ id, status }) => (status === "active" ? [id] : []))
+    access.flatMap(({ id, status }) => (status === "active" ? [id] : []))
   );
   return audiences.filter(({ connectionId }) => active.has(connectionId));
 };
@@ -385,7 +385,7 @@ const requireOpenable = async (
   teamId: string | null
 ): Promise<void> => {
   const [[owner], team] = await Promise.all([
-    env.CONNECT.connectionOwners([connectionId]),
+    connectionAccessOf(env, [connectionId]),
     teamId === null
       ? undefined
       : db

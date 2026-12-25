@@ -285,7 +285,7 @@ const capabilityTool = (deps: ToolDeps, of: Capability): ToolRegistration =>
       if (scriptCallOf(callId) !== undefined) {
         return await callInScript(deps, of, callId, args, context);
       }
-      return await callAs(
+      const answer = await callAs(
         deps,
         callId,
         of.name,
@@ -298,6 +298,9 @@ const capabilityTool = (deps: ToolDeps, of: Capability): ToolRegistration =>
             known: deps.known,
           })
       );
+      return of.endsTurn === true && answer.isError !== true
+        ? { ...answer, control: { terminate: true } }
+        : answer;
     },
   });
 

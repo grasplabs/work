@@ -16,7 +16,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { uuidFromHash } from "./audit-outbox.ts";
 import type { Held } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { members } from "./db/core/schema.ts";
 import { chunks } from "./db/d1.ts";
 import {
@@ -81,7 +81,7 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 // `failSyncRead`, `waitedOutLimit`) tells whoever can fix it instead
 // (`brainNoticesOf`): the owner of a personal connection, or the admins
 // of a company one, as connect says whose the connection is now
-// (`connectionOwners`). Never a trigger's owner, nor anyone of a
+// (`connectionAccess`). Never a trigger's owner, nor anyone of a
 // connection disconnected since. Once a stretch: connect writes the stop
 // once until a page of its changes is kept or the connection is signed in
 // to again (`failing_told_at`), and each notice's ID comes from the stop's
@@ -255,8 +255,9 @@ const brainNoticesOf = async (
   db: DrizzleD1Database,
   heard: readonly Heard[]
 ): Promise<Notice[]> => {
-  const ids = [...new Set(heard.map(({ connection }) => connection))];
-  const found = await connectionOwnersOf(env, ids);
+  const found = await connectionAccessOf(env, [
+    ...new Set(heard.map(({ connection }) => connection)),
+  ]);
   const owners = new Map(
     found
       .filter(({ status }) => status !== "disconnected")
