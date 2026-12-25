@@ -26,7 +26,7 @@ import type { HistoryRead, MemoryBasis, PinnedMemory } from "./access.ts";
 import { readerOf } from "./readers.ts";
 import { pinnedPlacementKey } from "./recall-contract.ts";
 import type { Recall } from "./recall-contract.ts";
-import { recallOwnedAs } from "./recall.ts";
+import { recallCompanyWithReaderAs } from "./recall.ts";
 import { recordAccess } from "./record-access.ts";
 import { sourceKeyOf } from "./source-keys.ts";
 import type { SourceVersionRef } from "./source-keys.ts";
@@ -336,17 +336,15 @@ type Sought = Pick<Recall, "question" | "meaning" | "asOf">;
 const searched = async (
   env: Env,
   readerId: string,
+  reader: Reader,
   request: Sought & Pick<Recall, "budget">
-): Promise<Candidate[]> => {
-  const { pack, fromOwn } = await recallOwnedAs(
+): Promise<{ candidates: Candidate[]; truncated: boolean }> => {
+  const { pack, fromOwn } = await recallCompanyWithReaderAs(
     env,
     readerId,
-    {
-      ...request,
-      company: true,
-      personal: false,
-    },
-    "search"
+    reader,
+    request,
+    { recordOutcome: false }
   );
   if (fromOwn || pack.memories.some(({ store }) => store !== "shared")) {
     throw new Error("Company recall returned personal evidence");
@@ -376,7 +374,10 @@ const searched = async (
       };
     })
   );
-  return [...passages, ...memories];
+  return {
+    candidates: [...passages, ...memories],
+    truncated: pack.truncated,
+  };
 };
 
 /** Whether `part` quotes some of the passage that `whole` gives more of. */
@@ -400,6 +401,7 @@ const laterSearches = 7;
 const candidatesOf = async (
   env: Env,
   readerId: string,
+  reader: Reader,
   { question, meaning, asOf }: Sought
 ): Promise<Candidate[]> => {
   const searches = [
@@ -410,7 +412,7 @@ const candidatesOf = async (
   const found = await Promise.all(
     searches.map(
       async (each, i) =>
-        await searched(env, readerId, {
+        await searched(env, readerId, reader, {
           question: each,
           asOf,
           // The whole question's meaning covers its parts: one of each would
@@ -421,12 +423,25 @@ const candidatesOf = async (
     )
   );
   const pins = [
-    ...new Map(found.flat().map((pin) => [JSON.stringify(pin), pin])).values(),
+    ...new Map(
+      found.flatMap(({ candidates }) =>
+        candidates.map((pin) => [JSON.stringify(pin), pin] as const)
+      )
+    ).values(),
   ];
   // A search with less room quotes a passage that another gave whole.
-  return pins.filter(
+  const kept = pins.filter(
     (pin) => !pins.some((other) => other !== pin && holds(other, pin))
   );
+  try {
+    await brain(env).noteRecallOutcome({
+      empty: kept.length === 0,
+      truncated: found.some(({ truncated }) => truncated),
+    });
+  } catch {
+    log.warn("brain.recall.outcome_failed", {});
+  }
+  return kept;
 };
 
 /** A memory `readCompanyEvidence` found, as the erasure ledger and a chat's history name it. */
@@ -489,10 +504,11 @@ export const companyEvidenceAs = async (
   readerId: string,
   request: Sought | { pins: readonly Pin[] }
 ): Promise<Result[]> => {
-  const [pins, reader] = await Promise.all([
-    "pins" in request ? request.pins : candidatesOf(env, readerId, request),
-    readerOf(env, readerId, "company"),
-  ]);
+  const reader = await readerOf(env, readerId, "company");
+  const pins =
+    "pins" in request
+      ? request.pins
+      : await candidatesOf(env, readerId, reader, request);
   const store = brain(env);
   const remembered = async () => {
     const memoryPins = pins.filter((pin) => pin.kind === "memory");

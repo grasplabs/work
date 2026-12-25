@@ -8,7 +8,7 @@ import {
 import { z } from "zod";
 
 import { identifiersOf, quoted } from "./references.ts";
-import { hasTellingWords, maxTerms } from "./words.ts";
+import { hasTellingWords, maxTerms, tellingWordCount } from "./words.ts";
 
 /** Visible text only, oldest first. The host excludes revoked exchanges and tool results. */
 export interface RecallMessage {
@@ -46,16 +46,32 @@ const bothEnds = (text: string): string => {
  * from its end. All the first part holds, a search of the whole text counts.
  */
 export const searchedPartsOf = (text: string): string[] => {
+  const trimmed = text.trim();
+  if (trimmed === "") {
+    return [];
+  }
+  const words = trimmed.split(/\s+/u);
   const parts: string[] = [];
-  for (const word of text.trim().split(/\s+/u).toReversed()) {
-    const longer = `${word} ${parts[0] ?? ""}`;
-    if (parts.length > 0 && !hasTellingWords(longer, maxTerms + 1)) {
-      parts[0] = longer;
+  let current: string[] = [];
+  let count = 0;
+  for (let at = words.length - 1; at >= 0; at -= 1) {
+    const word = words[at] ?? "";
+    const added = tellingWordCount(word, maxTerms + 1);
+    if (current.length > 0 && count + added <= maxTerms) {
+      current.push(word);
+      count += added;
     } else {
-      parts.unshift(word);
+      if (current.length > 0) {
+        parts.push(current.toReversed().join(" "));
+      }
+      current = [word];
+      count = added;
     }
   }
-  return parts;
+  if (current.length > 0) {
+    parts.push(current.toReversed().join(" "));
+  }
+  return parts.toReversed();
 };
 
 /**

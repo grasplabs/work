@@ -283,4 +283,16 @@ describe("the parts a long text is searched in", () => {
       searchedPartsOf("The grinder keeps rattling, warranty?")
     ).toStrictEqual(["The grinder keeps rattling, warranty?"]);
   });
+
+  it("returns no parts for blank input and stays linear on repeated stop words and CJK", () => {
+    expect(searchedPartsOf("   \n\t ")).toStrictEqual([]);
+    const start = performance.now();
+    const stop = searchedPartsOf("a ".repeat(5000));
+    const mixed = searchedPartsOf(`${"à ".repeat(999)}中`);
+    expect({
+      stopParts: stop.length,
+      mixedParts: mixed.length,
+      fast: performance.now() - start < 250,
+    }).toStrictEqual({ stopParts: 1, mixedParts: 1, fast: true });
+  });
 });

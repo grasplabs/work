@@ -226,12 +226,21 @@ describe("company evidence", () => {
       [1, 2, 3, 4, 5, 6].map(async (i) => await add(`Guide ${i}. ${guide}`))
     );
     let embedded = 0;
+    let outcomes = 0;
     const host = {
       ...env,
       EMBEDDER: namespaceFailing(env.EMBEDDER, "embedMany", () => {
         embedded += 1;
         return false;
       }),
+      BRAIN_STORE: namespaceFailing(
+        env.BRAIN_STORE,
+        "noteRecallOutcome",
+        () => {
+          outcomes += 1;
+          return false;
+        }
+      ),
     };
     const found = await readCompanyEvidence(
       host,
@@ -253,7 +262,7 @@ describe("company evidence", () => {
     );
     expect(places.length).toBeGreaterThanOrEqual(3);
     expect(places).toStrictEqual([...new Set(places)]);
-    expect(embedded).toBe(1);
+    expect({ embedded, outcomes }).toStrictEqual({ embedded: 1, outcomes: 1 });
   });
 
   it("distinguishes a read failure from a newer version and permanent erasure", async () => {
