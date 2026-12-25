@@ -386,6 +386,18 @@ describe("another mail beside the one to answer", () => {
       "a single Thunderbird mail with Subject and Date before From",
       `Subject: Broken chair\nDate: Mon, 21 Dec 2026 09:14:00 +0100\nFrom: ${noa}\nTo: ${sales}\n\nIt broke.`,
     ],
+    [
+      "an ordinary reply without its head, over ours from Gmail",
+      `The red one.\n\n${noa}\n\nOn Mon, 21 Dec 2026 at 09:14, Ann <ann@acme.example> wrote:\n> Which one?`,
+    ],
+    [
+      "a customer's colleague who takes over on the same reply thread",
+      `${outlook("Eva <eva@buyer.example>", sales, "RE: Broken chair", "I take over from Noa. Any news?")}\n\n${broken}`,
+    ],
+    [
+      "a talk whose subject was changed with (was: ...)",
+      `${outlook(noa, sales, "New address (was: Broken chair)", "Please ship to our new office.")}\n\n${outlook(sales, noa, "RE: Broken chair", "It ships Monday.")}`,
+    ],
   ])("isn't there in %s", (_, text) => {
     expect(
       [text, `Answer this one:\n\n${text}`].map((each) =>
@@ -538,6 +550,22 @@ describe("another mail beside the one to answer", () => {
     [
       "a label-only Subject mail preceded by a stray Subject line",
       `${outlook(noa, sales, "Re: Chair", "Broken.\n\nSubject: Re: Chair")}\nFrom:\n${noa}\nTo:\n${sales}\nSubject:\nOrder 9999\n\nDifferent topic.`,
+    ],
+    [
+      "two headless customer mails with greetings and two outside addresses",
+      "Hi,\n\nMy chair broke.\n\nNoa, noa@buyer.example\n\nHello,\n\nCan I pay later?\n\nTom, tom@other.example",
+    ],
+    [
+      "an ordinary signed reply over our quoted Gmail line followed by another customer's mail",
+      `The red one.\n\n${noa}\n\nOn Mon, 21 Dec 2026 at 09:14, Ann <ann@acme.example> wrote:\n> Which one?\n\n${outlook(tom, sales, "Invoice 2231", "Can I pay later?")}`,
+    ],
+    [
+      "two different Gmail users replying on the same subject",
+      `${outlook("Eva <eva@gmail.com>", sales, "RE: Chair", "Mine broke.")}\n\n${outlook("Noa <noa@gmail.com>", sales, "Chair", "Mine too.")}`,
+    ],
+    [
+      "a renamed subject (was: ...) pasted over a different customer's mail",
+      `${outlook(noa, sales, "New address (was: Broken chair)", "Ship here.")}\n\n${outlook(tom, sales, "RE: Broken chair", "Pay later?")}`,
     ],
     [
       "two subjectless Apple Mail external contact-form mails",
@@ -754,10 +782,25 @@ describe("another mail beside the one to answer", () => {
         `Can you answer this one?\n\nChair\nInbox\n${noa}\n09:14 (2 hours ago)\nto me\n\nIt broke.`,
         ["ann@acme.example"]
       ),
+      noteOverGmailForward: holdsOtherMail(
+        `Answer this one:\n\n---------- Forwarded message ---------\n${broken}`,
+        ["ann@acme.example"]
+      ),
+      noteOverAppleForward: holdsOtherMail(
+        `FYI\n\nBegin forwarded message:\n\n${broken}`,
+        ["ann@acme.example"]
+      ),
+      greetingAndQuestion: holdsOtherMail(
+        `Hey Ada, can you answer this one?\n\n${broken}`,
+        ["ann@acme.example"]
+      ),
     }).toStrictEqual({
       politeNote: false,
       twoInstructions: false,
       questionOverGmail: false,
+      noteOverGmailForward: false,
+      noteOverAppleForward: false,
+      greetingAndQuestion: false,
     });
   });
 

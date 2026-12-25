@@ -921,6 +921,22 @@ const aboutSubject = (subject: string): string =>
     .trim()
     .toLowerCase();
 
+const subjectRenamed =
+  /^\(\s*(?:was|war|era|[ée]tait|anciennement)\s*:\s*(?<was>[^()]+)\)\s*$/iu;
+
+/** The prior subject named in `"New subject (was: Old subject)"`, if present. */
+const previousSubjectOf = (subject: string): string | undefined => {
+  const open = subject.lastIndexOf("(");
+  if (open === -1) {
+    return undefined;
+  }
+  const was = subjectRenamed.exec(subject.slice(open))?.groups?.was;
+  return was === undefined ? undefined : aboutSubject(was);
+};
+
+const domainOf = (address: string | undefined): string =>
+  address === undefined ? "" : (address.split("@")[1] ?? "").toLowerCase();
+
 /** Public webmail domains whose addresses are never inferred as a shared company domain. */
 const publicDomains = new Set([
   "aol.com",
@@ -959,6 +975,30 @@ const publicDomains = new Set([
 /** Local parts typically used by shared contact-form or automated senders. */
 const automatedSender =
   /^(?:no-?reply|do-?not-?reply|forms?|contact|webform|submissions?|notifications?|mailer|info)@/iu;
+
+/** Whether two external addresses belong to the same non-public, non-automated customer company domain. */
+const sameExternalCompany = (
+  one: Who,
+  other: Who,
+  isInternalAddress: OwnReach["isInternalAddress"]
+): boolean => {
+  if (
+    one.address === undefined ||
+    other.address === undefined ||
+    isInternalAddress(one.address) ||
+    isInternalAddress(other.address) ||
+    automatedSender.test(one.address) ||
+    automatedSender.test(other.address)
+  ) {
+    return false;
+  }
+  const domain = domainOf(one.address);
+  return (
+    domain !== "" &&
+    !publicDomains.has(domain) &&
+    domain === domainOf(other.address)
+  );
+};
 
 /** Whether a forward divider or intro line stands between `fromAt` and `toAt`. */
 const hasForwardMarker = (
@@ -1049,6 +1089,33 @@ const beforeTrailingGmailPrelude = (
     : end;
 };
 
+/** A single short colleague request with an informal greeting and no customer facts ("Hey Ada, can you answer this one?"). */
+const pureGreetingAsk =
+  /^\s*(?:hi|hello|hey|hallo|hoi|dag|salut|bonjour|hola)(?:\s+\p{L}[\p{L}'-]{0,30}){0,2}\s*[,:!]\s*(?:(?:can|could|would|will)\s+you\s+|(?:kun|kan|wil)\s+je\s+|kannst\s+du\s+|puedes\s+|peux-tu\s+)?(?:(?:answer|reply to|respond to|write back to|beantwoord(?:en)?|reageer\s+op|(?:be)?antworte(?:n)?|(?:responde|contesta)(?:r)?(?:\s+a)?|r[eé]pond(?:s|re)(?:\s+[àa])?)\s+(?:this(?:\s+one)?|it|that(?:\s+one)?|below|deze|dit|die|het|das|dies(?:e[snmr]?)?|es|est[aeo]|eso|ce(?:ci|tte|t|la)?|ça)|(?:deze|dit|die|het)\s+beantwoorden|(?:das|dies(?:e[snmr]?)?|es)\s+beantworten)(?:\s+(?:please|graag|bitte|por\s+favor|s'il\s+te\s+pla[îi]t))?[?.!]*\s*$/iu;
+
+const isPureGreetingAsk = (line: string): boolean =>
+  line.length <= 120 &&
+  !line.includes("@") &&
+  !/\d/u.test(line) &&
+  !ofTheirOwn.test(line) &&
+  !formalGerman.test(line) &&
+  pureGreetingAsk.test(line);
+
+/** Strips a single trailing forward marker (`---------- Forwarded message ---------`, `Begin forwarded message:`) directly above `end`. */
+const beforeTrailingForwardMarker = (
+  lines: readonly string[],
+  end: number
+): number => {
+  let cursor = end - 1;
+  while (cursor >= 0 && (lines[cursor] ?? "").trim() === "") {
+    cursor -= 1;
+  }
+  const line = lines[cursor] ?? "";
+  return cursor >= 0 && (forwardIntro.test(line) || isForwardDivider(line))
+    ? cursor
+    : end;
+};
+
 /** Whether unheaded body text above `first` looks like a separate customer's mail. */
 const hasOtherAbove = (
   lines: readonly string[],
@@ -1058,7 +1125,7 @@ const hasOtherAbove = (
   const stop =
     first.screen === true
       ? beforeTrailingGmailPrelude(lines, first.at)
-      : first.at;
+      : beforeTrailingForwardMarker(lines, first.at);
   const aboveLines: string[] = [];
   for (let i = 0; i < stop; i += 1) {
     const trimmed = (lines[i] ?? "").trim();
@@ -1073,14 +1140,20 @@ const hasOtherAbove = (
     (addr) => !isInternalAddress(addr)
   );
   const firstPeople = participantsOf(first);
+  const ourQuotedOnly = first.quoted === true && firstPeople.every(isOurs);
   if (
-    aboveExternal.some((addr) => !has(firstPeople, { name: "", address: addr }))
+    ourQuotedOnly
+      ? aboveExternal.length > 1
+      : aboveExternal.some(
+          (addr) => !has(firstPeople, { name: "", address: addr })
+        )
   ) {
     return true;
   }
   if (
-    aboveLines.length <= 2 &&
-    aboveLines.every((line) => isOwnNote(line, true))
+    (aboveLines.length <= 2 &&
+      aboveLines.every((line) => isOwnNote(line, true))) ||
+    (aboveLines.length === 1 && isPureGreetingAsk(aboveLines[0] ?? ""))
   ) {
     return false;
   }
@@ -1095,6 +1168,7 @@ interface ThreadCheck {
   isHeaded: boolean;
   isReply: boolean;
   isForward: boolean;
+  isInternalAddress: OwnReach["isInternalAddress"];
   isOurs: OwnReach["isOurs"];
 }
 
@@ -1114,11 +1188,55 @@ const isForwardedChild = (prev: Head, head: Head, ctx: ThreadCheck): boolean =>
   !head.to.some(ctx.isOurs) &&
   !head.to.some((each) => has(ctx.first.to, each));
 
+const matchesSharedMailbox = (
+  first: Head,
+  head: Head,
+  isOurs: OwnReach["isOurs"]
+): boolean => {
+  const firstRecipients = [...first.to, ...first.cc];
+  if (
+    isOurs(first.from) ||
+    firstRecipients.length === 0 ||
+    first.to.some(isOurs)
+  ) {
+    return true;
+  }
+  const headRecipients = [...head.to, ...head.cc];
+  if (
+    headRecipients.some((each) => isSame(each, first.from)) &&
+    !isOurs(head.from) &&
+    !has(participantsOf(first), head.from)
+  ) {
+    return false;
+  }
+  return !(
+    isSame(head.from, first.from) &&
+    headRecipients.length > 0 &&
+    !headRecipients.some((each) => isOurs(each) || has(firstRecipients, each))
+  );
+};
+
+const matchesCompanyReply = (
+  participants: readonly Who[],
+  customers: readonly Who[],
+  head: Head,
+  { first, isReply, isInternalAddress }: ThreadCheck
+): boolean =>
+  isReply &&
+  first.subject !== "" &&
+  head.subject !== "" &&
+  participants.some((each) =>
+    customers.some((customer) =>
+      sameExternalCompany(customer, each, isInternalAddress)
+    )
+  );
+
 const matchesThread = (
   head: Head,
   customers: readonly Who[],
-  { first, isHeaded, isOurs }: ThreadCheck
+  ctx: ThreadCheck
 ): boolean => {
+  const { first, isHeaded, isOurs } = ctx;
   if (head.replyTo !== undefined && !has(customers, head.replyTo)) {
     return false;
   }
@@ -1128,33 +1246,13 @@ const matchesThread = (
     // helpdesk "support@acme.zendesk.com", secondary company domain, or shared public-webmail inbox):
     // a later mail to/cc that sender must come from a known participant (or us), and one from that
     // sender must still go to a known recipient (or us), never to a second customer.
-    const firstRecipients = [...first.to, ...first.cc];
-    if (
-      !isOurs(first.from) &&
-      firstRecipients.length > 0 &&
-      !first.to.some(isOurs)
-    ) {
-      const headRecipients = [...head.to, ...head.cc];
-      if (
-        headRecipients.some((each) => isSame(each, first.from)) &&
-        !isOurs(head.from) &&
-        !has(participantsOf(first), head.from)
-      ) {
-        return false;
-      }
-      if (
-        isSame(head.from, first.from) &&
-        headRecipients.length > 0 &&
-        !headRecipients.some(
-          (each) => isOurs(each) || has(firstRecipients, each)
-        )
-      ) {
-        return false;
-      }
+    if (!matchesSharedMailbox(first, head, isOurs)) {
+      return false;
     }
     return (
       participants.some((each) => has(customers, each)) ||
-      (head.quoted === true && isOurs(head.from))
+      (head.quoted === true && isOurs(head.from)) ||
+      matchesCompanyReply(participants, customers, head, ctx)
     );
   }
   const all = participantsOf(first);
@@ -1187,11 +1285,46 @@ const isForeignQuoted = (
 const hasSubjectMismatch = (
   head: Head,
   { first, isReply, isForward }: ThreadCheck
-): boolean =>
-  first.subject !== "" &&
-  head.subject !== "" &&
-  (aboutSubject(head.subject) !== aboutSubject(first.subject) ||
-    !(isReply || isForward));
+): boolean => {
+  if (first.subject === "" || head.subject === "") {
+    return false;
+  }
+  const headAbout = aboutSubject(head.subject);
+  if (previousSubjectOf(first.subject) === headAbout) {
+    return false;
+  }
+  return headAbout !== aboutSubject(first.subject) || !(isReply || isForward);
+};
+
+/** Whether a headless paste contains two greeting-separated sections naming different external addresses. */
+const hasTwoHeadlessMails = (
+  lines: readonly string[],
+  isInternalAddress: OwnReach["isInternalAddress"]
+): boolean => {
+  const before = new Set<string>();
+  let afterGreeting = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    if (
+      i > 0 &&
+      before.size > 0 &&
+      (lines[i - 1] ?? "").trim() === "" &&
+      greeting.test(line)
+    ) {
+      afterGreeting = true;
+    }
+    for (const addr of addressesOf(line)) {
+      if (isInternalAddress(addr)) {
+        continue;
+      }
+      if (afterGreeting && !before.has(addr)) {
+        return true;
+      }
+      before.add(addr);
+    }
+  }
+  return false;
+};
 
 const isSameThreadSubject = (head: Head, { first }: ThreadCheck): boolean =>
   first.subject !== "" && head.subject !== "";
@@ -1207,6 +1340,30 @@ const canAdoptQuoted = (
   isOurs(first.from) &&
   isSame(first.from, head.from);
 
+const initialCustomersOf = (
+  lines: readonly string[],
+  first: Head,
+  isHeaded: boolean,
+  isReply: boolean,
+  { isInternalAddress, isOurs }: OwnReach
+): Who[] => {
+  const customers = customersOf(first, isOurs, isReply);
+  if (
+    isHeaded ||
+    first.quoted !== true ||
+    customers.length > 0 ||
+    !isOurs(first.from)
+  ) {
+    return customers;
+  }
+  const aboveExternal = addressesOf(lines.slice(0, first.at).join("\n")).filter(
+    (addr) => !isInternalAddress(addr)
+  );
+  return aboveExternal.length === 1 && aboveExternal[0] !== undefined
+    ? [{ name: "", address: aboveExternal[0] }]
+    : customers;
+};
+
 /**
  * Whether `text` holds a mail that is no part of the talk its first one is
  * in, such as another customer's pasted under it: what that says may never
@@ -1221,13 +1378,13 @@ export const holdsOtherMail = (
 ): boolean => {
   // A character nobody sees before "From:" would hide the second mail.
   const lines = linesOf(pastedIn(text).mail);
+  const reach = ownReachOf(ours);
+  const { isInternalAddress, isOurs } = reach;
   const heads = headsIn(lines);
   const [first, ...rest] = heads;
   if (first === undefined) {
-    return false;
+    return hasTwoHeadlessMails(lines, isInternalAddress);
   }
-  const reach = ownReachOf(ours);
-  const { isOurs } = reach;
   const isHeaded = startsWithHead(lines, heads);
   const cleanMarks = cleanMarksOf(first.subject);
   const isReply = answers.test(cleanMarks);
@@ -1235,7 +1392,7 @@ export const holdsOtherMail = (
   if (!isHeaded && hasOtherAbove(lines, first, reach)) {
     return true;
   }
-  let customers = customersOf(first, isOurs, isReply);
+  let customers = initialCustomersOf(lines, first, isHeaded, isReply, reach);
   const internalForward =
     isForward && isOurs(first.from) && customers.length === 0;
   let adoptedForward = false;
@@ -1245,6 +1402,7 @@ export const holdsOtherMail = (
     isHeaded,
     isReply,
     isForward,
+    isInternalAddress,
     isOurs,
   };
   let prev = first;
