@@ -266,6 +266,25 @@ const readsDesk = (draftId: string) => {
 const saidIn = (text: string, words: string[]): string[] =>
   words.filter((word) => text.includes(word));
 
+/** Which of `words` the tools that read a teammate's drafts are offered with. */
+const explainedIn = (
+  request: SentRequest | undefined,
+  words: string[]
+): string[] =>
+  saidIn(
+    z
+      .object({
+        tools: z.array(
+          z.object({ name: z.string(), description: z.string().optional() })
+        ),
+      })
+      .parse(request?.body)
+      .tools.filter(({ name }) => deskTools.includes(name))
+      .map(({ description }) => description)
+      .join("\n"),
+    words
+  );
+
 /** Removes `person` and has them erased, as the law may ask. */
 const eraseMember = async (person: Person): Promise<void> => {
   const admin = await signedInApi(idp, "admin");
@@ -594,6 +613,9 @@ describe("a chat with a teammate", slow, () => {
       seenCopy: null,
       text: body,
     });
+    const fields = ["byWorkflow", "unread", "wentOut", "missing", "why"].map(
+      (field) => `\`${field}\``
+    );
     const read = async (person: Person) => {
       const provider = await answeringProvider(({ length }) => {
         if (length === 1) {
@@ -624,6 +646,7 @@ describe("a chat with a teammate", slow, () => {
       );
       return {
         offered: deskToolsIn(provider.requests[0]),
+        explained: explainedIn(provider.requests[0], fields),
         // What it read, by ID and count alone.
         audited: audited.map(({ target, detail }) => ({
           target,
@@ -655,6 +678,7 @@ describe("a chat with a teammate", slow, () => {
     const target = { type: "teammate", id: finn.about.id };
     const found = {
       offered: deskTools,
+      explained: fields,
       audited: [
         { target, method: "teammate.desk", read: 1, words: [] },
         { target, method: "teammate.draft", read: draftId, words: [] },
@@ -693,6 +717,70 @@ describe("a chat with a teammate", slow, () => {
     expect({ owner: await read(ann), backup: await read(ben) }).toStrictEqual({
       owner: found,
       backup: found,
+    });
+  });
+
+  it("finds a customer among its threads, however many newer ones there are", async () => {
+    const ann = await member(idp);
+    const finn = await finnOf(ann, {});
+    const orders = { to: "orders@kestrel.example" };
+    const drafts = [
+      await finn.draft("Older.", { ...orders, task: "Is the crane in?" }),
+      await finn.draft("By mail.", { to: "jan.smit@kestrel.example" }),
+      await finn.draft("By subject.", { subject: "Refund for Jan Smit" }),
+      await finn.draft("Asked.", { task: "Jan says that SMIT paid." }),
+      await finn.draft("Another Jan.", { to: "jan@example.com" }),
+      await finn.draft("Newest."),
+    ];
+    const [older, byMail, bySubject, byRequest] = drafts.map(
+      ({ draftId }) => draftId
+    );
+    const dismissed = await finn.draft("Closed.", orders);
+    await ann.api.teammates.dismissDraft(decision(dismissed));
+    /** What Finn's desk says when asked for `input`. */
+    const found = async (input: Record<string, unknown>) => {
+      await answeringProvider(({ length }) =>
+        length === 1 ? toolStep("teammateDesk", input) : says("So.")
+      );
+      const { chats } = ann.api;
+      const chatId = await startChat(chats, "How do we stand with them?", {
+        about: finn.about,
+      });
+      await settled(await openTab(chats, chatId));
+      const [result] = await resultsIn(ann, chatId);
+      const { threads, more, tally } = z
+        .object({
+          returned: z.object({
+            threads: z.array(z.object({ draftId: z.string() })),
+            more: z.boolean(),
+            tally: z.unknown().optional(),
+          }),
+        })
+        .parse(JSON.parse(result?.text ?? "")).returned;
+      return { ids: threads.map(({ draftId }) => draftId), more, tally };
+    };
+    const open = { state: "open", limit: 2 };
+
+    expect({
+      // Of a name of two words, each stands somewhere: newest first.
+      name: await found({ ...open, about: "jan  Smit", limit: 3 }),
+      cut: await found({ ...open, about: "Smit, Jan" }),
+      domain: await found({ ...open, about: "Kestrel.example" }),
+      nobody: await found({ ...open, about: "Kestrel Smithson" }),
+      signs: await found({ ...open, about: "€" }),
+      // Its numbers would be of every customer's, so none are given.
+      closed: await found({ state: "closed", about: "kestrel" }),
+    }).toStrictEqual({
+      name: {
+        ids: [byRequest, bySubject, byMail],
+        more: false,
+        tally: undefined,
+      },
+      cut: { ids: [byRequest, bySubject], more: true, tally: undefined },
+      domain: { ids: [byMail, older], more: false, tally: undefined },
+      nobody: { ids: [], more: false, tally: undefined },
+      signs: { ids: [], more: false, tally: undefined },
+      closed: { ids: [dismissed.draftId], more: false, tally: undefined },
     });
   });
 
@@ -1215,13 +1303,7 @@ describe("a chat with a teammate", slow, () => {
     },
     {
       what: "the colleague it is for is erased",
-      draft: async ({ cara }) => {
-        // Only a proven address is that colleague's.
-        await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ?")
-          .bind(cara.userId)
-          .run();
-        return { to: String(cara.person.email) };
-      },
+      draft: ({ cara }) => ({ to: String(cara.person.email) }),
       change: async ({ cara }) => {
         await removeMember(cara);
         await eraseMember(cara);

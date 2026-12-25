@@ -1130,15 +1130,14 @@ export type ChatAsk = z.infer<typeof chatAskSchema>;
  * (`proposePlan`): a page the team opens (an App), something that runs on
  * its own (a workflow), or both, each with a name and one plain sentence,
  * the connections each needs, and who gets it. Nothing new is made until
- * the person says Build it (`ChatsApi.build`). A Soul it asks a little
- * more about, one question at a time and {@link chatMakeLimits.soulQuestions}
- * in all (what it does, how the person does that, when it asks them first,
- * its name), then proposes it (`proposeSoul`), and makes it on a yes
- * (`ChatsApi.makeSoul`).
+ * the person says Build it (`ChatsApi.build`). Of a Soul it looks
+ * first at what the company has, asks {@link chatMakeLimits.soulQuestions}
+ * question at most, then proposes it whole (`proposeSoul`), and makes it on
+ * a yes (`ChatsApi.makeSoul`).
  */
 export const chatMakeLimits = {
   questions: 2,
-  soulQuestions: 4,
+  soulQuestions: 1,
   nameLength: 100,
   sentenceLength: 300,
   whoLength: 100,
@@ -1614,6 +1613,8 @@ export type ChatMessage =
       /** What the person said to a routine a Soul proposed (`proposeRoutine`); none for any other. */
       routine?: RoutineAnswer;
       webSources?: WebSource[];
+      /** The queries of a web search that went out: Grasp keeps back one that names what it read. */
+      webQueries?: string[];
     };
 
 /**
@@ -1638,7 +1639,7 @@ export const webSourceExcerptMaxLength = 320;
 const webSourcePublishedAt =
   /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/u;
 
-/** One public web page returned by a `webSearch` tool call, for sources and hover cards. */
+/** One public web page returned by a `webSearch` or `openPage` tool call, for sources and hover cards. */
 export const webSourceSchema = z.object({
   title: z.string(),
   url: z.string(),
@@ -1653,6 +1654,13 @@ export const webSourceSchema = z.object({
   icon: webIconTokenSchema.optional(),
 });
 export type WebSource = z.infer<typeof webSourceSchema>;
+
+/** How far a call that reads many files is (`readAlone`), once it has read one. */
+export interface ChatReading {
+  callId: string;
+  read: number;
+  of: number;
+}
 
 /** What the agent is writing now, before it is stored. */
 export interface ChatPartial {
@@ -1837,20 +1845,27 @@ export type ChatWaiting = {
   [K in ChatWaitingKind]: ChatWaitingOf<K>;
 }[ChatWaitingKind];
 
-/** What waits for a chat's person (`ChatUpdate.waits`), each kind read on its own. */
+/**
+ * What waits for a chat's person (`ChatUpdate.waits`), each kind read on its
+ * own, but a step always with what connect holds of it (`action`).
+ */
 export interface ChatWaits {
-  /** The change of what waits this read began after, never going back: as `decide` answers. */
+  /** The change of what waits its step was read after, as `decide` answers: 0 before one is read. */
   at: number;
   /** What waits, each kind oldest first: whole, but the first page of a kind with no bound. */
   waiting: ChatWaiting[];
   /** How many more of a kind with no bound wait than `waiting` carries. */
   more: Partial<Record<ChatWaitingKind, number>>;
-  /** The kinds that couldn't be read, with why: nothing of theirs is in `waiting`. */
-  refused: { kind: ChatWaitingKind; stop: ChatStop }[];
+  /**
+   * The kinds that couldn't be read, with why, or none (`null`) while one is
+   * still being read, of which the page keeps what it has: nothing of theirs
+   * is in `waiting`.
+   */
+  refused: { kind: ChatWaitingKind; stop: ChatStop | null }[];
 }
 
-/** One kind of what waits: as found, or why it couldn't be read. */
-export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop };
+/** One kind of what waits: as found, or why it couldn't be read (`null`: not read yet). */
+export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop | null };
 
 /** What of `kind` waits in `waits` (`ChatWaits`), or why it couldn't be read. */
 export const waitingOf = <K extends ChatWaitingKind>(
@@ -1915,6 +1930,8 @@ export interface ChatUpdate {
    * there are none.
    */
   tools?: ChatToolEvent[];
+  /** How far the call that reads many files now is; left out while there is none. */
+  reading?: ChatReading;
   /** Whether the agent is working on a question. */
   running: boolean;
   /**
@@ -2478,7 +2495,8 @@ export interface ChatsApi {
   /**
    * Grants the chat's request `id` as it was asked for, in this chat
    * alone: only for the person's own personal connection, while it is
-   * connected and offered. Audited; the agent is told.
+   * connected and offered. Audited; the agent is told, and goes on by
+   * itself once nothing it asked for waits any more.
    */
   grantConnection: (chatId: string, id: string) => Promise<void>;
   /**
