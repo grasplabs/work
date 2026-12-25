@@ -320,6 +320,19 @@ const patterns: [RegExp, Read][] = [
       { kind: "other", key: year, date: { month: monthOf(name), year } },
     ],
   ],
+  // What a mail numbers for itself, or for the reply to point back to, states
+  // nothing: "Point 1:", "as to your point 3". Not "at this point 3 desks".
+  [
+    /(?<!\p{L}|th(?:is|at)\s)(?:points?|punkt|punt|punto|steps?|stap|schritt|paso|étape|options?|optie|opción)\s\d{1,2}(?![\p{L}\d]|[.,:]\d)/giu,
+    () => [],
+  ],
+  // By its name, not by the word after it: "room 1 comes" is no "1 comes".
+  [
+    /(?<!\p{L})(?:rooms?|kamer|zimmer|raum|sala|salle)\s(?<number>\d{1,4})(?![\p{L}\d]|[.,:]\d)/giu,
+    (_, { number = "" }) => [
+      { kind: "other", key: numberKey(number), value: Number(number) },
+    ],
+  ],
   // Shown with what it counts or numbers: "5 working", "R-17".
   [
     /(?<=(?<name>\p{L}{1,9}-)?)(?<figures>(?<!\d)\d{1,3}(?: \d{3})+(?!\d)|\d+(?:[.,'’]\d+)*)(?=(?<unit>[ -]\p{L}+)?)/gu,

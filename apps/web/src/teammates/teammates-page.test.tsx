@@ -1719,6 +1719,21 @@ describe("teammates", () => {
     );
   });
 
+  it("names three of what the company never gave the Soul, and how many more there are", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      notes: ["14 January", "10%", "€1,150", "€85", "5 working"].map(
+        (shown) => ({ why: "nowhere" as const, shown })
+      ),
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Not in anything Ada was given: 14 January, 10%, €1,150, and 2 more. Check it before you use it."
+      );
+    });
+  });
+
   it("asks on top what a Soul couldn’t know, and has it written again with the answers given", async () => {
     const core = fakeCore();
     const redrafts: Input<"redraft">[] = [];
