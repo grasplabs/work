@@ -123,13 +123,13 @@ const parameters = obj({
   ),
   type: oneOf(
     memoryChoices.types,
-    'A fact, a decision, how they want things ("preference") or how you should work for them ("instruction").'
+    'A fact, a decision, how they want things, the language, length and form of address of every answer included ("preference"), or how you should do one kind of work for them ("instruction").'
   ),
   statement: str({
     minLength: 1,
     maxLength: memoryChoices.statementMaxLength,
     description:
-      "What to remember, as one plain sentence in their language. They see it.",
+      'What to remember, as one plain sentence in their language. They see it. A wish for every answer from now on says "always" in it.',
   }),
   quote: str({
     minLength: 1,

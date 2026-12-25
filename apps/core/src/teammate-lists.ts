@@ -9,9 +9,11 @@ import { teammateObject } from "./durable-objects.ts";
 import {
   copyOf,
   digest,
+  face,
   handedTo,
   ownerName,
   personIn,
+  refuse,
   reviewedBy,
   standing,
   workflowsShown,
@@ -41,7 +43,7 @@ type Desk = Pick<
   version: number;
   at: number;
 };
-const desk = sql`teammates.id teammateId,generation,name,hue,shape,variant,starter,owner_id,${ownerName},d.draft_id draftId,d.sync_version version`;
+const desk = sql`teammates.id teammateId,generation,${face},owner_id,${ownerName},d.draft_id draftId,d.sync_version version`;
 
 const rejected = (reason: unknown) =>
   reason instanceof Error ? reason : new Error("A teammate didn't answer");
@@ -158,6 +160,7 @@ export const waitingDrafts = async (
             shape: row.shape,
             variant: row.variant,
             state,
+            ...(draft.waiting ? { waiting: true as const } : {}),
             revision: draft.revision,
             failure: draft.failure,
           },
@@ -200,8 +203,12 @@ export const requestsOf = async (
     env,
     user,
     found.map(({ row, draft }) => ({ ...draft, teammateId: row.teammateId })),
-    found.map(({ row }) => row.owner_id)
+    [user, ...found.map(({ row }) => row.owner_id)]
   );
+  // They may have left since they asked.
+  if (found.length > 0 && !people.has(user)) {
+    return refuse("forbidden");
+  }
   return {
     next,
     items: found.flatMap(({ row, draft }) =>
@@ -220,6 +227,7 @@ export const requestsOf = async (
               to: draft.contact,
               at: new Date(row.at).toISOString(),
               state: stateOf(draft),
+              ...(draft.waiting ? { waiting: true as const } : {}),
               checker: personIn(people, row.owner_id),
             },
           ]

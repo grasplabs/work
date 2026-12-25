@@ -1,13 +1,14 @@
 import type { Card as DraftCard, Input } from "@grasp-os/shared/teammates";
+import { nothing } from "@grasp-os/ui/lib/utils";
 import { useRouter } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { readWithin } from "../core-connection.ts";
 import type { Session } from "../core.ts";
 import { codeOf, failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { isGoing } from "./message.ts";
-import { useReadAgain, writingMs } from "./sync.ts";
+import { useReadAgain, waitingMs, writingMs } from "./sync.ts";
 import { forgetHeld } from "./undo-draft.ts";
 
 // One draft as core has it, followed while it is open. What was read stays
@@ -17,8 +18,11 @@ import { forgetHeld } from "./undo-draft.ts";
 /** How often one that couldn't be read is tried again, as the person is told it is. */
 const retryMs = 15_000;
 
-/** How often one that is on its way out is looked at: Undo is there for seconds. */
+/** How often one that is on its way out is looked at while Undo is meant to be there. */
 const goingMs = 1000;
+
+/** How long it is looked at every second before slowing to `retryMs`. */
+const goingFastMs = 10_000;
 
 /** Core's answers that mean this draft is not the person's to check any more. */
 const goneCodes = new Set(["teammate.not_found", "teammate.forbidden"]);
@@ -79,6 +83,21 @@ export const useDraft = (
   const [card, setCard] = useState<DraftCard>();
   const [gone, setGone] = useState(false);
   const [failed, setFailed] = useState<string>();
+  const [slowGoing, setSlowGoing] = useState<string>();
+  const going =
+    seen && !gone && card !== undefined && isGoing(card)
+      ? `${teammateId} ${draftId}`
+      : undefined;
+  useEffect(() => {
+    if (going === undefined) {
+      return nothing;
+    }
+    const timer = setTimeout(setSlowGoing, goingFastMs, going);
+    return () => {
+      clearTimeout(timer);
+      setSlowGoing(undefined);
+    };
+  }, [going]);
   // Counts the reads and what was put, so an older read's answer is left.
   const last = useRef(0);
   const readAgain = async (
@@ -142,12 +161,15 @@ export const useDraft = (
       return undefined;
     }
     if (card?.state === "writing") {
-      return writingMs;
+      return (card.failureCode ?? null) === null ? writingMs : waitingMs;
     }
     if (card === undefined || failed !== undefined) {
       return retryMs;
     }
-    return isGoing(card) ? goingMs : undefined;
+    if (going === undefined) {
+      return undefined;
+    }
+    return slowGoing === going ? retryMs : goingMs;
   };
   useReadAgain(
     readAgain,
