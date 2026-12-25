@@ -204,6 +204,27 @@ describe("document extraction", () => {
         )
       )
     ).toContain("| 46401 | #N/A |  | 46401 | 46401 |");
+    // A percentage whose value overflows stays as written rather than Infinity%.
+    expect(shownAs({ id: 9 }, 1e307)).toBe("1e+307");
+  });
+
+  it("keeps style indexes aligned when an xf element has no attributes", () => {
+    const file = zipSync({
+      "xl/workbook.xml": strToU8(
+        '<workbook><sheets><sheet name="A" r:id="1"/></sheets></workbook>'
+      ),
+      "xl/_rels/workbook.xml.rels": strToU8(
+        '<Relationships><Relationship Id="1" Target="sheet.xml"/></Relationships>'
+      ),
+      "xl/styles.xml": strToU8(
+        '<styleSheet><cellXfs><xf><alignment horizontal="left"/></xf><xf numFmtId="14"/><xf numFmtId="0"/></cellXfs></styleSheet>'
+      ),
+      "xl/sheet.xml": strToU8(
+        '<worksheet><row><c><v>46401</v></c><c s="1"><v>46401</v></c><c s="2"><v>46401</v></c></row></worksheet>'
+      ),
+    });
+
+    expect(xlsx(file)).toContain("| 46401 | 2027-01-14 | 46401 |");
   });
 
   it("counts every occurrence of a shared string in the worksheet's UTF-8 output", () => {

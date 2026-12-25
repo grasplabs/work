@@ -116,7 +116,7 @@ const tags = (text: string, name: string): string[] =>
   text
     .split(`<${name}`)
     .slice(1)
-    .filter((tag) => tag.startsWith(" ") || tag.startsWith("/"))
+    .filter((tag) => /^[\s/>]/u.test(tag))
     .map((tag) => ` ${tag}`);
 
 /** The value of `name` in the first tag of `element`, if it has one. */
@@ -389,7 +389,9 @@ const numberText = (
   }
   if (kind === "percent") {
     // Twelve digits, as 0.07 * 100 is 7.000000000000001.
-    return `${Number((value * 100).toPrecision(12))}%`;
+    return Number.isFinite(value * 100)
+      ? `${Number((value * 100).toPrecision(12))}%`
+      : written;
   }
   const seconds = Math.round(value * daySeconds);
   const day = Math.floor(seconds / daySeconds) + dayZero;
