@@ -34,7 +34,7 @@ import { typedKeysOf } from "./chat-addresses.ts";
 import { routineKeyPrefix } from "./chat-entries.ts";
 import { routines } from "./db/workspace/schema.ts";
 import type { RoutineClaim } from "./db/workspace/schema.ts";
-import { live, refuse } from "./teammate-access.ts";
+import { requireTeammate, refuse } from "./teammate-access.ts";
 import type { Workspace } from "./workspace.ts";
 
 // A person's routines: a question of theirs, asked of one of their Souls
@@ -558,12 +558,12 @@ export class Routines {
     if (role === undefined || role === "staff") {
       throw permissionErrors.create("permission.person_inactive");
     }
-    await live(
+    await requireTeammate(
       this.#env,
       person,
       { teammateId: this.teammateOf(id) },
       "public",
-      true
+      "working"
     );
     const now = this.#get(id);
     return now?.claim?.chatId !== chatId || this.#own.person() === undefined

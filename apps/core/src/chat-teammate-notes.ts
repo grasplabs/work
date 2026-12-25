@@ -16,7 +16,7 @@ import type { Said } from "./agent-remember.ts";
 import { resultLimits } from "./code-mode.ts";
 import { unfoundedIn } from "./draft-facts.ts";
 import { teammateObject } from "./durable-objects.ts";
-import { live } from "./teammate-access.ts";
+import { requireTeammate } from "./teammate-access.ts";
 import { toldTo } from "./teammate-lessons.ts";
 
 // What a Soul's reviewer tells it in its chat, kept for its replies: how it
@@ -110,7 +110,7 @@ export const proposeNoteTool = (
       const key = { teammateId };
       // A rule is its owner's to give. What is about one person is told, and
       // forgotten, by whoever checks the replies to them.
-      const { name } = await live(
+      const { name } = await requireTeammate(
         env,
         userId,
         key,
