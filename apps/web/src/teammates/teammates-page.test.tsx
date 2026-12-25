@@ -1676,6 +1676,26 @@ describe("teammates", () => {
     });
   });
 
+  it("offers no way to put a reply away while it is changed, as that would read as stopping the change", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      state: "writing",
+      body: "Hi Olga, 450 euros.",
+      actions: ["dismissDraft"],
+    });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+    expect(buttonsNamed("Dismiss")).toStrictEqual([]);
+
+    core.change(idOf(1), { body: null });
+    await readAgain();
+    await until(() => {
+      expect(buttonsNamed("Dismiss")).toHaveLength(1);
+    });
+  });
+
   it("says why a reply failed for good, using the words for its code", async () => {
     const core = fakeCore();
     core.change(idOf(1), {

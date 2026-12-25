@@ -110,7 +110,9 @@ const Unwritten = ({
     : codeText(failureCode, "");
   return (
     <Writing failed={failed} why={why} writer={writer}>
-      {card.actions.includes("dismissDraft") ? (
+      {/* Beside "is writing", over a reply that stands there, it reads as stopping the change, and would put the reply away. */}
+      {card.actions.includes("dismissDraft") &&
+      (card.body === null || why !== "") ? (
         <Button
           disabled={busy}
           focusableWhenDisabled

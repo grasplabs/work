@@ -85,11 +85,9 @@ const styles = stylex.create({
     marginInlineStart: "auto",
   },
   under: { paddingBlockEnd: space["3"] },
+  why: { display: "block", paddingBlockEnd: space["3"] },
   // Said where there is no pointer to rest on the button for it.
-  touch: {
-    display: { default: "none", [media.pointerCoarse]: "block" },
-    paddingBlockEnd: space["3"],
-  },
+  touch: { display: { default: "none", [media.pointerCoarse]: "block" } },
   change: { paddingBlockStart: space["3"] },
 });
 
@@ -1240,13 +1238,17 @@ const Under = ({
   card,
   doing,
   boxes: { goes, mailing, without },
+  asked,
 }: {
   card: DraftCard;
   doing: Doing;
   boxes: ReturnType<typeof useMailing>;
+  asked: boolean;
 }) => {
   const { onClipboard, failed } = doing;
   const held = mailing?.held ?? doing.held;
+  // What the person can mend is said to everybody; that it is only a moment, not.
+  const isTheirs = mailing?.held !== undefined && !asked;
   const trouble = priceTrouble(card);
   const lists =
     trouble !== undefined &&
@@ -1254,7 +1256,7 @@ const Under = ({
   return (
     <div {...stylex.props(layout.edge)}>
       {held === undefined || card.body === null ? null : (
-        <span {...stylex.props(styles.touch)}>
+        <span {...stylex.props(styles.why, !isTheirs && styles.touch)}>
           <Text as="span" color="muted" size="sm">
             {held}
           </Text>
@@ -1413,7 +1415,12 @@ export const Checking = (checked: Checked) => {
           onWrite={ask}
         />
       )}
-      <Under boxes={boxes} card={card} doing={doing} />
+      <Under
+        asked={checked.asked === true}
+        boxes={boxes}
+        card={card}
+        doing={doing}
+      />
     </>
   );
 };
