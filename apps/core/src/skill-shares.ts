@@ -1,3 +1,4 @@
+import { skillLookupOf } from "@grasp-os/brain/skill-needs";
 import { skillCardOf } from "@grasp-os/brain/skills";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
@@ -60,6 +61,7 @@ import {
   users,
 } from "./db/core/schema.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
+import { stillAdminSql } from "./organization-admin.ts";
 import { shippedNames } from "./shipped-skills.ts";
 
 // Writing skills, and sharing one with the company (GRA-1754) or one of
@@ -131,10 +133,6 @@ const stillHere = (
 ) => sql`${activeMember(env, personId)}
   AND NOT EXISTS (SELECT 1 FROM ${personErasures}
     WHERE ${personErasures.userId} = ${personId})`;
-
-/** That `by` is one of the organization's admins as the statement runs. */
-const deciding = (env: Pick<Env, "SIGN_IN">, by: Identity) =>
-  activeMember(env, by.userId, ["admin"]);
 
 /** The company, as an audience is stored (`audienceKeyOf`). */
 const companyKey = audienceKeyOf({ kind: "company" });
@@ -672,7 +670,8 @@ export const removeOwnSkill = async (
  * all checked in the write itself: `permission.person_inactive`,
  * `skills.not_found` or `skills.not_in_team` otherwise (a team they
  * aren't in, one that doesn't exist and another organization's alike),
- * and nothing written.
+ * and nothing written. One that looks things up is tried first
+ * (`requireLookup`).
  */
 export const shareOwnSkill = async (
   env: Env,
@@ -695,6 +694,11 @@ export const shareOwnSkill = async (
   );
   if (read === null) {
     throw skillErrors.create("skills.not_found");
+  }
+  const lookup = skillLookupOf(read.text);
+  if (lookup) {
+    const { requireLookup } = await import("./teammate-lookup.ts");
+    await requireLookup(env, by, lookup);
   }
   const id = crypto.randomUUID();
   const db = drizzle(env.DB);
@@ -1010,7 +1014,7 @@ export const approveShare = async (
         .where(
           sql`${skillShares.id} = ${shareId}
           AND ${decidable()}
-          AND ${deciding(env, by)}`
+          AND ${stillAdminSql(env, by)}`
         )
     ),
     db
@@ -1064,7 +1068,9 @@ export const declineShare = async (
         decidedAt: new Date(),
         text: null,
       })
-      .where(and(eq(skillShares.id, shareId), decidable(), deciding(env, by))),
+      .where(
+        and(eq(skillShares.id, shareId), decidable(), stillAdminSql(env, by))
+      ),
     outboxedIfChanged(db, shareEntry(actorOf(by), "declined", shareId)),
   ]);
   const decided = await shareById(env, shareId);
@@ -1117,7 +1123,7 @@ export const retireSkill = async (
           AND ${skillDecisions.name} = ${named}
           AND ${skillDecisions.seq} = ${latest}
           AND ${skillDecisions.shareId} IS NOT NULL
-          AND ${deciding(env, by)}`
+          AND ${stillAdminSql(env, by)}`
         )
     ),
     outboxedIfChanged(

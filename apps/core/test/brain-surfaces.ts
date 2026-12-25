@@ -4808,6 +4808,29 @@ export const coreProbes = {
         )
     ),
   ],
+  // Pure: whether something names a source; the same for everyone.
+  sourceRefSchema: async () => [
+    await answer(
+      "a source",
+      async () =>
+        await Promise.resolve(
+          coreBrain.sourceRefSchema.safeParse({
+            producer: "capture",
+            id: "probe/key",
+          }).success
+        )
+    ),
+    await answer(
+      "no producer's",
+      async () =>
+        await Promise.resolve(
+          coreBrain.sourceRefSchema.safeParse({
+            producer: "nobody",
+            id: "probe/key",
+          }).success
+        )
+    ),
+  ],
   versionRefSchema: async () => [
     await answer(
       "a version",
