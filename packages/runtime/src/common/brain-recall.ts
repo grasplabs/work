@@ -49,7 +49,7 @@ export type BrainPackItem = BrainPack["items"][number];
  * in their own chat in Grasp (or their direct message on a chat app), in a
  * turn they started; elsewhere, only what everyone in the company may read.
  * Never anyone's private chats or personal files. Then the parts of the
- * question nothing it may read holds (`notFound`), and whether the budget
+ * question no passage it may read holds (`notFound`), and whether the budget
  * left out or shortened a passage found (`truncated`).
  */
 export type BrainPack = BrainOutput<"recall">;

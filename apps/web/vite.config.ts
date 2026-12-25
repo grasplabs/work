@@ -317,6 +317,11 @@ export default defineConfig(({ command, isSsrBuild }) => {
     },
     test: {
       setupFiles: ["./src/test-setup.ts"],
+      // Tests draw whole pages, beside core's on the same CI runner, where
+      // some took longer than Vitest's 5 s default. Such a test goes on
+      // beside the tests after it, and they fail with it (December 2026).
+      // The same default as core's (apps/core/vite.config.ts).
+      testTimeout: 60_000,
     },
     server: {
       // Core (wrangler dev) serves the API and Cap'n Web.

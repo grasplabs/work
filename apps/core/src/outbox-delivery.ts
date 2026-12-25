@@ -109,6 +109,9 @@ export const defaultBudgetMs = 20_000;
  */
 export const defaultMaxAttempts = 32;
 
+/** How an entry whose hand-overs all failed settles. */
+export const attemptsExhausted = "outbox.attempts_exhausted";
+
 /** The longest wait before an entry is handed over again. */
 const maxBackoffMs = 60 * 60 * 1000;
 
