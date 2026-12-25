@@ -44,13 +44,19 @@ export const WrittenBy = ({
 /** `text` as core reads it to find what to check (draft-facts.ts `seen`): "1.200 €" has another space in it as a rule. */
 const seen = (text: string) => stripIgnorables(text, "plain").normalize("NFKC");
 
+/** The figures of `text`, and those it has with nothing in between: "1.200,00" may be written "1200", an account number in one piece. */
+const figuresOf = (text: string): string[][] =>
+  [text, text.replaceAll(/[.,]00(?!\d)|(?<=\d)[.,'’ /-](?=\d)/gu, "")].map(
+    (each) => each.match(/\d+/gu) ?? []
+  );
+
 /** Whether `shown` may still stand in `text`: by its figures where it has any, as "9 March" does in "9 maart" once it is rewritten. */
 const stands = (text: string, shown: string): boolean => {
-  const figures = seen(shown).match(/\d+/gu);
-  const inText = new Set(seen(text).match(/\d+/gu));
-  return figures === null
-    ? seen(text).includes(seen(shown))
-    : figures.every((figure) => inText.has(figure));
+  const [said, words] = [seen(text), seen(shown)];
+  const inText = new Set(figuresOf(said).flat());
+  return /\d/u.test(words)
+    ? figuresOf(words).some((each) => each.every((one) => inText.has(one)))
+    : said.toLowerCase().includes(words.toLowerCase());
 };
 
 /**

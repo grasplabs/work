@@ -1,18 +1,21 @@
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
+import { teammateErrors } from "@grasp-os/shared/teammates";
 
 import { verifyCompanyEvidenceOfEach } from "./company-evidence.ts";
-import type { Pin } from "./company-evidence.ts";
+import type { Check, Pin } from "./company-evidence.ts";
 import { workspace } from "./durable-objects.ts";
-import type { HomeCard, KeptPrepared } from "./home-brief-cache.ts";
+import { emailHashOf } from "./erased-people.ts";
+import type { HomeCard, KeptPrepared, Looked } from "./home-brief-cache.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
-import { mayAllRead } from "./teammate-access.ts";
+import { live, mayAllRead } from "./teammate-access.ts";
 
 // What a draft of a person's Home rests on of the company's knowledge
 // (home-drafts.ts), checked again whenever it is kept, shown or used, as a
 // teammate's draft is: a fact withdrawn, erased or changed since takes the
 // draft that was written from it along. So does what an app said for it:
-// once the person may not read that any more, or, asked again right before
-// it is sent, once it says something else.
+// once the person may not read that any more, once the Soul that asked isn't
+// theirs or was told to forget the customer, or, asked again right before it
+// is sent, once it says something else.
 
 /** For a model call to ask before each request: throws once something `pins` names no longer stands. */
 export const requirePins =
@@ -23,6 +26,39 @@ export const requirePins =
       throw new Error("What the company knows changed under a draft");
     }
   };
+
+/** Whether the Soul that had an app say `looked` is still `personId`'s, paused or changed since or not, and wasn't told to forget whom it asked about. */
+const isStillTold = async (
+  env: Env,
+  personId: string,
+  { actor, address }: Looked
+): Promise<boolean> => {
+  const parties = {
+    author: null,
+    participant: null,
+    contact_hash: await emailHashOf(env, address),
+  };
+  try {
+    const { teammateId } = actor;
+    await live(env, personId, { teammateId }, "owner", false, { parties });
+    return true;
+  } catch (error) {
+    if (teammateErrors.codeOf(error) === undefined) {
+      throw error;
+    }
+    return false;
+  }
+};
+
+/** Where what an app said for a draft stands, as `verifyCompanyEvidenceOfEach` says it of what the company knows. */
+const lookedState = async (
+  env: Env,
+  personId: string,
+  looked: Looked
+): Promise<Check> =>
+  (await isStillTold(env, personId, looked))
+    ? await mayAllRead(env, [personId], looked.lookup.workflow)
+    : "changed";
 
 /**
  * `cards` of `personId`'s brief, each prepared only while all its draft
@@ -46,7 +82,7 @@ export const withStandingDrafts = async <
       const looked = card.prepared?.looked;
       const state =
         states[at] === "current" && looked !== undefined
-          ? await mayAllRead(env, [personId], looked.lookup.workflow)
+          ? await lookedState(env, personId, looked)
           : states[at];
       if (card.prepared === null || state === "current") {
         return card;
@@ -93,7 +129,9 @@ export const requireLooked = async (
   }
   const { lookUp, saidIn } = await import("./teammate-lookup.ts");
   const { said, ...asked } = looked;
-  const now = await lookUp(env, { ...asked, reviewers: [personId] });
+  const now = (await isStillTold(env, personId, looked))
+    ? await lookUp(env, { ...asked, reviewers: [personId] })
+    : "refused";
   if (now === "silent") {
     throw homePreferencesErrors.create("home.send_failed");
   }

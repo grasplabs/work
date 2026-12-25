@@ -31,7 +31,8 @@ import type { Found } from "./teammate-lookup.ts";
 //   again before the reply goes out (home-knowledge.ts).
 // - A flood of mail: what these replies may cost on a day is bounded, apart
 //   from Home's own calls, which cost a fraction of it and would stop for
-//   them. Past it Home writes.
+//   them. Past it the mail waits for its person to ask for a reply: one
+//   Home wrote would stand there without the playbook, and nobody would ask.
 
 /** What one reply is taken to cost before it is known, in millionths of a US dollar: more than nearly any does. */
 const reserved = 50_000;
@@ -61,8 +62,8 @@ const lookedUp = async (
 
 /**
  * The reply of `person`'s own Soul `key` to `mail`, or null where it isn't
- * one for it to write, or for Home to show, or where nobody asked for it
- * (`ahead`) and it would pass what these replies may cost on `day`.
+ * one for it to write, or for Home to show. `waits` where nobody asked for
+ * it (`ahead`) and it would pass what these replies may cost on `day`.
  */
 export const soulReplyTo = async (
   env: Env,
@@ -70,7 +71,7 @@ export const soulReplyTo = async (
   key: Pick<Key, "teammateId" | "generation">,
   mail: { to: string; subject: string; task: string; provenance: string[] },
   { day, ahead }: { day: string; ahead: boolean }
-): Promise<SoulReply | null> => {
+): Promise<SoulReply | "waits" | null> => {
   const { to, subject, task, provenance } = mail;
   const { userId } = person;
   const allowed = async () => {
@@ -105,7 +106,7 @@ export const soulReplyTo = async (
   const share = soulsShareOf(day);
   const limit = ahead ? homeSpendLimits.souls : null;
   if (!(await own.reserveHomeSpend(userId, share, reserved, limit))) {
-    return null;
+    return "waits";
   }
   const trigger = teammateActorSchema.parse({
     type: "teammate",
