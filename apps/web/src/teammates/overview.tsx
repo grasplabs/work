@@ -42,9 +42,10 @@ const styles = stylex.create({
     paddingBlockStart: { default: space["5"], [media.maxSm]: space["2"] },
   },
   first: {
-    margin: 0,
     marginInline: "auto",
     maxWidth: "27rem",
+    // Between Stephen and those to choose from, near to both.
+    marginBlock: `calc(-1 * ${space["5"]})`,
     textAlign: "center",
     textWrap: "balance",
   },
@@ -106,10 +107,11 @@ const Ready = ({
     >
       <QuietRows>
         {items.slice(0, SOME).map(({ id, at, draft }) => {
-          const { name, subject, contact, failure, delivery } = draft;
-          // How it stands comes before who copied it once it was to be sent.
+          const { name, subject, contact, failure, delivery, asks } = draft;
+          // How it stands comes before who copied it once it was to be sent, and
+          // what it still needs before whom it is for.
           const stood =
-            failure === null && delivery === undefined
+            failure === null && delivery === undefined && (asks ?? 0) === 0
               ? undefined
               : stands(draft).words;
           const forWhom = contact === null ? "" : t`For ${contact}`;
@@ -331,7 +333,7 @@ export const Overview = ({
                     mood={state === "writing" ? "working" : "watching"}
                     name={subject}
                     soul={request}
-                    words={t`${name}, to ${to}`}
+                    words={to === null ? name : t`${name}, to ${to}`}
                   />
                 );
               })}

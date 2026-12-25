@@ -11,7 +11,8 @@ import {
 } from "./erased-people.ts";
 import { companyAddresses } from "./home-calls.ts";
 import { mailInbox, mailDomain } from "./mail.ts";
-import { eligible, refuse } from "./teammate-access.ts";
+import { eligible, personEdges, refuse } from "./teammate-access.ts";
+import type { Edge } from "./teammate-access.ts";
 
 export const targetOf = async (
   env: Env,
@@ -63,6 +64,34 @@ export const targetOf = async (
     person: user?.id ?? null,
     audience: user ? ("member" as const) : ("outside" as const),
   };
+};
+/**
+ * Whom a draft in `thread` goes to where its mail doesn't say: nobody yet, so
+ * as anyone outside. The thread's own ID stands for the address's hash, so no
+ * two such drafts count as one person's, nor one as erased.
+ */
+export const unaddressed = (thread: string, policy: "off" | "review") =>
+  policy === "off"
+    ? refuse("outside_off")
+    : {
+        address: null,
+        hash: thread,
+        person: null,
+        audience: "former" as const,
+      };
+/** Whom a reply goes to, or a fact is about. */
+export type Target =
+  | Awaited<ReturnType<typeof targetOf>>
+  | ReturnType<typeof unaddressed>;
+/** What an erasure of whom `target` is finds what goes to them by. */
+export const edgesTo = async (
+  env: Env,
+  { address, hash, person }: Target
+): Promise<Edge[]> => {
+  if (person !== null) {
+    return await personEdges(env, person);
+  }
+  return address === null ? [] : [{ kind: "address", lookup: hash }];
 };
 /**
  * Whether what goes to `contact` goes outside the company: to nobody with an

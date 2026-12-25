@@ -1102,7 +1102,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const workflow = await filing(admin);
     const shared = await connection();
     // A trigger on new files in `part` of the connection.
-    const onFilesIn = async (part: string) =>
+    const onFilesIn = async (part: string, input: object = mapping) =>
       await outcome(
         createTriggerResource(env, admin, {
           kind: "connector",
@@ -1110,15 +1110,18 @@ describe("connector triggers", { timeout: 120_000 }, () => {
           config: {
             connection: { connectionId: shared, resource: part },
             event: "m365.file.created",
-            input: mapping,
+            input,
           },
         })
       );
 
     expect({
+      // An input of nothing, which the live version doesn't take.
+      unfit: await onFilesIn("b!drive-ben", { fields: {}, defaults: {} }),
       aMailbox: await onFilesIn("mailbox-ben"),
       aDrive: await onFilesIn("b!drive-ben"),
     }).toStrictEqual({
+      unfit: "workflow.resource_invalid",
       aMailbox: "workflow.resource_invalid",
       aDrive: "ok",
     });
@@ -1206,9 +1209,15 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const [run] = await runsOf(trigger.id);
 
     expect({
-      expressionField: await create({ fields: { subject: expression } }),
-      jqField: await create({ fields: { subject: ".payload.subject" } }),
-      otherKey: await create({ fields: {}, defaults: {}, eval: "1" }),
+      expressionField: await create({
+        ...mapping,
+        fields: { ...mapping.fields, subject: expression },
+      }),
+      jqField: await create({
+        ...mapping,
+        fields: { ...mapping.fields, subject: ".payload.subject" },
+      }),
+      otherKey: await create({ ...mapping, eval: "1" }),
       eventKind: await outcome(
         createTriggerResource(env, admin, {
           kind: "connector",

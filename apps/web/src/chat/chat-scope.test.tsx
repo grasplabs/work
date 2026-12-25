@@ -7,6 +7,7 @@ import type {
   ChatSummary,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import { internalErrors } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatSubject } from "@grasp-os/shared/subject";
@@ -43,7 +44,7 @@ import { validateWorkspaceSearch } from "../apps/workspace-search.ts";
 import { keepRead } from "../frame/frame-read.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
-import { tellDesks } from "../teammates/sync.ts";
+import { writingMs, tellDesks } from "../teammates/sync.ts";
 import { withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
@@ -69,6 +70,7 @@ import {
 } from "./pending-question.ts";
 import type { PendingQuestion } from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
+import { useBoxDraft } from "./use-ask.ts";
 
 // What Grasp's chat is about, and which chat shows beside an App, in the
 // person's own words and presses, against core's chats faked at the
@@ -244,12 +246,17 @@ const settled = async (): Promise<void> => {
 };
 
 /** Grasp's one chat as the page last drew it. */
-const seen: { chat?: GlobalChat } = {};
+const seen: {
+  chat?: GlobalChat;
+  box?: ReturnType<typeof useBoxDraft>;
+} = {};
 
 const Probe = () => {
   const chat = useGlobalChat();
+  const draft = useBoxDraft(chat.composer);
   useEffect(() => {
     seen.chat = chat;
+    seen.box = draft;
   });
   return null;
 };
@@ -327,6 +334,9 @@ const ChatsPage = () => {
   );
 };
 
+/** The person's own mailbox, as core lists it. */
+const mailbox = { provider: "google", scope: "personal", status: "active" };
+
 /** How core answers, where a test says otherwise. */
 interface Answers {
   /** Asking for an App's own chats. */
@@ -337,6 +347,10 @@ interface Answers {
   following?: (chatId: string) => Promise<ChatUpdate>;
   /** Who a teammate is. */
   teammate?: (input: { teammateId: string }) => Promise<unknown>;
+  /** What its playbook says. */
+  playbook?: () => Promise<string>;
+  /** The connections core lists. */
+  connected?: readonly unknown[] | undefined;
   /** What core's list has of a chat. */
   summary?: (chatId: string) => Promise<ChatSummary>;
   /** What waits on the person, as Home last read it. */
@@ -351,6 +365,8 @@ const opened = async (
     taking,
     following,
     teammate,
+    playbook = async () => await Promise.resolve("Be kind."),
+    connected = [],
     summary = async (id) => await Promise.resolve(summaryOf(id)),
     waits,
   }: Answers = {}
@@ -407,11 +423,18 @@ const opened = async (
           await Promise.resolve([appNamed("invoices", "Invoices")]),
       },
       workflowResources: { list: async () => await Promise.resolve([]) },
-      ...(teammate === undefined ? {} : { teammates: { get: teammate } }),
+      ...(teammate === undefined
+        ? {}
+        : {
+            teammates: {
+              get: teammate,
+              playbook: async () => ({ items: [{ body: await playbook() }] }),
+            },
+          }),
       connections: {
         agent: async (id: string) =>
           await Promise.resolve({ id, name: "Scout" }),
-        list: async () => await Promise.resolve([]),
+        list: async () => await Promise.resolve(connected),
         catalog: async () => await Promise.resolve({ entries: [] }),
       },
     }),
@@ -497,6 +520,13 @@ const opened = async (
   return {
     sent,
     attached,
+    /** Core says something new of a chat that is followed. */
+    hears: async (chatId: string, update: ChatUpdate) => {
+      act(() => {
+        follows.get(chatId)?.(update);
+      });
+      await settled();
+    },
     at: () => router.state.location.href,
     go: async (to: string) => {
       await act(async () => {
@@ -525,6 +555,10 @@ const press = async (name: string): Promise<void> => {
   });
   await settled();
 };
+
+/** How many replies wait to be checked, as the line over the box says it. */
+const readyLine = () =>
+  /\d repl(?:y is|ies are) ready/u.exec(document.body.textContent)?.[0];
 
 /** The labels over the box, and whether each can be taken away. */
 const labels = () =>
@@ -627,7 +661,7 @@ const filesHere = () => ({
   shown: ["for-the-app.csv", "for-me.csv"].filter((name) =>
     wordsIn('[role="textbox"]').includes(name)
   ),
-  sends: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+  sends: seen.box?.inlineFiles.map(({ file }) => file.name),
 });
 
 /** Whether Ada says hello. */
@@ -812,7 +846,8 @@ describe("what Grasp's chat is about", () => {
       typed: wordsOf(box),
       typing: document.activeElement === box,
     }).toStrictEqual({
-      reads: [ada.teammateId],
+      // Once for who it is, and once for how it starts.
+      reads: [ada.teammateId, ada.teammateId],
       before: false,
       says: "Ada",
       back: "/teammates",
@@ -1011,6 +1046,187 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
+  it.each([
+    {
+      who: "its own job and requests to who may read its playbook",
+      rights: ["playbook"],
+      playbook:
+        "Answer customers in one mail. Refunds are mine.\n## Use when an order is late\n## Use when something broke\n## Use when somebody is angry",
+      says: "Hi, I’m Ada. What I do: Answer customers in one mail.",
+      offers: [
+        "Show me what you’d write when an order is late",
+        "Show me what you’d write when something broke",
+      ],
+    },
+    {
+      who: "requests asked in the words' own language, as a clause can't stand alone",
+      rights: ["playbook"],
+      playbook:
+        "Ik beantwoord vragen van klanten.\n## Use when iemand iets wil terugsturen of ruilen\n## Use when klacht over de levering",
+      says: "Hi, I’m Ada. Ik beantwoord vragen van klanten.",
+      offers: [
+        "Laat eens zien wat je schrijft als iemand iets wil terugsturen of ruilen",
+        "Klacht over de levering",
+      ],
+    },
+    {
+      who: "its owner's own mail first, where a mailbox of theirs is connected",
+      rights: ["playbook"],
+      connected: [mailbox],
+      playbook:
+        "I answer customer questions.\n## Use when an order is late\n## Use when something broke",
+      says: "Hi, I’m Ada. I answer customer questions.",
+      offers: [
+        "Show me what you’d write to my last three mails that are for you",
+        "Show me what you’d write when an order is late",
+      ],
+    },
+    {
+      who: "its first chat as its playbook has it, before anything else",
+      rights: ["playbook"],
+      connected: [mailbox],
+      playbook:
+        "I answer customers.\n## Use when an order is late\n## First chat\nI write the answers to your customers.\n- Which orders are late?\n- Write that an order is late",
+      says: "Hi, I’m Ada. I write the answers to your customers.",
+      offers: ["Which orders are late?", "Write that an order is late"],
+    },
+    {
+      who: "its job and requests where an ask of its first chat is too long",
+      rights: ["playbook"],
+      playbook:
+        "I answer customers.\n## Use when an order is late\n## First chat\nI write your answers.\n- Which orders are late?\n- Write to all who wait for an order since last week",
+      says: "Hi, I’m Ada. I answer customers.",
+      offers: ["Show me what you’d write when an order is late"],
+    },
+    {
+      who: "no word of mail where the mailbox isn't theirs or waits for a sign-in",
+      rights: ["playbook"],
+      connected: [
+        { ...mailbox, scope: "shared" },
+        { ...mailbox, status: "needs_reauth" },
+        { ...mailbox, provider: "hubspot" },
+      ],
+      playbook: "I answer customer questions.\n## Use when an order is late",
+      says: "Hi, I’m Ada. I answer customer questions.",
+      offers: ["Show me what you’d write when an order is late"],
+    },
+    {
+      who: "its job behind a word of ours where it isn't said of itself",
+      rights: ["playbook"],
+      playbook: "Je houdt de facturen bij.\n## Use when een factuur te laat is",
+      says: "Hi, I’m Ada. What I do: Je houdt de facturen bij.",
+      offers: ["Laat eens zien wat je schrijft als een factuur te laat is"],
+    },
+    {
+      who: "its role alone to anybody else",
+      rights: [],
+      playbook:
+        "Never to be read.\n## Use when it is secret\n## First chat\nI write secrets.\n- Tell one\n- Tell two",
+      says: "Hi, I’m Ada. What I do: Customer questions.",
+      offers: ["What can you do for me?", "Do something for me every day"],
+    },
+    {
+      who: "nothing more where its playbook names no requests",
+      rights: ["playbook"],
+      playbook: "Ask for what is missing.",
+      says: "Hi, I’m Ada. What can I help you with?",
+      offers: ["What can you do for me?", "Do something for me every day"],
+    },
+    {
+      who: "nothing more where core can't say, asked once",
+      rights: ["playbook"],
+      playbook: undefined,
+      says: "Hi, I’m Ada. What can I help you with?",
+      offers: ["What can you do for me?", "Do something for me every day"],
+    },
+  ])(
+    "opens a new chat with a Soul with $who",
+    async ({ rights, connected, playbook, says, offers }) => {
+      let read = 0;
+      const door = await opened("/door", {
+        connected,
+        forSubject: async () => await Promise.resolve([]),
+        following: async () => {
+          await Promise.resolve();
+          throw agentErrors.create("agent.chat_not_found");
+        },
+        taking: async () => {
+          await Promise.withResolvers<never>().promise;
+        },
+        teammate: async () =>
+          await Promise.resolve({ ...ada, generation: 1, rights }),
+        playbook: async () => {
+          read += 1;
+          await Promise.resolve();
+          if (playbook === undefined) {
+            throw internalErrors.create("internal.unexpected");
+          }
+          return playbook;
+        },
+      });
+      await press("New chat with Ada");
+      await settled();
+      const offered = [...document.querySelectorAll<HTMLElement>("fieldset")]
+        .filter((each) => wordsOf(each).startsWith("Start with"))
+        .flatMap((each) => [...each.querySelectorAll("button")].map(wordsOf));
+      const said = document.body.textContent.includes(says);
+      const asks = read;
+      const [first = ""] = offers;
+      await press(first);
+      await settled();
+
+      expect({
+        said,
+        offered,
+        read: asks,
+        asked: door.sent.map(({ question }) => question?.text),
+      }).toStrictEqual({
+        said: true,
+        offered: offers,
+        read: rights.length,
+        asked: [first],
+      });
+    }
+  );
+
+  it("counts a reply the Soul was asked for in the chat once the answer ends, and again when it is written", async () => {
+    const chat = await opened(`/chats/${own}`, {
+      following: async () => await Promise.resolve(withAda()),
+      teammate: async () => await Promise.resolve(ada),
+      waits: waitingOf([written(1)]),
+    });
+    const read = vi
+      .spyOn(waitingFor(identity.role), "read")
+      .mockResolvedValueOnce(
+        waitingOf([written(1), written(2, { state: "writing" })])
+      )
+      .mockResolvedValue(waitingOf([written(1), written(2)]));
+    await chat.hears(own, { ...withAda(), running: true });
+
+    expect([readyLine(), read.mock.calls.length]).toStrictEqual([
+      "1 reply is ready",
+      0,
+    ]);
+
+    await chat.hears(own, { ...withAda(), running: false });
+
+    expect([readyLine(), read.mock.calls.length]).toStrictEqual([
+      "1 reply is ready",
+      1,
+    ]);
+
+    await act(async () => {
+      await vi.waitFor(
+        () => {
+          expect(read).toHaveBeenCalledTimes(2);
+        },
+        { timeout: 2 * writingMs }
+      );
+    });
+
+    expect(readyLine()).toBe("2 replies are ready");
+  });
+
   it("shows the model selector in a Soul's chat when its model could not be called", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     const failedAda = (): ChatUpdate => ({
@@ -1081,6 +1297,31 @@ describe("what Grasp's chat is about", () => {
     stood.push(isAdas());
 
     expect(stood).toStrictEqual([true, true, true, true]);
+  });
+
+  it("keeps a new chat that Soul's while core has it but not yet whom it is with", async () => {
+    const begins = Promise.withResolvers<ChatUpdate>();
+    await opened("/door", {
+      forSubject: async () => await Promise.resolve([]),
+      following: async () => await begins.promise,
+      taking: async () => {
+        await Promise.withResolvers<never>().promise;
+      },
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("New chat with Ada");
+    await settled();
+    await press("What can you do for me?");
+    await settled();
+    const stood = [names()];
+    await act(async () => {
+      begins.resolve({ ...firstOf(own), messages: [] });
+      await Promise.resolve();
+    });
+    await settled();
+    stood.push(names());
+
+    expect(stood).toStrictEqual([["Ada"], ["Ada"]]);
   });
 
   it("lets a Soul be unpinned with no chat left with it, on the chat's page and beside another, paused too", async () => {
@@ -1813,13 +2054,13 @@ describe("what Grasp's chat is about", () => {
       await Promise.resolve();
     });
     await go("/apps/invoices");
-    const inApp = seen.chat?.composer.files.length;
+    const inApp = seen.box?.files.length;
     await press("Back to your chat");
 
     expect({
       inApp,
       slot: seen.chat?.slot,
-      files: seen.chat?.composer.files.map(({ name }) => name),
+      files: seen.box?.files.map(({ name }) => name),
     }).toStrictEqual({ inApp: 0, slot: "chat", files: ["for-me.csv"] });
   });
 });

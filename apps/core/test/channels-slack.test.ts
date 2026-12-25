@@ -1,17 +1,11 @@
 import { durableObjectState } from "@grasp-os/chat/state";
-import {
-  createExecutionContext,
-  waitOnExecutionContext,
-} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { personOnChannel } from "../src/channels/accounts.ts";
 import { startAction } from "../src/channels/cards.tsx";
-import { channelResponse } from "../src/channels/door.ts";
-import type { ChannelMessage } from "../src/channels/door.ts";
 import { say } from "../src/channels/words.ts";
 import {
   channelConversations,
@@ -30,7 +24,6 @@ import {
   unique,
 } from "./sign-in.ts";
 import {
-  signature,
   toldSlack,
   slackSawIn,
   post,
@@ -54,6 +47,32 @@ const idp = mockIdp();
 watched();
 
 const refused = { status: 401, text: "Unauthorized", handed: [] };
+
+/** The door's env, in which `reading` reads what the state keeps under `key`. */
+const envReading = (
+  key: string,
+  reading: (get: () => Promise<string | null>) => Promise<string | null>
+): Env => ({
+  ...env,
+  CHAT_STATE: new Proxy(env.CHAT_STATE, {
+    get: (namespace, member): unknown =>
+      member === "getByName"
+        ? (name: string) => {
+            const stub = namespace.getByName(name);
+            return name === `key:${key}`
+              ? {
+                  get: async () => await reading(async () => await stub.get()),
+                  setIfNotExists: async (json: string, ttlMs?: number) =>
+                    await stub.setIfNotExists(json, ttlMs),
+                  delete: async () => {
+                    await stub.delete();
+                  },
+                }
+              : stub;
+          }
+        : Reflect.get(namespace, member),
+  }),
+});
 
 describe("a request Slack didn't sign for the client's app", () => {
   it("is refused unsigned, signed with another secret, or changed after signing", async () => {
@@ -326,7 +345,7 @@ describe("who gets in from Slack", () => {
     ]);
   });
 
-  it("asks what someone first asked once only, though they send two messages at once once linked, the second waiting behind the first", async () => {
+  it("hands on each of three messages sent at once, none waiting for the one before, and asks what they first asked once only", async () => {
     const slackUser = `U${unique()}`;
     const channel = `D${unique().toUpperCase()}`;
     const asked = messageFrom(slackUser, { channel });
@@ -340,50 +359,72 @@ describe("who gets in from Slack", () => {
       linkedAt: new Date(),
       linkedHow: "sign_in_link",
     });
-    // The first message is answered until the second has come in, which
-    // waits behind it and is answered by the same handler after it.
-    const handed: ChannelMessage[] = [];
-    const answering = Promise.withResolvers<null>();
-    const handoff = async (message: ChannelMessage) => {
-      handed.push(message);
-      if (handed.length === 1) {
-        await answering.promise;
-      }
-    };
-    const sent = async (payload: unknown) => {
-      const body = JSON.stringify(payload);
-      const timestamp = Math.floor(Date.now() / 1000);
-      const ctx = createExecutionContext();
-      await channelResponse(
-        new Request("https://acme.grasp.test/api/channels/slack", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-slack-request-timestamp": String(timestamp),
-            "x-slack-signature": await signature(body, timestamp),
-          },
-          body,
-        }),
-        env,
-        "slack",
-        "request-1",
-        ctx,
-        { handoff }
-      );
-      await waitOnExecutionContext(ctx);
-    };
-    const first = sent(messageFrom(slackUser, { channel }));
-    await vi.waitFor(() => {
-      expect(handed).toHaveLength(1);
+    // The first message has read what they first asked, and is stopped
+    // before it takes it away, until the others have been handed on.
+    const read = Promise.withResolvers<null>();
+    const others = Promise.withResolvers<null>();
+    const held = envReading(`door:slack:kept:${slackUser}`, async (get) => {
+      const kept = await get();
+      read.resolve(null);
+      await others.promise;
+      return kept;
     });
-    await sent(messageFrom(slackUser, { channel }));
-    answering.resolve(null);
-    await first;
+    const question = (nth: number) => {
+      const message = messageFrom(slackUser, { channel });
+      message.event.text = `Question ${nth}`;
+      return message;
+    };
+    const first = post(question(1), { doorEnv: held });
+    await read.promise;
+    const second = await post(question(2));
+    const third = await post(question(3));
+    others.resolve(null);
+    const { handed } = await first;
 
-    expect(handed.map(({ kept }) => kept)).toStrictEqual([
-      asked.event.text,
-      undefined,
+    expect(
+      [...handed, ...second.handed, ...third.handed].map(
+        ({ message, kept }) => ({ text: message.text, kept })
+      )
+    ).toStrictEqual([
+      { text: "Question 1", kept: asked.event.text },
+      { text: "Question 2", kept: undefined },
+      { text: "Question 3", kept: undefined },
     ]);
+  });
+
+  it("takes Slack's second delivery of a message it failed to check the first time, and doesn't acknowledge one that comes during the check", async () => {
+    const { userId, slackUser } = await linkedPerson(idp);
+    const message = messageFrom(slackUser);
+    const checking = Promise.withResolvers<null>();
+    const resent = Promise.withResolvers<null>();
+    const failing = new Proxy(env.DB.prepare("SELECT 1"), {
+      get: (statement, member) =>
+        member === "bind"
+          ? () => failing
+          : async () => {
+              checking.resolve(null);
+              await resent.promise;
+              throw new Error("D1_ERROR: Network connection lost.");
+            },
+    });
+    const doorEnv = {
+      ...env,
+      DB: new Proxy(env.DB, { get: () => () => failing }),
+    };
+    const first = post(message, { doorEnv });
+    await checking.promise;
+    await expect(post(message)).rejects.toThrow("still being checked");
+    // Another reads the mark only once the check has failed.
+    const late = post(message, {
+      doorEnv: envReading(`door:slack:${message.event_id}`, async (get) => {
+        resent.resolve(null);
+        await expect(first).rejects.toThrow("Failed query");
+        return await get();
+      }),
+    });
+    await expect(late).rejects.toThrow("still being checked");
+    const again = await post(message);
+    expect(again.handed.map((each) => each.userId)).toStrictEqual([userId]);
   });
 
   it("answers a linked person writing anywhere but a direct message with one line, and hands nothing on", async () => {

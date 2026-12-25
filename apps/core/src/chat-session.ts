@@ -69,6 +69,7 @@ import type {
   SaidPage,
   Shown,
   TurnTold,
+  Typed,
 } from "./chat-transcript.ts";
 import { memberTakingTurn, proposedTitle, stopReason } from "./chat-turn.ts";
 import type { AskedQuestion, Question, TurnListed } from "./chat-turn.ts";
@@ -428,14 +429,6 @@ export class ChatSession extends ConversationObject {
   /** Flushes in a row that failed. */
   #flushesFailed = 0;
 
-  /**
-   * The messages that read otherwise since this object started (an
-   * erasure withheld them, or a result shown withheld is readable again),
-   * each by the count it last changed at (`#replacedSeq`): each follower
-   * is sent those it has, as they read as it goes, and keeps the count it
-   * got to (`ChatUpdates.replacedThrough`). Never cleared, so no follower
-   * misses one another's flush sent; one message is in it once.
-   */
   /** What waits as followers are sent it (`#waitsNow`), each part as read, and failed reads in a row. */
   readonly #waits: {
     parts: readonly WaitsPart[];
@@ -451,7 +444,16 @@ export class ChatSession extends ConversationObject {
     })),
   };
 
+  /**
+   * The messages that read otherwise since this object started (an
+   * erasure withheld them, or a result shown withheld is readable again),
+   * each by the count it last changed at (`#replacedSeq`): each follower
+   * is sent those it has, as they read as it goes, and keeps the count it
+   * got to (`ChatUpdates.replacedThrough`). Never cleared, so no follower
+   * misses one another's flush sent; one message is in it once.
+   */
   readonly #replaced = new Map<number, number>();
+
   #cardsThrough: number | undefined;
   #cards = new Map<number, string>();
   #warned = false;
@@ -1243,6 +1245,12 @@ export class ChatSession extends ConversationObject {
       this.conversation.runs.noteAttachmentRead();
     }
     return files;
+  }
+
+  /** What `personId` typed of each question of the chat, the latest last (`ChatTranscript.typed`). */
+  async typed(personId: string): Promise<Typed[]> {
+    await this.conversation.ownedBy(personId);
+    return await this.conversation.transcript.typed();
   }
 
   /**

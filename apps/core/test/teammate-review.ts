@@ -1,11 +1,12 @@
 import type { TeammatesApi, Input, Key } from "@grasp-os/shared/teammates";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
 import { teammateObject } from "../src/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { instructions } from "../src/teammate-lessons.ts";
+import type { Hold } from "../src/teammate-tries.ts";
 import { says } from "./agent-chat.ts";
 import type { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -129,6 +130,37 @@ export const askedLine = async (
   );
   const { lesson } = await api.threads(key);
   return lesson;
+};
+/** Waits until the draft of `key` stands still, as nobody answers. */
+export const heldUp = async (api: TeammatesApi, key: Input<"draft">) => {
+  await vi.waitFor(async () => {
+    await expect(api.draft(key)).resolves.toMatchObject({
+      state: "writing",
+      failureCode: "model.provider_unavailable",
+    });
+  });
+};
+/** Lets `ms` go by for what the teammate still has to write, and wakes it. */
+export const afterMs = async (
+  teammateId: Parameters<typeof teammateObject>[1],
+  ms: number
+) => {
+  const desk = teammateObject(env, teammateId);
+  await runInDurableObject(desk, (_instance, { storage }) => {
+    const hold = storage.kv.get<Hold>("hold");
+    if (hold !== undefined) {
+      storage.kv.put<Hold>("hold", {
+        ...hold,
+        since: hold.since - ms,
+        until: Math.max(hold.until - ms, Date.now() - 1000),
+      });
+    }
+    storage.sql.exec(
+      "update drafts set updated_at=updated_at-? where state='writing'",
+      ms
+    );
+  });
+  await runDurableObjectAlarm(desk);
 };
 /** What a chat of `userId`'s with a teammate is told became of its work this week. */
 export const tallyFor = async (userId: string, key: Key) => {
