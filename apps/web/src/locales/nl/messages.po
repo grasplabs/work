@@ -1730,6 +1730,10 @@ msgstr "{name} biedt geen tools aan."
 msgid "{name} only sees when you are free or busy."
 msgstr "{name} ziet alleen wanneer je vrij of bezet bent."
 
+#: src/teammates/checking.tsx
+msgid "{name} read your mails with {to} of {days} for this."
+msgstr "{name} heeft hiervoor je mails met {to} van {days} gelezen."
+
 #: src/frame/ui-words.tsx
 msgid "{name} removed"
 msgstr "{name} verwijderd"
@@ -19364,6 +19368,10 @@ msgstr "Alleen een beheerder kan een upload wissen die met een team of iedereen 
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Alleen een beheerder reset de gegevens van een App: alle records zijn voorgoed weg en de huidige versie draait opnieuw zonder records."
+
+#: src/teammates/checking.tsx
+msgid "Only an earlier mail says this: {items}. Check that it still holds."
+msgstr "Alleen een eerdere mail zegt dit: {items}. Controleer of het nog klopt."
 
 #: src/connections/suite-access.tsx
 msgid "Only chats and meetings the person was in."

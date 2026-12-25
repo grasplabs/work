@@ -214,6 +214,13 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
       t`Only someone outside your company says this: ${items}. Check it before you use it.`
     );
   }
+  const older = shownFor("older");
+  if (older.length > 0) {
+    const items = formatList(older);
+    notes.push(
+      t`Only an earlier mail says this: ${items}. Check that it still holds.`
+    );
+  }
   const told = shownFor("price");
   if (told.length > 0) {
     const items = formatList(told);
@@ -277,7 +284,7 @@ const useLacks = (card: DraftCard, name: string): string[] => {
 const useNotes = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
   const { noReplyReason, reasons, failure, failureCode, lines } = card;
-  const { timesUntil, slots } = card;
+  const { timesUntil, slots, mailsRead, to } = card;
   const lacks = useLacks(card, name);
   const factNotes = useFactNotes(card, name);
   const priceNotes = usePriceNotes(card, name);
@@ -322,6 +329,10 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   if (timesUntil !== null && slots.length === 0) {
     const date = formatDay(timesUntil);
     notes.push(t`${name} can suggest times up to ${date}.`);
+  }
+  if (mailsRead.length > 0) {
+    const days = formatList([...new Set(mailsRead.map(formatDay))]);
+    notes.push(t`${name} read your mails with ${to} of ${days} for this.`);
   }
   for (const { asked, item, quantity } of lines) {
     // Never broken apart at the end of a line.

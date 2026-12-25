@@ -1730,6 +1730,10 @@ msgstr "{name} ne propose aucun outil."
 msgid "{name} only sees when you are free or busy."
 msgstr "{name} voit seulement quand vous êtes libre ou occupé."
 
+#: src/teammates/checking.tsx
+msgid "{name} read your mails with {to} of {days} for this."
+msgstr "Pour cela, {name} a lu vos e-mails avec {to} du {days}."
+
 #: src/frame/ui-words.tsx
 msgid "{name} removed"
 msgstr "{name} retiré"
@@ -19364,6 +19368,10 @@ msgstr "Seul un administrateur peut effacer un fichier importé partagé avec un
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Seul un administrateur réinitialise les données d'une App : tous les enregistrements disparaissent définitivement et sa version actuelle repart sans enregistrements."
+
+#: src/teammates/checking.tsx
+msgid "Only an earlier mail says this: {items}. Check that it still holds."
+msgstr "Seul un e-mail précédent le dit : {items}. Vérifiez que c’est toujours valable."
 
 #: src/connections/suite-access.tsx
 msgid "Only chats and meetings the person was in."

@@ -1730,6 +1730,10 @@ msgstr "{name} bietet keine Tools an."
 msgid "{name} only sees when you are free or busy."
 msgstr "{name} sieht nur, wann du frei oder beschäftigt bist."
 
+#: src/teammates/checking.tsx
+msgid "{name} read your mails with {to} of {days} for this."
+msgstr "{name} hat dafür Ihre E-Mails mit {to} vom {days} gelesen."
+
 #: src/frame/ui-words.tsx
 msgid "{name} removed"
 msgstr "{name} entfernt"
@@ -19364,6 +19368,10 @@ msgstr "Nur ein Admin kann einen Upload löschen, der mit einem Team oder allen 
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Nur ein Admin setzt die Daten einer App zurück: Alle Datensätze sind endgültig weg, und die aktuelle Version läuft ohne Datensätze neu."
+
+#: src/teammates/checking.tsx
+msgid "Only an earlier mail says this: {items}. Check that it still holds."
+msgstr "Das steht nur in einer früheren E-Mail: {items}. Prüfe, ob es noch stimmt."
 
 #: src/connections/suite-access.tsx
 msgid "Only chats and meetings the person was in."

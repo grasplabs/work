@@ -357,6 +357,68 @@ describe("private facts on the current source", () => {
     });
   });
 
+  it("lists the mails from or to one address in a page of their own, however many of others are newer", async () => {
+    const person = unique("person");
+    const own = env.BRAIN_STORE.getByName(`person:${person}`);
+    const group = unique("sync:mail");
+    const nora = "nora@customer.test";
+    const mails = [
+      { name: "to-nora", from: "me@acme.test", to: ["lena@x.test", nora] },
+      { name: "from-nora", from: nora, to: ["me@acme.test"] },
+      { name: "names-nora", from: "lena@x.test", to: ["me@acme.test"] },
+      { name: "longer", from: `eleo${nora}`, to: [`${nora}.example`] },
+      { name: "nobody", from: null, to: [] },
+    ];
+    for (const [i, { name, from, to }] of mails.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- kept one by one, as a sync keeps them
+      await own.addSource({
+        source: `${group}/${name}`,
+        group,
+        about: {
+          at: `2026-12-01T0${i + 1}:00:00Z`,
+          title: `About ${nora}`,
+          thread: "t",
+          sent: null,
+          to,
+          automated: false,
+          inInbox: null,
+          category: null,
+          from,
+          fromName: nora,
+          link: null,
+          bodyLength: 0,
+        },
+        change: unique("read"),
+        text: name,
+        access: { kind: "owner" as const, person },
+      });
+    }
+    const window = {
+      reader: readerOf(person),
+      kind: "mail" as const,
+      prefixes: [`${group}/`],
+      from: new Date("2026-12-01T00:00:00Z"),
+      until: new Date("2026-12-02T00:00:00Z"),
+      who: nora,
+    };
+    const listed = async (more: { limit?: number }) => {
+      const page = await own.listAbout({ ...window, ...more });
+      return {
+        names: page.sources.map(({ source }) => source.slice(group.length + 1)),
+        more: page.more,
+      };
+    };
+
+    await expect(listed({ limit: 1 })).resolves.toStrictEqual({
+      names: ["from-nora"],
+      more: true,
+    });
+    await expect(listed({ limit: 2 })).resolves.toStrictEqual({
+      names: ["from-nora", "to-nora"],
+      more: false,
+    });
+  });
+
   it("pages past items of one time one by one, in either order, with none repeated or skipped", async () => {
     const person = unique("person");
     const own = env.BRAIN_STORE.getByName(`person:${person}`);
