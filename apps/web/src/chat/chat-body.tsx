@@ -935,6 +935,7 @@ export const ChatConversation = ({
         checking={view.checking}
         modelWait={view.waiting}
         running={view.running}
+        ranAfter={view.ranAfter}
         sources={
           <ChatSources names={sourceNames} sources={view.provenance.sources} />
         }
