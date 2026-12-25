@@ -19185,6 +19185,7 @@ msgid "One mail folder"
 msgstr "Ein E-Mail-Ordner"
 
 #: src/interview/route.tsx
+#: src/teammates/creator.tsx
 msgid "One moment"
 msgstr "Einen Moment"
 
@@ -21477,6 +21478,10 @@ msgstr "Die Personen des Verzeichnisses gelesen"
 msgid "Read the HR system for the onboarding"
 msgstr "Das HR-System für das Onboarding gelesen"
 
+#: src/chat/thread.tsx
+msgid "Read the last answer"
+msgstr "Letzte Antwort gelesen"
+
 #: src/activity/audit-words.ts
 msgid "Read the onboarding kickoff"
 msgstr "Den Auftakt des Onboardings gelesen"
@@ -21558,6 +21563,10 @@ msgstr "Das Lesen ist wiederholt fehlgeschlagen, deshalb starten Ihre Auslöser 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Reading the instructions…"
 msgstr "Anleitung wird gelesen…"
+
+#: src/chat/thread.tsx
+msgid "Reading the last answer"
+msgstr "Letzte Antwort wird gelesen"
 
 #: src/connections/sync-places.tsx
 msgid "Reading the places"

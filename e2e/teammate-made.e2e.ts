@@ -148,6 +148,8 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await expect(page.getByText("When a date is asked for").last()).toBeVisible();
   await page.getByRole("link", { name: "Open Ada’s page" }).click();
   await expect(page).toHaveURL(/teammates\?item=tm_/u);
+  // Its playbook is a whole one, written from those answers.
+  await expect(main.getByText("Meanwhile answer the rest")).toBeVisible();
   // It is given work in its chat, by a press on it anywhere.
   await main.getByRole("button", { name: "Chat with Ada" }).click();
   await expect(page).toHaveURL(/chats\//u);

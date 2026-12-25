@@ -415,6 +415,8 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
         t`Ask me first: ${when}`,
       ].join("\n"),
       outsideMail: "review" as const,
+      fromAnswers:
+        starter === undefined ? ("typed" as const) : ("picked" as const),
       key,
       ...(owner.userId === you ? {} : { ownerId: owner.userId }),
     };
@@ -717,7 +719,11 @@ const useNo = () => {
 
 /** Everything that was said, the last of it just now. */
 const useSaid = (
-  { told, phase }: Pick<ReturnType<typeof useMaking>, "phase" | "told">,
+  {
+    told,
+    made,
+    phase,
+  }: Pick<ReturnType<typeof useMaking>, "made" | "phase" | "told">,
   ask: ReturnType<typeof useQuestions>
 ): Said[] => {
   const { t } = useLingui();
@@ -738,7 +744,9 @@ const useSaid = (
     const words = t`That didn’t work. Shall we try again?`;
     return [...said, { by: "stephen", words }];
   }
-  said.push({ by: "stephen", words: t`${name}, are you ready?` });
+  // Core is writing how it will work: that takes a while.
+  const words = made === undefined ? t`One moment` : t`${name}, are you ready?`;
+  said.push({ by: "stephen", words });
   if (phase !== "makes") {
     const hello =
       jobs.find((job) => job.starter === starter)?.hello ??

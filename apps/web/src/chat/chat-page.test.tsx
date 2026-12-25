@@ -3120,15 +3120,20 @@ describe("a chat's own page", () => {
   });
 
   it.each([
-    { where: "its Soul's chat", with: {}, soul: [], line: "Morning inbox" },
     {
-      where: "any other chat, with its Soul",
-      with: { soul: "Finn" },
+      where: "its Soul's chat, the rest of its brief one press away",
+      with: {},
+      soul: [],
+      line: "Morning inbox",
+    },
+    {
+      where: "any other chat, with its Soul and whole where core says so",
+      with: { soul: "Finn", whole: true as const },
       soul: ["Finn"],
       line: "Morning inbox · Finn",
     },
   ])(
-    "shows a routine proposed in $where, the rest of its brief one press away, keeps it on a yes at the page's own time, and then says so in one line",
+    "shows a routine proposed in $where, keeps it on a yes at the page's own time, and then says so in one line",
     async ({ with: named, soul, line }) => {
       const ask = {
         id: "ask-1",
@@ -3174,7 +3179,10 @@ describe("a chat's own page", () => {
           (node) => node.textContent
         );
       const facts = factsShown();
-      await press(buttonNamed("Show more"));
+      const folded = !("whole" in named);
+      if (folded) {
+        await press(buttonNamed("Show more"));
+      }
       const brief = factsShown().at(-1);
       const { stop } = offered();
       await press(buttonNamed("Create"));
@@ -3245,9 +3253,11 @@ describe("a chat's own page", () => {
           ask.routine.name,
           ...soul,
           "Weekdays at 08:00",
-          "What came in overnight, so you start calm.Show more",
+          folded
+            ? "What came in overnight, so you start calm.Show more"
+            : ask.routine.task,
         ],
-        brief: `${ask.routine.task}Show less`,
+        brief: `${ask.routine.task}${folded ? "Show less" : ""}`,
         stop: true,
       });
       expect(asked).toStrictEqual([

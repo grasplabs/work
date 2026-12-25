@@ -236,6 +236,12 @@ export const teammateInputs = {
   get: key.pick({ teammateId: true }),
   create: setup.extend({
     key: z.uuidv4(),
+    /**
+     * Its playbook holds only what the person answered: core writes a whole
+     * one from it (core's soul-playbook.ts), and where they `typed` what it
+     * does, rather than `picked` one of the kinds of work, also its role and kind.
+     */
+    fromAnswers: z.enum(["picked", "typed"]).optional(),
     ownerId: person.optional(),
     backupId: person.optional(),
   }),

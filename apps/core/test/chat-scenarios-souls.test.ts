@@ -538,7 +538,7 @@ const asksOne = (label: string, times = 1) =>
   });
 
 describe("a chat started to get a Soul", slow, () => {
-  it("asks one thing at a time and four in all, and is told so until there is one", async () => {
+  it("asks one thing in all, and is told how to get to a Soul until there is one", async () => {
     const ann = await member(idp);
     const { chats } = ann.api;
     const asked = Array.from({ length: chatMakeLimits.soulQuestions });
