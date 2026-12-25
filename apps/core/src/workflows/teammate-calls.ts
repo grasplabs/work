@@ -80,9 +80,9 @@ const unavailable = () =>
 /**
  * What the run is told of `error`, a refusal by the Soul, in a run's words:
  * that it isn't there to ask, that nobody can write to this address (one of
- * Grasp's own, the person's own, one of somebody who left), or to try again,
- * as something changed while it was asked. Any other (it is paused, it may
- * not write outside, a customer's data was removed) as it is.
+ * Grasp's own, one of somebody who left), or to try again, as something
+ * changed while it was asked. Any other (it is paused, it may not write
+ * outside, a customer's data was removed) as it is.
  */
 const toldOf = (error: unknown): unknown => {
   const code = teammateErrors.codeOf(error);
@@ -92,7 +92,9 @@ const toldOf = (error: unknown): unknown => {
   if (code === "teammate.conflict") {
     return teammateErrors.create("teammate.unavailable");
   }
-  return code === "teammate.forbidden" || code === "teammate.invalid"
+  return code === "teammate.forbidden" ||
+    code === "teammate.invalid" ||
+    code === "teammate.address_refused"
     ? workflowResourceErrors.create("workflow.call_invalid", {
         issues: ["arguments.to: A Soul can't write to this address."],
       })
@@ -133,20 +135,15 @@ export const callTeammate = async (
   const request = requireRequest(call);
   const teammateId = teammateIdSchema.parse(call.teammate);
   await requireRunStands(env, run);
-  const [member, person] = await Promise.all([
-    memberOf(env, run.principal),
-    env.DB.prepare("select email from users where id=?")
-      .bind(run.principal)
-      .first<{ email: string }>(),
-  ]);
-  if (member === undefined || member.staff || person === null) {
+  const member = await memberOf(env, run.principal);
+  if (member === undefined || member.staff) {
     throw workflowResourceErrors.create("workflow.teammate_no_person");
   }
   const origin = signInConfig(env)?.origin;
   if (origin === undefined) {
     throw new Error("This deployment has no address of its own");
   }
-  const by = { userId: run.principal, email: person.email, staff: false };
+  const by = { userId: run.principal, staff: false };
   let id: string | null;
   try {
     // Before its object is asked: none is made for one that is gone.

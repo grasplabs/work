@@ -286,6 +286,8 @@ export interface TeammateDraftItem extends ItemBase {
       state: "writing" | "review";
       /** Held back until a problem passes or its Soul wakes. */
       waiting?: true;
+      /** To check, and how many things its Soul still needs; absent where that is none. */
+      asks?: number;
       reviewerRole: "owner" | "backup";
       contact: string | null;
       failure: Card["failure"];

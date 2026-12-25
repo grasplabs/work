@@ -38,6 +38,7 @@ import type {
   Extension,
   Harness,
   HookApi,
+  HookRegistration,
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
@@ -88,11 +89,12 @@ import type {
   TurnContext,
 } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
-import { routinesApi } from "./chat-routines.ts";
-import { teammateApi } from "./chat-teammate-tools.ts";
+import { answerBeforeApi, routinesApi } from "./chat-routines.ts";
+import { teammateApi, teammateWriteApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
+import { noUsage } from "./models.ts";
 import { jsonOf } from "./request-body.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
@@ -164,9 +166,13 @@ export interface ChatAgent {
    * (`withheld`).
    */
   teammate?: () => Promise<string | undefined>;
+  /** The tool that reads several of the chat's files, each by itself (agent-read-alone.ts), where it may carry some. */
+  readAlone?: ToolRegistration;
+  /** What the tools above do as a call of theirs settles, after what every call's run does (`codeRunHooks`). */
+  toolHooks: readonly HookRegistration[];
   /** The tool that shows the turn's thinking in a card in its answer (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
-  web?: { prompt: string; tool: ToolRegistration } | undefined;
+  web?: { prompt: string; tools: ToolRegistration[] } | undefined;
   /**
    * The tool that keeps what the person said worth keeping
    * (agent-remember.ts): only in their own chat, in a turn they started.
@@ -176,6 +182,8 @@ export interface ChatAgent {
   routine?: ToolRegistration;
   /** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts), if it may. */
   askSoul?: ToolRegistration;
+  /** The tool that proposes what the teammate the chat is with keeps for its replies (chat-teammate-notes.ts), if it may. */
+  note?: ToolRegistration;
   /**
    * The code runs whose results the chat may no longer send (workspace.ts),
    * asked before every model request and every compaction.
@@ -483,13 +491,19 @@ export const changedConnections = (
   return connected;
 };
 
-/** What another chat of the person's asked in `message` (`questionContent`), if one did. */
-export const handedTextOf = (message: UserMessage): string | undefined =>
+/**
+ * What `questionContent` put in `message` under `tag`, if anything: what its
+ * recall found, or what another chat of the person's asked in it (`handed`).
+ */
+export const runTextOf = (
+  message: UserMessage,
+  tag: "recall" | "handed"
+): string | undefined =>
   typeof message.content === "string"
     ? undefined
     : message.content
         .map((part, index) => runPartOf(part, index))
-        .find((found) => found?.tag === "handed")?.text;
+        .find((found) => found?.tag === tag)?.text;
 
 /** The person's own words of a question, as `questionContent` put them first. */
 export const questionText = (message: UserMessage): string => {
@@ -498,16 +512,6 @@ export const questionText = (message: UserMessage): string => {
   }
   const [first] = message.content;
   return first?.type === "text" ? first.text : "";
-};
-
-/** What the recall `questionContent` put in `message` found, if it recalled. */
-export const recallTextOf = (message: UserMessage): string | undefined => {
-  if (typeof message.content === "string") {
-    return undefined;
-  }
-  return message.content
-    .map((part, index) => runPartOf(part, index))
-    .find((found) => found?.tag === "recall")?.text;
 };
 
 /** What a recall found, as far as `recalledOnce` reads it (brain/search.ts `forModel`). */
@@ -523,22 +527,16 @@ const recalledSchema = z.looseObject({
  * of them holds, word for word, only named (`above`): a passage without its
  * text, a memory by its ID. It was sent, and paid for, once. A memory that
  * reads otherwise than when it was last told, as one since contested or
- * replaced does, is told whole. Only as each request sends them, so one
- * whose earlier place is gone, summarized or withheld, is told whole again,
- * and what stays reads the same from one request to the next, as a
- * provider's cache needs. The chat keeps, shows and pins each recall whole.
+ * replaced does, is told whole; one that only leaves out its quote or
+ * passage doesn't. Only as each request sends them, so one whose earlier
+ * place is gone, summarized or withheld, is told whole again, and what
+ * stays reads the same from one request to the next, as a provider's cache
+ * needs. The chat keeps, shows and pins each recall whole.
  */
 const recalledOnce = (messages: readonly Message[]): readonly Message[] => {
-  /** What was last told, by what names it. */
-  const told = new Map<string, string>();
-  /** `whole`, or its `name` alone where the same was last told as `key`. */
-  const once = (key: string, says: string, whole: object, name: object) => {
-    if (told.get(key) === says) {
-      return { ...name, above: true };
-    }
-    told.set(key, says);
-    return whole;
-  };
+  const passages = new Set<string>();
+  /** Each memory as it was last told, by its ID. */
+  const last = new Map<string, Record<string, unknown>>();
   const namedIn = (text: string): string => {
     const { data: recalled } = recalledSchema.safeParse(jsonOf(text));
     if (recalled === undefined) {
@@ -548,13 +546,29 @@ const recalledOnce = (messages: readonly Message[]): readonly Message[] => {
     const evidence = returned.evidence.map((passage) => {
       const { text: words, ...at } = passage;
       const key = JSON.stringify([at.source, at.version, at.place, words]);
-      return once(key, words, passage, at);
+      if (passages.has(key)) {
+        return { ...at, above: true };
+      }
+      passages.add(key);
+      return passage;
     });
     const memories = returned.memories.map((found) => {
       // How this question found it is no part of what it says.
       const { match, ...says } = found;
-      const { memory } = found;
-      return once(memory, JSON.stringify(says), found, { memory, match });
+      const { memory, quote, passage } = found;
+      const told = last.get(memory);
+      // A pack leaves out a quote or passage for room, or where its own
+      // evidence holds the words: that takes back nothing that was told.
+      const again = {
+        ...says,
+        quote: quote ?? told?.quote,
+        passage: passage ?? told?.passage,
+      };
+      if (JSON.stringify(again) === JSON.stringify(told)) {
+        return { memory, match, above: true };
+      }
+      last.set(memory, says);
+      return found;
     });
     return [...evidence, ...memories].some((item) => "above" in item)
       ? JSON.stringify({
@@ -1078,11 +1092,26 @@ export const withhold = async (
  * skills) given only where it was given last: an earlier value,
  * which may hold what the chat can no longer read (memory a person lost,
  * a skill unlisted), never reaches the model, on a provider that replays
- * every system message as on one that keeps the latest. A system message
- * left with nothing to say is dropped; one that declares tools is kept.
+ * every system message as on one that keeps the latest. But for the person's
+ * own Souls (`souls`): a list stays where it was told as long as all in it
+ * still stands, so a new Soul leaves all before it as a provider has it
+ * cached, and one that is gone is in none.
+ * A system message left with nothing to say is dropped; one that declares
+ * tools is kept.
  */
 const latestSections = (history: readonly Message[]): Message[] => {
   const given = new Set<string>();
+  /** The Souls as they were told last, a line for each. */
+  const souls = new Set(
+    history
+      .flatMap((message) =>
+        message.role === "system" && message.sections?.souls !== undefined
+          ? [message.sections.souls]
+          : []
+      )
+      .at(-1)
+      ?.split("\n")
+  );
   const kept: Message[] = [];
   for (const message of history.toReversed()) {
     if (message.role !== "system" || message.sections === undefined) {
@@ -1090,7 +1119,12 @@ const latestSections = (history: readonly Message[]): Message[] => {
       continue;
     }
     const sections = Object.fromEntries(
-      Object.entries(message.sections).filter(([name]) => !given.has(name))
+      Object.entries(message.sections).filter(
+        ([name, text]) =>
+          !given.has(name) ||
+          (name === "souls" &&
+            text?.split("\n").every((line) => souls.has(line)) === true)
+      )
     );
     for (const name of Object.keys(message.sections)) {
       given.add(name);
@@ -1161,14 +1195,7 @@ const failedResponse = (
   api: model.api,
   provider: model.provider,
   model: model.id,
-  usage: {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  },
+  usage: noUsage,
   stopReason,
   errorMessage,
   timestamp: Date.now(),
@@ -1457,17 +1484,42 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
   );
 };
 
-/** The APIs of the teammate the chat is with: its desk, for who checks its drafts, and the person's routines. */
-const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
-  ...(reviews === undefined ? [] : [teammateApi(reviews)]),
-  ...(routines === undefined ? [] : [routinesApi(routines)]),
-];
+/** The teammate that may answer a mail pasted in this turn's chat; none elsewhere. */
+export const mailAnswererOf = ({
+  asked,
+  routines,
+}: Pick<TurnContext, "asked" | "routines">) =>
+  routines === "theirs" || asked === true ? undefined : routines;
+
+/**
+ * The APIs of the teammate the chat is with: its desk, for who checks its
+ * drafts, the one that has it answer a mail, for everyone, where they are
+ * there and alone with it, as for a routine, and the person's routines.
+ */
+const soulApis = (turn: TurnContext): AgentApi[] => {
+  const { reviews, routines, routine } = turn;
+  const answerer = mailAnswererOf(turn);
+  return [
+    ...(reviews === undefined ? [] : [teammateApi(reviews)]),
+    ...(answerer === undefined ? [] : [teammateWriteApi(answerer)]),
+    ...(routines === undefined ? [] : [routinesApi(routines)]),
+    ...(routine === true ? [answerBeforeApi] : []),
+  ];
+};
 
 /** Whether `agent` offers `showSteps` and holds a turn to open steps. */
 const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
   agent.context.channel === undefined &&
   !planning &&
   agent.scope.unattended !== true;
+
+/**
+ * Whether a person is there, in Grasp's own chat, to answer what the turn
+ * asks. Nobody is where another chat or a routine asked it: a question
+ * would end that turn with its work undone.
+ */
+const hasWhoToAsk = ({ asked, channel, routine }: TurnContext): boolean =>
+  channel === undefined && asked !== true && routine !== true;
 
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
@@ -1519,7 +1571,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const code = codeParts(sandbox);
   const tools: ToolRegistration[] = [
     ...(code.tools ?? []),
-    ...(web ? [web.tool] : []),
+    ...(web ? web.tools : []),
     ...(agent.context.builds === true
       ? [searchDocs(assets), readDocs(assets)]
       : []),
@@ -1529,7 +1581,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       { env, apis: [...apis, ...soulApis(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")
     ),
-    ...[agent.routine, agent.askSoul, agent.thinking].filter(
+    ...[agent.routine, agent.note, agent.readAlone, agent.thinking].filter(
       (tool) => tool !== undefined
     ),
     ...(agent.remember === undefined || planning ? [] : [agent.remember]),
@@ -1537,8 +1589,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
-    // One another chat asked has nobody to ask.
-    ...(agent.context.channel === undefined && agent.context.asked !== true
+    ...(hasWhoToAsk(agent.context)
       ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
       : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),
@@ -1576,6 +1627,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           apis,
           ended: (callId) => sandbox.ended(callId),
         }),
+        ...agent.toolHooks,
         hook(GenerationTask, {
           // Each section of the system prompt given only where it was
           // given last, so a stale one (memory a person lost) never
@@ -1675,5 +1727,11 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           ),
         })
       ),
+    // The last tool, as it comes with the person's first Soul, in chats under
+    // way too: before another, pi would give the model every tool once more.
+    defineExtension({
+      name: `${chatAgentName(scope.chatId)}:askSoul`,
+      tools: roundTools([agent.askSoul].filter((tool) => tool !== undefined)),
+    }),
   ];
 };
