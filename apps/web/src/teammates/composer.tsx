@@ -652,7 +652,10 @@ export const Composer = ({
           root.current?.contains(relatedTarget) !== true
         ) {
           const fold = () => {
-            setInside(false);
+            // A drag ends without a mouseup: the next one may be back in the box.
+            if (root.current?.contains(document.activeElement) !== true) {
+              setInside(false);
+            }
           };
           // Folded under a press, it would move what is pressed away from it.
           if (relatedTarget.matches(":active")) {
