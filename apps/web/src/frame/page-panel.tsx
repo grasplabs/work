@@ -761,13 +761,17 @@ export const PagePanelClose = ({ onClose }: { onClose: () => void }) => {
 };
 
 /**
- * What the panel shows: as it closes what it last showed, until it is gone. A
- * page has nothing more to put in it by then: what was open in it isn't.
+ * What the panel in `host` shows: as it closes what it last showed, until it
+ * is gone. A page has nothing more to put in it by then: what was open in it
+ * isn't. Focus leaves it at once, as if it were gone already, so that the page
+ * can tell and give it back.
  */
 const Shown = ({
+  host,
   open,
   children,
 }: {
+  host: HTMLElement;
   open: boolean;
   children: ReactNode;
 }): ReactNode => {
@@ -775,6 +779,12 @@ const Shown = ({
   if (open && last !== children) {
     setLast(children);
   }
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (!open && active instanceof HTMLElement && host.contains(active)) {
+      active.blur();
+    }
+  }, [host, open]);
   return open ? children : last;
 };
 
@@ -852,7 +862,9 @@ export const PagePanel = ({
   // portal's context is the page's, not the seat's.
   return createPortal(
     <SidePanelPlacementProvider value={seat.placement}>
-      <Shown open={open !== false}>{children}</Shown>
+      <Shown host={seat.host} open={open !== false}>
+        {children}
+      </Shown>
     </SidePanelPlacementProvider>,
     seat.host
   );

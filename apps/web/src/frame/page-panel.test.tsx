@@ -312,7 +312,7 @@ describe("a page's side panel", () => {
     expect(host.querySelector("p")?.textContent).toBe("The pageDetails");
   });
 
-  it("slides out with what it last showed, out of reach, and then is gone", async () => {
+  it("slides out with what it last showed, out of reach and without focus, and then is gone", async () => {
     vi.useFakeTimers();
     cardOf(1200);
     const { host, root } = mounted();
@@ -327,7 +327,7 @@ describe("a page's side panel", () => {
             <SidebarProvider>
               <PageWithPanel>
                 <PagePanel label="Memory" open={open}>
-                  {open ? <p>Pays within 30 days</p> : null}
+                  {open ? <button type="button">Forget this</button> : null}
                 </PagePanel>
               </PageWithPanel>
             </SidebarProvider>
@@ -335,16 +335,20 @@ describe("a page's side panel", () => {
         );
         await settled();
       });
+      if (open) {
+        panel()?.querySelector("button")?.focus();
+      }
     }
     const leaving = {
       shows: panel()?.textContent,
       inReach: panel()?.closest("[inert]") === null,
+      focused: panel()?.contains(document.activeElement),
     };
     await act(async () => {
       await vi.advanceTimersByTimeAsync(durations.open);
     });
     expect({ leaving, after: panel() }).toStrictEqual({
-      leaving: { shows: "Pays within 30 days", inReach: false },
+      leaving: { shows: "Forget this", inReach: false, focused: false },
       after: null,
     });
   });
