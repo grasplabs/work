@@ -24,6 +24,7 @@ import {
   says,
   setObjectEnv,
   steeredObjects,
+  toolStep,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -203,6 +204,45 @@ describe("the profile a chat starts with", setUpTime, () => {
     expect(profile.split("\n")).toHaveLength(4);
     expect(profile).not.toContain("Older");
     expect(tokensOf(profile)).toBeLessThanOrEqual(400);
+  });
+
+  // A wish about every answer has no words a later question would recall it
+  // by: only the profile holds it there. An instruction is for its own work.
+  it("keeps a wish about every answer in the person's later chats, as the kind the tool names for it", async () => {
+    const { personId } = await member();
+    const wish = "Always wants answers in Dutch";
+    const work = "Send every report to finance first";
+    const quoted = ["From now on, answer in Dutch", "Send every report"];
+    const chats = await personalChatsOf(
+      personId,
+      toolStep("remember", {
+        about: "me",
+        type: "preference",
+        statement: wish,
+        quote: quoted[0],
+      }),
+      says(JSON.stringify({ theirs: true })),
+      toolStep("remember", {
+        about: "me",
+        type: "instruction",
+        statement: work,
+        quote: quoted[1],
+      }),
+      says(JSON.stringify({ theirs: true })),
+      says("Noted."),
+      says("Hello.")
+    );
+    const { ask } = await chats.newChat();
+    await ask(`${quoted[0]}. ${quoted[1]} to finance first.`);
+    expect(sentOf(chats.provider.requests.slice(0, 1))).toContain(
+      'the language, length and form of address of every answer included (\\"preference\\")'
+    );
+
+    const later = await chats.newChat();
+    await later.ask(`What is ${word()}?`);
+    const profile = profileIn(chats.provider.requests.at(-1)?.body);
+    expect(profile).toContain(wish);
+    expect(profile).not.toContain(work);
   });
 
   // P3: never where others read the answer.
