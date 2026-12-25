@@ -1,10 +1,11 @@
+import { isPlainObject } from "@grasp-os/shared/json";
 import { filterMaxDepth, filterMaxNodes } from "@grasp-os/shared/store-limits";
 import { filterChildren } from "@grasp-os/shared/store-reads";
 import type { FilterNode, QueryScalar } from "@grasp-os/shared/store-reads";
 
 import type { IndexBase } from "../common/schema-fields.ts";
 import { refuse } from "./query-error.ts";
-import { baseOf, fits, isPlainRecord, nullableField } from "./query-values.ts";
+import { baseOf, fits, nullableField } from "./query-values.ts";
 import type { TableState } from "./schema-types.ts";
 
 const comparisonOps = ["eq", "neq", "gt", "gte", "lt", "lte"] as const;
@@ -81,7 +82,7 @@ const fieldNodes = (
       `A filter names scalar fields of the table: \`${field}\` isn't one.`
     );
   }
-  if (!isPlainRecord(value)) {
+  if (!isPlainObject(value)) {
     return [conditionNode(table, field, base, "eq", value)];
   }
   const entries = Object.entries(value);
@@ -135,7 +136,7 @@ export const filterTree = (
       `A filter nests at most ${filterMaxDepth} deep.`
     );
   }
-  if (!isPlainRecord(filter) || Object.keys(filter).length === 0) {
+  if (!isPlainObject(filter) || Object.keys(filter).length === 0) {
     return refuse(
       "query.invalid_filter",
       "A filter is an object of at least one field, `AND`, `OR` or `NOT`."

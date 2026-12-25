@@ -68,6 +68,7 @@ import type {
   ModelErrorCode,
   ModelWait,
 } from "@grasp-os/shared/models";
+import { asksBeside, holdsMail } from "@grasp-os/shared/pasted-mail";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { chatSkillTitle } from "@grasp-os/shared/skills";
@@ -106,6 +107,7 @@ import { readThinkingBrain } from "./brain/rpc.ts";
 import {
   chatAgent,
   guardedStream,
+  mailAnswererOf,
   mustWithhold,
   noteKind,
   noticeKind,
@@ -118,13 +120,14 @@ import {
   withhold,
 } from "./chat-agent.ts";
 import { askSoul, SoulAnswered, waitsForAsk } from "./chat-ask-soul.ts";
+import type { Hears } from "./chat-ask-soul.ts";
 import type { Audience } from "./chat-audiences.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { ChatCodeRuns, CodeRunOpening } from "./chat-code-runs.ts";
 import {
   isAskedKey,
   isRoutineKey,
-  isSecretAnswer,
+  isCardAnswer,
   ProfileEntry,
   questionKind,
   ShownDoc,
@@ -154,6 +157,7 @@ import {
 } from "./chat-shown.ts";
 import type { ShownRange } from "./chat-shown.ts";
 import { viewedSubject } from "./chat-subjects.ts";
+import { proposeNoteTool } from "./chat-teammate-notes.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
@@ -310,7 +314,7 @@ export interface ChatOwn {
   keepEvent: (event: AuditEvent) => void;
   webReads: Pick<
     ChatCodeRuns,
-    "readOutside" | "readAttachment" | "heldSources"
+    "readOutside" | "readAttachment" | "heldSources" | "contextWithheld"
   >;
   /** Opens a code run of turn `turnId` (`ChatCodeRuns.open`): its ID. */
   openRun: (turnId: string, opening: CodeRunOpening) => string;
@@ -1608,6 +1612,8 @@ export class ChatHarness {
    * waits for them, and for the runs they start, before it settles.
    */
   readonly #joining = new Set<Promise<unknown>>();
+  /** Where the calls that asked a Soul hear that it may be done, by the ask's ID: lost with a restart, after which those asleep are found (`#soulWaits`). */
+  readonly #hears = new Map<string, Hears>();
   /** The questions pi holds queued now (`pi.inbox`), oldest first. */
   #inbox: InboxQuestion[] = [];
   /** What this object saw of the turn under way, for its record. */
@@ -2739,9 +2745,16 @@ export class ChatHarness {
     // audited as the first was. Who reads the answer decides what it may
     // hand over (turn-recall.ts). A refusal of the setup's is said first.
     // A continue asks nothing new: its question's recall is in the context.
+    // Nor is anything recalled for a mail pasted to a teammate, unless
+    // something else is asked beside it: whoever writes its reply looks up
+    // what it needs itself (teammate-writing.ts).
     const [, recall] = await allInOrder([
       settingUp,
-      continues || isSecretAnswer(request.question.key)
+      continues ||
+      isCardAnswer(request.question.key) ||
+      (mailAnswererOf(request.context) !== undefined &&
+        holdsMail(request.question.text) &&
+        !asksBeside(request.question.text))
         ? undefined
         : this.#recall(
             turn,
@@ -2754,8 +2767,7 @@ export class ChatHarness {
               kind === noteKind ||
               kind === noticeKind ||
               kind === UserEntry.kind ||
-              (kind === questionKind &&
-                isSecretAnswer(questionDataOf(data).key))
+              (kind === questionKind && isCardAnswer(questionDataOf(data).key))
                 ? []
                 : (contributions[index] ?? [])
             )
@@ -2803,12 +2815,12 @@ export class ChatHarness {
 
   /**
    * The reactions `question` has to tell the model of (chat-reactions.ts):
-   * none with a secret card's answer, which nobody wrote as a question.
+   * none with a card's answer, which nobody wrote as a question.
    */
   async #reactionsWith({
     key,
   }: Pick<TurnRequest["question"], "key">): Promise<Reaction[]> {
-    return isSecretAnswer(key)
+    return isCardAnswer(key)
       ? []
       : await this.#host.transcript.reactionsToTell();
   }
@@ -3196,11 +3208,11 @@ export class ChatHarness {
   }
 
   /**
-   * What the chat's last accepted turn might change, as it was admitted:
-   * its record's own scope, or the saved prior accepted turn's scope while
-   * a claimed turn has not yet reached pi.
+   * The chat's last accepted turn, as it was admitted: its record's own
+   * request, or the saved prior accepted turn's while a claimed turn has
+   * not yet reached pi.
    */
-  async lastScope(): Promise<TurnRequest["scope"] | undefined> {
+  async lastTaken(): Promise<TurnRequest | undefined> {
     const turn = await this.#harness.snapshot(TurnDoc, context);
     if (turn === undefined) {
       return undefined;
@@ -3210,10 +3222,10 @@ export class ChatHarness {
       current !== undefined &&
       (await this.submissionFor(current.turnId)) !== undefined
     ) {
-      return current.scope;
+      return current;
     }
     const prior = previousOf(turn);
-    return prior === undefined ? undefined : requestOf(prior)?.scope;
+    return prior === undefined ? undefined : requestOf(prior);
   }
 
   /** The chat's last turn, as its record names it, and its last input (`LastInput`). */
@@ -3274,9 +3286,11 @@ export class ChatHarness {
     );
   }
 
-  /** Has the call that waits for ask `id` look at how it stands, if one sleeps. */
+  /** Has the call that waits for ask `id` look at how it stands, at once or as soon as it sleeps. */
   async soulAnswered(id: string): Promise<void> {
-    const wait = this.#soulWaits().find(({ key }) => waitsForAsk(key, id));
+    const wait =
+      this.#hears.get(id) ??
+      this.#soulWaits().find(({ key }) => waitsForAsk(key, id));
     if (wait !== undefined) {
       await this.#harness.signal(
         wait.taskId,
@@ -3920,6 +3934,21 @@ export class ChatHarness {
    */
   async note(text: string, requestId: string): Promise<void> {
     await this.#conversation.submit(noteOf(text, requestId), context);
+  }
+
+  /** Where the note sent as `requestId` stands among the chat's messages, by the ID one there would have; none before pi placed it. */
+  async noteAt(requestId: string): Promise<number | undefined> {
+    const note = await this.#conversation.commit(
+      async (tx) =>
+        await tx.submissionByRequest(
+          this.#conversation.id,
+          `${noteRequestPrefix}${requestId}`
+        ),
+      context
+    );
+    return note?.type === "write" && note.entry !== undefined
+      ? messageIdOf(note.entry, 0)
+      : undefined;
   }
 
   /**
@@ -4633,7 +4662,10 @@ export class ChatHarness {
                     waited,
                     async () => {
                       await this.#synced();
-                      return await this.#host.transcript.latestSaid();
+                      return {
+                        said: await this.#host.transcript.latestSaid(),
+                        typed: await this.#host.transcript.latestTyped(),
+                      };
                     }
                   )
               )
@@ -4662,7 +4694,34 @@ export class ChatHarness {
                 env,
                 scope.personId,
                 request.context.routines,
-                waited
+                waited,
+                async (brief) => {
+                  await this.#synced();
+                  const [{ hidesRead }, typed] = await Promise.all([
+                    import("./agent-web.ts"),
+                    this.#host.transcript.said(),
+                  ]);
+                  return (
+                    // No word of a picture can be looked up.
+                    this.#host.own.webReads.readAttachment() ||
+                    (await hidesRead(this.#conversation, request, brief, typed))
+                  );
+                }
+              ),
+            }),
+        // As the routine's, only where its card is.
+        ...(request.context.reviews === undefined ||
+        scope.via !== "web" ||
+        scope.plan === true ||
+        scope.unattended === true ||
+        request.context.asked === true
+          ? {}
+          : {
+              note: proposeNoteTool(
+                env,
+                scope.personId,
+                request.context.reviews,
+                async () => await this.#recentQuestions()
               ),
             }),
         ...(request.context.helpers === undefined
@@ -4681,7 +4740,8 @@ export class ChatHarness {
                     ? {}
                     : { credential: request.modelKey.credential }),
                 },
-                request.turnId
+                request.turnId,
+                this.#hears
               ),
             }),
         // Only where the answer reaches the person alone, in a turn they
@@ -4766,7 +4826,7 @@ export class ChatHarness {
         if (
           kind === questionKind &&
           message?.role === "user" &&
-          !isSecretAnswer(questionDataOf(data).key)
+          !isCardAnswer(questionDataOf(data).key)
         ) {
           latest ??= id;
           messages.unshift(questionText(message));
@@ -4955,7 +5015,7 @@ export class ChatHarness {
     if (queuedNow !== this.#told.queued) {
       this.#host.show({
         queued: this.#inbox
-          .filter(({ data }) => !isSecretAnswer(questionDataOf(data).key))
+          .filter(({ data }) => !isCardAnswer(questionDataOf(data).key))
           .map((question) => queuedOf(question, this.#host)),
       });
       this.#told.queued = queuedNow;

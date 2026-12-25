@@ -1,5 +1,6 @@
 import type { LabInvite, LabRow } from "@grasp-os/shared/interview-lab";
 import {
+  approvalOf,
   approvedFactsSchema,
   erasedFact,
   factRevision,
@@ -86,6 +87,62 @@ export const sessionOf = (
   version: state.version,
 });
 
+export const approveProgress = async (
+  state: LabProgress,
+  facts: ApprovedFact[],
+  now: number
+): Promise<InterviewApproval> => {
+  const parsed = approvedFactsSchema.safeParse(facts);
+  if (!parsed.success) {
+    throw interviewErrors.create("interview.invalid");
+  }
+  const { progress, version } = state;
+  const standing = new Map(
+    progress?.facts.filter((fact) => !fact.out).map((fact) => [fact.id, fact])
+  );
+  const matches = await Promise.all(
+    parsed.data.map(async ({ id, revision }) => {
+      const fact = standing.get(id);
+      return fact && (await factRevision(fact)) === revision ? fact : null;
+    })
+  );
+  if (matches.includes(null)) {
+    return { approved: false, version, progress };
+  }
+  const receipt = await receiptOf(parsed.data);
+  const at = state.receipts[receipt] ?? new Date(now).toISOString();
+  // Keep a full read-back's worth of retry receipts even if the participant
+  // approves one fact at a time, the latest used last: a retried batch
+  // stays while new ones push the oldest out, so the record never grows.
+  state.receipts = Object.fromEntries(
+    [
+      ...Object.entries(state.receipts).filter(([key]) => key !== receipt),
+      [receipt, at] as const,
+    ].slice(-interviewLimits.facts)
+  );
+  for (const fact of matches) {
+    if (fact) {
+      fact.agreed = true;
+    }
+  }
+  return { approved: true, receipt, at };
+};
+
+/** Approves the facts of a save just kept that it says they agreed to (`InterviewSave.agreed`). */
+const approveAgreed = async (
+  state: LabProgress,
+  agreed: readonly string[] | undefined,
+  now: number
+): Promise<void> => {
+  const facts =
+    state.progress === null || agreed === undefined
+      ? []
+      : await approvalOf(state.progress, agreed);
+  if (facts.length > 0) {
+    await approveProgress(state, facts, now);
+  }
+};
+
 export const saveProgress = async (
   state: LabProgress,
   save: InterviewSave,
@@ -95,7 +152,7 @@ export const saveProgress = async (
   if (!parsed.success) {
     throw interviewErrors.create("interview.invalid");
   }
-  const { page, version, progress } = parsed.data;
+  const { agreed, page, version, progress } = parsed.data;
   const held = state.progress;
   // The lab's version moves only with a save, so its page made the one kept.
   const kept = {
@@ -163,48 +220,8 @@ export const saveProgress = async (
   state.progress = progress;
   state.page = page ?? null;
   state.version += 1;
+  await approveAgreed(state, agreed, now);
   return { saved: true, version: state.version };
-};
-
-export const approveProgress = async (
-  state: LabProgress,
-  facts: ApprovedFact[],
-  now: number
-): Promise<InterviewApproval> => {
-  const parsed = approvedFactsSchema.safeParse(facts);
-  if (!parsed.success) {
-    throw interviewErrors.create("interview.invalid");
-  }
-  const { progress, version } = state;
-  const standing = new Map(
-    progress?.facts.filter((fact) => !fact.out).map((fact) => [fact.id, fact])
-  );
-  const matches = await Promise.all(
-    parsed.data.map(async ({ id, revision }) => {
-      const fact = standing.get(id);
-      return fact && (await factRevision(fact)) === revision ? fact : null;
-    })
-  );
-  if (matches.includes(null)) {
-    return { approved: false, version, progress };
-  }
-  const receipt = await receiptOf(parsed.data);
-  const at = state.receipts[receipt] ?? new Date(now).toISOString();
-  // Keep a full read-back's worth of retry receipts even if the participant
-  // approves one fact at a time, the latest used last: a retried batch
-  // stays while new ones push the oldest out, so the record never grows.
-  state.receipts = Object.fromEntries(
-    [
-      ...Object.entries(state.receipts).filter(([key]) => key !== receipt),
-      [receipt, at] as const,
-    ].slice(-interviewLimits.facts)
-  );
-  for (const fact of matches) {
-    if (fact) {
-      fact.agreed = true;
-    }
-  }
-  return { approved: true, receipt, at };
 };
 
 export const progressStats = ({

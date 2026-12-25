@@ -4,6 +4,7 @@ import {
   chatHeldDecisionSchema,
   chatMentionsSchema,
   chatListOptionsSchema,
+  subjectChatsOptionsSchema,
   chatModes,
   chatReactionMax,
   chatStartSchema,
@@ -21,6 +22,7 @@ import type {
   ChatFileInput,
   ChatHistoryPage,
   ChatListOptions,
+  SubjectChatsOptions,
   ChatQuestion,
   ChatRating,
   ChatSearchHit,
@@ -573,11 +575,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    */
   async listForSubject(
     subject: ChatAbout,
-    options?: ChatListOptions
+    options?: SubjectChatsOptions
   ): Promise<ChatSummary[]> {
     return await withPerson(this.#check, async (person) => {
       const about = chatAboutSchema.safeParse(subject);
-      const asked = chatListOptionsSchema.safeParse(options ?? {});
+      const asked = subjectChatsOptionsSchema.safeParse(options ?? {});
       if (!about.success || !asked.success) {
         throw agentErrors.create("agent.invalid_request");
       }

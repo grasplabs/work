@@ -56,6 +56,7 @@ import type { DraftState } from "./draft-store.ts";
 import { appPreview, callObject } from "./durable-objects.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, RunOrigin } from "./function-host.ts";
+import { keepRecent } from "./keep-recent.ts";
 import { checkedValue, isWorkflowMutationPath } from "./page-workflows.ts";
 import { functionProblem } from "./preview-reports.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
@@ -160,26 +161,6 @@ export interface DraftRun {
 }
 
 /**
- * Keeps `value` under `key` in `cache` as the most recently used, the
- * least recently used dropped past `max`.
- */
-const remember = <V>(
-  cache: Map<string, V>,
-  max: number,
-  key: string,
-  value: V
-): void => {
-  cache.delete(key);
-  cache.set(key, value);
-  if (cache.size > max) {
-    const [oldest] = cache.keys();
-    if (oldest !== undefined) {
-      cache.delete(oldest);
-    }
-  }
-};
-
-/**
  * The most sealed drafts one isolate keeps: each holds its App's modules
  * and its own copy of the server SDK, a quarter of a megabyte for a small
  * App, and R2 holds every one besides.
@@ -195,7 +176,7 @@ const sealedDrafts = new Map<string, Release>();
 
 /** Keeps `release` under `key` as the most recently used. */
 const keepSealed = (key: string, release: Release): void => {
-  remember(sealedDrafts, maxSealedDrafts, key, release);
+  keepRecent(sealedDrafts, maxSealedDrafts, key, release);
 };
 
 /**
@@ -537,7 +518,7 @@ const draftStore = async (env: Env, run: DraftRun): Promise<OpenStore> => {
         schema: await testSchemaOf(run.release, run.ids),
       })
     );
-  remember(testStoreIds, maxTestStoreIds, key, id);
+  keepRecent(testStoreIds, maxTestStoreIds, key, id);
   return needsStore(run.release) ? throwawayStore(env, id) : noStore();
 };
 
