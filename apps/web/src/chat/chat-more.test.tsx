@@ -27,6 +27,11 @@ import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// What writes a chat as Markdown, which the menu loads the first time it is
+// asked for: fetched while this file loads, before any hook or test runs, so
+// none of the time one is given goes to it, however busy the machine is.
+await import("./chat-markdown.ts");
+
 const question = "How long is leave?";
 const answer = "Twenty-five days a year.";
 
