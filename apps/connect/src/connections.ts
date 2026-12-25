@@ -110,8 +110,9 @@ export const connectionAccess = async (
       id: connections.id,
       ownerUserId: connections.ownerUserId,
       status: connections.status,
-      serverKind: connections.serverKind,
+      source: connections.serverKind,
       server: connections.server,
+      provider: connections.provider,
     })
     .from(connections)
     .where(
@@ -120,14 +121,16 @@ export const connectionAccess = async (
   // Its status as `connectionOwners` shows it.
   const off = await offAddress(
     env.DB,
-    rows.flatMap(({ serverKind, server }) =>
-      serverKind === "connector" ? [server] : []
+    rows.flatMap(({ source, server }) =>
+      source === "connector" ? [server] : []
     )
   );
-  return rows.map(({ id, ownerUserId, status, serverKind, server }) => ({
-    id,
-    ownerUserId,
-    status: shownStatus(status, serverKind === "connector" && off.has(server)),
+  return rows.map(({ server, ...row }) => ({
+    ...row,
+    status: shownStatus(
+      row.status,
+      row.source === "connector" && off.has(server)
+    ),
   }));
 };
 
@@ -196,7 +199,7 @@ export const connectionOwners = async (
         status: shownStatus(row.status, isOff),
         accountAddresses: accountAddresses ?? [],
         accountSenders: accountSenders ?? [],
-        ...(toolClasses === undefined ? {} : { toolClasses }),
+        toolClasses,
         ...(paidTools.length === 0 ? {} : { paidTools }),
       };
     }

@@ -70,14 +70,6 @@ const searchAll = async (api: Api, filter: AuditFilter) => {
   return records;
 };
 
-/** The whole export as text, read from its stream. */
-const exported = async (
-  api: Api,
-  filter: AuditFilter,
-  format: AuditExportFormat
-): Promise<string> =>
-  await new Response(await api.audit.export(filter, format)).text();
-
 const exportSchema = z.object({
   exportedAt: z.iso.datetime(),
   filter: z.record(z.string(), z.unknown()),
@@ -321,10 +313,6 @@ describe("audit log search", () => {
     await expect(outcome(api.audit.search({}, -1))).resolves.toBe(
       "audit.invalid"
     );
-    await expect(
-      // @ts-expect-error -- a format there is none of
-      outcome(api.audit.export({}, "xml"))
-    ).resolves.toBe("audit.invalid");
   });
 });
 
@@ -338,6 +326,21 @@ const download = async (
     headers: { ...headers, ...(cookie === undefined ? {} : { cookie }) },
   });
 
+/**
+ * The whole export of what `filter` matches as text, as `session` downloads it.
+ */
+const exported = async (
+  session: string,
+  filter: Record<string, string>,
+  format: AuditExportFormat
+): Promise<string> => {
+  const response = await download(
+    session,
+    new URLSearchParams({ ...filter, format }).toString()
+  );
+  return await response.text();
+};
+
 /** A response's body as the chunks it arrived in, each as text. */
 const chunksOf = async (response: Response): Promise<string[]> => {
   const chunks: string[] = [];
@@ -348,7 +351,7 @@ const chunksOf = async (response: Response): Promise<string[]> => {
   return chunks;
 };
 
-/** Most open obligations a JSON export holds (`AuditApi.export`). */
+/** Most open obligations a JSON export holds (`auditExportPath`). */
 const exportedObligationsMax = 1000;
 
 /**
@@ -373,11 +376,11 @@ const lostCalls = async (count: number): Promise<void> => {
 };
 
 /** The open obligations an admin's JSON export ends with, and its reads. */
-const exportedObligations = async (api: Api) => {
+const exportedObligations = async (session: string) => {
   let text = "";
   const events = await auditedDuring(async () => {
     text = await exported(
-      api,
+      session,
       { from: new Date(Date.now() - 60_000).toISOString() },
       "json"
     );
@@ -406,12 +409,12 @@ const statusOf = async (...args: Parameters<typeof download>) => {
 
 describe("audit log export", () => {
   it("ends with the open obligations, 1,000 at most, saying exactly whether that is all, and records how many it read", async () => {
-    const { api } = await signedInApi(idp, "admin");
-    const { count: already } = await exportedObligations(api);
+    const { session } = await signedInApi(idp, "admin");
+    const { count: already } = await exportedObligations(session);
     await lostCalls(exportedObligationsMax - already);
-    const full = await exportedObligations(api);
+    const full = await exportedObligations(session);
     await lostCalls(1);
-    const past = await exportedObligations(api);
+    const past = await exportedObligations(session);
     expect({ full, past }).toStrictEqual({
       full: {
         complete: true,
@@ -427,12 +430,12 @@ describe("audit log export", () => {
   });
 
   it("exports what the search found, and verifies against the live chain", async () => {
-    const { api } = await signedInApi(idp, "admin");
+    const { session } = await signedInApi(idp, "admin");
     const { app, connection, wrote, read } = await appActivity();
     const filter = { actorId: app, targetId: connection, from: weekAgo() };
 
     const document = exportSchema.parse(
-      JSON.parse(await exported(api, filter, "json"))
+      JSON.parse(await exported(session, filter, "json"))
     );
     expect(document.records.map(exportedId)).toStrictEqual([
       wrote?.id,
@@ -455,7 +458,7 @@ describe("audit log export", () => {
   });
 
   it("exports events as they were stored, whatever today's schema adds", async () => {
-    const { api } = await signedInApi(idp, "admin");
+    const { session } = await signedInApi(idp, "admin");
     const targetId = `older-${unique()}`;
     // As a release before `provenance` and `detail` had defaults stored it.
     const {
@@ -469,7 +472,7 @@ describe("audit log export", () => {
     await appendStored(auditLog(env), stored, older.id);
 
     const document = exportSchema.parse(
-      JSON.parse(await exported(api, { targetId }, "json"))
+      JSON.parse(await exported(session, { targetId }, "json"))
     );
     expect(document.records).toMatchObject([
       { eventJson: stored, verified: true },
@@ -477,7 +480,7 @@ describe("audit log export", () => {
   });
 
   it("shows an entry stored in a format it no longer takes as it was stored, unread and unverified, its chain still whole", async () => {
-    const { api } = await signedInApi(idp, "admin");
+    const { api, session } = await signedInApi(idp, "admin");
     const targetId = `screen-${unique()}`;
     const appId = crypto.randomUUID();
     // As a release before an App's pages were file routes stored it.
@@ -508,7 +511,7 @@ describe("audit log export", () => {
     ]);
     // Exported byte for byte, unverified, and the chain through it verifies.
     const document = exportSchema.parse(
-      JSON.parse(await exported(api, { from }, "json"))
+      JSON.parse(await exported(session, { from }, "json"))
     );
     expect(document.records.filter(isOlder)).toMatchObject([
       { eventJson: stored, verified: false },
@@ -517,18 +520,22 @@ describe("audit log export", () => {
   });
 
   it("reports the last full verification with the export", async () => {
-    const { api } = await signedInApi(idp, "admin");
+    const { api, session } = await signedInApi(idp, "admin");
     await expect(verifyAll(api)).resolves.toMatchObject({ ok: true });
     const document = exportSchema.parse(
-      JSON.parse(await exported(api, { targetId: `none-${unique()}` }, "json"))
+      JSON.parse(
+        await exported(session, { targetId: `none-${unique()}` }, "json")
+      )
     );
     expect(document.lastFullVerification).toMatchObject({ ok: true });
   });
 
   it("exports an empty result as a document with no records", async () => {
-    const { api } = await signedInApi(idp, "admin");
+    const { session } = await signedInApi(idp, "admin");
     const document = exportSchema.parse(
-      JSON.parse(await exported(api, { targetId: `none-${unique()}` }, "json"))
+      JSON.parse(
+        await exported(session, { targetId: `none-${unique()}` }, "json")
+      )
     );
     expect(document.records).toStrictEqual([]);
     expect(document.recordCheck.ok).toBeTruthy();
@@ -549,7 +556,7 @@ describe("audit log export", () => {
   });
 
   it("finds a teammate by either ID and keeps actor and owner distinct in exports", async () => {
-    const { api, userId } = await signedInApi(idp, "admin");
+    const { api, userId, session } = await signedInApi(idp, "admin");
     const teammateId = `tm_${crypto.randomUUID()}`;
     const actor = {
       type: "teammate",
@@ -567,12 +574,12 @@ describe("audit log export", () => {
     await expect(searchAll(api, filter)).resolves.toMatchObject([
       { type: "action", event: sent, verified: true },
     ]);
-    const csv = await exported(api, { actorId: teammateId }, "csv");
+    const csv = await exported(session, { actorId: teammateId }, "csv");
     expect(csv).toContain(
       `,teammate,${teammateId},${userId},,teammate,${teammateId},`
     );
     const document = exportSchema.parse(
-      JSON.parse(await exported(api, filter, "json"))
+      JSON.parse(await exported(session, filter, "json"))
     );
     expect(document.records).toMatchObject([
       { eventJson: canonicalJson(sent), verified: true },
@@ -580,7 +587,7 @@ describe("audit log export", () => {
   });
 
   it("exports CSV that a spreadsheet opens as data", async () => {
-    const { api } = await signedInApi(idp, "admin");
+    const { session } = await signedInApi(idp, "admin");
     const targetId = `=HYPERLINK("x",${unique()})`;
     const sent = event({
       // An ID can start with a space, which a spreadsheet skips.
@@ -589,7 +596,7 @@ describe("audit log export", () => {
     });
     await logged(sent);
 
-    const csv = await exported(api, { targetId }, "csv");
+    const csv = await exported(session, { targetId }, "csv");
     const [header, row, rest] = csv.split("\r\n");
     expect(header).toBe(
       "seq,received_at,at,type,action,actor_type,actor_id,on_behalf_of,via,target_type,target_id,source,request_id,verified,version,prev_hash,hash,event"
@@ -608,7 +615,7 @@ describe("audit log export", () => {
   });
 
   it("exports in CSV whom an agent acted for and through which chat app, beside who it is", async () => {
-    const { api } = await signedInApi(idp, "admin");
+    const { session } = await signedInApi(idp, "admin");
     const targetId = `agent-doc-${unique()}`;
     await logged(
       event({
@@ -622,7 +629,7 @@ describe("audit log export", () => {
       })
     );
 
-    const csv = await exported(api, { targetId }, "csv");
+    const csv = await exported(session, { targetId }, "csv");
     const [, row] = csv.split("\r\n");
     expect(row).toContain(`,agent,agent-csv,user-csv,teams,doc,${targetId},`);
   });
@@ -697,7 +704,6 @@ const refusals = async (role: Role) => {
   const { api } = await signedInApi(idp, role);
   return await Promise.all([
     outcome(api.audit.search()),
-    outcome(api.audit.export({}, "json")),
     outcome(api.audit.verify()),
     outcome(api.audit.lastVerification()),
   ]);
@@ -708,7 +714,6 @@ describe("audit log access", () => {
     for (const role of ["builder", "user"] as const) {
       // oxlint-disable-next-line no-await-in-loop -- one person at a time
       await expect(refusals(role)).resolves.toStrictEqual([
-        "role.forbidden",
         "role.forbidden",
         "role.forbidden",
         "role.forbidden",
@@ -761,21 +766,14 @@ describe("audit log access", () => {
     ).resolves.toStrictEqual([]);
   });
 
-  it("records an export that takes the archive in as such, over RPC and as a download, and refuses an unknown option", async () => {
-    const { api, session, userId } = await signedInApi(idp, "admin");
+  it("records an export that takes the archive in as such, in either format", async () => {
+    const { session, userId } = await signedInApi(idp, "admin");
     const targetId = `archive-export-${unique()}`;
     const purgedBefore = await auditLog(env).purgedStretches();
 
     const events = await auditedDuring(async () => {
-      await new Response(
-        await api.audit.export({ targetId }, "json", { archive: true })
-      ).text();
-      const response = await download(
-        session,
-        `format=csv&archive=1&targetId=${targetId}`,
-        { "sec-fetch-site": "same-origin" }
-      );
-      await response.text();
+      await exported(session, { targetId, archive: "1" }, "json");
+      await exported(session, { targetId, archive: "1" }, "csv");
     });
     expect(
       events
@@ -801,14 +799,6 @@ describe("audit log access", () => {
         },
       ],
     ]);
-    await expect(
-      outcome(
-        api.audit.export({ targetId }, "json", {
-          // @ts-expect-error -- an option core doesn't know
-          everything: true,
-        })
-      )
-    ).resolves.toBe("audit.invalid");
   });
 
   it("records a search of the archive as a search, marked as of the archive", async () => {
@@ -830,7 +820,7 @@ describe("audit log access", () => {
   });
 
   it("records every read in the log itself", async () => {
-    const { api, userId } = await signedInApi(idp, "admin");
+    const { api, userId, session } = await signedInApi(idp, "admin");
     const targetId = `watched-${unique()}`;
     const actor = { type: "person", userId };
 
@@ -848,7 +838,7 @@ describe("audit log access", () => {
       auditedDuring(async () => await api.audit.search({ targetId }, 1))
     ).resolves.toStrictEqual([]);
     await expect(
-      auditedDuring(async () => await exported(api, { targetId }, "csv"))
+      auditedDuring(async () => await exported(session, { targetId }, "csv"))
     ).resolves.toMatchObject([
       {
         actor,

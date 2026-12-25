@@ -197,7 +197,13 @@ export const SoulCard = ({
         <Trans>Someone checks each mail to people outside the company.</Trans>
       </Text>
       {made === undefined ? null : (
-        <CardFoot>
+        <CardFoot
+          tools={
+            <Text as="span" color="muted" size="sm">
+              {t`${name} is yours now`}
+            </Text>
+          }
+        >
           <Button asChild size="sm" variant="outline">
             <Link search={{ item: made.teammateId }} to="/teammates">
               <Trans>Open {name}</Trans>
