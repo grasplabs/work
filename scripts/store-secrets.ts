@@ -21,8 +21,8 @@
  * value back to compare. The master keys (`masterKeys`: ROUTER_KEY,
  * CLIENT_KEY, ADMIN_KEY) are created when the store lacks them and never
  * replaced: each keeps a fingerprint of its value as its comment, and a
- * 1Password value that doesn't match it stops the copy before anything is
- * written.
+ * 1Password value that doesn't match it, or a stored key with no
+ * fingerprint, stops the copy before anything is written.
  * Rotating one is a procedure of its own.
  *
  * Env for `copy`: CLOUDFLARE_API_TOKEN, and each secret by binding name.
@@ -125,7 +125,7 @@ const storedSecrets = async (): Promise<Map<string, StoredSecret>> => {
   }
 };
 
-/** Makes one write: a secret created, or its value (and fingerprint) replaced. */
+/** Makes one write: a secret created, or its value replaced. */
 const send = async (write: StoreWrite): Promise<unknown> => {
   switch (write.kind) {
     case "create": {
@@ -144,10 +144,7 @@ const send = async (write: StoreWrite): Promise<unknown> => {
     case "update": {
       return await call(`${storeUrl}/${write.id}`, {
         method: "PATCH",
-        body: {
-          value: write.value,
-          ...(write.comment === undefined ? {} : { comment: write.comment }),
-        },
+        body: { value: write.value },
       });
     }
     default: {
@@ -165,13 +162,18 @@ if (command === "names") {
       `Empty in the ${stage} 1Password Environment, nothing written: ${plan.missing.join(", ")}`
     );
   }
-  const { writes, mismatched, claimed } = planStoreWrites(
+  const { writes, mismatched, unknown } = planStoreWrites(
     plan,
     await storedSecrets()
   );
   if (mismatched.length > 0) {
     throw new Error(
       `The ${stage} 1Password Environment holds another value than Secrets Store for the master key${mismatched.length > 1 ? "s" : ""} ${mismatched.join(", ")}, so nothing was written. A copy never replaces a master key: a new one cuts the router off from every core, or leaves every secret sealed under the old one unreadable. Put the store's value back in 1Password, or rotate the key deliberately, as a procedure of its own.`
+    );
+  }
+  if (unknown.length > 0) {
+    throw new Error(
+      `Secrets Store holds ${unknown.join(", ")} with no fingerprint in its comment, so nothing tells whether that is the ${stage} 1Password Environment's value, and nothing was written. A copy never replaces a master key. Once you are sure 1Password holds the value clients run on, delete the secret from Secrets Store and run the copy again: it creates the key with its fingerprint.`
     );
   }
   for (const write of writes) {
@@ -188,11 +190,6 @@ if (command === "names") {
       ...(kept.length > 0
         ? [
             `master keys already in the store, left as they are: ${kept.join(", ")}`,
-          ]
-        : []),
-      ...(claimed.length > 0
-        ? [
-            `master keys the store held with no fingerprint, replaced with 1Password's value and fingerprinted: ${claimed.join(", ")}`,
           ]
         : []),
       ...(plan.skipped.length > 0
