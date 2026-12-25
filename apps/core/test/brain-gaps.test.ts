@@ -3,6 +3,7 @@ import type { RosterInput } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { askAboutGap } from "../src/brain/gaps.ts";
 import { mockIdp } from "./idp.ts";
 import { teamsMade } from "./members-teams.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
@@ -482,6 +483,9 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
     const { name } = await member.api.whoami();
 
     const refusedAsk = await outcome(member.api.brain.askAboutGap(ids.gap));
+    // An admin once, as their session still says: the ask itself holds it.
+    const demoted = { ...(await member.api.whoami()), role: "admin" as const };
+    const refusedLate = await outcome(askAboutGap(env, demoted, ids.gap));
     const refusedClose = await outcome(member.api.brain.closeGap(ids.gap));
     let asked: unknown;
     let answered: unknown;
@@ -503,6 +507,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
 
     expect({
       refusedAsk,
+      refusedLate,
       refusedClose,
       asked,
       toldOwner,
@@ -522,6 +527,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       gap: read.gaps.find(({ id }) => id === ids.gap),
     }).toStrictEqual({
       refusedAsk: "role.forbidden",
+      refusedLate: "role.forbidden",
       refusedClose: "role.forbidden",
       asked: {
         id: ids.gap,
