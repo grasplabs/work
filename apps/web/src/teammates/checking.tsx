@@ -273,6 +273,11 @@ const useNotes = (card: DraftCard, name: string): string[] => {
       t`The calendar couldn’t be checked, so there are no times in it.`
     );
   }
+  if (reasons.includes("lookup")) {
+    notes.push(
+      t`This couldn’t be looked up in your apps. Check the facts yourself.`
+    );
+  }
   // Asked for a day after that, there are no times in it.
   if (timesUntil !== null && slots.length === 0) {
     const date = formatDay(timesUntil);

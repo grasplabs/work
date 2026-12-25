@@ -249,6 +249,8 @@ const areaCodes: [string, string][] = [
     "skills.name_erased": true,
     "skills.not_in_team": true,
     "skills.name_taken": true,
+    "skills.lookup_unfit": true,
+    "skills.lookup_loose": true,
   }),
   ...personCodes(waitingErrors, {
     "waiting.invalid_verdict": false,
