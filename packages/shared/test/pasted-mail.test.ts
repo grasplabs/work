@@ -464,6 +464,26 @@ describe("another mail beside the one to answer", () => {
       `Yes please.\n\nFrom: Support <support@acme.zendesk.com>\nTo: ${noa}\nSubject: Re: Hi\n\nNoa secret\n\nFrom: Support <support@acme.zendesk.com>\nCc: ${tom}\nSubject: Re: Hi\n\nTom secret`,
     ],
     [
+      "a customer's under a mail that ends in lines like a head",
+      `${outlook(noa, sales, "Re: Chair", "It broke.\n\nSubject: Re: Chair\nCc: noa@buyer.example")}\n\n${outlook(tom, sales, "Invoice 2231", "Can I pay later?")}`,
+    ],
+    [
+      "a customer's under a mail that ends in a copy line, about the same",
+      `${outlook(noa, sales, "Re: Reminder", "I paid.\n\nCc: noa@buyer.example")}\n\n${outlook(tom, sales, "Re: Reminder", "Can I pay later?")}`,
+    ],
+    [
+      "a customer's whose body begins with a copy line after a blank line",
+      `${outlook(noa, sales, "Re: Reminder", "I paid.")}\n\n${outlook(tom, sales, "Re: Reminder", "Cc: noa@buyer.example\nCan I pay later?")}`,
+    ],
+    [
+      "a customer's with names alone and no subject",
+      `${broken}\n\nFrom: Tom Bakker\nSent: Monday\nTo: Sales\n\nCan I pay later?`,
+    ],
+    [
+      "a customer's with an Italian head",
+      `${broken}\n\nDa: ${tom}\nInviato: lunedì\nA: ${sales}\nOggetto: Fattura\n\nCan I pay later?`,
+    ],
+    [
       "two subjectless Apple Mail external contact-form mails",
       `From: Form <forms@typeform.example>\nDate: Mon\nTo: ${sales}\n\nNoa: it broke.\n\nFrom: Form <forms@typeform.example>\nDate: Tue\nTo: ${sales}\n\nTom: can I pay later?`,
     ],
@@ -657,11 +677,25 @@ describe("another mail beside the one to answer", () => {
     });
   });
 
-  it("allows a single polite colleague note above a reply thread", () => {
+  it("allows colleague instructions or a question above a single mail", () => {
     const thread = `${outlook(noa, sales, "Re: Broken chair", "Yes please.")}\n\n${outlook("Ann <ann@acme.example>", noa, "Re: Broken chair", "A new one?")}`;
-    expect(
-      holdsOtherMail(`Please answer this:\n\n${thread}`, ["ann@acme.example"])
-    ).toBeFalsy();
+    expect({
+      politeNote: holdsOtherMail(`Please answer this:\n\n${thread}`, [
+        "ann@acme.example",
+      ]),
+      twoInstructions: holdsOtherMail(
+        `Answer this one.\nKeep it short.\n\n${broken}`,
+        ["ann@acme.example"]
+      ),
+      questionOverGmail: holdsOtherMail(
+        `Can you answer this one?\n\nChair\nInbox\n${noa}\n09:14 (2 hours ago)\nto me\n\nIt broke.`,
+        ["ann@acme.example"]
+      ),
+    }).toStrictEqual({
+      politeNote: false,
+      twoInstructions: false,
+      questionOverGmail: false,
+    });
   });
 
   it("handles huge repetitive line inputs in linear time", () => {
