@@ -143,6 +143,7 @@ import {
   createJournal,
   hasJournal,
   isTombstoned,
+  hasCurrentJournal,
   JournalSchemaError,
   journalSchemaVersion,
   readAttemptLease,
@@ -331,6 +332,24 @@ export type EventOutcome =
   | "full"
   | "ended"
   | "missing";
+
+/** An event the inbox took, as a delivery sent again finds it. */
+interface SentEvent extends Record<string, SqlStorageValue> {
+  type: string;
+  payload: string;
+  attributes: string | null;
+  accepted_at: number;
+  consumed_by: number | null;
+}
+
+/** The event the inbox took under delivery key `key`, if any. */
+const sentUnder = (sql: SqlStorage, key: string): SentEvent | undefined =>
+  sql
+    .exec<SentEvent>(
+      "SELECT type, payload, attributes, accepted_at, consumed_by FROM events WHERE key = ?",
+      key
+    )
+    .toArray()[0];
 
 interface EventDecision {
   outcome: EventOutcome;
@@ -2736,22 +2755,40 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
    * wait or not, ended or not: its type, encoded payload and when it was
    * accepted (ms since the epoch), for a sender whose answer was lost to
    * learn whether that event, or another under the same key, was accepted
-   * once the run can take no more. Null for none. Read only: it accepts
-   * nothing.
+   * once the run can take no more. Null for none. It accepts nothing, but
+   * wakes a run whose wake for the event was lost (`#wakeAgain`): the
+   * sender may settle on this answer and not send it again.
    */
-  eventOf(
+  async eventOf(
     key: string
-  ): { type: string; payload: string; acceptedAt: number } | null {
+  ): Promise<{ type: string; payload: string; acceptedAt: number } | null> {
     const storage = this.#store;
     if (!hasJournal(storage.sql)) {
       return null;
     }
+    // The columns every layout has: a run in another one can't be woken, but
+    // says what it took.
     const [found] = storage.sql
       .exec<{ type: string; payload: string; accepted_at: number }>(
         "SELECT type, payload, accepted_at FROM events WHERE key = ?",
         key
       )
       .toArray();
+    if (found !== undefined && hasCurrentJournal(storage.sql)) {
+      const now = this.#now();
+      const wake = storage.transactionSync(() => {
+        const run = readRun(storage.sql);
+        const sent = sentUnder(storage.sql, key);
+        return (
+          run !== undefined &&
+          sent !== undefined &&
+          this.#wakeAgain(run, sent, now)
+        );
+      });
+      if (wake) {
+        await storage.setAlarm(now);
+      }
+    }
     return found === undefined
       ? null
       : {
@@ -2803,18 +2840,7 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       // A delivery's key is looked up first: one sent again after the run
       // ended is still the event it was.
       if (command.key !== null) {
-        const [sent] = storage.sql
-          .exec<{
-            type: string;
-            payload: string;
-            attributes: string | null;
-            accepted_at: number;
-            consumed_by: number | null;
-          }>(
-            "SELECT type, payload, attributes, accepted_at, consumed_by FROM events WHERE key = ?",
-            command.key
-          )
-          .toArray();
+        const sent = sentUnder(storage.sql, command.key);
         if (sent !== undefined) {
           const same =
             sent.type === command.type &&
@@ -2825,13 +2851,10 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
           if (!same) {
             return { outcome: "conflict", wake: false };
           }
-          // The first delivery's wake may not have been written (its alarm
-          // write failed after the event was): a retry that finds the
-          // event still untaken, by a wait still in time for it, wakes
-          // the run again.
-          const wake =
-            sent.consumed_by === null && this.#wakeFor(run, sent, now);
-          return { outcome: "duplicate", wake };
+          return {
+            outcome: "duplicate",
+            wake: this.#wakeAgain(run, sent, now),
+          };
         }
       }
       if (hasEnded(run)) {
@@ -2896,6 +2919,16 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       await storage.setAlarm(now);
     }
     return decision.outcome;
+  }
+
+  /**
+   * Whether `sent`, an event the inbox took before, should wake the run
+   * again: its first wake may not have been written (its alarm write
+   * failed after the event was), so one still untaken, by a wait still in
+   * time for it, does. Called inside a transaction, as `#wakeFor`.
+   */
+  #wakeAgain(run: RunRow, sent: SentEvent, now: number): boolean {
+    return sent.consumed_by === null && this.#wakeFor(run, sent, now);
   }
 
   /**
