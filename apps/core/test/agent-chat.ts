@@ -332,6 +332,7 @@ const stops = new Set<string>([
   "person_inactive",
   "unreadable",
   "overdue",
+  "spent",
   "lost",
   "held_unheard",
 ] satisfies TurnStop[]);
@@ -599,10 +600,26 @@ export const turnEnded = async (chat: AskedChat): Promise<string> => {
     : "";
 };
 
+/** Tells `personId`'s chat `chatId` that they allowed request `id`, as `chat-connections.ts` does: its agent, then that it may go on. */
+export const toldAllowed = async (
+  stub: WorkspaceStub,
+  chatId: string,
+  personId: string,
+  id: string = crypto.randomUUID(),
+  binding = "MAIL"
+): Promise<void> => {
+  await stub.connectionDecided(chatId, personId, {
+    id,
+    binding,
+    decision: "granted",
+  });
+  await stub.goOnAllowed(chatId, personId, id);
+};
+
 /** A message as a chat's objects keep it (pi's), by its role. */
 export type StoredMessage = { role: string } & Record<string, unknown>;
 
-/** The kind of pi entry a stored message of each role is (chat-harness.ts `shownOf`). */
+/** The kind of pi entry a stored message of each role is (chat-shown.ts `shownOf`). */
 const kindOf: Record<string, string> = {
   user: questionKind,
   assistant: "pi.assistant",

@@ -40,6 +40,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
+import { useDrawn } from "../use-drawn.tsx";
 import { addTeamMember, removeTeamMember, renameTeam } from "./team-changes.ts";
 import { useTeamChange } from "./use-team-change.ts";
 
@@ -50,6 +51,9 @@ import { useTeamChange } from "./use-team-change.ts";
 // changes renames it and puts on and takes off whoever changed, through
 // Better Auth's organization routes (team-changes.ts), then reads the
 // teams again; a refused change keeps the dialog open with what was asked.
+
+/** How many people are drawn at a time: a few lists' height, more as one scrolls. */
+const step = 50;
 
 const styles = stylex.create({
   fields: { display: "grid", gap: space["4"] },
@@ -96,17 +100,29 @@ const styles = stylex.create({
 const PersonRow = ({
   member,
   chosen,
-  first,
+  at,
+  total,
   onTick,
+  onFocusAt,
 }: {
   member: Member;
   chosen: boolean;
-  first: boolean;
-  onTick: (on: boolean) => void;
+  /** Its place among the `total` people found, from 0. */
+  at: number;
+  total: number;
+  /** The same function on every draw, so a tick draws only its own row again, however many are drawn. */
+  onTick: (userId: string, on: boolean) => void;
+  /** Called as its checkbox takes focus, so keyboard navigation draws ahead before reaching the end. */
+  onFocusAt: (at: number) => void;
 }) => {
   const id = useId();
   return (
-    <li {...stylex.props(styles.row, !first && styles.line)}>
+    // Its place in the whole list, said by a screen reader: not all of it is drawn.
+    <li
+      aria-posinset={at + 1}
+      aria-setsize={total}
+      {...stylex.props(styles.row, at > 0 && styles.line)}
+    >
       <label htmlFor={id} {...stylex.props(styles.press)}>
         <Item size="xs">
           <ItemMedia align="center">
@@ -115,7 +131,10 @@ const PersonRow = ({
                 checked={chosen}
                 id={id}
                 onCheckedChange={(on) => {
-                  onTick(on === true);
+                  onTick(member.userId, on === true);
+                }}
+                onFocus={() => {
+                  onFocusAt(at);
                 }}
               />
               <Avatar decorative name={member.name} size="xs">
@@ -216,18 +235,21 @@ export const TeamDialog = ({
   const isChosen = ({ userId }: Member): boolean =>
     ticks.get(userId) ?? inTeam.has(userId);
   const tick = (userId: string, on: boolean): void => {
-    const next = new Map(ticks);
-    // Put back, it is no change.
-    if (on === inTeam.has(userId)) {
-      next.delete(userId);
-    } else {
-      next.set(userId, on);
-    }
-    setTicks(next);
+    setTicks((all) => {
+      const next = new Map(all);
+      // Put back, it is no change.
+      if (on === inTeam.has(userId)) {
+        next.delete(userId);
+      } else {
+        next.set(userId, on);
+      }
+      return next;
+    });
   };
   const found = teamFirst(members, first).filter((member) =>
     matches(member, query)
   );
+  const { drawn, mark, drawFor, startOver } = useDrawn(found.length, step);
   const count = members.filter(isChosen).length;
   const save = async (): Promise<void> => {
     const trimmed = name.trim();
@@ -292,7 +314,10 @@ export const TeamDialog = ({
                 </InputGroupAddon>
                 <InputGroupInput
                   aria-label={t`Find people`}
-                  onValueChange={setQuery}
+                  onValueChange={(value) => {
+                    setQuery(value);
+                    startOver();
+                  }}
                   placeholder={t`Find people`}
                   type="search"
                   value={query}
@@ -310,19 +335,26 @@ export const TeamDialog = ({
                     </EmptyHeader>
                   </Empty>
                 ) : (
-                  <ul {...stylex.props(styles.rows)}>
-                    {found.map((member, index) => (
-                      <PersonRow
-                        chosen={isChosen(member)}
-                        first={index === 0}
-                        key={member.userId}
-                        member={member}
-                        onTick={(on) => {
-                          tick(member.userId, on);
-                        }}
-                      />
-                    ))}
-                  </ul>
+                  <>
+                    <ul
+                      // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+                      role="list"
+                      {...stylex.props(styles.rows)}
+                    >
+                      {found.slice(0, drawn).map((member, at) => (
+                        <PersonRow
+                          at={at}
+                          chosen={isChosen(member)}
+                          key={member.userId}
+                          member={member}
+                          onFocusAt={drawFor}
+                          onTick={tick}
+                          total={found.length}
+                        />
+                      ))}
+                    </ul>
+                    {mark}
+                  </>
                 )}
               </ScrollArea>
               {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not every screen reader treats <output> as a live region */}

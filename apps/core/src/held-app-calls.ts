@@ -48,8 +48,8 @@ import { requireWorkContext } from "./work-contexts.ts";
 //   card shows whole, and the person confirms its SHA-256; another
 //   request is another hold.
 // - Confirmed twice, or replayed: it is decided once, in the write that
-//   takes it from waiting (the Workspace's), which empties its request, so
-//   it runs at most once.
+//   takes it from waiting (the chat's own object's), which empties its
+//   request, so it runs at most once.
 // - Authority lost between asking and confirming: holding checks the
 //   agent's grant and the person's role in the App as the call would, so a
 //   write that couldn't run is refused at once; confirming checks both
@@ -68,7 +68,8 @@ import { requireWorkContext } from "./work-contexts.ts";
 //   withdrawn the same way, its function's name emptied too
 //   (`chat.app_call.withdrawn`), as no rule finds what of a request quotes
 //   it. Listing and confirming check first, and
-//   are refused while that can't be asked (Workspace `#dropErasedCopies`).
+//   are refused while that can't be asked (agent-conversation.ts
+//   `#dropErasedCopies`).
 // - What the App answers never reaches the model: the agent is told
 //   how it ended alone (`heldAppCallDecided`), and reads the App again
 //   if it needs to, under the checks every read has.

@@ -5891,8 +5891,19 @@ export class Onboarding extends CoreObject {
     seconds: number,
     now: string = new Date().toISOString()
   ): void {
+    const day = now.slice(0, 10);
+    const add = counted(seconds);
     this.ctx.storage.transactionSync(() => {
-      this.#countSeconds(who, { purpose, model: "voice", seconds }, now);
+      this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
+      this.#db
+        .insert(voiceUse)
+        .values({ who, day, seconds: add })
+        .onConflictDoUpdate({
+          target: [voiceUse.who, voiceUse.day],
+          set: { seconds: sql`${voiceUse.seconds} + ${add}` },
+        })
+        .run();
+      this.meter({ purpose, model: "voice", seconds: add }, now);
     });
   }
 
@@ -6498,46 +6509,6 @@ export class Onboarding extends CoreObject {
       }
       return true;
     });
-  }
-
-  /**
-   * Counts a recording written down for `who` (hear.ts): its seconds,
-   * against the same budget as live transcription's, and in the
-   * onboarding's use. Never anything heard.
-   */
-  countHeard(
-    who: string,
-    purpose: Took["purpose"],
-    seconds: number,
-    now: string = new Date().toISOString()
-  ): void {
-    this.ctx.storage.transactionSync(() => {
-      this.#countSeconds(
-        who,
-        { purpose, model: "transcription", seconds },
-        now
-      );
-    });
-  }
-
-  /** Adds `took`'s seconds to `who`'s today, and to the onboarding's use; the days before today go. */
-  #countSeconds(
-    who: string,
-    took: Took & { seconds: number },
-    now: string
-  ): void {
-    const day = now.slice(0, 10);
-    const add = counted(took.seconds);
-    this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
-    this.#db
-      .insert(voiceUse)
-      .values({ who, day, seconds: add })
-      .onConflictDoUpdate({
-        target: [voiceUse.who, voiceUse.day],
-        set: { seconds: sql`${voiceUse.seconds} + ${add}` },
-      })
-      .run();
-    this.meter({ ...took, seconds: add }, now);
   }
 
   /** The AI used, by day, purpose and model. */
