@@ -139,6 +139,7 @@ import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
 import { Speaker } from "./speaker.tsx";
 import { StarterTip } from "./starter-tip.tsx";
+import { soulAskedOf } from "./step-result.ts";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
 import { TaskSteps } from "./task-steps.tsx";
@@ -785,6 +786,7 @@ const useAnswerSteps = (): ((
               result: step.call.tool.startsWith("connections")
                 ? undefined
                 : result?.text,
+              asked: soulAskedOf(step.call.tool, result),
               calls: [],
             };
           }

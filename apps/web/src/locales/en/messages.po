@@ -12610,6 +12610,10 @@ msgstr "Good morning"
 msgid "Good morning, {name}"
 msgstr "Good morning, {name}"
 
+#: src/teammates/soul-page.tsx
+msgid "Good to know"
+msgstr "Good to know"
+
 #: src/onboarding/leads-step.tsx
 msgid "Good, I’ll start with the leads you selected."
 msgstr "Good, I’ll start with the leads you selected."
@@ -19576,6 +19580,10 @@ msgstr "Open {name} chat"
 #: src/chat/soul-bar.tsx
 msgid "Open {name}’s page"
 msgstr "Open {name}’s page"
+
+#: src/chat/answer-steps.tsx
+msgid "Open {soul}'s chat"
+msgstr "Open {soul}'s chat"
 
 #: src/teammates/soul-page.tsx
 msgid "Open {subject}"
@@ -33018,6 +33026,11 @@ msgstr "When"
 msgctxt "a workflow step"
 msgid "When"
 msgstr "When"
+
+#. A skill of a Soul's own, by the request it is for, in its owner's words: When an order is late.
+#: src/teammates/soul-page.tsx
+msgid "When {when}"
+msgstr "When {when}"
 
 #: src/workflows/trigger-description.ts
 msgid "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"

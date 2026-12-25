@@ -168,14 +168,27 @@ const askedIn = async (person: Person, chatId: string) => {
     chatId
   );
   return results.flatMap(({ tool, isError, text }) =>
-    tool === "askSoul" ? [isError ? text : readResult(text).returned] : []
+    tool === "askSoul"
+      ? [isError ? readResult(text) : readResult(text).returned]
+      : []
   );
 };
 
+const refusedSchema = z.strictObject({
+  status: z.literal("threw"),
+  error: z.string(),
+});
+
+/** The first line of why each of `results` that asked nobody didn't, in the shape the page finds it in. */
+const whyNot = (results: unknown[]) =>
+  results.flatMap((result) => {
+    const refused = refusedSchema.safeParse(result);
+    return refused.success ? refused.data.error.split("\n").slice(0, 1) : [];
+  });
 /** How many of `results` say that no more may be asked. */
 const refusedOf = (results: unknown[]): number =>
   results.filter((result) =>
-    JSON.stringify(result).includes("at once and ask 10 in one answer")
+    JSON.stringify(result).includes("Souls can work for a chat at once")
   ).length;
 
 const asSet = (results: unknown[]) => new Set(results);
@@ -300,9 +313,9 @@ describe("a part of the work another Soul does", slow, () => {
     const results = await askedIn(ann, chatId);
 
     expect(results).toHaveLength(3);
-    expect(
-      JSON.stringify(results).split("Not asked: give `soul`")
-    ).toHaveLength(3);
+    // The first line is what the person reads, the rest the model's.
+    const why = "Not asked: no Soul at work has this name.";
+    expect(whyNot(results)).toStrictEqual([why, why]);
     expect(results).toContainEqual(
       expect.objectContaining({ answer: "Hello!" })
     );
@@ -666,8 +679,8 @@ describe("a part of the work another Soul does", slow, () => {
     await chats.grantConnection(chatId, request?.id ?? "");
 
     await vi.waitFor(async () => {
-      await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
-        expect.stringContaining("may only be read in the chat it was read in"),
+      expect(whyNot(await askedIn(ann, chatId))).toStrictEqual([
+        "Not asked: it rests on something that may only be read in the chat it was read in.",
       ]);
     }, soon);
     await expect(chatsWith(ann, teammateId)).resolves.toStrictEqual([]);
