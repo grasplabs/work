@@ -538,8 +538,9 @@ const handedOver = async () => {
   return {
     teammates,
     key,
-    redraft: async () => {
-      await teammates.redraft({ ...key, revision, instruction: "Shorter." });
+    admin: api,
+    redraft: async (at = key) => {
+      await teammates.redraft({ ...at, revision, instruction: "Shorter." });
     },
     erase: async () => {
       await api.members.remove(owner.userId);
@@ -637,6 +638,106 @@ describe("the text of an owner before", () => {
       body: "On Friday.",
     });
   });
+});
+
+describe("more than one who is erased", () => {
+  it("leaves out the words of one erased before and of one erased while it is written, and writes it still", async () => {
+    const { api: admin } = await signedInApi(idp, "admin");
+    const owner = await signedInApi(idp, "user");
+    const { teammates } = owner.api;
+    const first = await signedInApi(idp, "user");
+    const second = await signedInApi(idp, "user");
+    const soul = await soulOf(owner, first.userId);
+    const { teammateId } = soul;
+    const erase = async ({ userId, person }: Someone) => {
+      await admin.members.remove(userId);
+      await admin.members.erase(userId, String(person.name));
+    };
+    await first.api.teammates.tell(fact(soul, "She rides a mule."));
+    await erase(first);
+    const { generation } = await teammates.get({ teammateId });
+    const now = await teammates.update({
+      teammateId,
+      generation,
+      backupId: second.userId,
+    });
+    await second.api.teammates.tell(fact(soul, "She pays by barge."));
+    const paused = pausedReply(answerFor("By barge."), 1);
+    const provider = await fakeProvider(paused.reply, answerFor("On Friday."));
+    const { draftId } = await teammates.assign({
+      teammateId,
+      generation: now.generation,
+      ...work,
+      to: jane,
+      task: "When?",
+      key: crypto.randomUUID(),
+    });
+    await paused.reached;
+    await erase(second);
+    paused.release();
+    const latest = await teammates.get({ teammateId });
+    const { body } = await reviewed(teammates, {
+      teammateId,
+      generation: latest.generation,
+      draftId: draftId ?? "",
+    });
+    const sent = provider.requests.map((each) => JSON.stringify(each.body));
+
+    expect({
+      body,
+      sent: sent.map((text) =>
+        ["rides a mule", "pays by barge"].map((each) => text.includes(each))
+      ),
+    }).toStrictEqual({
+      body: "On Friday.",
+      sent: [
+        [false, true],
+        [false, false],
+      ],
+    });
+  });
+
+  it.each(["whoever told a fact", "the owner before"] as const)(
+    "takes the text along with %s, where it rests on both",
+    async (who) => {
+      const { admin, teammates, key, redraft, erase } = await handedOver();
+      const teller = await signedInApi(idp, "user");
+      const { teammateId } = key;
+      await teammates.update({
+        teammateId,
+        generation: key.generation,
+        backupId: teller.userId,
+      });
+      await teller.api.teammates.tell(fact(key, "She rides a mule."));
+      await fakeProvider(answerFor("It leaves by mule."));
+      const latest = async () => {
+        const { generation } = await teammates.get({ teammateId });
+        return { ...key, generation };
+      };
+      await redraft(await latest());
+      const written = await reviewed(teammates, await latest());
+      if (who === "the owner before") {
+        await erase();
+      } else {
+        await admin.members.remove(teller.userId);
+        await admin.members.erase(teller.userId, String(teller.person.name));
+      }
+      const hidden = await teammates.draft(await latest());
+      await cleanupTeammates(env, new Date());
+      await cleanupTeammates(env, new Date());
+      const stored = await storedOf(key);
+
+      expect({
+        written: written.body,
+        hidden: hidden.body,
+        kept: stored.includes("It leaves by mule."),
+      }).toStrictEqual({
+        written: "It leaves by mule.",
+        hidden: null,
+        kept: false,
+      });
+    }
+  );
 });
 
 describe("a rule a Soul is told", () => {
