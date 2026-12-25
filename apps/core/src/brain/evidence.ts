@@ -388,19 +388,34 @@ const holds = (whole: Candidate, part: Candidate): boolean =>
   versionOf(whole.source) === versionOf(part.source) &&
   whole.excerpt.includes(part.excerpt);
 
+/** What identifies a search candidate so later searches don't add the same one again. */
+const candidateKey = (pin: Candidate): string =>
+  pin.kind === "memory"
+    ? `m:${pin.memoryId}`
+    : JSON.stringify([
+        "p",
+        versionOf(pin.source),
+        pin.position,
+        "excerpt" in pin ? pin.excerpt : pin.digest,
+      ]);
+
 /** Whether one of `pins` is a memory from the passage's own source that says it word for word. */
 const isRemembered = async (
   passage: PassageRequest & { excerpt: string },
   pins: readonly Candidate[]
 ): Promise<boolean> => {
-  const digest = await sha256Hex(passage.excerpt);
-  return pins.some(
-    (pin) =>
+  const version = versionOf(passage.source);
+  const fromSource = pins.filter(
+    (pin): pin is MemoryPin =>
       pin.kind === "memory" &&
       pin.source !== null &&
-      pin.digest === digest &&
-      versionOf(pin.source) === versionOf(passage.source)
+      versionOf(pin.source) === version
   );
+  if (fromSource.length === 0) {
+    return false;
+  }
+  const digest = await sha256Hex(passage.excerpt);
+  return fromSource.some((pin) => pin.digest === digest);
 };
 
 /** Most tokens of what the first search finds, and of all the others together. */
@@ -437,27 +452,36 @@ const candidatesOf = async (
         })
     )
   );
-  const pins = [
-    ...new Map(
-      found.flatMap(({ candidates }) =>
-        candidates.map((pin) => [JSON.stringify(pin), pin] as const)
-      )
-    ).values(),
-  ];
+  const seen = new Map<string, Candidate>();
+  const fromFirst = new Set<Candidate>();
+  for (const [at, { candidates }] of found.entries()) {
+    for (const pin of candidates) {
+      const key = candidateKey(pin);
+      if (!seen.has(key)) {
+        seen.set(key, pin);
+        if (at === 0) {
+          fromFirst.add(pin);
+        }
+      }
+    }
+  }
+  const pins = [...seen.values()];
   // A search with less room quotes a passage that another gave whole.
   const whole = pins.filter(
     (pin) => !pins.some((other) => other !== pin && holds(other, pin))
   );
   // Nor does a later search add the text of a fact that is there as a memory.
-  const first = new Set(found[0]?.candidates.map((pin) => JSON.stringify(pin)));
-  const repeated = await Promise.all(
-    whole.map(
-      async (pin) =>
-        "excerpt" in pin &&
-        !first.has(JSON.stringify(pin)) &&
-        (await isRemembered(pin, whole))
-    )
-  );
+  const repeated =
+    found.length <= 1
+      ? []
+      : await Promise.all(
+          whole.map(
+            async (pin) =>
+              "excerpt" in pin &&
+              !fromFirst.has(pin) &&
+              (await isRemembered(pin, whole))
+          )
+        );
   const kept = whole.filter((_, at) => repeated[at] !== true);
   try {
     await brain(env).noteRecallOutcome({
