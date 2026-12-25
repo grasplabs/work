@@ -28,12 +28,13 @@ import type { InLine } from "../souls/soul-figure.tsx";
 import { SoulRing } from "../souls/soul-ring.tsx";
 import { useNarrow } from "../use-narrow.ts";
 import { look } from "./look-styles.ts";
+import { pressed } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";
 import { useHug } from "./use-hug.ts";
 
 // The person's Souls beside each other on the page itself, Stephen in their
-// middle and a head taller. The one that is pointed at waves on its ring, and
-// in a short line the others look its way. Each has the room its own body
+// middle and a head taller. The one that is pointed at stands on its ring, and
+// in a short line the others look its way. A press opens the chat with it. Each has the room its own body
 // takes, and they stand as large as there is room for: in less than that they
 // stand partly behind each other, and where even so they don't all fit, the
 // line is swept sideways. On a phone it is one at a time: the one in the
@@ -49,10 +50,10 @@ export interface Standing {
   design: SoulDesign;
   asleep: boolean;
   to: Leads;
+  /** What a press does in place of going there. */
+  onOpen?: (() => void) | undefined;
 }
 
-/** The place of the one that isn't made yet. */
-export const UNMADE = "new";
 /** In a line of more Souls than this the others don't turn to the one pointed at. */
 const FEW = 5;
 /** In px: the side of a figure's box at its smallest and at its largest. */
@@ -68,8 +69,11 @@ const words = [96, 156] as const;
 /** So much of its room each keeps where they stand behind each other. */
 const BEHIND = 0.6;
 /** On a phone: how large they stand, in px of that room, and what is between them. */
-const PHONE = 30;
-const PHONE_AIR = 28;
+const PHONE = 4;
+const PHONE_AIR = 6;
+
+/** Of that room, in px, what Stephen takes while he stands alone: what comes under him shows too. */
+const ALONE = 8;
 
 /** From `small` px to `large`, by how much room there is. */
 const between = (small: number, large: number): string =>
@@ -234,7 +238,7 @@ const Place = ({
   inLine: InLine;
   onPoint: (on: boolean) => void;
 }) => {
-  const { id, name, line, short, design, asleep, to } = soul;
+  const { id, name, line, short, design, asleep, to, onOpen } = soul;
   const { box, foot, name: letters } = sizes[middle ? "stephen" : "soul"];
   const { off, floor } = bodyOf(design);
   return (
@@ -242,6 +246,7 @@ const Place = ({
       <Link
         {...to}
         aria-label={line === "" ? name : `${name}, ${line}`}
+        onClick={pressed(onOpen)}
         onBlur={() => {
           onPoint(false);
         }}
@@ -351,7 +356,7 @@ export const LineUp = ({
   const hugging = useHug(scroller, {
     you,
     // On a phone not two of them show whole.
-    souls: phone ? [] : line.filter(({ id }) => id !== UNMADE),
+    souls: phone ? [] : line,
     stephen: stephen.id,
     pointed: pointed !== undefined,
   });
@@ -393,7 +398,7 @@ export const LineUp = ({
         role="list"
         {...stylex.props(
           styles.line(
-            `clamp(0px, (100cqw - ${least}px) / ${more.toFixed(3)}, ${ROOM}px)`,
+            `clamp(0px, (100cqw - ${least}px) / ${more.toFixed(3)}, ${souls.length === 0 ? ALONE : ROOM}px)`,
             widths
               .map(({ large }) => `minmax(0, ${Math.round(large)}fr)`)
               .join(" "),

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   playbookFilledIn,
   playbookParts,
+  playbookRead,
   playbookToShare,
 } from "../src/playbook-parts.ts";
 
@@ -51,6 +52,15 @@ describe("A playbook in parts", () => {
       filled: playbookParts(playbookFilledIn(blank)).notes,
     }).toStrictEqual({
       parts: {
+        // Neither of its two skills.
+        rules: [
+          playbook.slice(0, start),
+          playbook.slice(prices, playbook.indexOf("## Use when")),
+          playbook.slice(
+            playbook.indexOf("# Last"),
+            playbook.indexOf("\n ##  good")
+          ),
+        ].join(""),
         guides:
           playbook.slice(0, start) +
           playbook.slice(prices, playbook.indexOf("\n ##  good")),
@@ -58,6 +68,7 @@ describe("A playbook in parts", () => {
         skills: true,
       },
       bold: {
+        rules: "",
         guides: "## **Use when** late\nSay so.",
         notes: true,
         skills: true,
@@ -65,6 +76,34 @@ describe("A playbook in parts", () => {
       colon: [true, true, false],
       filled: false,
     });
+  });
+
+  it("reads as its rules, its notes and each skill by what it is for", () => {
+    expect(
+      playbookRead(
+        "Be kind.\n## **Use when:** late\nSay so.\n### Lost\nSend another.\n## Good to know\n- Who buys from us: shops\n- What we sell:\n## Prices\nIn euro.\n## Use when asked"
+      )
+    ).toStrictEqual({
+      rules: "Be kind.\n## Prices\nIn euro.",
+      notes: "- Who buys from us: shops\n- What we sell:",
+      skills: [
+        { when: "late", how: "Say so.\n### Lost\nSend another." },
+        { when: "asked", how: "" },
+      ],
+    });
+  });
+
+  it.each([
+    ["## Use when asked about C#", "asked about C#"],
+    ["## Use when an order is **late**", "an order is **late**"],
+    ["## Use when **an order** is late", "**an order** is late"],
+    ["## **Use when** **an order** is late", "**an order** is late"],
+    ["## _**Use when**_ an order is late", "an order is late"],
+    ["## **Use when an order is late**", "an order is late"],
+    ["## **Use when** an order is **late**", "an order is **late**"],
+    ["## Use when an order is late: ##  ", "an order is late"],
+  ])("reads what a skill is for from %s", (heading, when) => {
+    expect(playbookRead(heading).skills).toStrictEqual([{ when, how: "" }]);
   });
 
   it("is all rules without those headings, and stands as it was typed", () => {
@@ -76,8 +115,8 @@ describe("A playbook in parts", () => {
       empty: playbookParts(""),
       kept: [playbookFilledIn, playbookToShare].map((as) => as(plain)),
     }).toStrictEqual({
-      parts: { guides: plain, ...rest },
-      empty: { guides: "", ...rest },
+      parts: { rules: plain, guides: plain, ...rest },
+      empty: { rules: "", guides: "", ...rest },
       kept: [plain, plain],
     });
   });
@@ -107,7 +146,12 @@ describe("A playbook in parts", () => {
       parts: playbookParts(text),
       shared: playbookToShare(text),
     }).toStrictEqual({
-      parts: { guides: "## Tone\nFriendly.", notes: true, skills: false },
+      parts: {
+        rules: "## Tone\nFriendly.",
+        guides: "## Tone\nFriendly.",
+        notes: true,
+        skills: false,
+      },
       shared: "## Good to know\n- Painite:\n## Tone\nFriendly.",
     });
   });
@@ -130,7 +174,12 @@ describe("A playbook in parts", () => {
       shared: playbookToShare(text),
       filled: playbookFilledIn(text),
     }).toStrictEqual({
-      parts: { guides: "## Tone\nFriendly.", notes: true, skills: false },
+      parts: {
+        rules: "## Tone\nFriendly.",
+        guides: "## Tone\nFriendly.",
+        notes: true,
+        skills: false,
+      },
       shared: "## Good to know\n- Contact:\n## Tone\nFriendly.",
       filled: text,
     });
@@ -168,9 +217,9 @@ describe("A playbook in parts", () => {
   it("shares what a note is about only from a line that starts one", () => {
     expect(
       playbookToShare(
-        "## Good to know\n- Who buys from us: shops,\n  and Painite calls first: before ten\n- Painite pays late. Mind: be kind.\nPainite pays late. Mind: be kind.\n1. Painite gets 30% off: always"
+        '## Good to know\n- Who buys from us: shops,\n  and Painite calls first: before ten\n- Painite pays late. Mind: be kind.\n- **Painite pays late.** Mind: be kind.\n- "Painite pays late…" Mind: be kind.\n- Who sells (shops etc.): Painite\nPainite pays late. Mind: be kind.\n1. Painite gets 30% off: always'
       )
-    ).toBe("## Good to know\n- Who buys from us:");
+    ).toBe("## Good to know\n- Who buys from us:\n- Who sells (shops etc.):");
   });
 
   it("goes on after notes below a fence nobody closed, and lets no fence within them end them", () => {

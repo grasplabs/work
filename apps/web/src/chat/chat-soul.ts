@@ -4,8 +4,8 @@ import type { HeadDesign, Look } from "@grasp-os/souls/design";
 import { toast } from "@grasp-os/ui/components/toast";
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
@@ -24,15 +24,9 @@ import { usePending } from "./pending-question.ts";
 // first question makes (chat-starts.ts). The way there says whom it is with,
 // so the chat is that Soul's from the start, before core has said so.
 
-/** What was said while a Soul was made, before anything is asked in its chat (made-talk.tsx). */
-export interface Said {
-  by: "soul" | "stephen" | "you";
-  words: string;
-}
-
 declare module "@tanstack/react-router" {
   interface HistoryState {
-    chatWith?: { chatId: string; soul: Soul; said?: readonly Said[] };
+    chatWith?: { chatId: string; soul: Soul };
   }
 }
 
@@ -112,14 +106,6 @@ export const useSentTo = (chatId: string | undefined): Soul | undefined => {
   return sent?.chatId === chatId ? sent?.soul : undefined;
 };
 
-/** What was said in chat `chatId` as its Soul was made, where somebody comes from there. */
-export const useSaidBefore = (
-  chatId: string | undefined
-): readonly Said[] | undefined => {
-  const sent = useLocation({ select: ({ state }) => state.chatWith });
-  return sent?.chatId === chatId ? sent?.said : undefined;
-};
-
 /** Soul `id`, whom chat `chatId` is with, as it is now; none for a chat with none, or one gone. */
 export const useChatSoul = (
   chatId: string | undefined,
@@ -150,6 +136,12 @@ export const useChatSoul = (
   return loaded && id !== sent?.teammateId ? undefined : sent;
 };
 
+/** The page of chat `chatId` with `soul`, for a Link or a navigation: the chat is that Soul's from the start. */
+export const soulChatLink = (chatId: string, soul: Soul) => ({
+  ...chatLink(chatId),
+  state: { chatWith: { chatId, soul } },
+});
+
 /** Whether anyone can ask `soul` anything: it is awake, and somebody's. */
 export const canBeAsked = ({
   state,
@@ -158,24 +150,39 @@ export const canBeAsked = ({
   state === "active" && ownerId !== null;
 
 /**
- * Opens a chat with `soul`: the last one, or where there is none, or `fresh`,
- * a new one, which is the one the tab is still starting, if it is.
+ * Opens a chat with `soul`: the last one the person asked in, never one only
+ * their routine did; or where there is none, or `fresh`, a new one, which is
+ * the one the tab is still starting, if it is. With `replace` the page it is
+ * opened from isn't gone back to. None opens over another page the person
+ * went to meanwhile, nor over the one they asked last.
  */
 export const useChatWith = () => {
   const navigate = useNavigate();
+  const router = useRouter();
   const { busy, run } = useCoreAction();
-  const chatWith = async (soul: Soul, fresh = false): Promise<void> => {
+  const asked = useRef<Soul>(undefined);
+  const chatWith = async (
+    soul: Soul,
+    { fresh = false, replace = false } = {}
+  ): Promise<void> => {
     const about = { kind: "teammate", id: soul.teammateId } as const;
+    const { href } = router.state.location;
+    asked.current = soul;
     const had = fresh
       ? []
       : await run(
-          async (session) => await session.chats.listForSubject(about),
+          async (session) =>
+            await session.chats.listForSubject(about, { asked: true }),
           (reason) => {
             toast.error(reason);
           },
           { repeatable: true }
         );
-    if (had === undefined) {
+    if (
+      had === undefined ||
+      asked.current !== soul ||
+      router.state.location.href !== href
+    ) {
       return;
     }
     let chatId = had[0]?.id ?? startedWith(about.id);
@@ -183,10 +190,18 @@ export const useChatWith = () => {
       chatId = crypto.randomUUID();
       starting(chatId, { key: crypto.randomUUID(), title: soul.name, about });
     }
-    await navigate({
-      ...chatLink(chatId),
-      state: { chatWith: { chatId, soul } },
-    });
+    await navigate({ ...soulChatLink(chatId, soul), replace });
   };
   return { busy, chatWith };
+};
+
+/** What a press on a Soul in a list does: its chat; nothing of its own where it can't be asked anything. */
+export const useOpensChat = () => {
+  const { chatWith } = useChatWith();
+  return (soul: Soul): (() => void) | undefined =>
+    canBeAsked(soul)
+      ? () => {
+          void chatWith(soul);
+        }
+      : undefined;
 };

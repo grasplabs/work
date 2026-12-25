@@ -107,12 +107,14 @@ export const useWordBeat = (
       };
     }
     const gap = Math.min(BEAT, CATCH_UP / ends.length);
+    // Nothing waited before now, so a pause in the stream leaves no words to make up for. A slow
+    // frame does: the words that waited through it come with it.
+    const since = performance.now();
     return untilDone((now) => {
       if (now < next.current) {
         return false;
       }
-      // Nothing came for a while (or the tab was away): on from now, with no words to make up for.
-      const from = now - next.current > 3 * BEAT ? now : next.current;
+      const from = Math.min(now, Math.max(next.current, since));
       const count = Math.min(ends.length, Math.floor((now - from) / gap) + 1);
       next.current = from + count * gap;
       setAt(

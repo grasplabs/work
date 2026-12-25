@@ -47,6 +47,17 @@ interface Part {
   /** Its lines, without its heading. */
   lines: string[];
 }
+/** `lines`, and which of them stand in a block of code. */
+export const linesIn = (
+  lines: readonly string[]
+): { line: string; code: boolean }[] => {
+  let fence: string | null = null;
+  return lines.map((line) => {
+    const inside = fence !== null;
+    fence = nextFence(fence, line);
+    return { line, code: inside || fence !== null };
+  });
+};
 const partsIn = (playbook: string): Part[] => {
   let part: Part = { kind: "rules", heading: [], lines: [] };
   // How deep the heading of the notes or the skill is; 0 within the rules.
@@ -78,6 +89,9 @@ const partsIn = (playbook: string): Part[] => {
   }
   return parts;
 };
+/** What stands above the first notes or skill of `playbook`. */
+export const playbookOpening = (playbook: string): string =>
+  partsIn(playbook)[0]?.lines.join("\n") ?? "";
 /** Something it always knows. */
 interface PlaybookNote {
   /** What it is about; empty for a line that doesn't say. */
@@ -103,12 +117,16 @@ const noteOn = (line: string): PlaybookNote | undefined => {
 
 export const playbookParts = (playbook: string) => {
   const parts = partsIn(playbook);
-  return {
-    /** How it works, its rules and skills: all but its notes. */
-    guides: parts
-      .filter(({ kind }) => kind !== "notes")
+  const textOf = (...kinds: Part["kind"][]) =>
+    parts
+      .filter(({ kind }) => kinds.includes(kind))
       .flatMap(({ heading, lines }) => [...heading, ...lines])
-      .join("\n"),
+      .join("\n");
+  return {
+    /** What counts for every reply: neither its notes nor its skills. */
+    rules: textOf("rules"),
+    /** How it works, its rules and skills: all but its notes. */
+    guides: textOf("rules", "skill"),
     /** Whether it has any. */
     notes: parts.some(
       ({ kind, lines }) => kind === "notes" && lines.some(noteOn)
@@ -121,19 +139,15 @@ export const playbookParts = (playbook: string) => {
 const mapNotes = (
   lines: readonly string[],
   as: (line: string, note: PlaybookNote) => string | undefined
-): string[] => {
-  let fence: string | null = null;
-  return lines.flatMap((line) => {
-    const inside = fence !== null;
-    fence = nextFence(fence, line);
-    if (inside || fence !== null) {
+): string[] =>
+  linesIn(lines).flatMap(({ line, code }) => {
+    if (code) {
       const said = line.trim();
       return said === "" ? [line] : (as(line, { about: "", text: said }) ?? []);
     }
     const note = noteOn(line);
     return note === undefined ? [line] : (as(line, note) ?? []);
   });
-};
 
 /** `playbook` with each line of its notes as `as` has it, or without it; all else as it stands. */
 const withNotes = (
@@ -157,7 +171,50 @@ export const playbookFilledIn = (playbook: string): string =>
  */
 export const playbookToShare = (playbook: string): string =>
   withNotes(playbook, (line, { about }) =>
-    about === "" || !/^[-*]\s(?![^:]*[.!?]\s)/u.test(line)
+    about === "" ||
+    !/^[-*]\s(?![^:]*[.!?…。][^\p{L}\p{N}\s:]{0,4}\s)/u.test(line)
       ? undefined
       : line.slice(0, line.indexOf(":") + 1)
   );
+
+/** A skill's heading: what the skill is for, and the marks that may stand around all of it. */
+const skillHeading =
+  /^[\s#]*(?<mark>[*_]*)[\s*_]*use\s+when:?[*_]*[\s:]*(?<says>.*)$/isu;
+
+/** What a skill is for, by its heading, without the marks that close it: `## Use when it is late ##`. */
+const whenOf = (heading: string): string => {
+  const { mark = "", says = heading } =
+    skillHeading.exec(heading)?.groups ?? {};
+  const when = says.trimEnd().replace(/\s#+$/u, "").trimEnd();
+  return (
+    // Once: `**Use when** it is **late**` has marks of its own.
+    (
+      mark !== "" && when.endsWith(mark) && when.split(mark).length === 2
+        ? when.slice(0, -mark.length)
+        : when
+    ).replace(/:$/u, "")
+  );
+};
+
+/** `playbook` as its owner reads it: its rules, its notes, and each skill by what it is for. */
+export const playbookRead = (playbook: string) => {
+  const parts = partsIn(playbook);
+  const linesOf = (kind: Part["kind"]): string =>
+    parts
+      .filter((part) => part.kind === kind)
+      .flatMap(({ heading, lines }) =>
+        kind === "rules" ? [...heading, ...lines] : lines
+      )
+      .join("\n")
+      .trim();
+  return {
+    rules: linesOf("rules"),
+    notes: linesOf("notes"),
+    skills: parts
+      .filter(({ kind }) => kind === "skill")
+      .map(({ heading, lines }) => ({
+        when: whenOf(heading.join(" ")),
+        how: lines.join("\n").trim(),
+      })),
+  };
+};
