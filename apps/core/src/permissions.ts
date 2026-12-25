@@ -1204,8 +1204,8 @@ export const tellChat = async (
     return;
   }
   try {
-    // Again on a stub of its own should the object reset under the call: a
-    // second notice of the same decision tells the agent nothing new.
+    // Again on a stub of its own should the object reset under the call:
+    // the agent is told of a decision once, by its request.
     await callObject(async () => {
       // The page reads what waits again (`ChatSession.heldChanged`); the
       // agent hears the decision (`Workspace.connectionDecided`).
@@ -1213,7 +1213,7 @@ export const tellChat = async (
       await workspace(env, chat.workspaceId).connectionDecided(
         chat.chatId,
         permission.requestedBy,
-        { binding: permission.binding, decision }
+        { id: permission.id, binding: permission.binding, decision }
       );
     });
   } catch (error) {
@@ -1634,11 +1634,14 @@ export const grantedPermissions = async (
   authority: Authority,
   context?: WorkContext
 ): Promise<Permission[]> => {
-  await requireActivePerson(env, authority);
-  return await activePermissions(env, authority.subject, {
-    context,
-    onBehalfOf: authority.onBehalfOf,
-  });
+  const [active] = await Promise.all([
+    activePermissions(env, authority.subject, {
+      context,
+      onBehalfOf: authority.onBehalfOf,
+    }),
+    requireActivePerson(env, authority),
+  ]);
+  return active;
 };
 
 /**
@@ -1664,20 +1667,24 @@ export const authorize = async (
   permissionId: PermissionId,
   context?: WorkContext
 ): Promise<void> => {
-  await requireActivePerson(env, authority);
-  const allowing = await drizzle(env.DB)
-    .select({ id: permissions.id })
-    .from(permissions)
-    .where(
-      and(
-        allowingPermissionSql(authority.subject, object, action, {
-          context,
-          onBehalfOf: authority.onBehalfOf,
-        }),
-        eq(permissions.id, permissionId)
+  // Read together, as this runs on every call; someone who left is refused
+  // as such, whatever the permission says.
+  const [allowing] = await Promise.all([
+    drizzle(env.DB)
+      .select({ id: permissions.id })
+      .from(permissions)
+      .where(
+        and(
+          allowingPermissionSql(authority.subject, object, action, {
+            context,
+            onBehalfOf: authority.onBehalfOf,
+          }),
+          eq(permissions.id, permissionId)
+        )
       )
-    )
-    .get();
+      .get(),
+    requireActivePerson(env, authority),
+  ]);
   if (!allowing) {
     throw permissionErrors.create("permission.denied", { action });
   }

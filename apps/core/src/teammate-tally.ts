@@ -26,20 +26,26 @@ export const became = `case
   when d.body is null and d.failure is 'writing' then 'unwritten'
   when d.proof is null then 'unknown'
   when d.state='dismissed' then iif(json_extract(d.proof,'$.noReplyReason') is null,'unused','noAnswer')
-  when json_extract(d.mail,'$.state')='sent' then iif(json_extract(d.mail,'$.edited'),'changed','asWritten')
-  when d.copied_edited is not null then iif(d.copied_edited,'changed','asWritten')
-  else 'unknown' end`;
+  when json_extract(d.mail,'$.state') is not 'sent' and d.copied_edited is null then 'unknown'
+  when iif(json_extract(d.mail,'$.state')='sent',json_extract(d.mail,'$.edited'),d.copied_edited) then 'changed'
+  when exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.text')<>'' or json_extract(value,'$.by') is null) then 'askedAgain'
+  else 'asWritten' end`;
 
-/** What became of the drafts settled in the last `days`, of those `ofWorkflows` lets through. */
+/**
+ * What became of the drafts settled in the last `days`, of those
+ * `ofWorkflows` lets through; of all of them where `workflows` is null,
+ * for who reads no more than the numbers.
+ */
 export const tallyOf = (
   sql: SqlStorage,
-  workflows: string[],
+  workflows: string[] | null,
   days: number
 ): Tally => {
   const since = Date.now() - days * dayMs;
   const tally: Tally = {
     days,
     asWritten: 0,
+    askedAgain: 0,
     changed: 0,
     unused: 0,
     noAnswer: 0,
@@ -52,12 +58,28 @@ export const tallyOf = (
     n: number;
   }>(
     `select ${became} became,count(*) n from drafts d join messages m on m.id=d.message_id
-    where (d.settled_at is not null)=1 and d.updated_at>=? and d.settled_at>=? and ${ofWorkflows} group by 1`,
+    where (d.settled_at is not null)=1 and d.updated_at>=? and d.settled_at>=?${workflows === null ? "" : ` and ${ofWorkflows}`} group by 1`,
     since,
     since,
-    JSON.stringify(workflows)
+    ...(workflows === null ? [] : [JSON.stringify(workflows)])
   )) {
     tally[what] = n;
   }
   return tally;
 };
+
+/**
+ * Of the open drafts changed in the last `days`, how many were written and
+ * wait for somebody to use them, and how many couldn't be. One not written
+ * yet is neither, also while it waits days for the AI provider: the staff
+ * page says beside these numbers whether that answers.
+ */
+export const openOf = (sql: SqlStorage, days: number) =>
+  sql
+    .exec<{ waiting: number; stuck: number }>(
+      `select count(*) filter (where body is not null or (proof is not null and failure is not 'writing')) waiting,
+      count(*) filter (where body is null and failure='writing') stuck
+      from drafts where (settled_at is not null)=0 and updated_at>=?`,
+      Date.now() - days * dayMs
+    )
+    .one();

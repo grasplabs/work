@@ -3,7 +3,6 @@ import {
   brainConnectionIdSchema,
   connectionAudienceSchema,
   connectionErrors,
-  connectionOwnersMax,
 } from "@grasp-os/shared/connect";
 import type {
   ConnectionAudience,
@@ -25,6 +24,8 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
+import { teamsOf } from "./auth/identity.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import {
   brainSyncSources,
   connectionAudiences,
@@ -115,6 +116,28 @@ export const audiencesRead = (db: DrizzleD1Database) =>
     .orderBy(connectionAudiences.connectionId);
 
 /**
+ * The shared connections whose audience holds `personId` now: everyone,
+ * or a team they are in. One read of the audiences, as the Brain reads
+ * them (`audiencesRead`: none of a connection being erased or closed), and
+ * one of their teams.
+ */
+export const sharedFor = async (
+  env: Env,
+  personId: string
+): Promise<ReadonlySet<string>> => {
+  const [audiences, memberTeams] = await Promise.all([
+    audiencesRead(drizzle(env.DB)),
+    teamsOf(env, personId),
+  ]);
+  const theirs = new Set(memberTeams.map(({ id }) => id));
+  return new Set(
+    audiences.flatMap(({ connectionId, teamId }) =>
+      teamId === null || theirs.has(teamId) ? [connectionId] : []
+    )
+  );
+};
+
+/**
  * Of `audiences`, those of a connection connect holds as active now, read
  * from connect at each read (GRA-2227). One the provider revoked, which
  * connect marks as needing someone to sign in again (`needs_reauth`),
@@ -128,19 +151,12 @@ export const activeAudiences = async <Row extends AudienceRow>(
   env: Pick<Env, "CONNECT">,
   audiences: readonly Row[]
 ): Promise<Row[]> => {
-  const pages: string[][] = [];
-  for (let start = 0; start < audiences.length; start += connectionOwnersMax) {
-    pages.push(
-      audiences
-        .slice(start, start + connectionOwnersMax)
-        .map(({ connectionId }) => connectionId)
-    );
-  }
-  const owners = await Promise.all(
-    pages.map(async (page) => await env.CONNECT.connectionOwners(page))
+  const access = await connectionAccessOf(
+    env,
+    audiences.map(({ connectionId }) => connectionId)
   );
   const active = new Set(
-    owners.flat().flatMap(({ id, status }) => (status === "active" ? [id] : []))
+    access.flatMap(({ id, status }) => (status === "active" ? [id] : []))
   );
   return audiences.filter(({ connectionId }) => active.has(connectionId));
 };
@@ -370,7 +386,7 @@ const requireOpenable = async (
   teamId: string | null
 ): Promise<void> => {
   const [[owner], team] = await Promise.all([
-    env.CONNECT.connectionOwners([connectionId]),
+    connectionAccessOf(env, [connectionId]),
     teamId === null
       ? undefined
       : db

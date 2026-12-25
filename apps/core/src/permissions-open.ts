@@ -1,5 +1,4 @@
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
-import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ConnectionLabel, Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
@@ -13,96 +12,22 @@ import { connectionOwnersOf } from "./connection-owners.ts";
 import { workflowResources } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { listPermissions } from "./permissions.ts";
-import {
-  requireTriggerManager,
-  triggerSummaries,
-} from "./trigger-resources.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
+import { managedTriggers, triggerSummaries } from "./trigger-resources.ts";
+import { workflowRoles } from "./workflow-resources.ts";
 
 // The permissions a person may see: the one filter every reader of them
 // goes by (the permissions API, a version's review), so none shows more
 // than another.
-
-/** Whether `check` lets `by` in: an expected refusal means it doesn't. */
-const lets = async (check: () => Promise<unknown>): Promise<boolean> => {
-  try {
-    await check();
-    return true;
-  } catch (error) {
-    if (isExpectedError(error)) {
-      return false;
-    }
-    throw error;
-  }
-};
-
-/** Each resource's answer, by its kind and ID, for one listing. */
-type Answers = Map<string, Promise<boolean>>;
-
-/**
- * Whether `by` may see the independent resources `permission` names (its
- * workflow or trigger subject; its workflow object): an admin sees
- * every one; anyone else those they have a role in or manage, each as its
- * own registry decides it. Each resource is asked once per listing
- * (`answers`), however many of its permissions are listed, revoked ones
- * included.
- */
-const resourcesOpen = async (
-  env: Env,
-  by: Member,
-  { subject, object }: Permission,
-  answers: Answers
-): Promise<boolean> => {
-  if (isAdmin(by.role)) {
-    return true;
-  }
-  const asked = async (
-    key: string,
-    check: () => Promise<unknown>
-  ): Promise<boolean> => {
-    let answer = answers.get(key);
-    if (answer === undefined) {
-      answer = lets(check);
-      answers.set(key, answer);
-    }
-    return await answer;
-  };
-  const checks: Promise<boolean>[] = [];
-  if (subject.type === "workflow") {
-    checks.push(
-      asked(
-        `workflow:${subject.workflowId}`,
-        async () =>
-          await requireWorkflowRole(env, by, subject.workflowId, "user")
-      )
-    );
-  }
-  if (subject.type === "trigger") {
-    checks.push(
-      asked(
-        `trigger:${subject.triggerId}`,
-        async () => await requireTriggerManager(env, by, subject.triggerId)
-      )
-    );
-  }
-  if (object.type === "workflow") {
-    checks.push(
-      asked(
-        `workflow:${object.workflowId}`,
-        async () =>
-          await requireWorkflowRole(env, by, object.workflowId, "user")
-      )
-    );
-  }
-  const open = await Promise.all(checks);
-  return open.every(Boolean);
-};
 
 /** The independent workflows `permission` names: its subject, its object. */
 const workflowsOf = ({ subject, object }: Permission): string[] => [
   ...(subject.type === "workflow" ? [subject.workflowId] : []),
   ...(object.type === "workflow" ? [object.workflowId] : []),
 ];
+
+/** The trigger `permission` names: its subject. */
+const triggersOf = ({ subject }: Permission): string[] =>
+  subject.type === "trigger" ? [subject.triggerId] : [];
 
 /** The agent `permission` names: its subject. */
 const agentsOf = ({ subject }: Permission): string[] =>
@@ -190,7 +115,8 @@ const labelOf = (
  * (`appsFoundBy`) and may open now: one that read what they can't read
  * (`app.unreadable`) shows none of its permissions either. Each App named
  * is checked once. One naming an independent workflow or trigger
- * only if they have a role in it or manage it (`resourcesOpen`). One a
+ * only if they have a role in it (`workflowRoles`) or manage it
+ * (`managedTriggers`), read once for all of them. One a
  * live trigger holds carries what the trigger is (`trigger`), one
  * naming a workflow that workflow's name (`workflowNames`), one an agent
  * holds that agent's name as `by` may know it (`agentNames`), and one
@@ -220,27 +146,28 @@ export const permissionsOpenTo = async (
   const readable = await appsReadableBy(env, by, [...new Set(named)], {
     managing: true,
   });
-  const open: Permission[] = [];
-  const answers: Answers = new Map();
-  for (const permission of listed) {
+  // The independent resources a permission names (its workflow or trigger
+  // subject, its workflow object): an admin sees every one, revoked ones'
+  // and deleted ones' too; anyone else those they have a role in or manage.
+  const [roles, managed] = isAdmin(by.role)
+    ? [undefined, undefined]
+    : await Promise.all([
+        workflowRoles(env, by, listed.flatMap(workflowsOf)),
+        managedTriggers(env, by, listed.flatMap(triggersOf)),
+      ]);
+  const open = listed.filter((permission) => {
     const { subject: of, object } = permission;
-    const appsOpen =
+    return (
       (of.type !== "app" || readable.has(of.appId)) &&
-      (object.type !== "app" || readable.has(object.appId));
-    if (
-      appsOpen &&
-      // oxlint-disable-next-line no-await-in-loop -- each listed permission's own resources
-      (await resourcesOpen(env, by, permission, answers))
-    ) {
-      open.push(permission);
-    }
-  }
+      (object.type !== "app" || readable.has(object.appId)) &&
+      workflowsOf(permission).every((id) => roles?.has(id) ?? true) &&
+      triggersOf(permission).every((id) => managed?.has(id) ?? true)
+    );
+  });
   const [triggers, workflowNames, agentNames] = await Promise.all([
     triggerSummaries(
       env,
-      open.flatMap(({ subject: of }) =>
-        of.type === "trigger" ? [of.triggerId] : []
-      )
+      open.flatMap((permission) => triggersOf(permission))
     ),
     namesOfWorkflows(
       env,

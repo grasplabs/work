@@ -35,15 +35,15 @@ name: Deploy platform
 
 on:
   # CI calls it for staging on every push to main. The job reads the
-  # stage's OP_SERVICE_ACCOUNT_TOKEN from its own GitHub environment, so
-  # the caller passes no secrets.
+  # stage's OP_SERVICE_ACCOUNT_TOKEN from its own GitHub environment, which
+  # a called workflow gets only while its caller says `secrets: inherit`.
   workflow_call:
     inputs:
       stage:
         type: string
         required: true
     outputs:
-      # "true" when the run's commit was still main's head as the platform
+      # "true" when staging was given no newer commit as the platform
       # deployed (deploy-platform, below): CI publishes the commit's
       # release only then.
       current:
@@ -112,47 +112,48 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      deployments: read
     environment: ${{ inputs.stage }}
     outputs:
       current: ${{ steps.head.outputs.current }}
     env:
       STAGE: ${{ inputs.stage }}
     steps:
-      # From CI (a push to main): deploys only main's head. A push that
-      # main has moved past, whether a newer push landed while it waited for
-      # its turn or it is a rerun of an older one, deploys nothing, and CI
-      # publishes nothing for it either (the `current` output): deploying it
-      # would roll the platform back under newer releases, and publishing it
-      # would let the old deployer roll out a release without its platform.
-      # The newer push deploys and publishes everything, since a release is
-      # a build of all of main. Main's head, not "not older than what's
-      # deployed": the newest push deploys anyway, and nothing records
-      # what's deployed. Asked once the job holds its stage's group
-      # (concurrency, above), so a newer push's deploy goes after this
-      # one's. Its `current` gates every step after it, and CI's publish:
-      # one main has moved past writes nothing and ends green. A run by
-      # hand deploys whatever commit of main it was started on, on purpose.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # From CI (a push to main): deploys only while staging was given no
+      # newer commit (scripts/newest-on-staging.sh). A re-run of an older
+      # push deploys nothing, and CI publishes nothing for it either (the
+      # `current` output): deploying it would roll the platform back under
+      # newer releases, and publishing it would let the old deployer roll
+      # out a release without its platform. Not "only main's head": pushes
+      # run one at a time, so in a busy hour main has moved past each by
+      # now, and nothing would come out until it is quiet. Asked once the
+      # job holds its stage's group (concurrency, above), so a newer push's
+      # deploy goes after this one's. Its `current` gates every step after
+      # it, and CI's publish: one that isn't writes nothing and ends green.
+      # A run by hand deploys whatever commit of main it was started on, on
+      # purpose.
       - id: head
-        name: Check the commit is still main's head
+        name: Check staging was given no newer commit
         run: |
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" != push ]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          head=$(bash scripts/newest-on-staging.sh)
           if [ "$head" = "$GITHUB_SHA" ]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Not deploying $GITHUB_SHA: main's head is $head now, which deploys the platform itself"
+            echo "::notice::Not deploying $GITHUB_SHA: staging was given $head, which is newer"
             echo "current=false" >> "$GITHUB_OUTPUT"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
-      - if: steps.head.outputs.current == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       # Node.js and node_modules, with no install script run.
       - if: steps.head.outputs.current == 'true'
         uses: ./.github/actions/setup

@@ -8,7 +8,7 @@ import { scryptSync } from "node:crypto";
 import { storeSecretName } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 
-import { parseJsonc } from "./jsonc.ts";
+import { field, parseJsonc } from "./jsonc.ts";
 import { optionalSecrets } from "./optional-secrets.ts";
 
 /** A secret a Worker binds: its binding name, as 1Password keeps it, and its store name. */
@@ -16,12 +16,6 @@ export interface SecretBinding {
   binding: string;
   storeName: string;
 }
-
-/** `value[key]` when value is an object, else undefined. */
-const field = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null
-    ? Reflect.get(value, key)
-    : undefined;
 
 /**
  * Every secret the configs `texts` (each Worker's wrangler.jsonc) bind in

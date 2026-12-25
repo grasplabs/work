@@ -4,8 +4,15 @@ import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { accounts, members, users } from "../db/core/schema.ts";
+import {
+  accounts,
+  members,
+  teamMembers,
+  teams,
+  users,
+} from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import type { MemberColumns } from "../sharing.ts";
 import { staffAccessOnSql } from "../staff-access.ts";
 import { providerIds, signInConfig } from "./config.ts";
 
@@ -161,6 +168,36 @@ export const activeMember = (
   return sql`EXISTS (SELECT 1 FROM (SELECT ${userId} AS user_id) AS acting
     WHERE ${memberMayAct(acting, withRoles)} OR ${staffNow(env, acting)})`;
 };
+
+/**
+ * That a member row of something shared (sharing.ts) is `userId`'s as the
+ * statement runs: their own, or a team's they are in then, whatever teams
+ * their session said.
+ */
+export const rowsOfNow = (columns: MemberColumns, userId: string): SQL =>
+  sql`((${columns.memberType} = 'person' AND ${columns.memberId} = ${userId})
+    OR (${columns.memberType} = 'team' AND ${columns.memberId} IN (
+      SELECT ${teamMembers.teamId} FROM ${teamMembers}
+      INNER JOIN ${teams} ON ${teams.id} = ${teamMembers.teamId}
+      WHERE ${teamMembers.userId} = ${userId}
+        AND ${teams.organizationId} = ${organizationId})))`;
+
+/**
+ * That `userId` builds something shared as the statement runs, as SQL: an
+ * admin of the organization, or someone whose role there builds and who
+ * owns it (`owns`) or is shared with as a builder (`shared`, whose rows
+ * are theirs by `rowsOfNow`). The one rule for Apps (app-access.ts,
+ * `stillBuiltBy`) and workflows (workflow-roles.ts,
+ * `stillBuildsWorkflow`): role, teams and shares all read by the write it
+ * guards, so any of them lost since the caller was let in stops it.
+ */
+export const buildsNow = (
+  env: Pick<Env, "SIGN_IN">,
+  userId: string,
+  { owns, shared }: { owns: SQL; shared: SQL }
+): SQL =>
+  sql`(${activeMember(env, userId, ["admin"])}
+    OR (${memberMayAct(userId, ["builder"])} AND (${owns} OR ${shared})))`;
 
 /**
  * That `userId` is a member an admin hasn't removed, whether or not they
