@@ -181,6 +181,23 @@ export const playbookVersions = sqliteTable(
     check("playbook_versions_valid_0", sql`version>0`),
   ]
 );
+/** What whoever checks its replies had the Soul keep about one person (teammate.ts `tell`). */
+export const facts = sqliteTable(
+  "facts",
+  {
+    id: text("id").primaryKey(),
+    // The one address it is about, and the colleague whose that is.
+    contactHash: text("contact_hash").notNull(),
+    aboutId: text("about_id"),
+    // Who said so.
+    personId: text("person_id").notNull(),
+    body: text("body").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("facts_contact_hash_created_at_idx").on(t.contactHash, t.createdAt),
+  ]
+);
 export const erasureCleanup = sqliteTable(
   "erasure_cleanup",
   {

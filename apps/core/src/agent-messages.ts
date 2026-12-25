@@ -42,6 +42,8 @@ export const answerBeforeName = "answerBefore" satisfies DedicatedToolName;
 
 /** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts). */
 export const askSoulName = "askSoul" satisfies DedicatedToolName;
+/** The tool by which a Soul proposes what to keep for its replies (chat-teammate-notes.ts). */
+export const proposeNoteName = "proposeNote" satisfies DedicatedToolName;
 
 /**
  * The tool by which a turn in Plan mode writes its plan of a change to an
@@ -62,6 +64,9 @@ export const writeDocumentName = "writeDocument";
  * call as a card with a yes, never as a line.
  */
 export const proposeSoulName = "proposeSoul";
+
+/** Has a Soul answer a mail pasted in its chat (chat-teammate-tools.ts). */
+export const teammateWriteName = "teammateWrite" satisfies DedicatedToolName;
 
 const dedicatedNames: ReadonlySet<string> = new Set(dedicatedToolNames);
 

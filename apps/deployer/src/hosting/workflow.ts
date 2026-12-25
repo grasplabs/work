@@ -175,7 +175,7 @@ export const startAttempt = async (
     await provisionAttempts(env).create({ id: runId, params: { clientId } });
   } catch (error) {
     // Nothing runs for it: the client is free for the next start.
-    await releaseRun(db, clientId, runId);
+    await releaseRun(db, { clientId, runId });
     throw error;
   }
   return runId;

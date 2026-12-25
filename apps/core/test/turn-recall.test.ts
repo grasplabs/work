@@ -5003,6 +5003,53 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     expect(answer).toContain("record:");
   });
 
+  it("gives code passages alone, and names searchBrain for the memory code didn't get", async () => {
+    const question = word();
+    const fact = `${question} can give notice until 30 November.`;
+    await remembered("company", fact);
+    const chat = await recallingChat(
+      codeStep(
+        `return await tools.brainRecall(${JSON.stringify({ question, budget: { tokens: 800 } })});`
+      ),
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    await chat.ask("Who should I call today?");
+
+    const [first, afterCode, afterSearch] = chat.provider.requests.map(
+      ({ body }) => JSON.stringify(body)
+    );
+    const [fromCode] = await codeResults(chat.stub, chat.chat.id);
+    expect(first).toContain("Passages only, never memories");
+    expect(returnedOf(fromCode?.text)).toMatchObject({ notFound: [question] });
+    expect(afterCode).not.toContain(fact);
+    expect(afterSearch).toContain(fact);
+  });
+
+  it("leaves a document only its person may read out of code's passages, which searchBrain finds", async () => {
+    const question = word();
+    const chat = await recallingChat(
+      codeStep(
+        `return await tools.brainRecall(${JSON.stringify({ question, budget: { tokens: 800 } })});`
+      ),
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    const text = `${question} closes in the second week of June.`;
+    await added(text, owner(chat.personId));
+    await chat.ask("Who should I call today?");
+    const [, afterCode, afterSearch] = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
+    const [fromCode] = await codeResults(chat.stub, chat.chat.id);
+    expect(returnedOf(fromCode?.text)).toMatchObject({
+      items: [],
+      notFound: [question],
+    });
+    expect(afterCode).not.toContain(text);
+    expect(afterSearch).toContain(text);
+  });
+
   it("leaves incidental team memories for explicit search while keeping company and personal answers", async () => {
     const question = "Which Amsterdam weather forecast?";
     const chat = await recallingChat(

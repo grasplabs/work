@@ -7,6 +7,7 @@
  * overview and activity count runs by the day they started.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { z } from "zod";
 
@@ -74,7 +75,7 @@ const isWeekend = (time: number): boolean => {
   return day === 0 || day === 6;
 };
 
-/** Seven in the morning, Amsterdam time (UTC in winter, near enough). */
+/** Seven in the morning in Amsterdam, six in winter. */
 const scheduleHourUtc = 5;
 
 /**
@@ -167,13 +168,6 @@ const eachLimited = async <T>(
   await Promise.all(Array.from({ length: limit }, worker));
 };
 
-const wait = async (ms: number): Promise<void> => {
-  // oxlint-disable-next-line promise/avoid-new -- setTimeout has no promise form here
-  await new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-};
-
 const ended = (status: string): boolean =>
   ["completed", "failed", "cancelled"].includes(status);
 
@@ -209,7 +203,7 @@ const settled = async (db: DatabaseSync, runs: readonly Started[]) => {
       );
     }
     // oxlint-disable-next-line no-await-in-loop -- polling core's record
-    await wait(pollMs);
+    await sleep(pollMs);
   }
 };
 

@@ -14,8 +14,8 @@ import { conversation } from "./durable-objects.ts";
 // call, which of the input's addresses (the runtime's `webAddressesIn`)
 // the chat's person typed in the chat: nothing the chat read can be in an
 // address they wrote before it read it. Only what they wrote counts
-// (ChatTranscript `said`), never what the model or a tool wrote, nor what
-// they quote of it, or of a mail or a card: lines that start with `>`, as
+// (ChatTranscript `typedAddresses`), never what the model or a tool wrote,
+// nor what they quote of it, or of a mail or a card: lines that start with `>`, as
 // the web app writes a quote (its quote.ts), which end at `\n` alone. An address
 // counts as typed when the whole value is the same but for an `http://`
 // or `https://` before it and one `/` after it, names a host, and stands
@@ -67,18 +67,16 @@ export const typedKeysOf = (said: string): Set<string> => {
 };
 
 /**
- * Of `addresses`, those the person typed in `said`, their own words in a
- * chat: each names a host and is one of `said`'s addresses by its key.
+ * Of `addresses`, those the person typed, by the keys of what they typed:
+ * each names a host and has one of the keys `typed`.
  */
 export const typedOf = (
-  said: string,
+  typed: ReadonlySet<string>,
   addresses: readonly string[]
-): string[] => {
-  const typed = typedKeysOf(said);
-  return addresses.filter(
+): string[] =>
+  addresses.filter(
     (address) => hostOf(address) !== "" && typed.has(addressKey(address))
   );
-};
 
 /** A run of the characters an address is written in, brackets left out (RFC 3986 §2). */
 const addressRun = /[^\s<>[\]{}"`\\^|]+/gu;

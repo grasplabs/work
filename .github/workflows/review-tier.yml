@@ -23,25 +23,33 @@ permissions:
   issues: write
   pull-requests: write
 
+# An edit that keeps the base branch (a title, a description) labels
+# nothing, so it gets a group of its own: in the shared one it would cancel
+# the run of the push before it.
 concurrency:
-  group: review-tier-${{ github.event.pull_request.number }}
+  group: review-tier-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base.ref.from && '-text' || '' }}
   cancel-in-progress: true
 
 jobs:
   label:
     name: review tier
+    if: github.event.action != 'edited' || github.event.changes.base.ref.from
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Node.js and node_modules for the classifier (zod), from the registry
-      # with no install script run and not from main's cache: the job can
-      # write the pull request's labels.
-      - uses: ./.github/actions/setup
+          sparse-checkout: |
+            .node-version
+            scripts/review-tier.ts
+          sparse-checkout-cone-mode: false
+      # Node.js alone: the job can write the pull request's labels, so it
+      # runs no package.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          secrets: true
+          node-version-file: .node-version
+          package-manager-cache: false
       - name: Label the pull request
         # pipefail: a failed listing fails the step, never labels a PR Low.
         shell: bash
