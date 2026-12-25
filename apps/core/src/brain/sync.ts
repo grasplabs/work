@@ -1576,7 +1576,9 @@ const bringBack = async (
 /**
  * Erases every item of the listing that just ended (`source.listing`)
  * that it didn't name: a relist names no "gone" for what went away while
- * the cursor was lost. A page of rows at a time, until none is left.
+ * the cursor was lost. A page of rows at a time, until none is left, in
+ * no order: ordered by item, SQLite reads the feed's every place in that
+ * order instead of this one's rows (`brain_sync_items_place_idx`).
  */
 const sweep = async (applying: Applying): Promise<void> => {
   const { db, budget, source } = applying;
@@ -1595,7 +1597,6 @@ const sweep = async (applying: Applying): Promise<void> => {
           lt(brainSyncItems.listing, source.listing)
         )
       )
-      .orderBy(asc(brainSyncItems.itemId))
       .limit(erasedPerPage);
     if (left.length === 0) {
       return;

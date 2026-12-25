@@ -52,6 +52,7 @@ import {
 } from "./brain-sync-world.ts";
 import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
+import { rowsReadBy } from "./query-plans.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
 mockIdpWith(idp);
@@ -782,6 +783,34 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
           { feed, added: 0, changed: 0, removed: 1, skipped: 0 },
         ],
       });
+    }
+  );
+
+  it(
+    "looks for what a library's first whole listing left out in that library alone, however much the others hold",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, plan, notes } = library;
+      const others = 2000;
+      await env.DB.prepare(
+        "INSERT INTO brain_sync_items (connection_id, feed, item_id, place, key, generation, store, listing) SELECT ?1, ?2, 'a' || value, 'another library', 'a' || value, 1, 'shared', 1 FROM json_each(?3)"
+      )
+        .bind(
+          connectionId,
+          feed,
+          JSON.stringify(Array.from({ length: others }, (_, at) => at))
+        )
+        .run();
+      const rows = await rowsReadBy(async () => {
+        await settle(connectionId);
+      }, /^select .*"brain_sync_items"."listing" < \?/u);
+
+      await expect(foundBy(library, { plan, notes })).resolves.toStrictEqual({
+        plan: true,
+        notes: true,
+      });
+      expect(rows).toBeLessThan(others / 4);
     }
   );
 });
