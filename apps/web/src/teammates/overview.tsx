@@ -106,10 +106,11 @@ const Ready = ({
     >
       <QuietRows>
         {items.slice(0, SOME).map(({ id, at, draft }) => {
-          const { name, subject, contact, failure, delivery } = draft;
-          // How it stands comes before who copied it once it was to be sent.
+          const { name, subject, contact, failure, delivery, asks } = draft;
+          // How it stands comes before who copied it once it was to be sent, and
+          // what it still needs before whom it is for.
           const stood =
-            failure === null && delivery === undefined
+            failure === null && delivery === undefined && asks === undefined
               ? undefined
               : stands(draft).words;
           const forWhom = contact === null ? "" : t`For ${contact}`;

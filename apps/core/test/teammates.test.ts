@@ -3917,7 +3917,9 @@ describe("Desk review", () => {
       // Its playbook answers this one, which no index stands for.
       { ask: "Whom to write to", sources: [], open: false },
       { ask: `Colours${unseen} in stock`, sources: [], open: true },
-      { ask: "Delivery to an island\r\n", sources: [], open: true },
+      { ask: "Delivery to an island; by boat\r\n", sources: [], open: true },
+      // Said twice, it is one thing to answer.
+      { ask: "Colours in stock", sources: [], open: true },
     ];
     const provider = await fakeProviderFor(
       ["anthropic/claude-sonnet-5-5"],
@@ -3944,18 +3946,38 @@ describe("Desk review", () => {
       key: crypto.randomUUID(),
     });
     const draft = { ...key, draftId: draftId ?? "" };
+    const asked = async () => {
+      const { items } = await api.threads(key);
+      const home = await owner.api.waiting.list();
+      return [
+        ...items,
+        ...home.items.flatMap((item) =>
+          item.kind === "teammateDraft" ? [item.draft] : []
+        ),
+      ].map((item) => item.asks);
+    };
     const written = await reviewed(api, draft);
+    const open = await asked();
     await api.redraft({ ...draft, revision: written.revision });
     const unneeded = await reviewed(api, draft);
+    const none = await asked();
     const sent = z
       .object({ system: z.unknown(), messages: z.array(z.unknown()) })
       .parse(provider.requests[0]?.body);
     const system = JSON.stringify(sent.system);
 
     // Sonnet 5.5 takes its effort from a message of its own, after the rest.
-    expect({ written, unneeded, last: sent.messages.at(-1) }).toMatchObject({
+    expect({
+      written,
+      open,
+      unneeded,
+      none,
+      last: sent.messages.at(-1),
+    }).toMatchObject({
+      open: [2, 2],
+      none: [undefined, undefined],
       written: {
-        missing: "Colours in stock; Delivery to an island",
+        missing: "Colours in stock; Delivery to an island, by boat",
         reasons: ["missing", "outside"],
         sources: [{ cited: false }, { cited: true }],
       },

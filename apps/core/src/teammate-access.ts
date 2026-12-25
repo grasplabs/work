@@ -484,6 +484,9 @@ export const mayAllRead = async (
   }
   return not.every(({ unchecked }) => unchecked) ? "unavailable" : "changed";
 };
+/** How many things a draft to check still needs from who checks it, where any. */
+export const asksOf = ({ state, asks }: { state: string; asks: number }) =>
+  state === "review" && asks > 0 ? { asks } : {};
 /** Who copied it last, as a card shows it. */
 export const copyOf = (
   draft: {

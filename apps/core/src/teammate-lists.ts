@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { teammateObject } from "./durable-objects.ts";
 import {
+  asksOf,
   copyOf,
   digest,
   face,
@@ -161,6 +162,7 @@ export const waitingDrafts = async (
             variant: row.variant,
             state,
             ...(draft.waiting ? { waiting: true as const } : {}),
+            ...asksOf(draft),
             revision: draft.revision,
             failure: draft.failure,
           },

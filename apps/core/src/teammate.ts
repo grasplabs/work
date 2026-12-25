@@ -43,6 +43,7 @@ import { ObjectOutbox } from "./object-outbox.ts";
 import {
   checkAddresses,
   changeProfile,
+  asksOf,
   copyOf,
   edgesOf,
   eligible,
@@ -335,7 +336,10 @@ const joined = `t.contact,t.contact_hash,t.subject,${audience},t.person_id parti
 // Never the request's files, up to 512 KB of text: who shows or writes from
 // them reads them (`#files`).
 const fields = `select d.*,m.suggest_times,m.body task,(select value->>'text' from json_each(m.files) where value->>'note') note,${joined}`;
-const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit','$.signature') mail,d.mail_due,d.decided_by,json_extract(d.proof,'$.reader') reader,${became} became,${joined}`;
+/** How many things the writer still needs (`missingIn`). */
+const asksIn =
+  "coalesce(length(json_extract(d.proof,'$.missing'))-length(replace(json_extract(d.proof,'$.missing'),';',''))+1,0)";
+const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit','$.signature') mail,d.mail_due,d.decided_by,json_extract(d.proof,'$.reader') reader,${asksIn} asks,${became} became,${joined}`;
 /**
  * That the address, subject and request of a `summary` hold each word of a
  * JSON list between them, wherever each stands: "Jan Smit" is in
@@ -363,7 +367,12 @@ export type Summary = Parties &
     | "thread_id"
     | "updated_at"
     | "workflow"
-  > & { became: Became | null; waiting: boolean; written: number };
+  > & {
+    asks: number;
+    became: Became | null;
+    waiting: boolean;
+    written: number;
+  };
 type SummaryRow = Omit<Summary, "waiting"> &
   Record<string, SqlStorageValue> & { queued: number; reader: string | null };
 /** What became of `row`, once anyone whose work it rests on is `gone`. */
@@ -1701,6 +1710,7 @@ export class Teammate extends CoreObject {
         item: {
           state: row.state,
           ...(this.#waiting(row) ? { waiting: true as const } : {}),
+          ...asksOf(row),
           failure: row.failure,
           requester: personIn(people, row.author),
           copied: copyOf(row, people),

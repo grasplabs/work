@@ -822,6 +822,16 @@ describe("Home", () => {
     );
   });
 
+  it("says at a Soul's reply how much it still needs from the person", async () => {
+    const waiting = replyOfAda();
+    await openHome({
+      items: [{ ...waiting, draft: { ...waiting.draft, asks: 2 } }],
+    });
+    expect(document.querySelector("[data-home-row]")?.textContent).toContain(
+      "Needs 2 things"
+    );
+  });
+
   it("keeps a Soul's reply on its way out in place, though Home lists it no more, until its card says it was sent", async () => {
     vi.useFakeTimers({ toFake: [...faked] });
     vi.setSystemTime(at);
