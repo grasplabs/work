@@ -434,7 +434,8 @@ const searchBrainCapability = defineCapability({
     question: str({
       minLength: 1,
       maxLength: brainQuestionMaxLength,
-      description: "The question, in words.",
+      description:
+        "The few words that name the subject, never the whole question.",
     }),
   }),
   returns: searchAnswer,

@@ -15,7 +15,6 @@ import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
 import { layout, prose, surface } from "../home/home-mail-styles.ts";
 import { mailTime } from "../home/home-mail-words.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
-import { SoulHead } from "../souls/soul-head.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Checking } from "./checking.tsx";
@@ -80,7 +79,6 @@ export const Writing = ({
   const waits = why !== "";
   return (
     <div {...stylex.props(layout.edge, styles.writing)}>
-      <SoulHead look={writer.look} mood={waits ? "watching" : "working"} />
       <output {...stylex.props(look.stack, look.small, look.grow)}>
         {waits ? why : <Shimmer>{t`${name} is writing…`}</Shimmer>}
         <span {...stylex.props(look.tiny, look.muted)}>
@@ -270,8 +268,10 @@ const Was = ({
   const mine = wordsSettled(card, [kept, settled]);
   // What they copied stands here as the reply already.
   const own = mine?.text === said.text ? undefined : mine;
-  const { body, copied, copiedEdited, delivery, edit } = card;
-  const text = body === null ? "" : wholeOf(said);
+  const { body, copied, copiedEdited, delivery, edit, signature = "" } = card;
+  // With what its mailbox put under it.
+  const text =
+    body === null ? "" : wholeOf({ text: wholeOf(said), fixed: signature });
   // Of what went out from here, only words that were erased aren't what stands here.
   const isTheirs =
     edit === undefined &&

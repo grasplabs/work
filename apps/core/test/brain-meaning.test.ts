@@ -352,7 +352,7 @@ describe("recall by meaning, through core", () => {
     }
   );
 
-  it("answers by words while the model's files are missing, asking the question embedder once and warning of no recall, and by meaning once they are back", async () => {
+  it("answers by words while the model's files are missing, asking the question embedder once and saying once that they are, and by meaning once they are back", async () => {
     // The question embedder fails as one does without the files, and the
     // files are gone from the bucket, as on a stack started without them.
     await questions().breakAs("crash");
@@ -388,7 +388,16 @@ describe("recall by meaning, through core", () => {
         [{ text: dutch, found: "words" }],
         [{ text: dutch, found: "words" }],
       ],
-      warned: [[], []],
+      warned: [
+        [
+          {
+            event: "embed.model_files_missing",
+            model: shippedModel.name,
+            from: "bucket",
+          },
+        ],
+        [],
+      ],
       asked: [1, 0],
       without: 2,
       back: ["meaning"],
