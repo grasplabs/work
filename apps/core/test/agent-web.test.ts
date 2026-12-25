@@ -819,6 +819,36 @@ describe("web search in a personal chat", () => {
     }
   });
 
+  it("tells the model when a result has no known date, and the person's sources leave it out", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(
+      userId,
+      toolStep("webSearch", { queries: ["Museum opening hours"] }),
+      says("It opens at ten [1](w1).")
+    );
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const restore = await enableWebSearch(object);
+    try {
+      await chat.ask("When does the museum open?");
+      const [search] = await toolResults(chat.stub, chat.chat.id);
+      expect(readResult(search?.text)).toMatchObject({
+        returned: [{ id: "w1", publishedAt: "unknown" }],
+      });
+      const transcript = await transcriptIn(object);
+      const result = transcript.find(
+        (message) =>
+          message.role === "toolResult" && message.toolName === "webSearch"
+      );
+      const shown = result && chatMessageOf(1, result, new Date());
+      const sources = shown?.role === "result" ? shown.webSources : undefined;
+      expect(
+        sources?.map(({ id, publishedAt }) => ({ id, publishedAt }))
+      ).toStrictEqual([{ id: "w1", publishedAt: undefined }]);
+    } finally {
+      await restore();
+    }
+  });
+
   it("keeps short citation IDs strictly monotonic across multiple searches, mid-turn resume, and later turns", async () => {
     const { userId, api } = await signedInApi(idp, "user");
     const chat = await chatOf(

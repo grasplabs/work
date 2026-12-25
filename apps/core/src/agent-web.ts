@@ -576,7 +576,7 @@ export const webFor = async (
                     url,
                     host,
                     excerpt,
-                    ...(publishedAt === undefined ? {} : { publishedAt }),
+                    publishedAt: publishedAt ?? "unknown",
                   };
                 }
               );
