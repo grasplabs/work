@@ -1,6 +1,8 @@
 import type { Profile } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
 import { chatNames } from "../chat/chat-details.ts";
@@ -21,6 +23,20 @@ export interface App {
   name: string;
   logo: string | null;
 }
+
+/** Their mail before it is known whose it is: both stand there. */
+export const either = "mail";
+
+const styles = stylex.create({
+  // As wide as one app's mark.
+  either: {
+    display: "grid",
+    justifyItems: "center",
+    rowGap: space["1"],
+    width: "2.5rem",
+  },
+});
+
 export type AppLine = Line & { app: App };
 
 type Suite = "google" | "microsoft";
@@ -89,7 +105,7 @@ const useMail = (
             end: <Connect label={t`Connect your mail`} />,
           }
         : { about: off }),
-      app: { id: "gmail", name: t`Mail`, logo: null },
+      app: { id: either, name: t`Mail`, logo: null },
     },
   };
 };
@@ -145,6 +161,14 @@ export const useApps = (
   }
   return lines.map((line) => ({
     ...line,
-    mark: <ProviderMark {...line.app} size="default" />,
+    mark:
+      line.app.id === either ? (
+        <span {...stylex.props(styles.either)}>
+          <ProviderMark id="gmail" logo={null} name="Gmail" size="xs" />
+          <ProviderMark id="outlook" logo={null} name="Outlook" size="xs" />
+        </span>
+      ) : (
+        <ProviderMark {...line.app} size="default" />
+      ),
   }));
 };

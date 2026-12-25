@@ -208,6 +208,7 @@
     "./provision-probe": "./src/provision-probe.ts",
     "./quiet-isolate": "./src/quiet-isolate.ts",
     "./quiet-loader": "./src/quiet-loader.ts",
+    "./ready-souls": "./src/ready-souls.ts",
     "./record-ids": "./src/record-ids.ts",
     "./redact": "./src/redact.ts",
     "./release": "./src/release.ts",
