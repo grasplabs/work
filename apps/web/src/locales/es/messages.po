@@ -1680,6 +1680,7 @@ msgstr "{name} está escribiendo. {ownerName} lo revisará."
 msgid "{name} is writing…"
 msgstr "{name} está escribiendo…"
 
+#: src/chat/soul-card.tsx
 #: src/home/home-item-text.ts
 msgid "{name} is yours now"
 msgstr "{name} ahora es tuyo"
