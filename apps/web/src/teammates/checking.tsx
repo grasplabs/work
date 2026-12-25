@@ -21,13 +21,13 @@ import { Why } from "../why-tooltip.tsx";
 import { addedNumbers } from "./added-numbers.ts";
 import { askedFor, beforeOf, useAnew } from "./begun.ts";
 import { useCopied, useNoText } from "./draft-words.ts";
-import { useDoubts, useFactNotes } from "./fact-notes.ts";
+import { isStillIn, useDoubts, useFactNotes } from "./fact-notes.ts";
 import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
 import { Going } from "./going.tsx";
 import { ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import type { Look } from "./look.ts";
-import { NoMailbox, Send, useMailing } from "./mailing.tsx";
+import { NoMailbox, Send, useMailing, useWhom } from "./mailing.tsx";
 import type { Mailing } from "./mailing.tsx";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import type { Message } from "./message.ts";
@@ -105,6 +105,8 @@ export interface Checked {
   card: DraftCard;
   writer: Writer;
   you: string;
+  /** In its chat, the person asked something that isn't answered yet and may change it: Send waits, or the old text goes. */
+  asked?: boolean;
   put: (card: DraftCard) => void;
   /** It was finished or dismissed here, or an undo brought it back. */
   onSettled: (card: DraftCard) => void;
@@ -217,9 +219,9 @@ const useLacks = (card: DraftCard, name: string): string[] => {
     return canAnswer(card)
       ? []
       : [
-          t`${name} still needs: ${missing}`,
+          t`${name} doesn’t know this yet: ${missing}`,
           ...rulesOn(sources).map(
-            (words) => t`Your company has this about it: “${words}”`
+            (words) => t`${name} found this about it: “${words}”`
           ),
         ];
   }
@@ -227,23 +229,28 @@ const useLacks = (card: DraftCard, name: string): string[] => {
     noReplyReason === null &&
     failure === null &&
     unmatched.length === 0
-    ? [t`${name} found nothing in your company about this. Check the facts.`]
+    ? [
+        t`${name} found nothing about this in your company. Are the facts right?`,
+      ]
     : [];
 };
 
 /** What the person has to know of it before they use it, a line each. */
-const useNotes = (card: DraftCard, name: string): string[] => {
+const useNotes = (card: DraftCard, name: string, text: string): string[] => {
   const { t } = useLingui();
   const { noReplyReason, reasons, failure, failureCode, lines } = card;
   const { timesUntil, slots } = card;
   const lacks = useLacks(card, name);
-  const factNotes = useFactNotes(card.notes, name);
+  const factNotes = useFactNotes(
+    card.notes.filter((note) => isStillIn(text, card.body ?? "", note)),
+    name
+  );
   const doubts = useDoubts();
   const priceNotes = usePriceNotes(card, name);
   const noText = useNoText(card);
   const notes: string[] = [];
   if (noReplyReason !== null) {
-    notes.push(t`Nobody is waiting for an answer. ${noReplyReason}`);
+    notes.push(t`This may not need an answer. ${noReplyReason}`);
   }
   notes.push(...lacks, ...factNotes);
   if (failure === "writing") {
@@ -287,8 +294,8 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   }
   for (const { asked, item, quantity } of lines) {
     // Never broken apart at the end of a line.
-    const times = `×\u00A0${quantity}`;
-    notes.push(t`Read “${asked}” as ${item} ${times}`);
+    const times = quantity === null ? "" : `×\u00A0${quantity}`;
+    notes.push(t`Read “${asked}” as ${item} ${times}`.trim());
   }
   return [...new Set(notes)];
 };
@@ -358,9 +365,13 @@ const Change = ({
 const useHeld = (
   { actions, reasons, noReplyReason }: DraftCard,
   text: string,
-  { name, paused }: Writer
+  { name, paused }: Writer,
+  asked: boolean
 ): string | undefined => {
   const { t } = useLingui();
+  if (asked) {
+    return t`Wait for the answer to your last message. It may change this reply.`;
+  }
   if (actions.includes("copyDraft")) {
     return text.trim() === "" ? t`There is no text to copy.` : undefined;
   }
@@ -388,6 +399,7 @@ const useChecking = ({
   card,
   writer,
   you,
+  asked: waiting,
   put,
   onSettled,
   onPressed,
@@ -396,7 +408,8 @@ const useChecking = ({
   const { ask, busy, failed, say, taken } = useAsk();
   const [kept, setKept] = useKept<Words>(wordsIn(card));
   const [, setAside] = useKept<Words>(settledWords(card));
-  const { teammateId, generation, draftId, revision, body, block, to } = card;
+  const { teammateId, generation, draftId, revision, body, block } = card;
+  const { to, sayTo } = useWhom(card);
   const written = messageIn(card);
   const { fixed } = written;
   const [copied, setCopied] = useKept<Copied>(copiedOf(card));
@@ -422,7 +435,7 @@ const useChecking = ({
     (card.edit !== undefined && card.edit.copied !== true)
       ? { subject, text, revision, to }
       : undefined;
-  const held = useHeld(card, text, writer);
+  const held = useHeld(card, text, writer, waiting === true);
   const wasCopied =
     copied?.revision === revision &&
     copied.text === text &&
@@ -569,7 +582,7 @@ const useChecking = ({
               seenCopy: card.copied?.at ?? null,
               connectionId,
               from,
-              to,
+              to: to.trim(),
               subject,
               text: wholeOf({ text, fixed }),
               signature,
@@ -673,6 +686,8 @@ const useChecking = ({
     unask: () => {
       setAsks(undefined);
     },
+    to,
+    sayTo,
     send,
     /** On its way to core. */
     sending,
@@ -736,7 +751,7 @@ const Notes = ({
   card,
   name,
   you,
-  doing: { wasCopied, onClipboard, isBehind },
+  doing: { wasCopied, onClipboard, isBehind, text },
 }: {
   card: DraftCard;
   name: string;
@@ -746,7 +761,7 @@ const Notes = ({
   const { t } = useLingui();
   const now = useMinute();
   const copiedBy = useCopied();
-  const notes = useNotes(card, name);
+  const notes = useNotes(card, name, text);
   const refused = useRefused(card);
   // What someone else copied is always said: the customer may have it.
   let who = copiedBy(card, you, now);
@@ -1238,7 +1253,7 @@ export const Checking = (checked: Checked) => {
     checked;
   const { t } = useLingui();
   const doing = useChecking(checked);
-  const boxes = useMailing(card, doing);
+  const boxes = useMailing(card, doing, checked.asked === true);
   const { mailing } = boxes;
   const { busy, subject, text, fixed, asks, ask, unask } = doing;
   // Taken back, or refused: on from the line that said it was on its way.
@@ -1297,9 +1312,13 @@ export const Checking = (checked: Checked) => {
                 onSubject={(next) => {
                   doing.write({ subject: next, text });
                 }}
+                onTo={(next) => {
+                  doing.sayTo(next);
+                }}
                 readOnly={readOnly}
                 reading={mailing.reading}
                 subject={subject}
+                to={card.to === null ? (doing.to ?? "") : undefined}
               />
             )}
             <ReplyField

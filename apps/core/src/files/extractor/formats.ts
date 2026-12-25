@@ -1,3 +1,5 @@
+import { readXml } from "@grasp-os/runtime/connector/formats";
+import type { XmlElement } from "@grasp-os/runtime/connector/formats";
 import { parse as parseCsv } from "csv-parse/browser/esm/sync";
 import { unzipSync } from "fflate";
 
@@ -132,18 +134,46 @@ const attribute = (element: string, name: string): string | undefined => {
   return close === -1 ? undefined : xmlText(tag.slice(start, close));
 };
 
-const styleName = /<w:name\s[^<>]*w:val="(?<name>[^"<>]*)"/u;
 const headingName = /^heading (?<level>[1-6])$/iu;
-const outlineLevel = /<w:outlineLvl\s[^<>]*w:val="(?<level>\d)"/u;
-const paragraphStyle = /<w:pStyle\s[^<>]*w:val="(?<id>[^"<>]*)"/u;
-const runContent =
-  /<w:t(?:\s[^<>]*)?>(?<text>[^<]*)<\/w:t>|<w:(?<mark>tab|br)(?:\s[^<>]*)?\/>/gu;
+const outlineValue = /^[0-5]$/u;
 
-/** A heading's level from an outline level, 0 for the top. */
-const levelOfOutline = (element: string): number | undefined => {
-  const level = outlineLevel.exec(element)?.groups?.level;
-  return level !== undefined && Number(level) < 6
-    ? Number(level) + 1
+/** WordprocessingML's namespace: as Word saves it, and as Strict Open XML. */
+const wordNamespaces: ReadonlySet<string> = new Set([
+  "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+  "http://purl.oclc.org/ooxml/wordprocessingml/main",
+]);
+
+/** A WordprocessingML element's local name; `""` for any other element. */
+const wordName = ({ uri, local }: XmlElement): string =>
+  wordNamespaces.has(uri) ? local : "";
+
+const compatibilityNamespace =
+  "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+/** WordprocessingML Drawing's namespace: as Word saves it, and as Strict. */
+const drawingNamespaces: ReadonlySet<string> = new Set([
+  "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+  "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing",
+]);
+
+/** A WordprocessingML Drawing element's local name; `""` for any other. */
+const drawingName = ({ uri, local }: XmlElement): string =>
+  drawingNamespaces.has(uri) ? local : "";
+
+/** The value of `tag`'s WordprocessingML attribute `local`, if it has one. */
+const wordAttribute = (tag: XmlElement, local: string): string | undefined =>
+  Object.values(tag.attributes).find(
+    (attr) => wordNamespaces.has(attr.uri) && attr.local === local
+  )?.value;
+
+/** A toggle property's values that turn it off (ECMA-376 Part 1, 17.17.4). */
+const offValues: ReadonlySet<string> = new Set(["false", "0", "off"]);
+
+/** A heading's level from an outline-level element, 0 for the top. */
+const outlineLevelOf = (tag: XmlElement): number | undefined => {
+  const value = wordAttribute(tag, "val");
+  return value !== undefined && outlineValue.test(value)
+    ? Number(value) + 1
     : undefined;
 };
 
@@ -154,37 +184,95 @@ const levelOfOutline = (element: string): number | undefined => {
  */
 const headingStyles = (styles: string): Map<string, number> => {
   const levels = new Map<string, number>();
-  for (const style of elements(styles, "<w:style", "</w:style>")) {
-    const id = attribute(style, "w:styleId");
-    const named = headingName.exec(styleName.exec(style)?.groups?.name ?? "")
-      ?.groups?.level;
-    const level = named === undefined ? levelOfOutline(style) : Number(named);
-    if (id !== undefined && level !== undefined) {
-      levels.set(id, level);
-    }
+  if (styles === "") {
+    return levels;
   }
+  const open: string[] = [];
+  let current: { id: string; named?: number; outline?: number } | undefined;
+  readXml(styles, {
+    open: (tag) => {
+      const name = wordName(tag);
+      const parent = open.at(-1);
+      if (name === "style") {
+        const id = wordAttribute(tag, "styleId");
+        current = id === undefined ? undefined : { id };
+      } else if (current !== undefined) {
+        if (parent === "style" && name === "name") {
+          const named = headingName.exec(wordAttribute(tag, "val") ?? "")
+            ?.groups?.level;
+          if (named !== undefined) {
+            current.named = Number(named);
+          }
+        } else if (
+          parent === "pPr" &&
+          open.at(-2) === "style" &&
+          name === "outlineLvl"
+        ) {
+          current.outline = outlineLevelOf(tag);
+        }
+      }
+      open.push(name);
+    },
+    close: () => {
+      const name = open.pop();
+      if (name === "style" && current !== undefined) {
+        const level = current.named ?? current.outline;
+        if (level !== undefined) {
+          levels.set(current.id, level);
+        }
+        current = undefined;
+      }
+    },
+    text: () => {
+      // Styles carry no text.
+    },
+  });
   return levels;
 };
 
-/** A paragraph's text, with its tabs and line breaks. */
-const paragraphText = (paragraph: string): string =>
-  Array.from(paragraph.matchAll(runContent), ({ groups }) => {
-    if (groups?.mark === "tab") {
-      return "\t";
-    }
-    if (groups?.mark === "br") {
-      return "\n";
-    }
-    return xmlText(groups?.text ?? "");
-  })
-    .join("")
-    .trim();
+/**
+ * Elements whose text Word doesn't show: markup-compatibility fallbacks,
+ * tracked deletions and tracked moves' old places.
+ */
+const isUnshown = ({ uri, local }: XmlElement, name: string): boolean =>
+  (uri === compatibilityNamespace && local === "Fallback") ||
+  name === "del" ||
+  name === "moveFrom";
+
+/** Whether a drawing's properties (`wp:docPr`) hide it from view. */
+const isHiddenDrawing = ({ attributes }: XmlElement): boolean => {
+  const hidden = Object.values(attributes).find(
+    ({ uri, local }) => uri === "" && local === "hidden"
+  )?.value;
+  return hidden !== undefined && !offValues.has(hidden);
+};
+
+/**
+ * Whether `tag` is a run property that hides the run's text (`vanish`).
+ * Not `specVanish`, which Word ignores where `vanish` doesn't stand beside it.
+ */
+const hidesRun = (tag: XmlElement, name: string): boolean => {
+  if (name !== "vanish") {
+    return false;
+  }
+  const value = wordAttribute(tag, "val");
+  return value === undefined || !offValues.has(value);
+};
 
 const docxParts = new Set(["word/document.xml", "word/styles.xml"]);
+
+interface WordParagraph {
+  text: string;
+  style?: string;
+  outline?: number;
+}
 
 /**
  * A Word document, a section per heading: each paragraph on its own, a
  * heading's by its style or outline level, a table's cells each as one.
+ * Parsed strictly as XML 1.0 with namespaces (`readXml`) so comments,
+ * fallbacks, tracked deletions, hidden drawings, field codes and vanished
+ * runs can't leak hidden text into the Markdown.
  */
 const docxMarkdown = (bytes: Uint8Array): string => {
   const parts = unzipParts(bytes, (name) => docxParts.has(name));
@@ -194,22 +282,151 @@ const docxMarkdown = (bytes: Uint8Array): string => {
   }
   const headings = headingStyles(parts.get("word/styles.xml") ?? "");
   const markdown = new Markdown();
-  for (const paragraph of elements(document, "<w:p", "</w:p>")) {
-    const text = paragraphText(paragraph);
+  const open: string[] = [];
+  const paragraphs: WordParagraph[] = [];
+  const runs: boolean[] = [];
+  const fields: boolean[] = [];
+  const drawings: boolean[] = [];
+  let inBody = 0;
+  let inUnshown = 0;
+  let inCode = 0;
+
+  const reading = (): boolean =>
+    inBody > 0 &&
+    inUnshown === 0 &&
+    inCode === 0 &&
+    !runs.includes(true) &&
+    !drawings.includes(true);
+
+  const flush = (frame: WordParagraph): void => {
+    const text = frame.text.trim();
+    const { style, outline } = frame;
+    frame.text = "";
+    frame.style = undefined;
+    frame.outline = undefined;
     if (text === "") {
-      continue;
+      return;
     }
-    const style = paragraphStyle.exec(paragraph)?.groups?.id;
     const level =
-      levelOfOutline(paragraph) ??
-      (style === undefined ? undefined : headings.get(style));
+      outline ?? (style === undefined ? undefined : headings.get(style));
     if (markdown.toString() !== "") {
       markdown.append("\n\n");
     }
     markdown.append(
       level === undefined ? text : `${"#".repeat(level)} ${text}`
     );
-  }
+  };
+
+  const addText = (piece: string): void => {
+    const current = paragraphs.at(-1);
+    if (current === undefined) {
+      return;
+    }
+    const added = current.text === "" ? piece.trimStart() : piece;
+    if (added === "") {
+      return;
+    }
+    current.text += added;
+    if (current.text.length > markdown.remaining) {
+      throw new TooLargeError();
+    }
+  };
+
+  const fieldChar = (tag: XmlElement): void => {
+    if (inUnshown > 0) {
+      return;
+    }
+    const type = wordAttribute(tag, "fldCharType");
+    if (type === "begin") {
+      fields.push(true);
+      inCode += 1;
+    } else if (type === "separate" && fields.at(-1) === true) {
+      fields[fields.length - 1] = false;
+      inCode -= 1;
+    } else if (type === "end" && fields.pop() === true) {
+      inCode -= 1;
+    }
+  };
+
+  const trackOpened = (
+    tag: XmlElement,
+    name: string,
+    parent: string | undefined
+  ): void => {
+    const drawing = drawingName(tag);
+    if (drawing === "inline" || drawing === "anchor") {
+      drawings.push(false);
+    } else if (
+      drawing === "docPr" &&
+      drawings.length > 0 &&
+      isHiddenDrawing(tag)
+    ) {
+      drawings[drawings.length - 1] = true;
+    }
+    if (name === "r") {
+      runs.push(false);
+    } else if (parent === "r" && name === "fldChar") {
+      fieldChar(tag);
+    } else if (parent === "rPr" && open.at(-2) === "r" && hidesRun(tag, name)) {
+      runs[runs.length - 1] = true;
+    }
+    const current = paragraphs.at(-1);
+    if (current !== undefined && parent === "pPr" && open.at(-2) === "p") {
+      if (name === "pStyle") {
+        current.style = wordAttribute(tag, "val");
+      } else if (name === "outlineLvl") {
+        current.outline = outlineLevelOf(tag);
+      }
+    }
+  };
+
+  readXml(document, {
+    open: (tag) => {
+      const name = wordName(tag);
+      const parent = open.at(-1);
+      trackOpened(tag, name, parent);
+      open.push(name);
+      inBody += name === "body" ? 1 : 0;
+      inUnshown += isUnshown(tag, name) ? 1 : 0;
+      if (name === "p" && inBody > 0) {
+        // A paragraph nested inside another (a text box) starts a block of its own.
+        const current = paragraphs.at(-1);
+        if (reading() && current !== undefined && current.text !== "") {
+          flush(current);
+        }
+        paragraphs.push({ text: "" });
+      } else if (reading() && parent === "r") {
+        if (name === "tab") {
+          addText("\t");
+        } else if (name === "br" || name === "cr") {
+          addText("\n");
+        }
+      }
+    },
+    close: (tag) => {
+      const name = open.pop();
+      if (name === "r") {
+        runs.pop();
+      }
+      const drawing = drawingName(tag);
+      if (drawing === "inline" || drawing === "anchor") {
+        drawings.pop();
+      }
+      if (name === "p" && inBody > 0) {
+        const frame = paragraphs.pop();
+        if (frame !== undefined) {
+          flush(frame);
+        }
+      }
+      inBody -= name === "body" ? 1 : 0;
+      inUnshown -= isUnshown(tag, name ?? "") ? 1 : 0;
+    },
+    text: (chunk) => {
+      if (reading() && open.at(-1) === "t") {
+        addText(chunk);
+      }
+    },
+  });
   return markdown.toString();
 };
 

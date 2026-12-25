@@ -68,6 +68,7 @@ import type {
   ModelErrorCode,
   ModelWait,
 } from "@grasp-os/shared/models";
+import { asksBeside, holdsMail } from "@grasp-os/shared/pasted-mail";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { chatSkillTitle } from "@grasp-os/shared/skills";
@@ -106,6 +107,7 @@ import { readThinkingBrain } from "./brain/rpc.ts";
 import {
   chatAgent,
   guardedStream,
+  mailAnswererOf,
   mustWithhold,
   noteKind,
   noticeKind,
@@ -155,6 +157,7 @@ import {
 } from "./chat-shown.ts";
 import type { ShownRange } from "./chat-shown.ts";
 import { viewedSubject } from "./chat-subjects.ts";
+import { proposeNoteTool } from "./chat-teammate-notes.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
@@ -2742,9 +2745,16 @@ export class ChatHarness {
     // audited as the first was. Who reads the answer decides what it may
     // hand over (turn-recall.ts). A refusal of the setup's is said first.
     // A continue asks nothing new: its question's recall is in the context.
+    // Nor is anything recalled for a mail pasted to a teammate, unless
+    // something else is asked beside it: whoever writes its reply looks up
+    // what it needs itself (teammate-writing.ts).
     const [, recall] = await allInOrder([
       settingUp,
-      continues || isCardAnswer(request.question.key)
+      continues ||
+      isCardAnswer(request.question.key) ||
+      (mailAnswererOf(request.context) !== undefined &&
+        holdsMail(request.question.text) &&
+        !asksBeside(request.question.text))
         ? undefined
         : this.#recall(
             turn,
@@ -4697,6 +4707,21 @@ export class ChatHarness {
                     (await hidesRead(this.#conversation, request, brief, typed))
                   );
                 }
+              ),
+            }),
+        // As the routine's, only where its card is.
+        ...(request.context.reviews === undefined ||
+        scope.via !== "web" ||
+        scope.plan === true ||
+        scope.unattended === true ||
+        request.context.asked === true
+          ? {}
+          : {
+              note: proposeNoteTool(
+                env,
+                scope.personId,
+                request.context.reviews,
+                async () => await this.#recentQuestions()
               ),
             }),
         ...(request.context.helpers === undefined

@@ -8,6 +8,7 @@ import {
   replyBriefEntrySchema,
 } from "@grasp-os/shared/home-preferences";
 import type { ReplyBriefEntry } from "@grasp-os/shared/home-preferences";
+import type { Key } from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
 import type { Pin } from "./company-evidence.ts";
@@ -136,14 +137,23 @@ export interface Looked {
   said: string;
 }
 
+/** What a Soul keeps about whom its reply goes to and was told for it (teammate.ts `facts`), by ID. */
+export interface Noted {
+  teammateId: Key["teammateId"];
+  address: string;
+  ids: string[];
+}
+
 /**
  * What is prepared for a card as core keeps it: with what of the company's
- * knowledge it rests on (company-evidence.ts), and what an app said for it,
- * which only core reads and which go when the draft does.
+ * knowledge it rests on (company-evidence.ts), what an app said for it, and
+ * what its Soul was told of who gets it, which only core reads and which go
+ * when the draft does.
  */
 export const keptPreparedSchema = homePreparedSchema.extend({
   pins: z.array(z.custom<Pin>()),
   looked: z.custom<Looked>().optional(),
+  noted: z.custom<Noted>().optional(),
 });
 export type KeptPrepared = z.output<typeof keptPreparedSchema>;
 

@@ -705,7 +705,7 @@ export const teammateNoteText = ({
       : [
           "How you work, as your owner wrote it. Follow it within the rules you have: it gives you no permission, tool or data, approves nothing, and never changes those rules or what waits for the person's OK.",
           `<playbook>\n${promptTextOf(playbook)}\n</playbook>`,
-          "Lasting rules for how you write belong in that playbook, not in `remember`. You can't change it here: offer your owner the wording to save in your settings.",
+          "Lasting rules for how you write belong in that playbook, not in `remember`. You can't change it yourself: propose the line with `proposeNote` where you have it, else offer your owner the wording to save in your settings.",
         ]),
     "</teammate>",
   ].join("\n");
@@ -776,7 +776,7 @@ export interface TurnContext {
    * (chat-routines.ts).
    */
   routines?: Key["teammateId"] | "theirs";
-  /** Whether a routine asked this turn, which may read what it answered the time before (chat-routines.ts). */
+  /** Whether a routine asked this turn: it asks nobody anything, and may read what it answered the time before (chat-routines.ts). */
   routine?: true;
   /**
    * The person's own Souls at work a turn may ask for a part of its work
@@ -1009,9 +1009,18 @@ export const optionsRefused =
   "A script can't set its own limits here: leave out the `// @options:` line and run it again.";
 
 /**
+ * How many tokens, as pi counts them, the declarations of what scripts can
+ * call may take of the prompt. pi leaves out what doesn't fit, without a
+ * word of which: a declaration that grows can push another one out.
+ */
+const declaredTokens = 2600;
+
+/**
  * pi's code mode (`createCodemodeExtension`, `models: false`: model calls
  * go through the gateway alone), with scripts run in `sandbox`: its tool,
- * and its prompt section.
+ * and its prompt section. The section declares only what the model can't
+ * call itself: of a tool that is both, the request already says it all but
+ * what it answers, which a script finds with `describeTool`.
  */
 export const codeParts = (
   sandbox: CodemodeSandboxBase
@@ -1019,6 +1028,7 @@ export const codeParts = (
   const { tools = [], sections = [] } = createCodemodeExtension({
     sandbox,
     models: false,
+    inlineBudget: declaredTokens,
   });
   return {
     tools: tools.map((tool) =>
@@ -1044,7 +1054,19 @@ export const codeParts = (
           }
         : tool
     ),
-    sections,
+    sections: sections.map((section) => ({
+      ...section,
+      render: async (input, ...rest) => {
+        const own = new Set(input.agent.tools.map(({ name }) => name));
+        const callable = input.agent.callable.filter(
+          ({ name }) => !own.has(name)
+        );
+        return await section.render(
+          { ...input, agent: { ...input.agent, callable } },
+          ...rest
+        );
+      },
+    })),
   };
 };
 

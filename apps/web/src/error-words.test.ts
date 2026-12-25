@@ -407,6 +407,7 @@ const settingsCodes: [string, string][] = [
     "teammate.conflict": true,
     "teammate.paused": true,
     "teammate.outside_off": true,
+    "teammate.fact_limit": true,
     "teammate.routine_limit": true,
     "teammate.routine_changed": true,
     "teammate.changed": true,

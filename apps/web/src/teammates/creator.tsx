@@ -32,6 +32,8 @@ import { keepDraft } from "../chat/drafts.ts";
 import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import type { Said } from "../chat/made-talk.tsx";
 import { readingStyles } from "../chat/reading.stylex.ts";
+import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
+import { keepRead } from "../frame/frame-read.ts";
 import { resolvedTheme } from "../frame/theme.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { loadDrawing, usePlain } from "../souls/drawing.ts";
@@ -446,6 +448,8 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     () => kept ?? { answers: [], key: crypto.randomUUID() }
   );
   const [made, setMade] = useState<Profile>();
+  /** What it does, for its first words. */
+  const [job, setJob] = useState<string | null>(null);
   const [phase, setPhase] = useState<
     "asks" | "fades" | "hears" | "here" | "lives" | "makes" | "up"
   >(told.answers.length === ALL ? "makes" : "asks");
@@ -512,7 +516,11 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       return;
     }
     setMade(soul);
-    const scene = await ready();
+    // Its chat opens with the same words: they are known before it speaks.
+    const starts = soulStart(soul.teammateId);
+    const [start, scene] = await Promise.all([starts.read(core), ready()]);
+    keepRead(core, starts, start);
+    setJob(startIn(start)?.job ?? null);
     if (scene !== null) {
       let over = false;
       const birth = async () => {
@@ -669,6 +677,7 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     phase,
     failure,
     made,
+    job,
     make,
     tell,
     goUp,
@@ -885,17 +894,18 @@ const useSaid = (
   {
     told,
     made,
+    job,
     phase,
-  }: Pick<ReturnType<typeof useMaking>, "made" | "phase" | "told">,
+  }: Pick<ReturnType<typeof useMaking>, "job" | "made" | "phase" | "told">,
   ask: ReturnType<typeof useQuestions>
 ): Said[] => {
   const { t } = useLingui();
+  const greeting = useGreeting();
   const { answers } = told;
   const [name = ""] = answers;
   if (lively.has(phase)) {
     // As its own chat says it (chat-body.tsx): this is that chat already.
-    const words = t`Hi, I’m ${name}. What can I help you with?`;
-    return [{ by: "soul", words }];
+    return [{ by: "soul", words: greeting(name, job) }];
   }
   const failed = t`That didn’t work. Shall we try again?`;
   if (told.ready !== undefined) {

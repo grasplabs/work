@@ -42,6 +42,8 @@ export const teammateErrors = defineErrorFamily({
   "teammate.paused": "This Soul is paused. Its owner can wake it up.",
   "teammate.outside_off":
     "This Soul may not write to people outside the company.",
+  "teammate.fact_limit":
+    "This Soul keeps enough about this person already. Forget something first.",
   "teammate.routine_limit":
     "You’ve reached the most routines you can have on. Switch one off first.",
   "teammate.routine_changed":
@@ -225,6 +227,32 @@ const files = z
   );
 const person = identifierSchema;
 const blueprint = z.strictObject({ blueprint: blueprintIdSchema });
+/** Most characters of a rule for all replies, and of a fact about one person. */
+export const noteLimits = { rule: 200, fact: 300 };
+/** Most facts a teammate keeps about one person. */
+export const factsMax = 4;
+/**
+ * What somebody who checks a teammate's replies tells it for good: `says`,
+ * for all its replies, in place of `replaces`, or `about` one person. With
+ * nothing said, what it replaces is taken away.
+ */
+const note = z.strictObject({
+  teammateId: teammateIdSchema,
+  about: email.nullable(),
+  says: teammateText(2000).nullable(),
+  replaces: teammateText(2000).nullable(),
+});
+const within = (says: string | null, max: number) =>
+  says === null || Array.from(says, (point) => point).length <= max;
+/** What a chat may propose of that: about a person also nothing, to see what is kept, and never what a fact takes the place of. `quote` is what the person said that it rests on. */
+export const noteProposalSchema = note
+  .extend({ name, quote: teammateText(500, true) })
+  .refine(({ about, says, replaces }) =>
+    about === null
+      ? (says !== null || replaces !== null) && within(says, noteLimits.rule)
+      : replaces === null && within(says, noteLimits.fact)
+  );
+export type NoteProposal = z.infer<typeof noteProposalSchema>;
 export const teammateInputs = {
   markBlueprint: key.extend(
     soulDefinitionSchema.pick({ description: true, playbook: true }).shape
@@ -292,6 +320,14 @@ export const teammateInputs = {
     replaces: teammateText(20_000).nullable(),
     keep: z.boolean(),
   }),
+  // Words of the playbook that a rule took the place of come back whole. A
+  // fact is told or forgotten, never both.
+  tell: note.refine(({ about, says, replaces }) =>
+    about === null
+      ? says !== null || replaces !== null
+      : (says === null) !== (replaces === null) && within(says, noteLimits.fact)
+  ),
+  facts: note.pick({ teammateId: true }).extend({ about: email }),
   assign: key.extend({
     to: email,
     subject,
@@ -394,15 +430,18 @@ export interface Slot {
   end: string;
   zone: string;
 }
-export interface Preview {
+export type Preview = {
   name: string | null;
   index: number;
-  kind: "passage" | "memory" | "reference" | "found" | "skill";
   excerpt: string;
   cited: boolean;
   /** What is still open (`missing`) that it says something about, where it is the company's own word. */
   open?: string[];
-}
+} & (
+  | { kind: "passage" | "memory" | "reference" | "found" | "skill" }
+  /** What somebody who checks its replies had it keep about whom it writes to, and when. */
+  | { kind: "fact"; at: string }
+);
 /**
  * Why a reviewer has to look at a draft.
  * changed: what it was written from says something else now. playbook: how
@@ -471,10 +510,12 @@ export interface Note {
   /**
    * nowhere: it stands in nothing the writer was given. outsider: only
    * someone outside the company says so. done: it says that something was
-   * done, and whoever wrote it only writes.
+   * done, and whoever wrote it only writes. price: a quote names it from
+   * the company's own words, with no row of a list to hold it against.
+   * customer: the list has a price of the quote for this customer.
    */
-  why: "nowhere" | "outsider" | "done";
-  /** The words of the draft it is about. */
+  why: "nowhere" | "outsider" | "done" | "price" | "customer";
+  /** The words of the draft it is about, or the customer as the list names it. */
   shown: string;
 }
 export type Card = Decision & {
@@ -499,7 +540,8 @@ export type Card = Decision & {
   lines: {
     asked: string;
     item: string;
-    quantity: number;
+    /** None where the request asks what it costs, and not for how many. */
+    quantity: number | null;
     file: number;
     row: string;
   }[];
@@ -511,7 +553,7 @@ export type Card = Decision & {
      * missing: no row fits them. several: more than one does. unit: the row
      * is for a pack, a size or a number that wasn't asked for. price: its
      * price isn't clear. repeated: asked for twice. currency: not the
-     * currency of the other lines.
+     * currency of the other lines, or with VAT where they are without.
      */
     why:
       | "unread"
@@ -548,6 +590,8 @@ export type Card = Decision & {
    * for: a code of `modelErrors` or `teammateErrors`.
    */
   failureCode: string | null;
+  /** The company's documents it is being written from now, by name: only those whoever reads this may open. */
+  reading?: string[];
   sources: Preview[];
   slots: Slot[];
   /** Last day checked for suggestions, inclusive, in the company time zone. */
@@ -654,6 +698,14 @@ export interface TeammatesApi {
   savePlaybook: (input: Input<"savePlaybook">) => Promise<{ version: number }>;
   /** The owner's answer to a line the teammate asks about, or taking back the one they kept. */
   learn: (input: Input<"learn">) => Promise<void>;
+  /**
+   * What it is told for good, in the exact words the person saw: a rule for
+   * all its replies by its owner, or a fact about one person by whoever
+   * checks them. The same thing told twice is kept once.
+   */
+  tell: (input: Input<"tell">) => Promise<void>;
+  /** What it keeps about one person, the oldest first, for whoever checks its replies. */
+  facts: (input: Input<"facts">) => Promise<string[]>;
   assign: (
     input: Input<"assign">
   ) => Promise<Receipt & { draftId: string | null; existing: boolean }>;
@@ -665,6 +717,8 @@ export interface TeammatesApi {
       state: Card["state"];
       /** Held back until a problem passes or its Soul wakes. */
       waiting?: true;
+      /** To check, and how many things its Soul still needs (`Card.missing`); absent where that is none. */
+      asks?: number;
       failure: Card["failure"];
       requester: Card["requester"];
       copied: Card["copied"];
