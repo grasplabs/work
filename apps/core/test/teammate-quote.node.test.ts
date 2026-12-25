@@ -540,6 +540,8 @@ describe(quote, () => {
       ["Prijs EUR excl. 21% btw", "EUR", "€ 80,00 excl. btw"],
       ["P.U. HT EUR", "EUR", "€ 80,00 excl. btw"],
       ["Pris kr/st", "SEK", "kr 80,00"],
+      ["Pris SEK", "SEK", "kr 80,00"],
+      ["Net CAD", "CAD", "$ 80,00"],
       ["Price ($)", "CAD", "$ 80,00"],
       ["Price", "EUR", ""],
     ];
@@ -547,11 +549,16 @@ describe(quote, () => {
       ["ALL PRICES 2026\nProduct;Price", "ALL", ""],
       ["CAD DRAWINGS 2026\nProduct;Price", "CAD", ""],
       ["ALL PRICES IN EUR (2026)\nProduct;Price", "EUR", "€ 80,00"],
-      [
-        "Product;Prijs EUR\nKast;100,00\n\nProduct;Prijs\nTafel;200 USD",
-        "EUR",
-        "",
-      ],
+      ["TOP AANBIEDINGEN\nProduct;Prijs EUR", "EUR", "€ 80,00"],
+    ];
+    // Below a first table in euros: the second goes by its own heading, and is
+    // asked about where it, or a line above it, may say something else.
+    const seconds: [string, string, string][] = [
+      ["Product;Prijs SEK", "SEK", "kr 80,00"],
+      ["Product;Prijs SEK", "EUR", ""],
+      ["Product;Prijs\nTafel;200 USD", "EUR", ""],
+      [";Pris SEK", "EUR", ""],
+      ["Prijzen in SEK\nProduct;Prijs", "EUR", ""],
     ];
     const cases = [
       ...names.map((name) => [
@@ -561,6 +568,10 @@ describe(quote, () => {
       ]),
       ...headings.map(([heading, ...rest]) => [`Product;${heading}`, ...rest]),
       ...titles,
+      ...seconds.map(([second, ...rest]) => [
+        `Product;Prijs EUR\nKast;100,00\n\n${second}`,
+        ...rest,
+      ]),
     ];
     for (const [list = "", currency = "", total = ""] of cases) {
       const { block } = made(
@@ -1420,6 +1431,7 @@ describe(quote, () => {
       " ".repeat(500_000),
       `Kast ${"Aa ".repeat(100_000)}`,
       `Kast;${"prijs 2026 € ".repeat(40_000)}`,
+      "EUR;".repeat(125_000),
     ];
     const row = `Stoel ${"Aa ".repeat(100_000)}${"A.".repeat(100_000)};EUR;12,50`;
     const { block } = made(
