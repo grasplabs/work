@@ -254,7 +254,14 @@ export const teammateInputs = {
     ownerId: person.optional(),
     backupId: person.optional(),
   }),
-  suggest: z.strictObject({ name, what: playbook, way: playbook.optional() }),
+  suggest: z.strictObject({
+    name,
+    what: playbook,
+    /** After the question it answers, where that was one of `suggest`'s own. */
+    way: playbook.optional(),
+    /** The language of the page, for words that could be of several: "mail". */
+    locale: interviewLocaleSchema.optional(),
+  }),
   rehearse: z.union([
     z.strictObject({ setup, sample }),
     z.strictObject({ setup, mail: trialMail }),
@@ -398,7 +405,8 @@ export interface Preview {
 }
 /**
  * Why a reviewer has to look at a draft.
- * changed: what it was written from says something else now.
+ * changed: what it was written from says something else now. playbook: how
+ * the teammate works, its playbook or its role, does.
  * withdrawn: whoever asks may not read what it was written from now, so its
  * text isn't shown to them. erased: that is gone for good, or its owner is,
  * and the text went with it. lookup: what the company's skill has looked up
@@ -406,6 +414,7 @@ export interface Preview {
  */
 export type Reason =
   | "changed"
+  | "playbook"
   | "withdrawn"
   | "erased"
   | "availability"
@@ -541,6 +550,8 @@ export type Card = Decision & {
    * for: a code of `modelErrors` or `teammateErrors`.
    */
   failureCode: string | null;
+  /** The company's documents it is being written from now, by name: only those whoever reads this may open. */
+  reading?: string[];
   sources: Preview[];
   slots: Slot[];
   /** Last day checked for suggestions, inclusive, in the company time zone. */
@@ -557,6 +568,11 @@ export type Card = Decision & {
   )[];
   updatedAt: string;
 };
+/** What a person who makes a Soul is asked next, and what they might answer. */
+export interface Suggested {
+  question: string;
+  suggestions: string[];
+}
 export interface List<T> {
   items: T[];
   next: string | null;
@@ -612,12 +628,12 @@ export interface TeammatesApi {
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
   /**
-   * At most three short answers that fit the next question about a Soul that
-   * is being made, from its name and what the person said it does (`what`):
-   * how they do that or, once they said so (`way`), when it asks them first.
-   * None where nothing fits, or none came in time.
+   * The next question about a Soul that is being made, and at most three
+   * short answers to it, from its name and what the person said it does
+   * (`what`): how it does that or, once they said so (`way`), when it asks
+   * them first. Null where nothing fits, or none came in time.
    */
-  suggest: (input: Input<"suggest">) => Promise<string[]>;
+  suggest: (input: Input<"suggest">) => Promise<Suggested | null>;
   /**
    * What `setup` would write, with nothing made, sent or kept: to a message
    * typed for it (`sample`), or to one of the person's own mails (`mail`,
@@ -666,6 +682,8 @@ export interface TeammatesApi {
       unread?: true;
       /** What the teammate asks its owner: whether to always do so. */
       lesson?: Lesson & { draftId: string };
+      /** It is working out whether a reply that just went out teaches it something to ask about. */
+      learning?: true;
     }
   >;
   draft: (input: Input<"draft">) => Promise<Card>;

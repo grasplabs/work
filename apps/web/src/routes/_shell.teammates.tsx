@@ -764,13 +764,19 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   return <Views canCreate={canCreate} open={open} you={you} />;
 };
 
-/** What on the page core may still be writing or sending; `waiting`, what waits on the person, stands on the first page alone. */
+/** What on the page core may still be writing, sending or learning from; `waiting`, what waits on the person, stands on the first page alone. */
 const workOn = (
   open: Data["open"],
   waiting: readonly WaitingDraft[]
 ): readonly Piece[] => {
   if (open.view === "work") {
-    return open.threads?.items ?? open.requests?.items ?? [];
+    const { threads, requests } = open;
+    const learning = threads !== null && "learning" in threads;
+    return [
+      ...(threads?.items ?? requests?.items ?? []),
+      // What it asks its owner comes a moment after the reply it learned from went out.
+      ...(learning ? [{ state: "writing" }] : []),
+    ];
   }
   return open.view === "overview" ? [...open.requests.items, ...waiting] : [];
 };

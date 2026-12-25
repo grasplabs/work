@@ -58,6 +58,7 @@ import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useFollowedChat, useOlder } from "./chat-watch.ts";
 import { boxOff, lacksModel, showsThinking } from "./composer.tsx";
+import { draftAt } from "./drafts.ts";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
@@ -77,12 +78,14 @@ import type { SoulAsking } from "./soul-asks.tsx";
 import { lookOf } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
 import { SoulReady } from "./soul-ready.tsx";
+import { askAbout, useGreeting, useSoulStart } from "./soul-start.ts";
 import { ChatSources } from "./sources.tsx";
 import { Speaker, speakerRoom } from "./speaker.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import { BoundBadge, useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
 import { useMarkRead } from "./unread.ts";
+import { useBoxDraft } from "./use-ask.ts";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
 import { useStephenIn } from "./with-stephen.ts";
 
@@ -476,7 +479,8 @@ const quotesInto = (
   boxOff(composer.models, composer.model)
     ? undefined
     : (quote) => {
-        composer.onText(withQuote(quoteOf(composer.text).words, quote));
+        const { text } = draftAt(composer.draftKey);
+        composer.onText(withQuote(quoteOf(text).words, quote));
         // The box shows, over questions that wait too, then takes the cursor.
         asked();
         requestAnimationFrame(focusBox);
@@ -615,20 +619,30 @@ const useOwnAsked = (
   };
 };
 
-/** What the Soul the chat is with says before the person's first question. */
-export const Hello = ({ soul }: { soul: ThreadSoul }) => {
+/** What the Soul the chat is with says before the person's first question; its `job`, once that is known. */
+export const Hello = ({
+  soul,
+  job,
+}: {
+  soul: ThreadSoul;
+  job?: string | null | undefined;
+}) => {
   const { name } = soul;
+  const greeting = useGreeting();
   return (
     <div {...stylex.props(speakerRoom)}>
       <Speaker look={lookOf(soul)} name={name} />
       <Bubble variant="tinted">
-        <BubbleContent>
-          <Trans>Hi, I’m {name}. What can I help you with?</Trans>
-        </BubbleContent>
+        <BubbleContent>{greeting(name, job)}</BubbleContent>
       </Bubble>
     </div>
   );
 };
+
+/** The same over a thread, which doesn't wait for its job. */
+const SoulHello = ({ soul }: { soul: Soul }) => (
+  <Hello job={useSoulStart(soul)?.job} soul={soul} />
+);
 
 /**
  * Who says the same over what was asked, once it is known that the thread
@@ -644,8 +658,10 @@ const greetingOver = (
     view.loaded || empty || pending?.told.about !== undefined
       ? soul
       : undefined;
-  const who = there ?? stephen;
-  return who === undefined ? undefined : <Hello soul={who} />;
+  if (there !== undefined) {
+    return <SoulHello soul={there} />;
+  }
+  return stephen === undefined ? undefined : <Hello soul={stephen} />;
 };
 
 /** What stands over the box before the chat has a thread. */
@@ -738,23 +754,40 @@ const useSoulAsking = (
 /** What somebody can begin with who doesn't know what to say to `soul` yet: a press says it. */
 const Openers = ({
   soul,
+  requests,
+  mail,
   chat: { ask, composer },
 }: {
   soul: Soul;
+  /** What it knows best, from its own playbook; none where that names nothing. */
+  requests: readonly string[];
+  /** Whether it can show its work on the person's own mail. */
+  mail: boolean | undefined;
   chat: GlobalChat;
 }) => {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const own = isOwnJob(soul, useJobs());
   const work = {
     answers: t`Help me answer a customer`,
     quotes: t`Help me write a quote`,
     demos: t`Help me plan a demo`,
   }[soul.starter];
-  const offers = [
+  const usual = [
     ...(own ? [] : [work]),
     t`What can you do for me?`,
     t`Do something for me every day`,
   ];
+  const offers =
+    requests.length === 0
+      ? usual
+      : [
+          ...(mail === true
+            ? [
+                t`Show me what you’d write to my last three mails that are for you`,
+              ]
+            : []),
+          ...requests.map((each) => askAbout(each, i18n.locale)),
+        ].slice(0, 2);
   const off = composer.busy || lacksModel(composer.model);
   return (
     <fieldset {...stylex.props(styles.openers)}>
@@ -776,6 +809,24 @@ const Openers = ({
   );
 };
 
+/** How `soul` starts, all at once: nothing until what it is for is known. */
+const SoulOpening = ({ soul, chat }: { soul: Soul; chat: GlobalChat }) => {
+  const start = useSoulStart(soul);
+  return start === undefined ? null : (
+    <>
+      <Hello job={start.job} soul={soul} />
+      {canBeAsked(soul) ? (
+        <Openers
+          chat={chat}
+          mail={start.mail}
+          requests={start.requests}
+          soul={soul}
+        />
+      ) : null}
+    </>
+  );
+};
+
 /** A chat nothing is asked in yet. */
 const NothingAsked = ({
   chat,
@@ -785,13 +836,9 @@ const NothingAsked = ({
   compact: boolean;
 }) => {
   const { soul } = chat;
-  if (soul === undefined) {
-    return <Standing compact={compact}>{null}</Standing>;
-  }
   return (
     <Standing compact={compact}>
-      <Hello soul={soul} />
-      {canBeAsked(soul) ? <Openers chat={chat} soul={soul} /> : null}
+      {soul === undefined ? null : <SoulOpening chat={chat} soul={soul} />}
     </Standing>
   );
 };
@@ -1079,17 +1126,9 @@ const ActiveFooter = ({
   scope: { bound, viewing },
 }: FooterProps & { scope: ChatScope }) => {
   const { t } = useLingui();
-  const {
-    builds,
-    chatId,
-    composer,
-    view,
-    asking,
-    ask,
-    modelsUnavailable,
-    retry,
-    box,
-  } = chat;
+  const { builds, chatId, view, asking, ask, modelsUnavailable, retry, box } =
+    chat;
+  const composer = useBoxDraft(chat.composer);
   // Only an untouched idea in this box can be replaced by another.
   const [picked, setPicked] = useState<{ box: number; text: string }>();
   const canPick =
@@ -1139,7 +1178,7 @@ const ActiveFooter = ({
       {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}
     >
       <BuildsFailure read={builds} />
-      <SoulReady soulId={chat.soulId} />
+      <SoulReady running={view.running} soulId={chat.soulId} />
       {chat.slot === newAppSlot && chatId === undefined ? (
         <AppIdeas
           loading={composer.models === undefined}

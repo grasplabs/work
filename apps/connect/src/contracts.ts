@@ -207,12 +207,21 @@ const outlineKeys: ReadonlySet<string> = new Set([
   "additionalProperties",
   "anyOf",
   "oneOf",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "maxLength",
+  "minItems",
+  "maxItems",
+  "format",
 ]);
 
 /**
  * What a search shows of an input schema (core's tool-search.ts): its
- * types `levels` schemas deep, without descriptions or anything else, so
- * a connector of thousands of tools hands each search a small answer.
+ * types and limits `levels` schemas deep, without descriptions or
+ * anything else, so a connector of thousands of tools hands each search a
+ * small answer.
  */
 const outlineOf = (schema: unknown, levels: number): unknown => {
   if (!isRecord(schema)) {

@@ -52,8 +52,9 @@ export const useSoulIn = (
 ): string | undefined => {
   const start = useStart(chatId);
   const asked = usePending(chatId);
-  const about =
-    binding === undefined ? (start?.about ?? asked?.told.about) : binding.about;
+  // Core has a chat before its first question says whom it is with, and says
+  // until then that it is about nothing.
+  const about = binding?.about ?? start?.about ?? asked?.told.about;
   return about?.kind === "teammate" ? about.id : undefined;
 };
 

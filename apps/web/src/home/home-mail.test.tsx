@@ -1,9 +1,14 @@
 // @vitest-environment happy-dom
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
-import type { HomeApi } from "@grasp-os/shared/home-preferences";
+import type {
+  HomeApi,
+  HomePrepared,
+  HomeWriter,
+} from "@grasp-os/shared/home-preferences";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { modelErrors } from "@grasp-os/shared/models";
+import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -55,6 +60,9 @@ const toggle = (row: HTMLElement | undefined) =>
   undefined;
 const unfolded = () =>
   draftRows().map((row) => toggle(row)?.getAttribute("aria-expanded"));
+/** A mail that comes after the first, with its reply prepared. */
+const another = (id: string, prepared: Partial<HomePrepared>) =>
+  briefReply(id, `Reply today ${id}`, { prepared: preparedReply(prepared) });
 /** How the card of all mail says it stands. */
 const progress = () =>
   document
@@ -1143,6 +1151,167 @@ describe("Home's mail", () => {
       closeHome();
     }
     expect(shown).toStrictEqual([true, true, false, false]);
+  });
+
+  describe("a reply one of the person's Souls wrote", () => {
+    const writer: HomeWriter = {
+      teammateId: teammateIdSchema.parse(
+        "tm_0b5d2bd2-7b07-402d-8000-000000000001"
+      ),
+      name: "Ada",
+      hue: "violet",
+      shape: "orb",
+      notes: [
+        { shown: "9 March", why: "nowhere" },
+        { shown: "12 percent", why: "nowhere" },
+      ],
+      reasons: ["lookup"],
+    };
+    const mail = briefReply("1", "Reply today", {
+      prepared: preparedReply({
+        writer,
+        reply: "Hi Lena,\n\nWe come on 9 March.",
+        ask: "whether he may pay in three parts",
+      }),
+    });
+
+    it("says who wrote it with a way to its page, what is open, and what to check of what stands in it", async () => {
+      await openHome({ items: [mail], brief: canMake });
+      const by = [...staged().querySelectorAll("a")].find(
+        (link) => link.textContent === "Written by Ada"
+      );
+
+      expect(by?.getAttribute("href")).toContain(writer.teammateId);
+      expect(staged().textContent).toContain(
+        "Still open: whether he may pay in three parts"
+      );
+      // The desk's own words; none of what isn't in the text any more.
+      expect(staged().textContent).toContain(
+        "Not in anything Ada was given: 9 March. Check it before you use it."
+      );
+      expect(staged().textContent).toContain(
+        "This couldn’t be looked up in your apps. Check the facts yourself."
+      );
+      // Another day, though the old one's letters are in it.
+      await write("Hi Lena, we come on 19 March.");
+
+      expect(staged().textContent).not.toContain("9 March. Check it");
+    });
+
+    it("says on a folded mail that a Soul wrote its reply, and whether something in it is to be checked", async () => {
+      const sure = { ...writer, notes: [], reasons: [] };
+      await openHome({
+        items: [
+          mail,
+          another("2", { writer: sure }),
+          another("3", { writer: sure, ask: "the price" }),
+          another("4", { ask: "When can you start?" }),
+        ],
+        brief: canMake,
+      });
+      const folded = () =>
+        draftRows().map((row) => {
+          const lines = toggle(row)?.textContent;
+          return [
+            lines?.includes("Written by Ada"),
+            lines?.includes("To check"),
+            row.querySelector("h3 [data-slot='soul-head']") !== null,
+          ];
+        });
+
+      // The first is open: its body says both.
+      expect(folded()).toStrictEqual([
+        [false, false, false],
+        [true, false, true],
+        [true, true, true],
+        [false, false, false],
+      ]);
+
+      await press(toggle(draftRows()[0]));
+
+      expect(folded()[0]).toStrictEqual([true, true, true]);
+    });
+
+    it("no longer asks to check a folded reply once the person took out what was in doubt", async () => {
+      await openHome({
+        items: [
+          briefReply("1", "Reply today", {
+            prepared: preparedReply({
+              writer: { ...writer, reasons: [] },
+              reply: "Hi Lena,\n\nWe come on 9 March.",
+            }),
+          }),
+          another("2", {}),
+        ],
+        brief: canMake,
+      });
+      await write("Hi Lena, we come on 19 March.");
+      await press(toggle(draftRows()[0]));
+
+      expect(toggle(draftRows()[0])?.textContent).toContain("Written by Ada");
+      expect(toggle(draftRows()[0])?.textContent).not.toContain("To check");
+    });
+
+    it("keeps what to check in sight however it is written, in another language, and what it says was done in any words", async () => {
+      const spaced: HomeWriter["notes"] = [
+        { shown: "1.200,00 €", why: "nowhere" },
+        { shown: "9 March", why: "nowhere" },
+        { shown: "We have called the bank.", why: "done" },
+        { shown: "NL91 ABNA 0417 1643 00", why: "outsider" },
+        { shown: "https://pay.example/now", why: "outsider" },
+      ];
+      await openHome({
+        items: [
+          briefReply("1", "Reply today", {
+            prepared: preparedReply({
+              writer: { ...writer, notes: spaced },
+              reply:
+                "Hallo Lena,\n\n1.200,00\u00A0€, am 9.\u00A0März. NL91 ABNA 0417 1643 00, https://pay.example/now",
+            }),
+          }),
+        ],
+        brief: canMake,
+      });
+
+      const checks = [
+        "Not in anything Ada was given: 1.200,00 € and 9 March.",
+        "It says “We have called the bank.”",
+        "Only someone outside your company says this: NL91 ABNA 0417 1643 00 and https://pay.example/now.",
+      ];
+      const shown = () =>
+        checks.filter((check) => staged().textContent.includes(check));
+
+      expect(shown()).toStrictEqual(checks);
+
+      await write(
+        "Hallo Lena, 1200 € am 9. März. NL91ABNA0417164300, HTTPS://Pay.example/now"
+      );
+
+      expect(shown()).toStrictEqual(checks);
+
+      await write("Hallo Lena, 1300 € am 8. März. NL91ABNA0417164399");
+
+      expect(shown()).toStrictEqual([checks[1]]);
+    });
+
+    it("says it can't rewrite any more once it is gone, and keeps the words", async () => {
+      await openHome({
+        items: [mail],
+        brief: canMake,
+        rewriteDraft: async () =>
+          await Promise.reject(teammateErrors.create("teammate.not_found")),
+      });
+      await press(buttonIn(strip(), "Rewrite"));
+      await press(buttonIn(strip(), "Shorter"));
+
+      expect([
+        replyText(),
+        strip().querySelector("output")?.textContent,
+      ]).toStrictEqual([
+        "Hi Lena,\n\nWe come on 9 March.",
+        "Ada can’t rewrite this any more. You can still change it yourself.",
+      ]);
+    });
   });
 
   it("keeps the third draft and its focused editor when the first send finishes late", async () => {

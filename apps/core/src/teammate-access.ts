@@ -1,6 +1,7 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import type { HomeSoul } from "@grasp-os/shared/home-preferences";
 import { blueprintIdSchema } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -207,6 +208,16 @@ export const names = sql`${ownerName},(select json_object('id',b.id,'description
 /** Whether a teammate's owner, where it has one, may act: while they are suspended nobody finds it. */
 const ownerActs = sql`(owner_id is null or ${eligible(sql`teammates.owner_id`)})`;
 /**
+ * The working teammates `user` owns that may write to people outside: those
+ * that write a reply on their own Home (home-soul.ts). Never one they are
+ * only the backup of, nor one for quotes or demos: Home puts no prices or free
+ * times under a reply.
+ */
+export const ownWritersOf = async (env: Env, user: string) =>
+  await drizzle(env.DB).all<HomeSoul & Pick<Row, "generation" | "role">>(
+    sql`select id "teammateId",name,hue,shape,role,generation from teammates where owner_id=${user} and ${working} and outside_mail='review' and starter='answers' order by lower(name),id`
+  );
+/**
  * Of `user`'s own teammates the working ones (`theirs`), as their page
  * lists them, and those of `ids` colleagues find now (`teammatesNow`). One
  * of a colleague's, whose backup `user` may be, is named with its owner.
@@ -247,7 +258,7 @@ export const teammatesNow = async (
   );
   return rows.map(publicOf);
 };
-interface Edge {
+export interface Edge {
   formerAllowed?: boolean;
   kind: "person" | "address";
   lookup: string;

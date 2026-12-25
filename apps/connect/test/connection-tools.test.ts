@@ -4,13 +4,11 @@ import { z } from "zod";
 
 import { addConnection } from "./connect.ts";
 
-/** The top-level properties an input schema's JSON text names. */
-const namesOf = (input = "{}") =>
-  Object.keys(
-    z
-      .object({ properties: z.record(z.string(), z.unknown()) })
-      .parse(JSON.parse(input)).properties
-  );
+/** The top-level properties of an input schema's JSON text. */
+const propertiesOf = (input = '{"properties":{}}') =>
+  z
+    .object({ properties: z.record(z.string(), z.unknown()) })
+    .parse(JSON.parse(input)).properties;
 
 /** A connection's tools as a search reads them, or `actions` in full. */
 const toolsOf = async (connectionId: string, actions?: string[]) =>
@@ -20,7 +18,7 @@ const toolsOf = async (connectionId: string, actions?: string[]) =>
   });
 
 describe("a connection's tools, as the chat's tool search reads them", () => {
-  it("are a native connection's as its manifest says: their types alone for a search, in full where named", async () => {
+  it("are a native connection's as its manifest says: their types and limits alone for a search, in full where named", async () => {
     const native = await addConnection({
       provider: "microsoft",
       serverKind: "native",
@@ -29,12 +27,14 @@ describe("a connection's tools, as the chat's tool search reads them", () => {
     const searched = await toolsOf(native);
     const send = searched.find(({ name }) => name === "users.sendMail");
     const [full] = await toolsOf(native, ["users.sendMail"]);
+    const list = searched.find(({ name }) => name === "users.messages.list");
 
     expect({
       searched: {
         described: (send?.description ?? "") !== "",
         smaller: (send?.input.length ?? 0) < (full?.input.length ?? 0),
         output: send?.output,
+        page: propertiesOf(list?.input).top,
       },
       full: {
         name: full?.name,
@@ -42,9 +42,15 @@ describe("a connection's tools, as the chat's tool search reads them", () => {
         output: full?.output === null ? null : "served",
       },
       sameNames:
-        namesOf(send?.input).join(",") === namesOf(full?.input).join(","),
+        Object.keys(propertiesOf(send?.input)).join(",") ===
+        Object.keys(propertiesOf(full?.input)).join(","),
     }).toStrictEqual({
-      searched: { described: true, smaller: true, output: null },
+      searched: {
+        described: true,
+        smaller: true,
+        output: null,
+        page: { type: "integer", minimum: 1, maximum: 50 },
+      },
       full: {
         name: "users.sendMail",
         description: true,
