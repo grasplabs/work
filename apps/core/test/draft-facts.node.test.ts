@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { unfoundedIn } from "../src/draft-facts.ts";
+import { addedIn, unfoundedIn } from "../src/draft-facts.ts";
 import type { Given } from "../src/draft-facts.ts";
 
 /** What a writer was given of three invented companies, and the mail it answers. */
@@ -136,6 +136,27 @@ const call = (phone: string) => `Call us on ${phone} (9-17 h).`;
 /** `phone` with another last figure. */
 const misdialled = (phone: string) => phone.replace(/\d(?=\D*$)/u, "7");
 
+describe("what a person adds to a draft", () => {
+  it("is what stands there anew, and nothing said another way", () => {
+    expect(
+      addedIn(
+        ["It is €1.250,00.", "Can I come at 5 pm?"],
+        ["It is 1250 euros at 17:00, less 10%.", "10% off: grasp.example/pay."]
+      )
+    ).toStrictEqual(["10%", "grasp.example/pay"]);
+  });
+
+  it("is known again by the few words that are kept of it", () => {
+    const text =
+      "Wir liefern am 12. Februar 2027 um 9:30 Uhr, für 1.250,50 € und 10 % weniger. Auftrag R-17, 5 Stück, Telefon +49 30 5550 142, radhof.example/pay, DE89 3704 0044 0532 0130 00.";
+    const kept = addedIn([], [text]);
+
+    expect(kept).toContain("12. Februar");
+    expect(addedIn([], kept)).toStrictEqual(kept);
+    expect(addedIn(kept, [text])).toStrictEqual([]);
+  });
+});
+
 /** What is marked in a reply about a price, once its reviewer said `remark` of it. */
 const afterRemark = (
   remark: string,
@@ -266,6 +287,43 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ],
   ])("says of %j: %s, %j", (draft, why, shown) => {
     expect(unfoundedIn(draft, desk)).toStrictEqual([{ why, shown }]);
+  });
+
+  it.each([
+    [
+      "Hi Noa,\n\nPoint 1: the desks for room 12 come in two parts.\nPoint 2: they cost €1,150 each, less 10%.\nPoint 3: we deliver on 16 January, within 5 working days.",
+      ["16 January", "10%", "€1,150", "room 12", "5 working"],
+    ],
+    [
+      "Beste Noa,\n\nStap 1: u kiest een kleur.\nStap 2: wij leveren op 16 januari in kamer 12.\n1. Het bureau kost € 1.150.",
+      ["16 januari", "€ 1.150", "kamer 12"],
+    ],
+    // A room is a place, also at the head of a line.
+    ["Room 12: free from 4 pm.", ["4 pm", "Room 12"]],
+    ["At this point 3 desks are left.", ["3 desks"]],
+  ])(
+    "reads the facts of a numbered mail, not its numbering: %j",
+    (draft, shown) => {
+      expect(
+        unfoundedIn(draft, { ours: [], mail: [], outside: [] })
+      ).toStrictEqual(shown.map((each) => ({ why: "nowhere", shown: each })));
+    }
+  );
+
+  it.each([
+    [
+      "Point 1: what does it cost?\nPoint 3: when do you deliver?",
+      "As to point 3: we deliver this week.",
+    ],
+    [
+      "1. Was kostet es?\n2. Wann liefern Sie?",
+      "Zu Punkt 2: Wir liefern diese Woche.",
+    ],
+    ["What are my options?", "Option 1 comes in oak, option 2 in ash."],
+  ])("names no point, step or option by its number: %j, %j", (mail, draft) => {
+    expect(
+      unfoundedIn(draft, { ours: [], mail: [mail], outside: [] })
+    ).toStrictEqual([]);
   });
 
   it.each([
@@ -1099,7 +1157,10 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "half ",
       "2 years 1 jan 2026 ",
       "nov 2028 ",
-    ].map((part) => `a.nl/${part}`.padEnd(32_000, part));
+      "\n",
+      "point 1 ",
+      "room 1 ",
+    ].map((part) => `a.nl/${part}`.padEnd(120_000, part));
     for (const text of hostile) {
       expect(
         unfoundedIn("It costs €1,150.", {
