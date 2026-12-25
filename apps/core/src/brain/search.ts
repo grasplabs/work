@@ -9,6 +9,8 @@ import {
   str,
 } from "@earendil-works/pi-schema";
 import type { TurnRecallReads } from "@grasp-os/shared/audit";
+import { withinTime } from "@grasp-os/shared/deadline";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { freshnessOf, oldEvidenceNote } from "@grasp-os/shared/work-knowledge";
 
 import {
@@ -21,12 +23,16 @@ import {
 } from "../agent-scope.ts";
 import type { AgentScope } from "../agent-scope.ts";
 import { appendAuditEvent } from "../audit-outbox.ts";
+import { chatTurnOf } from "../chat-source-keys.ts";
+import { workspace } from "../durable-objects.ts";
 import {
   brainReadsAreCompanyWide,
   brainVersionRead,
   encodeBrainPin,
 } from "../history-access.ts";
+import { personalWorkspaceId } from "../personal-workspace.ts";
 import { markPrivateRead } from "../private-reads.ts";
+import { soulsOf } from "../teammate-access.ts";
 import {
   asQuestion,
   memoryTypes,
@@ -53,6 +59,90 @@ const citedAs = ({ producer, id }: SourceRef): string => `${producer}:${id}`;
 /** What a pack holding `old` evidence says of it, once. */
 const oldNote = `Each item marked old was ${oldEvidenceNote}.`;
 
+/** What the model reads for a Soul the person can't find now: erased, or its owner is suspended. */
+const lostSoul = "a Soul they can't reach now";
+
+/** What it reads for whom a question was asked of, when that couldn't be read now. */
+const notRead = "not known now";
+
+/**
+ * The longest a recall waits for the names of the Souls asked: well within
+ * what it keeps for handing over (turn-recall.ts `handoverReserveMs`), so
+ * a slow name never costs it what it found.
+ */
+const namesWaitMs = 250;
+
+/** The chat a passage was asked in, where it is a question of a person's own chat. */
+const askedInOf = ({ producer, id }: SourceRef) =>
+  producer === "chat" ? chatTurnOf(id) : undefined;
+
+/** `soulsAskedIn` of `chatIds`, "you" for the Soul chat `here` is with: two Souls can have one name. */
+const askedNames = async (
+  env: Env,
+  personId: string,
+  here: string,
+  chatIds: readonly string[]
+): Promise<ReadonlyMap<string, string>> => {
+  const teammates = await workspace(
+    env,
+    personalWorkspaceId(personId)
+  ).teammatesOf(personId, [here, ...chatIds]);
+  const asked = chatIds.flatMap((id) => {
+    const teammateId = teammates[id];
+    return teammateId === undefined ? [] : [{ id, teammateId }];
+  });
+  if (asked.length === 0) {
+    return new Map();
+  }
+  const souls = await soulsOf(
+    env,
+    personId,
+    asked.map(({ teammateId }) => teammateId)
+  );
+  const names = new Map<string, string>(
+    souls.map(({ id, name }) => [id, name])
+  );
+  return new Map(
+    asked.map(({ id, teammateId }) => [
+      id,
+      teammateId === teammates[here]
+        ? "you"
+        : (names.get(teammateId) ?? lostSoul),
+    ])
+  );
+};
+
+/**
+ * The Souls the questions of `personId`'s own in `pack` were asked of, by
+ * the chat each was asked in, named as the person knows them now
+ * (`soulsOf`): read for each recall, never kept with the question, as a
+ * Soul's name can change and is not the person's word. None for a question
+ * asked of Stephen. Never fails: names that can't be read in time are said
+ * to be unknown, as none would say Stephen was asked.
+ */
+export const soulsAskedIn = async (
+  env: Env,
+  { personId, chatId }: Pick<AgentScope, "chatId" | "personId">,
+  { items }: Pick<RecalledPack, "items">
+): Promise<ReadonlyMap<string, string>> => {
+  const chatIds = items.flatMap(({ source }) => {
+    const asked = askedInOf(source);
+    return asked?.personId === personId ? [asked.chatId] : [];
+  });
+  if (chatIds.length === 0) {
+    return new Map();
+  }
+  try {
+    return await withinTime(
+      async () => await askedNames(env, personId, chatId, chatIds),
+      namesWaitMs
+    );
+  } catch (error) {
+    log.warn("brain.asked_of_failed", errorFields(error));
+    return new Map(chatIds.map((id) => [id, notRead]));
+  }
+};
+
 /** The method the audit log records the recall as, a call of the agent's. */
 export const turnRecallMethod = "brain.recall";
 
@@ -64,8 +154,13 @@ export const turnRecallMethod = "brain.recall";
  * system prompt (agent.ts `preamble`), not in every result, where the
  * person reads it in the chat's step and every search pays for it again;
  * but for the old evidence warning, outside the budget's count of the text.
+ * `souls` names whom a question was asked of (`soulsAskedIn`).
  */
-export const forModel = (pack: RecalledPack, now = Date.now()) => {
+export const forModel = (
+  pack: RecalledPack,
+  souls: ReadonlyMap<string, string> = new Map(),
+  now = Date.now()
+) => {
   const old = ({ evidenceWeek }: { evidenceWeek?: string }) =>
     evidenceWeek !== undefined && freshnessOf([evidenceWeek], now) === "old";
   return {
@@ -74,12 +169,14 @@ export const forModel = (pack: RecalledPack, now = Date.now()) => {
     ...(pack.items.some(old) || pack.memories.some(old) ? { oldNote } : {}),
     evidence: pack.items.map((item) => {
       const { source, version, position, text, addedAt, found, readAt } = item;
+      const askedOf = souls.get(askedInOf(source)?.chatId ?? "");
       return {
         source: citedAs(source),
         version,
         place: position,
         date: new Date(addedAt).toISOString(),
         kind: source.producer,
+        ...(askedOf === undefined ? {} : { askedOf }),
         match: found === "stop words" ? "words" : found,
         // When what an agent read through a connection was last read there.
         ...(readAt === undefined
@@ -140,6 +237,12 @@ export const searchAnswer = obj(
           description: "When the Brain received this version (ISO 8601).",
         }),
         kind: str({ description: "The source producer." }),
+        askedOf: opt(
+          str({
+            description:
+              "The Soul the person asked this of, in a chat, or you.",
+          })
+        ),
         match: oneOf(["exact", "words", "meaning"]),
         read: opt(
           str({
@@ -329,14 +432,12 @@ export const searchBrainFor = async (
       { question: asQuestion(question), budget: searchBrainBudget, ...reads },
       "search"
     );
-    const call = await handOver(env, scope, reads, {
-      pack,
-      fromOwn,
-      resting,
-      standing,
-    });
+    const [souls, call] = await Promise.all([
+      soulsAskedIn(env, scope, pack),
+      handOver(env, scope, reads, { pack, fromOwn, resting, standing }),
+    ]);
     await recordToolCall(env, scope, call);
-    return forModel(pack);
+    return forModel(pack, souls);
   } catch (error) {
     // However it ended, in the audit log as in the chat, as the recall
     // before a question records its own (`auditToolCall`).
