@@ -12,6 +12,7 @@ import {
 } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import {
   holdAlarm,
@@ -160,7 +161,7 @@ describe("the campaign the admin watches", () => {
     const { id, ids, start } = await seeded();
     const { api } = await signedInApi(idp, "admin");
     const campaign = campaignSchema.parse(await api.onboarding.campaign());
-    const gate = await api.onboardingGate.view();
+    const { gate } = await adminSnapshot();
     const sales = campaign.teams.find((team) => team.id === ids.sales);
     expect({
       days: [campaign.start, campaign.days, campaign.closes],

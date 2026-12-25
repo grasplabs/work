@@ -20,7 +20,7 @@ A run uses only an approval granted for its own version. Publishing a new versio
 Builders can add triggers before a workflow is first published, and admins can approve them. Until then nothing starts: mail to an email trigger's address bounces, connected apps are not listened to, and a schedule's first run is the first one due after publishing.
 
 - **Changing a trigger.** Only its owner can change it, while they still build the workflow. The address, approvals and on or off state stay the same. A trigger keeps its connection and event, or its webhook source and event type. For another one, add a new trigger, which needs its own approval.
-- **Inputs.** Changes to a published workflow's trigger are checked against the live version, never the draft. Publishing a version that needs a new input stops triggers that do not fill it until their owner changes them.
+- **Inputs.** A published workflow's new triggers, and changes to them, are checked against the live version, never the draft. Publishing a version that needs a new input stops triggers that do not fill it until their owner changes them.
 - **Recent emails.** People who build the workflow can see what became of an email trigger's latest 10 messages from the last seven days: started a run, waiting at the hourly limit, dropped after waiting a day, or refused and why. The list never shows the sender or content. Bounced mail is not recorded.
 
 ## Who can read a workflow's data
@@ -501,6 +501,28 @@ The step takes the action `draft`.
 - **Test runs ask nobody.** They answer the step with your sample and leave the desk alone.
 
 A workflow that answers incoming mail asks for a draft for every mail that starts it. Each trigger starts at most 60 runs an hour, and the Soul's owner can pause it at any time.
+
+### Looking something up for a Soul's reply
+
+A Soul can answer "Where is my order?" with what your app says at that moment. The company's skill for such a request names a workflow in its frontmatter, by its ID and version.
+
+```text
+name: order-status
+description: How we answer where an order is.
+lookup:
+  workflow: 13b89293-8d68-4d35-9b0a-20f9877264f3
+  version: 3
+```
+
+When a request fits the skill, the workflow runs once as the Soul writes, with `{ "address": "…" }`, the address the reply goes to. Nothing of the customer's mail reaches it. It returns `{ "records": [{ "address": "…", … }] }`, each record with the address it belongs to. The Soul gets only the records of the address the reply goes to.
+
+- **Only reading.** Its steps may only call actions that read, and may not wait (nor retry in a `catch`), read or keep state, keep files, or ask a model, the Brain, an App, a Soul or a person. Grasp checks this when the skill is shared.
+- **Exactly that address.** Take each record's `address` from the record itself. Many apps repeat your question in their answer: that is not the record's address, and Grasp can't tell the two apart. What starts the workflow (`args`) may stand only in what it asks an app, not in its result or a condition: written on whatever an app found, it would put one customer's records in another's reply. When the skill is shared, Grasp also runs the workflow for two addresses nobody has, one of them at your own domain. It has to answer with no records, so compare the whole address and never search for what looks like it.
+- **By the app's own ID.** When one step finds the customer and the next finds their orders, pass on the ID the app gave that customer. Never search by what a customer can set there, such as a name, a phone number or a reference: whoever takes another customer's name would be told of that customer's orders. Grasp can't check this, so whoever approves the skill has to look at it.
+- **What a customer may hear.** The Soul may tell the customer every other field of a record. Leave out margins, internal notes and what a customer typed, such as an order note, and a field that differs each time you ask, such as when it was read. Give amounts and days as a person would write them: `189.50`, not `18950` cents.
+- **Who runs it.** It runs for the Soul's owner, who needs a role in the workflow. The Soul's owner and their backup both have to be allowed to read the workflow's data.
+- **Without an answer.** After ten seconds, or when it can't run, the reply is written without it and says so to whoever checks it. A newer version of the workflow isn't used until the skill names it and is approved again.
+- **Before it leaves.** When the reply is copied or approved to send, Grasp looks again, and once more as an approved reply goes out. It holds back a reply whose records changed since, so it can be redrafted.
 
 ### Run files and draft test fixtures
 

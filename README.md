@@ -4,9 +4,7 @@ An internal operating system for AI at work: company knowledge, Apps with their 
 
 Built on Cloudflare Workers with TypeScript, React and Vite+.
 
-## Repository
-
-The Workers and the apps are in `apps/`, what they share in `packages/`. [AGENTS.md](AGENTS.md) says what each one is, and how to run, check and change them.
+The Workers, packages and scripts are listed in [AGENTS.md](AGENTS.md#repository).
 
 ## Contributing
 

@@ -286,6 +286,8 @@ export interface TeammateDraftItem extends ItemBase {
       state: "writing" | "review";
       /** Held back until a problem passes or its Soul wakes. */
       waiting?: true;
+      /** To check, and how many things its Soul still needs; absent where that is none. */
+      asks?: number;
       reviewerRole: "owner" | "backup";
       contact: string | null;
       failure: Card["failure"];
@@ -476,7 +478,7 @@ export interface BriefSyncIssue {
   /** What it reaches, as people know it (e.g. Google Workspace, Microsoft 365). */
   name: string;
   status: "failing" | "stale";
-  /** When it last synced successfully (ISO 8601), or null if never. */
+  /** When it last synced successfully (ISO 8601), or null if never or not known now. */
   lastSuccessAt: string | null;
 }
 

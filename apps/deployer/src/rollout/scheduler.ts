@@ -42,7 +42,6 @@ import type { AdminDatabase } from "../db/act.ts";
 import { withLease } from "../db/lease.ts";
 import {
   apiBudget,
-  auditEvents,
   channels,
   clientDeploys,
   clientPlacements,
@@ -694,22 +693,6 @@ const recordRollouts = async (
 };
 
 /**
- * Records that a 429 blocks the deployer token until `until`: audited
- * (`rollout.blocked`) and alerted once a block, however many passes see
- * it. Alerted by each, which `alert` records once: a pass cut off between
- * the two never loses it.
- */
-const recordBlocked = async (db: AdminDatabase, until: Date): Promise<void> => {
-  const target = until.toISOString();
-  await db
-    .insert(auditEvents)
-    .select(
-      sql`SELECT ${crypto.randomUUID()}, ${Date.now()}, 'system', 'rollout.blocked', NULL, ${target}, ${JSON.stringify({ until: target })} WHERE NOT EXISTS (SELECT 1 FROM ${auditEvents} WHERE ${auditEvents.action} = 'rollout.blocked' AND ${auditEvents.target} = ${target})`
-    );
-  await alert(db, { kind: "rollout_blocked", until: until.getTime() });
-};
-
-/**
  * Whether a release's core reads a newer shape of the config than this
  * admin writes (deployment-config.ts `coreConfigShape`), which no
  * operation of the deployer's may take anywhere (`admin_older_than_release`,
@@ -873,7 +856,13 @@ const passOnce = async (
   await recordRollouts(db, current, plan, now);
   await alertSetAside(db, organizations, plan);
   if (plan.blocked && facts.budget.blockedUntil !== null) {
-    await recordBlocked(db, facts.budget.blockedUntil);
+    // Audited and alerted as it was set (src/rollout/api-budget.ts), and
+    // alerted by each pass, which `alert` records once: a run cut off
+    // between the two never loses it.
+    await alert(db, {
+      kind: "rollout_blocked",
+      until: facts.budget.blockedUntil.getTime(),
+    });
   }
   await admitAll(env, db, facts, plan.admit, renew);
 };
