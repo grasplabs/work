@@ -276,6 +276,13 @@ export const linesOf = ({ records }: Pick<Found, "records">) =>
         .replaceAll(/\s+/gu, " ")
     )
     .join("\n");
+/** The text of `evidence`, without the name of the file it opens with: an upload's first line (brain/uploads.ts), which stands beside it as its name. */
+const excerptOf = ({ pin, text, title }: Evidence): string =>
+  title !== undefined &&
+  pin.source?.source.producer === "upload" &&
+  text.startsWith(`${title} `)
+    ? text.slice(title.length + 1)
+    : text;
 /** What a card shows of what `sourcesOf` numbers. */
 export const previews = (
   from: WrittenFrom,
@@ -284,7 +291,8 @@ export const previews = (
 ): Preview[] => {
   const sources = sourcesOf(from, pins);
   return [
-    ...sources.evidence.map(({ index, pin, text, title, about }) => {
+    ...sources.evidence.map((evidence) => {
+      const { index, pin, title, about } = evidence;
       // An outsider's claim is never put to who decides as what the company says.
       const says = fromOutside(pin)
         ? []
@@ -292,7 +300,7 @@ export const previews = (
       return {
         name: title ?? about ?? null,
         kind: pin.kind,
-        excerpt: text,
+        excerpt: excerptOf(evidence),
         index,
         ...(says.length > 0 ? { open: says.map((item) => item.ask) } : {}),
       };
@@ -412,18 +420,26 @@ const bodyRules: [(body: string) => boolean, string][] = [
 ];
 const isPlain = (text: string, max: number) =>
   teammateText(max, true).safeParse(text).success;
+/** Between what is still needed, in one line: the page reads it apart again (its open-questions.tsx). */
+const between = "; ";
 /** What is still needed for the reply, as the card shows it, each with what says something about it; empty where nothing is. */
 const openIn = ({ asks, noReplyReason }: Answer) =>
   noReplyReason === null
     ? asks.flatMap(({ ask: asked, sources, open }) =>
-        open ? [{ ask: cleanTeammateText(asked), sources }] : []
+        open
+          ? [
+              {
+                ask: cleanTeammateText(asked).replaceAll(between, ", "),
+                sources,
+              },
+            ]
+          : []
       )
     : [];
-/** What is still needed, in one line (the page's open-questions.tsx reads it apart again). */
 const missingIn = (output: Answer) =>
   openIn(output)
     .map((item) => item.ask)
-    .join("; ");
+    .join(between);
 const replyOrReason =
   "Write either a plain-text reply, or noReplyReason and no body";
 /** What the text of each field has to be, whatever the reply is about. */
