@@ -33,6 +33,14 @@ const schemeAndSlash = /^https?:\/\/|\/$/giu;
 const addressKey = (address: string): string =>
   address.replaceAll(schemeAndSlash, "");
 
+/** The words of `said`, the person's own words in a chat, that they didn't quote. */
+const ownWordsOf = (said: string): string[] =>
+  said
+    .split("\n")
+    .filter((line) => !line.startsWith(">"))
+    .join("\n")
+    .split(/\s+/u);
+
 /**
  * What `said`, the person's own words in a chat, holds as addresses, each
  * by its key (`addressKey`): every word they didn't quote, bare and without
@@ -41,8 +49,7 @@ const addressKey = (address: string): string =>
  */
 export const typedKeysOf = (said: string): Set<string> => {
   const keys = new Set<string>();
-  const own = said.split("\n").filter((line) => !line.startsWith(">"));
-  for (const word of own.join("\n").split(/\s+/u)) {
+  for (const word of ownWordsOf(said)) {
     const start = word.search(webAddressStart);
     for (const typed of [
       word,
@@ -70,6 +77,32 @@ export const typedOf = (
   return addresses.filter(
     (address) => hostOf(address) !== "" && typed.has(addressKey(address))
   );
+};
+
+/**
+ * The first `most` words of `said`, their own words in a chat, that hold the
+ * address of a page on the web, by the Public Suffix List: "o.a.",
+ * "offerte.pdf" and a mail address take no place.
+ */
+export const firstPagesIn = async (
+  said: string,
+  most: number
+): Promise<string> => {
+  const { recordedHostOf } = await import("@grasp-os/shared/website");
+  const isPage = (address: string) => {
+    const url = URL.parse(`https://${address}`);
+    return url?.username === "" && recordedHostOf(url.hostname) !== undefined;
+  };
+  const pages = new Set<string>();
+  for (const word of ownWordsOf(said)) {
+    if (pages.size === most) {
+      break;
+    }
+    if (word.includes(".") && [...typedKeysOf(word)].some(isPage)) {
+      pages.add(word);
+    }
+  }
+  return [...pages].join(" ");
 };
 
 /**

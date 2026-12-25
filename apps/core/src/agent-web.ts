@@ -34,7 +34,7 @@ import {
 } from "./agent-scope.ts";
 import { callAs } from "./agent-tools.ts";
 import type { CodeTurn } from "./agent.ts";
-import { typedOf } from "./chat-addresses.ts";
+import { firstPagesIn, typedOf } from "./chat-addresses.ts";
 import { noteKind } from "./chat-agent.ts";
 import { ProfileEntry, questionKind } from "./chat-entries.ts";
 import type { ChatOwn, TurnRequest } from "./chat-harness.ts";
@@ -248,7 +248,9 @@ const persistedWeb = async (conversation: Conversation) => {
 };
 
 // Which of the pages it knows a chat opens can tell their owners a little of
-// what it read. So few a question, each try counted, a refused one too.
+// what it read. So few a question, each try counted, a refused one too. And of
+// those a message holds only as many count as typed: a mail pasted in it could
+// list one for every answer.
 const pagesPerQuestion = 3;
 
 export const webFor = async (
@@ -300,8 +302,7 @@ export const webFor = async (
       page: str({
         minLength: 1,
         maxLength: webUrlMaxLength,
-        description:
-          "The `id` of a search result (`w3`), or an address exactly as the person typed it in their latest message.",
+        description: `The \`id\` of a search result (\`w3\`), or an address exactly as the person typed it in their latest message, one of the first ${pagesPerQuestion} in it.`,
       }),
     }),
     description: `Open one public web page and read its text: a result of a search in this chat, or an address the person typed. For any other page, search first. It reads that page alone, without signing in, at most ${pagesPerQuestion} tries for one question, and says when it left part of a long page out.`,
@@ -332,11 +333,13 @@ export const webFor = async (
           openedNow.set(callId, question);
           const found = sources.get(asked);
           const isTyped =
-            typedOf(typed, [asked]).length > 0 && !opaqueAddress(asked);
+            !opaqueAddress(asked) &&
+            typedOf(await firstPagesIn(typed, pagesPerQuestion), [asked])
+              .length > 0;
           if (found === undefined && !isTyped) {
             throw await refuse(
               "web.address_refused",
-              "Only a result of a search in this chat, by its `id`, or an address the person typed can be opened, and never one that signs in or confirms something. Search for the page first."
+              `Only a result of a search in this chat, by its \`id\`, or one of the first ${pagesPerQuestion} addresses in the person's latest message can be opened, and never one that signs in or confirms something. Search for the page first.`
             );
           }
           const tried = new Set(opened);
