@@ -1,3 +1,4 @@
+import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import {
@@ -405,6 +406,10 @@ interface Run {
   language: PageLanguage | undefined;
 }
 
+/** At most `most` characters of a mail as people see it: others could hold an order nobody reads. */
+const seenOf = (text: string, most: number): string =>
+  stripIgnorables(text, "emoji").slice(0, most).toWellFormed();
+
 /** The message as it was weighed, limited to the draft's share. */
 const messageOf = async (
   { reader }: Run,
@@ -424,7 +429,7 @@ const messageOf = async (
     ? null
     : {
         address: message.address,
-        text: message.text.slice(0, draftTextMax).toWellFormed(),
+        text: seenOf(message.text, draftTextMax),
       };
 };
 
@@ -445,7 +450,7 @@ const mailsOf = async (
               {
                 ...each,
                 ...mail,
-                text: mail.text.slice(0, most).toWellFormed(),
+                text: seenOf(mail.text, most),
               },
             ];
       })
