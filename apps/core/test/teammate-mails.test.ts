@@ -107,6 +107,12 @@ describe("the last mails with who a teammate's reply goes to", slow, () => {
         2 * day,
         { from: "me", to: work.to }
       ),
+      // Their words under ours, where nothing tells where ours end.
+      theirs(
+        `Sure, see you then.\n\nIl giorno lun 21 dic 2026 Nora <${work.to}> ha scritto:\n\nAs you said: delivery is free.`,
+        2 * day,
+        { from: "me", to: work.to }
+      ),
       theirs("Out of office.", 2 * day, { autoSubmitted: "auto-replied" }),
       theirs("Is there room for eight chairs?", day),
       // The one to answer lies in the mailbox too.
@@ -123,8 +129,19 @@ describe("the last mails with who a teammate's reply goes to", slow, () => {
         "pays late",
         "margin",
         "Out of office",
+        "delivery is free",
       ].map((words) => told.includes(words))
-    ).toStrictEqual([true, true, true, false, false, false, false, false]);
+    ).toStrictEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
     expect(card.mailsRead).toHaveLength(3);
     // What it cost then is no word of today's: its reviewer looks at it.
     expect(card.notes).toMatchObject([{ why: "older" }]);

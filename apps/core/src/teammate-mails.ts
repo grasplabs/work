@@ -117,6 +117,8 @@ export const lastMailsWith = async (
             if (
               mail !== null &&
               !mail.passedOn &&
+              // Their address in it: most likely their own mail, under a line no cut knows.
+              !(mail.yours && mail.text.toLowerCase().includes(address)) &&
               words.length > 0 &&
               !asked.includes(` ${words.join(" ")} `)
             ) {
