@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "40f5c3c8-ff01-40b7-9712-ae8f84cd0666",
+  "id": "a5f4f069-4d01-4d8f-a97d-c5933acb7eca",
   "prevId": "d61ad117-5845-4a93-b0f9-00f71704a39f",
   "tables": {
     "access_revocations": {
@@ -2238,10 +2238,12 @@
           ],
           "isUnique": true
         },
-        "app_webhook_deliveries_due": {
-          "name": "app_webhook_deliveries_due",
+        "app_webhook_deliveries_waiting": {
+          "name": "app_webhook_deliveries_waiting",
           "columns": [
-            "delivery_at"
+            "webhook_id",
+            "attempts",
+            "occurred_at"
           ],
           "isUnique": false,
           "where": "delivered_at IS NULL"
@@ -5722,13 +5724,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "held_for": {
-          "name": "held_for",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "settled": {

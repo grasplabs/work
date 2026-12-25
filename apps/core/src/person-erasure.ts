@@ -113,6 +113,7 @@ import { dropHeldStarts } from "./held-starts.ts";
 import { identityChanged } from "./identity-changes.ts";
 import { eraseOnboardingAccount } from "./onboarding/brain-bridge.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
+import { companyAdmin } from "./organization-admin.ts";
 import { brainErasureAreas } from "./person-erasure-inventory.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
@@ -355,8 +356,8 @@ const identity: ErasureStep = {
 
 /**
  * Who asked for an erasure, as each of its later audit entries names them
- * (`actorOf`): one of Grasp's staff named so, read from their account,
- * as nothing else of theirs is kept with it.
+ * (`actorOf`). Grasp's staff could ask for one once: theirs is still named
+ * so, read from their account, as nothing else of theirs is kept with it.
  */
 const requesterOf = async (
   env: Env,
@@ -366,6 +367,7 @@ const requesterOf = async (
     userId: requestedBy,
     staff: await isStaffUser(env.DB, requestedBy),
   });
+
 /**
  * What core holds of them for the Brain beside their own store (the
  * `brain_sources` area): their skill shares, who answered a gap if it was
@@ -1256,12 +1258,12 @@ export const erasurePreview = async (
 };
 
 /**
- * Erases the removed person `userId`, as one of the client's admins asked,
- * confirming them by `name` exactly as it stands now (a guest, who has no
- * name, by their address): records the erasure
- * and each of its areas pending, once, while the admin still is one and the
- * person is still removed, then runs it (`runErasure`). Asking again only
- * runs what is still pending, and answers where it stands.
+ * Erases the removed person `userId`, as one of the client's own admins
+ * asked, never Grasp's staff, confirming them by `name` exactly as it
+ * stands now (a guest, who has no name, by their address): records the
+ * erasure and each of its areas pending, once, while the admin still is
+ * one and the person is still removed, then runs it (`runErasure`). Asking
+ * again only runs what is still pending, and answers where it stands.
  */
 export const erasePerson = async (
   env: Env,
@@ -1269,7 +1271,7 @@ export const erasePerson = async (
   userId: unknown,
   name: unknown
 ): Promise<Erasure> => {
-  requireAdmin(by);
+  const stillAllowed = companyAdmin(by);
   const target = targetOf(by, userId);
   const person = await personOf(env, target);
   if (person === undefined) {
@@ -1284,7 +1286,7 @@ export const erasePerson = async (
   const db = drizzle(env.DB);
   const now = new Date();
   const emailHash = await emailHashOf(env, person.email);
-  const asked = sql`${activeMember(env, by.userId, ["admin"])}
+  const asked = sql`${stillAllowed}
     AND ${removedSql(target)}
     AND NOT EXISTS (
       SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${target}
@@ -1507,9 +1509,9 @@ const pageBefore = (
 
 /**
  * The people admins removed, most recently first, with where each one's
- * erasure stands, for an admin (Grasp's staff among them): whom they may
- * erase. The latest
- * page, or the page before `before`.
+ * erasure stands, for an admin, Grasp's staff among them: whom the
+ * company's own admins may erase. The latest page, or the page before
+ * `before`.
  */
 export const removedPeople = async (
   env: Env,

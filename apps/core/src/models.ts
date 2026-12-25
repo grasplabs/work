@@ -2388,8 +2388,7 @@ const graspRouting = async (
 /**
  * Where Grasp's own key for `provider` goes, as `routes` and the
  * deployment's hosts have it, or the code it is refused with: Grasp has no
- * key for it here, or it has no fixed host. The one decision a call and
- * `canListen` share, so neither says what the other doesn't.
+ * key for it here, or it has no fixed host.
  */
 const platformTargetOf = (
   env: Env,
@@ -4019,16 +4018,16 @@ const recordSpeech = async (
 
 // Listening: a transcription model writes down what someone says
 // (voice-models.ts), live over the provider's realtime socket
-// (transcription.ts), or from a recording (onboarding/hear.ts). The rules
+// (transcription.ts). The rules
 // judge it before anything is sent, and the audit log records it once it
 // ended, with the seconds heard and what they cost (model-usage.ts), never
 // anything heard. The caller reaches the provider only through what its
-// admission hands it (`Listening.send`, `Listening.socket`), each through
+// admission hands it (`Listening.socket`), through
 // connect with Grasp's key, and is held to the seconds admitted. The
 // provider's own limit on sockets at once, the relay's per link, and the
 // router's per address bound how many are open.
 
-/** The most seconds one listening may hear: above any socket's or recording's. */
+/** The most seconds one listening may hear: above any socket's. */
 const maxListeningSeconds = 60 * 60;
 
 /** The longest one listening may stay open. */
@@ -4059,24 +4058,14 @@ export type ListeningOutcome = "answered" | "failed" | "cancelled";
 
 /** A listening the gateway admitted: the way to the provider, and how it is recorded. */
 export interface Listening {
-  /** The model as its provider's API names it, such as `gpt-4o-transcribe`. */
+  /** The model as its provider's API names it, such as `voxtral-mini-transcribe-realtime-3`. */
   modelId: string;
-  /**
-   * Sends one request of it to `path` at the provider (a recording to
-   * write down), through connect with Grasp's key, until it may no longer
-   * be open. Throws when no answer came.
-   */
-  send: (
-    path: string,
-    init: { headers: Record<string, string>; body: BodyInit },
-    signal?: AbortSignal
-  ) => Promise<Response>;
   /**
    * Opens its realtime socket to `pathAndQuery` at the provider, through
    * connect, which relays it with Grasp's key until it may no longer be
    * open. Throws when it won't open.
    */
-  socket: (pathAndQuery: string, signal?: AbortSignal) => Promise<WebSocket>;
+  socket: (pathAndQuery: string) => Promise<WebSocket>;
   /** The seconds admitted: the most it may hear. */
   seconds: number;
   /**
@@ -4174,18 +4163,14 @@ const listenThrough = async (
   // One provider request a listening, whatever its length.
   const id = crypto.randomUUID();
   const endsAt = Date.now() + call.openMs;
-  const sentBy = (stop: AbortSignal | undefined) => ({
-    providerRequest: id,
-    endsAt,
-    ...(stop === undefined ? {} : { signal: stop }),
-  });
   let ended = false;
   return {
     modelId: ref.id,
-    send: async (path, init, stop) =>
-      await connectRequest(env, target, path, init, sentBy(stop)),
-    socket: async (pathAndQuery, stop) =>
-      await connectSocket(env, target, pathAndQuery, sentBy(stop)),
+    socket: async (pathAndQuery) =>
+      await connectSocket(env, target, pathAndQuery, {
+        providerRequest: id,
+        endsAt,
+      }),
     seconds: call.seconds,
     heard: async (heard, outcome) => {
       if (ended) {
@@ -4228,22 +4213,6 @@ const listenThrough = async (
       );
     },
   };
-};
-
-/**
- * Whether `model` could be asked to listen here: a transcription model of
- * the gateway's, whose provider Grasp has a key and a host for. What
- * `listenThrough` refuses as not allowed or unconfigured, asked without a
- * call: nothing is sent, charged or audited. The rules judge a call by
- * where it works, which this has none of.
- */
-const canListen = async (env: Env, model: string): Promise<boolean> => {
-  const ref = parseHearingRef(model);
-  if (ref === undefined) {
-    return false;
-  }
-  const routes = await routesOrFailed(env);
-  return typeof platformTargetOf(env, routes, ref.provider) !== "string";
 };
 
 // A conversation with one of Grasp's own voice agents (ElevenLabs's
@@ -4966,12 +4935,6 @@ export const models = (env: Env) => ({
     await speakLine(env, call, signal),
   listen: async (call: ListeningCall): Promise<Listening> =>
     await listenThrough(env, call),
-  /**
-   * Whether `listen` would take `model` at all, by Grasp's keys and hosts
-   * as they stand: asked before a call, with nothing sent or audited.
-   */
-  canListen: async (model: string): Promise<boolean> =>
-    await canListen(env, model),
   /**
    * Opens a conversation with one of Grasp's own voice agents
    * (`openConversation`): judged, refused and audited like a listening;
