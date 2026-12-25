@@ -260,7 +260,7 @@ export interface RunRow extends Record<string, SqlStorageValue> {
    * When the notifications the host hasn't taken are next handed to it:
    * set by the write that adds the first of them, put off after the host
    * failed, null once it has taken them all. Every alarm the run object
-   * sets is brought forward to it (run.ts).
+   * sets is brought forward to it (shared-alarm.ts).
    */
   notify_at: number | null;
   /** How many deliveries in a row the host failed: the backoff's count. */
