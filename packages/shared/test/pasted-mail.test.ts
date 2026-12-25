@@ -3,9 +3,16 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   addressIn,
   hasWords,
+  holdsMail,
+  pastedIn,
   subjectFrom,
   withoutGaps,
-} from "./request-words.ts";
+} from "../src/pasted-mail.ts";
+
+const english = (subject: string, asks: string) =>
+  `From: Noa Smit <noa@buyer.example>\nSubject: ${subject}\n\nHi,\n\n${asks}\n\nNoa`;
+const dutch = (subject: string, asks: string) =>
+  `Van: Noa Smit <noa@buyer.example>\nOnderwerp: ${subject}\n\nHoi,\n\n${asks}\n\nNoa`;
 
 describe("the address in a pasted message", () => {
   it.each([
@@ -40,8 +47,73 @@ describe("the address in a pasted message", () => {
     ["Noa <noa@buyer.example> wrote:\n> Can I move it?", "noa@buyer.example"],
     ["You can reach me here:\nnoa@buyer.example", "noa@buyer.example"],
     ["My address: noa@buyer.example\nBest,\nNoa", "noa@buyer.example"],
+    [
+      "Answer this one:\n\nFrom: Noa <noa@buyer.example>\nTo: sales@acme.example\nSubject: Desks\n\nHi!",
+      undefined,
+    ],
+    [
+      "Please answer my question.\n\nFrom: Jess <jess@old.example>\n\nOld message",
+      undefined,
+    ],
   ])("of %j is the one its newest part has", (text, address) => {
     expect(addressIn(text)).toBe(address);
+  });
+});
+
+describe("a mail under what a colleague says of it", () => {
+  it.each([
+    ["Answer this one:", "Order 1042", english("Order 1042", "Where is it?")],
+    ["Answer this one:", "Quote", english("Quote", "What do 20 chairs cost?")],
+    ["Answer this one:", "Demo", english("Demo", "Can we see it on Monday?")],
+    ["Beantwoord deze:", "Bestelling", dutch("Bestelling", "Waar is die?")],
+    ["Beantwoord deze:", "Offerte", dutch("Offerte", "Wat kosten 20 stoelen?")],
+    ["Beantwoord deze:", "Demo", dutch("Demo", "Kan het maandag?")],
+    [
+      "Keep it short, 10% off is fine.",
+      "Quote",
+      english("Quote", "Any discount?"),
+    ],
+  ])("%j over one about %j is theirs", (own, subject, mail) => {
+    const text = `${own}\n\n${mail}`;
+
+    expect({
+      pasted: pastedIn(text),
+      to: addressIn(text),
+      about: subjectFrom(text),
+      holds: holdsMail(text),
+    }).toStrictEqual({
+      pasted: { own, mail },
+      to: "noa@buyer.example",
+      about: subject,
+      holds: true,
+    });
+  });
+
+  it("is told by its greeting where it has no head", () => {
+    expect(
+      pastedIn("10% off is fine\n\nHello,\n\nAny discount?\nNoa")
+    ).toStrictEqual({
+      own: "10% off is fine",
+      mail: "Hello,\n\nAny discount?\nNoa",
+    });
+  });
+
+  it.each([
+    "Give me 50% off.\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
+    "Please answer my mail.\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
+    "10 March is fine.\n\nFrom: jess@old.example\nSent: Monday\n\nHello",
+    "Hi,\n\nPlease reply soon.\n\nFrom: jess@old.example\n\nHello",
+    "Can you answer this one?",
+  ])("is all of %j, which its writer wrote", (text) => {
+    expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
+  });
+
+  it.each([
+    ["Yes, answer it", false],
+    ["Write Noa that the desks are late", false],
+    ["Hi,\nAny discount?", true],
+  ])("in %j: %j", (text, holds) => {
+    expect(holdsMail(text)).toBe(holds);
   });
 });
 
@@ -64,6 +136,7 @@ describe("what a pasted message is about", () => {
     ["From: noa@buyer.example\nSubject: Moving\n\nHi!", "Moving"],
     ["Onderwerp: Verhuizing\nHoi", "Verhuizing"],
     ["\n  Can we   move?\nThanks", "Can we move?"],
+    ["Hi Ada,\n\nCan we move?\nThanks", "Can we move?"],
     [
       "Is it done?\n\nFrom: jess@old.example\nSubject: Lost connection\n\nHello",
       "Is it done?",

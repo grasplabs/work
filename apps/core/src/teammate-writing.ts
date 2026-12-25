@@ -140,7 +140,27 @@ export interface Reference {
   digest: string;
   /** Whether a reviewer added it to a draft: the company's word. One that came with the request is its sender's, as the mail pasted there. */
   added?: true;
+  /** What whoever asked says of the mail, in their own words, not a file: whoever checks the teammate's drafts said it (`keptWith`). */
+  note?: true;
 }
+/** `files` as a request keeps them, with what a person said of the mail they had answered, if anything. */
+export const keptWith = (
+  files: Reference[],
+  text: string | null
+): Reference[] =>
+  text === null
+    ? files
+    : [
+        ...files,
+        {
+          name: "",
+          type: "text/plain",
+          bytes: 0,
+          text,
+          digest: "",
+          note: true,
+        },
+      ];
 export type Proof = {
   /** What code found in it for its reviewer to look at. A draft from before it looked has none. */
   notes?: Note[];
@@ -338,8 +358,8 @@ export interface Writing {
   trigger: AuditActor;
   provenance: string[];
   setup: Setup;
-  /** The address the reply goes to. */
-  to: string;
+  /** The address the reply goes to; null where the mail doesn't say whose it is. */
+  to: string | null;
   subject: string;
   task: string;
   audience: "outside" | "member";
@@ -601,7 +621,7 @@ const givenIn = (
   mail: [subject, task, ...saidIn(files.filter(({ added }) => !added))],
   outside: toldBy(evidence, true),
   around: [
-    to,
+    ...(to === null ? [] : [to]),
     today,
     ...(timesUntil === null ? [] : [timesUntil]),
     ...slots.map(({ local }) => local),
@@ -660,7 +680,7 @@ const requireCurrent = (state: Check) => {
  */
 const questionOf = ({ to, subject, instruction, task }: Writing) => {
   const asked = [subject, instruction, task].filter(Boolean).join("\n\n");
-  const about = `\n\n${to}`;
+  const about = to === null ? "" : `\n\n${to}`;
   return asked.slice(0, brainQuestionMaxLength - about.length) + about;
 };
 const draftInput = (

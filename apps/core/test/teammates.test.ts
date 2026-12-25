@@ -1878,6 +1878,38 @@ describe("Desk review", () => {
     });
   });
 
+  it("answers a mail to whoever has it answered, at their own address", async () => {
+    const owner = await signedInApi(idp, "user");
+    const email = String(owner.person.email);
+    await env.DB.prepare("update users set email_verified=1 where id=?")
+      .bind(owner.userId)
+      .run();
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    await answeringProvider(() => answerFor("The blue desk is yours."));
+    const { draftId } = await api.assign({
+      teammateId,
+      generation,
+      ...work,
+      to: email,
+      key: crypto.randomUUID(),
+    });
+    const card = await reviewed(api, {
+      teammateId,
+      generation,
+      draftId: draftId ?? "",
+    });
+
+    expect(card).toMatchObject({
+      to: email.toLowerCase(),
+      outside: false,
+      body: "The blue desk is yours.",
+    });
+  });
+
   it("keeps a draft shown to a colleague when it is copied as it stands", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");

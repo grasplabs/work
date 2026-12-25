@@ -344,7 +344,8 @@ interface Folded {
   /** What the people wrote, a part each (`said`), and whether the last response asked. */
   said: string[];
   latest?: string;
-  latestTyped?: string;
+  /** What the person typed of each question, in order (`typed`); empty for one whose words aren't theirs. */
+  typed: string[];
   asked: boolean;
   /** The IDs of each run's shown results (`resultsOf`). */
   results: Map<string, number[]>;
@@ -417,7 +418,7 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
   if (isSecretAnswer(shown.key)) {
     folded.latest = "";
-    folded.latestTyped = "";
+    folded.typed.push("");
     folded.through = id;
     return;
   }
@@ -431,7 +432,7 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
     // Another chat's task doesn't: a model wrote it, and nobody saw it.
     const ignore = folded.asked || shown.handed !== undefined;
     folded.latest = ignore ? "" : questionText(message);
-    folded.latestTyped = ignore ? "" : (shown.typed ?? questionText(message));
+    folded.typed.push(ignore ? "" : (shown.typed ?? questionText(message)));
     folded.asked = false;
   } else if (message.role === "toolResult") {
     const task = agreedRoutineTask(message);
@@ -459,6 +460,7 @@ export class ChatTranscript {
   readonly #fold: Folded = {
     through: 0,
     said: [],
+    typed: [],
     asked: false,
     results: new Map(),
   };
@@ -871,8 +873,14 @@ export class ChatTranscript {
 
   /** What the person themselves typed of the latest question (`opaque` / `identifier` guard). */
   async latestTyped(): Promise<string> {
-    const { latestTyped } = await this.#folded();
-    return latestTyped ?? "";
+    const { typed } = await this.#folded();
+    return typed.at(-1) ?? "";
+  }
+
+  /** What the person themselves typed of each question, the latest last; empty where an agent wrote the words. */
+  async typed(): Promise<string[]> {
+    const { typed } = await this.#folded();
+    return [...typed];
   }
 
   /**

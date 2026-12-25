@@ -356,7 +356,10 @@ const Working = ({
     ...requests.map((request) => ({
       id: request.id,
       name: request.subject,
-      about: `${request.to} · ${requestStands(request)}`,
+      about:
+        request.to === null
+          ? requestStands(request)
+          : `${request.to} · ${requestStands(request)}`,
     })),
   ];
   const moreThreads = seesWork && threads !== null && threads.next !== null;

@@ -194,6 +194,7 @@
     "./onboarding-staff": "./src/onboarding-staff.ts",
     "./onboarding-summary": "./src/onboarding-summary.ts",
     "./packages": "./src/packages.ts",
+    "./pasted-mail": "./src/pasted-mail.ts",
     "./permissions": "./src/permissions.ts",
     "./playbook-parts": "./src/playbook-parts.ts",
     "./personal-ai": "./src/personal-ai.ts",

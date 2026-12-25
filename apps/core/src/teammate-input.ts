@@ -1,5 +1,4 @@
 import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
 import {
@@ -13,14 +12,12 @@ import { refuse, rightsOf } from "./teammate-access.ts";
 
 export const targetOf = async (
   env: Env,
-  by: Pick<Identity, "email">,
   to: string,
   policy: "off" | "review"
 ) => {
   const address = normalizedEmail(to);
   const [, domain] = address.split("@");
   if (
-    address === normalizedEmail(by.email) ||
     domain === mailInbox(env)?.split("@")[1] ||
     domain === mailDomain(env) ||
     (await isErasedEmail(env, address))
@@ -51,6 +48,19 @@ export const targetOf = async (
     audience: user ? ("member" as const) : ("outside" as const),
   };
 };
+/**
+ * Whom a draft in `thread` goes to where its mail doesn't say: nobody yet, so
+ * as anyone outside. `hash` is the thread's alone, so no two such drafts
+ * count as one person's, nor one as erased.
+ */
+export const unaddressed = async (
+  env: Env,
+  thread: string,
+  policy: "off" | "review"
+) =>
+  policy === "off"
+    ? refuse("outside_off")
+    : { address: null, hash: await emailHashOf(env, thread), person: null };
 /**
  * Whether what goes to `contact` goes outside the company: to nobody with an
  * account, nor at one of its domains. Whom a teammate may write to

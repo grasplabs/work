@@ -1201,6 +1201,12 @@ export class ChatSession extends ConversationObject {
    * One of the files of `personId`'s chat with its text, for its agent
    * (`tools.chatReadFile`); `undefined` for none the chat has.
    */
+  /** What `personId` typed of each question of the chat, the latest last (`ChatTranscript.typed`). */
+  async typed(personId: string): Promise<string[]> {
+    await this.conversation.ownedBy(personId);
+    return await this.conversation.transcript.typed();
+  }
+
   async file(
     personId: string,
     fileId: string

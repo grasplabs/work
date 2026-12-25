@@ -8,20 +8,34 @@ import {
   opt,
   str,
 } from "@earendil-works/pi-schema";
+import { agentErrors } from "@grasp-os/shared/agent";
+import { stripIgnorables } from "@grasp-os/shared/chat";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { expectedMessageOf } from "@grasp-os/shared/errors";
+import {
+  addressIn,
+  hasWords,
+  holdsMail,
+  pastedIn,
+  subjectFrom,
+} from "@grasp-os/shared/pasted-mail";
+import { teammateErrors, teammateInputs } from "@grasp-os/shared/teammates";
 import type { Card, Key } from "@grasp-os/shared/teammates";
+import { z } from "zod";
 
 import { defineCapability } from "./agent-capabilities.ts";
 import type { CapabilityCall } from "./agent-capabilities.ts";
+import { chatFileOf } from "./agent-chat-files.ts";
 import { asPerson } from "./agent-person.ts";
 import type { PersonRead } from "./agent-person.ts";
-import type { AgentApi } from "./agent-scope.ts";
+import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { recordBrainReads } from "./brain/search.ts";
-import { teammateObject } from "./durable-objects.ts";
+import { chatSession, teammateObject } from "./durable-objects.ts";
 import { companyEvidenceRead, encodeBrainPin } from "./history-access.ts";
 import type { DraftAbout } from "./history-access.ts";
 import { live } from "./teammate-access.ts";
 import { messageOf } from "./teammate-delivery.ts";
+import type { Reference } from "./teammate-writing.ts";
 
 // What a chat with a teammate reads of its desk when asked: its threads and
 // one draft, for its owner or its backup alone. The ways it can fail:
@@ -279,6 +293,178 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
           },
           () => ({ draftId })
         ),
+    }),
+  ],
+});
+
+// And the one that has it answer a mail its person pasted in the chat, for
+// anyone who may chat with it. The ways it can fail:
+//
+// - The model changes the mail, or answers one nobody gave it: it hands over
+//   no words. Core takes what the person typed, as they typed it.
+// - A mail, or a file, has the reply go to somebody else: the tool takes no
+//   address. Core reads the one the mail gives of itself, and leaves it open
+//   where there are several. Nothing is sent from here: a person checks it.
+// - A customer's words pass for a colleague's: only what stands clearly over
+//   the mail and asks for an answer to it is theirs (`pastedIn`), and counts
+//   as an instruction only from who checks the teammate's drafts.
+// - Somebody has work done they may not: the teammate's own object asks the
+//   rights of its page again (`Teammate.assign`).
+
+/** Fewer words than this, with no mail in them, are about one: "yes, answer it". */
+const wordsLeast = 8;
+const isLong = (text: string): boolean =>
+  text.split(/\s+/u).filter((word) => word !== "").length >= wordsLeast;
+
+/**
+ * The mail to answer, of what the person `typed` in the chat, and what they
+ * say of it: the last message, or, `earlier`, the last before it that holds
+ * one, of which the last then speaks. None where there is no such message.
+ */
+const mailIn = (
+  typed: readonly string[],
+  earlier: boolean
+): ReturnType<typeof pastedIn> | null => {
+  const last = typed.at(-1) ?? "";
+  if (!earlier) {
+    return holdsMail(last) || isLong(last) || addressIn(last) !== undefined
+      ? pastedIn(last)
+      : null;
+  }
+  const before = typed.slice(0, -1);
+  const found = before.findLast(holdsMail) ?? before.findLast(isLong);
+  if (found === undefined) {
+    return null;
+  }
+  const { own, mail } = pastedIn(found);
+  return { own: [own, last].filter(Boolean).join("\n"), mail };
+};
+
+/** What of it a request may be (teammates.ts `assign`); a person's own words as long as a mail. */
+const asked = teammateInputs.assign
+  .pick({ subject: true, task: true })
+  .extend({ own: z.union([z.literal(""), teammateInputs.assign.shape.task]) });
+
+/** The chat's files `ids`, with the text the chat read from them, as a request has them. */
+const filesOf = async (
+  env: Env,
+  scope: AgentScope,
+  ids: readonly string[]
+): Promise<Reference[]> =>
+  await Promise.all(
+    [...new Set(ids)].map(async (id) => {
+      const file = await chatFileOf(env, scope, id);
+      if (file === undefined || file.text === "") {
+        throw agentErrors.create("agent.file_not_found");
+      }
+      const text = stripIgnorables(file.text, "emoji");
+      const { name, type, bytes } = file;
+      return { name, type, bytes, text, digest: await sha256Hex(text) };
+    })
+  );
+
+/** What it began, as the chat is told. */
+interface Written {
+  draftId: string | null;
+  subject: string;
+  to: string | null;
+  existing: boolean;
+}
+
+/** The tool that has teammate `teammateId`, the one the chat is with, answer a mail. */
+export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
+  name: "teammateWork",
+  summary: "Has you answer a mail the person pasted, as a draft to check.",
+  capabilities: [
+    defineCapability({
+      name: "teammateWrite",
+      callers: ["model"],
+      description:
+        "Writes your reply to a mail or a request the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Always use it when they paste a mail to answer, rather than writing the reply here: it follows your playbook, checks each fact and price, and keeps the draft. It takes the person's own message as they typed it, so give it none of the text. It sends nothing. Say then in a line where the draft waits, and never what it says: you haven't read it.",
+      parameters: obj({
+        earlier: opt(
+          bool({
+            description:
+              "True where the mail stands in an earlier message of the person's in this chat, and their last one only says to answer it, or how.",
+          })
+        ),
+        fileIds: opt(
+          arr(str({ minLength: 1, maxLength: 64 }), {
+            description:
+              "The person's files in this chat the reply needs, such as a price list.",
+          })
+        ),
+        times: opt(
+          bool({
+            description:
+              "Whether to offer free times for a meeting: only if your kind is demos.",
+          })
+        ),
+      }),
+      returns: obj({
+        draftId: nullable(str(), {
+          description:
+            "The draft on your desk. Null where this person doesn't check your drafts: say that your owner checks it.",
+        }),
+        subject: str(),
+        to: nullable(str(), {
+          description:
+            "Whom the reply goes to. Null where the mail doesn't say, or names several: say so, as nobody can send it then.",
+        }),
+        existing: bool({
+          description: "It was asked before in the same words: no new one.",
+        }),
+      }),
+      run: async (
+        { env, scope },
+        { earlier = false, fileIds = [], times = false }
+      ) => {
+        const typed = await chatSession(env, scope).typed(scope.personId);
+        const found = mailIn(typed, earlier);
+        if (found === null || !hasWords(found.mail)) {
+          throw new Error(
+            "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it."
+          );
+        }
+        return await asPerson(env, scope, {
+          method: "teammate.write",
+          target: { type: "teammate", id: teammateId },
+          detail: (written: Written) => ({
+            files: fileIds.length,
+            existing: written.existing,
+          }),
+          read: async (person) => {
+            const parsed = asked.safeParse({
+              subject: subjectFrom(found.mail),
+              task: found.mail,
+              own: found.own,
+            });
+            if (!parsed.success) {
+              throw teammateErrors.create("teammate.invalid");
+            }
+            const { own, subject, task } = parsed.data;
+            const to = addressIn(found.mail) ?? null;
+            const { draftId, existing } = await teammateObject(
+              env,
+              teammateId
+            ).assign(
+              person,
+              {
+                teammateId,
+                to,
+                subject,
+                task,
+                files: [],
+                suggestTimes: times,
+                key: crypto.randomUUID(),
+              },
+              undefined,
+              { own, files: await filesOf(env, scope, fileIds) }
+            );
+            return { draftId, subject, to, existing };
+          },
+        });
+      },
     }),
   ],
 });

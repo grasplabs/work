@@ -90,7 +90,7 @@ import type {
 } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
 import { routinesApi } from "./chat-routines.ts";
-import { teammateApi } from "./chat-teammate-tools.ts";
+import { teammateApi, teammateWriteApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
@@ -1482,9 +1482,16 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
   );
 };
 
-/** The APIs of the teammate the chat is with: its desk, for who checks its drafts, and the person's routines. */
-const soulApis = ({ reviews, routines }: TurnContext): AgentApi[] => [
+/**
+ * The APIs of the teammate the chat is with: its desk, for who checks its
+ * drafts, the one that has it answer a mail, for everyone, where they are
+ * there and alone with it, as for a routine, and the person's routines.
+ */
+const soulApis = ({ asked, reviews, routines }: TurnContext): AgentApi[] => [
   ...(reviews === undefined ? [] : [teammateApi(reviews)]),
+  ...(routines === undefined || routines === "theirs" || asked === true
+    ? []
+    : [teammateWriteApi(routines)]),
   ...(routines === undefined ? [] : [routinesApi(routines)]),
 ];
 

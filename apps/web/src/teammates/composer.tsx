@@ -1,3 +1,4 @@
+import { addressIn, subjectFrom, hasWords } from "@grasp-os/shared/pasted-mail";
 import type { Card, Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import {
   Attachment,
@@ -55,7 +56,6 @@ import { keptAs, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
 import { filesNamed } from "./price-trouble.ts";
-import { addressIn, subjectFrom, hasWords } from "./request-words.ts";
 import { send, useSending } from "./sending.ts";
 import { tellDesks } from "./sync.ts";
 
