@@ -877,6 +877,8 @@ describe(quote, () => {
         "Verkoopprijzen excl. btw",
         "Prijslijst 2026 excl. btw",
         "Prices are excl. VAT and hold until 31-12-2026",
+        "Geldig vanaf 1 januari 2026. Prijzen excl. btw.",
+        "Prijslijst 2026. Alle prijzen excl. btw.",
       ].map((said): [string, string] => [
         `Product;EUR\n${row}\n${said}`,
         `${total} excl. btw`,

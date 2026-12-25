@@ -434,8 +434,8 @@ const saysMore = (text: string, item = "") => {
 const ofHeading =
   /(?:(?<!\p{L})(?:per|pro|par|por|je)\s+|\/\s?)\d+(?:[., ]\d{3})*(?!\d)|(?<!\d)\d+(?:[.,]\d+)?\s?%/giu;
 const isAboutPrice = (text: string) => anyPrice.test(text) || buying.test(text);
-/** A year a price list can be of: 1995 and 2050 are prices. */
-const aYear = /(?<![\d.,])20[123]\d(?![\d.,])/gu;
+/** A year a price list can be of, also at the end of a sentence: 1995, 2050 and "2026,-" are prices. */
+const aYear = /(?<![\d.,])20[123]\d(?!\d|[.,]\S)/gu;
 /** `cell` without a year: "Price 2026 EUR" and "2026 Purchase", but "from 2025 EUR" and "2025 incl. VAT" are prices. */
 const withoutYear = (cell: string) =>
   cell.replaceAll(aYear, (year, at: number) => {
@@ -448,7 +448,7 @@ const withoutYear = (cell: string) =>
   });
 /** "1-1-2026", "1 januari 2026", "1 de enero de 2026", not "45 EUR 10 pieces". */
 const aDate =
-  /(?<![\d.,])(?:\d{1,4}(?<mark>[-./])\d{1,2}\k<mark>\d{2,4}|\d{1,2}(?:\.|er)?\s(?:de\s)?\p{L}{3,10}\.?\s(?:de\s)?(?:19|20)\d\d)(?![\d.,])/gu;
+  /(?<![\d.,])(?:\d{1,4}(?<mark>[-./])\d{1,2}\k<mark>\d{2,4}|\d{1,2}(?:\.|er)?\s(?:de\s)?\p{L}{3,10}\.?\s(?:de\s)?(?:19|20)\d\d)(?!\d|[.,]\S)/gu;
 const undated = (text: string) =>
   plain(text.replaceAll(aDate, " ").replaceAll(aYear, " "));
 /** Whether a cell has a number of its own, or a price: "4101", "EUR 12.50 each", not "Price 2026 per 100 EUR". */
