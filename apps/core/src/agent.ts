@@ -776,7 +776,7 @@ export interface TurnContext {
    * (chat-routines.ts).
    */
   routines?: Key["teammateId"] | "theirs";
-  /** Whether a routine asked this turn, which may read what it answered the time before (chat-routines.ts). */
+  /** Whether a routine asked this turn: it asks nobody anything, and may read what it answered the time before (chat-routines.ts). */
   routine?: true;
   /**
    * The person's own Souls at work a turn may ask for a part of its work

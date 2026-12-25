@@ -1508,6 +1508,14 @@ const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
   agent.scope.unattended !== true;
 
 /**
+ * Whether a person is there, in Grasp's own chat, to answer what the turn
+ * asks. Nobody is where another chat or a routine asked it: a question
+ * would end that turn with its work undone.
+ */
+const hasWhoToAsk = ({ asked, channel, routine }: TurnContext): boolean =>
+  channel === undefined && asked !== true && routine !== true;
+
+/**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
  * and the chat's sections (each tagged by itself, as the model has always
  * read them), pi's code mode with scripts run in the person's sandbox
@@ -1575,8 +1583,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
-    // One another chat asked has nobody to ask.
-    ...(agent.context.channel === undefined && agent.context.asked !== true
+    ...(hasWhoToAsk(agent.context)
       ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
       : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),
