@@ -2058,6 +2058,52 @@ describe("Desk review", () => {
     });
   });
 
+  it("keeps every remark as a chat reads what the reply lacks, and goes on with what is typed from it", async () => {
+    const { api, userId } = await signedInApi(idp, "user");
+    const { teammateId, generation } = await api.teammates.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const provider = await answeringProvider(() =>
+      answerFor("I'll come back on that.", "en", {
+        asks: [{ ask: "What the other one costs", sources: [], open: true }],
+      })
+    );
+    const { draftId } = await api.teammates.assign({
+      teammateId,
+      generation,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const draft = { teammateId, generation, draftId: draftId ?? "" };
+    await reviewed(api.teammates, draft);
+    const desk = teammateObject(env, teammateId);
+    const proof = async () =>
+      await runInDurableObject(desk, (_desk, { storage }) =>
+        storage.sql.exec<{ proof: string }>("select proof from drafts").one()
+      );
+    const said = [
+      "She is a friend: 10% off.",
+      "The other one costs 40 euros a month, their site said today.",
+    ];
+    await rewrite(api.teammates, draft, said[0] ?? "");
+    const before = await proof();
+    const { card } = await desk.draftForChat(userId, draft);
+    const after = await proof();
+    await rewrite(api.teammates, draft, said[1] ?? "");
+    await rewrite(api.teammates, draft, "Shorter.");
+
+    expect({
+      missing: card.missing,
+      after,
+      earlier: firstInputOf(provider.requests.at(-1)?.body).context.earlier,
+    }).toStrictEqual({
+      missing: "What the other one costs",
+      after: before,
+      earlier: said,
+    });
+  });
+
   it("takes no figure for a reviewer's that the customer or an earlier version had, and goes on with their text after a failure, and with their remarks without a file", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;

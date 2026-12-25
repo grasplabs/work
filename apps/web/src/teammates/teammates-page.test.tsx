@@ -1219,6 +1219,19 @@ describe("teammates", () => {
     await until(() => {
       expect(core.sends).toStrictEqual([sent, { ...sent, revision: 5 }]);
     });
+
+    // Their text alone goes along to be written on from, without what stands under it.
+    await press("Undo");
+    await until(() => {
+      expect(field()?.value).toBe("Dear Jess");
+    });
+    await press("Redraft");
+    await press("Write it again");
+    await until(() => {
+      expect(core.redrafts.map(({ body }) => body)).toStrictEqual([
+        "Dear Jess",
+      ]);
+    });
   });
 
   it("sends only from the mailbox it said, and asks for another once that one is gone", async () => {
