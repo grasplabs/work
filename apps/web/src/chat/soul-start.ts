@@ -79,48 +79,52 @@ export const useSoulStart = ({
 };
 
 /**
- * How somebody asks about a request, in each language a playbook is written
- * in: `clause` tells one by the word it opens with, and `ask` goes before it.
- * What follows "Use when" is a clause, whose verb comes last in Dutch and
- * German, so that it can't stand alone.
+ * How somebody asks to see a request answered, in each language a playbook is
+ * written in: `clause` tells one by the word it opens with, and `ask` goes
+ * before it. What follows "Use when" is a clause, whose verb comes last in
+ * Dutch and German, so that it can't stand alone. `self` is how a sentence
+ * opens that somebody says of themselves; Spanish leaves out its "yo", so there
+ * the usual verbs tell.
  */
-const asking: Record<Locale, { clause: RegExp; ask: string; end: string }> = {
+const spoken: Record<Locale, { clause: RegExp; ask: string; self: RegExp }> = {
   en: {
     clause: /^(?:an?|the|some(?:body|one|thing)|there|customers?)\s/iu,
-    ask: "What do you do when",
-    end: "?",
+    ask: "Show me what you’d write when",
+    self: /^I(?:[’'](?:m|ll|ve))?\s/u,
   },
   nl: {
     clause: /^(?:een|de|het|er|iemand|iets|klanten)\s/iu,
-    ask: "Wat doe je als",
-    end: "?",
+    ask: "Laat eens zien wat je schrijft als",
+    self: /^ik\s/iu,
   },
   de: {
     clause: /^(?:eine?|der|die|das|es|jemand|etwas|Kunden)\s/iu,
-    ask: "Was machst du, wenn",
-    end: "?",
+    ask: "Zeig mir, was du schreibst, wenn",
+    self: /^ich\s/iu,
   },
   fr: {
     clause: /^(?:une?|des|les?|la|il|on|quelqu[’']un|quelque)\s/iu,
-    ask: "Que faites-vous quand",
-    end: " ?",
+    ask: "Montrez-moi ce que vous écrivez quand",
+    // Not the Dutch "je", whose verb ends in a "t": "Je houdt de facturen bij."
+    self: /^(?:je\s\S+[esx]\s|j[’'])/iu,
   },
   es: {
     clause: /^(?:una?|unos|el|l[ao]s?|hay|alguien|algo)\s/iu,
-    ask: "¿Qué haces cuando",
-    end: "?",
+    ask: "Enséñame qué escribes cuando",
+    self: /^(?:yo|me|respondo|contesto|atiendo|ayudo)\s/iu,
   },
 };
 
-/** `request` as a question to its Soul, in the words' own language, the reader's (`locale`) before others; one that opens as none stands as it is. */
+/** `request` as something to show, in the words' own language, the reader's (`locale`) before others; one that opens as none stands as it is. */
 export const askAbout = (request: string, locale: string): string => {
-  const spoken = [
-    ...(isLocale(locale) ? [asking[locale]] : []),
-    ...Object.values(asking),
-  ].find(({ clause }) => clause.test(request));
-  return spoken === undefined
+  const { ask } =
+    [
+      ...(isLocale(locale) ? [spoken[locale]] : []),
+      ...Object.values(spoken),
+    ].find(({ clause }) => clause.test(request)) ?? {};
+  return ask === undefined
     ? request.replace(/^./u, (first) => first.toUpperCase())
-    : `${spoken.ask} ${request}${spoken.end}`;
+    : `${ask} ${request}`;
 };
 
 /** Its first words: who it is, and its `job` where that is known. */
@@ -131,6 +135,9 @@ export const useGreeting = () => {
       return t`Hi, I’m ${name}. What can I help you with?`;
     }
     const does = /[.!?…。]$/u.test(job) ? job : `${job}.`;
-    return t`Hi, I’m ${name}. What I do: ${does}`;
+    // "I answer customers." goes on from its name by itself.
+    return Object.values(spoken).some(({ self }) => self.test(does))
+      ? t`Hi, I’m ${name}. ${does}`
+      : t`Hi, I’m ${name}. What I do: ${does}`;
   };
 };

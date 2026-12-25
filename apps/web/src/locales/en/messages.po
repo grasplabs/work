@@ -13617,6 +13617,10 @@ msgid "Hi everyone,"
 msgstr "Hi everyone,"
 
 #: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. {does}"
+msgstr "Hi, I’m {name}. {does}"
+
+#: src/chat/soul-start.ts
 msgid "Hi, I’m {name}. What can I help you with?"
 msgstr "Hi, I’m {name}. What can I help you with?"
 

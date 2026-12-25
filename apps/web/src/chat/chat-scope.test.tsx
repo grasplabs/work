@@ -1031,20 +1031,27 @@ describe("what Grasp's chat is about", () => {
         "Answer customers in one mail. Refunds are mine.\n## Use when an order is late\n## Use when something broke\n## Use when somebody is angry",
       says: "Hi, I’m Ada. What I do: Answer customers in one mail.",
       offers: [
-        "What do you do when an order is late?",
-        "What do you do when something broke?",
+        "Show me what you’d write when an order is late",
+        "Show me what you’d write when something broke",
       ],
     },
     {
       who: "requests asked in the words' own language, as a clause can't stand alone",
       rights: ["playbook"],
       playbook:
-        "Beantwoord vragen van klanten.\n## Use when iemand iets wil terugsturen of ruilen\n## Use when klacht over de levering",
-      says: "Hi, I’m Ada. What I do: Beantwoord vragen van klanten.",
+        "Ik beantwoord vragen van klanten.\n## Use when iemand iets wil terugsturen of ruilen\n## Use when klacht over de levering",
+      says: "Hi, I’m Ada. Ik beantwoord vragen van klanten.",
       offers: [
-        "Wat doe je als iemand iets wil terugsturen of ruilen?",
+        "Laat eens zien wat je schrijft als iemand iets wil terugsturen of ruilen",
         "Klacht over de levering",
       ],
+    },
+    {
+      who: "its job behind a word of ours where it isn't said of itself",
+      rights: ["playbook"],
+      playbook: "Je houdt de facturen bij.\n## Use when een factuur te laat is",
+      says: "Hi, I’m Ada. What I do: Je houdt de facturen bij.",
+      offers: ["Laat eens zien wat je schrijft als een factuur te laat is"],
     },
     {
       who: "its role alone to anybody else",
