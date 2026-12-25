@@ -22,10 +22,12 @@ import { signInConfig } from "./auth/config.ts";
 import { signedHomeCall } from "./bindings.ts";
 import { dayStart } from "./company-day.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
+import { workspace } from "./durable-objects.ts";
 import type { ReplyFiles } from "./home-attachments.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
 import { automaticSubject } from "./home-mail-text.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
   checkedClassOf,
   classesOn,
@@ -367,6 +369,23 @@ export const gmailSignature = async (
     .join("\n");
   return text || null;
 };
+
+/** The signature `person`'s mailbox has for its mail; null for none, as always for Outlook, which gives none. */
+export const mailboxSignature = async (
+  env: Env,
+  personId: string,
+  { provider, connectionId }: Pick<HomeSuite, "provider" | "connectionId">
+): Promise<string | null> =>
+  provider === "google"
+    ? await workspace(env, personalWorkspaceId(personId)).homeSignature(
+        personId,
+        connectionId
+      )
+    : null;
+
+/** `body` as it goes out: with its mailbox's signature under it, where there is one. */
+export const signed = (body: string, signature: string | null): string =>
+  signature === null ? body : `${body}\n\n${signature}`;
 
 /** The latest message of a thread as its mailbox has it now. */
 export interface LatestMessage {

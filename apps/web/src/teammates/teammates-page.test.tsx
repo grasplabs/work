@@ -186,6 +186,7 @@ const boxes: Mailbox[] = ["anna@acme.test", "sales@acme.test"].map(
     ),
     provider: "google",
     from,
+    ...(n === 0 ? { signature: "Anna Berg\nAcme" } : {}),
   })
 );
 
@@ -1144,6 +1145,8 @@ describe("teammates", () => {
       expect(pageText()).toContain(
         "To jess@client.example · Outside the company"
       );
+      // What its mailbox puts under it is read before it is sent.
+      expect(pageText()).toContain(`${block}Anna Berg\nAcme`);
     });
     // There is more than one to send it from.
     expect(namesOf('[role="combobox"]')).toContain("From");
@@ -1179,6 +1182,7 @@ describe("teammates", () => {
       to: "jess@client.example",
       subject: "Your desks",
       text: `Dear Jess\n\n${block}`,
+      signature: "Anna Berg\nAcme",
     };
     expect(core.sends).toStrictEqual([sent]);
     expect({

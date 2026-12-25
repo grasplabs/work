@@ -2537,7 +2537,7 @@ export class Teammate extends CoreObject {
     by: Identity,
     key: Key,
     draft: Draft,
-    chosen: Pick<Mailbox, "connectionId" | "from">,
+    chosen: Omit<Mailbox, "provider">,
     text: string
   ): Promise<Mailbox> {
     const check = async () =>

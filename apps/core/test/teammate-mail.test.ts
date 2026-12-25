@@ -16,7 +16,8 @@ import {
 } from "vite-plus/test";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
-import { teammateObject } from "../src/durable-objects.ts";
+import { teammateObject, workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
@@ -59,7 +60,7 @@ const decision = ({ teammateId, generation, draftId, revision }: Card) => ({
   draftId,
   revision,
 });
-const press = (card: Card, { from, connectionId }: Mailbox) => ({
+const press = (card: Card, { from, connectionId, signature }: Mailbox) => ({
   ...decision(card),
   seenCopy: null,
   from,
@@ -67,6 +68,7 @@ const press = (card: Card, { from, connectionId }: Mailbox) => ({
   to: work.to,
   subject: work.subject,
   text: [card.body, card.block].filter(Boolean).join("\n\n"),
+  signature,
 });
 const fixture = async (starter: "answers" | "demos" | "quotes" = "answers") => {
   await reachingOthers(true);
@@ -1462,7 +1464,8 @@ describe("Approving a teammate's reply to be sent", () => {
   it("never sends what an erased person approved, and says so once it was due", async () => {
     const { backup, gmail, key, draft, card, alarm, stub } = await fixture();
     const admin = await signedInApi(idp, "admin");
-    await ownGmail(backup);
+    const other = await ownGmail(backup);
+    await other.setSignature("Sam Smith");
     const second = backup.api.teammates;
     const [box] = await second.mailboxes(key);
     if (!box) {
@@ -1482,6 +1485,7 @@ describe("Approving a teammate's reply to be sent", () => {
     // Neither their address nor their connection stays until it is due.
     const [waiting] = await kept();
     expect(waiting?.mail).toContain('"mailbox":null');
+    expect(waiting?.mail).not.toContain("Sam Smith");
     advance(queued);
     await alarm();
     await expect(kept()).resolves.toStrictEqual([
@@ -1645,6 +1649,51 @@ describe("Approving a teammate's reply to be sent", () => {
       { to: work.to, text: body },
     ]);
     await expect(gmail.sent()).resolves.toStrictEqual([]);
+  });
+
+  it("sends a reply with the signature its reviewer read under it, whatever their mailbox has by then", async () => {
+    const { api, backup, key, draft, card, alarm } = await fixture();
+    const other = await ownGmail(backup);
+    const second = backup.api.teammates;
+    /** What the page reads once the mailbox has `html`, and nothing is remembered of before. */
+    const readWith = async (html: string) => {
+      await other.setSignature(html);
+      await evictDurableObject(
+        workspace(env, personalWorkspaceId(backup.userId))
+      );
+      const [box] = await second.mailboxes(key);
+      if (!box) {
+        throw new Error("Missing mailbox");
+      }
+      return box;
+    };
+    // Nothing to read in it is none: core would refuse the empty one.
+    const blank = await readWith("<div>\u200B</div>");
+    const box = await readWith("<b>Sam Smith</b><br>Acme &amp; Co");
+    const queued = await second.approveSend(press(card, box));
+    const changed = await readWith("Changed since");
+    advance(queued);
+    await alarm();
+    // It is no edit of what the teammate wrote.
+    const { delivery } = await api.draft(draft);
+    expect(delivery).toStrictEqual({ state: "sent" });
+    await expect(other.sent()).resolves.toMatchObject([
+      { to: work.to, text: `${body}\n\nSam Smith\nAcme & Co` },
+    ]);
+    // One that may not be read is not shown, and a reply can still go.
+    await backup.api.connections.setToolChoices({
+      connectionId: other.connectionId,
+      choices: [{ tool: "gmail.users.me.messages.list", choice: "never" }],
+    });
+    const unread = await readWith("Unread");
+    expect(
+      [blank, box, changed, unread].map(({ signature }) => signature)
+    ).toStrictEqual([
+      undefined,
+      "Sam Smith\nAcme & Co",
+      "Changed since",
+      undefined,
+    ]);
   });
 
   it("refuses a stale copy receipt and checks permission again when the alarm fires", async () => {
