@@ -588,7 +588,8 @@ export class Teammate extends CoreObject {
    * their own address is a try, as one customer and then another, so it is
    * given nothing and given to nobody. A reply that rests on what an app
    * said that day is left out: it may say otherwise now, and not everyone
-   * may read it. Whoever is erased is left out, also before the clean-up ran.
+   * may read it; so is one that rests on its reviewer's own mails. Whoever is
+   * erased is left out, also before the clean-up ran.
    */
   async #history(draft: Draft): Promise<Earlier[]> {
     if (draft.workflow === null && draft.participant === draft.author) {
@@ -614,6 +615,7 @@ export class Teammate extends CoreObject {
         const out =
           row.state === "done" &&
           proofOf(row)?.found === undefined &&
+          proofOf(row)?.mailbox === undefined &&
           !whose(row).some((id) => gone.has(id))
             ? wentOut(row, proofOf(row)?.block ?? "")
             : undefined;
@@ -838,6 +840,8 @@ export class Teammate extends CoreObject {
     );
     if (
       proof === null ||
+      // What came from a person's own mails can't be told from their own words.
+      proof.mailbox !== undefined ||
       out === undefined ||
       draft.contact === null ||
       (!out.edited && typed.length === 0)
@@ -1587,6 +1591,7 @@ export class Teammate extends CoreObject {
         audience: draft.audience,
         files: this.#files(draft),
         history,
+        mailbox: this.#mailboxFor(draft, row, by),
         suggestTimes: draft.suggest_times === 1,
         // A workflow that asks for a draft hands over what it found itself.
         lookUp:
@@ -1743,6 +1748,24 @@ export class Teammate extends CoreObject {
       sql`select user_id id from person_erasures where user_id in (select value from json_each(${JSON.stringify(asked)}))`
     );
     return new Set(erased.map(({ id }) => id));
+  }
+  /**
+   * Looks at the last mails `by` had with whom `draft` goes to, where they
+   * handed its request in themselves and nobody else checks it: whoever
+   * does would read that mailbox in the reply.
+   */
+  #mailboxFor({ contact, task, ...draft }: Draft, row: Row, by: string) {
+    return contact !== null &&
+      draft.workflow === null &&
+      draft.audience === "outside" &&
+      draft.participant === null &&
+      draft.author === by &&
+      reviewersOf(row).every((id) => id === by)
+      ? async () => {
+          const { lastMailsWith } = await import("./teammate-mails.ts");
+          return await lastMailsWith(this.env, by, contact, task);
+        }
+      : undefined;
   }
   /** What `lookup` finds now of `address`, whom a draft goes to. */
   async #lookUp(
@@ -2205,9 +2228,12 @@ export class Teammate extends CoreObject {
       from: { evidence, found: proof.found ?? null, skill },
     };
   }
-  /** Whether `user` may read, now, what the workflow that was asked for `draft` reads. */
+  /** Whether `user` may read, now, what was looked up for `draft`: in a workflow, or in a mailbox, which is its person's alone. */
   async #mayReadFound(user: string, draft: Draft): Promise<Check> {
-    const found = proofOf(draft)?.found;
+    const { found, mailbox } = proofOf(draft) ?? {};
+    if (mailbox !== undefined && mailbox.person !== user) {
+      return "withdrawn";
+    }
     if (found === undefined) {
       return "current";
     }
@@ -2338,7 +2364,8 @@ export class Teammate extends CoreObject {
       notes = [],
       slots,
       timesUntil,
-    } = proof ?? unwritten;
+      mailbox,
+    } = { mailbox: undefined, ...(proof ?? unwritten) };
     return {
       block,
       lines: matches,
@@ -2352,6 +2379,7 @@ export class Teammate extends CoreObject {
       notes,
       slots,
       timesUntil,
+      mailsRead: (mailbox?.at ?? []).map((at) => new Date(at).toISOString()),
     };
   }
   static #card(

@@ -131,9 +131,11 @@ export const listSources = (
  * `?1` the kind, `?2` the reader's person, `?3` their groups (JSON), `?4`
  * the prefixes (JSON), `?5` and `?6` the times (ms) the facts' time is at
  * or after and before, `?7` and `?8` the time and key a page starts after,
- * or null, `?9` the most rows: the current versions the reader may read
- * whose facts are of the kind and in the window, latest first (or
- * earliest), then by key. The window is read on the facts' index (`current_versions_about_idx`).
+ * or null, `?9` the most rows, `?10` the address a mail is from or to, or
+ * null: the current versions the reader may read whose facts are of the kind
+ * and in the window, latest first (or earliest), then by key. The window is
+ * read on the facts' index (`current_versions_about_idx`), an address in each
+ * of its facts: far less than a page after page to whoever looks for one.
  */
 const aboutSqlOf = (earliest: boolean): string => `
 WITH ${readableSql}
@@ -147,6 +149,9 @@ WHERE current_versions.about_kind = ?1
     OR current_versions.about_at ${earliest ? ">" : "<"} ?7
     OR (current_versions.about_at = ?7
       AND current_versions.source ${earliest ? ">" : "<"} ?8))
+  AND (?10 IS NULL
+    OR current_versions.about ->> '$.from' = ?10
+    OR ?10 IN (SELECT value FROM json_each(current_versions.about, '$.to')))
   AND source_versions.reader_set IN (SELECT reader_set FROM readable)
   AND source_versions.row NOT IN (SELECT version_row FROM erasing_versions)
   AND EXISTS (
@@ -163,7 +168,7 @@ const aboutSql = { latest: aboutSqlOf(false), earliest: aboutSqlOf(true) };
 /**
  * A page of the sources `reader` may read among `prefixes` whose facts
  * are of `kind` and in the window, latest first unless `order` says
- * earliest, after `after` when given. Facts are kept checked against
+ * earliest, after `after` and with `who` when given. Facts are kept checked against
  * the one shape there is (`syncAboutSchema`, `NewSource.about`): one that
  * doesn't parse is a fault, and fails the listing.
  */
@@ -177,6 +182,7 @@ export const listAbout = (
     until,
     after,
     order = "latest",
+    who,
     limit = listPageMax,
   }: AboutListRequest
 ): AboutList => {
@@ -192,7 +198,8 @@ export const listAbout = (
       after?.at.getTime() ?? null,
       after?.source ?? null,
       // One more than the page, to tell whether more follow.
-      limit + 1
+      limit + 1,
+      who ?? null
     )
     .toArray();
   return {
