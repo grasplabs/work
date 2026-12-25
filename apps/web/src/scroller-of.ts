@@ -2,11 +2,14 @@
 export const scrollerOf = (element: HTMLElement): HTMLElement | null => {
   for (
     let parent = element.parentElement;
-    parent !== null;
+    parent !== null &&
+    parent !== document.body &&
+    parent !== document.documentElement;
     parent = parent.parentElement
   ) {
-    const { overflowY } = getComputedStyle(parent);
-    if (overflowY === "auto" || overflowY === "scroll") {
+    const { overflow, overflowY } = getComputedStyle(parent);
+    const y = overflowY || overflow;
+    if (y === "auto" || y === "scroll") {
       return parent;
     }
   }

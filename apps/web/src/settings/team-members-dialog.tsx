@@ -103,6 +103,7 @@ const PersonRow = ({
   at,
   total,
   onTick,
+  onFocusAt,
 }: {
   member: Member;
   chosen: boolean;
@@ -111,6 +112,8 @@ const PersonRow = ({
   total: number;
   /** The same function on every draw, so a tick draws only its own row again, however many are drawn. */
   onTick: (userId: string, on: boolean) => void;
+  /** Called as its checkbox takes focus, so keyboard navigation draws ahead before reaching the end. */
+  onFocusAt: (at: number) => void;
 }) => {
   const id = useId();
   return (
@@ -129,6 +132,9 @@ const PersonRow = ({
                 id={id}
                 onCheckedChange={(on) => {
                   onTick(member.userId, on === true);
+                }}
+                onFocus={() => {
+                  onFocusAt(at);
                 }}
               />
               <Avatar decorative name={member.name} size="xs">
@@ -228,12 +234,16 @@ export const TeamDialog = ({
   // oxlint-disable-next-line react/hook-use-state -- fixed as the dialog opens, never set
   const [order] = useState(() => teamFirst(members, team?.memberIds ?? []));
   const found = order.filter((member) => matches(member, query));
-  const { drawn, mark, startOver } = useDrawn(found.length, step);
+  const { drawn, mark, drawFor, startOver } = useDrawn(found.length, step);
+  const chosenSet = new Set(chosen);
   const count = chosen.length;
   const tick = (userId: string, on: boolean): void => {
-    setChosen((all) =>
-      on ? [...all, userId] : all.filter((each) => each !== userId)
-    );
+    setChosen((all) => {
+      if (!on) {
+        return all.filter((each) => each !== userId);
+      }
+      return all.includes(userId) ? all : [...all, userId];
+    });
   };
   const save = async (): Promise<void> => {
     const trimmed = name.trim();
@@ -319,13 +329,18 @@ export const TeamDialog = ({
                   </Empty>
                 ) : (
                   <>
-                    <ul {...stylex.props(styles.rows)}>
+                    <ul
+                      // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+                      role="list"
+                      {...stylex.props(styles.rows)}
+                    >
                       {found.slice(0, drawn).map((member, at) => (
                         <PersonRow
                           at={at}
-                          chosen={chosen.includes(member.userId)}
+                          chosen={chosenSet.has(member.userId)}
                           key={member.userId}
                           member={member}
+                          onFocusAt={drawFor}
                           onTick={tick}
                           total={found.length}
                         />

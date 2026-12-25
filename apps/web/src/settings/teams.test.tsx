@@ -1339,4 +1339,74 @@ describe("Settings › Members › Teams", () => {
       ],
     });
   });
+
+  it("keeps list semantics, draws more when keyboard focus nears the end, and scrolls back to the top on a new search", async () => {
+    await shownRead({
+      members: manyMembers(120),
+      teams: [{ id: "team-sales", name: "Sales", memberIds: [] }],
+    });
+    const { reachEnd } = scrolledByHand();
+    await click(found("button", "Sales"));
+    const list = document.querySelector(
+      '[aria-label="People to tick"] ul[role="list"]'
+    );
+    const viewport = document.querySelector<HTMLElement>(
+      '[aria-label="People to tick"]'
+    );
+    if (viewport === null) {
+      throw new TypeError("No people viewport");
+    }
+    // Focus near the end of the first 50 draws the next 50 without waiting on IntersectionObserver.
+    const row45 = [
+      ...document.querySelectorAll('[aria-label="People to tick"] li'),
+    ][44]?.querySelector<HTMLElement>('[role="checkbox"]');
+    if (row45 === undefined || row45 === null) {
+      throw new TypeError("No row 45 checkbox");
+    }
+    act(() => {
+      row45.focus();
+    });
+    await settled();
+    const afterFocus = peopleDrawn();
+
+    // Scroll down, then narrow with a search: returns to the top and the first 50 matches.
+    viewport.scrollTop = 500;
+    await searched("Person");
+    const afterSearch = {
+      ...peopleDrawn(),
+      scrollTop: viewport.scrollTop,
+    };
+
+    // Firing the same sentinel twice before commit still adds only one step.
+    await reachEnd();
+    const afterStep = peopleDrawn();
+
+    expect({
+      hasListRole: list !== null,
+      afterFocus,
+      afterSearch,
+      afterStep,
+    }).toStrictEqual({
+      hasListRole: true,
+      afterFocus: {
+        drawn: 100,
+        first: "Person 001",
+        last: "Person 100",
+        place: "100 of 120",
+      },
+      afterSearch: {
+        drawn: 50,
+        first: "Person 001",
+        last: "Person 050",
+        place: "50 of 120",
+        scrollTop: 0,
+      },
+      afterStep: {
+        drawn: 100,
+        first: "Person 001",
+        last: "Person 100",
+        place: "100 of 120",
+      },
+    });
+  });
 });
