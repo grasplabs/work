@@ -1676,6 +1676,40 @@ describe("teammates", () => {
     expect(pageText()).toContain("Ada couldn’t write this one.");
   });
 
+  it("says that how a Soul works changed since a reply was written, and has it written again at one press, one's own words kept", async () => {
+    const core = fakeCore();
+    const { readAgain } = await open(core, at1);
+    await write("Dear Jess");
+    core.change(idOf(1), {
+      reasons: ["playbook", "outside"],
+      actions: ["dismissDraft", "redraft"],
+    });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain(
+        "How Ada works changed since this was written. Redraft it first."
+      );
+    });
+    await press("Redraft");
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+    expect(core.redrafts).toHaveLength(1);
+    core.change(idOf(1), {
+      state: "review",
+      revision: core.cardOf(idOf(1)).revision + 1,
+      body: "Good day Jess",
+      reasons: ["outside"],
+      actions: ["dismissDraft", "redraft", "copyDraft"],
+    });
+    await readAgain();
+    await until(() => {
+      expect(field()?.value).toBe("Good day Jess");
+    });
+    await press("Put my text back");
+    expect(field()?.value).toBe("Dear Jess");
+  });
+
   it("names what in a reply the company never gave the Soul, by why it needs a look", async () => {
     const core = fakeCore();
     core.change(idOf(1), {

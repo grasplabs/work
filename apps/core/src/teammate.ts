@@ -200,6 +200,8 @@ interface Around {
   proof: Proof | null;
   /** What it was written from still holds. */
   fresh: boolean;
+  /** How the teammate works is still what it was written by. */
+  sameWays: boolean;
   /** What the teammate waits for before it writes on (`Hold`). */
   waitsFor: string | null;
   people: People;
@@ -1987,10 +1989,13 @@ export class Teammate extends CoreObject {
     const writing = await import("./teammate-writing.ts");
     const proof = proofOf(draft);
     const covered = closed ? proof : await this.#covered(proof, key, row);
+    const sameWays =
+      this.#stands(proof?.bookVersion) && proof?.role === row.role;
     return {
       previews: writing.previews,
       proof: covered ?? proof,
-      fresh: this.#stands(covered?.bookVersion) && covered?.role === row.role,
+      fresh: covered !== null && sameWays,
+      sameWays,
       waitsFor: this.#waitsFor(),
       people: await this.#people([
         draft.author,
@@ -2125,7 +2130,7 @@ export class Teammate extends CoreObject {
       around.fresh && draft.body !== null && proof?.noReplyReason === null;
     const reasons = stored<Reason[]>(draft.reasons, "array");
     if (proof && !around.fresh && !isClosed(draft)) {
-      reasons.unshift("changed");
+      reasons.unshift(around.sameWays ? "changed" : "playbook");
     }
     return {
       teammateId: row.id,
