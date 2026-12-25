@@ -274,7 +274,7 @@ const fakeCore = () => {
   const held = new Map<Call, Promise<null>>();
   const redrafts: Pick<
     Parameters<TeammatesApi["redraft"]>[0],
-    "draftId" | "files" | "removeFiles"
+    "body" | "draftId" | "files" | "removeFiles"
   >[] = [];
   /** The person's own mailboxes, off where none may send, and what they had core send. */
   let own: readonly Mailbox[] | "off" = boxes;
@@ -389,7 +389,7 @@ const fakeCore = () => {
       await called("capabilities");
       return { canCreate: true };
     },
-    suggest: async () => await Promise.resolve([]),
+    suggest: async () => await Promise.resolve(null),
     list: async ({ view }) => {
       await called("list");
       return listOf(view === "mine" ? [ada] : [ada, finn]);
@@ -450,12 +450,15 @@ const fakeCore = () => {
       await called("finishDraft");
       return settle(draftId, anna);
     },
-    redraft: async ({ draftId, files, removeFiles }) => {
+    redraft: async ({ body, draftId, files, removeFiles, instruction }) => {
       await called("redraft");
-      redrafts.push({ draftId, files, removeFiles });
-      const { revision } = cardOf(draftId);
+      redrafts.push({ body, draftId, files, removeFiles });
+      const { revision, remarks = [] } = cardOf(draftId);
       return change(draftId, {
         state: "writing",
+        ...(instruction === undefined
+          ? {}
+          : { remarks: [...remarks, { by: anna, text: instruction }] }),
         revision: revision + 1,
         copied: null,
         edit: undefined,
@@ -553,6 +556,16 @@ const buttonsNamed = (name: string): HTMLButtonElement[] =>
   [...document.querySelectorAll("button")].filter(
     (button) => button.textContent.trim() === name
   );
+/** What a card with a question on it has stand out. */
+const standsOut = (): string[] =>
+  [
+    "Write it with this",
+    "Send",
+    "Copy",
+    "Redraft",
+    "Write it again",
+    "Add a price list",
+  ].filter((name) => buttonsNamed(name)[0]?.dataset.variant === "default");
 /** Whether Send is there and can be pressed. */
 const canSend = (): boolean =>
   buttonsNamed("Send").some(
@@ -653,6 +666,17 @@ const areaOf = (words: string): HTMLTextAreaElement | null => {
   const found = labelled(words);
   return found instanceof HTMLTextAreaElement ? found : null;
 };
+/** Each thing that was asked of the open piece of work, after who did, and where the reply to it stands. */
+const conversation = (): string[] =>
+  [...document.querySelectorAll("section[aria-label], article")].flatMap(
+    (each) => {
+      const who = each.getAttribute("aria-label") ?? "";
+      if (each.tagName === "ARTICLE") {
+        return ["the reply"];
+      }
+      return /asked/iu.test(who) ? [`${who}: ${each.textContent}`] : [];
+    }
+  );
 /** Whether the browser would ask before this page goes. */
 const asksToLeave = (): boolean =>
   !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
@@ -678,9 +702,9 @@ const open = async (
     ...(waits === undefined
       ? {}
       : { waiting: { list: async () => await Promise.resolve(waits) } }),
-    ...(extra?.connections === undefined
-      ? {}
-      : { connections: extra.connections }),
+    connections: extra?.connections ?? {
+      list: async () => await Promise.resolve([]),
+    },
     ...(extra?.skills === undefined ? {} : { skills: extra.skills }),
     ...(extra?.chats === undefined ? {} : { chats: extra.chats }),
   });
@@ -1096,6 +1120,16 @@ describe("teammates", () => {
       expect(field()?.value).toBe("Good day Liv");
     });
 
+    const putBack = buttonsNamed("Put my text back").length;
+
+    // Emptied, there is no text of theirs to go on with.
+    await write("");
+    await press("Redraft");
+    await press("Write it again");
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+
     expect({
       reloaded,
       edited,
@@ -1103,7 +1137,8 @@ describe("teammates", () => {
       ownPutBack,
       putBackValue,
       colleague,
-      putBack: buttonsNamed("Put my text back").length,
+      putBack,
+      sent: core.redrafts.map(({ body }) => body),
     }).toStrictEqual({
       reloaded: { said: true, behind: false, order: ["Done", "Copy"] },
       edited: { behind: true, order: ["Copy", "Done"] },
@@ -1112,6 +1147,8 @@ describe("teammates", () => {
       putBackValue: "Dear Jess",
       colleague: { said: true, behind: false, order: ["Done", "Copy"] },
       putBack: 0,
+      // Their own text goes along, and not a colleague's as it stands.
+      sent: ["Dear Jess", undefined, undefined],
     });
   });
 
@@ -1224,6 +1261,19 @@ describe("teammates", () => {
     await press("Send");
     await until(() => {
       expect(core.sends).toStrictEqual([sent, { ...sent, revision: 5 }]);
+    });
+
+    // Their text alone goes along to be written on from, without what stands under it.
+    await press("Undo");
+    await until(() => {
+      expect(field()?.value).toBe("Dear Jess");
+    });
+    await press("Redraft");
+    await press("Write it again");
+    await until(() => {
+      expect(core.redrafts.map(({ body }) => body)).toStrictEqual([
+        "Dear Jess",
+      ]);
     });
   });
 
@@ -1607,6 +1657,36 @@ describe("teammates", () => {
     }
   );
 
+  it.each([
+    { asks: 1, says: "Needs 1 thing" },
+    { asks: 2, says: "Needs 2 things" },
+  ])(
+    "says how much a reply still needs on the first page: $says",
+    async ({ asks, says }) => {
+      const feed = waitingOn(1, "Jess");
+      await open(fakeCore(), "", {
+        ...feed,
+        items: feed.items.map((item) =>
+          item.kind === "teammateDraft"
+            ? { ...item, draft: { ...item.draft, asks } }
+            : item
+        ),
+      });
+      await until(() => {
+        expect(pageText()).toContain(says);
+      });
+    }
+  );
+
+  it("says how much a reply still needs where it is open, by its own questions", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { missing: "the price; the date" });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("Needs 2 things");
+    });
+  });
+
   it("has Copy come first, with the way to a mailbox, for who has none to send from", async () => {
     const core = fakeCore();
     core.change(idOf(1), { actions: sendable });
@@ -1695,6 +1775,67 @@ describe("teammates", () => {
     expect(pageText()).toContain("Ada couldn’t write this one.");
   });
 
+  it("says that how a Soul works changed since a reply was written, and has it written again at one press, one's own words kept", async () => {
+    const core = fakeCore();
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(field()).not.toBeNull();
+    });
+    await write("Dear Jess");
+    core.change(idOf(1), {
+      reasons: ["playbook", "outside"],
+      actions: ["dismissDraft", "redraft"],
+    });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain(
+        "How Ada works changed since this was written. Redraft it first."
+      );
+    });
+    await press("Redraft");
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+    expect(core.redrafts.map(({ body }) => body)).toStrictEqual(["Dear Jess"]);
+    core.change(idOf(1), {
+      state: "review",
+      revision: core.cardOf(idOf(1)).revision + 1,
+      body: "Good day Jess",
+      reasons: ["outside"],
+      actions: ["dismissDraft", "redraft", "copyDraft"],
+    });
+    await readAgain();
+    await until(() => {
+      expect(field()?.value).toBe("Good day Jess");
+    });
+    await press("Put my text back");
+    expect(field()?.value).toBe("Dear Jess");
+  });
+
+  it("asks before a reply somebody copied is written again, also once how the Soul works changed", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      copied: { by: olga, at, edited: false },
+      reasons: ["playbook", "outside"],
+      actions: ["finishDraft", "dismissDraft", "redraft"],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "How Ada works changed since this was written. Redraft it first."
+      );
+    });
+    await press("Redraft");
+    await until(() => {
+      expect(pageText()).toContain("Write it again");
+    });
+    expect(core.redrafts).toHaveLength(0);
+    await press("Write it again");
+    await until(() => {
+      expect(core.redrafts).toHaveLength(1);
+    });
+  });
+
   it("names what in a reply the company never gave the Soul, by why it needs a look", async () => {
     const core = fakeCore();
     core.change(idOf(1), {
@@ -1703,20 +1844,76 @@ describe("teammates", () => {
         { why: "done", shown: "I refunded you today" },
         { why: "outsider", shown: "40%" },
         { why: "nowhere", shown: "5 working" },
+        { why: "customer", shown: "Example Office Ltd" },
+        { why: "price", shown: "9 euros" },
       ],
     });
     await open(core, at1);
     await until(() => {
       expect(pageText()).toContain(
-        "Not in anything Ada was given: €1,150 and 5 working. Check it before you use it."
+        "Ada couldn’t find this anywhere: €1,150 and 5 working. Is it right?"
       );
     });
     expect(pageText()).toContain(
-      "Only someone outside your company says this: 40%. Check it before you use it."
+      "Only someone outside your company says this: 40%. Is it right?"
     );
     expect(pageText()).toContain(
-      "It says “I refunded you today”. Ada only writes, so make sure that really happened."
+      "It says “I refunded you today”. Ada only writes, so did that really happen?"
     );
+    expect(pageText()).toContain(
+      "No price list says this: 9 euros. Is it the price for this customer?"
+    );
+    expect(pageText()).toContain(
+      "A price in this quote is meant for Example Office Ltd. Is this mail really from them?"
+    );
+  });
+
+  it("names three of what the company never gave the Soul, and how many more there are", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      notes: ["14 January", "10%", "€1,150", "€85", "5 working"].map(
+        (shown) => ({ why: "nowhere" as const, shown })
+      ),
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Ada couldn’t find this anywhere: 14 January, 10%, €1,150, and 2 more. Is it right?"
+      );
+    });
+  });
+
+  it("stops warning about what the person took out of the reply, and warns again when it is back", async () => {
+    const core = fakeCore();
+    const body =
+      "Dear Example Office, you have 14 days, and 114 days for the €\u00A085 desk. I refunded you today.";
+    core.change(idOf(1), {
+      body,
+      notes: [
+        { why: "nowhere", shown: "14 days" },
+        { why: "nowhere", shown: "€ 85" },
+        { why: "customer", shown: "Example Office" },
+        { why: "done", shown: "I refunded you today" },
+      ],
+    });
+    await open(core, at1);
+    const both = "anywhere: 14 days and € 85. Is it right?";
+    const price = "anywhere: € 85. Is it right?";
+    const meant = "is meant for Example Office.";
+    const done = "It says “I refunded you today”.";
+    const warned = () =>
+      [both, price, meant, done].filter((line) => pageText().includes(line));
+    await until(() => {
+      expect(warned()).toStrictEqual([both, meant, done]);
+    });
+    await write(body.replace("have 14", "have 30"));
+    expect(warned()).toStrictEqual([price, meant, done]);
+    await write("14 working days, 85 €. I refunded you today.");
+    expect(warned()).toStrictEqual([both, meant, done]);
+    await write("You have 30 days, and 114 days for the €85.50 desk.");
+    expect(warned()).toStrictEqual([meant]);
+    await write(body);
+    expect(warned()).toStrictEqual([both, meant, done]);
   });
 
   it("asks on top what a Soul couldn’t know, and has it written again with the answers given", async () => {
@@ -1747,6 +1944,105 @@ describe("teammates", () => {
       expect(redrafts).toMatchObject([
         { instruction: "whether we pay the taxi: Yes, with the receipt" },
       ]);
+    });
+  });
+
+  it("keeps what was asked to be changed in sight above the reply, while it is written again and beside the new one", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      remarks: [
+        { by: olga, text: "No jargon." },
+        { by: null, text: "Name the day." },
+      ],
+    });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    await press("Redraft");
+    await writeIn(
+      document.querySelector<HTMLInputElement>(
+        '[aria-label="What should change?"]'
+      ),
+      "Shorter"
+    );
+    await press("Tell Ada");
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+    const writing = conversation();
+    const { revision } = core.cardOf(idOf(1));
+    core.change(idOf(1), {
+      state: "review",
+      revision: revision + 1,
+      body: "Hi Jess",
+    });
+    await readAgain();
+    await until(() => {
+      expect(field()?.value).toBe("Hi Jess");
+    });
+
+    expect(writing).toStrictEqual([
+      expect.stringMatching(/^You asked: .*Jess asks$/u),
+      "Asked by Olga Park: Asked by Olga ParkNo jargon.",
+      "Asked by someone who left: Asked by someone who leftName the day.",
+      "You asked: Shorter",
+      "the reply",
+    ]);
+    expect(conversation()).toStrictEqual(writing);
+  });
+
+  it("has answering what a Soul couldn’t know come before Send, until the reply itself was put right", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      actions: sendable,
+      missing: "whether we pay the taxi",
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(standsOut()).toStrictEqual(["Write it with this"]);
+    });
+    // While they say what else should change, that is what they came for.
+    await press("Redraft");
+    expect(standsOut()).toStrictEqual(["Write it again"]);
+    await press("Cancel");
+    await writeIn(field(), "Yes, we pay the taxi.");
+    await until(() => {
+      expect(standsOut()).toStrictEqual(["Send"]);
+    });
+  });
+
+  it.each([
+    { missing: null, first: "Redraft" },
+    // That has it written again too, with the answer.
+    { missing: "whether we pay the taxi", first: "Write it with this" },
+  ])(
+    "has $first alone stand out where how the Soul works changed since",
+    async ({ missing, first }) => {
+      const core = fakeCore();
+      core.change(idOf(1), {
+        missing,
+        reasons: ["playbook"],
+        actions: ["dismissDraft", "redraft"],
+      });
+      await open(core, at1);
+      await until(() => {
+        expect(standsOut()).toStrictEqual([first]);
+      });
+    }
+  );
+
+  it("has a price list come before what else a Soul couldn’t know, where a quote has no total without one", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      failure: "prices",
+      reasons: ["missing"],
+      missing: "whether we pay the taxi",
+      unmatched: ["2 desks"],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(standsOut()).toStrictEqual(["Add a price list"]);
     });
   });
 
@@ -1819,6 +2115,28 @@ describe("teammates", () => {
     });
     expect(buttonsNamed("Done")).toHaveLength(0);
     expect(pageText()).not.toContain("You copied this earlier.");
+  });
+
+  it("says that nothing was found in the company beside what a reviewer said, once one did", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { reasons: ["missing"] });
+    const { readAgain } = await open(core, at1);
+    const alone = "Ada found nothing about this in your company.";
+    await until(() => {
+      expect(pageText()).toContain(alone);
+    });
+    const { revision } = core.cardOf(idOf(1));
+    core.change(idOf(1), {
+      revision: revision + 2,
+      remarks: [{ by: anna, text: "10% off, yes" }],
+    });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain(
+        "Apart from what Ada was told, nothing about this was found in your company. Are the facts right?"
+      );
+    });
+    expect(pageText()).not.toContain(alone);
   });
 
   it("names the reply that opens by itself in the address, so a bookmark finds it again", async () => {
@@ -1927,6 +2245,7 @@ describe("teammates", () => {
     });
     expect(core.redrafts).toStrictEqual([
       {
+        body: undefined,
         draftId: idOf(1),
         removeFiles: [1],
         files: [
@@ -2045,7 +2364,7 @@ describe("teammates", () => {
       ],
     });
     const says =
-      "Your company has this about it: “Any customer may pay in two parts.”";
+      "Ada found this about it: “Any customer may pay in two parts.”";
     const { readAgain } = await open(core, at1);
     await until(() => {
       expect(inputOf("Whether we pay the taxi")).not.toBeNull();
@@ -2063,7 +2382,9 @@ describe("teammates", () => {
     core.change(idOf(1), { actions: ["dismissDraft"] });
     await readAgain();
     await until(() => {
-      expect(pageText()).toContain(`Ada still needs: ${taxi}; ${pays}`);
+      expect(pageText()).toContain(
+        `Ada doesn’t know this yet: ${taxi}; ${pays}`
+      );
     });
     expect(pageText()).toContain(says);
     expect(pageText()).not.toContain("Returns are free.");
@@ -2592,6 +2913,64 @@ describe("teammates", () => {
     }
   );
 
+  it.each([{ taught: true }, { taught: false }])(
+    "reads its work again by itself while a Soul learns from a reply that went out, and no longer: a question comes of it, $taught",
+    async ({ taught }) => {
+      vi.useFakeTimers();
+      const core = fakeCore();
+      core.change(idOf(2), { state: "done" });
+      const { threads: work, confirmCopy } = core.teammates;
+      let learns: "after" | "before" | "now" = "before";
+      core.teammates.threads = async (input) => {
+        const told = {
+          before: {},
+          now: { learning: true as const },
+          after: taught && {
+            lesson: {
+              draftId: idOf(1),
+              rule: "Greet people by saying hi.",
+              replaces: null,
+            },
+          },
+        }[learns];
+        return {
+          ...((await work?.(input)) ?? listOf([])),
+          ...(input.state !== "closed" && told),
+        };
+      };
+      core.teammates.confirmCopy = async (input) => {
+        learns = "now";
+        return (await confirmCopy?.(input)) ?? core.change(idOf(1), {});
+      };
+      const looksIn = async (ms: number) => {
+        core.asked.length = 0;
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+        return core.asked.filter((call) => call === "get").length;
+      };
+      await open(core, at1);
+      await looksIn(0);
+      const idle = await looksIn(4 * writingMs);
+      await press("Copy");
+      await looksIn(0);
+      const learning = await looksIn(2 * writingMs);
+      const early = pageText().includes("Should Ada always do this?");
+      learns = "after";
+      await looksIn(writingMs);
+      const asks = pageText().includes("Should Ada always do this?");
+      const over = await looksIn(4 * writingMs);
+
+      expect({ idle, learning, early, asks, over }).toStrictEqual({
+        idle: 0,
+        learning: 2,
+        early: false,
+        asks: taught,
+        over: 0,
+      });
+    }
+  );
+
   it("reads for a page only what that page shows", async () => {
     const core = fakeCore();
     const { go } = await open(core, "?view=company");
@@ -2954,7 +3333,7 @@ describe("teammates", () => {
     });
   });
 
-  it("says what a Soul does in the person's own words where those are its job, and in the job's words where not", async () => {
+  it("says what a Soul does in its job's words, and where it has a job of its own only how that is written down", async () => {
     const core = fakeCore();
     const answers = "customer’s question";
     core.teammates.playbook = async () =>
@@ -2970,9 +3349,11 @@ describe("teammates", () => {
     await open(core, `?item=${teammateId}`);
     await until(() => {
       expect(pageText()).toContain(
-        "Customer questions. I answer what customers ask. Nothing goes out before you have checked it."
+        "Customer questions. Nothing goes out before you have checked it."
       );
     });
+    // Its own words are for the Soul: under how it works, and nowhere else.
+    expect(pageText().split("I answer what customers ask")).toHaveLength(2);
     // Its headings and lists are drawn, never their marks.
     expect(pageText()).toContain("Good to know");
     expect(pageText()).not.toMatch(/##|- Write/u);
@@ -3002,12 +3383,13 @@ describe("teammates", () => {
       });
       await open(core, `?item=${teammateId}`);
       await until(() => {
-        expect(pageText()).toContain("How long a repair takes");
+        expect(pageText()).toContain("I answer");
       });
     };
     works("I answer\n## Good to know\n- How long a repair takes:");
     await reopened();
     expect(pageText()).not.toContain(empty);
+    expect(pageText()).not.toContain("How long a repair takes");
 
     core.teammates.get = async () =>
       await Promise.resolve({
@@ -3016,6 +3398,7 @@ describe("teammates", () => {
       });
     await reopened();
     expect(pageText()).toContain(empty);
+    expect(pageText()).toContain("How long a repair takes");
     await press("Fill in what you know.");
     await until(() => {
       expect(
@@ -3025,9 +3408,14 @@ describe("teammates", () => {
       ).not.toBeNull();
     });
 
-    works("I answer\n## Good to know\n- How long a repair takes: a week");
+    works(
+      "I answer\n## First chat\nI write your answers.\n- Who waits for an order?\n- Write a kind reminder\n## Good to know\n- How long a repair takes: a week"
+    );
     await reopened();
-    expect(pageText()).not.toContain(empty);
+    const shown = pageText();
+    expect(
+      ["First chat", empty].filter((words) => shown.includes(words))
+    ).toStrictEqual(["First chat"]);
   });
 
   it("keeps the field while something is looked for as the window gets narrow", async () => {
@@ -3062,8 +3450,52 @@ describe("teammates", () => {
     expect(seeks()).toBeNull();
   });
 
+  it("says a playbook's rules, notes and skills each in their place", async () => {
+    const core = fakeCore();
+    core.teammates.playbook = async () =>
+      await Promise.resolve(
+        listOf([
+          {
+            version: 1,
+            body: "Be kind.\n## Prices\n- Answer first - then say why.\n- Never guess.\n## Use when an order is late\nSay when it left us.\n## First chat\nI write your answers.\n- Who waits for an order?\n- Write a kind reminder\n## Good to know\n- Who buys from us: shops\n- Who drives for us:",
+            createdAt: at,
+          },
+        ])
+      );
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("Say when it left us.");
+    });
+    expect(namesOf("main h3, section h3")).toStrictEqual(
+      expect.arrayContaining([
+        "How to work",
+        "Good to know",
+        "When an order is late",
+      ])
+    );
+    expect(pageText()).not.toContain("##");
+    // Nobody filled it in, and who reads it here can't.
+    expect(pageText()).not.toContain("Who drives for us");
+    expect(namesOf("section h5")).toStrictEqual(["Prices"]);
+    expect(namesOf("section li li")).toStrictEqual([
+      "Answer first - then say why.",
+      "Never guess.",
+      "Who buys from us: shops",
+    ]);
+  });
+
   it("shares a Soul in the words its owner read over, and takes it back", async () => {
     const core = fakeCore();
+    core.teammates.playbook = async () =>
+      await Promise.resolve(
+        listOf([
+          {
+            version: 1,
+            body: "Be kind.\n## Good to know\n- Who buys from us: shops",
+            createdAt: at,
+          },
+        ])
+      );
     let blueprintId: BlueprintId | null = null;
     const marked: Parameters<TeammatesApi["blueprints"]["mark"]>[0][] = [];
     core.teammates.get = async () =>
@@ -3105,7 +3537,8 @@ describe("teammates", () => {
         teammateId,
         generation: 1,
         description: "Answers customers",
-        playbook: "Be kind.",
+        // Not what she noted of the company.
+        playbook: "Be kind.\n## Good to know\n- Who buys from us:",
       },
     ]);
     await press("Stop sharing");
@@ -3273,14 +3706,18 @@ describe("teammates", () => {
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
-  it("suggests answers only once it is clear what the Soul is for, made from what was said", async () => {
+  it("asks on about what was said, with answers to pick from, once it is clear what the Soul is for", async () => {
     wantStillness();
     const core = fakeCore();
     const asked: Input<"suggest">[] = [];
+    const whatFirst = "What does a good quote for desks look like?";
+    const whoDecides = "When is a quote for desks yours to decide?";
     core.teammates.suggest = async (input) => {
       asked.push(input);
       return await Promise.resolve(
-        input.way === undefined ? ["As short as we can"] : ["Above ten desks"]
+        input.way === undefined
+          ? { question: whatFirst, suggestions: ["As short as we can"] }
+          : { question: whoDecides, suggestions: ["Above ten desks"] }
       );
     };
     const made: Input<"create">[] = [];
@@ -3298,19 +3735,33 @@ describe("teammates", () => {
     await until(() => {
       expect(buttonsNamed("As short as we can")).toHaveLength(1);
     });
+    // A press fills the box, and sends nothing: they go on where it ends.
     await press("As short as we can");
+    expect(boxFor(whatFirst)?.textContent).toBe("As short as we can");
+    expect(document.activeElement).toBe(boxFor(whatFirst));
+    await say(whatFirst, ", with a drawing");
     await until(() => {
       expect(buttonsNamed("Above ten desks")).toHaveLength(1);
     });
     expect(buttonsNamed("As short as we can")).toHaveLength(0);
     await press("Above ten desks");
+    await say(whoDecides, "");
     await until(() => {
       expect(made).toHaveLength(1);
     });
-    expect(asked).toStrictEqual([
-      { name: "Mila", what: "Quotes for desks" },
-      { name: "Mila", what: "Quotes for desks", way: "As short as we can" },
-    ]);
+    // Each answer goes along with the question it was given to.
+    expect({ asked, playbook: made[0]?.playbook }).toStrictEqual({
+      asked: [
+        { name: "Mila", what: "Quotes for desks", locale: "en" },
+        {
+          name: "Mila",
+          what: "Quotes for desks",
+          way: `${whatFirst} As short as we can, with a drawing`,
+          locale: "en",
+        },
+      ],
+      playbook: `Quotes for desks\n${whatFirst} As short as we can, with a drawing\n${whoDecides} Above ten desks`,
+    });
   });
 
   it("has a ready-made Soul born at a press, and keeps one half made for later", async () => {
@@ -3321,6 +3772,16 @@ describe("teammates", () => {
       made.push(teammateInputs.create.parse(input));
       return await Promise.resolve({ ...profile, name: input.name });
     };
+    core.teammates.playbook = async () =>
+      await Promise.resolve(
+        listOf([
+          {
+            version: 1,
+            body: "Price each request.\n## Use when somebody wants a price",
+            createdAt: at,
+          },
+        ])
+      );
     const { go } = await open(core, "?view=new");
     await say(asksName, "Mila");
     await go("");
@@ -3329,7 +3790,9 @@ describe("teammates", () => {
     });
     await press("Bram");
     await until(() => {
-      expect(pageText()).toContain("Hi, I’m Bram. What can I help you with?");
+      expect(pageText()).toContain(
+        "Hi, I’m Bram. What I do: Price each request."
+      );
     });
     expect(made).toMatchObject([
       {
@@ -3545,8 +4008,12 @@ describe("teammates", () => {
   it("takes any answer as core can keep it, keeps one half written, and begins anew where core won't have it", async () => {
     wantStillness();
     const core = fakeCore();
+    const asksMore = "And what else is there to know?";
     core.teammates.suggest = async () =>
-      await Promise.resolve(["When it is about money"]);
+      await Promise.resolve({
+        question: asksMore,
+        suggestions: ["When it is about money"],
+      });
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       await Promise.resolve();
@@ -3560,22 +4027,27 @@ describe("teammates", () => {
       "Mila van Dijk it is. What should Mila van Dijk do for you?",
       `${"a".repeat(119)}😀😀`
     );
-    await typeFor(asksWay, "Short and");
+    await until(() => {
+      expect(boxFor(asksMore)).toBeDefined();
+    });
+    await typeFor(asksMore, "Short and");
     await go("");
     await go("?view=new");
     await until(() => {
-      expect(boxFor(asksWay)?.textContent).toBe("Short and");
+      expect(boxFor(asksMore)?.textContent).toBe("Short and");
     });
-    await say(asksWay, "\u0000 warm");
-    // Begun in their own words, and then answered with a suggestion.
-    await typeFor(
-      "One last thing. When should Mila van Dijk ask you first?",
-      "Always, and"
-    );
+    await say(asksMore, "\u0000 warm");
+    // Begun in their own words, which stay as a suggestion is added.
+    await until(() => {
+      expect(boxFor(asksMore)?.textContent).toBe("");
+    });
+    await typeFor(asksMore, "Always for a discount");
     await until(() => {
       expect(buttonsNamed("When it is about money")).toHaveLength(1);
     });
     await press("When it is about money");
+    expect(buttonsNamed("When it is about money")[0]?.disabled).toBeTruthy();
+    await say(asksMore, "");
     await until(() => {
       expect(buttonsNamed("Start over")).toHaveLength(1);
     });
@@ -3583,7 +4055,7 @@ describe("teammates", () => {
       {
         name: "Mila van Dijk",
         role: `${"a".repeat(119)}😀`,
-        playbook: `${"a".repeat(119)}😀😀\nHow we do it: Short and warm\nAsk me first: When it is about money`,
+        playbook: `${"a".repeat(119)}😀😀\n${asksMore} Short and warm\n${asksMore} Always for a discount\nWhen it is about money`,
       },
     ]);
     expect(document.activeElement?.getAttribute("role")).toBe("textbox");
@@ -3768,6 +4240,48 @@ describe("teammates", () => {
     expect(core.asked.filter((call) => call === "threads")).toHaveLength(2);
   });
 
+  it("shows what came for a Soul since its work was last open, beside the reply that opened by itself", async () => {
+    const core = fakeCore();
+    const { threads: work } = core.teammates;
+    let came: Card[] = [];
+    core.teammates.threads = async (input) => {
+      const { items } = (await work?.(input)) ?? listOf([]);
+      const more = came.map(({ to: contact, ...card }) => ({
+        ...card,
+        contact,
+      }));
+      return listOf(input.state === "closed" ? items : [...more, ...items]);
+    };
+    const { address, go } = await open(core, workOf(teammateId));
+    await until(() => {
+      expect(address()).toBe(`/teammates${at2}`);
+    });
+    await go("?view=company");
+    await until(() => {
+      expect(pageText()).toContain("Finn");
+    });
+    came = [{ ...draftOf(3, "Kim"), updatedAt: later }];
+    core.asked.length = 0;
+    const { promise, resolve } = Promise.withResolvers<null>();
+    core.held.set("get", promise);
+    await go(workOf(teammateId));
+    const shown = () => ({
+      kim: pageText().includes("Kim’s question"),
+      open: field()?.value,
+      address: address(),
+      reads: core.asked.filter((call) => call === "get").length,
+    });
+    // What was read last is there at once, and what is open stays open.
+    const stays = { open: "Hello Liv", address: `/teammates${at2}`, reads: 1 };
+    await until(() => {
+      expect(shown()).toStrictEqual({ ...stays, kim: false });
+    });
+    resolve(null);
+    await until(() => {
+      expect(shown()).toStrictEqual({ ...stays, kim: true });
+    });
+  });
+
   it("omits null contact, excludes sending replies from ready count, and asks playbook for one version", async () => {
     const core = fakeCore();
     const playbookLimits: (number | undefined)[] = [];
@@ -3785,6 +4299,34 @@ describe("teammates", () => {
     expect(pageText()).not.toContain("null ·");
     expect(pageText()).toContain("1 reply is ready for you to check");
     expect(playbookLimits).toStrictEqual([1]);
+  });
+
+  it("omits the address on unaddressed colleague requests in overview and work", async () => {
+    const core = fakeCore();
+    core.teammates.requests = async () =>
+      await Promise.resolve(
+        listOf([{ ...requestOf(finn, 1), to: null, subject: "No address yet" }])
+      );
+    const { go } = await open(core, "");
+    await until(() => {
+      expect(pageText()).toContain("No address yet");
+    });
+    expect(pageText()).not.toContain("to null");
+    expect(pageText()).not.toContain("Finn, to");
+
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    await go(`?item=${finn.teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("No address yet");
+    });
+    expect(pageText()).not.toContain("to null");
+    expect(pageText()).not.toContain("Finn, to");
   });
 
   it("lists under Apps only active, offered connections reachable by this person", async () => {

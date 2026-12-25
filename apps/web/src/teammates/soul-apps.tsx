@@ -28,13 +28,7 @@ export interface App {
 export const either = "mail";
 
 const styles = stylex.create({
-  // As wide as one app's mark.
-  either: {
-    display: "grid",
-    justifyItems: "center",
-    rowGap: space["1"],
-    width: "2.5rem",
-  },
+  either: { display: "flex", gap: space["1"] },
 });
 
 export type AppLine = Line & { app: App };
@@ -164,8 +158,8 @@ export const useApps = (
     mark:
       line.app.id === either ? (
         <span {...stylex.props(styles.either)}>
-          <ProviderMark id="gmail" logo={null} name="Gmail" size="xs" />
-          <ProviderMark id="outlook" logo={null} name="Outlook" size="xs" />
+          <ProviderMark id="gmail" logo={null} name="Gmail" size="sm" />
+          <ProviderMark id="outlook" logo={null} name="Outlook" size="sm" />
         </span>
       ) : (
         <ProviderMark {...line.app} size="default" />

@@ -1491,6 +1491,25 @@ describe("Chat's start", () => {
     });
   });
 
+  it("asks Stephen what is typed on his own start, and leaves nothing of it in the box's draft", async () => {
+    const { asked } = await shown({ initial: "/?with=stephen" });
+    const greeted = box().getAttribute("aria-placeholder");
+    await write("Automate our invoices");
+    const typed = { box: box().textContent, draft: draftText() };
+    await press(submit());
+    await settled();
+
+    expect({ greeted, typed, asked, left: draftText() }).toStrictEqual({
+      greeted: "Message Stephen…",
+      typed: { box: "Automate our invoices", draft: "Automate our invoices" },
+      asked: [
+        "create Automate our invoices null",
+        "send chat-1 Automate our invoices",
+      ],
+      left: "",
+    });
+  });
+
   it("sends a member with unavailable Personal AI to their own settings", async () => {
     await shown({ models: Promise.resolve([]), personalUnavailable: true });
     const notice = document.querySelector('[data-slot="no-provider-box"]');

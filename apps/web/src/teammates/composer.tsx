@@ -1,3 +1,4 @@
+import { addressIn, subjectFrom, hasWords } from "@grasp-os/shared/pasted-mail";
 import type { Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import {
   Attachment,
@@ -51,7 +52,6 @@ import { fileKinds, problemWithFiles, withFiles } from "./files.ts";
 import { keptAs, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
-import { addressIn, subjectFrom, hasWords } from "./request-words.ts";
 import { send } from "./sending.ts";
 
 // Where a request is written again in other words, in the box Grasp's chat is
