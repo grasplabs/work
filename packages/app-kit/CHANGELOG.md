@@ -11,6 +11,14 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## Forms save a field the person emptied
+
+Surface: f1a67f9aefdc98d0
+
+- `TextField` and `TextareaField` take a nullable text field. Existing pages need no edits.
+- Behaviour: a form bound to a mutation or action sends an optional field the person emptied as `null` where it is nullable, and other text as `""`. Before, the field was left out and the old value stayed.
+- Behaviour: an optional field that held a value and can't be empty (a date, number, choice, relation or file, or text with a minimum or a format) now says so when emptied, in a form that creates a record too. To let people clear it, use `v.timestamp().optional()` → `v.timestamp().nullable().optional()` in the mutation's `args`, and make the table's field nullable.
+
 ## Brain accepts open kinds and attributes
 
 Surface: 406abb7735bf0e6b

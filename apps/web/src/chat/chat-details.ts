@@ -19,12 +19,17 @@ import type { SourceName } from "./sources.tsx";
 // the open chat's summary, for its title and its menu, and where answers
 // came from, for its sources.
 
+/** One the person's chats can look in, and its page among the connectors. */
+export interface ChatApp extends SourceName {
+  key: string;
+}
+
 /** Where answers came from, by ID, and which apps the person's chats can use now. */
 export interface ChatNames {
   /** The connections' names, by ID, for provenance. */
   sourceNames: ReadonlyMap<string, SourceName>;
   /** Apps a chat with this person can really reach: active, offered, and theirs or in their audience. */
-  chatApps: readonly SourceName[];
+  chatApps: readonly ChatApp[];
 }
 
 /**
@@ -57,7 +62,7 @@ const catalogEntries = async (session: Session) => {
  */
 const readSourceNames = async (session: Session): Promise<ChatNames> => {
   const sourceNames = new Map<string, SourceName>();
-  const chatApps: SourceName[] = [];
+  const chatApps: ChatApp[] = [];
   try {
     const [listed, entries] = await Promise.all([
       session.connections.list(),
@@ -87,6 +92,7 @@ const readSourceNames = async (session: Session): Promise<ChatNames> => {
         chatApps.push({
           name: integration.name,
           provider: integration.id,
+          key: integration.key,
           logo: integration.logo,
         });
       }
