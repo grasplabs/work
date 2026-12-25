@@ -56,6 +56,17 @@ const greeting =
 const asksAnswer =
   /(?<!\p{L})(?:answer|repl(?:y|ies)|respond|write back|draft|keep it|tell (?:them|her|him)|this one|(?:be)?antwoord(?:en)?|reageer|reageren|hou(?:d)? het|zeg (?:maar|hem|haar|ze)|deze|(?:be)?antworte[nt]?|halte? es|sag (?:ihm|ihr|ihnen)|diese[rs]? hier|responde(?:r|le|les)?|contesta(?:r|le|les)?|dile|diles|r[eé]pond(?:s|re|ez)|dis[- ](?:lui|leur)|celui-ci|celle-ci)(?!\p{L})/iu;
 
+/**
+ * What points at what stands under it: "Make a quote for this". Straight over
+ * a head that is enough, whatever is asked, but not in a question: "Is this
+ * still free?" is a customer's, over the mail they answer.
+ */
+const pointsUnder =
+  /^(?!.*\?)(?:.*(?<!\p{L})(?:this|these|below|dit|deze|hier(?:op|voor|onder)?|onderstaande?|dies(?:e[mnrs]?)?|hier(?:auf|für|zu)|unten|ceci|cet?|cette|ci-dessous|est[aeo]|abajo)(?!\p{L})|.*:$)/iu;
+
+/** Most words such a line has. */
+const pointingWordsMax = 15;
+
 /** Somebody who writes of what is theirs wrote the mail: "please answer my question". */
 const ofTheirOwn =
   /(?<!\p{L})(?:me|my|our|us|mijn|mij|me|ons|onze|mein\p{L}*|mir|uns|unser\p{L}*|mi|mis|nuestr\p{L}*|moi|mon|mes|notre|nos)(?!\p{L})/iu;
@@ -92,7 +103,7 @@ const answered = (lines: readonly string[], at: number): boolean =>
  * A mail as a colleague pasted it, `mail`, and `own`, what they say to
  * whoever answers it in a line or so above. Only where the mail clearly
  * begins, with a head or a greeting after an empty line, and the words above
- * ask for an answer to it: what a customer wrote over an older mail
+ * ask for an answer to it, or are one short line that points at its head: what a customer wrote over an older mail
  * ("Could you reply? 20% off is fine." over "Jo wrote:") is theirs, and taken
  * for a colleague's it would be followed, and the reply go to whoever wrote
  * before. Else all of it is the mail. Nothing in `own` is a fact, though: over
@@ -118,10 +129,15 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
   }
   const said = lines.slice(first, at).filter((line) => line.trim() !== "");
   const own = said.join("\n").trim();
+  const points =
+    said.length === 1 &&
+    headIn(lines.slice(at)).length > 0 &&
+    own.split(/\s+/u).length <= pointingWordsMax &&
+    pointsUnder.test(own);
   return said.length <= ownLinesMax &&
     !own.includes("@") &&
     !ofTheirOwn.test(own) &&
-    asksAnswer.test(own)
+    (asksAnswer.test(own) || points)
     ? { own, mail: lines.slice(at).join("\n") }
     : whole;
 };
