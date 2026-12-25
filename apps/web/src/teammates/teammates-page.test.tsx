@@ -1710,6 +1710,30 @@ describe("teammates", () => {
     expect(field()?.value).toBe("Dear Jess");
   });
 
+  it("asks before a reply somebody copied is written again, also once how the Soul works changed", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      copied: { by: olga, at, edited: false },
+      reasons: ["playbook", "outside"],
+      actions: ["finishDraft", "dismissDraft", "redraft"],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "How Ada works changed since this was written. Redraft it first."
+      );
+    });
+    await press("Redraft");
+    await until(() => {
+      expect(pageText()).toContain("Write it again");
+    });
+    expect(core.redrafts).toHaveLength(0);
+    await press("Write it again");
+    await until(() => {
+      expect(core.redrafts).toHaveLength(1);
+    });
+  });
+
   it("names what in a reply the company never gave the Soul, by why it needs a look", async () => {
     const core = fakeCore();
     core.change(idOf(1), {

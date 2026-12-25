@@ -908,8 +908,8 @@ const Again = ({
   onChange: () => void;
 }) => {
   const failed = card.failure === "writing";
-  // Nothing else can be done with it before.
-  const first = failed || isOutdated(card);
+  // Nothing else can be done with it before; what somebody copied isn't replaced unasked.
+  const first = failed || (card.copied === null && isOutdated(card));
   return (
     <Button
       disabled={busy}
