@@ -1,6 +1,7 @@
 // What a step of dropping a replaced model costs the store (vectors.ts
-// `dropVectorsStep`): the blocks it takes, never a walk of the codes left
-// for later steps, or each step would hold up the store for all of them.
+// `dropVectorsStep`): the blocks it takes, never a walk of the memories'
+// packed codes left for later steps, or each step would hold up the store
+// for all of them.
 // Held by cost, as erasure-cost.test.ts is: no answer shows it.
 import type { Access } from "@grasp-os/brain/contract";
 import { reset, runInDurableObject } from "cloudflare:test";

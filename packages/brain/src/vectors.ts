@@ -634,10 +634,12 @@ export interface DroppingModel {
 export const replacedModels = "name <> ?1";
 
 /**
- * Removes up to `blocks` blocks of codes, with their marks, and up to
- * `blockSize` tail codes (of memories, once their blocks are gone), of the first model kept that isn't `keep`: a
- * build the host no longer runs. Run it in one transaction; null when
- * every model kept is `keep`. Its row stays until `forgetModel`.
+ * Removes up to `blocks` blocks of codes of passages and as many of
+ * memories, with their marks, and up to `blockSize` tail codes of each (of
+ * memories only once their blocks are gone), of the first model kept that
+ * isn't `keep`: a build the host no longer runs. Run it in one
+ * transaction; null when every model kept is `keep`. Its row stays until
+ * `forgetModel`.
  */
 export const dropVectorsStep = (
   sql: SqlStorage,
@@ -705,12 +707,15 @@ export const dropVectorsStep = (
       blockSize
     );
   }
+  // A passage's packed code has its block here still, so only the unpacked
+  // ones are asked for, by their index (`vector_codes_tail_idx`).
   const left = sql
     .exec(
       `SELECT 1 FROM memory_vector_codes WHERE model=?1
       UNION ALL SELECT 1 FROM memory_vector_blocks WHERE model=?1
       UNION ALL SELECT 1 FROM vector_blocks WHERE model = ?1
-      UNION ALL SELECT 1 FROM vector_codes WHERE model = ?1 LIMIT 1`,
+      UNION ALL SELECT 1 FROM vector_codes
+        WHERE model = ?1 AND block IS NULL LIMIT 1`,
       model.id
     )
     .toArray();
