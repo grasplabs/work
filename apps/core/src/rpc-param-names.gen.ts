@@ -88,7 +88,6 @@ export const rpcParamNames: ParamNames = {
     "update": ["app","changes"],
   },
   "AuditRpc": {
-    "export": ["filter","format","options"],
     "lastVerification": [],
     "retention": [],
     "search": ["filter","before"],
@@ -129,7 +128,6 @@ export const rpcParamNames: ParamNames = {
     "closeGap": ["gapId"],
     "forget": ["target"],
     "forgetPreview": ["target"],
-    "openGaps": [],
     "read": [],
     "redactGapAnswer": ["gapId"],
     "saveTeamGroups": ["revision","groups"],
@@ -158,7 +156,6 @@ export const rpcParamNames: ParamNames = {
     "link": ["secret"],
     "list": [],
     "preview": ["secret"],
-    "reach": [],
     "unlink": ["id"],
   },
   "ChatsRpc": {
@@ -255,10 +252,6 @@ export const rpcParamNames: ParamNames = {
     "interview": [],
     "ping": [],
     "signInOptions": [],
-  },
-  "DataPolicyRpc": {
-    "classify": ["app","output","generation"],
-    "read": ["app"],
   },
   "DecisionsRpc": {
     "answer": ["decision","answer","confirmation"],
@@ -364,9 +357,6 @@ export const rpcParamNames: ParamNames = {
     "list": ["before"],
     "markRead": ["ids","upTo"],
   },
-  "OnboardingGateRpc": {
-    "view": [],
-  },
   "OnboardingRpc": {
     "behind": [],
     "campaign": [],
@@ -447,7 +437,7 @@ export const rpcParamNames: ParamNames = {
     "delivery": ["app","build"],
     "errors": ["app"],
     "open": ["app"],
-    "openLink": ["app","build","resource","url","intent"],
+    "openConfirmedLink": ["app","build","resource","url"],
     "opensApps": [],
     "renew": ["address"],
     "reviewDecision": ["app","build","run","decision","answer"],
@@ -483,7 +473,6 @@ export const rpcParamNames: ParamNames = {
   },
   "SessionRpc": {
     "backdrop": [],
-    "dictationSetUp": [],
     "setBackdrop": ["backdrop"],
     "setName": ["name"],
     "whoami": [],
@@ -510,7 +499,6 @@ export const rpcParamNames: ParamNames = {
     "waiting": [],
   },
   "StephenRequestsRpc": {
-    "billed": [],
     "week": [],
   },
   "Subscription": {

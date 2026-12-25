@@ -201,22 +201,6 @@ export const pastAccessRecheck = async <T>(
 /** Someone signed in, with their API (`signedInApi`). */
 type Builder = Pick<Awaited<ReturnType<typeof signedInApi>>, "api">;
 
-/**
- * Classifies the App's data as ordinary, as an admin does
- * (`DataPolicyApi.classify`): code core didn't serve, a call with no
- * build's mark, then gets it too. For tests that call an App's functions
- * without a frame core served, which aren't about that
- * (page-delivery.test.ts is).
- */
-export const ordinaryData = async (app: string): Promise<void> => {
-  await env.DB.prepare(
-    `INSERT INTO screen_policies (app_id, output, generation) VALUES (?, 'ordinary', 1)
-     ON CONFLICT (app_id) DO UPDATE SET output = 'ordinary', generation = generation + 1`
-  )
-    .bind(app)
-    .run();
-};
-
 /** The App versions among `versions`, as `versions.list` answers every kind's. */
 export const appVersionsOf = (versions: readonly Version[]): AppVersion[] =>
   versions.flatMap((version) => ("app" in version ? [version] : []));
@@ -288,10 +272,9 @@ export const standInLive = async (app: string): Promise<void> => {
 /**
  * A fixture that seeds a live version directly, never a publish: commits
  * `files` as the App's next version (`commitApp`: no draft, no check)
- * and makes it live as a publish does (`makeLive`), with its data classified as
- * ordinary (`ordinaryData`), so a call without a build's mark reaches it
- * too. For tests about anything but publishing, versions, bindings or
- * approvals, which publish from the draft (`publishApp`).
+ * and makes it live as a publish does (`makeLive`). For tests about
+ * anything but publishing, versions, bindings or approvals, which publish
+ * from the draft (`publishApp`).
  */
 export const release = async (
   builder: Builder,
@@ -303,7 +286,6 @@ export const release = async (
   // The build of its preview (drafts.ts `preparePreview`), waited for:
   // nothing of it runs on past the test.
   await appPreview(env, appIdSchema.parse(app)).prepare();
-  await ordinaryData(app);
   return version;
 };
 
