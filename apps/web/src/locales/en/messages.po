@@ -14604,6 +14604,10 @@ msgstr "It has changes that aren't saved, or a change it hasn't heard back about
 msgid "It has nothing to read yet. Add information to the trigger, or a step before this one."
 msgstr "It has nothing to read yet. Add information to the trigger, or a step before this one."
 
+#: src/teammates/routines.tsx
+msgid "It hasn’t started yet. It keeps trying, and the answer shows on Home."
+msgstr "It hasn’t started yet. It keeps trying, and the answer shows on Home."
+
 #: src/teammates/checking.tsx
 msgid "It is copied, but others who check this can’t see that yet. Copy it again in a moment."
 msgstr "It is copied, but others who check this can’t see that yet. Copy it again in a moment."
@@ -30834,6 +30838,10 @@ msgstr "Try in chat"
 #: src/chat/plan-card.tsx
 msgid "Try it first. Share it when it's ready."
 msgstr "Try it first. Share it when it's ready."
+
+#: src/teammates/routines.tsx
+msgid "Try it now"
+msgstr "Try it now"
 
 #: src/workflows/test-draft.tsx
 msgid "Try no answer"

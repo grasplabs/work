@@ -377,6 +377,7 @@ const fakeCore = () => {
           its.on = on;
         }
       },
+      run: async () => await never,
       remove: async ({ id }) => {
         await Promise.resolve();
         routines.splice(
@@ -2112,6 +2113,54 @@ describe("teammates", () => {
       ],
       left: [],
     });
+  });
+
+  it("tries a routine from its form: keeps it first, says when it hasn't started, and opens the chat it asked in", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    const answers = [null, chatIdSchema.parse("chat-tried")];
+    const tried: unknown[] = [];
+    core.teammates.routines.run = async ({ id }) => {
+      tried.push(
+        structuredClone(core.routines.find((routine) => routine.id === id))
+      );
+      return await Promise.resolve(answers.shift() ?? null);
+    };
+    const { address } = await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(buttonsNamed("New routine")).toHaveLength(1);
+    });
+    await press("New routine");
+    await writeIn(inputOf("Name"), "Morning inbox");
+    await press("Try it now");
+    expect({ kept: core.routines, tried }).toStrictEqual({
+      kept: [],
+      tried: [],
+    });
+
+    await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
+    await press("Try it now");
+    await until(() => {
+      expect(pageText()).toContain("It hasn’t started yet.");
+    });
+
+    await writeIn(areaOf("What should Finn do?"), "Sum up my day.");
+    await press("Try it now");
+    await until(() => {
+      expect(address()).toBe("/chats/chat-tried");
+    });
+    expect({ kept: core.routines, tried }).toMatchObject({
+      kept: [{ task: "Sum up my day." }],
+      tried: [{ task: "Sum up my mail." }, { task: "Sum up my day." }],
+    });
+    expect(core.routines).toHaveLength(1);
   });
 
   it("says what a Soul works on: all of it to who checks it, and to a colleague what they asked of it", async () => {

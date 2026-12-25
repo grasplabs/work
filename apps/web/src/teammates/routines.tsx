@@ -48,9 +48,10 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
-import { chatLink } from "../chat/chat-link.ts";
+import { chatLink, useGoToChat } from "../chat/chat-link.ts";
 import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
+import type { Session } from "../core.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
@@ -82,6 +83,62 @@ const styles = stylex.create({
   failed: { paddingBlock: space["2"], paddingInline: space["4"] },
 });
 
+/** Has routine `id` ask now, once `save` kept what its form says, and opens the chat it asked in. */
+const TryNow = ({
+  id,
+  save,
+  lacks = false,
+  action: { busy, change },
+  onDone,
+}: {
+  id: string;
+  save?: (session: Session) => Promise<void>;
+  /** Whether there is nothing to ask yet. */
+  lacks?: boolean;
+  action: ReturnType<typeof useChange>;
+  onDone: () => void;
+}) => {
+  const goToChat = useGoToChat();
+  const [waits, setWaits] = useState(false);
+  const tryNow = async () => {
+    setWaits(false);
+    const chatId = await change(async (session) => {
+      await save?.(session);
+      return await session.teammates.routines.run({ id });
+    });
+    if (chatId === null) {
+      setWaits(true);
+    } else if (chatId !== undefined) {
+      onDone();
+      goToChat(chatId);
+    }
+  };
+  return (
+    <div>
+      <Button
+        disabled={lacks || busy}
+        onClick={() => {
+          void tryNow();
+        }}
+        size="sm"
+        variant="ghost"
+      >
+        <Trans>Try it now</Trans>
+      </Button>
+      <output>
+        {waits ? (
+          <Text color="muted" size="sm">
+            <Trans>
+              It hasn’t started yet. It keeps trying, and the answer shows on
+              Home.
+            </Trans>
+          </Text>
+        ) : null}
+      </output>
+    </div>
+  );
+};
+
 /** What a routine is to begin with. */
 const fresh = { name: "", task: "", days: "weekdays", time: "08:00" } as const;
 
@@ -92,7 +149,7 @@ const RoutineForm = ({
   teammate: { teammateId, name },
   id,
   routine,
-  action: { busy, failure, change },
+  action,
   onDone,
 }: {
   teammate: Teammate;
@@ -102,6 +159,7 @@ const RoutineForm = ({
   onDone: () => void;
 }) => {
   const { t, i18n } = useLingui();
+  const { busy, failure, change } = action;
   const formId = useId();
   const [said, setSaid] = useState<
     Pick<Routine, "name" | "task" | "days" | "time">
@@ -111,18 +169,21 @@ const RoutineForm = ({
   };
   const lacks =
     said.name.trim() === "" || said.task.trim() === "" || said.time === "";
+  const keep = async ({ teammates }: Session) => {
+    await teammates.routines.save({
+      id,
+      teammateId,
+      name: said.name,
+      task: said.task,
+      days: said.days,
+      time: said.time,
+      // Changed on a journey, it stays on the time of where it was made.
+      timeZone: routine?.timeZone ?? ownTimeZone(),
+    });
+  };
   const save = async () => {
-    const saved = await change(async ({ teammates }) => {
-      await teammates.routines.save({
-        id,
-        teammateId,
-        name: said.name,
-        task: said.task,
-        days: said.days,
-        time: said.time,
-        // Changed on a journey, it stays on the time of where it was made.
-        timeZone: routine?.timeZone ?? ownTimeZone(),
-      });
+    const saved = await change(async (session) => {
+      await keep(session);
       return true;
     });
     if (saved === true) {
@@ -211,6 +272,13 @@ const RoutineForm = ({
             </Field>
           </div>
           <Failed why={failure} />
+          <TryNow
+            action={action}
+            id={id}
+            lacks={lacks}
+            onDone={onDone}
+            save={keep}
+          />
         </Form>
       </DialogBody>
       <DialogFooter>

@@ -1393,6 +1393,31 @@ describe("a routine", slow, () => {
     await expect(told(ann)).resolves.toMatchObject({ state: "done" });
   });
 
+  it("says that its Soul is paused to who runs it, and doesn't count that as a time it failed", async () => {
+    const ann = await member(idp);
+    await fakeProvider(says("Never said."));
+    const { chats, id, key, list } = await routineOf(ann);
+    await ann.api.teammates.update({ ...key, state: "paused" });
+
+    const refused: unknown[] = [];
+    for (let press = 0; press < 3; press += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one press after another
+      refused.push(await outcome(ann.api.teammates.routines.run({ id })));
+    }
+
+    expect({
+      refused,
+      home: await homeOf(ann),
+      chats: await chats(),
+      list: await list(),
+    }).toMatchObject({
+      refused: Array.from({ length: 3 }, () => "teammate.paused"),
+      home: [],
+      chats: [],
+      list: [{ on: true }],
+    });
+  });
+
   it("tries again for a quarter of an hour while no AI is set up, then skips that time", async () => {
     const ann = await member(idp);
     await fakeProvider(says("Never said."));

@@ -14604,6 +14604,10 @@ msgstr "Er zijn wijzigingen die niet zijn opgeslagen, of een wijziging waarop no
 msgid "It has nothing to read yet. Add information to the trigger, or a step before this one."
 msgstr "Hij heeft nog niets om te lezen. Voeg informatie toe aan de trigger, of een stap vóór deze."
 
+#: src/teammates/routines.tsx
+msgid "It hasn’t started yet. It keeps trying, and the answer shows on Home."
+msgstr "Het is nog niet begonnen. Het blijft proberen en het antwoord verschijnt op Home."
+
 #: src/teammates/checking.tsx
 msgid "It is copied, but others who check this can’t see that yet. Copy it again in a moment."
 msgstr "Het is gekopieerd, maar anderen die dit controleren zien dat nog niet. Kopieer het zo nog eens."
@@ -30834,6 +30838,10 @@ msgstr "Probeer in chat"
 #: src/chat/plan-card.tsx
 msgid "Try it first. Share it when it's ready."
 msgstr "Probeer het eerst uit. Deel het als het klaar is."
+
+#: src/teammates/routines.tsx
+msgid "Try it now"
+msgstr "Nu uitproberen"
 
 #: src/workflows/test-draft.tsx
 msgid "Try no answer"

@@ -76,7 +76,8 @@ const runRoutine = async (
 ): Promise<ChatId | null> => {
   const own = ownOf(env, by);
   const teammateId = await own.routineTeammate(by.userId, id);
-  await live(env, by.userId, { teammateId }, "public", "others");
+  // Paused, also by its owner, it is refused here: tried, it would count as a time it failed.
+  await live(env, by.userId, { teammateId }, "public", true);
   return await own.runRoutine(by.userId, id, actorOf(by));
 };
 
