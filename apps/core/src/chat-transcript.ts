@@ -1382,6 +1382,11 @@ export class ChatTranscript {
 
   /** The IDs of the shown results of `runs`, of the whole chat, in order. */
   async resultsOf(runs: readonly string[]): Promise<number[]> {
+    // Asked of no run each time a page comes back to a chat that withholds
+    // nothing: answered without reading the whole chat.
+    if (runs.length === 0) {
+      return [];
+    }
     const { results } = await this.#folded();
     return runs
       .flatMap((run) => results.get(run) ?? [])
