@@ -158,3 +158,55 @@ export const keepNoFailedPreload = (
     });
   });
 };
+
+/**
+ * Starts each page at the top of what scrolls it, the element `selector`
+ * finds, or where the person left it when they go back to it, and leaves
+ * it where they are reading while the page they are on is read again: the
+ * router says of that too that a page was shown, and a page with something
+ * being written on it is read again every few seconds (teammates/sync.ts).
+ * The router's own memory would also move what stays beside the page, such
+ * as the sidebar. A page that scrolls in a box of its own (Home) marks that
+ * box with `data-scrolls-page`: it is new, and so at its top, each time the
+ * page opens.
+ */
+export const startPagesAtTheirTop = (
+  router: Pick<AnyRouter, "latestLocation" | "subscribe" | "update">,
+  selector: string
+): void => {
+  /** The visit whose page is on screen. */
+  let shown: string | undefined;
+  /** How far down each visit's page was left. */
+  const left = new Map<string | undefined, number>();
+  /** The visit being opened. */
+  let opening: string | undefined;
+  const scrolling = () =>
+    document.querySelector("[data-scrolls-page]") ??
+    document.querySelector(selector);
+  router.update({
+    scrollToTopSelectors: [
+      () =>
+        router.latestLocation.state.__TSR_key === shown
+          ? null
+          : document.querySelector(selector),
+    ],
+  });
+  // After the router's own, which asks for what goes to its top.
+  router.subscribe("onRendered", ({ toLocation }) => {
+    const visit = toLocation.state.__TSR_key;
+    const place = left.get(visit);
+    if (visit !== shown && place !== undefined) {
+      scrolling()?.scrollTo({ top: place });
+    }
+    shown = visit;
+  });
+  router.subscribe("onBeforeLoad", ({ toLocation }) => {
+    const visit = toLocation.state.__TSR_key;
+    const page = scrolling();
+    // Said again for a visit once its page may stand there already.
+    if (visit !== opening && page !== null) {
+      left.set(shown, page.scrollTop);
+    }
+    opening = visit;
+  });
+};

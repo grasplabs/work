@@ -1,4 +1,8 @@
-import { Alert } from "@grasp-os/ui/components/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import type { AlertVariant } from "@grasp-os/ui/components/alert";
 import { Card, CardContent, CardFooter } from "@grasp-os/ui/components/card";
 import {
@@ -362,13 +366,19 @@ export const NamedRows = ({
 /** Something to know about a card's rows, a failure or a warning, as a row of its own. */
 export const RowAlert = ({
   variant = "default",
+  title,
   children,
 }: {
   variant?: AlertVariant;
+  /** Whom or what it is about, where the sentence may not say. */
+  title?: string;
   children: string;
 }) => (
   <div {...stylex.props(styles.alertRow)}>
-    <Alert variant={variant}>{children}</Alert>
+    <Alert variant={variant}>
+      {title === undefined ? null : <AlertTitle>{title}</AlertTitle>}
+      <AlertDescription>{children}</AlertDescription>
+    </Alert>
   </div>
 );
 

@@ -1,5 +1,4 @@
-// Which files the setup takes as documents: the documents step's upload,
-// and the place picker. Pure.
+// Which files the setup's documents step takes. Pure.
 
 import { uploadTypes } from "@grasp-os/shared/uploads";
 

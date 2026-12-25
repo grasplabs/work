@@ -291,6 +291,7 @@ const openChat = async (
     assets: env.ASSETS,
     codeTimeoutMs: 10_000,
     history: [],
+    toolHooks: [],
     canRequestSecret: () => true,
     planWritten: () => {},
     withheld: async () => await Promise.resolve(withheldNow()),

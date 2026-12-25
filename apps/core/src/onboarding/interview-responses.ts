@@ -6,9 +6,9 @@ import type { InterviewErrorCode } from "@grasp-os/shared/interview-links";
 import { errorResponse } from "../errors.ts";
 import type { NoCaller } from "./interview-caller.ts";
 
-// What the interview's plain routes answer: a recording written down
-// (hear.ts), a line said (speech.ts), its live transcription
-// (transcription.ts) and the page's farewell (leave.ts). Everything else of an interview goes over core's
+// What the interview's plain routes answer: a line said
+// (speech.ts), its live transcription (transcription.ts) and the page's
+// farewell (leave.ts). Everything else of an interview goes over core's
 // connection (interview-rpc.ts).
 
 /** The HTTP status of each refusal. */

@@ -17,10 +17,10 @@ import {
 // flow at connect, consents at the provider, and the browser comes back
 // to the step it left, with the new connection's ID in its address
 // (`?connection=`). Every such connection is the organization's (shared),
-// connected by its admin: what it reads is the client's. The directory is the first (directory.ts), where the
-// documents live the second (document-places.ts). The HR platform (hr.ts)
-// signs in with API credentials the admin made there instead: no flow,
-// the same rules (`connectOnboardingWithKey`).
+// connected by its admin: what it reads is the client's. That is the
+// directory alone (directory.ts). The HR platform (hr.ts) signs in with
+// API credentials the admin made there instead: no flow, the same rules
+// (`connectOnboardingWithKey`).
 
 /**
  * The order the onboarding takes its connections in: a working one before

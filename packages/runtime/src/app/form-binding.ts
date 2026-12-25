@@ -3,6 +3,7 @@ import type { Json } from "@grasp-os/shared/json";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 import { descriptorOf } from "../common/sealed-descriptors.ts";
+import { valueIssueMessages } from "../common/value-descriptor.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import { validateValue } from "../common/value-interpreter.ts";
 import type { GraspClient } from "./client-core.ts";
@@ -36,7 +37,8 @@ import { settlesSubmission } from "./refusals.ts";
 //   the fields the function requires, and of its optional fields only
 //   those the person changed since the form opened or last saved, so a
 //   mutation that patches what it is sent keeps everyone else's changes
-//   to the record's other fields.
+//   to the record's other fields. One the person emptied is sent as empty,
+//   or refused where its schema has no way to say so (`#cleared`).
 // - `useForm(schema, { defaultValues, onSubmit })` is a local form: a
 //   native schema validates, `onSubmit` gets its normalized output.
 // - `useForm(decision, { defaultValues, onSubmit })` is the local form of
@@ -174,6 +176,20 @@ interface UploadHold {
 }
 
 /**
+ * An input that reads what a person types as a number or a date, and
+ * reports what it can't read (`100e`, half a date) as empty, so the form
+ * would save it as empty unless it asked.
+ */
+export interface HeldInput {
+  readonly name: string;
+  /** What its field says while the input can't be read. */
+  readonly refusal: string;
+  readonly unreadable: () => boolean;
+  /** Empties an input that can't be read, as the form starts anew. */
+  readonly clear: () => void;
+}
+
+/**
  * What a form holds beside TanStack's state: its status and the
  * submission in flight. One per mounted form.
  */
@@ -191,6 +207,8 @@ export class FormBinding {
   /** This form, as the session client's leave guard knows it. */
   readonly #owner = {};
   #mounted = true;
+  /** The inputs that may show text of another kind than their field's (`holdInput`). */
+  readonly #inputs = new Set<HeldInput>();
   /** The last values checked, and what the check said: one check a submit. */
   #checked:
     | { readonly values: Record<string, unknown>; readonly checked: Checked }
@@ -357,10 +375,58 @@ export class FormBinding {
         ? { value: checked.value }
         : { issues: checked.issues };
     }
-    const checked = validateValue(target.args, values);
-    return checked.issues === undefined
+    const cleared = this.#cleared(target.args, values);
+    const checked = validateValue(target.args, {
+      ...values,
+      ...cleared.values,
+    });
+    const issues = [...cleared.issues, ...(checked.issues ?? [])];
+    return checked.issues === undefined && issues.length === 0
       ? { value: checked.value }
-      : { issues: checked.issues };
+      : { issues };
+  }
+
+  /**
+   * The optional fields the person emptied, as their function is told of
+   * them: leaving one out would keep the old value and still report a
+   * save. Null where the schema allows it, or empty text; a field that
+   * takes neither can't be saved empty, so it is an issue. One a `reset`
+   * emptied isn't the person's doing: a form that creates one record after
+   * another leaves it out.
+   */
+  #cleared(
+    args: ValueDescriptor,
+    values: Record<string, unknown>
+  ): {
+    readonly values: Record<string, unknown>;
+    readonly issues: readonly StandardSchemaV1.Issue[];
+  } {
+    const cleared: Record<string, unknown> = {};
+    const issues: StandardSchemaV1.Issue[] = [];
+    const before = this.#savedValues ?? this.initialValues;
+    for (const [name, field] of Object.entries(
+      args.kind === "object" ? args.fields : {}
+    )) {
+      const held = before[name] ?? "";
+      if (
+        field.presence !== "optional" ||
+        values[name] !== undefined ||
+        held === ""
+      ) {
+        continue;
+      }
+      if (field.nullable) {
+        cleared[name] = null;
+      } else if (validateValue(field, "").issues === undefined) {
+        cleared[name] = "";
+      } else {
+        issues.push({
+          message: valueIssueMessages["value.required"],
+          path: [name],
+        });
+      }
+    }
+    return { values: cleared, issues };
   }
 
   /** TanStack's form-level validator: the same check, as field errors. */
@@ -392,6 +458,39 @@ export class FormBinding {
     return this.#form;
   }
 
+  /** Reads `input` with the form's values while it is on the page; answers how to stop. */
+  holdInput(input: HeldInput): () => void {
+    this.#inputs.add(input);
+    return () => {
+      this.#inputs.delete(input);
+    };
+  }
+
+  /**
+   * Has each held input that shows something unreadable say so at its
+   * field, and one put right since say it no longer: the issues found.
+   */
+  readInputs(): { path: string[]; message: string }[] {
+    const unread = [...this.#inputs].filter(({ unreadable }) => unreadable());
+    const others = Object.entries(this.#status.fieldIssues).filter(
+      ([field, issue]) =>
+        ![...this.#inputs].some(
+          ({ name, refusal }) => name === field && refusal === issue
+        )
+    );
+    const next = Object.fromEntries([
+      ...others,
+      ...unread.map(({ name, refusal }): [string, string] => [name, refusal]),
+    ]);
+    if (!same(next, this.#status.fieldIssues)) {
+      this.#set({ fieldIssues: next });
+    }
+    return unread.map(({ name, refusal }) => ({
+      path: [name],
+      message: refusal,
+    }));
+  }
+
   /** See `GraspForm.reset`. */
   reset(): void {
     // A submission in flight, or one whose outcome is unknown, keeps its
@@ -404,13 +503,21 @@ export class FormBinding {
     }
     this.#savedValues = undefined;
     this.#cancelUploads();
-    this.#formOf().reset(this.initialValues, { keepDefaultValues: true });
+    this.#startAnew();
     this.#set({
       attempted: false,
       failure: undefined,
       fieldIssues: {},
       applicationError: undefined,
     });
+  }
+
+  /** Puts every field back to the form's defaults, and what its input shows. */
+  #startAnew(): void {
+    this.#formOf().reset(this.initialValues, { keepDefaultValues: true });
+    for (const input of this.#inputs) {
+      input.clear();
+    }
   }
 
   /** See `GraspForm.discard`. */
@@ -486,6 +593,11 @@ export class FormBinding {
     const form = this.#formOf();
     this.#set({ attempted: true });
     await form.validate("submit");
+    const unread = this.readInputs();
+    if (unread.length > 0) {
+      this.#set({ failure: undefined });
+      return { issues: unread };
+    }
     // One snapshot of the values, validated and normalized as sent: by the
     // check TanStack's submit just ran, when it ran on these very values.
     const { values } = form.state;
@@ -662,7 +774,7 @@ export class FormBinding {
     this.#lastSent = this.#savedValues;
     this.#set({ phase: "idle", attempted: false });
     if (this.#options.resetOnSuccess === true) {
-      this.#formOf().reset(this.initialValues, { keepDefaultValues: true });
+      this.#startAnew();
       this.#tellGuard();
     }
     void this.#notify(result, this.#started);

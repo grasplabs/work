@@ -1,5 +1,5 @@
 import { withinTime } from "@grasp-os/shared/deadline";
-import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, lte, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import type { BrainBucket } from "./bucket.ts";
@@ -33,7 +33,7 @@ import { files } from "./db/schema.ts";
 // and 3 never loses its file. An add that finds its row gone at 3 notes
 // it again and fails, to be retried.
 
-/** Files swept at once: as many as one statement can name. */
+/** Files swept at once. */
 const sweepBatch = 100;
 
 /**
@@ -48,6 +48,10 @@ export const filesPrefix = "sources/";
 
 /** The file of `hash`'s key in the bucket. */
 export const fileKeyOf = (hash: string): string => `${filesPrefix}${hash}`;
+
+/** Whether a file is one of `hashes`: one bound value, however many. */
+const isAnyOf = (hashes: readonly string[]) =>
+  sql`${files.hash} IN (SELECT value FROM json_each(${JSON.stringify(hashes)}))`;
 
 /** A file no version points at: what the sweep deletes, past its grace. */
 const unreferencedFile = "refs = 0";
@@ -249,7 +253,7 @@ export const sweepFiles = async (
   const deleted = due.filter((hash) => deletedKeys.has(fileKeyOf(hash)));
   if (deleted.length > 0) {
     db.delete(files)
-      .where(and(unreferenced, inArray(files.hash, deleted)))
+      .where(and(unreferenced, isAnyOf(deleted)))
       .run();
   }
   const kept = due.filter((hash) => !deleted.includes(hash));
@@ -262,7 +266,7 @@ export const sweepFiles = async (
           ? { inDoubtUntil: new Date(now + fileGraceMs) }
           : {}),
       })
-      .where(and(unreferenced, inArray(files.hash, kept)))
+      .where(and(unreferenced, isAnyOf(kept)))
       .run();
   }
   return answered === "timed_out" ? "timed_out" : "swept";

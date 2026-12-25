@@ -56,8 +56,18 @@ import type {
   ListData,
   ListItem,
 } from "@ui-sdk/react/combobox";
-import { isValidElement, useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import {
+  Fragment,
+  isValidElement,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { useI18n } from "../lib/i18n";
 import type { I18nCatalog } from "../lib/i18n";
@@ -247,6 +257,20 @@ export interface ComboboxOptionsProps {
   items: ComboboxItems;
   /** A ComboboxEmpty, for the words the list says when nothing matches. Without one, the catalogue's. */
   children?: ReactNode;
+  /**
+   * Where the highlight is, as the field tells it: a long list then draws its rows as they are
+   * reached. Without it, every row is drawn at once.
+   */
+  highlight?: ComboboxHighlight;
+}
+
+/** Where the highlight is in a list, for the rows not drawn yet. */
+export interface ComboboxHighlight {
+  /** The highlighted item's value, `null` for none. */
+  at: () => string | null;
+  /** The field says it moved (UI SDK's `onHighlight`). */
+  move: (value: string | null) => void;
+  subscribe: (listener: () => void) => () => void;
 }
 
 // ---- The look --------------------------------------------------------------------------------------
@@ -379,6 +403,16 @@ const styles = stylex.create({
   },
   // An item with a description: the list's own row, its words over the quieter line.
   described: { paddingBlock: space[1] },
+  // The rows of a long list not drawn yet: one row stands for `rows` alike, unseen, on one line. Every
+  // line of the grid is as tall as it, whatever the row holds and on touch too, and it holds the
+  // popup as wide as they will.
+  ahead: (rows: number) => ({
+    display: "grid",
+    gridTemplateRows: `repeat(${rows}, 1fr)`,
+    overflow: "hidden",
+    visibility: "hidden",
+    whiteSpace: "nowrap",
+  }),
   media: { display: "flex", flexShrink: 0 },
   words: { display: "grid", minWidth: 0, flexGrow: 1 },
   description: {
@@ -669,11 +703,31 @@ const Words = () => (
 );
 
 /** One item: its media, its words (over its description), the tick when chosen. */
-const Option = ({ item, shown }: { item: ListItem; shown: ComboboxItem }) => {
+const Option = ({
+  item,
+  shown,
+  index,
+  rows,
+}: {
+  item: ListItem;
+  shown: ComboboxItem;
+  /** Its place among every item that matches, in a list that does not draw them all. */
+  index?: number;
+  /** Where the list finds the row it draws for a value. */
+  rows: RefObject<Map<string, HTMLElement>>;
+}) => {
   const lineId = useId();
   const described = isDescribed(shown);
   return (
     <ItemPrimitive
+      ref={(row: HTMLElement | null) => {
+        if (row === null) {
+          rows.current.delete(item.value);
+        } else {
+          rows.current.set(item.value, row);
+        }
+      }}
+      index={index}
       value={item.value}
       label={item.label}
       keywords={item.keywords}
@@ -715,31 +769,279 @@ const Option = ({ item, shown }: { item: ListItem; shown: ComboboxItem }) => {
   );
 };
 
-/** The items that match, as parts: items, groups with their names, separators. */
+/** How many rows of a long list are drawn at a time. */
+const RUN = 50;
+
+const makeHighlight = (): ComboboxHighlight => {
+  let value: string | null = null;
+  const told = new Set<() => void>();
+  return {
+    at: () => value,
+    move: (next) => {
+      value = next;
+      for (const listener of told) {
+        listener();
+      }
+    },
+    subscribe: (listener) => {
+      told.add(listener);
+      return () => {
+        told.delete(listener);
+      };
+    },
+  };
+};
+
+/** For a field that does not say where its highlight is: its list is drawn whole. */
+const untold = makeHighlight();
+
+/** Scrolls the popup, and nothing else, just enough to show `row`: as UI SDK does for a row it finds drawn. */
+const reveal = (row: HTMLElement) => {
+  // The popup is the rows' positioned parent. Offsets, not rectangles: it opens scaled down.
+  const popupBox = row.offsetParent;
+  if (!popupBox) {
+    return;
+  }
+  const end = row.offsetTop + row.offsetHeight;
+  if (row.offsetTop < popupBox.scrollTop) {
+    popupBox.scrollTop = row.offsetTop;
+  } else if (end > popupBox.scrollTop + popupBox.clientHeight) {
+    popupBox.scrollTop = end - popupBox.clientHeight;
+  }
+};
+
+const wordsLength = ({ label, description = "" }: ComboboxItem) =>
+  Math.max(label.length, description.length);
+
+/**
+ * The room of rows not drawn yet, as tall and as wide as they will be. The longest one's words stand
+ * for them all, those with a description apart, as they are taller.
+ */
+const Room = ({ items }: { items: readonly ComboboxItem[] }) => {
+  const [longest, ...rest] = items.toSorted(
+    (a, b) => wordsLength(b) - wordsLength(a)
+  );
+  if (longest === undefined) {
+    return null;
+  }
+  const described = isDescribed(longest);
+  return (
+    <div {...stylex.props(styles.ahead(rest.length + 1))}>
+      <div
+        {...stylex.props(
+          listStyles.item,
+          !described && listStyles.menuItem,
+          described && styles.described
+        )}
+      >
+        {longest.media !== undefined && (
+          <span {...stylex.props(styles.media)}>{longest.media}</span>
+        )}
+        <span {...stylex.props(styles.words)}>
+          <span>{longest.label}</span>
+          {described && (
+            <span {...stylex.props(styles.description)}>
+              {longest.description}
+            </span>
+          )}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+/** Rows not drawn yet: they hold their room, and say when the reader scrolls near them. */
+const Ahead = ({
+  items,
+  onNear,
+}: {
+  items: readonly ComboboxItem[];
+  onNear: () => void;
+}) => {
+  const room = useRef<HTMLDivElement>(null);
+  const near = useEffectEvent(onNear);
+  useEffect(() => {
+    const held = room.current;
+    const watcher = new IntersectionObserver(
+      (entries) => {
+        // Several at once when it came near before the first was heard.
+        if (entries.some((entry) => entry.isIntersecting)) {
+          near();
+        }
+      },
+      // The popup, its positioned parent, is what scrolls.
+      { root: held?.offsetParent ?? null, rootMargin: "800px" }
+    );
+    if (held !== null) {
+      watcher.observe(held);
+    }
+    return () => {
+      watcher.disconnect();
+    };
+  }, []);
+  return (
+    <div aria-hidden="true" ref={room}>
+      <Room items={items.filter((item) => !isDescribed(item))} />
+      <Room items={items.filter(isDescribed)} />
+    </div>
+  );
+};
+
+/** What stands in the list on its own: items one after the other, a group, a separator. */
+type Block =
+  | { type: "items"; items: (ListItem | string)[]; start: number }
+  | {
+      type: "group";
+      label?: string;
+      items: readonly (ListItem | string)[];
+      start: number;
+    }
+  | { type: "separator" };
+
+/** The list's blocks, each knowing how many items come before it, and how many there are in all. */
+const blocksOf = (items: ListData): { blocks: Block[]; count: number } => {
+  const blocks: Block[] = [];
+  let count = 0;
+  for (const entry of items) {
+    if (typeof entry === "string" || !("type" in entry)) {
+      const last = blocks.at(-1);
+      if (last?.type === "items") {
+        last.items.push(entry);
+      } else {
+        blocks.push({ type: "items", items: [entry], start: count });
+      }
+      count += 1;
+    } else if (entry.type === "separator") {
+      blocks.push({ type: "separator" });
+    } else {
+      blocks.push({ ...entry, start: count });
+      count += entry.items.length;
+    }
+  }
+  return { blocks, count };
+};
+
+/** Some rows of a long list, one after the other, known by the first one's value. */
+interface Run {
+  key: string;
+  start: number;
+  items: ListItem[];
+}
+
+const runsOf = (
+  entries: readonly (ListItem | string)[],
+  start: number
+): Run[] =>
+  Array.from({ length: Math.ceil(entries.length / RUN) }, (_, index) => {
+    const items = entries.slice(index * RUN, (index + 1) * RUN).map(asItem);
+    return { key: items[0]?.value ?? "", start: start + index * RUN, items };
+  });
+
+/**
+ * The items that match, as parts: items, groups with their names, separators. A long list draws its
+ * first rows at once. The rest hold their room until the reader scrolls near them or the highlight
+ * comes to one (the arrow up from the first row goes to the last), and then stay drawn.
+ */
 const Options = ({
   items,
   byValue,
+  highlight,
 }: {
   items: ListData<unknown>;
   byValue: Map<string, ComboboxItem>;
+  highlight: ComboboxHighlight;
 }) => {
-  const option = (entry: ListItem | string) => {
-    const item = asItem(entry);
-    return (
-      <Option
-        key={item.value}
-        item={item}
-        shown={byValue.get(item.value) ?? item}
-      />
-    );
-  };
   // SAFETY: the list hands back the items the combobox gave it, which are ListData of strings.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  return (items as ListData).map((entry, index) => {
-    if (typeof entry === "string" || !("type" in entry)) {
-      return option(entry);
+  const { blocks, count } = blocksOf(items as ListData);
+  const long = highlight !== untold && count > RUN;
+  const runs = blocks.map((block) =>
+    block.type === "separator" ? [] : runsOf(block.items, block.start)
+  );
+  // The rows not drawn from the start, by where each stands in the list.
+  const later = long ? runs.flat().filter((run) => run.start >= RUN) : [];
+  const places = new Map(
+    later.flatMap((run) =>
+      run.items.map(({ value }, index) => [value, run.start + index] as const)
+    )
+  );
+  const [reached, setReached] = useState<ReadonlySet<string>>(new Set());
+  const reach = (...adding: string[]) => {
+    setReached((keys) => new Set([...keys, ...adding]));
+  };
+  // Every run the highlight needs, wherever a change of the words leaves it: its own, and the ones
+  // in the run before, so nothing above it in view is drawn later, taller for a name on two lines,
+  // and pushes it away. Added together, so many small groups before the highlight never loop.
+  const needed = (at: string | null) => {
+    const place = at === null ? undefined : places.get(at);
+    return place === undefined
+      ? []
+      : later.filter(
+          ({ key, start, items: { length } }) =>
+            start <= place && start + length > place - RUN && !reached.has(key)
+        );
+  };
+  const wanted = useSyncExternalStore(
+    highlight.subscribe,
+    () => needed(highlight.at())[0]?.key ?? null,
+    () => null
+  );
+  if (wanted !== null) {
+    reach(...needed(highlight.at()).map(({ key }) => key));
+  }
+
+  // The highlight moved to a row that was not there to be scrolled to: shown once it is drawn.
+  const rows = useRef(new Map<string, HTMLElement>());
+  const [due, setDue] = useState<{ value: string } | null>(null);
+  const moved = useEffectEvent(() => {
+    const value = highlight.at();
+    if (value !== null && places.has(value) && !rows.current.has(value)) {
+      setDue({ value });
     }
-    if (entry.type === "separator") {
+  });
+  const revealCurrent = useEffectEvent(() => {
+    const value = highlight.at();
+    const row =
+      value !== null && places.has(value) ? rows.current.get(value) : undefined;
+    if (row !== undefined) {
+      reveal(row);
+    }
+  });
+  useLayoutEffect(() => {
+    revealCurrent();
+    return highlight.subscribe(() => {
+      moved();
+    });
+  }, [highlight]);
+  useLayoutEffect(() => {
+    const row = due === null ? undefined : rows.current.get(due.value);
+    if (row !== undefined) {
+      reveal(row);
+    }
+  }, [due]);
+
+  const drawn = (run: Run) =>
+    !long || run.start < RUN || reached.has(run.key) ? (
+      run.items.map((item, index) => (
+        <Option
+          key={item.value}
+          item={item}
+          shown={byValue.get(item.value) ?? item}
+          index={long ? run.start + index : undefined}
+          rows={rows}
+        />
+      ))
+    ) : (
+      <Ahead
+        key={`ahead-${run.key}`}
+        items={run.items.map((item) => byValue.get(item.value) ?? item)}
+        onNear={() => {
+          reach(run.key);
+        }}
+      />
+    );
+  return blocks.map((block, index) => {
+    if (block.type === "separator") {
       // A separator has no value; its place in the list is its key.
       return (
         <ComboboxSeparator
@@ -748,16 +1050,21 @@ const Options = ({
         />
       );
     }
+    // One array, so a row keeps its place in the page as the words typed change what is round it.
+    const parts = runs[index]?.flatMap(drawn);
+    if (block.type === "items") {
+      return <Fragment key={`items-${index}`}>{parts}</Fragment>;
+    }
     return (
-      <ComboboxGroup key={`group-${entry.label ?? index}`}>
-        {entry.label !== undefined && entry.label !== "" && (
+      <ComboboxGroup key={`group-${block.label ?? index}`}>
+        {block.label !== undefined && block.label !== "" && (
           <ComboboxGroupLabel
             {...stylex.props(listStyles.groupLabel, listStyles.cut)}
           >
-            {entry.label}
+            {block.label}
           </ComboboxGroupLabel>
         )}
-        {entry.items.map(option)}
+        {parts}
       </ComboboxGroup>
     );
   });
@@ -778,14 +1085,22 @@ export const ComboboxEmpty = ({ children }: ComboboxEmptyProps) => {
  * that match, and the fade over a long list's end. Combobox draws its own with it, and TagsInput
  * its suggestions, so the two lists are one.
  */
-export const ComboboxOptions = ({ items, children }: ComboboxOptionsProps) => {
+export const ComboboxOptions = ({
+  items,
+  children,
+  highlight = untold,
+}: ComboboxOptionsProps) => {
   const byValue = byValueOf(items);
   return (
     <>
       {children ?? <ComboboxEmpty />}
       <ComboboxList>
         {(state: { items: ListData<unknown> }) => (
-          <Options items={state.items} byValue={byValue} />
+          <Options
+            items={state.items}
+            byValue={byValue}
+            highlight={highlight}
+          />
         )}
       </ComboboxList>
       <span aria-hidden="true" {...stylex.props(listStyles.more)} />
@@ -875,6 +1190,8 @@ export const Combobox = ({
   ...options
 }: ComboboxProps) => {
   const words = useI18n();
+  // oxlint-disable-next-line react/hook-use-state -- made once, never set
+  const [highlight] = useState(makeHighlight);
   // Opened by a press on the chevron at the field's end, the list grows from that button; opened by
   // typing (or the keys), from the field it lines up with (the rule: from the trigger).
   const chevron = useRef<HTMLButtonElement>(null);
@@ -934,6 +1251,12 @@ export const Combobox = ({
   ) => {
     setTyped(details.reason === "input-change" ? query : "");
   };
+  const onOpenChange = (open: boolean) => {
+    // UI SDK drops the highlight without a word as the list closes: the next opening has its own.
+    if (!open) {
+      highlight.move(null);
+    }
+  };
   const listPopup = (
     <ComboboxContent
       ref={fromChevron}
@@ -947,7 +1270,9 @@ export const Combobox = ({
         scrollbarHidden
       )}
     >
-      <ComboboxOptions items={items}>{children}</ComboboxOptions>
+      <ComboboxOptions items={items} highlight={highlight}>
+        {children}
+      </ComboboxOptions>
     </ComboboxContent>
   );
 
@@ -958,6 +1283,10 @@ export const Combobox = ({
         items={searchedItems(items)}
         autoHighlight="always"
         announcement={announcementOf(words.combobox)}
+        onHighlight={(value: string | null) => {
+          highlight.move(value);
+        }}
+        onOpenChange={onOpenChange}
         {...rest}
         multiple={multiple}
         itemToLabel={(value: string) => byValue.get(value)?.label ?? value}
@@ -1019,6 +1348,10 @@ export const Combobox = ({
       items={searchedItems(items)}
       autoHighlight="always"
       announcement={announcementOf(words.combobox)}
+      onHighlight={(value: string | null) => {
+        highlight.move(value);
+      }}
+      onOpenChange={onOpenChange}
       {...rest}
       onValueChange={(
         next: string | null,
