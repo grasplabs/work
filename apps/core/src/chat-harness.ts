@@ -4665,7 +4665,19 @@ export class ChatHarness {
                 env,
                 scope.personId,
                 request.context.routines,
-                waited
+                waited,
+                async (brief) => {
+                  await this.#synced();
+                  const [{ hidesRead }, typed] = await Promise.all([
+                    import("./agent-web.ts"),
+                    this.#host.transcript.said(),
+                  ]);
+                  return (
+                    // No word of a picture can be looked up.
+                    this.#host.own.webReads.readAttachment() ||
+                    (await hidesRead(this.#conversation, request, brief, typed))
+                  );
+                }
               ),
             }),
         ...(request.context.helpers === undefined

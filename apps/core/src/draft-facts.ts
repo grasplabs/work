@@ -631,6 +631,8 @@ export interface Given {
   around?: readonly string[];
   /** The day it is written, in words with its year. It may be named as what is around it, and a term of the company's can begin on it. */
   today?: string;
+  /** Takes only what stands there: nothing that follows from it, such as a sum or the day a term ends. */
+  exact?: boolean;
 }
 
 /** What the facts of these kinds come to, each value once. */
@@ -664,6 +666,7 @@ export const unfoundedIn = (
     outside,
     around = [],
     today = "",
+    exact = false,
   }: Given
 ): Note[] => {
   const facts = factsOf(draft);
@@ -761,9 +764,10 @@ export const unfoundedIn = (
       inKnown(fact, own) ||
       // The day of the month is no price.
       (kind !== "money" && inKnown(fact, nameable)) ||
-      isSum(fact) ||
-      (kind === "other" && date === undefined && again.has(key)) ||
-      (date !== undefined && isEnd(date))
+      (!exact &&
+        (isSum(fact) ||
+          (kind === "other" && date === undefined && again.has(key)) ||
+          (date !== undefined && isEnd(date))))
     ) {
       return null;
     }

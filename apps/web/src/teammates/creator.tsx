@@ -133,6 +133,8 @@ const styles = stylex.create({
     transitionDuration: { default: "700ms", [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
   },
+  // The first of it stands clear of the fade.
+  clear: { paddingBlockStart: space["12"] },
   // Once nobody plays there any more, what was said before is there again.
   whole: {
     marginBlockStart: 0,
@@ -412,6 +414,8 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
         t`Ask me first: ${when}`,
       ].join("\n"),
       outsideMail: "review" as const,
+      fromAnswers:
+        starter === undefined ? ("typed" as const) : ("picked" as const),
       key,
       ...(owner.userId === you ? {} : { ownerId: owner.userId }),
     };
@@ -695,7 +699,11 @@ const useSpeaking = (
 
 /** Everything that was said, the last of it just now. */
 const useSaid = (
-  { told, phase }: Pick<ReturnType<typeof useMaking>, "phase" | "told">,
+  {
+    told,
+    made,
+    phase,
+  }: Pick<ReturnType<typeof useMaking>, "made" | "phase" | "told">,
   ask: ReturnType<typeof useQuestions>
 ): Said[] => {
   const { t } = useLingui();
@@ -716,7 +724,9 @@ const useSaid = (
     const words = t`That didn’t work. Shall we try again?`;
     return [...said, { by: "stephen", words }];
   }
-  said.push({ by: "stephen", words: t`${name}, are you ready?` });
+  // Core is writing how it will work: that takes a while.
+  const words = made === undefined ? t`One moment` : t`${name}, are you ready?`;
+  said.push({ by: "stephen", words });
   if (phase !== "makes") {
     const hello =
       jobs.find((job) => job.starter === starter)?.hello ??
@@ -976,30 +986,36 @@ const Talk = ({
           )}
         >
           <Standing>
-            <MadeRows role="log">
-              {said.map(({ by, words }, nth) => (
-                <MadeBubble
-                  by={by}
-                  fresh
-                  key={nth}
-                  lasts={by === "you" ? 0 : words.split(" ").length * PACE}
-                  name={speakerOf(said, nth, name)}
-                  soul={look}
-                >
-                  {by === "you" ? words : <Says key={words}>{words}</Says>}
-                </MadeBubble>
-              ))}
-              <Offers
-                making={making}
-                onAnew={() => {
-                  making.forget();
-                  onAnew();
-                }}
-                onTell={tell}
-                question={question}
-              />
-              {stuck ? <Failed why={making.failure} /> : null}
-            </MadeRows>
+            <div
+              {...stylex.props(
+                phase !== "up" && phase !== "here" && styles.clear
+              )}
+            >
+              <MadeRows role="log">
+                {said.map(({ by, words }, nth) => (
+                  <MadeBubble
+                    by={by}
+                    fresh
+                    key={nth}
+                    lasts={by === "you" ? 0 : words.split(" ").length * PACE}
+                    name={speakerOf(said, nth, name)}
+                    soul={look}
+                  >
+                    {by === "you" ? words : <Says key={words}>{words}</Says>}
+                  </MadeBubble>
+                ))}
+                <Offers
+                  making={making}
+                  onAnew={() => {
+                    making.forget();
+                    onAnew();
+                  }}
+                  onTell={tell}
+                  question={question}
+                />
+                {stuck ? <Failed why={making.failure} /> : null}
+              </MadeRows>
+            </div>
           </Standing>
         </div>
         <div {...stylex.props(styles.foot)}>

@@ -786,6 +786,24 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
     );
   }
 
+  if (JSON.stringify(body)?.includes("You set up a new Soul")) {
+    return says(
+      JSON.stringify({
+        role: "Customer questions",
+        starter: "answers",
+        playbook: [
+          "I answer customer questions. Quotes I leave to others.",
+          "- Write short and friendly.",
+          "- Ask me first when a date is asked for. Meanwhile answer the rest.",
+          "## Use when somebody wants to change their subscription",
+          "1. Ask which subscription it is.",
+          "## Good to know",
+          "- Which subscriptions there are:",
+        ].join("\n"),
+      })
+    );
+  }
+
   const request = requestSchema.safeParse(body);
   if (!request.success) {
     return undefined;

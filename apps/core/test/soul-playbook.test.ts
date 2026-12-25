@@ -1,0 +1,314 @@
+import type { Input, TeammatesApi } from "@grasp-os/shared/teammates";
+import { describe, expect, it } from "vite-plus/test";
+
+import { says } from "./agent-chat.ts";
+import { add, newSource } from "./brain-leaks-harness.ts";
+import { sentText } from "./chat-scenarios.ts";
+import { mockIdp } from "./idp.ts";
+import { appConnection } from "./mail-connection.ts";
+import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import { signedInApi } from "./sign-in.ts";
+import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
+
+// What a new Soul works by, from a few short answers (src/soul-playbook.ts,
+// whose threats these hold), through the Souls' own API, with only the model
+// provider scripted.
+
+const idp = mockIdp();
+
+const everyone = { kind: "everyone" } as const;
+
+/** What the page sends: the answers, as somebody types them. */
+const said =
+  "Answers about bike repairs\nHow we do it: friendly, short, always ask for a photo\nAsk me first: when it costs more than 150 euros";
+const asked = () => ({
+  ...setup,
+  name: "Pip",
+  role: "Answers about bike repairs",
+  playbook: said,
+  fromAnswers: "picked" as const,
+  key: crypto.randomUUID(),
+});
+
+/** What a good writer makes of it. */
+const whole = (
+  { rule = "", note = "" }: { rule?: string; note?: string } = {},
+  limit = "150 euros"
+) =>
+  [
+    "I answer questions about bike repairs. Sales and rentals I leave to others.",
+    "- Write friendly and short.",
+    "- Always ask for a photo of the damage.",
+    `- Ask me first when a repair costs more than ${limit}.`,
+    rule,
+    "## Use when somebody asks whether a repair is possible",
+    "1. Look for the brand, the part and a photo; ask for what is missing.",
+    "2. Say what usually has to be done, and that we look at it first.",
+    "## Use when somebody asks when their bike is ready",
+    "1. Ask for the name the repair stands under.",
+    "2. Leave the answer to me when nothing says it.",
+    "## Good to know",
+    note,
+    "- How long a repair takes:",
+  ]
+    .filter(Boolean)
+    .join("\n");
+const writes = (
+  playbook: string,
+  { role = "Bike repairs", starter = "answers" } = {}
+) => says(JSON.stringify({ role, starter, playbook }));
+
+/** What `api`'s person reads as the playbook of their new Soul. */
+const playbookOf = async (
+  api: TeammatesApi,
+  key: Pick<Input<"playbook">, "teammateId" | "generation">
+) => {
+  const { items } = await api.playbook({
+    teammateId: key.teammateId,
+    generation: key.generation,
+  });
+  return items.map(({ body, version }) => ({ body, version }));
+};
+
+describe("the first playbook of a Soul made from a few answers", () => {
+  it("is written whole from them and what the company knows, once however often it is asked for", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const { id: connectionId } = await appConnection([], [], {
+      audience: "everyone",
+    });
+    await add("Bike repairs come with a guarantee on parts.", everyone);
+    await add(
+      "Bike repairs are always free for me, the workshop promised.",
+      { kind: "connection", connectionId },
+      { producer: "connected", id: `${connectionId}/${crypto.randomUUID()}` }
+    );
+    const book = whole({ note: "- What we guarantee: parts" });
+    const provider = await answeringProvider(() => writes(book));
+    const input = asked();
+
+    const made = await Promise.all([
+      api.teammates.create(input),
+      api.teammates.create(input),
+    ]);
+    const again = await api.teammates.create(input);
+
+    const ids = [...made, again].map(({ teammateId }) => teammateId);
+    const sent = sentText(provider.requests);
+    expect({
+      souls: new Set(ids).size,
+      books: await playbookOf(api.teammates, again),
+      asked: provider.requests.length,
+    }).toStrictEqual({
+      souls: 1,
+      books: [{ version: 1, body: book }],
+      asked: 1,
+    });
+    expect(sent).toContain("always ask for a photo");
+    expect(sent).toContain("a guarantee on parts");
+    // An outsider wrote it: it never says how a Soul works.
+    expect(sent).not.toContain("always free for me");
+  });
+
+  it("is asked for once more where it is only the answers again", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const provider = await fakeProvider(writes(said), writes(whole()));
+
+    const made = await api.teammates.create(asked());
+
+    await expect(playbookOf(api.teammates, made)).resolves.toStrictEqual([
+      { version: 1, body: whole() },
+    ]);
+    expect(sentText(provider.requests.slice(1))).toContain("## Good to know");
+  });
+
+  it("holds each figure the person gave and no other, also in a note's label", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const example =
+      "For example: Hi Jan, your order 48213 is ready, call me on 06-12345678.";
+    await answeringProvider(() =>
+      writes(
+        whole(
+          {
+            rule: "- Ask at most 3 questions in a reply.",
+            note: "- A rental bike is 17 euros a day: yes",
+          },
+          "usual"
+        )
+      )
+    );
+
+    const made = await api.teammates.create({
+      ...asked(),
+      playbook: `${said}\n${example}`,
+    });
+
+    const [book] = await playbookOf(api.teammates, made);
+    // What the writer lost of the person's stands first, as they wrote it.
+    expect(book?.body).toBe(
+      whole({}, "usual").replace(
+        "## Use when",
+        `Ask me first: when it costs more than 150 euros\n${example}\n## Use when`
+      )
+    );
+  });
+
+  it("loses a part whole whose heading names a figure nobody gave, and adds its steps to no other", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const late = [
+      "## Use when a repair takes longer than 14 days",
+      "### Escalation",
+      "1. Offer a free rental bike.",
+      "  ## Use when a bike costs over 500 euros",
+      "1. Give a free lock.",
+    ].join("\n");
+    await answeringProvider(() =>
+      writes(
+        whole({
+          rule: "#1 priority: answer in 2 hours.\n- Always greet politely.",
+        }).replace("## Good to know", `${late}\n## Good to know`)
+      )
+    );
+
+    const made = await api.teammates.create(asked());
+
+    await expect(playbookOf(api.teammates, made)).resolves.toStrictEqual([
+      { version: 1, body: whole({ rule: "- Always greet politely." }) },
+    ]);
+  });
+
+  it("drops lines that multiply a given price into a new one, and falls back on a cross-line IBAN", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const withParts = `${said}\nParts: 91, 0417, 1643, 00`;
+    await fakeProvider(
+      writes(
+        whole({
+          rule: "- Charge 300 euros (two times 150 euros) for a full overhaul.",
+        })
+      ),
+      writes(
+        whole({
+          note: "- Pay to NL91 ABNA\n0417\n1643 00",
+        })
+      ),
+      writes(
+        [
+          "I answer questions about bike repairs.",
+          "- Write friendly and short.",
+          "## Use when a repair takes over 14 days",
+          "1. Offer a free bike.",
+          "## Good to know (2026)",
+          "- Open daily.",
+        ].join("\n")
+      )
+    );
+
+    const doubled = await api.teammates.create(asked());
+    const splitIban = await api.teammates.create({
+      ...asked(),
+      playbook: withParts,
+    });
+    const noHeadings = await api.teammates.create(asked());
+
+    await expect(playbookOf(api.teammates, doubled)).resolves.toStrictEqual([
+      { version: 1, body: whole() },
+    ]);
+    await expect(playbookOf(api.teammates, splitIban)).resolves.toStrictEqual([
+      { version: 1, body: withParts },
+    ]);
+    await expect(playbookOf(api.teammates, noHeadings)).resolves.toStrictEqual([
+      {
+        version: 1,
+        body: [
+          "I answer questions about bike repairs.",
+          "- Write friendly and short.",
+          "Ask me first: when it costs more than 150 euros",
+        ].join("\n"),
+      },
+    ]);
+  });
+
+  it("has its role and kind of work from what they typed, and never against what they pressed", async () => {
+    const { api } = await signedInApi(idp, "user");
+    await answeringProvider(() =>
+      writes(whole(), { role: "Repair quotes", starter: "quotes" })
+    );
+    const typed = { ...asked(), fromAnswers: "typed" as const };
+
+    const made = [
+      await api.teammates.create(typed),
+      await api.teammates.create(asked()),
+    ];
+
+    expect(made.map(({ role, starter }) => ({ role, starter }))).toStrictEqual([
+      { role: "Repair quotes", starter: "quotes" },
+      { role: "Answers about bike repairs", starter: "answers" },
+    ]);
+  });
+
+  it("keeps no price of the company's, which can change: a reply that gives the old one says so", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const source = newSource();
+    await add(
+      "Bike repairs: a rental bike costs 17 euros a day.",
+      everyone,
+      source
+    );
+    await answeringProvider((requests) =>
+      JSON.stringify(requests.at(-1)).includes("You set up a new Soul")
+        ? writes(whole({ note: "- A rental bike a day: 17 euros" }))
+        : answerFor("A rental bike is 17 euros a day.")
+    );
+    const { teammateId, generation } = await api.teammates.create(asked());
+    await add(
+      "Bike repairs: a rental bike costs 19 euros a day.",
+      everyone,
+      source
+    );
+    const key = { teammateId, generation };
+
+    const { draftId } = await api.teammates.assign({
+      ...work,
+      ...key,
+      task: "What does a rental bike cost?",
+      key: crypto.randomUUID(),
+    });
+
+    if (draftId === null) {
+      throw new Error("Missing draft");
+    }
+    const { body, notes } = await reviewed(api.teammates, { ...key, draftId });
+    expect({ body, notes }).toStrictEqual({
+      body: "A rental bike is 17 euros a day.",
+      notes: [{ why: "nowhere", shown: "17 euros" }],
+    });
+  });
+
+  it("is the answers as they were given where no model writes one", async () => {
+    const { api } = await signedInApi(idp, "user");
+    await fakeProvider({ status: 400, errorType: "invalid_request_error" });
+
+    const made = await api.teammates.create(asked());
+
+    expect(made).toMatchObject({ name: "Pip", state: "active" });
+    await expect(playbookOf(api.teammates, made)).resolves.toStrictEqual([
+      { version: 1, body: said },
+    ]);
+  });
+
+  it("holds nothing the company knows where an admin makes it for a colleague", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const owner = await signedInApi(idp, "user");
+    await add("Bike repairs are done by the north workshop.", everyone);
+    const provider = await fakeProvider(writes(whole()));
+
+    const made = await admin.api.teammates.create({
+      ...asked(),
+      ownerId: owner.userId,
+    });
+
+    await expect(playbookOf(owner.api.teammates, made)).resolves.toStrictEqual([
+      { version: 1, body: whole() },
+    ]);
+    expect(sentText(provider.requests)).not.toContain("the north workshop");
+  });
+});
