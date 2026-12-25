@@ -9,10 +9,9 @@ import type { LinksReference } from "./file-link-references.ts";
 // which asks the trusted host to open a URL through a links resource the
 // App declared, over the transport the platform gives the client
 // (`LinkTransport`). The host decides whether the URL may open, asks the
-// person when they didn't just click in the frame, and opens it in a
-// context of its own, with no opener and no referrer: the frame gets no
-// handle on it, no response and no network access, only whether the host
-// accepted. Failure modes, and how each is closed:
+// person, and opens it in a context of its own, with no opener and no referrer:
+// the frame gets no handle on it, no response and no network access, only
+// whether the host accepted. Failure modes, and how each is closed:
 //
 // - A page names a resource its App didn't declare, or a URL outside
 //   it: the reference is read as data here and the URL sent as given;

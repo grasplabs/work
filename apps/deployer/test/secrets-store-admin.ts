@@ -59,7 +59,7 @@ export const adminSecrets = (tokens: {
   [env.CLIENT_KEY, "test-client-key"],
   [env.ADMIN_KEY, "test-admin-key"],
   [env.APP_OAUTH_CLIENTS, "{}"],
-  // Grasp's OpenAI key, which the platform AI's transcription uses; the
+  // Grasp's OpenAI key, which the platform AI's opportunity map uses; the
   // other providers' empty, as a store nobody put them in reads.
   [env.OPENAI_API_KEY, "grasp-openai-key"],
   [env.ELEVENLABS_API_KEY, ""],

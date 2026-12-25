@@ -58,7 +58,6 @@ import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain/grant-teams.ts";
 import { personalWorkspaceSql } from "./chat-ref.ts";
-import { reachWidened } from "./data-policy.ts";
 import {
   apps,
   auditOutbox,
@@ -75,6 +74,7 @@ import {
   workspace,
 } from "./durable-objects.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
+import { reachWidened } from "./reach-widened.ts";
 import {
   deletedPayloadsGone,
   unusedKeptDeleted,
@@ -1356,15 +1356,13 @@ export const grantPermission = async (
       .returning(),
     outboxedEventWhere(db, event, sql`changes() > 0`),
     // More access for an App, a workflow or a trigger is more for every
-    // App that may hold its data, read as the grant lands (data-policy.ts):
-    // their open pages look again, and their data is sensitive again. An
-    // agent's reaches no App.
+    // App that may hold its data, read as the grant lands
+    // (reach-widened.ts): their open pages look again. An agent's reaches
+    // no App.
     ...reachWidened(
       db,
-      actorOf(by),
       { kind: found.subjectType, id: found.subjectId },
-      storedEvent(event.id),
-      { grantedTo: found.subjectId, permission: found.id }
+      storedEvent(event.id)
     ),
     // Who may start or follow a workflow changed: starts decided before
     // are refused (workflow-starts.ts).
@@ -1663,11 +1661,14 @@ export const grantedPermissions = async (
   authority: Authority,
   context?: WorkContext
 ): Promise<Permission[]> => {
-  await requireActivePerson(env, authority);
-  return await activePermissions(env, authority.subject, {
-    context,
-    onBehalfOf: authority.onBehalfOf,
-  });
+  const [active] = await Promise.all([
+    activePermissions(env, authority.subject, {
+      context,
+      onBehalfOf: authority.onBehalfOf,
+    }),
+    requireActivePerson(env, authority),
+  ]);
+  return active;
 };
 
 /**
@@ -1693,20 +1694,24 @@ export const authorize = async (
   permissionId: PermissionId,
   context?: WorkContext
 ): Promise<void> => {
-  await requireActivePerson(env, authority);
-  const allowing = await drizzle(env.DB)
-    .select({ id: permissions.id })
-    .from(permissions)
-    .where(
-      and(
-        allowingPermissionSql(authority.subject, object, action, {
-          context,
-          onBehalfOf: authority.onBehalfOf,
-        }),
-        eq(permissions.id, permissionId)
+  // Read together, as this runs on every call; someone who left is refused
+  // as such, whatever the permission says.
+  const [allowing] = await Promise.all([
+    drizzle(env.DB)
+      .select({ id: permissions.id })
+      .from(permissions)
+      .where(
+        and(
+          allowingPermissionSql(authority.subject, object, action, {
+            context,
+            onBehalfOf: authority.onBehalfOf,
+          }),
+          eq(permissions.id, permissionId)
+        )
       )
-    )
-    .get();
+      .get(),
+    requireActivePerson(env, authority),
+  ]);
   if (!allowing) {
     throw permissionErrors.create("permission.denied", { action });
   }

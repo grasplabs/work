@@ -6801,10 +6801,6 @@ msgid "Changed what the Brain kept from a connection"
 msgstr "Gewijzigd wat het Brein uit een verbinding heeft bewaard"
 
 #: src/activity/audit-words.ts
-msgid "Changed whether an App's data goes to code outside Grasp"
-msgstr "Gewijzigd of de gegevens van een app naar code buiten Grasp gaan"
-
-#: src/activity/audit-words.ts
 msgid "Changed whether Grasp staff may sign in"
 msgstr "Gewijzigd of Grasp-medewerkers mogen inloggen"
 
@@ -7767,10 +7763,6 @@ msgstr "Bevestigen"
 msgctxt "confirm an answer to a decision"
 msgid "Confirm"
 msgstr "Bevestigen"
-
-#: src/error-words.ts
-msgid "Confirm the link to open it."
-msgstr "Bevestig de link om hem te openen."
 
 #: src/error-words.ts
 msgid "Confirm who will be able to read everything in these places before you save."
@@ -12963,6 +12955,7 @@ msgstr "Grasp kon deze chat nu niet controleren."
 msgid "Grasp couldn't check this chat just now. Try again in a moment."
 msgstr "Grasp kon deze chat nu niet controleren. Probeer het zo opnieuw."
 
+#: src/error-words.ts
 #: src/pages/frame-failure.tsx
 msgid "Grasp couldn't check this page. Try again."
 msgstr "Grasp kon deze pagina niet controleren. Probeer het opnieuw."
@@ -27188,10 +27181,6 @@ msgstr "Die keuze is niet meer beschikbaar. Kies opnieuw."
 msgid "That code didn't work. Check it, or ask for a new one."
 msgstr "Die code werkte niet. Controleer hem of vraag een nieuwe aan."
 
-#: src/error-words.ts
-msgid "That couldn't be written down. Say it once more, or type it."
-msgstr "Dat kon niet worden opgeschreven. Zeg het nog een keer, of typ het."
-
 #: src/onboarding/ai-choice.tsx
 msgid "That didn’t go through. Try again."
 msgstr "Dat is niet gelukt. Probeer het opnieuw."
@@ -28917,10 +28906,6 @@ msgstr "Deze app kan dit pas gebruiken zodra toegang is goedgekeurd."
 msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
 msgstr "Deze app kan niet naar het Brein schrijven: hij kan gegevens bevatten die niet iedereen in het bedrijf mag zien, of die van mensen buiten het bedrijf komen, en iedereen in het bedrijf leest het Brein. Gebruik een app die geen van beide bevat om naar het Brein te schrijven."
 
-#: src/error-words.ts
-msgid "This App changed since you opened it. Reload the page."
-msgstr "Deze app is veranderd sinds je hem opende. Laad de pagina opnieuw."
-
 #: src/apps/app-data.tsx
 msgid "This App changed. Reload to see its current version."
 msgstr "Deze app is gewijzigd. Laad opnieuw om de huidige versie te zien."
@@ -30294,10 +30279,6 @@ msgstr "Deze versie van de app is beschadigd en kan niet geopend worden. Neem co
 #: src/error-words.ts
 msgid "This version of the App is no longer available. Someone who builds the App can publish it again."
 msgstr "Deze versie van de app is niet meer beschikbaar. Iemand die de app bouwt, kan hem opnieuw publiceren."
-
-#: src/error-words.ts
-msgid "This version of the App isn't approved to use its data yet."
-msgstr "Deze versie van de app is nog niet goedgekeurd om zijn gegevens te gebruiken."
 
 #: src/error-words.ts
 msgid "This version of the App no longer exists."
@@ -32007,16 +31988,8 @@ msgid "Voice conversation"
 msgstr "Spraakgesprek"
 
 #: src/error-words.ts
-msgid "Voice input is used up for today. Type your answer; voice is back tomorrow."
-msgstr "Spraakinvoer is voor vandaag op. Typ je antwoord; spraak is morgen terug."
-
-#: src/error-words.ts
 msgid "Voice input is used up for today. Type your answers; voice is back tomorrow."
 msgstr "Spraakinvoer is voor vandaag op. Typ je antwoorden; spraak is morgen terug."
-
-#: src/error-words.ts
-msgid "Voice input isn't set up for your company yet. Type your answer."
-msgstr "Spraakinvoer is nog niet ingesteld voor je bedrijf. Typ je antwoord."
 
 #: src/error-words.ts
 msgid "Voice input isn't set up for your company yet. Type your answers."
