@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { frameChanged } from "../frame/frame-read.ts";
 import { useCore } from "../use-core.ts";
 import { useTabShown } from "../use-tab-shown.ts";
+import { pendingAsk } from "./asked-questions-data.ts";
 import { markedRead } from "./chat-watch.ts";
 import type { ChatView } from "./follow-chat.ts";
 
@@ -16,6 +17,24 @@ export interface ChatOpening {
 const noAnswer = -1;
 
 /**
+ * Whether `view` asks its person something that Home keeps counting until
+ * answered (core's `asks:<chat>`): an open `askQuestions` call (skipping
+ * trailing tool results and refused calls) or a turn parked on a web search
+ * or routine decision.
+ */
+const asksIn = ({
+  messages,
+  running,
+  waits,
+}: Pick<ChatView, "messages" | "running"> & Partial<Pick<ChatView, "waits">>) =>
+  pendingAsk(messages, running) !== undefined ||
+  (!running &&
+    (waits?.waiting.some(
+      ({ kind }) => kind === "webSearch" || kind === "routine"
+    ) ??
+      false));
+
+/**
  * Core clears the sidebar dot on every device. Mark through the newest
  * message shown on opening and when a turn ends, never past what this
  * tab has received. A hidden tab or a closed dock counts as a new opening
@@ -27,15 +46,15 @@ export const useMarkRead = (
   view: Pick<
     ChatView,
     "messages" | "running" | "loaded" | "stale" | "resuming" | "seenUpTo"
-  >,
+  > &
+    Partial<Pick<ChatView, "waits">>,
   seen: boolean
 ): ChatOpening => {
   const core = useCore();
   const looking = useTabShown() && seen;
   const current = view.loaded && view.stale !== true && view.resuming !== true;
-  const last = view.messages.at(-1);
-  const upTo = last?.id;
-  const asks = last?.role === "assistant" && last.asked !== undefined;
+  const upTo = view.messages.at(-1)?.id;
+  const asks = asksIn(view);
   const answer = view.running
     ? undefined
     : (view.messages.findLast(({ role }) => role === "assistant")?.id ?? 0);
@@ -77,8 +96,10 @@ export const useMarkRead = (
       marked.current = undefined;
       return;
     }
+    const same = marked.current?.chatId === chatId;
     if (
-      marked.current?.chatId === chatId &&
+      same &&
+      marked.current !== undefined &&
       (answer === undefined ||
         (answer <= marked.current.answer && upTo <= marked.current.upTo))
     ) {
@@ -86,10 +107,16 @@ export const useMarkRead = (
         // Its turn's end is news with no new answer too: it stopped short.
         marked.current.answer = noAnswer;
       }
+      if (asks) {
+        marked.current.asks = true;
+      }
       return;
     }
-    const opened = marked.current === undefined;
-    const answered = marked.current?.asks === true;
+    const opened = !same;
+    const answered =
+      same &&
+      marked.current?.asks === true &&
+      (!asks || upTo > marked.current.upTo);
     // A stored reply can still be part of a running turn. Mark it again
     // when the turn ends and core updates the sidebar.
     marked.current = { chatId, answer: answer ?? noAnswer, upTo, asks };
