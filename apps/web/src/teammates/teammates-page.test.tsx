@@ -556,6 +556,15 @@ const buttonsNamed = (name: string): HTMLButtonElement[] =>
   [...document.querySelectorAll("button")].filter(
     (button) => button.textContent.trim() === name
   );
+/** What a card with a question on it has stand out. */
+const standsOut = (): string[] =>
+  [
+    "Write it with this",
+    "Send",
+    "Copy",
+    "Write it again",
+    "Add a price list",
+  ].filter((name) => buttonsNamed(name)[0]?.dataset.variant === "default");
 /** Whether Send is there and can be pressed. */
 const canSend = (): boolean =>
   buttonsNamed("Send").some(
@@ -1850,6 +1859,40 @@ describe("teammates", () => {
     expect(conversation()).toStrictEqual(writing);
   });
 
+  it("has answering what a Soul couldn’t know come before Send, until the reply itself was put right", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      actions: sendable,
+      missing: "whether we pay the taxi",
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(standsOut()).toStrictEqual(["Write it with this"]);
+    });
+    // While they say what else should change, that is what they came for.
+    await press("Redraft");
+    expect(standsOut()).toStrictEqual(["Write it again"]);
+    await press("Cancel");
+    await writeIn(field(), "Yes, we pay the taxi.");
+    await until(() => {
+      expect(standsOut()).toStrictEqual(["Send"]);
+    });
+  });
+
+  it("has a price list come before what else a Soul couldn’t know, where a quote has no total without one", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      failure: "prices",
+      reasons: ["missing"],
+      missing: "whether we pay the taxi",
+      unmatched: ["2 desks"],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(standsOut()).toStrictEqual(["Add a price list"]);
+    });
+  });
+
   it("asks before leaving while an answer to what a Soul couldn’t know is only typed, and no more once its reply is settled", async () => {
     const core = fakeCore();
     core.change(idOf(1), { missing: "whether we pay the taxi" });
@@ -3127,12 +3170,13 @@ describe("teammates", () => {
       });
       await open(core, `?item=${teammateId}`);
       await until(() => {
-        expect(pageText()).toContain("How long a repair takes");
+        expect(pageText()).toContain("I answer");
       });
     };
     works("I answer\n## Good to know\n- How long a repair takes:");
     await reopened();
     expect(pageText()).not.toContain(empty);
+    expect(pageText()).not.toContain("How long a repair takes");
 
     core.teammates.get = async () =>
       await Promise.resolve({
@@ -3141,6 +3185,7 @@ describe("teammates", () => {
       });
     await reopened();
     expect(pageText()).toContain(empty);
+    expect(pageText()).toContain("How long a repair takes");
     await press("Fill in what you know.");
     await until(() => {
       expect(
@@ -3187,8 +3232,52 @@ describe("teammates", () => {
     expect(seeks()).toBeNull();
   });
 
+  it("says a playbook's rules, notes and skills each in their place", async () => {
+    const core = fakeCore();
+    core.teammates.playbook = async () =>
+      await Promise.resolve(
+        listOf([
+          {
+            version: 1,
+            body: "Be kind.\n## Prices\n- Answer first - then say why.\n- Never guess.\n## Use when an order is late\nSay when it left us.\n## Good to know\n- Who buys from us: shops\n- Who drives for us:",
+            createdAt: at,
+          },
+        ])
+      );
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("Say when it left us.");
+    });
+    expect(namesOf("main h3, section h3")).toStrictEqual(
+      expect.arrayContaining([
+        "How to work",
+        "Good to know",
+        "When an order is late",
+      ])
+    );
+    expect(pageText()).not.toContain("##");
+    // Nobody filled it in, and who reads it here can't.
+    expect(pageText()).not.toContain("Who drives for us");
+    expect(namesOf("section h5")).toStrictEqual(["Prices"]);
+    expect(namesOf("section li li")).toStrictEqual([
+      "Answer first - then say why.",
+      "Never guess.",
+      "Who buys from us: shops",
+    ]);
+  });
+
   it("shares a Soul in the words its owner read over, and takes it back", async () => {
     const core = fakeCore();
+    core.teammates.playbook = async () =>
+      await Promise.resolve(
+        listOf([
+          {
+            version: 1,
+            body: "Be kind.\n## Good to know\n- Who buys from us: shops",
+            createdAt: at,
+          },
+        ])
+      );
     let blueprintId: BlueprintId | null = null;
     const marked: Parameters<TeammatesApi["blueprints"]["mark"]>[0][] = [];
     core.teammates.get = async () =>
@@ -3230,7 +3319,8 @@ describe("teammates", () => {
         teammateId,
         generation: 1,
         description: "Answers customers",
-        playbook: "Be kind.",
+        // Not what she noted of the company.
+        playbook: "Be kind.\n## Good to know\n- Who buys from us:",
       },
     ]);
     await press("Stop sharing");
