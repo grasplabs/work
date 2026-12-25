@@ -81,9 +81,65 @@ const opaque = (value: string) => {
   );
 };
 
+const uuid = String.raw`\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b`;
+const uuids = new RegExp(uuid, "giu");
+/** What newsletters, ads and social sites add to a page's address to count who comes: as long as a token, and none. */
+const counting =
+  /(?<sign>[?&])(?:utm_\w+|\w+clk?id|[gw]braid|mc_\w+|_?hs\w+|guc\w+|rcm|igsh\w*)=[^&#]*/giu;
+/** A value that its own name says is a token: "reset_token=", "accessToken=". */
+const namedToken =
+  /[?&#;](?:[\w.-]*(?:token|secret|signature|password|api[_-]?key)|(?:[\w.-]*[_.-])?(?:sig|pwd|otp))=[^&#]/iu;
+const steps =
+  "verif(?:y|ication)|confirm(?:ation)?|activat(?:e|ion)|invit(?:e|ation)s?|accept|reset|log-?in|sign-?in|signing|auth|magic|unsubscribe|cancel(?:lations?)?";
+const theirThings =
+  "e-?mail|password|account|user|address|subscription|newsletter|link|wp";
+/** What stands behind a step that acts once it is opened: "/verify/…", "/resetPassword?…", "/wp-login.php?…". */
+const afterStep = new RegExp(
+  String.raw`/(?:(?:${theirThings})[_-]?)*(?:${steps})(?:[_-]?(?:${theirThings}|${steps}))*(?:\.\w{2,5})?(?=[/?#])(?<behind>.*)`,
+  "isu"
+);
+const partsOf = (address: string) => address.split(/[/?&=;#]/u);
+/** How long the words of `part` are in which letters and figures take turns, as in a token: "k9mP2x", never "2026", "gen12" or "14inch". */
+const mixedLength = (part: string) =>
+  words(part)
+    .filter((word) => /\p{L}\d/u.test(word) && /\d\p{L}/u.test(word))
+    .join("").length;
+/** Whether `part` has two ordinary words, so that what is mixed in it is the ID behind a title, and no "tok_…" or "….pdf". */
+const isTitled = (part: string) =>
+  words(part).filter((word) => /^\p{L}\p{Ll}{2,}$/u.test(word)).length > 1;
+/** An address as it is read once opened: "%3Ftoken%3D" names a token, "%C3%A9" is a letter. */
+const decoded = (address: string) =>
+  address.replaceAll(/(?:%[\da-f]{2})+/giu, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return " ";
+    }
+  });
+/**
+ * Whether `address` holds a token, as a link that signs in or confirms
+ * something does: opening one acts, and may show what is its owner's alone.
+ * An article has an ID in its address too: a UUID, or one behind its title.
+ * It knows the forms such links mostly have; any other opens, as asked.
+ */
+export const opaqueAddress = (address: string) => {
+  const read = decoded(address).replaceAll(counting, "$<sign>");
+  return (
+    namedToken.test(read) ||
+    partsOf(afterStep.exec(read)?.groups?.behind ?? "").some(
+      (part) => mixedLength(part) >= 8
+    ) ||
+    partsOf(read.replaceAll(uuids, "")).some(
+      (part) => mixedLength(part) >= 20 && !isTitled(part)
+    )
+  );
+};
+
 // Match UUIDs and ticket/account IDs, while letting 4-digit years like AI-2027 pass.
-const identifier =
-  /\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|\b[A-Z]{2}-(?!(?:19|20)\d{2}\b)\d{4,}\b/giu;
+const identifier = new RegExp(
+  String.raw`${uuid}|\b[A-Z]{2}-(?!(?:19|20)\d{2}\b)\d{4,}\b`,
+  "giu"
+);
 
 // Public consumer email providers whose domains do not identify a company.
 const consumerDomains = new Set([

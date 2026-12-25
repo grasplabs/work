@@ -33,6 +33,18 @@ const scope = {
   chat: "chat-one",
   policyRevision: "eu-zdr-approved",
 };
+const standard = {
+  ...configured,
+  DURABLE_OBJECT_JURISDICTION: "none",
+  LINKUP_PROCESSING_POLICY: "standard",
+};
+const openRequest = async (url: string) => {
+  const input = { ...scope, policyRevision: "standard", url };
+  return {
+    ...input,
+    grant: await signWebGrant(env.CAPABILITY_SIGNING_KEY, input),
+  };
+};
 const request = async (
   now = Date.now(),
   queries: string[] = [query],
@@ -553,4 +565,122 @@ describe("web search", () => {
     ).rejects.toThrow(Error);
     expect(http).toHaveBeenCalledTimes(3);
   });
+
+  it("opens one page as text without its pictures and addresses, cut at a fair length, and audits its domain and cost alone", async () => {
+    const http = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({
+        markdown: `![logo](https://x.example/l.png)\n# Prices\n[Business](https://x.example/?q=(a)) is 29 euros. See https://x.example/more now.\n${"a".repeat(30_000)}`,
+        favicon: "https://docs.example.com/favicon.ico",
+      })
+    );
+    const page = await connectWith(standard).webOpen(
+      await openRequest("https://docs.example.com/pricing#top")
+    );
+    expect({ ...page, text: page.text.slice(0, 44) }).toStrictEqual({
+      url: "https://docs.example.com/pricing",
+      host: "docs.example.com",
+      title: "Prices",
+      text: "# Prices\nBusiness is 29 euros. See  now.\naaa",
+      length: 30_041,
+    });
+    expect(page.text).toHaveLength(20_000);
+    expect(http).toHaveBeenCalledExactlyOnceWith(
+      "https://api.linkup.so/v1/fetch",
+      expect.objectContaining({
+        redirect: "manual",
+        body: JSON.stringify({
+          url: "https://docs.example.com/pricing",
+          renderJs: true,
+        }),
+      })
+    );
+    const audit = await events();
+    expect(audit).toMatchObject([
+      {
+        action: "web.open",
+        detail: { chat: scope.chat, count: 1, domain1: "example.com" },
+        cost: { amount: 0.005, currency: "USD" },
+      },
+    ]);
+    expect(JSON.stringify(audit)).not.toContain("pricing");
+  });
+
+  it("opens no page for a search's grant, twice for one grant, at an address that isn't public or under terms that may not cover it", async () => {
+    const http = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(
+        async () => await Promise.resolve(Response.json({ markdown: "Hello" }))
+      );
+    const connect = connectWith({
+      ...standard,
+      WEB_SEARCH_DAILY_MILLIDOLLARS: "50",
+    });
+    const good = await openRequest("https://docs.example.com/");
+    const search = await request();
+    const eu = { ...scope, url: good.url };
+    const pageGrant = await signWebGrant(env.CAPABILITY_SIGNING_KEY, eu);
+    await Promise.all(
+      [
+        connectWith(configured).webOpen({ ...eu, grant: pageGrant }),
+        // Nor does a page's grant search.
+        connectWith(configured).webSearch({ ...search, grant: pageGrant }),
+      ].map(async (asked) => {
+        await expect(asked).rejects.toThrow(Error);
+      })
+    );
+    await Promise.all(
+      [
+        { ...good, grant: search.grant },
+        { ...good, url: "https://docs.example.com/other" },
+        ...(await Promise.all(
+          [
+            "http://docs.example.com/",
+            "https://docs.example.com:8443/",
+            "https://user@docs.example.com/",
+            "https://127.0.0.1/",
+            "https://169.254.169.254/",
+            "https://1.1.1.1/",
+            "https://acme.joingrasp.app/",
+            "https://[::1]/",
+            "https://db.internal/",
+            "https://localhost./",
+          ].map(openRequest)
+        )),
+      ].map(async (invalid) => {
+        await expect(connect.webOpen(invalid)).rejects.toThrow(Error);
+      })
+    );
+    expect(http).not.toHaveBeenCalled();
+    await expect(connect.webOpen(good)).resolves.toMatchObject({
+      title: "docs.example.com",
+      text: "Hello",
+    });
+    await expect(connect.webOpen(good)).rejects.toThrow(Error);
+    expect(http).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a page Linkup refuses", () => new Response(null, { status: 400 }), 0],
+    ["a page without text", () => Response.json({ markdown: " " }), 0.005],
+    [
+      "a page too large to read",
+      () => Response.json({ markdown: "x".repeat(1024 * 1024) }),
+      0.005,
+    ],
+  ] as const)(
+    "says only that it failed for %s",
+    async (_, response, amount) => {
+      vi.spyOn(globalThis, "fetch").mockImplementationOnce(
+        async () => await Promise.resolve(response())
+      );
+      await expect(
+        connectWith(standard).webOpen(
+          await openRequest("https://docs.example.com/")
+        )
+      ).rejects.toThrow(Error);
+      await expect(events()).resolves.toMatchObject([
+        { action: "web.open_failed", detail: { count: 0 }, cost: { amount } },
+      ]);
+    }
+  );
 });

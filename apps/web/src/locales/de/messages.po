@@ -8562,6 +8562,10 @@ msgid "Couldn't load more. Try again"
 msgstr "Weitere konnten nicht geladen werden. Erneut versuchen"
 
 #: src/activity/audit-words.ts
+msgid "Couldn’t open a web page"
+msgstr "Eine Webseite konnte nicht geöffnet werden"
+
+#: src/activity/audit-words.ts
 msgid "Couldn't read a notification an App asked to send"
 msgstr "Eine Benachrichtigung, die eine App senden wollte, war nicht lesbar"
 
@@ -19810,6 +19814,10 @@ msgid "Opened a link from an App's page"
 msgstr "Einen Link von der Seite einer App geöffnet"
 
 #: src/activity/audit-words.ts
+msgid "Opened a web page"
+msgstr "Eine Webseite geöffnet"
+
+#: src/activity/audit-words.ts
 msgid "Opened Grasp to the whole company"
 msgstr "Grasp für das ganze Unternehmen geöffnet"
 
@@ -21413,6 +21421,10 @@ msgstr "Einen Skill gelesen"
 msgid "Read a snapshot of the workspace"
 msgstr "Eine Momentaufnahme des Workspace gelesen"
 
+#: src/chat/thread.tsx
+msgid "Read a web page"
+msgstr "Eine Webseite gelesen"
+
 #: src/connections/descriptions.ts
 msgid "Read and log tracked time"
 msgstr "Erfasste Zeiten lesen und eintragen"
@@ -21643,6 +21655,10 @@ msgstr "Ein Entwurf wird gelesen"
 #: src/chat/thread.tsx
 msgid "Reading a skill"
 msgstr "Ein Skill wird gelesen"
+
+#: src/chat/thread.tsx
+msgid "Reading a web page"
+msgstr "Eine Webseite wird gelesen"
 
 #: src/chat/thread.tsx
 msgid "Reading files, each by itself"
