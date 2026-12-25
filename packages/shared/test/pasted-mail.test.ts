@@ -493,10 +493,18 @@ describe("a line of a pasted message that never ends", () => {
   it.each([
     ["many at-signs after a To", `to ${"a@".repeat(50_000)} x`],
     ["many spaces after an address on a To", `to a@b${" ".repeat(50_000)}x`],
+    ["many dots after an address", `a@${".".repeat(50_000)}x`],
     ["many at-signs in brackets", `On Mon x wrote <${"a@".repeat(50_000)} >:`],
     ["only spaces", `${" ".repeat(100_000)}x`],
     ["many blank lines", `${"\n".repeat(40_000)}x`],
+    ["many carriage returns", `${"\r".repeat(40_000)}x`],
     ["many non-mail header lines", "Date: x\n".repeat(10_000)],
+    ["many separated non-mail header lines", "Date: x\n\n".repeat(10_000)],
+    [
+      "many dividers before non-mail headers",
+      `${"___________\n".repeat(5000)}${"Date: x\n".repeat(5000)}`,
+    ],
+    ["many colon lines", ":\n".repeat(20_000)],
   ])("is read at once: %s", (_, line) => {
     expect(addressIn(`${line}\nBye`)).toBeUndefined();
     expect(holdsMail(`${line}\nBye`)).toBeFalsy();

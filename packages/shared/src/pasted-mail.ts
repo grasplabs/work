@@ -12,7 +12,7 @@ const subjectMax = 80;
 
 /** A mail program's own line for the subject, in the languages Grasp speaks. */
 const subjectLine =
-  /^[^\S\n]*(?:subject|betreff|onderwerp|asunto|objet)[^\S\n]*:[^\S\n]*(?<about>\S.*)$/imu;
+  /^[^\S\r\n\u2028\u2029]*(?:subject|betreff|onderwerp|asunto|objet)[^\S\r\n\u2028\u2029]*:[^\S\r\n\u2028\u2029]*(?<about>\S.*)$/imu;
 
 /** A line of a mail's head, as mail programs print it over a message. */
 const headLine =
@@ -20,7 +20,7 @@ const headLine =
 
 /** When a mail was sent, on a line of its head: a whole date and a time and nothing else counted before them, as "Sent: 20 chairs by 24 December 2026, 10:00" is a customer's own. Within the line, or a text of empty lines takes seconds. */
 export const sentLine =
-  /^[^\S\n]*[*_]{0,2}(?:sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha)[^\S\n]*:[^\d\n]*\d{1,2}(?:[./-]\d{1,2}[./-]|,[^\S\n]?|\.?[^\S\n](?:de[^\S\n])?\p{L}{3,10}\.?,?[^\S\n](?:de[^\S\n])?)20\d{2}[^\d\n]{1,12}\d{1,2}[:.]\d{2}(?::\d{2})?(?!\d)/gimu;
+  /^[^\S\r\n\u2028\u2029]*[*_]{0,2}(?:sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha)[^\S\r\n\u2028\u2029]*:[^\d\r\n\u2028\u2029]*\d{1,2}(?:[./-]\d{1,2}[./-]|,[^\S\r\n\u2028\u2029]?|\.?[^\S\r\n\u2028\u2029](?:de[^\S\r\n\u2028\u2029])?\p{L}{3,10}\.?,?[^\S\r\n\u2028\u2029](?:de[^\S\r\n\u2028\u2029])?)20\d{2}[^\d\r\n\u2028\u2029]{1,12}\d{1,2}[:.]\d{2}(?::\d{2})?(?!\d)/gimu;
 
 /** A line that only divides: what stands under it is an older message. */
 const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
@@ -90,6 +90,20 @@ const linesOf = (text: string): string[] =>
 
 const isQuoted = (line: string): boolean => line.trimStart().startsWith(">");
 
+/** First non-empty line at or after `from`, without slicing `lines`. */
+const nextNonEmpty = (
+  lines: readonly string[],
+  from: number
+): string | undefined => {
+  for (let i = from; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line !== undefined && line.trim() !== "") {
+      return line;
+    }
+  }
+  return undefined;
+};
+
 /**
  * Whether the message under `lines[at]` is introduced there: "On Monday Jo
  * <jo@example.com> wrote:" in any language, which names an address and ends
@@ -103,7 +117,7 @@ const introduces = (lines: readonly string[], at: number): boolean => {
     return false;
   }
   if (line.endsWith(":")) {
-    const under = lines.slice(at + 1).find((each) => each.trim() !== "");
+    const under = nextNonEmpty(lines, at + 1);
     return line.includes("@") || (under !== undefined && isQuoted(under));
   }
   return (
@@ -220,14 +234,42 @@ const begins = (lines: readonly string[], at: number): boolean => {
   );
 };
 
+/** The lines of the head `lines` begin with from `start` (skipping blank/divider lines) and the end index scanned. */
+const headSpanIn = (
+  lines: readonly string[],
+  start = 0
+): { head: string[]; end: number } => {
+  let i = start;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    if (line.trim() !== "" && !divider.test(line)) {
+      break;
+    }
+    i += 1;
+  }
+  const head: string[] = [];
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    if (!headLine.test(line)) {
+      break;
+    }
+    head.push(line);
+    i += 1;
+  }
+  return { head, end: i };
+};
+
 /** The lines of the head `lines` begin with, under what divides it from what was written above. */
-const headIn = (lines: readonly string[]): string[] => {
-  const from = lines.findIndex(
-    (line) => line.trim() !== "" && !divider.test(line)
-  );
-  const under = from === -1 ? [] : lines.slice(from);
-  const end = under.findIndex((line) => !headLine.test(line));
-  return end === -1 ? under : under.slice(0, end);
+const headIn = (lines: readonly string[], start = 0): string[] =>
+  headSpanIn(lines, start).head;
+
+/** Trims trailing sentence punctuation in O(N) without regex backtracking. */
+const trimSentenceEnd = (word: string): string => {
+  let end = word.length;
+  while (end > 0 && ".!?".includes(word[end - 1] ?? "")) {
+    end -= 1;
+  }
+  return word.slice(0, end);
 };
 
 /** Every address in `text`, once. */
@@ -236,14 +278,12 @@ const addressesOf = (text: string): string[] => [
     text
       .split(/[\s<>()[\]",;:]+/u)
       .filter((word) => word.includes("@"))
-      .map((word) => word.replace(/[.!?]+$/u, "").toLowerCase())
+      .map((word) => trimSentenceEnd(word).toLowerCase())
       .filter((word) => recipientEmailSchema.safeParse(word).success)
   ),
 ];
 
-/** Whether `lines` from `at` begin with a real mail head (not a lone `Date:` or `To:` note). */
-const hasMailHead = (lines: readonly string[], at: number): boolean => {
-  const head = headIn(lines.slice(at));
+const isRealMailHead = (head: readonly string[]): boolean => {
   if (head.length === 0) {
     return false;
   }
@@ -253,6 +293,10 @@ const hasMailHead = (lines: readonly string[], at: number): boolean => {
   }
   return head.length >= 2 && head.some((line) => addressesOf(line).length > 0);
 };
+
+/** Whether `lines` from `at` begin with a real mail head (not a lone `Date:` or `To:` note). */
+const hasMailHead = (lines: readonly string[], at: number): boolean =>
+  isRealMailHead(headIn(lines, at));
 
 /** Whether what stands under `lines[at]` is what the words above it answer: nobody pastes a mail to answer as a quote or divider. */
 const answered = (lines: readonly string[], at: number): boolean =>
@@ -350,25 +394,32 @@ const introducesMail = (lines: readonly string[], at: number): boolean => {
   const next = lines[at + 1]?.trim() ?? "";
   const header = line.endsWith(":") ? line : `${line} ${next}`;
   const match = angleAddress.exec(header)?.groups?.address;
-  const under = line.endsWith(":") ? lines.slice(at + 1) : lines.slice(at + 2);
+  if (match === undefined || addressesOf(match).length === 0) {
+    return false;
+  }
   return (
-    match !== undefined &&
-    addressesOf(match).length > 0 &&
-    under.some((each) => each.trim() !== "")
+    nextNonEmpty(lines, line.endsWith(":") ? at + 1 : at + 2) !== undefined
   );
 };
 
 /** Where a mail clearly begins: a mail head block, or a quote introduction naming an address in angle brackets; -1 where none does. */
-const mailAt = (lines: readonly string[]): number =>
-  lines.findIndex(
-    (line, at) =>
-      (((headLine.test(line) &&
-        (at === 0 || !headLine.test(lines[at - 1] ?? ""))) ||
-        divider.test(line)) &&
-        hasMailHead(lines, at)) ||
-      isShown(lines, at) ||
-      introducesMail(lines, at)
-  );
+const mailAt = (lines: readonly string[]): number => {
+  let headCheckedUntil = 0;
+  for (let at = 0; at < lines.length; at += 1) {
+    const line = lines[at] ?? "";
+    if (at >= headCheckedUntil && (headLine.test(line) || divider.test(line))) {
+      const { head, end } = headSpanIn(lines, at);
+      if (isRealMailHead(head)) {
+        return at;
+      }
+      headCheckedUntil = Math.max(headCheckedUntil, end);
+    }
+    if (isShown(lines, at) || introducesMail(lines, at)) {
+      return at;
+    }
+  }
+  return -1;
+};
 
 /** Whether `text` clearly holds a mail. */
 export const holdsMail = (text: string): boolean =>
