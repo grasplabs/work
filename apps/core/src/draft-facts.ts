@@ -370,6 +370,18 @@ const factsOf = (text: string): Fact[] => {
   return facts;
 };
 
+/** What the facts of these kinds come to, each value once. */
+const valuesOf = (
+  kinds: readonly Fact["kind"][],
+  facts: readonly Fact[]
+): number[] => [
+  ...new Set(
+    facts.flatMap(({ kind, value }) =>
+      value !== undefined && kinds.includes(kind) ? [value] : []
+    )
+  ),
+];
+
 /** The numbers people write out, from two on: "one" is an article too, and French writes seventeen to nineteen as two words. */
 const written = new Map(
   [
@@ -441,29 +453,24 @@ const partsIn = (text: string): number[] =>
     words.test(seen(text)) ? [share] : []
   );
 
-const priced = String.raw`(?:${currency}\s?${amount}|${amount}(?:,-)?\s?${currency})`;
-const discount =
-  "discount|korting|rabatt|nachlass|abzug|descuento|rebaja|remise|r[eé]duction";
-const fewer = "less|minder|weniger|menos|moins";
-/** An amount beside a word that takes it off a price, in five languages: "30 euros off", "a discount of 30 euros", "285 euros less 30 euros". Never "less than 30 euros". */
-const comesOff = new RegExp(
-  [
-    String.raw`${priced}(?:\s\p{L}+)?\s(?:off|eraf|aftrekken|abziehen)(?![\p{L}-])`,
-    String.raw`${priced}(?:\s(?:(?:\p{L}+\s)?(?:${discount})|(?:de\s)?(?:${fewer})))(?![\p{L}-]|:?\s?(?:${currency}|\d))`,
-    String.raw`(?<!\p{L})(?:(?:${discount})(?:\s(?:of|van|von|de))?|off|minus|deduct|${fewer}):?\s${priced}`,
-  ].join("|"),
-  "giu"
-);
-/** Refuses or asks what its sentence says, and is no "No, 30 euros off". */
+/** Says that an amount comes off a price, in five languages, and is no "less than 30 euros". */
+const comesOff =
+  /(?<!\p{L})(?:off|less(?! than)|minus|discount|deduct|korting|minder(?! dan)|eraf|aftrekken|rabatt|nachlass|weniger(?! als)|abziehen|abzug|descuento|menos(?! de)|rebaja|remise|réduction|moins(?! de))(?!\p{L})/iu;
+/** Refuses what is said with it, and is no "invoice no. 12". */
 const refuses =
-  /\?|(?<!\p{L})(?:no(?!,)|not|\p{L}+n['’]t|never|without|niet|nooit|geen|zonder|nicht|nie|kein\p{L}{0,2}|ohne|nunca|sin|ningún|pas|jamais|sans|aucune?)(?!\p{L})/iu;
-/** What a reviewer takes off in `remark`: "add 30 euros", "no 30 euros off" and "it is 255, not 285" take off nothing. */
-const takenOffIn = (remark: string): Fact[] =>
+  /(?<!\p{L})(?:no(?!\.)|(?:can)?not|\p{L}+n['’]t|never|without|niet|nooit|geen|zonder|nicht|nie|kein\p{L}{0,2}|ohne|nunca|sin|ning(?:ún|una)|tampoco|pas|jamais|sans|aucune?)(?!\p{L})/iu;
+/** What a reviewer takes off in each part of `remark`, the lower amount of "285 euros less 30": "add 30 euros", "no 30 euros off" and "30 euros off?" take off nothing. */
+const takenOffIn = (remark: string): number[] =>
   seen(remark)
     .split(/(?<=[.!?;])\s+|\n+/u)
-    .filter((sentence) => !refuses.test(sentence))
-    .flatMap((sentence) => sentence.match(comesOff) ?? [])
-    .flatMap(factsOf);
+    .filter((sentence) => !sentence.includes("?"))
+    .flatMap((sentence) => sentence.split(/,\s+/u))
+    .filter((part) => comesOff.test(part) && !refuses.test(part))
+    .flatMap((part) =>
+      valuesOf(["money"], factsOf(part))
+        .toSorted((one, other) => one - other)
+        .slice(0, 1)
+    );
 
 const inCents = (values: number[]) =>
   new Set(values.map((value) => Math.round(value * 100)));
@@ -700,18 +707,6 @@ export interface Given {
   exact?: boolean;
 }
 
-/** What the facts of these kinds come to, each value once. */
-const valuesOf = (
-  kinds: readonly Fact["kind"][],
-  facts: readonly Fact[]
-): number[] => [
-  ...new Set(
-    facts.flatMap(({ kind, value }) =>
-      value !== undefined && kinds.includes(kind) ? [value] : []
-    )
-  ),
-];
-
 /**
  * What a reply may not take from the mail or an app alone: where to pay or
  * click, and what comes off. A date, an amount or a number of the customer's
@@ -765,7 +760,7 @@ export const unfoundedIn = (
       ]),
     ].filter((count) => Number.isInteger(count) && count > 1 && count <= 100),
     all: valuesOf(["money"], given),
-    off: valuesOf(["money"], remarks.flatMap(takenOffIn)),
+    off: remarks.flatMap(takenOffIn),
   };
   // The days on which a term of the company's ends, from today or a day of the
   // company's that the reply names: "within 30 days, so by 11 February", and
@@ -813,7 +808,8 @@ export const unfoundedIn = (
       (from) =>
         (day === undefined ||
           // From 31 January a month ends on the last of February.
-          day === Math.min(from.day ?? 0, daysOf(ofYear, year))) &&
+          (from.day !== undefined &&
+            day === Math.min(from.day, daysOf(ofYear, year)))) &&
         ourTerms.has(
           termKey(
             (Number(year) - Number(from.year)) * 12 + ofYear - from.month,

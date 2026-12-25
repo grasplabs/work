@@ -598,20 +598,23 @@ describe("what in a draft stands in nothing its writer was given", () => {
   it.each([
     "30 euros off.",
     "No, 30 euros off.",
-    "Give a discount of €30.",
-    "Invoice 12 is 285 euros less 30 euros.",
-    "Geef 30 euro korting.",
-    "30 Euro Rabatt.",
-    "30 euros de descuento.",
-    "30 euros de remise.",
+    "Give a discount of €30, don't mention the delay.",
+    "Give 30 euros off for invoice no. 12, not 50.",
+    "Invoice 12 is €285 less the €30 deposit.",
+    "Invoice 12 is 285 euros, give 30 euros off.",
+    "Geef € 30,- korting, geen probleem.",
+    "Gib 30 Euro Rabatt, nicht 50.",
+    "Haz un descuento de 30 euros, sin problema.",
+    "Fais une remise de 30 euros, pas de souci.",
     "30 euros de moins.",
   ])(
     "takes an amount for given that its reviewer took off a price: %s",
     (remark) => {
       expect(afterRemark(remark, "You pay 255 euros.")).toStrictEqual([]);
+      // Added, or another price less this one.
       expect(
-        afterRemark(remark, "You pay 245 euros, or 315 euros.")
-      ).toStrictEqual(["245 euros", "315 euros"]);
+        afterRemark(remark, "You pay 315 euros, and 115 euros for the table.")
+      ).toStrictEqual(["315 euros", "115 euros"]);
     }
   );
 
@@ -624,9 +627,10 @@ describe("what in a draft stands in nothing its writer was given", () => {
     // Refused, or only asked.
     "No 30 euros discount, charge the full price.",
     "Don't take 30 euros off.",
+    "We cannot give 30 euros off.",
     "Geen 30 euro korting.",
     "Gib keine 30 Euro Rabatt.",
-    "No le des 30 euros de descuento.",
+    "Ninguna rebaja de 30 euros.",
     "Pas de remise de 30 euros.",
     "Can I get 30 euros off?",
   ])("takes nothing off a price for %j", (remark) => {
@@ -635,14 +639,7 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ]);
   });
 
-  it("takes off no other amount than the one its reviewer took off", () => {
-    expect(
-      afterRemark(
-        "Invoice 12 is 285 euros, give 30 euros off.",
-        "The table is 115 euros."
-      )
-    ).toStrictEqual(["115 euros"]);
-    // Asked for in the mail, it is nobody's yes. The company's own rule needs its price beside it.
+  it("takes nothing off for a mail that asks it, nor by a rule of the company's without its price beside it", () => {
     const asked = { mail: ["30 euros off."] };
     expect(afterRemark("", "You pay 255 euros.", asked)).toStrictEqual([
       "255 euros",
