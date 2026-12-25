@@ -16,6 +16,7 @@ import {
   recallAs,
   workBrain,
 } from "../src/brain/index.ts";
+import { connectStartsOver } from "./brain-sync-libraries-world.ts";
 import {
   budget,
   connectDrive,
@@ -1812,12 +1813,9 @@ describe("a person's own Google Drive in the Brain", () => {
       await syncDrives();
       const kept = await itemsOf(connectionId);
 
-      await env.CONNECT.syncBrainSources({
-        connections: [],
-        syncs: [],
-        dropped: [],
-      });
-      // The old file deleted from the Drive after it was last read, and the owner's own one edited.
+      await connectStartsOver();
+      // The old file deleted from the Drive after it was last read, and
+      // the owner's own one edited.
       await driveHolds(subject, {
         start: "61",
         owned: [files.kept, { ...files.mine, version: "2" }],

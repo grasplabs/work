@@ -148,8 +148,7 @@ import type { SourceReaders, SourceRef } from "./index.ts";
 //   a closed connection, so nothing added after the close escapes.
 // - Cost: one run spends at most a stated share of the platform's
 //   subrequest limit (`syncCallsPerTick`), each call charged before it is
-//   made; sources take turns by when they are due, and one that fails or
-//   is throttled waits while the others go on.
+//   made.
 // - The audit log gets counts per page and connection, never an item's
 //   ID, title or readers.
 
@@ -168,10 +167,7 @@ export const syncCallsPerTick = brainCallsPerTick;
  */
 const leaseMs = clockLeaseMs;
 
-/**
- * When a source with nothing more, or one that failed, is read again: at
- * the clock's next run, its period.
- */
+/** The period of the clock's runs. */
 const pollMs = clockPeriods.minute;
 
 /** A page of keys erased at once after a disconnect, or at a listing's end. */
