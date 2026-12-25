@@ -1123,7 +1123,7 @@ const beforeTrailingGmailPrelude = (
 
 /** A single short colleague request with an informal greeting and no customer facts ("Hey Ada, can you answer this one?"). */
 const pureGreetingAsk =
-  /^\s*(?:hi|hello|hey|hallo|hoi|dag|salut|bonjour|hola)(?:\s+\p{L}[\p{L}'-]{0,30}){0,2}\s*[,:!]\s*(?:(?:can|could|would|will)\s+you\s+|(?:kun|kan|wil)\s+je\s+|kannst\s+du\s+|puedes\s+|peux-tu\s+)?(?:(?:answer|reply to|respond to|write back to|beantwoord(?:en)?|reageer\s+op|(?:be)?antworte(?:n)?|(?:responde|contesta)(?:r)?(?:\s+a)?|r[eé]pond(?:s|re)(?:\s+[àa])?)\s+(?:this(?:\s+(?:one|mail|e-?mail))?|it|that(?:\s+(?:one|mail|e-?mail))?|below|(?:deze|dit|die|het)(?:\s+(?:mail|e-?mail|bericht))?|(?:das|dies(?:e[snmr]?)?|es)(?:\s+(?:mail|e-?mail|nachricht))?|(?:est[aeo]|eso)(?:\s+(?:mail|e-?mail|correo))?|(?:ce(?:ci|tte|t|la)?|ça)(?:\s+(?:mail|e-?mail|message))?)|(?:deze|dit|die|het)\s+beantwoorden|(?:das|dies(?:e[snmr]?)?|es)\s+beantworten)(?:\s+(?:please|graag|bitte|por\s+favor|s'il\s+te\s+pla[îi]t))?[?.!:]*\s*$/iu;
+  /^\s*(?:hi|hello|hey|hallo|hoi|dag|salut|bonjour|hola)(?:\s+\p{L}[\p{L}'-]{0,30}){0,2}\s*[,:!]\s*(?:(?:can|could|would|will)\s+you\s+|(?:kun|kan|wil)\s+je\s+|kannst\s+du\s+|puedes\s+|peux-tu\s+)?(?:(?:answer|reply to|respond to|write back to|beantwoord(?:en)?|reageer\s+op|(?:be)?antworte(?:n)?|(?:responde|contesta)(?:r)?(?:\s+a)?|r[eé]pond(?:s|re)(?:\s+[àa])?)\s+(?:this(?:\s+(?:one|mail|e-?mail))?|it|that(?:\s+(?:one|mail|e-?mail))?|below|(?:deze|dit|die|het)(?:\s+(?:mail|e-?mail|bericht))?|(?:das|dies(?:e[snmr]?)?|es)(?:\s+(?:mail|e-?mail|nachricht))?|(?:est[aeo]|eso)(?:\s+(?:mail|e-?mail|correo))?|cel(?:ui|le)-ci|(?:ce(?:ci|tte|t|la)?|ça)(?:\s+(?:mail|e-?mail|message))?)|(?:deze|dit|die|het)\s+beantwoorden|(?:das|dies(?:e[snmr]?)?|es)\s+beantworten)(?:\s+(?:please|graag|bitte|por\s+favor|s'il\s+te\s+pla[îi]t))?\s*[?.!:]*\s*$/iu;
 
 const isPureGreetingAsk = (line: string): boolean =>
   line.length <= 120 &&
@@ -1198,6 +1198,8 @@ interface ThreadCheck {
   lines: readonly string[];
   first: Head;
   isHeaded: boolean;
+  /** `isAllQuoted`. */
+  isOneQuote: boolean;
   isReply: boolean;
   isForward: boolean;
   isInternalAddress: OwnReach["isInternalAddress"];
@@ -1270,7 +1272,7 @@ const matchesThread = (
   customers: readonly Who[],
   ctx: ThreadCheck
 ): boolean => {
-  const { first, isHeaded, isOurs } = ctx;
+  const { first, isHeaded, isOneQuote, isOurs } = ctx;
   if (head.replyTo !== undefined && !has(customers, head.replyTo)) {
     return false;
   }
@@ -1291,7 +1293,10 @@ const matchesThread = (
   }
   const all = participantsOf(first);
   const headRecipients = [...head.to, ...head.cc];
-  const fromMatches = has(all, head.from) || isOurs(head.from);
+  const fromMatches =
+    has(all, head.from) ||
+    isOurs(head.from) ||
+    (isOneQuote && has(customers, head.from));
   const toMatches =
     headRecipients.length === 0 ||
     headRecipients.some(
@@ -1301,7 +1306,8 @@ const matchesThread = (
     fromMatches &&
     toMatches &&
     (customers.length === 0 ||
-      participants.some((each) => has(customers, each)))
+      participants.some((each) => has(customers, each)) ||
+      (isOneQuote && isOurs(head.from)))
   );
 };
 
@@ -1367,12 +1373,28 @@ const canAdoptQuoted = (
   first: Head,
   head: Head,
   customers: readonly Who[],
-  isOurs: OwnReach["isOurs"]
+  { isOneQuote, isOurs }: ThreadCheck
 ): boolean =>
   first.quoted === true &&
   customers.length === 0 &&
   isOurs(first.from) &&
-  isSame(first.from, head.from);
+  (isOneQuote || isSame(first.from, head.from));
+
+/**
+ * Whether all under the "On Monday Ann wrote:" of ours that `first` is stands
+ * in the marks of one mail program: nobody pasted another mail under it, so an
+ * older one in it is held against whoever wrote above it, or before us.
+ */
+const isAllQuoted = (
+  lines: readonly string[],
+  first: Head,
+  isOurs: OwnReach["isOurs"]
+): boolean =>
+  first.quoted === true &&
+  isOurs(first.from) &&
+  lines
+    .slice(first.at + ((lines[first.at] ?? "").trimEnd().endsWith(":") ? 1 : 2))
+    .every((line) => line.trim() === "" || isQuoted(line));
 
 const initialCustomersOf = (
   lines: readonly string[],
@@ -1434,6 +1456,7 @@ export const holdsOtherMail = (
     lines,
     first,
     isHeaded,
+    isOneQuote: !isHeaded && isAllQuoted(lines, first, isOurs),
     isReply,
     isForward,
     isInternalAddress,
@@ -1444,7 +1467,7 @@ export const holdsOtherMail = (
     if (hasSubjectMismatch(head, ctx)) {
       return true;
     }
-    if (canAdoptQuoted(first, head, customers, isOurs)) {
+    if (canAdoptQuoted(first, head, customers, ctx)) {
       customers = customersOf(head, isOurs, false);
       prev = head;
       continue;

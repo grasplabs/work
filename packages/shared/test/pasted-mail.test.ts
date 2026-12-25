@@ -391,6 +391,14 @@ describe("another mail beside the one to answer", () => {
       `The red one.\n\n${noa}\n\nOn Mon, 21 Dec 2026 at 09:14, Ann <ann@acme.example> wrote:\n> Which one?`,
     ],
     [
+      "a longer talk without a head, from Gmail",
+      `The red one.\n\nNoa\n\nOn Mon, Dec 21, 2026 at 8:02 AM Ann <ann@acme.example> wrote:\n\n> Which one?\n>\n> On Sun, Dec 20, 2026 at 7:01 PM ${noa} wrote:\n>\n>> It broke.`,
+    ],
+    [
+      "a longer talk without a head, signed with an address, back to ours",
+      `The red one.\n\n${noa}\n\nOn Mon, Dec 21, 2026 at 8:02 AM Ann <ann@acme.example>\nwrote:\n\n> Which one?\n>\n> On Sun, Dec 20, 2026 at 7:01 PM ${noa} wrote:\n>\n>> It broke.\n>>\n>> On Sat, Dec 19, 2026 at 10:00 AM Ann <ann@acme.example> wrote:\n>>\n>>> It's on its way.`,
+    ],
+    [
       "a customer's colleague who takes over on the same reply thread",
       `${outlook("Eva <eva@buyer.example>", sales, "RE: Broken chair", "I take over from Noa. Any news?")}\n\n${broken}`,
     ],
@@ -562,6 +570,18 @@ describe("another mail beside the one to answer", () => {
     [
       "an ordinary signed reply over our quoted Gmail line followed by another customer's mail",
       `The red one.\n\n${noa}\n\nOn Mon, 21 Dec 2026 at 09:14, Ann <ann@acme.example> wrote:\n> Which one?\n\n${outlook(tom, sales, "Invoice 2231", "Can I pay later?")}`,
+    ],
+    [
+      "words signed by one over ours, and another's in the same marks",
+      `The red one.\n\n${noa}\n\nOn 21 Dec 2026, at 08:02, Ann <ann@acme.example> wrote:\n\n> Which one?\n>\n> On 20 Dec 2026, at 19:01, ${tom} wrote:\n>\n>> Can I pay later?`,
+    ],
+    [
+      "two answers without a head, each over ours",
+      `The red one.\n\n${noa}\n\nOn 21 Dec 2026, at 08:02, Ann <ann@acme.example> wrote:\n> Which one?\n\nCan I pay later?\n\nTom\n\nOn 20 Dec 2026, at 19:01, Ann <ann@acme.example> wrote:\n> Here is invoice 2231.`,
+    ],
+    [
+      "words without a head over ours, and another's older mail out of its marks",
+      `The red one.\n\nNoa\n\nOn 21 Dec 2026, at 08:02, Ann <ann@acme.example> wrote:\n> Which one?\n\nOn 19 Dec 2026, at 10:00, ${tom} wrote:\n> Can I pay later?`,
     ],
     [
       "two different Gmail users replying on the same subject",
@@ -819,6 +839,7 @@ describe("another mail beside the one to answer", () => {
         "Hoi Ada, beantwoord deze:",
         "Hallo Ada, beantworte das:",
         "Bonjour Ada, réponds à ceci:",
+        "Bonjour Ada, réponds à celui-ci :",
         "Hola Ada, responde a esto:",
       ].map((note) =>
         holdsOtherMail(`${note}\n\n${broken}`, ["ann@acme.example"])
@@ -834,7 +855,7 @@ describe("another mail beside the one to answer", () => {
       noteOverGmailForward: false,
       noteOverAppleForward: false,
       greetingAndQuestion: false,
-      greetingAndColon: [false, false, false, false, false],
+      greetingAndColon: [false, false, false, false, false, false],
       noteDirectlyOverGmail: false,
     });
   });
