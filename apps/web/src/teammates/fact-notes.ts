@@ -28,6 +28,20 @@ export const useFactNotes = (
       t`Only someone outside your company says this: ${items}. Is it right?`
     );
   }
+  const prices = shownFor("price");
+  if (prices.length > 0) {
+    const items = firstFew(prices);
+    notes.push(
+      t`No price list says this: ${items}. Is it the price for this customer?`
+    );
+  }
+  const customers = shownFor("customer");
+  if (customers.length > 0) {
+    const items = firstFew(customers);
+    notes.push(
+      t`A price in this quote is meant for ${items}. Is this mail really from them?`
+    );
+  }
   for (const sentence of shownFor("done")) {
     notes.push(
       t`It says “${sentence}”. ${name} only writes, so did that really happen?`

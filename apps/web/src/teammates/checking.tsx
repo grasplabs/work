@@ -27,7 +27,7 @@ import { Going } from "./going.tsx";
 import { ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import type { Look } from "./look.ts";
-import { NoMailbox, Send, useMailing } from "./mailing.tsx";
+import { NoMailbox, Send, useMailing, useWhom } from "./mailing.tsx";
 import type { Mailing } from "./mailing.tsx";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import type { Message } from "./message.ts";
@@ -105,6 +105,8 @@ export interface Checked {
   card: DraftCard;
   writer: Writer;
   you: string;
+  /** In its chat, the person asked something that isn't answered yet and may change it: Send waits, or the old text goes. */
+  asked?: boolean;
   put: (card: DraftCard) => void;
   /** It was finished or dismissed here, or an undo brought it back. */
   onSettled: (card: DraftCard) => void;
@@ -198,6 +200,17 @@ const usePriceNotes = (card: DraftCard, name: string): string[] => {
 const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
   missing !== null && body !== null && actions.includes("redraft");
 
+/**
+ * What a Soul asks comes before sending what it wrote without it, until
+ * someone copied that or put it right in the reply. What a quote's total
+ * waits for comes before both.
+ */
+const asksFirst = (card: DraftCard, text: string): boolean =>
+  canAnswer(card) &&
+  card.copied === null &&
+  text === card.body &&
+  priceTrouble(card) === undefined;
+
 /** What it was written without, unless that is asked (`canAnswer`). */
 const useLacks = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
@@ -254,6 +267,11 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   if (reasons.includes("changed")) {
     notes.push(t`Something changed since this was written. Redraft it first.`);
   }
+  if (reasons.includes("playbook")) {
+    notes.push(
+      t`How ${name} works changed since this was written. Redraft it first.`
+    );
+  }
   // Of a quote's prices, what is in doubt is said above.
   if (reasons.includes("conflict") && failure !== "prices") {
     notes.push(doubts.conflict);
@@ -273,8 +291,8 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   }
   for (const { asked, item, quantity } of lines) {
     // Never broken apart at the end of a line.
-    const times = `×\u00A0${quantity}`;
-    notes.push(t`Read “${asked}” as ${item} ${times}`);
+    const times = quantity === null ? "" : `×\u00A0${quantity}`;
+    notes.push(t`Read “${asked}” as ${item} ${times}`.trim());
   }
   return [...new Set(notes)];
 };
@@ -344,9 +362,13 @@ const Change = ({
 const useHeld = (
   { actions, reasons, noReplyReason }: DraftCard,
   text: string,
-  { name, paused }: Writer
+  { name, paused }: Writer,
+  asked: boolean
 ): string | undefined => {
   const { t } = useLingui();
+  if (asked) {
+    return t`Wait for the answer to your last message. It may change this reply.`;
+  }
   if (actions.includes("copyDraft")) {
     return text.trim() === "" ? t`There is no text to copy.` : undefined;
   }
@@ -374,6 +396,7 @@ const useChecking = ({
   card,
   writer,
   you,
+  asked: waiting,
   put,
   onSettled,
   onPressed,
@@ -382,7 +405,8 @@ const useChecking = ({
   const { ask, busy, failed, say, taken } = useAsk();
   const [kept, setKept] = useKept<Words>(wordsIn(card));
   const [, setAside] = useKept<Words>(settledWords(card));
-  const { teammateId, generation, draftId, revision, body, block, to } = card;
+  const { teammateId, generation, draftId, revision, body, block } = card;
+  const { to, sayTo } = useWhom(card);
   const written = messageIn(card);
   const { fixed } = written;
   const [copied, setCopied] = useKept<Copied>(copiedOf(card));
@@ -408,7 +432,7 @@ const useChecking = ({
     (card.edit !== undefined && card.edit.copied !== true)
       ? { subject, text, revision, to }
       : undefined;
-  const held = useHeld(card, text, writer);
+  const held = useHeld(card, text, writer, waiting === true);
   const wasCopied =
     copied?.revision === revision &&
     copied.text === text &&
@@ -555,7 +579,7 @@ const useChecking = ({
               seenCopy: card.copied?.at ?? null,
               connectionId,
               from,
-              to,
+              to: to.trim(),
               subject,
               text: wholeOf({ text, fixed }),
               signature,
@@ -659,6 +683,8 @@ const useChecking = ({
     unask: () => {
       setAsks(undefined);
     },
+    to,
+    sayTo,
     send,
     /** On its way to core. */
     sending,
@@ -882,30 +908,35 @@ const Finish = ({
 
 /** Has it written again: at once where there is nothing to say about it, else asked what should change. */
 const Again = ({
-  card: { failure, body },
-  doing: { busy, redraft },
+  card,
+  doing: { busy, redraft, text },
   onChange,
 }: {
   card: DraftCard;
   doing: Doing;
   onChange: () => void;
-}) => (
-  <Button
-    disabled={busy}
-    focusableWhenDisabled
-    onClick={() => {
-      if (failure === "writing" || body === null) {
-        void redraft({});
-      } else {
-        onChange();
-      }
-    }}
-    size="sm"
-    variant={failure === "writing" ? "default" : "ghost"}
-  >
-    {failure === "writing" ? <Trans>Try again</Trans> : <Trans>Redraft</Trans>}
-  </Button>
-);
+}) => {
+  const failed = card.failure === "writing";
+  // Nothing else can be done with it before; what somebody copied isn't replaced unasked.
+  const first = failed || (card.copied === null && isOutdated(card));
+  return (
+    <Button
+      disabled={busy}
+      focusableWhenDisabled
+      onClick={() => {
+        if (first || card.body === null) {
+          void redraft({});
+        } else {
+          onChange();
+        }
+      }}
+      size="sm"
+      variant={first && !asksFirst(card, text) ? "default" : "ghost"}
+    >
+      {failed ? <Trans>Try again</Trans> : <Trans>Redraft</Trans>}
+    </Button>
+  );
+};
 
 /** Puts it away unused: in words where there is room for them, by its mark on a phone. */
 const Dismiss = ({ doing: { busy, settle } }: { doing: Doing }) => {
@@ -1075,7 +1106,7 @@ const Answers = ({
   mailing: Mailing | undefined;
 }) => {
   const { actions, body, copied } = card;
-  const { busy, held, wasCopied, copy, restore, ask } = doing;
+  const { busy, held, wasCopied, copy, restore, ask, text } = doing;
   const finishes = copied !== null && actions.includes("finishDraft");
   const used = isUsed(card, you, doing);
   const redrafts = actions.includes("redraft");
@@ -1083,12 +1114,13 @@ const Answers = ({
   // Written again as it was asked, it would be no clearer.
   const pricesFirst = trouble !== undefined;
   const usedFirst = finishes && used;
+  const waits = usedFirst || asksFirst(card, text);
   return (
     <div {...stylex.props(layout.foot, styles.foot)}>
       <div {...stylex.props(styles.does)}>
         {usedFirst ? <Finish doing={doing} /> : null}
         {mailing === undefined ? null : (
-          <Send doing={doing} mailing={mailing} quiet={usedFirst} />
+          <Send doing={doing} mailing={mailing} quiet={waits} />
         )}
         {trouble === undefined ? null : (
           <ForTotal
@@ -1108,7 +1140,10 @@ const Answers = ({
               }}
               size="sm"
               variant={
-                usedFirst || pricesFirst || mailing !== undefined
+                waits ||
+                pricesFirst ||
+                mailing !== undefined ||
+                isOutdated(card)
                   ? "outline"
                   : "default"
               }
@@ -1215,7 +1250,7 @@ export const Checking = (checked: Checked) => {
     checked;
   const { t } = useLingui();
   const doing = useChecking(checked);
-  const boxes = useMailing(card, doing);
+  const boxes = useMailing(card, doing, checked.asked === true);
   const { mailing } = boxes;
   const { busy, subject, text, fixed, asks, ask, unask } = doing;
   // Taken back, or refused: on from the line that said it was on its way.
@@ -1248,6 +1283,7 @@ export const Checking = (checked: Checked) => {
         <OpenQuestions
           busy={busy}
           draftId={card.draftId}
+          first={asks === undefined && asksFirst(card, text)}
           name={name}
           onAnswer={async (instruction) => await doing.redraft({ instruction })}
           questions={questionsIn(card.missing)}
@@ -1273,9 +1309,13 @@ export const Checking = (checked: Checked) => {
                 onSubject={(next) => {
                   doing.write({ subject: next, text });
                 }}
+                onTo={(next) => {
+                  doing.sayTo(next);
+                }}
                 readOnly={readOnly}
                 reading={mailing.reading}
                 subject={subject}
+                to={card.to === null ? (doing.to ?? "") : undefined}
               />
             )}
             <ReplyField

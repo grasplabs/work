@@ -13,7 +13,7 @@ import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -238,12 +238,16 @@ export const Desk = ({
   if (unnamed !== undefined && unnamed !== inView) {
     setInView(unnamed);
   }
+  // Only once the router is done opening the page: a page opened again shows
+  // what was read last, and a new address before that calls off the read
+  // behind it.
+  const arrived = useRouterState({ select: ({ status }) => status === "idle" });
   const nameIt = useEffectEvent(go);
   useEffect(() => {
-    if (unnamed !== undefined) {
+    if (arrived && unnamed !== undefined) {
       nameIt(unnamed);
     }
-  }, [unnamed]);
+  }, [arrived, unnamed]);
   // oxlint-disable-next-line react/hook-use-state -- as it was opened, never told anew
   const [opened] = useState(draft);
   const empty =

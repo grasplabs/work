@@ -1374,6 +1374,10 @@ msgstr "{more, plural, one {# autre} other {# autres}}"
 msgid "{more, plural, one {and # more} other {and # more}}"
 msgstr "{more, plural, one {et # autre} other {et # autres}}"
 
+#: src/chat/reply-card.tsx
+msgid "{more, plural, one {Reading {names} and # more} other {Reading {names} and # more}}"
+msgstr "{more, plural, one {Lecture de {names} et # autre} other {Lecture de {names} et # autres}}"
+
 #: src/workflows/run-result.tsx
 msgid "{more, plural, one {Show # more item} other {Show # more items}}"
 msgstr "{more, plural, one {Afficher # élément de plus} other {Afficher # éléments de plus}}"
@@ -1954,6 +1958,7 @@ msgstr "{owner} peut répondre"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} ajoute les créneaux"
 
+#: src/chat/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
 msgstr "{ownerName} vérifiera."
@@ -2887,6 +2892,10 @@ msgctxt "what a workflow input takes"
 msgid "A person or team, optional"
 msgstr "Une personne ou une équipe, facultatif"
 
+#: src/teammates/fact-notes.ts
+msgid "A price in this quote is meant for {items}. Is this mail really from them?"
+msgstr "Un prix de ce devis est prévu pour {items}. Cet e-mail vient-il vraiment de ce client ?"
+
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
 msgstr "Un lien privé, rien que pour vous, par e-mail."
@@ -3636,6 +3645,7 @@ msgid "Add someone"
 msgstr "Ajouter quelqu’un"
 
 #: src/home/home-mail-body.tsx
+#: src/teammates/mailing.tsx
 msgid "Add someone to send it to first."
 msgstr "Ajoutez d’abord un destinataire."
 
@@ -10665,6 +10675,7 @@ msgstr "Saisissez un nom de 100 caractères au plus sur une ligne, avec au moins
 
 #: src/chat/draft-people.tsx
 #: src/error-words.ts
+#: src/teammates/mailing.tsx
 msgid "Enter a valid email address."
 msgstr "Saisissez une adresse e-mail valide."
 
@@ -11901,6 +11912,10 @@ msgstr "Termine l’exécution"
 msgid "First attachment"
 msgstr "Première pièce jointe"
 
+#: src/teammates/soul-page.tsx
+msgid "First chat"
+msgstr "Premier chat"
+
 #: src/brain/interviews.tsx
 msgid "First day"
 msgstr "Premier jour"
@@ -12622,6 +12637,10 @@ msgstr "Bonjour"
 #: src/chat/chat-start.tsx
 msgid "Good morning, {name}"
 msgstr "Bonjour, {name}"
+
+#: src/teammates/soul-page.tsx
+msgid "Good to know"
+msgstr "Bon à savoir"
 
 #: src/onboarding/leads-step.tsx
 msgid "Good, I’ll start with the leads you selected."
@@ -13629,10 +13648,17 @@ msgstr "Bonjour {name}, avez-vous quelques minutes\n"
 msgid "Hi everyone,"
 msgstr "Bonjour à tous,"
 
-#: src/chat/chat-body.tsx
-#: src/teammates/creator.tsx
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. {does}"
+msgstr "Bonjour, je suis {name}. {does}"
+
+#: src/chat/soul-start.ts
 msgid "Hi, I’m {name}. What can I help you with?"
 msgstr "Bonjour, je suis {name}. Comment puis-je vous aider ?"
+
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. What I do: {does}"
+msgstr "Bonjour, je suis {name}. Ce que je fais : {does}"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
@@ -13781,6 +13807,10 @@ msgstr "Comment {about} est comparé"
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "Comment {name} travaille"
+
+#: src/teammates/checking.tsx
+msgid "How {name} works changed since this was written. Redraft it first."
+msgstr "La façon dont {name} travaille a changé depuis la rédaction. Faites-le d’abord rédiger à nouveau."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
@@ -17893,6 +17923,10 @@ msgstr "Aucune page pour l'instant"
 msgid "No price found for: {items}"
 msgstr "Aucun prix trouvé pour : {items}"
 
+#: src/teammates/fact-notes.ts
+msgid "No price list says this: {items}. Is it the price for this customer?"
+msgstr "Aucune liste de prix ne le dit : {items}. Est-ce le prix pour ce client ?"
+
 #: src/teammates/checking.tsx
 msgid "No prices could be read from {files}."
 msgstr "Aucun prix n’a pu être lu dans {files}."
@@ -19581,6 +19615,10 @@ msgstr "Ouvrir la conversation de {name}"
 #: src/chat/soul-bar.tsx
 msgid "Open {name}’s page"
 msgstr "Ouvrir la page de {name}"
+
+#: src/chat/answer-steps.tsx
+msgid "Open {soul}'s chat"
+msgstr "Ouvrir la discussion de {soul}"
 
 #: src/teammates/soul-page.tsx
 msgid "Open {subject}"
@@ -21640,6 +21678,10 @@ msgstr "Lecture de {file}"
 msgid "Reading {name}"
 msgstr "Lecture de {name}"
 
+#: src/chat/reply-card.tsx
+msgid "Reading {names}"
+msgstr "Lecture de {names}"
+
 #: src/chat/thread.tsx
 msgid "Reading {path}"
 msgstr "Lecture de {path}"
@@ -22485,6 +22527,7 @@ msgctxt "a sample answer in a test"
 msgid "Reply received"
 msgstr "Réponse reçue"
 
+#: src/chat/reply-draft.tsx
 #: src/teammates/on-its-way.tsx
 #: src/teammates/work.tsx
 msgid "Reply to {whom}"
@@ -24970,6 +25013,10 @@ msgstr "Afficher moins"
 #: src/home/home-preferences-dialog.tsx
 msgid "Show me"
 msgstr "Me montrer"
+
+#: src/chat/chat-body.tsx
+msgid "Show me what you’d write to my last three mails that are for you"
+msgstr "Montrez-moi ce que vous écririez à mes trois derniers e-mails qui sont pour vous"
 
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
@@ -30450,6 +30497,7 @@ msgstr "Au"
 #: src/home/home-held-write-body.tsx
 #: src/home/home-mail-envelope.tsx
 #: src/teammates/composer.tsx
+#: src/teammates/send-lines.tsx
 #: src/workflows/step-inspector.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -31948,6 +31996,11 @@ msgstr "Attendre des réponses par e-mail"
 msgid "Wait for something to happen"
 msgstr "Attendre que quelque chose se produise"
 
+#: src/teammates/checking.tsx
+#: src/teammates/mailing.tsx
+msgid "Wait for the answer to your last message. It may change this reply."
+msgstr "Attendez la réponse à votre dernier message. Ce brouillon peut encore changer."
+
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Attendez la fin de la vérification que vous êtes une personne."
@@ -33033,6 +33086,11 @@ msgctxt "a workflow step"
 msgid "When"
 msgstr "Quand"
 
+#. A skill of a Soul's own, by the request it is for, in its owner's words: When an order is late.
+#: src/teammates/soul-page.tsx
+msgid "When {when}"
+msgstr "Quand {when}"
+
 #: src/workflows/trigger-description.ts
 msgid "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
 msgstr "Quand {where, select, named {{account}} asker {le compte personnel appartenant à {person}} someone {le compte personnel de quelqu’un} disconnected {une connexion qui a été déconnectée} other {une connexion}} signale un événement"
@@ -33965,6 +34023,11 @@ msgstr "Écrit une étape de code"
 msgid "Writing it down"
 msgstr "Transcription en cours"
 
+#: src/chat/reply-card.tsx
+#: src/chat/thread.tsx
+msgid "Writing the reply"
+msgstr "Rédaction de la réponse"
+
 #: src/teammates/draft-words.ts
 #: src/teammates/overview.tsx
 msgid "Writing…"
@@ -33995,6 +34058,10 @@ msgstr "Écrit dans un document"
 #: src/chat/thread.tsx
 msgid "Wrote {file}"
 msgstr "{file} écrit"
+
+#: src/chat/thread.tsx
+msgid "Wrote the reply"
+msgstr "Réponse rédigée"
 
 #: src/activity/audit-words.ts
 msgid "Wrote what a workflow keeps between its runs"
