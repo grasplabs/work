@@ -1,0 +1,176 @@
+import type { Card, Key } from "@grasp-os/shared/teammates";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import { lastMailsWith } from "../src/teammate-mails.ts";
+import { steeredObjects } from "./agent-chat.ts";
+import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
+import type { Mail } from "./home-mail-harness.ts";
+import { mockIdp } from "./idp.ts";
+import { fakeProvider } from "./model-provider.ts";
+import { signedInApi } from "./sign-in.ts";
+import {
+  answerFor,
+  copyOut,
+  reviewed,
+  setup,
+  work,
+} from "./teammate-review.ts";
+
+// A teammate looks at the last mails its person had with a customer
+// (teammate-mails.ts). The ways it can fail:
+//
+// - Who checks the reply too, now or later, reads that mailbox in it.
+// - The writer is told what was only said inside, or of somebody else's mail.
+// - A figure that only an old mail has goes out with nobody looking at it.
+// - A mailbox that is off is read, or one that doesn't answer holds the reply up.
+
+const idp = mockIdp();
+const slow = { timeout: 60_000 };
+const day = 24 * 60;
+
+const theirs = (body: string, ago: number, more: Partial<Mail> = {}): Mail => ({
+  thread: "t-terms",
+  from: `Nora <${work.to}>`,
+  subject: "Terms",
+  body,
+  ago,
+  ...more,
+});
+
+/** Someone with a Soul they alone check, and `mails` in their Gmail; those from "me" are theirs. */
+const fixture = async (mails: Mail[], hasBackup = false) => {
+  await reachingOthers(true);
+  const owner = await signedInApi(idp, "user");
+  const backup = await signedInApi(idp, "user");
+  const gmail = await ownGmail(owner);
+  for (const mail of mails) {
+    // oxlint-disable-next-line no-await-in-loop -- they arrive in order
+    await gmail.receive(
+      mail.from === "me" ? { ...mail, from: gmail.mailbox } : mail
+    );
+  }
+  const api = owner.api.teammates;
+  const { teammateId, generation } = await api.create({
+    ...setup,
+    key: crypto.randomUUID(),
+    ...(hasBackup ? { backupId: backup.userId } : {}),
+  });
+  const key: Key = { teammateId, generation };
+  const answers = async (body: string, task: string = work.task) => {
+    const provider = await fakeProvider(answerFor(body), answerFor(body));
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      task,
+      key: crypto.randomUUID(),
+    });
+    const card: Card = await reviewed(api, { ...key, draftId: draftId ?? "" });
+    return { card, told: JSON.stringify(provider.requests[0]?.body) };
+  };
+  return { owner, backup, api, key, answers };
+};
+
+describe("the last mails with who a teammate's reply goes to", slow, () => {
+  it("tells the writer the last three, theirs and what its person sent them, and nothing written for others", async () => {
+    const { answers } = await fixture([
+      theirs("Very old one.", 61 * day),
+      theirs("The fourth one back.", 9 * day),
+      theirs("Can the walnut table come in May?", 5 * day),
+      theirs("It comes on 12 May, for 900 euros.", 4 * day, {
+        from: "me",
+        to: work.to,
+      }),
+      // About them, but not to them.
+      theirs("Nora always pays late.", 3 * day, {
+        from: "me",
+        to: "lena@partner.test",
+      }),
+      theirs("Lena says keep the margin quiet.", 3 * day, {
+        from: "Lena <lena@partner.test>",
+      }),
+      theirs(
+        "---------- Forwarded message ---------\nFrom: Lena <lena@partner.test>\n\nThe margin is 40%.",
+        2 * day,
+        { from: "me", to: work.to }
+      ),
+      theirs("Out of office.", 2 * day, { autoSubmitted: "auto-replied" }),
+      theirs("Is there room for eight chairs?", day),
+      // The one to answer lies in the mailbox too.
+      theirs(work.task, 10),
+    ]);
+    const { card, told } = await answers("It comes in May, for 900 euros.");
+    expect(
+      [
+        "eight chairs",
+        "for 900 euros",
+        "come in May?",
+        "fourth",
+        "Very old",
+        "pays late",
+        "margin",
+        "Out of office",
+      ].map((words) => told.includes(words))
+    ).toStrictEqual([true, true, true, false, false, false, false, false]);
+    expect(card.mailsRead).toHaveLength(3);
+    // What it cost then is no word of today's: its reviewer looks at it.
+    expect(card.notes).toMatchObject([{ why: "outsider" }]);
+  });
+
+  it("looks in nobody's mailbox where a backup checks the reply too, and shows what was read to no backup that comes later", async () => {
+    const mails = [theirs("My code word is Heliodor.", day)];
+    const shared = await fixture(mails, true);
+    const both = await shared.answers("Fine.");
+    expect([both.told.includes("Heliodor"), both.card.mailsRead]).toStrictEqual(
+      [false, []]
+    );
+
+    const { api, key, answers, backup } = await fixture(mails);
+    const { card, told } = await answers("As you wrote: Heliodor.");
+    expect(told).toContain("code word");
+    await copyOut(
+      api,
+      { ...key, draftId: card.draftId },
+      "Heliodor, as you wrote."
+    );
+    const { generation } = await api.update({
+      ...key,
+      backupId: backup.userId,
+    });
+    const draft = { ...key, generation, draftId: card.draftId };
+    const seen = await backup.api.teammates.draft(draft);
+    expect(seen).toMatchObject({ body: null, mailsRead: [] });
+    expect(JSON.stringify(seen)).not.toContain("Heliodor");
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      body: card.body,
+    });
+  });
+
+  it("reads no mailbox that is off, and goes on without one that doesn't answer", async () => {
+    const { owner, answers } = await fixture([theirs("In time?", day)]);
+    const silent = {
+      ...env,
+      // SAFETY: the real store, whose listing never answers.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
+        listAbout: () => async () => {
+          await scheduler.wait(20_000);
+        },
+      }) as Env["BRAIN_STORE"],
+    };
+    const started = Date.now();
+    const look = await lastMailsWith(silent, owner.userId, work.to, "Hello");
+    expect(look).toMatchObject({ mails: [], answered: false });
+    expect(Date.now() - started).toBeLessThan(5000);
+
+    await owner.api.home.setPreferences(
+      { enabledConnectionIds: [], focusRules: [], muteRules: [] },
+      0
+    );
+    const { card, told } = await answers("Yes.");
+    expect([told.includes("In time?"), card.mailsRead]).toStrictEqual([
+      false,
+      [],
+    ]);
+  });
+});

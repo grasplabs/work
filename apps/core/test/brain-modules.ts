@@ -101,6 +101,10 @@ export const brainModules = {
   // those, and each again as it is written, with core's ownSyncedReaderAs
   // as the brief does, for the same person's model calls and page alone.
   "apps/core/src/teammate-trial.ts": "core",
+  // Tells the writer of a teammate's reply the last mails its person had with
+  // whom it goes to: reads them with core's ownSyncedReaderAs as the brief
+  // does, only where that person alone may read the reply.
+  "apps/core/src/teammate-mails.ts": "core",
   // Meeting cards show a subset of recallAs's company-visible fact
   // statements, verbatim, only to the person whose calendar listed them.
   "apps/core/src/home-meeting-prep.ts": "core",

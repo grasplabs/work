@@ -57,6 +57,7 @@ import { allInOrder } from "./in-order.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
 import { mayAllRead, refuse } from "./teammate-access.ts";
 import type { Found, LookedUp } from "./teammate-lookup.ts";
+import type { MailboxLook } from "./teammate-mails.ts";
 import {
   noQuote,
   pricesNamed,
@@ -207,6 +208,8 @@ export type Proof = {
     asked?: { by: string | null; text: string }[];
     /** What was looked up for it: whoever reads its text may read that workflow's data. */
     found?: Found;
+    /** Whose own mails its writer was told of, and when each was written: its text is for them alone. */
+    mailbox?: { person: string; at: number[] };
   };
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 export const validateReferences = (files: Reference[]) => {
@@ -423,6 +426,8 @@ export interface Writing {
   audience: "outside" | "member";
   files: Reference[];
   earlier?: Earlier[];
+  /** Looks at the last mails `reader` had with whom the reply goes to; absent where somebody else may read the reply. */
+  mailbox?: (() => Promise<MailboxLook>) | undefined;
   bookVersion: number;
   suggestTimes: boolean;
   sample: boolean;
@@ -710,7 +715,11 @@ const givenIn = (
     ...before.told.flatMap((mail) => [mail.subject, mail.request]),
   ],
   files: [...saidIn(files.filter(({ added }) => !added)), ...before.claims],
-  outside: [...toldBy(evidence, true), ...(note === undefined ? [] : [note])],
+  outside: [
+    ...toldBy(evidence, true),
+    ...(note === undefined ? [] : [note]),
+    ...before.sent,
+  ],
   app: found === null ? [] : [linesOf(found)],
   around: [
     ...(to === null ? [] : [to]),
@@ -792,25 +801,48 @@ const shortly = (text: string) => text.slice(0, 2000).toWellFormed();
  */
 const earlierFor = async (env: Env, work: Writing, zone: string) => {
   const { earlier = [], previous } = work;
-  const states = await verifyCompanyEvidenceOfEach(
-    env,
-    work.reader,
-    earlier.map(({ pins }) => pins)
-  );
+  const [states, looked] = await allInOrder([
+    verifyCompanyEvidenceOfEach(
+      env,
+      work.reader,
+      earlier.map(({ pins }) => pins)
+    ),
+    work.mailbox?.(),
+  ]);
+  const mails = looked?.mails ?? [];
   const known = earlier.map((mail, i) =>
     states[i] === "current" && mail.pins.length <= restsMost
       ? mail
       : { ...mail, reply: null, pins: [], people: [] }
   );
   return {
-    told: known.map(({ at, subject, request, reply }) => ({
-      on: dayInWords(new Date(at), zone),
-      // An address such as info@ is shared, and anybody can write one.
-      by: "whoever used this address then, maybe not who writes now",
-      subject,
-      request: shortly(request),
-      reply: reply === null ? null : shortly(reply),
-    })),
+    told: [
+      ...known,
+      ...mails.map(({ at, subject, text, yours }) => ({
+        at,
+        subject: subject ?? "",
+        request: yours ? "" : text,
+        reply: yours ? text : null,
+      })),
+    ]
+      .toSorted((a, b) => b.at - a.at)
+      .map(({ at, subject, request, reply }) => ({
+        on: dayInWords(new Date(at), zone),
+        // An address such as info@ is shared, and anybody can write one.
+        by: "whoever used this address then, maybe not who writes now",
+        subject,
+        request: shortly(request),
+        reply: reply === null ? null : shortly(reply),
+      })),
+    // The text it goes on from may rest on some as well.
+    mailbox:
+      mails.length > 0
+        ? { person: work.reader, at: mails.map(({ at }) => at) }
+        : previous?.mailbox,
+    unanswered: looked?.answered === false,
+    stands: async () => (await looked?.stands()) ?? true,
+    // A figure that only these have may have changed since: its reviewer looks.
+    sent: mails.flatMap(({ yours, text }) => (yours ? [shortly(text)] : [])),
     // Less what they had said themselves by then, the newest being first.
     replies: known.flatMap(({ reply }, i) =>
       reply === null
@@ -1003,6 +1035,9 @@ export const writeDraft = async (env: Env, work: Writing) => {
               );
             })(),
           ]),
+      (async () => {
+        requireCurrent((await before.stands()) ? "current" : "changed");
+      })(),
     ]);
   };
   /** Checks all of it, last who may have it written: nothing is awaited between that and what it allows. */
@@ -1114,7 +1149,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     missing,
     cited,
   });
-  if (unanswered) {
+  if (unanswered || before.unanswered) {
     reasons.unshift("lookup");
   }
   const {
@@ -1133,6 +1168,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     pins,
     rests: before.rests,
     readers: before.readers,
+    mailbox: before.mailbox,
     slots,
     timesUntil: input.context.timesUntil,
     grantIds: availability?.ids ?? [],

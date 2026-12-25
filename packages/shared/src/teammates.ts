@@ -544,6 +544,8 @@ export type Card = Decision & {
   slots: Slot[];
   /** Last day checked for suggestions, inclusive, in the company time zone. */
   timesUntil: string | null;
+  /** When each mail was written that its Soul read in the mailbox of who checks it, the latest first. */
+  mailsRead: string[];
   actions: (
     | "approveSend"
     | "undoSend"

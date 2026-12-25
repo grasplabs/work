@@ -56,6 +56,7 @@ import {
   writing,
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
+import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import {
@@ -471,6 +472,9 @@ const writersGiven = (requests: readonly SentRequest[]) =>
                   to: z.string().nullable(),
                   subject: z.string(),
                   request: z.string(),
+                  earlier: z
+                    .array(z.object({ request: z.string() }))
+                    .optional(),
                   files: z.array(z.object({ name: z.string() })),
                 }),
               })
@@ -641,6 +645,29 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       sources: [{ name: "prices.csv" }],
     });
     expect(card.actions).toContain("approveSend");
+  });
+
+  it("is answered knowing the last mails its owner had with who it is from", async () => {
+    await reachingOthers(true);
+    const ann = await member(idp);
+    const finn = await finnOf(ann, {});
+    const gmail = await ownGmail(ann);
+    await gmail.receive({
+      thread: "t-desks",
+      from: "Noa Smit <noa@buyer.example>",
+      subject: "Desks",
+      body: "Our desks are all oak.",
+      ago: 3 * 24 * 60,
+    });
+    const asked = await hasAnswered(ann, finn, [pasted]);
+    const card = await checkedBy(ann, finn, asked.written().draftId);
+
+    expect(asked.given()).toMatchObject([
+      { data: { earlier: [{ request: "Our desks are all oak." }] } },
+    ]);
+    expect(card.mailsRead).toHaveLength(1);
+    // The chat's own model hears nothing of that mailbox.
+    expect(asked.text).not.toContain("oak");
   });
 
   it("is found one message back, with what the person said of it since", async () => {

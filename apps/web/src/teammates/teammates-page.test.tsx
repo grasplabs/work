@@ -165,6 +165,7 @@ const draftOf = (n: number, who: string): Card => ({
   slots: [],
   notes: [],
   timesUntil: null,
+  mailsRead: [],
   actions: ["dismissDraft", "finishDraft", "redraft", "copyDraft"],
   updatedAt: at,
   outside: false,
@@ -1823,6 +1824,21 @@ describe("teammates", () => {
     });
     expect(buttonsNamed("Done")).toHaveLength(0);
     expect(pageText()).not.toContain("You copied this earlier.");
+  });
+
+  it("says which of the person's own mails a reply was written with", async () => {
+    const core = fakeCore();
+    const day = "2026-10-05T09:00:00.000Z";
+    core.change(idOf(1), {
+      to: "jess@example.com",
+      mailsRead: ["2026-10-08T09:00:00.000Z", day, day],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Ada read your mails with jess@example.com of Oct 8, 2026 and Oct 5, 2026 for this."
+      );
+    });
   });
 
   it("names the reply that opens by itself in the address, so a bookmark finds it again", async () => {

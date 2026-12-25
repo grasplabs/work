@@ -1730,6 +1730,10 @@ msgstr "{name} ne propose aucun outil."
 msgid "{name} only sees when you are free or busy."
 msgstr "{name} voit seulement quand vous êtes libre ou occupé."
 
+#: src/teammates/checking.tsx
+msgid "{name} read your mails with {to} of {days} for this."
+msgstr "Pour cela, {name} a lu vos e-mails avec {to} du {days}."
+
 #: src/frame/ui-words.tsx
 msgid "{name} removed"
 msgstr "{name} retiré"
