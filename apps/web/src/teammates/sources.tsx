@@ -11,6 +11,8 @@ import {
   BrainIcon,
   Icon,
   PaperclipIcon,
+  SearchIcon,
+  StickyNoteIcon,
   ZapIcon,
 } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
@@ -27,6 +29,7 @@ import { BookOpen02Icon } from "@hugeicons/core-free-icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { formatDate } from "../format.ts";
 import { look } from "./look-styles.ts";
 
 // What a draft rests on, each a small pill by its name, a press away from
@@ -72,7 +75,9 @@ const icons = {
   passage: BookOpen02Icon,
   memory: BrainIcon,
   reference: PaperclipIcon,
+  found: SearchIcon,
   skill: ZapIcon,
+  fact: StickyNoteIcon,
 } as const satisfies Record<Preview["kind"], unknown>;
 
 export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
@@ -81,6 +86,18 @@ export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
     passage: t`Company document`,
     memory: t`The Brain`,
     reference: t`Attached file`,
+    found: t`Looked up in your apps`,
+  };
+  const sourceOf = (item: Preview) => {
+    const { name } = item;
+    if (item.kind === "skill") {
+      return t`Skill: ${name}`;
+    }
+    if (item.kind === "fact") {
+      const date = formatDate(item.at);
+      return t`Kept about them, ${date}`;
+    }
+    return name ?? kinds[item.kind];
   };
   // Of what it found by itself, only what it used; of what it was given, all, and which it left.
   const shown = sources
@@ -93,9 +110,9 @@ export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
       role="list"
       {...stylex.props(look.list, styles.list)}
     >
-      {shown.map(({ index, kind, name, excerpt, cited }) => {
-        const source =
-          kind === "skill" ? t`Skill: ${name}` : (name ?? kinds[kind]);
+      {shown.map((item) => {
+        const { index, kind, excerpt, cited } = item;
+        const source = sourceOf(item);
         const says = cited ? source : t`${source}, not used`;
         return (
           <li key={index} {...stylex.props(styles.one)}>
@@ -121,7 +138,9 @@ export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
                 <PopoverHeader>
                   <PopoverTitle>{says}</PopoverTitle>
                   <PopoverDescription>
-                    <span {...stylex.props(styles.excerpt)}>{excerpt}</span>
+                    <span {...stylex.props(styles.excerpt)}>
+                      {excerpt === "" ? t`Nothing was found.` : excerpt}
+                    </span>
                   </PopoverDescription>
                 </PopoverHeader>
               </PopoverContent>

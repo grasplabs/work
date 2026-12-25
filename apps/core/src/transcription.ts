@@ -379,8 +379,5 @@ export const platformTranscription = (
   },
 });
 
-/** The transcription model recordings are written down with, as the gateway names it. */
-export const transcriptionModel = `${platformAi.transcription.provider}/${platformAi.transcription.model}`;
-
 /** The transcription model live sockets write down with, as the gateway names it. */
-export const liveTranscriptionModel = `${platformAi.liveTranscription.provider}/${platformAi.liveTranscription.model}`;
+export const transcriptionModel = `${platformAi.transcription.provider}/${platformAi.transcription.model}`;
