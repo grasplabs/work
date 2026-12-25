@@ -12610,6 +12610,10 @@ msgstr "Buenos días"
 msgid "Good morning, {name}"
 msgstr "Buenos días, {name}"
 
+#: src/teammates/soul-page.tsx
+msgid "Good to know"
+msgstr "Conviene saber"
+
 #: src/onboarding/leads-step.tsx
 msgid "Good, I’ll start with the leads you selected."
 msgstr "Bien, empezaré por los responsables que has marcado."
@@ -19581,6 +19585,10 @@ msgstr "Abrir el chat de {name}"
 msgid "Open {name}’s page"
 msgstr "Abrir la página de {name}"
 
+#: src/chat/answer-steps.tsx
+msgid "Open {soul}'s chat"
+msgstr "Abrir el chat de {soul}"
+
 #: src/teammates/soul-page.tsx
 msgid "Open {subject}"
 msgstr "Abrir {subject}"
@@ -25414,6 +25422,10 @@ msgstr "Algunos eventos ahí no encajaban con lo que espera el conector de la co
 #: src/home/home-greeting.tsx
 msgid "Some items may be missing."
 msgstr "Puede que falten algunos elementos."
+
+#: src/teammates/soul-page.tsx
+msgid "Some lines are still empty. <0>Fill in what you know.</0>"
+msgstr "Algunas líneas siguen vacías. <0>Completa lo que sepas.</0>"
 
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -33019,6 +33031,11 @@ msgctxt "a workflow step"
 msgid "When"
 msgstr "Cuándo"
 
+#. A skill of a Soul's own, by the request it is for, in its owner's words: When an order is late.
+#: src/teammates/soul-page.tsx
+msgid "When {when}"
+msgstr "Cuando {when}"
+
 #: src/workflows/trigger-description.ts
 msgid "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
 msgstr "Cuando {where, select, named {{account}} asker {la cuenta propia de {person}} someone {la cuenta propia de alguien} disconnected {una conexión que se desconectó} other {una conexión}} informa de un evento"
@@ -34686,6 +34703,11 @@ msgstr "Tu empresa no ofrece esta conexión. Un administrador puede ofrecerla."
 #: src/apps/apps-overview.tsx
 msgid "Your company has no apps here yet."
 msgstr "Tu empresa todavía no tiene apps aquí."
+
+#: src/teammates/checking.tsx
+#: src/teammates/open-questions.tsx
+msgid "Your company has this about it: “{words}”"
+msgstr "Esto es lo que sabe tu empresa sobre ello: «{words}»"
 
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."

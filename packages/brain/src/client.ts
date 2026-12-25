@@ -1192,10 +1192,16 @@ export const createBrainClient = (options: BrainClientOptions | StoresFor) => {
 
   return {
     /** Include private-read attribution and the dependencies to recheck on replay. */
-    recallOwned: async (request: RecallRequest, company?: Reader) => {
+    recallOwned: async (
+      request: RecallRequest,
+      company?: Reader,
+      { recordOutcome = true }: { recordOutcome?: boolean } = {}
+    ) => {
       const stores = storesFor(request.reader);
       const result = withOwnership(await search(stores, request, company));
-      await noteRecallOutcome(stores, request, result.pack);
+      if (recordOutcome) {
+        await noteRecallOutcome(stores, request, result.pack);
+      }
       return result;
     },
     recall,

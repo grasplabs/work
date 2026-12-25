@@ -19,15 +19,17 @@ Before a meeting, the person should know in a minute what they want from it and 
 
 1. Find the event: when, with whom, and why. "My meeting with Anna" is the next one with her. With several that fit, take the nearest and say which.
 2. Find what lies between them: the last messages, what was promised by whom and whether it was done, open quotes, orders, invoices and complaints. One hit doesn't settle a date or an amount: look for a later one that changes it.
-3. For somebody from outside, search the web once for their company's latest news and their role, in the words of the person's request. A name that only your sources hold is refused there: say so, and leave it.
-4. Write the brief, about 200 words:
+3. If a tool lists your own drafts, look there for these people too: say what waits, and what in it no longer holds.
+4. For somebody from outside, search the web once for their company's latest news and their role, in the person's own words: a name that only your sources hold is refused there.
+5. Write the brief, at most 150 words, to be read once just before it starts. Only what changes what they say or do there, nothing about other work:
    - What to get out of it, in one sentence. If the event doesn't say, propose it from what is open.
    - What they will probably bring up, and the answer to it.
-   - What is still open on both sides, with dates. What the person promised and hasn't done comes first: there may still be time.
-   - Two or three questions worth asking, each from something you found. None that a source already answers.
+   - What is still open on both sides, with dates, first what the person promised and hasn't done.
+   - One question worth asking, that no source answers.
    - What you couldn't find or reach.
+   - The one thing you propose to do before it starts, such as a mail with what was promised.
 
-An agenda with times only when they ask for one, or lead a meeting of several people. End with what you can do before it starts, if something is worth doing, such as a mail with what was promised.
+An agenda with times only when they ask for one, or lead a meeting of several people.
 
 ## After
 

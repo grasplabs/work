@@ -1,4 +1,8 @@
 import type { BlueprintId } from "@grasp-os/shared/ids";
+import {
+  playbookFilledIn,
+  playbookRead,
+} from "@grasp-os/shared/playbook-parts";
 import { nextRoutineTime } from "@grasp-os/shared/routines";
 import type { ChatSkill } from "@grasp-os/shared/skills";
 import { skillTitleOf } from "@grasp-os/shared/skills";
@@ -51,7 +55,6 @@ import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { Fact, Facts, OwnWords, Part, wordsButton } from "./plain-parts.tsx";
 import type { Line } from "./plain-parts.tsx";
-import { openingOf } from "./playbook-words.tsx";
 import { nextText, whenText } from "./routine-when.ts";
 import { RoutineSwitch, useRoutines } from "./routines.tsx";
 import { Running } from "./running.tsx";
@@ -142,13 +145,34 @@ const skillsInChat: FrameRead<Loaded<ChatSkill[]>> = {
     await loadFromCore(core, async (session) => await session.skills.forChat()),
 };
 
+/** Asks for what nobody told it yet: each reply is written without the lines left empty. */
+const StillEmpty = () => {
+  const { show } = usePagePanelShown();
+  return (
+    <span {...stylex.props(look.small, look.muted)}>
+      <Trans>
+        Some lines are still empty.{" "}
+        <button
+          onClick={() => {
+            show(true);
+          }}
+          type="button"
+          {...stylex.props(wordsButton)}
+        >
+          Fill in what you know.
+        </button>
+      </Trans>
+    </span>
+  );
+};
+
 const useKnows = (
   teammate: OpenTeammate,
   playbook: string | undefined,
   playbookUnread: boolean
 ) => {
   const { t } = useLingui();
-  const { starter } = teammate;
+  const { starter, rights } = teammate;
   const lines: Line[] = [];
   if (playbookUnread) {
     lines.push({
@@ -156,12 +180,26 @@ const useKnows = (
       name: t`How to work`,
       about: <Unread />,
     });
-  } else if (playbook !== undefined && playbook.trim() !== "") {
-    lines.push({
-      id: "how",
-      name: t`How to work`,
-      about: <OwnWords>{playbook}</OwnWords>,
-    });
+  } else if (playbook !== undefined) {
+    // Its notes still empty are only for who can fill them in: it works without them.
+    const filledIn = playbookFilledIn(playbook);
+    const canFill = rights.includes("savePlaybook");
+    const { rules, notes } = playbookRead(canFill ? playbook : filledIn);
+    if (rules !== "") {
+      lines.push({
+        id: "how",
+        name: t`How to work`,
+        about: <OwnWords>{rules}</OwnWords>,
+      });
+    }
+    if (notes !== "") {
+      lines.push({
+        id: "notes",
+        name: t`Good to know`,
+        about: <OwnWords>{notes}</OwnWords>,
+        foot: canFill && filledIn !== playbook ? <StillEmpty /> : undefined,
+      });
+    }
   }
   lines.push({
     id: "company",
@@ -183,7 +221,11 @@ const useKnows = (
   return lines;
 };
 
-const useAbilities = (teammate: OpenTeammate, earlier: boolean) => {
+const useAbilities = (
+  teammate: OpenTeammate,
+  earlier: boolean,
+  playbook: string | undefined
+) => {
   const { t } = useLingui();
   const { teammateId } = teammate;
   const { role } = teammate;
@@ -232,6 +274,18 @@ const useAbilities = (teammate: OpenTeammate, earlier: boolean) => {
       about: t`Ask a question, talk something through, or have it take on a job for every day or week.`,
     },
   ];
+  const own = playbook === undefined ? [] : playbookRead(playbook).skills;
+  lines.push(
+    ...own.map(({ when, how }, n) => ({
+      id: `own-${n}`,
+      name: t({
+        message: `When ${when}`,
+        comment:
+          "A skill of a Soul's own, by the request it is for, in its owner's words: When an order is late.",
+      }),
+      ...(how === "" ? {} : { about: <OwnWords>{how}</OwnWords> }),
+    }))
+  );
   const ready = skills?.state === "ready" ? skills.data : [];
   for (const { id, scope, name: skill, description } of ready) {
     // Grasp's own are for the AI, under names nobody here gave them: the
@@ -355,7 +409,10 @@ const Working = ({
     ...requests.map((request) => ({
       id: request.id,
       name: request.subject,
-      about: `${request.to} · ${requestStands(request)}`,
+      about:
+        request.to === null
+          ? requestStands(request)
+          : `${request.to} · ${requestStands(request)}`,
     })),
   ];
   const moreThreads = seesWork && threads !== null && threads.next !== null;
@@ -529,14 +586,8 @@ export const SoulPage = ({
   const { name, role, rights, ownerId, ownerName, shared, management } =
     teammate;
   const does = useDoes(teammate);
-  // One in somebody's own words says itself what it does.
-  const opening =
-    useJobOf(teammate) === "own" && playbook !== undefined
-      ? openingOf(playbook)
-      : undefined;
-  const lead = opening === undefined ? does : `${sentence(opening)} ${does}`;
   const knows = useKnows(teammate, playbook, playbookUnread);
-  const abilities = useAbilities(teammate, earlier);
+  const abilities = useAbilities(teammate, earlier, playbook);
   const routines = useRoutines(teammate);
   const apps = useApps(teammate, () => {
     show(true);
@@ -572,7 +623,7 @@ export const SoulPage = ({
         soul={teammate}
       >
         <p {...stylex.props(styles.lead)}>
-          {sentence(about)} <span {...stylex.props(styles.back)}>{lead}</span>
+          {sentence(about)} <span {...stylex.props(styles.back)}>{does}</span>
         </p>
         {talks || blueprint !== undefined || details !== null ? (
           <div {...stylex.props(styles.actions)}>

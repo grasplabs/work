@@ -14,6 +14,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource } from "../src/brain/index.ts";
+import { askedKeyPrefix, routineKeyPrefix } from "../src/chat-entries.ts";
 import { ChatsRpc } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { retryDisconnects } from "../src/members.ts";
@@ -671,6 +672,55 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       asked: wentOn === 1 && meanwhile === "nothing",
     });
   });
+
+  it.each([
+    { by: "a routine", prefix: routineKeyPrefix },
+    { by: "another chat", prefix: askedKeyPrefix },
+  ])(
+    "starts nothing where $by asked last, which the agent is told as it asks, and goes on with what was allowed once its person writes",
+    async ({ prefix }) => {
+      const person = await signedInApi(idp, "user");
+      const mail = await personalMail(person.userId);
+      const chats = await personalChatsOf(
+        person.userId,
+        asks(mail.id),
+        says("Allow it, then write here."),
+        searches(),
+        says("Found it.")
+      );
+      const { chat, ask } = await chats.newChat();
+      await chats.stub.send(
+        chat.id,
+        person.userId,
+        { text: "Find the invoice.", model },
+        `${prefix}${crypto.randomUUID()}`
+      );
+      await turnEnded({ ...chats, chat });
+      const [request] = await connectionRequestsOf(person.api.chats, chat.id);
+      await person.api.chats.grantConnection(chat.id, request?.id ?? "");
+      // Time for a turn to begin.
+      await scheduler.wait(300);
+      const allowed = await turnEnded({ ...chats, chat });
+      const before = chats.provider.requests.length;
+      const { answer } = await ask("Go on.");
+
+      expect({
+        told: JSON.stringify(chats.provider.requests[0]?.body).includes(
+          "say that they open your chat, allow it there and then write to you"
+        ),
+        allowed,
+        before,
+        answer,
+        found: await resultAt(chats.stub, chat.id, 1),
+      }).toStrictEqual({
+        told: true,
+        allowed: "Allow it, then write here.",
+        before: 2,
+        answer: "Found it.",
+        found: returned({ messages: ["invoice-1"] }),
+      });
+    }
+  );
 
   it("sends nothing by an Allow, though the model does as a stranger's mail says: one card at a time, each naming who gets it", async () => {
     const person = await signedInApi(idp, "user");

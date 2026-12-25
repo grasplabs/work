@@ -15,6 +15,7 @@ import type { Session } from "../core.ts";
 import { codeOf, codeText } from "../error-words.ts";
 import { formatDay, formatList, formatPrice } from "../format.ts";
 import { layout, surface } from "../home/home-mail-styles.ts";
+import { firstFew } from "../home/home-mail-words.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
@@ -30,7 +31,12 @@ import { NoMailbox, Send, useMailing } from "./mailing.tsx";
 import type { Mailing } from "./mailing.tsx";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import type { Message } from "./message.ts";
-import { answersIn, OpenQuestions, questionsIn } from "./open-questions.tsx";
+import {
+  answersIn,
+  OpenQuestions,
+  questionsIn,
+  rulesOn,
+} from "./open-questions.tsx";
 import type { Answered } from "./open-questions.tsx";
 import { Failed, PriceColumns } from "./parts.tsx";
 import {
@@ -197,13 +203,13 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
   const outsider = shownFor("outsider");
   const notes: string[] = [];
   if (nowhere.length > 0) {
-    const items = formatList(nowhere);
+    const items = firstFew(nowhere);
     notes.push(
       t`Not in anything ${name} was given: ${items}. Check it before you use it.`
     );
   }
   if (outsider.length > 0) {
-    const items = formatList(outsider);
+    const items = firstFew(outsider);
     notes.push(
       t`Only someone outside your company says this: ${items}. Check it before you use it.`
     );
@@ -220,12 +226,30 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
 const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
   missing !== null && body !== null && actions.includes("redraft");
 
+/**
+ * What a Soul asks comes before sending what it wrote without it, until
+ * someone copied that or put it right in the reply. What a quote's total
+ * waits for comes before both.
+ */
+const asksFirst = (card: DraftCard, text: string): boolean =>
+  canAnswer(card) &&
+  card.copied === null &&
+  text === card.body &&
+  priceTrouble(card) === undefined;
+
 /** What it was written without, unless that is asked (`canAnswer`). */
 const useLacks = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
-  const { missing, reasons, noReplyReason, failure, unmatched } = card;
+  const { missing, reasons, noReplyReason, failure, unmatched, sources } = card;
   if (missing !== null) {
-    return canAnswer(card) ? [] : [t`${name} still needs: ${missing}`];
+    return canAnswer(card)
+      ? []
+      : [
+          t`${name} still needs: ${missing}`,
+          ...rulesOn(sources).map(
+            (words) => t`Your company has this about it: “${words}”`
+          ),
+        ];
   }
   return reasons.includes("missing") &&
     noReplyReason === null &&
@@ -602,7 +626,7 @@ const useChecking = ({
         : { ...next, revision, to }
     );
   };
-  /** Has it written again; what the person wrote is let go of, and still a press away. */
+  /** Has it written again, from what the person made of it; their text is let go of, and still a press away. */
   const redraft = async ({
     instruction,
     files,
@@ -613,10 +637,18 @@ const useChecking = ({
     /** Where the files stand, of those with it, that these take the place of. */
     instead?: readonly number[];
   }): Promise<boolean> => {
+    // The person's own, their copied edit after a reload too, never a
+    // colleague's as it stands. Core knows whether one's words may be in it.
+    const mine =
+      own ??
+      (card.edit?.copied === true && card.copied?.by.userId === you
+        ? { subject, text, revision, to }
+        : undefined);
     const next = await ask(
       async (session) =>
         await session.teammates.redraft({
           ...key,
+          ...(mine === undefined || text.trim() === "" ? {} : { body: text }),
           ...(instruction === undefined || instruction === ""
             ? {}
             : { instruction }),
@@ -628,12 +660,6 @@ const useChecking = ({
     if (next === undefined) {
       return false;
     }
-    // Keep the person's own copied edit across a redraft after a reload too, never a colleague's.
-    const mine =
-      own ??
-      (card.edit?.copied === true && card.copied?.by.userId === you
-        ? { subject, text, revision, to }
-        : undefined);
     if (mine !== undefined) {
       setKept(mine, true);
     }
@@ -900,7 +926,7 @@ const Finish = ({
 /** Has it written again: at once where there is nothing to say about it, else asked what should change. */
 const Again = ({
   card,
-  doing: { busy, redraft },
+  doing: { busy, redraft, text },
   onChange,
 }: {
   card: DraftCard;
@@ -922,7 +948,7 @@ const Again = ({
         }
       }}
       size="sm"
-      variant={first ? "default" : "ghost"}
+      variant={first && !asksFirst(card, text) ? "default" : "ghost"}
     >
       {failed ? <Trans>Try again</Trans> : <Trans>Redraft</Trans>}
     </Button>
@@ -1097,7 +1123,7 @@ const Answers = ({
   mailing: Mailing | undefined;
 }) => {
   const { actions, body, copied } = card;
-  const { busy, held, wasCopied, copy, restore, ask } = doing;
+  const { busy, held, wasCopied, copy, restore, ask, text } = doing;
   const finishes = copied !== null && actions.includes("finishDraft");
   const used = isUsed(card, you, doing);
   const redrafts = actions.includes("redraft");
@@ -1105,12 +1131,13 @@ const Answers = ({
   // Written again as it was asked, it would be no clearer.
   const pricesFirst = trouble !== undefined;
   const usedFirst = finishes && used;
+  const waits = usedFirst || asksFirst(card, text);
   return (
     <div {...stylex.props(layout.foot, styles.foot)}>
       <div {...stylex.props(styles.does)}>
         {usedFirst ? <Finish doing={doing} /> : null}
         {mailing === undefined ? null : (
-          <Send doing={doing} mailing={mailing} quiet={usedFirst} />
+          <Send doing={doing} mailing={mailing} quiet={waits} />
         )}
         {trouble === undefined ? null : (
           <ForTotal
@@ -1130,7 +1157,7 @@ const Answers = ({
               }}
               size="sm"
               variant={
-                usedFirst ||
+                waits ||
                 pricesFirst ||
                 mailing !== undefined ||
                 isOutdated(card)
@@ -1273,9 +1300,11 @@ export const Checking = (checked: Checked) => {
         <OpenQuestions
           busy={busy}
           draftId={card.draftId}
+          first={asks === undefined && asksFirst(card, text)}
           name={name}
           onAnswer={async (instruction) => await doing.redraft({ instruction })}
           questions={questionsIn(card.missing)}
+          sources={card.sources}
           teammateId={card.teammateId}
         />
       ) : null}
