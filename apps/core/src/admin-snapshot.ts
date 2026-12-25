@@ -11,15 +11,10 @@ import type {
   AdminSnapshot,
 } from "@grasp-os/shared/admin-snapshot";
 import { dayOf, METER_PURPOSES } from "@grasp-os/shared/admin/org-record";
-import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Plan } from "@grasp-os/shared/onboarding";
 import { staffWorksSchema } from "@grasp-os/shared/onboarding-staff";
 import type { StaffWorks } from "@grasp-os/shared/onboarding-staff";
-import {
-  orgSettingsErrors,
-  staffAccessOffCode,
-} from "@grasp-os/shared/org-settings";
 import { failingTasks } from "@grasp-os/workerflow/clock";
 import type { ClockTaskState } from "@grasp-os/workerflow/clock";
 
@@ -30,8 +25,7 @@ import { signInConfig } from "./auth/config.ts";
 import { appsAsked } from "./catalog-requests.ts";
 import { stephenSignalsOf } from "./channels/signals.ts";
 import { clock } from "./clock-start.ts";
-import { adminSigned } from "./console-signed.ts";
-import { errorResponse } from "./errors.ts";
+import { adminAsked } from "./console-signed.ts";
 import { graspAiForAdmin } from "./grasp-ai.ts";
 import { membersOf } from "./members.ts";
 import { gateView } from "./onboarding/gate.ts";
@@ -39,7 +33,6 @@ import { closesOn, talkingMs } from "./onboarding/rules.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { AdminInterviewFacts } from "./onboarding/store.ts";
 import { readOrganization } from "./organization.ts";
-import { staffAccessOn } from "./staff-access.ts";
 import { soulSignalsOf } from "./teammate-signals.ts";
 
 // Grasp's admin's read of this client (GRA-638): everything its pages are
@@ -461,38 +454,16 @@ export const adminSnapshotResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: adminSnapshotPurpose,
     schema: adminSnapshotRequestSchema,
     maxBytes: adminSnapshotMaxBytes,
     maxSkewMs: adminSnapshotMaxSkewMs,
+    needsStaffAccess: true,
+    refusedAs: "admin.snapshot.refused",
   });
-  if (typeof asked === "string") {
-    log.info("admin.snapshot.refused", { reason: asked });
-    return asked === "unsigned" || asked === "bad_signature"
-      ? errorResponse(401, authErrors.create("auth.unauthenticated"), requestId)
-      : errorResponse(
-          403,
-          requestErrors.create("request.forbidden"),
-          requestId
-        );
-  }
-  if (!(await staffAccessOn(env))) {
-    log.info("admin.snapshot.refused", { reason: "staff_access_off" });
-    // As the kickoff and commands say it: the admin tells it apart from
-    // a request it didn't sign right.
-    return errorResponse(
-      403,
-      orgSettingsErrors.create(staffAccessOffCode),
-      requestId
-    );
+  if (asked instanceof Response) {
+    return asked;
   }
   // Only what the schema names leaves core, whatever was built.
   const now = new Date().toISOString();

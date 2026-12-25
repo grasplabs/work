@@ -540,12 +540,11 @@ export interface PagesApi {
     answer: DecisionAnswerInput
   ) => Promise<DecisionConfirmation>;
   /**
-   * Answers the decision `decision` of one of the runs the App started,
-   * as the person, by the decision's own rules: only
-   * someone it is from, and never the run's starter unless it names
-   * exactly them, with the one-use confirmation the page minted once the
-   * person confirmed exactly this answer (`DecisionsApi.confirm`); the
-   * page never has it. Audited as answered on a page (`via: "page"`).
+   * Answers the decision `decision` of one of the runs the App started, as
+   * the person, by the decision's own rules: only someone it is from, and
+   * never the run's starter, with the one-use confirmation the page minted
+   * once the person confirmed exactly this answer (`DecisionsApi.confirm`);
+   * the page never has it. Audited as answered on a page (`via: "page"`).
    */
   decide: (
     app: string,
