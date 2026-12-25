@@ -4730,6 +4730,10 @@ msgstr "Toute personne qui a l’adresse peut y écrire. Les messages automatiqu
 msgid "Anything new it uses needs admin approval before it can run."
 msgstr "Tout nouvel accès requiert l’approbation d’un administrateur avant l’exécution."
 
+#: src/teammates/checking.tsx
+msgid "Apart from what {name} was told, nothing about this was found in your company. Check the facts."
+msgstr "En dehors de ce qui a été dit à {name}, rien à ce sujet n’a été trouvé dans votre entreprise. Vérifiez les faits."
+
 #: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "API key (HTTP header)"

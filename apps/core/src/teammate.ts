@@ -52,6 +52,7 @@ import {
   erasing,
   eventFor,
   live,
+  lookupGone,
   permitted,
   personEdges,
   personIn,
@@ -282,6 +283,37 @@ const writtenBy = (draft: Draft) => {
     ...(proof?.readers ?? []),
     ...(proof?.asked ?? []).flatMap(({ by, added }) => (added ? [by] : [])),
   ].filter((person) => typeof person === "string");
+};
+/** Who said what they wanted changed in `draft`; nobody for whoever is erased. */
+const askersOf = (draft: Draft) =>
+  (proofOf(draft)?.asked ?? []).flatMap(({ by, text }) =>
+    text === "" ? [] : [by]
+  );
+/** Whose work is in `draft`, for `live` to say who of them is erased. */
+const wroteOf = (draft: Draft) => [
+  ...writtenBy(draft),
+  ...askersOf(draft),
+  ...editorsOf(draft),
+  signerOf(draft),
+];
+/**
+ * What reviewers asked to have changed in `draft`, for its card as `user` has
+ * it: no word of whoever is `gone`. One of a text that is gone may quote what
+ * that rested on, and nobody can say any more who may read that: only whoever
+ * wrote it still sees it.
+ */
+const remarksOf = (
+  draft: Draft,
+  { people, user }: Pick<Around, "people" | "user">,
+  gone: Gone
+): Pick<Card, "remarks"> => {
+  const remarks = (proofOf(draft)?.asked ?? []).flatMap(
+    ({ by, text, textGone }) =>
+      text === "" || gone.has(by) || (textGone && by !== user)
+        ? []
+        : [{ by: personIn(people, by), text }]
+  );
+  return remarks.length === 0 ? {} : { remarks };
 };
 /** Whether one of those `draft` was written by is `gone`: what was written is, with them. */
 const ownerGone = (draft: Draft, gone: Gone) =>
@@ -715,7 +747,7 @@ export class Teammate extends CoreObject {
     const { gone } = await live(this.env, user, key, "review", active, {
       parties: draft,
       acting,
-      wrote: [...writtenBy(draft), ...editorsOf(draft), signerOf(draft)],
+      wrote: wroteOf(draft),
     });
     return { gone, found };
   }
@@ -1442,9 +1474,6 @@ export class Teammate extends CoreObject {
     const teammateId = this.#id();
     const key = { teammateId, generation };
     const book = this.#book();
-    const said = (proofOf(draft)?.asked ?? []).flatMap((each) =>
-      each.text === "" ? [] : [each.by]
-    );
     const authority = async () => {
       // It holds that the owner, whom this is written for, may act too.
       const row = await live(
@@ -1456,7 +1485,7 @@ export class Teammate extends CoreObject {
         {
           parties: draft,
           acting: true,
-          wrote: [...writtenBy(draft), ...said],
+          wrote: [...writtenBy(draft), ...askersOf(draft)],
         }
       );
       if (draft.audience === "outside" && row.outside_mail !== "review") {
@@ -1624,7 +1653,10 @@ export class Teammate extends CoreObject {
           const asked =
             before?.asked ??
             (redraft ? [{ by, text: redraft.instruction ?? "" }] : []);
-          const textGone = redraft?.keeps === false || before !== was;
+          const textGone =
+            redraft?.keeps === false ||
+            before !== was ||
+            lookupGone(was?.found, proof.found);
           failure =
             proof.unmatched.length > 0 || proof.unreadableFiles.length > 0
               ? "prices"
@@ -2093,7 +2125,7 @@ export class Teammate extends CoreObject {
       card: Teammate.#card(
         row,
         shown,
-        { ...around, fresh },
+        { ...around, fresh, gone },
         sources ? this.#files(draft) : [],
         hidden ? noSources : from
       ),
@@ -2164,6 +2196,7 @@ export class Teammate extends CoreObject {
         draft.author,
         draft.copied_by,
         draft.decided_by,
+        ...askersOf(draft),
         user,
       ]),
       ...(draft.workflow === null
@@ -2202,7 +2235,7 @@ export class Teammate extends CoreObject {
       why = ["withdrawn"];
     }
     const shown = seen ? unedited(draft, gone) : withheld(draft, ...why);
-    return Teammate.#card(row, shown, around, this.#files(draft));
+    return Teammate.#card(row, shown, { ...around, gone }, this.#files(draft));
   }
   static #actions(
     row: Row,
@@ -2283,7 +2316,15 @@ export class Teammate extends CoreObject {
   static #card(
     row: Row,
     draft: Draft,
-    { previews, people, user, workflow, outside, ...around }: Around,
+    {
+      previews,
+      people,
+      gone,
+      user,
+      workflow,
+      outside,
+      ...around
+    }: Around & Pick<Look, "gone">,
     files: Reference[],
     from: Sources = noSources
   ): Card {
@@ -2321,6 +2362,7 @@ export class Teammate extends CoreObject {
       requester: personIn(people, draft.author),
       ...(workflow === undefined ? {} : { workflow }),
       requestedAt: iso(draft.created_at),
+      ...remarksOf(draft, { people, user }, gone),
       copied,
       settled:
         draft.settled_at === null
@@ -2970,7 +3012,7 @@ export class Teammate extends CoreObject {
       const { gone } = await live(this.env, by.userId, key, need, false, {
         parties: draft,
         acting: false,
-        wrote: [...writtenBy(draft), ...editorsOf(draft), signerOf(draft)],
+        wrote: wroteOf(draft),
       });
       const next = {
         undone: { state: "draft" },
@@ -3003,7 +3045,7 @@ export class Teammate extends CoreObject {
         return Teammate.#card(
           row,
           { ...withheld(this.#draft(id), "withdrawn"), ...unread },
-          { ...around, outside: false },
+          { ...around, outside: false, gone },
           []
         );
       }
