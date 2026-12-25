@@ -1083,6 +1083,31 @@ describe("what Grasp's chat is about", () => {
     expect(stood).toStrictEqual([true, true, true, true]);
   });
 
+  it("keeps a new chat that Soul's while core has it but not yet whom it is with", async () => {
+    const begins = Promise.withResolvers<ChatUpdate>();
+    await opened("/door", {
+      forSubject: async () => await Promise.resolve([]),
+      following: async () => await begins.promise,
+      taking: async () => {
+        await Promise.withResolvers<never>().promise;
+      },
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("New chat with Ada");
+    await settled();
+    await press("What can you do for me?");
+    await settled();
+    const stood = [names()];
+    await act(async () => {
+      begins.resolve({ ...firstOf(own), messages: [] });
+      await Promise.resolve();
+    });
+    await settled();
+    stood.push(names());
+
+    expect(stood).toStrictEqual([["Ada"], ["Ada"]]);
+  });
+
   it("lets a Soul be unpinned with no chat left with it, on the chat's page and beside another, paused too", async () => {
     const pins = `grasp.soul.pins:${identity.userId}`;
     localStorage.setItem(pins, JSON.stringify([ada.teammateId]));
