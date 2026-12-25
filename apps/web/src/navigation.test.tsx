@@ -23,7 +23,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { activeChat, setActiveChat } from "./chat/active-chat.ts";
 import { CoreConnection } from "./core-connection.ts";
 import { loadFromCore } from "./load-from-core.tsx";
-import { keepNoFailedPreload, navigation, readAheadFor } from "./navigation.ts";
+import {
+  keepNoFailedPreload,
+  navigation,
+  readAheadFor,
+  startPagesAtTheirTop,
+} from "./navigation.ts";
 import { Route as appsRoute } from "./routes/_shell.apps.index.tsx";
 import { Route as connectMicrosoftRoute } from "./routes/_shell.connect-microsoft.tsx";
 import { Route as inboxRoute } from "./routes/_shell.inbox.tsx";
@@ -277,6 +282,7 @@ const shown = async ({
     ...navigation(),
   });
   keepNoFailedPreload(router);
+  startPagesAtTheirTop(router, "body");
   // The pages' code first, as the app asks for it at once (app-routes.tsx):
   // pointing at a link then starts its read without waiting for its code.
   await Promise.all(
@@ -390,6 +396,28 @@ describe("going from page to page", () => {
     });
     await openApps();
     expect(asked).toStrictEqual(["apps.overview"]);
+  });
+
+  it("starts a page at its top, and leaves it where somebody reads while it is read again", async () => {
+    const { router } = await shown();
+    const toTop = vi.spyOn(Element.prototype, "scrollTo");
+    await act(async () => {
+      await router.navigate({ to: "/settings/audit" });
+    });
+    await settled();
+    const opened = toTop.mock.calls.length;
+    await act(async () => {
+      await router.invalidate({ sync: true });
+    });
+    await settled();
+    const reread = toTop.mock.calls.length;
+    await act(async () => {
+      await router.navigate({ to: "/workflows/runs" });
+    });
+    await settled();
+    expect(opened).toBe(1);
+    expect(reread).toBe(opened);
+    expect(toTop).toHaveBeenCalledTimes(2);
   });
 
   it("reads a page again on the click when its read didn't load as its link was pointed at", async () => {
