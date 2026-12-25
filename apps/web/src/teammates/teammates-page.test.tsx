@@ -2594,7 +2594,7 @@ describe("teammates", () => {
         listOf([
           {
             version: 1,
-            body: "I answer what customers ask.\n- Write short\n## Good to know\n1. Look it up first",
+            body: "I answer what customers ask\n- Write short\n## Good to know\n1. Look it up first",
             createdAt: at,
           },
         ])

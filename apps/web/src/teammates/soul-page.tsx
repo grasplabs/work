@@ -420,6 +420,10 @@ const Marks = ({ apps }: { apps: readonly AppLine[] }) => {
   );
 };
 
+/** Somebody's own words, with the full stop they may have left out. */
+const sentence = (words: string): string =>
+  /[.!?…]$/u.test(words) ? words : `${words}.`;
+
 /** What to know of it right now, under its buttons. */
 const Now = ({
   teammate,
@@ -530,7 +534,7 @@ export const SoulPage = ({
     useJobOf(teammate) === "own" && playbook !== undefined
       ? openingOf(playbook)
       : undefined;
-  const lead = opening === undefined ? does : `${opening} ${does}`;
+  const lead = opening === undefined ? does : `${sentence(opening)} ${does}`;
   const knows = useKnows(teammate, playbook, playbookUnread);
   const abilities = useAbilities(teammate, earlier);
   const routines = useRoutines(teammate);
@@ -568,8 +572,7 @@ export const SoulPage = ({
         soul={teammate}
       >
         <p {...stylex.props(styles.lead)}>
-          {/[.!?…]$/u.test(about) ? about : `${about}.`}{" "}
-          <span {...stylex.props(styles.back)}>{lead}</span>
+          {sentence(about)} <span {...stylex.props(styles.back)}>{lead}</span>
         </p>
         {talks || blueprint !== undefined || details !== null ? (
           <div {...stylex.props(styles.actions)}>
