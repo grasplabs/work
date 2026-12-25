@@ -468,6 +468,24 @@ const sourceLinks = () =>
     link.getAttribute("href"),
   ]);
 
+/** A Soul asked for a part of the work. */
+const askOf = (callId: string, soul: string) => ({
+  callId,
+  tool: "askSoul",
+  codeBefore: 0,
+  input: { soul, task: "Count the parcels" },
+});
+/** What a call gave back. */
+const gaveOf = (id: number, callId: string, text: string, failed = false) =>
+  ({
+    id,
+    role: "result",
+    callId,
+    text,
+    failed,
+    at: asked.at,
+  }) satisfies ChatMessage;
+
 describe(ChatThread, () => {
   afterEach(() => {
     act(() => {
@@ -521,6 +539,63 @@ describe(ChatThread, () => {
       ).toContain(said);
     }
   );
+
+  it("leads from a Soul it asked to the chat that Soul worked in, and nowhere where none was asked", async () => {
+    const chat = "0b5d2bd2-7b07-402d-8000-000000000041";
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "",
+        code: [],
+        end: "done",
+        calls: true,
+        at: asked.at,
+        tools: [askOf("mia", "Mia"), askOf("finn", "Finn")],
+      },
+      gaveOf(
+        3,
+        "mia",
+        JSON.stringify({ returned: { soul: "Mia", chat, answer: "Seven." } })
+      ),
+      gaveOf(
+        4,
+        "finn",
+        JSON.stringify({
+          status: "threw",
+          error:
+            "Not asked: no Soul at work has this name.\nGive `soul` as one of these.",
+        }),
+        true
+      ),
+      answerBy(5, "Seven parcels."),
+    ]);
+    await openSteps();
+    await act(async () => {
+      for (const line of document.querySelectorAll<HTMLElement>(
+        'section[aria-label="What Grasp did"] li button[aria-expanded="false"]'
+      )) {
+        line.click();
+      }
+      await Promise.resolve();
+    });
+    expect({
+      steps: stepLines(),
+      links: [...document.querySelectorAll("a")].map((link) => [
+        link.textContent,
+        link.getAttribute("href"),
+      ]),
+    }).toStrictEqual({
+      steps: ["Asked Mia", "Asked Finn"],
+      links: [["Open Mia's chat", `/chats/${chat}`]],
+    });
+    expect(answer()?.textContent).toContain(
+      "Not asked: no Soul at work has this name."
+    );
+    // The rest is the model's.
+    expect(answer()?.textContent).not.toContain("Give");
+  });
 
   it("draws the questions queued behind the answer last, in order, each saying so, Send now on the newest", async () => {
     await thread(
@@ -2216,7 +2291,14 @@ describe(ChatThread, () => {
       ...searchOf(2, { query: "Amsterdam weather" }, []),
       ...searchOf(4, { queries: ["river levels"] }, []),
       ...searchOf(6, { queries: ["Rutte today", "NATO summit", "Kyiv"] }, []),
-      answerBy(8, "Done."),
+      // Of one that Grasp kept a query back of, what went out.
+      ...searchOf(8, { queries: ["Celeste news", "tides today"] }, []).map(
+        (message) =>
+          message.role === "result"
+            ? { ...message, webQueries: ["tides today"] }
+            : message
+      ),
+      answerBy(10, "Done."),
     ]);
     await openSteps();
 
@@ -2228,6 +2310,7 @@ describe(ChatThread, () => {
       "Searched the web for Amsterdam weather",
       "Searched the web for river levels",
       "Searched the web for Rutte today, NATO summit, and Kyiv",
+      "Searched the web for tides today",
     ]);
   });
 
@@ -2425,6 +2508,25 @@ describe(ChatThread, () => {
       failedSays: "Read notes.md, Didn't work",
     });
   });
+
+  it.each([
+    [undefined, "Reading the workspace"],
+    [{ name: "Ada", hue: "coral", shape: "pill" } as const, "Thinking"],
+  ])(
+    "says before the first word, in a chat with %j: %s",
+    async (soul, line) => {
+      const u = undefined;
+      const mail: ChatMessage = {
+        id: 1,
+        role: "user",
+        text: "Hi, what do 20 desks cost?",
+        at: "2026-10-27T09:00:00.000Z",
+      };
+      await thread([mail], null, [], u, false, u, u, u, u, u, u, u, u, u, soul);
+
+      expect(document.body.textContent).toContain(line);
+    }
+  );
 
   it("hides the work summary in a Soul's chat, while still showing what waits or failed", async () => {
     const at = "2026-10-27T09:00:05.000Z";

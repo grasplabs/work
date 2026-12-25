@@ -12,7 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { appFor } from "../apps.ts";
 import type { Acting } from "../auth/identity.ts";
-import { connectionOwnersOf } from "../connection-owners.ts";
+import { connectionAccessOf } from "../connection-owners.ts";
 import { catalogListing } from "../connections.ts";
 import {
   permissions,
@@ -160,7 +160,7 @@ const connectionApps = async (
   let listedTo;
   try {
     [owners, { listedTo }] = await Promise.all([
-      connectionOwnersOf(env, connectionIds),
+      connectionAccessOf(env, connectionIds),
       // As their catalog lists entries to them.
       catalogListing(env, by.role),
     ]);

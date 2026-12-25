@@ -540,12 +540,10 @@ const Everyone = ({
   canCreate,
   you,
   sought,
-  field,
 }: Pick<Reader, "you"> & {
   open: Open<"company">;
   canCreate: boolean;
   sought: string;
-  field: ReactNode;
 }) => {
   const directory = useDirectory(open.directory);
   const { moodOf } = useWaiting();
@@ -553,7 +551,6 @@ const Everyone = ({
   const navigate = useNavigate();
   return (
     <Company
-      field={field}
       moodOf={moodOf}
       more={directory.button}
       canGet={canCreate}
@@ -580,10 +577,12 @@ const Everyone = ({
 
 const First = ({
   open,
+  canCreate,
   you,
   sought,
 }: Pick<Reader, "you"> & {
   open: Open<"overview">;
+  canCreate: boolean;
   sought: string;
 }) => {
   const mine = usePages(
@@ -596,6 +595,7 @@ const First = ({
   const own = new Set(mine.items.map(({ teammateId }) => teammateId));
   return (
     <Overview
+      canCreate={canCreate}
       mine={mine.items}
       moodOf={moodOf}
       moreMine={mine.button}
@@ -647,9 +647,9 @@ const Views = ({
   return (
     <CalmPage>
       <PageHeader
-        // No empty row for them on the company's page: its tabs would stand lower.
+        // No empty row where there are none: the tabs would stand lower.
         actions={
-          company ? undefined : (
+          canCreate || (seeks && !phone) ? (
             <>
               {seeks && !phone ? (
                 <span {...stylex.props(pageStyles.search)}>{field}</span>
@@ -663,7 +663,7 @@ const Views = ({
                 </Button>
               ) : null}
             </>
-          )
+          ) : undefined
         }
         style={calmPageStyles.heading}
         title={t`Souls`}
@@ -684,21 +684,21 @@ const Views = ({
       >
         <div {...stylex.props(pageStyles.view)}>
           {/* On a phone there is no room beside the title, and few are found at a glance. */}
-          {phone && !company && seeks ? field : null}
+          {phone && seeks ? field : null}
           {open.view === "company" ? (
             <Everyone
               canCreate={canCreate}
-              field={
-                seeks ? (
-                  <span {...stylex.props(pageStyles.search)}>{field}</span>
-                ) : null
-              }
               open={open}
               sought={sought}
               you={you}
             />
           ) : (
-            <First open={open} sought={sought} you={you} />
+            <First
+              canCreate={canCreate}
+              open={open}
+              sought={sought}
+              you={you}
+            />
           )}
         </div>
       </PillTabs>
@@ -764,13 +764,19 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   return <Views canCreate={canCreate} open={open} you={you} />;
 };
 
-/** What on the page core may still be writing or sending; `waiting`, what waits on the person, stands on the first page alone. */
+/** What on the page core may still be writing, sending or learning from; `waiting`, what waits on the person, stands on the first page alone. */
 const workOn = (
   open: Data["open"],
   waiting: readonly WaitingDraft[]
 ): readonly Piece[] => {
   if (open.view === "work") {
-    return open.threads?.items ?? open.requests?.items ?? [];
+    const { threads, requests } = open;
+    const learning = threads !== null && "learning" in threads;
+    return [
+      ...(threads?.items ?? requests?.items ?? []),
+      // What it asks its owner comes a moment after the reply it learned from went out.
+      ...(learning ? [{ state: "writing" }] : []),
+    ];
   }
   return open.view === "overview" ? [...open.requests.items, ...waiting] : [];
 };

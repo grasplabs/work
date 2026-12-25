@@ -13,6 +13,7 @@ import { useI18n } from "@grasp-os/ui/lib/i18n";
 import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
+  radius,
   duration,
   media,
   size,
@@ -254,6 +255,12 @@ const styles = stylex.create({
     height: size.appShellBar,
     marginBlockEnd: `calc(-1 * ${size.appShellBar})`,
     paddingInlineEnd: space["3"],
+  },
+  // What scrolls under the close doesn't show through it.
+  ground: {
+    display: "flex",
+    borderRadius: radius.full,
+    backgroundColor: colors.sidebarCard,
   },
   // Before the chat's button, when the frame lays it at the card's end.
   inCardCloseBesideChat: {
@@ -753,9 +760,16 @@ export const PagePanelClose = ({ onClose }: { onClose: () => void }) => {
   const { close } = useI18n().sidePanel;
   return use(SeatContext)?.placement === "beside" ? (
     <div {...stylex.props(styles.headless)}>
-      <Button aria-label={close} onClick={onClose} size="icon" variant="ghost">
-        <Icon icon={XIcon} />
-      </Button>
+      <span {...stylex.props(styles.ground)}>
+        <Button
+          aria-label={close}
+          onClick={onClose}
+          size="icon"
+          variant="ghost"
+        >
+          <Icon icon={XIcon} />
+        </Button>
+      </span>
     </div>
   ) : null;
 };

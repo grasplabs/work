@@ -1,7 +1,6 @@
 import { canBuild } from "@grasp-os/shared/roles";
 import { stephen } from "@grasp-os/souls/design";
 import { focusRing } from "@grasp-os/ui/lib/styles";
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouteContext } from "@tanstack/react-router";
@@ -11,8 +10,9 @@ import { tintOf } from "./chat-soul.ts";
 import { Composer } from "./composer.tsx";
 import { returningStarters } from "./home-starters.ts";
 import { unavailableText } from "./models-unavailable.tsx";
-import { chatPage, threadTop } from "./reading.stylex.ts";
+import { readingStyles } from "./reading.stylex.ts";
 import { StephenBar } from "./stephen-bar.tsx";
+import { useBoxDraft } from "./use-ask.ts";
 import { useNewChat } from "./use-new-chat.ts";
 import { stephenThere } from "./with-stephen.ts";
 
@@ -32,19 +32,13 @@ const styles = stylex.create({
     minHeight: 0,
     overflow: "clip",
   },
-  // Its first words clear of the bar.
-  talk: {
-    [threadTop.room]: {
-      default: space["20"],
-      [chatPage.wide]: `calc(${size.appShellBar} + ${space["4"]})`,
-    },
-  },
   box: { maxWidth: "none" },
 });
 
 export const StephenStart = () => {
   const { t, i18n } = useLingui();
   const { composer, modelsUnavailable, retry, start } = useNewChat("stephen");
+  const draft = useBoxDraft(composer);
   const { identity } = useRouteContext({ from: "/_shell" });
   const unavailable = unavailableText(modelsUnavailable);
   return (
@@ -55,7 +49,7 @@ export const StephenStart = () => {
       <StephenBar />
       <section
         aria-label="Stephen"
-        {...stylex.props(chatColumn.canvas, styles.talk)}
+        {...stylex.props(chatColumn.canvas, readingStyles.underPill)}
       >
         <Standing>
           <Hello soul={stephenThere} />
@@ -84,7 +78,7 @@ export const StephenStart = () => {
             placeholder={t`Message Stephen…`}
             style={styles.box}
             {...(unavailable === undefined ? {} : { unavailable })}
-            {...composer}
+            {...draft}
           />
         </Foot>
       </section>

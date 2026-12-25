@@ -8,7 +8,9 @@ import {
   connectedLabelsOf,
   groundedQueries,
   offersWebSearch,
+  opaqueAddress,
   queryGuard,
+  queryRefusal,
   webSourcesProgress,
 } from "../src/web-query.ts";
 
@@ -35,27 +37,21 @@ describe("web searches", () => {
     const matches = queryGuard(query, said);
     return (
       matches !== "refuse" &&
-      (matches === "allow" || !read.some((entry) => matches(entry)))
+      (matches === "allow" ||
+        read.every((entry) => matches(entry).length === 0))
     );
   };
 
-  const batchAllowed = (
+  const batch = (
     queries: readonly string[],
-    said = "Research Acme pricing"
+    said = "Research Acme pricing",
+    options?: { gone: boolean }
   ) => {
-    const checked = batchQueryGuard(queries, said);
-    if (checked === "refuse") {
-      return null;
+    const guarded = batchQueryGuard(queries, said);
+    for (const entry of read) {
+      guarded.look(entry, options);
     }
-    if (
-      checked.matches !== "allow" &&
-      read.some(
-        (entry) => checked.matches !== "allow" && checked.matches(entry)
-      )
-    ) {
-      return null;
-    }
-    return checked.queries;
+    return { passed: guarded.passed(), refused: guarded.refused() };
   };
 
   it.each([
@@ -138,7 +134,7 @@ describe("web searches", () => {
     });
     for (const term of ["blue", "xy91", "ab23", "q2ledger"]) {
       const guard = queryGuard(term, "Look up pricing");
-      expect(typeof guard === "function" && guard(result)).toBeTruthy();
+      expect(typeof guard === "function" && guard(result)).toContain(term);
       expect(queryGuard(term, term)).toBe("allow");
     }
   });
@@ -151,7 +147,7 @@ describe("web searches", () => {
     ]);
     const copies = (query: string, value = readNames) => {
       const match = queryGuard(query, "Look this up");
-      return typeof match === "function" && match(value);
+      return typeof match === "function" && match(value).length > 0;
     };
     expect(copies("the pricing")).toBeFalsy();
     expect(copies("finance")).toBeTruthy();
@@ -189,29 +185,70 @@ describe("web searches", () => {
     }
   });
 
-  it("guards every query in a batch before trimming and case-insensitive deduplication", () => {
+  it("guards each query of a batch by itself, before trimming and case-insensitive deduplication", () => {
+    const news = "Mark Rutte news today";
     expect(
-      batchAllowed([
-        "  Mark Rutte news today ",
-        "mark rutte news today",
-        "Mark Rutte NAVO",
-      ])
-    ).toStrictEqual(["Mark Rutte news today", "Mark Rutte NAVO"]);
+      batch([`  ${news} `, "mark rutte news today", "Mark Rutte NAVO"])
+    ).toStrictEqual({ passed: [news, "Mark Rutte NAVO"], refused: [] });
+    expect(
+      [
+        [news, "Nightingale revenue"],
+        [news, "a@b.com"],
+        [news, "   "],
+        [news, `   ${"a".repeat(498)}`],
+        // An opaque token beside an earlier duplicate in lower case.
+        ["uy67l0axxe590d1nokghk8vz", "uY67l0aXXe590D1nokGHK8vZ"],
+        // One that is opaque by its case alone.
+        ["aabbccddeeffgghhiijj", "aAbBcCdDeEfFgGhHiIjJ"],
+        ["one", "two", "three", "four"],
+        [],
+      ].map((queries) => batch(queries))
+    ).toStrictEqual([
+      { passed: [news], refused: [["Nightingale"]] },
+      { passed: [news], refused: [[]] },
+      { passed: [news], refused: [[]] },
+      { passed: [news], refused: [[]] },
+      { passed: [], refused: [[], []] },
+      { passed: [], refused: [[]] },
+      { passed: [], refused: [[], [], [], []] },
+      { passed: [], refused: [] },
+    ]);
+  });
 
-    // Any bad query refuses the entire batch before dispatch, including a
-    // mixed-case opaque token paired with an earlier lowercase duplicate.
-    const refusedBatches = [
-      ["Mark Rutte news today", "Nightingale"],
-      ["Mark Rutte news today", "a@b.com"],
-      ["Mark Rutte news today", "   "],
-      ["Mark Rutte news today", `   ${"a".repeat(498)}`],
-      [],
-      ["one", "two", "three", "four"],
-      ["uy67l0axxe590d1nokghk8vz", "uY67l0aXXe590D1nokGHK8vZ"],
-    ];
-    expect(refusedBatches.map((batch) => batchAllowed(batch))).toStrictEqual(
-      refusedBatches.map(() => null)
+  it("names every copied word as the query has it, and none of what was read", () => {
+    const [words = []] = batch(["nightingale CALLISTÒ office lease"]).refused;
+    expect(words).toStrictEqual(["nightingale", "CALLISTÒ"]);
+    const refusal = queryRefusal([words]);
+    expect(refusal).toContain('"nightingale", "CALLISTÒ"');
+    expect(refusal).not.toMatch(/Acme|Janus|Notion|lease|Callisto|read/u);
+    // Beside one that is refused without a name, both are told.
+    expect(queryRefusal([words, []])).toMatch(
+      /^Refused for words .*Search only the public part\./u
     );
+    // Two ordinary words that stand together in a read are named together.
+    const phrase = queryGuard("Copper thistle prices", "Look this up");
+    expect(
+      typeof phrase === "function" && phrase("The code is copper thistle.")
+    ).toStrictEqual(["Copper thistle"]);
+  });
+
+  it("refuses without a name what the model is shown no more, an address, a number or an identifier", () => {
+    const gone = batch(["Nightingale revenue"], undefined, { gone: true });
+    expect(gone).toStrictEqual({ passed: [], refused: [[]] });
+    // A number that was read silences the name beside it too.
+    const numbered = batchQueryGuard(["Nightingale XY91"], "Look this up");
+    numbered.look("Ask Nightingale for room XY91.");
+    expect(numbered.refused()).toStrictEqual([[]]);
+    for (const { refused } of [
+      gone,
+      batch(["rowan@acmecorp.com"]),
+      batch(["AB-4912"]),
+      batch(["uY67l0aXXe590D1nokGHK8vZ"]),
+    ]) {
+      expect(queryRefusal(refused)).toBe(
+        "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain."
+      );
+    }
   });
 
   it("offers search only to the person's own ordinary web chat", () => {
@@ -282,11 +319,12 @@ describe("web searches", () => {
     const withCommon = queryGuard("Nightfall pricing", brief, typed);
     expect(
       typeof withCommon === "function" &&
-        !read.some((entry) => withCommon(entry))
+        read.every((entry) => withCommon(entry).length === 0)
     ).toBeTruthy();
-    expect(batchQueryGuard(["Nightfall"], brief, typed)).toMatchObject({
-      queries: ["Nightfall"],
-      matches: "allow",
+    const named = batchQueryGuard(["Nightfall"], brief, typed);
+    expect({ reads: named.reads, passed: named.passed() }).toStrictEqual({
+      reads: false,
+      passed: ["Nightfall"],
     });
     for (const query of [
       "AC-98231 status",
@@ -295,8 +333,55 @@ describe("web searches", () => {
       "550e8400-e29b-41d4-a716-446655440000",
     ]) {
       expect(queryGuard(query, brief, typed)).toBe("refuse");
-      expect(batchQueryGuard([query], brief, typed)).toBe("refuse");
+      expect(batchQueryGuard([query], brief, typed).refused()).toStrictEqual([
+        [],
+      ]);
     }
     expect(queryGuard("AC-98231", brief, "Check AC-98231")).toBe("allow");
+  });
+
+  it.each([
+    "https://app.example.com/in/9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c",
+    "https://app.example.com/open?t=Ab3cD4eF5_gH6iJ7kL8-mN9oP0qR1",
+    "https://example.com/wp-login.php?action=rp&key=Ab3cD4eF5gH6iJ7kL8mN&login=ann",
+    // By the name of a value, written in any way.
+    "https://app.example.com/?token=k9mP2xQ7",
+    "https://app.example.com/?lang=nl&reset_token=abc",
+    "https://app.example.com/?utm_source=mail&accessToken=abc",
+    "https://app.example.com/open%3Ftoken%3Dabc",
+    // By the step it stands behind, whatever stands around that.
+    "https://app.example.com/verify/0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/password-reset/0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/verifyEmail?c=0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/verify.php?code=0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f",
+    "https://app.example.com/verify?utm_source=email&code=k9mP2xQ7vL4n",
+    "https://app.example.com/magic/k9mP2xQ7vL4nR8wT",
+    "https://app.example.com/confirm-email?c=ABC-1x2_Yz9-Qw8eR7",
+    "https://app.example.com/login?code=4%2F0AeaYSHB-x9Kq2Lm7",
+    // By the token itself: one word beside it is no title.
+    "https://app.example.com/in/tok_9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c",
+    "https://files.example.com/dl/9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c.pdf",
+  ])("takes %s for a link that signs in or confirms something", (address) => {
+    expect(opaqueAddress(address)).toBeTruthy();
+  });
+
+  it.each([
+    "https://news.example.com/economie/6301234/prijzen-stijgen-met-10-procent-in-2026.html",
+    "https://news.example.com/article/ai-act-europe-0e5c1bd2a2b5f2d9e1a0f3c4b5d6e7f8",
+    "https://news.example.com/ai-act?utm_source=x&fbclid=IwZXh0bgNhZW0CMTEAAR0x9Kq2Lm7Tz3Rw8Vb1Nc5Yd",
+    "https://jobs.example.com/acme/0b5d2bd2-7b07-402d-8a1f-9c3e5d7b1a2f/apply",
+    "https://shop.example.com/p/HP-ProBook-450-G10-i5-1335U-16GB-512GB-SSD-W11P",
+    "https://shop.example.com/nl/p/9300000155123456/?color=oak&page=2",
+    "https://docs.example.com/rest/pulls?apiVersion=2026-11-28",
+    "https://hotel.example.com/nl/ann.html?checkin=2026-12-28&checkout=2026-12-30",
+    "https://fr.example.com/wiki/Pr%C3%A9sentation_g%C3%A9n%C3%A9rale",
+    "https://de.example.com/wiki/Kraftfahrzeughaftpflichtversicherung",
+    "https://help.example.com/reset/how-do-i-reset-my-password?lang=nl",
+    "https://help.example.com/password-reset/how-to-reset-it",
+    "https://news.example.com/2026/12/20/ai-act/?guce_referrer_sig=AQAAAKk3Lm9Qr2Tv7Wz5Bc1Df4Gh",
+    "https://de.example.com/suche?guenstig=1&seite=2",
+    "https://example.com/blog/what-is-a-token",
+  ])("takes %s for an ordinary page", (address) => {
+    expect(opaqueAddress(address)).toBeFalsy();
   });
 });

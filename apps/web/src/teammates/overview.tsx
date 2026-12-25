@@ -13,7 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { canBeAsked, useChatWith } from "../chat/chat-soul.ts";
+import { useOpensChat } from "../chat/chat-soul.ts";
 import { folded } from "../folded.ts";
 import { useMinute } from "../use-minute.ts";
 import { ranWhen } from "../workflows/runs-view.ts";
@@ -23,14 +23,15 @@ import { LineUp } from "./line-up.tsx";
 import type { Standing } from "./line-up.tsx";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
-import { isGoing } from "./message.ts";
+import { isGoing, isReady } from "./message.ts";
 import { Unread } from "./pages.tsx";
 import { QuietRow, QuietRows, QuietSection, SeeAll } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";
+import { ReadyCards } from "./soul-cards.tsx";
 
 // My Souls: the person's own in one line round Stephen, then what of their
 // work is ready to be checked, then each with what it does, and what the
-// person asked of others. A press on one of them opens the chat with it.
+// person asked of others. Between them the ready-made ones they can take. A press on one of them opens the chat with it.
 
 /** So many of what waits are shown here; the rest is a press away. */
 const SOME = 4;
@@ -41,9 +42,10 @@ const styles = stylex.create({
     paddingBlockStart: { default: space["5"], [media.maxSm]: space["2"] },
   },
   first: {
-    margin: 0,
     marginInline: "auto",
     maxWidth: "27rem",
+    // Between Stephen and those to choose from, near to both.
+    marginBlock: `calc(-1 * ${space["5"]})`,
     textAlign: "center",
     textWrap: "balance",
   },
@@ -57,10 +59,6 @@ export interface Waits {
   /** More wait than are listed. */
   more: boolean;
 }
-
-/** Whether it is the person's turn: written, and not on its way out. */
-const isReady = ({ draft }: TeammateDraftItem): boolean =>
-  draft.state === "review" && !isGoing(draft);
 
 const toDraft = ({ teammateId, draftId }: TeammateDraftItem["draft"]) =>
   ({
@@ -109,10 +107,11 @@ const Ready = ({
     >
       <QuietRows>
         {items.slice(0, SOME).map(({ id, at, draft }) => {
-          const { name, subject, contact, failure, delivery } = draft;
-          // How it stands comes before who copied it once it was to be sent.
+          const { name, subject, contact, failure, delivery, asks } = draft;
+          // How it stands comes before who copied it once it was to be sent, and
+          // what it still needs before whom it is for.
           const stood =
-            failure === null && delivery === undefined
+            failure === null && delivery === undefined && (asks ?? 0) === 0
               ? undefined
               : stands(draft).words;
           const forWhom = contact === null ? "" : t`For ${contact}`;
@@ -165,6 +164,7 @@ export const Overview = ({
   requests,
   moreRequests,
   you,
+  canCreate,
   moodOf,
   sought,
 }: {
@@ -177,15 +177,17 @@ export const Overview = ({
   requests: readonly OwnRequest[];
   moreRequests: ReactNode;
   you: string;
+  /** They may have one more. */
+  canCreate: boolean;
   moodOf: (teammate: Teammate) => Mood;
   /** What the person looks for among their own. */
   sought: string;
 }) => {
   const { t } = useLingui();
-  const { chatWith } = useChatWith();
+  const opens = useOpensChat();
   const jobs = useJobs();
   const stands = useRequestStands();
-  const ready = waiting.items.filter(isReady);
+  const ready = waiting.items.filter(({ draft }) => isReady(draft));
   const of = (teammate: Teammate) =>
     ready.filter(({ draft }) => draft.teammateId === teammate.teammateId);
   // What its job is, in more words; a role someone wrote says it itself.
@@ -196,13 +198,6 @@ export const Overview = ({
     .toReversed()
     .toSorted((a, b) => Math.sign(of(b).length) - Math.sign(of(a).length));
 
-  /** The chat with it; one that can't be asked anything leads to its page. */
-  const opens = (teammate: Teammate) =>
-    canBeAsked(teammate)
-      ? () => {
-          void chatWith(teammate);
-        }
-      : undefined;
   /** What it is doing, where there is something to say of it. */
   const doing = (teammate: Teammate): string | undefined => {
     const count = of(teammate).length;
@@ -316,6 +311,7 @@ export const Overview = ({
           </p>
         ) : null}
         <Ready waiting={{ ...waiting, items: ready }} you={you} />
+        {canCreate ? <ReadyCards mine={mine} you={you} /> : null}
         {own.length === 0 && moreMine === null ? null : (
           <QuietSection
             count={whole ? own.length : undefined}
@@ -337,7 +333,7 @@ export const Overview = ({
                     mood={state === "writing" ? "working" : "watching"}
                     name={subject}
                     soul={request}
-                    words={t`${name}, to ${to}`}
+                    words={to === null ? name : t`${name}, to ${to}`}
                   />
                 );
               })}

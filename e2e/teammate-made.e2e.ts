@@ -116,21 +116,24 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
     .getByRole("link", { name: "New Soul", exact: true })
     .first()
     .click();
-  // Only a name, and three answers: picked, or in their own words.
+  // Only a name, and three answers in their own words.
   await field("What shall we call your new Soul?").fill("Ada");
   await page.keyboard.press("Enter");
-  await press("Answers customer questions");
+  const what = field("Ada it is. What should Ada do for you?");
+  await what.fill("Answers customer questions");
+  await what.press("Enter");
   // On a phone with its keyboard open, what is asked can still be read.
   const window = page.viewportSize() ?? { width: 1280, height: 720 };
   await page.setViewportSize({ width: 390, height: 500 });
-  await expect(
-    main.getByRole("button", { name: "Short and friendly", exact: true })
-  ).toBeInViewport({ ratio: 1 });
   const asked = main.locator("[data-said]").last();
   await expect(asked).toBeInViewport({ ratio: 1 });
   await expect(asked).toHaveCSS("opacity", "1");
   await page.setViewportSize(window);
-  await press("Short and friendly");
+  const how = field(
+    "How do you do that today? Tell it as you would to a new colleague."
+  );
+  await how.fill("Short and friendly");
+  await how.press("Enter");
   const last = field("One last thing. When should Ada ask you first?");
   await expect(last).toBeVisible();
   await last.fill("When a date is asked for");
@@ -139,10 +142,16 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
     main.getByText("Hi, I’m Ada. I answer customer questions.").first()
   ).toBeVisible({ timeout: 30_000 });
   await page.emulateMedia({ reducedMotion: null });
-  // It goes on in Ada's own chat, with all that was said.
+  // It goes on in Ada's own chat, and what was said to make it is gone.
   await expect(page).toHaveURL(/chats\//u, { timeout: 30_000 });
   await expect(field("Message Ada…")).toBeVisible();
-  await expect(main.getByText("Short and friendly")).toBeVisible();
+  await expect(main.getByText("Short and friendly")).toBeHidden();
+  // What to begin with is what its own playbook is for.
+  await expect(
+    main.getByRole("button", {
+      name: "Show me what you’d write when somebody wants to change their subscription",
+    })
+  ).toBeVisible();
   // Behind its name: what it does, how it works, and the way to its own page.
   await press("About Ada");
   await expect(page.getByText("When a date is asked for").last()).toBeVisible();
@@ -231,9 +240,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await press("Dismiss");
   await expect(main.getByText("Dismissed", { exact: true })).toBeVisible();
   await page.goto("/teammates");
-  await expect(
-    line.getByRole("link", { name: "Ada, Answer Writer" })
-  ).toBeVisible();
+  await expect(line.getByRole("link", { name: /^Ada/u })).toBeVisible();
   // Where the window is too low for the whole page, it scrolls.
   await page.setViewportSize({ width: 390, height: 400 });
   const name = main

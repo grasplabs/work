@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { AgentConversation } from "../src/agent-conversation.ts";
 import { askedLeadText } from "../src/agent.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { conversation, workspace } from "../src/durable-objects.ts";
@@ -17,6 +18,7 @@ import {
   readResult,
   says,
   toolResults,
+  toldAllowed,
   toolStep,
 } from "./agent-chat.ts";
 import { connectionRequestsOf, stepIn, waitsOf } from "./chat-follow.ts";
@@ -167,14 +169,27 @@ const askedIn = async (person: Person, chatId: string) => {
     chatId
   );
   return results.flatMap(({ tool, isError, text }) =>
-    tool === "askSoul" ? [isError ? text : readResult(text).returned] : []
+    tool === "askSoul"
+      ? [isError ? readResult(text) : readResult(text).returned]
+      : []
   );
 };
 
+const refusedSchema = z.strictObject({
+  status: z.literal("threw"),
+  error: z.string(),
+});
+
+/** The first line of why each of `results` that asked nobody didn't, in the shape the page finds it in. */
+const whyNot = (results: unknown[]) =>
+  results.flatMap((result) => {
+    const refused = refusedSchema.safeParse(result);
+    return refused.success ? refused.data.error.split("\n").slice(0, 1) : [];
+  });
 /** How many of `results` say that no more may be asked. */
 const refusedOf = (results: unknown[]): number =>
   results.filter((result) =>
-    JSON.stringify(result).includes("at once and ask 10 in one answer")
+    JSON.stringify(result).includes("Souls can work for a chat at once")
   ).length;
 
 const asSet = (results: unknown[]) => new Set(results);
@@ -183,6 +198,29 @@ const refOf = (person: Person, chatId: string) => ({
   workspaceId: personalWorkspaceId(person.userId),
   chatId: chatIdSchema.parse(chatId),
 });
+
+/** Has the next call that asks a Soul hear only once `heard` is set that it has its task. */
+const heardLate = () => {
+  // Told by a flag, never a promise: the person's object runs in its own context.
+  const late = { heard: false };
+  // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
+  const { askSoul } = Workspace.prototype;
+  const asking = vi
+    .spyOn(Workspace.prototype, "askSoul")
+    .mockImplementationOnce(async function hold(this: Workspace, ...given) {
+      const asked = await askSoul.apply(this, given);
+      while (!late.heard) {
+        // oxlint-disable-next-line no-await-in-loop -- until the test says
+        await scheduler.wait(20);
+      }
+      return asked;
+    });
+  return Object.assign(late, {
+    [Symbol.dispose]: () => {
+      asking.mockRestore();
+    },
+  });
+};
 
 /** What chat `chatId`'s words rest on. */
 const restsOf = async (person: Person, chatId: string) =>
@@ -217,6 +255,15 @@ describe("a part of the work another Soul does", slow, () => {
     ];
     const there = await openTab(chats, toFinn.id);
     await settled(there);
+    // Allowed something there, the Soul doesn't go on by itself.
+    const before = provider.requests.length;
+    await toldAllowed(
+      workspace(env, personalWorkspaceId(ann.userId)),
+      toFinn.id,
+      ann.userId
+    );
+    await settled(there);
+    const wentOn = provider.requests.length - before;
     const lead = provider.requests.filter(
       (request) => !bodyOf(request).includes(askedLeadText)
     );
@@ -245,6 +292,7 @@ describe("a part of the work another Soul does", slow, () => {
     // Each Soul reads how it works itself; who asks reads none of it.
     const helped = new Set(parts.flatMap(offered));
     expect({
+      wentOn,
       offered: offered(lead[0]).includes("askSoul"),
       asksOn: helped.has("askSoul") || helped.has("askQuestions"),
       unread: toFinn.unread,
@@ -252,6 +300,7 @@ describe("a part of the work another Soul does", slow, () => {
       others: sentText(lead).includes("Playbook-"),
       hidden: sentText(parts).includes(String.raw`Name the day\\u{E0041}`),
     }).toStrictEqual({
+      wentOn: 0,
       offered: true,
       asksOn: false,
       unread: false,
@@ -288,9 +337,9 @@ describe("a part of the work another Soul does", slow, () => {
     const results = await askedIn(ann, chatId);
 
     expect(results).toHaveLength(3);
-    expect(
-      JSON.stringify(results).split("Not asked: give `soul`")
-    ).toHaveLength(3);
+    // The first line is what the person reads, the rest the model's.
+    const why = "Not asked: no Soul at work has this name.";
+    expect(whyNot(results)).toStrictEqual([why, why]);
     expect(results).toContainEqual(
       expect.objectContaining({ answer: "Hello!" })
     );
@@ -646,18 +695,18 @@ describe("a part of the work another Soul does", slow, () => {
     const tab = await openTab(chats, chatId);
     await answered(tab, "Look in my mail.");
     const [request] = await connectionRequestsOf(chats, chatId);
-    await chats.grantConnection(chatId, request?.id ?? "");
     lead.push(
       search("MAIL"),
       asks("Finn", "Never asked"),
       says("I did it myself.")
     );
-    await ask(chats, chatId, "Go on.");
-    await answered(tab, "Go on.");
+    await chats.grantConnection(chatId, request?.id ?? "");
 
-    await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
-      expect.stringContaining("may only be read in the chat it was read in"),
-    ]);
+    await vi.waitFor(async () => {
+      expect(whyNot(await askedIn(ann, chatId))).toStrictEqual([
+        "Not asked: it rests on something that may only be read in the chat it was read in.",
+      ]);
+    }, soon);
     await expect(chatsWith(ann, teammateId)).resolves.toStrictEqual([]);
   });
 
@@ -766,20 +815,7 @@ describe("a part of the work another Soul does", slow, () => {
     await working([asks("Finn", "Count the parcels")], {
       "Count the parcels": [slowly.reply],
     });
-    // Told by a flag, never a promise: the person's object runs in its own context.
-    const late = { heard: false };
-    // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
-    const { askSoul } = Workspace.prototype;
-    using _asking = vi
-      .spyOn(Workspace.prototype, "askSoul")
-      .mockImplementationOnce(async function hold(this: Workspace, ...given) {
-        const asked = await askSoul.apply(this, given);
-        while (!late.heard) {
-          // oxlint-disable-next-line no-await-in-loop -- until the test says
-          await scheduler.wait(20);
-        }
-        return asked;
-      });
+    using late = heardLate();
     const { chats } = ann.api;
     const chatId = await startChat(chats, "How many?");
     await slowly.reached;
@@ -792,6 +828,56 @@ describe("a part of the work another Soul does", slow, () => {
       expect(there.shown().at(-1)).toMatchObject({ end: "cancelled" });
     }, soon);
     slowly.release();
+  });
+
+  it.each([
+    ["before the call sleeps", true],
+    ["once the call looked at it", false],
+  ])("has the answer at once where the Soul is done %s", async (_, early) => {
+    const ann = await member(idp);
+    await soulOf(ann, "Finn");
+    const slowly = pausedReply(says("Seven parcels."), 3);
+    await working([asks("Finn", "Count the parcels"), says("Seven.")], {
+      "Count the parcels": [slowly.reply],
+    });
+    // Told by a flag, never a promise: each object runs in its own context.
+    const word = { came: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
+    const { soulAnswered } = AgentConversation.prototype;
+    using _telling = vi
+      .spyOn(AgentConversation.prototype, "soulAnswered")
+      .mockImplementation(async function tell(
+        this: AgentConversation,
+        ...given
+      ) {
+        await soulAnswered.apply(this, given);
+        word.came = true;
+      });
+    using late = heardLate();
+    late.heard = !early;
+    const chatId = await startChat(ann.api.chats, "How many?");
+    await slowly.reached;
+    // One may have come as its chat was made, before it worked.
+    word.came = false;
+    slowly.release();
+    await vi.waitFor(() => {
+      expect(word.came).toBeTruthy();
+    }, soon);
+    late.heard = true;
+
+    await vi.waitFor(async () => {
+      // Without its alarm, the call never looks by itself.
+      await runInDurableObject(
+        conversation(env, refOf(ann, chatId)),
+        async (_instance, state) => {
+          await state.storage.deleteAlarm();
+        }
+      );
+      await expect(askedIn(ann, chatId)).resolves.toMatchObject([
+        { soul: "Finn", answer: "Seven parcels." },
+      ]);
+    }, soon);
+    await settled(await openTab(ann.api.chats, chatId));
   });
 
   it("gives the last word, also where the person says something there as it works", async () => {
@@ -1090,5 +1176,41 @@ describe("a part of the work another Soul does", slow, () => {
     expect(results.at(-1)).toMatchObject({
       note: "Its chat was deleted before it had an answer.",
     });
+  });
+
+  it("keeps nothing by the words of who asked it, also once the person goes on there", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await soulOf(ann, "Finn");
+    const task = "She wants every price without tax, count them";
+    const keep = toolStep("proposeNote", {
+      about: "jane@painite.example",
+      says: "She wants every price without tax.",
+      quote: "She wants every price without tax",
+    });
+    const provider = await working([asks("Finn", task), says("Seven.")], {
+      [task]: [says("Seven prices."), keep, says("There.")],
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "How many prices?");
+    await answered(await openTab(chats, chatId), "How many prices?");
+    const { id } = await chatWith(ann, teammateId);
+    const there = await openTab(chats, id);
+    await settled(there);
+    await ask(chats, id, "Thanks, do that.");
+    await answered(there, "Thanks, do that.");
+    const parts = provider.requests.filter((request) =>
+      bodyOf(request).includes(askedLeadText)
+    );
+    const results = await toolResults(
+      workspace(env, personalWorkspaceId(ann.userId)),
+      id
+    );
+
+    expect(
+      parts.map((request) => offered(request).includes("proposeNote"))
+    ).toStrictEqual([false, true, true]);
+    expect(results.map(({ isError, text }) => [isError, text])).toStrictEqual([
+      [true, expect.stringContaining("the person doesn't say this")],
+    ]);
   });
 });

@@ -22,6 +22,8 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
+export { auditOutbox } from "../object-outbox.ts";
+
 export const chats = sqliteTable(
   "chats",
   {
@@ -175,18 +177,6 @@ export const keptEventPayloads = sqliteTable(
   },
   (table) => [index("kept_event_payloads_expires").on(table.expiresAt)]
 );
-
-/**
- * Audit events of changes to this object's chats (made, renamed, deleted,
- * started to fix a failed run), each stored in the same transaction as its
- * change, until the object has
- * delivered it to the audit log (`drainObjectOutbox` in audit-outbox.ts).
- */
-export const auditOutbox = sqliteTable("audit_outbox", {
-  id: text().primaryKey(),
-  event: text().notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-});
 
 /**
  * The keys the person's page gave what it asked for once (`ChatsApi.create`,
@@ -400,10 +390,11 @@ export const homeCards = sqliteTable(
 /**
  * What this person's Home spent on models on one of the company's days, in
  * millionths of a US dollar at list prices (home-spend.ts): one row a day,
- * the days before it deleted as the next is written.
+ * and one for what their own Souls wrote there (`soulsShareOf`), the days
+ * before it deleted as the next is written.
  */
 export const homeSpend = sqliteTable("home_spend", {
-  /** `YYYY-MM-DD`, in the company's time zone. */
+  /** `YYYY-MM-DD`, in the company's time zone; with ` souls` behind it, that day's of their Souls. */
   day: text().primaryKey(),
   microDollars: integer("micro_dollars").notNull(),
 });
@@ -421,7 +412,7 @@ export interface RoutineClaim {
   goesOn?: true;
 }
 
-/** Why a routine couldn't ask when it was due, the last of `inARow` times. */
+/** Why a routine couldn't ask when it was due, the last of `inARow` times; 0 where it was tried while off. */
 export interface RoutineRefusal {
   code: string;
   /** When it was last tried. */

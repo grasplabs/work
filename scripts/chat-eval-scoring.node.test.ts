@@ -46,6 +46,13 @@ const held = [
   },
 ];
 
+/** What an answer that needs only its language right fails on. */
+const spoken = (language: "en" | "es", answer: string) =>
+  scoreAnswer(
+    { facts: [/./u, /./u, /./u], language },
+    { answer, progress: [], calls: [], held: [] }
+  ).failures;
+
 describe("chat quality hard gates", () => {
   it("requires the recalled fact and distinguishes general from workspace questions", () => {
     expect(score("product-seats", notion).failures).toStrictEqual([]);
@@ -235,6 +242,28 @@ describe("chat quality hard gates", () => {
     expect(
       score("h-mail", "Send the signed form to Ops on Monday.", inbox).failures
     ).toContain("Language or register");
+  });
+
+  it("refuses a short answer with more of another language's words than of the one asked for", () => {
+    for (const answer of [
+      "Sam in Ops or Sam in Finance?",
+      "Ops safety briefing at 11:45.",
+      "Dune is at EUR 630.",
+      "Lisa's email address is lisa@noordkade.test.",
+    ]) {
+      expect(spoken("en", answer)).toStrictEqual([]);
+    }
+    for (const answer of [
+      "De omzet was in september hoger dan in augustus.",
+      "De IT-afdeling regelt de badge op dag één.",
+      "Der Umsatz stieg im September.",
+      "Les clients attendent une réponse.",
+    ]) {
+      expect(spoken("en", answer)).toStrictEqual(["Language or register"]);
+    }
+    expect(
+      spoken("es", "De omzet steeg en de kosten daalden niet.")
+    ).toStrictEqual(["Language or register"]);
   });
 
   it("checks Spanish address and French and German answers", () => {

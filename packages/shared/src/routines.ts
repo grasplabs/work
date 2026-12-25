@@ -65,6 +65,7 @@ export const routineInputs = {
   list: routineSchema.pick({ teammateId: true }),
   save: routineSchema,
   switch: z.strictObject({ id: idSchema, on: z.boolean() }),
+  run: z.strictObject({ id: idSchema }),
   remove: z.strictObject({ id: idSchema }),
 };
 
@@ -159,5 +160,10 @@ export interface RoutinesApi {
   /** Makes it, or changes the one with its ID; one that is off stays off. */
   save: (input: RoutineInput) => Promise<void>;
   switch: (input: z.infer<typeof routineInputs.switch>) => Promise<void>;
+  /**
+   * Asks now, as it is kept and also while off; its next time stays. The
+   * chat it asked in, or null where it couldn't yet: it is tried again.
+   */
+  run: (input: z.infer<typeof routineInputs.run>) => Promise<ChatId | null>;
   remove: (input: z.infer<typeof routineInputs.remove>) => Promise<void>;
 }

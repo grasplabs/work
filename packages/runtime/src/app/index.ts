@@ -50,7 +50,7 @@ export type {
   BrainEntity,
   BrainEntityKind,
   BrainMemory,
-} from "../common/brain-recall.ts";
+} from "../common/brain-types.ts";
 export type {
   AiClient,
   BrainClient,

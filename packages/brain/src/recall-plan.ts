@@ -1,4 +1,5 @@
 import { questionMaxLength } from "@grasp-os/shared/brain-contract";
+import { bothEnds } from "@grasp-os/shared/brain-sources";
 import { withinTime } from "@grasp-os/shared/deadline";
 import {
   shownEscape,
@@ -8,7 +9,7 @@ import {
 import { z } from "zod";
 
 import { identifiersOf, quoted } from "./references.ts";
-import { hasTellingWords } from "./words.ts";
+import { hasTellingWords, maxTerms, tellingWordCount } from "./words.ts";
 
 /** Visible text only, oldest first. The host excludes revoked exchanges and tool results. */
 export interface RecallMessage {
@@ -31,37 +32,61 @@ export const recallHistoryLimit = 6;
 export const asQuestion = (text: string): string =>
   text.trim().slice(0, questionMaxLength).toWellFormed();
 
-// Keep how a long text opens and how it closes: the subject and the offer a
-// short reply may accept, or a pasted mail and what is asked above or under it.
-const bothEnds = (text: string): string => {
-  if (text.length <= questionMaxLength) {
-    return text;
+/**
+ * `text` in parts of as many words as a search counts (`maxTerms`), filled
+ * from its end. All the first part holds, a search of the whole text counts.
+ */
+export const searchedPartsOf = (text: string): string[] => {
+  const trimmed = text.trim();
+  if (trimmed === "") {
+    return [];
   }
-  const half = Math.floor((questionMaxLength - 1) / 2);
-  return `${text.slice(0, half)}…${text.slice(-half)}`;
+  const words = trimmed.split(/\s+/u);
+  const parts: string[] = [];
+  let current: string[] = [];
+  let count = 0;
+  for (let at = words.length - 1; at >= 0; at -= 1) {
+    const word = words[at] ?? "";
+    const added = tellingWordCount(word, maxTerms + 1);
+    if (current.length > 0 && count + added <= maxTerms) {
+      current.push(word);
+      count += added;
+    } else {
+      if (current.length > 0) {
+        parts.push(current.toReversed().join(" "));
+      }
+      current = [word];
+      count = added;
+    }
+  }
+  if (current.length > 0) {
+    parts.push(current.toReversed().join(" "));
+  }
+  return parts.toReversed();
 };
-
-// Of the 16 telling words a search asks for (`termsOf`), the most that come
-// from how a long message closes. The rest are its opening's.
-const closingWords = 10;
 
 /**
  * What a person's message searches. A search asks only for the first words
- * of a question, so the last words of a long message go in front: what
- * someone asks under a pasted mail is there. Only so many, counted as the
- * search counts them, and only of its last stretch: a signature, a link or
- * a file's bytes at the end never push out what is asked above the mail.
+ * of a question (`maxTerms`), so a long message is searched twice: as it
+ * opens, and by its last words. What someone asks above or under a pasted
+ * mail is there, and neither end takes the other's words. Only the last
+ * stretch is read for them: it may be a file's bytes.
  */
-export const searchedIn = (message: string): string => {
+export const searchesOf = (
+  message: string
+): { query: string; closing?: string } => {
   const whole = message.trim();
+  const query = asQuestion(whole);
   if (whole.length <= questionMaxLength) {
-    return whole.toWellFormed();
+    return { query };
   }
-  const last = whole.slice(-questionMaxLength / 4).split(/\s+/u);
-  const closing = last.filter(
-    (_, at) => !hasTellingWords(last.slice(at).join(" "), closingWords + 1)
-  );
-  return bothEnds(`${closing.join(" ")}\n\n${whole}`).toWellFormed();
+  // The stretch can start inside a word.
+  const last = whole.slice(-questionMaxLength / 4).replace(/^\S+/u, "");
+  const closing = (searchedPartsOf(last).at(-1) ?? "").toWellFormed();
+  // One run of more words than a search counts is a link, not what they ask.
+  return closing && !hasTellingWords(closing, maxTerms + 1)
+    ? { query, closing }
+    : { query };
 };
 
 const analysisInstructions = `Decide whether the latest request needs stored knowledge.
@@ -102,7 +127,10 @@ export type RecallModel = (
   signal: AbortSignal
 ) => Promise<unknown>;
 
-/** Search the original words and the resolved alternative under one budget. The resolved alternative takes priority. */
+/**
+ * Search the original words and the resolved alternative under one budget. The resolved alternative takes priority.
+ * Without one, a long message is searched by how it closes too (`searchesOf`), and neither end takes priority.
+ */
 export type RecallPlan =
   | { action: "skip" }
   | {
@@ -113,6 +141,7 @@ export type RecallPlan =
       action: "search";
       query: string;
       resolved?: string;
+      closing?: string;
     };
 
 const controlCharacters = /[\p{Cc}--\s]/v;
@@ -148,10 +177,11 @@ const keepsReferences = (query: string, resolved: string): boolean => {
 // on its own can retrieve unrelated private information.
 const decide = async (
   { question, history = [], model }: RecallConversation,
-  query: string,
+  searches: ReturnType<typeof searchesOf>,
   signal: AbortSignal
 ): Promise<RecallPlan> => {
-  const literal = { action: "search", query } as const;
+  const literal = { action: "search", ...searches } as const;
+  const { query } = searches;
   const latest = asRead(question);
   const request = requestFor(latest, history);
   let answer: unknown;
@@ -190,29 +220,31 @@ const decide = async (
       ? { action: "defer", reason: "invalid" }
       : literal;
   }
-  if (!keepsReferences(query, resolved)) {
+  if (
+    !Object.values(searches).every((text) => keepsReferences(text, resolved))
+  ) {
     return literal;
   }
   return decision.action === "subject"
     ? { action: "search", query: resolved }
-    : { ...literal, resolved };
+    : { action: "search", query, resolved };
 };
 
 export const planRecall = async (
   request: RecallConversation
 ): Promise<RecallPlan> => {
-  const query = searchedIn(request.question);
-  if (!query) {
+  const searches = searchesOf(request.question);
+  if (!searches.query) {
     return { action: "skip" };
   }
   const { decisionDeadline } = request;
   const analysis = new AbortController();
   try {
     if (decisionDeadline === undefined) {
-      return await decide(request, query, analysis.signal);
+      return await decide(request, searches, analysis.signal);
     }
     const plan = await withinTime(
-      async () => await decide(request, query, analysis.signal),
+      async () => await decide(request, searches, analysis.signal),
       Math.max(0, decisionDeadline - Date.now()),
       analysis.signal
     );

@@ -14,7 +14,11 @@ import {
 import { z } from "zod";
 
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
-import { checkedClassOf, classOff } from "../src/tool-classes.ts";
+import {
+  checkedClassOf,
+  classOff,
+  withClassesOff,
+} from "../src/tool-classes.ts";
 import {
   askSettled,
   chatOf,
@@ -32,6 +36,7 @@ import {
   googleHoldUrl,
   graphSentUrl,
 } from "./connect-providers.ts";
+import { withEarlierConnect } from "./earlier-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
@@ -736,6 +741,13 @@ describe("the classes a company turned on", setUpTime, () => {
       };
     };
     const connected = await toolsNow();
+    // Never shown without the marks, also in a rollback's moment, when
+    // connect is back on a release that doesn't say what a connection is to.
+    const { tools: marked } =
+      await admin.api.connections.connectionToolChoices(id);
+    await expect(
+      withClassesOff(withEarlierConnect(), id, marked)
+    ).rejects.toThrow("Connect is of an earlier release than core");
     await admin.api.connections.setToolClass("read-company", {
       who: "everyone",
     });
