@@ -57,7 +57,8 @@ const view = (
   sponsor: string | null,
   context: OnboardingContext,
   mailSends: boolean,
-  kickoff: OnboardingView["kickoff"]
+  kickoff: OnboardingView["kickoff"],
+  teamsInBrain: OnboardingView["teamsInBrain"]
 ): OnboardingView => ({
   roster: null,
   plan: { start: "2026-10-12", days: 14 },
@@ -65,7 +66,7 @@ const view = (
   agreed: true,
   paused,
   kickoff,
-  teamsInBrain: null,
+  teamsInBrain,
   sponsor,
   context,
   waiting: 0,
@@ -86,6 +87,8 @@ interface Shown {
   ai?: AiReadiness | null;
   /** The kickoff: in when it named a sponsor, unless said. */
   kickoff?: OnboardingView["kickoff"];
+  /** Whether the Brain holds the company's teams: it doesn't unless said. */
+  teamsInBrain?: OnboardingView["teamsInBrain"];
 }
 
 /** What Grasp's AI has to call: Anthropic offered, and connected once a model is `ready`. */
@@ -148,12 +151,13 @@ const drawn = (
     mailSends = true,
     ai = aiOf({ ready: true }),
     kickoff = sponsor === null ? null : "in",
+    teamsInBrain = null,
   }: Shown
 ): string => {
   const data: SetupData = {
     admin: "Ada",
     company: null,
-    view: view(paused, sponsor, context, mailSends, kickoff),
+    view: view(paused, sponsor, context, mailSends, kickoff, teamsInBrain),
     links: [],
     documents,
     onGo: false,
@@ -292,6 +296,15 @@ describe("the AI step", () => {
   });
 });
 
+/** What the welcome says of the company's teams in the Brain. */
+const teamsOnWelcome = (teamsInBrain: OnboardingView["teamsInBrain"]) => {
+  const markup = drawn("welcome", { teamsInBrain });
+  return {
+    offer: markup.includes("Erase your teams from your Brain"),
+    erasing: markup.includes("I’m erasing your teams from your Brain"),
+  };
+};
+
 describe("the welcome", () => {
   it("offers to forget the kickoff while it is in, and says when its erasure finishes by itself", () => {
     const offer = "Forget our first conversation";
@@ -307,6 +320,18 @@ describe("the welcome", () => {
       in: shown("in"),
       erasing: shown("erasing"),
       none: shown(null),
+    }).toStrictEqual({
+      in: { offer: true, erasing: false },
+      erasing: { offer: false, erasing: true },
+      none: { offer: false, erasing: false },
+    });
+  });
+
+  it("offers to erase the company's teams from the Brain while it holds them, and says when that finishes by itself", () => {
+    expect({
+      in: teamsOnWelcome("in"),
+      erasing: teamsOnWelcome("erasing"),
+      none: teamsOnWelcome(null),
     }).toStrictEqual({
       in: { offer: true, erasing: false },
       erasing: { offer: false, erasing: true },
