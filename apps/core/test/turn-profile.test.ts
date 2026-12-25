@@ -253,6 +253,38 @@ describe("the profile a chat starts with", setUpTime, () => {
     expect(profile).not.toContain(work);
   });
 
+  // A wish they take back without naming the old one leaves both current.
+  it("says which of two wishes is the newer, also when they go back to the first", async () => {
+    const { personId } = await member();
+    const chats = await personalChatsOf(personId, says("Hello."), says("Hoi."));
+    const profileNow = async () => {
+      const { ask } = await chats.newChat();
+      await ask(`What is ${word()}?`);
+      return profileIn(chats.provider.requests.at(-1)?.body);
+    };
+    const wish = async (language: string) => {
+      await rememberAs(env, personId, {
+        change: crypto.randomUUID(),
+        about: { kind: "person", own: true },
+        type: "preference",
+        statement: `Always wants answers in ${language}`,
+        quote: `Answer in ${language} from now on`,
+      });
+    };
+    const newestFirst =
+      /the first is the newer[\s\S]*?answers in (?<newest>\w+)/u;
+
+    await wish("Dutch");
+    await wish("English");
+    const switched = await profileNow();
+    await wish("Dutch");
+    const back = await profileNow();
+
+    expect(switched).toContain("answers in Dutch");
+    expect(newestFirst.exec(switched)?.groups?.newest).toBe("English");
+    expect(newestFirst.exec(back)?.groups?.newest).toBe("Dutch");
+  });
+
   // P3: never where others read the answer.
   it("is not handed to a chat app's thread others read, and is to the person's direct message", async () => {
     const { personId } = await member();
