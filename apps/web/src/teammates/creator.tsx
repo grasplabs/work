@@ -1,6 +1,6 @@
 import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
 import { nameTrouble } from "@grasp-os/shared/soul-names";
-import type { Profile } from "@grasp-os/shared/teammates";
+import type { Profile, Suggested } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
 import type { Making } from "@grasp-os/souls/making";
@@ -177,14 +177,16 @@ const styles = stylex.create({
   },
   offer: { flexShrink: 0 },
   // They come later than the question over them: what was said glides up for them, and never jumps.
-  glides: {
+  glides: (delay: string) => ({
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
     gridTemplateRows: "1fr",
     animationName: { default: opens, [media.reducedMotion]: "none" },
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
-  },
+    animationFillMode: "backwards",
+    animationDelay: delay,
+  }),
   opening: { minHeight: 0, overflowY: "hidden" },
   pill: {
     cursor: "default",
@@ -383,6 +385,12 @@ const useFilm = (you: string) => {
 /** So long Stephen says nothing after an answer, in ms. */
 const GROWS = 900;
 
+/** So long after that he waits for a question that fits what was said, in ms: then he asks the one he asks everybody. */
+const THINKS = 2500;
+
+/** So many of its first answers must be known for a question to be made of them: its name, and what it does. */
+const KNOWN = 2;
+
 /** So long somebody who was just born stays to be looked at, after hello, in ms. */
 const STAYS = 2600;
 
@@ -442,15 +450,21 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   const setup = (all: Told) => {
     const { answers, ready: taken, key } = all;
     const [name = "", what = "", way = "", when = ""] = answers;
+    // An answer to a question of its own says little without it.
+    const asked = (nth: number) => all.fitting?.[nth]?.question;
     return {
       name,
       role: taken?.role ?? lineIn(what, 120),
       ...lookOf(all),
       variant: null,
       starter: taken?.starter ?? "answers",
-      playbook: [what, t`How we do it: ${way}`, t`Ask me first: ${when}`].join(
-        "\n"
-      ),
+      playbook: [
+        what,
+        asked(2) === undefined ? t`How we do it: ${way}` : `${asked(2)} ${way}`,
+        asked(3) === undefined
+          ? t`Ask me first: ${when}`
+          : `${asked(3)} ${when}`,
+      ].join("\n"),
       outsideMail: "review" as const,
       fromAnswers:
         taken === undefined ? ("typed" as const) : ("picked" as const),
@@ -527,8 +541,14 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     setPhase("makes");
     await bear(creating);
   };
+  /** Called once it is known whether a question fits what was said. */
+  const thought = useRef(nothing);
   const tell = async (answer: string) => {
     const next = { ...told, answers: [...told.answers, answer] };
+    const thinks = Promise.withResolvers<null>();
+    thought.current = () => {
+      thinks.resolve(null);
+    };
     flushSync(() => {
       setPhase("hears");
       setTold(next);
@@ -548,6 +568,9 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       await after(GROWS);
     }
     if (creating === undefined) {
+      if (next.answers.length >= KNOWN) {
+        await Promise.race([thinks.promise, after(THINKS)]);
+      }
       setPhase("asks");
     } else {
       await make(next, creating);
@@ -596,6 +619,15 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   const forget = () => {
     setKept(undefined);
   };
+  /** What fits what was said so far. */
+  const fits = (next: NonNullable<Told["fitting"]>[number]) => {
+    const all = {
+      ...told,
+      fitting: { ...told.fitting, [told.answers.length]: next },
+    };
+    setTold(all);
+    setKept(all);
+  };
   /** Up into its place over the chat, where its head is from then on. */
   const goUp = async (head: HTMLElement | null) => {
     const scene = film.current;
@@ -635,6 +667,8 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     tell,
     goUp,
     forget,
+    fits,
+    thought,
   };
 };
 
@@ -677,56 +711,68 @@ const useQuestions = (
   };
 };
 
-/** So many of its first answers must be known for others to be suggested: its name, and what it does. */
-const KNOWN = 2;
+/** What Stephen asked after the first `nth` answers. */
+const askedAt = (
+  { answers, fitting }: Told,
+  nth: number,
+  ask: ReturnType<typeof useQuestions>
+): string => fitting?.[nth]?.question ?? ask(answers.slice(0, nth)).line;
 
 /**
- * What somebody might answer next, made from what they said themselves: only
- * once it is clear what the Soul is for, and only what fits that. It comes
- * after the question, `spoken` ms from now at the soonest; none came where
- * core has none, or couldn't say.
+ * The next question, and what somebody might answer to it, made from what
+ * they said themselves. Stephen waits a moment for it, and asks one question
+ * only: without it, the one he asks everybody, `everybodys`.
  */
-const useOffers = ({ answers }: Told, spoken: number): readonly string[] => {
+const useFitting = (
+  { told, phase, reduced, fits, thought }: ReturnType<typeof useMaking>,
+  everybodys: string
+) => {
   const core = useCore();
-  const [offers, setOffers] = useState<{
-    known: number;
-    words: readonly string[];
-  }>({ known: 0, words: [] });
-  const known = answers.length;
+  const known = told.answers.length;
+  const { question: line = everybodys, offers = [] } =
+    told.fitting?.[known] ?? {};
+  // What can be pressed comes once the question over it is asked.
+  const spoken = reduced ? 0 : spokenIn(line);
   const ask = useEffectEvent(async (signal: AbortSignal) => {
-    const [name = "", what = "", way] = answers;
-    const [answer] = await Promise.all([
-      loadFromCore(
-        core,
-        async ({ teammates }) =>
-          await teammates.suggest({
-            name,
-            what,
-            ...(way === undefined ? {} : { way }),
-          }),
-        signal
-      ),
-      after(spoken),
-    ]);
-    // One that comes later was for a question that is gone.
-    if (!signal.aborted && answer.state === "ready") {
-      setOffers({ known, words: answer.data });
-    }
+    const [name = "", what = "", way] = told.answers;
+    return await loadFromCore(
+      core,
+      async ({ teammates }) =>
+        await teammates.suggest({
+          name,
+          what,
+          ...(way === undefined ? {} : { way }),
+        }),
+      signal
+    );
+  });
+  /** He hasn't asked anything yet. */
+  const early = useEffectEvent(() => phase === "hears");
+  const put = useEffectEvent(({ question, suggestions }: Suggested) => {
+    fits({ question, offers: suggestions });
   });
   useEffect(() => {
-    if (known < KNOWN || known >= ALL) {
+    if (known < KNOWN || known >= ALL || !early()) {
       return nothing;
     }
     const gone = new AbortController();
     const start = async () => {
-      await ask(gone.signal);
+      const answer = await ask(gone.signal);
+      // One that comes later was for a question that is gone.
+      if (gone.signal.aborted || !early()) {
+        return;
+      }
+      if (answer.state === "ready" && answer.data !== null) {
+        put(answer.data);
+      }
+      thought.current();
     };
     void start();
     return () => {
       gone.abort();
     };
-  }, [known]);
-  return offers.known === known ? offers.words : [];
+  }, [known, thought]);
+  return { line, offers, spoken };
 };
 
 type RefFilm = RefObject<Making | null>;
@@ -852,15 +898,19 @@ const useSaid = (
         : t`${name}, are you ready?`;
     return [{ by: "stephen", words: phase === "asks" ? failed : words }];
   }
+  const asks = (nth: number): Said => ({
+    by: "stephen",
+    words: askedAt(told, nth, ask),
+  });
   const said = answers.flatMap((words, nth): Said[] => [
-    { by: "stephen", words: ask(answers.slice(0, nth)).line },
+    asks(nth),
     { by: "you", words },
   ]);
   if (phase === "hears") {
     return said;
   }
   if (answers.length < ALL) {
-    return [...said, { by: "stephen", words: ask(answers).line }];
+    return [...said, asks(answers.length)];
   }
   if (phase === "asks") {
     return [...said, { by: "stephen", words: failed }];
@@ -902,6 +952,7 @@ const useListening = (
 const Offers = ({
   making: { told, made, phase, make },
   offers,
+  spoken,
   text,
   onPick,
   onAnew,
@@ -913,6 +964,8 @@ const Offers = ({
   /** Everything that was said is to go. */
   onAnew: () => void;
   offers: readonly string[];
+  /** So long the question over them takes, in ms. */
+  spoken: number;
 }) => {
   const { answers } = told;
   const [name = ""] = answers;
@@ -946,12 +999,15 @@ const Offers = ({
     );
   }
   return offers.length === 0 ? null : (
-    <div {...stylex.props(styles.glides)}>
+    <div {...stylex.props(styles.glides(`${spoken}ms`))}>
       <div {...stylex.props(styles.offers, styles.opening, ringInsetMarker)}>
         {offers.map((words, nth) => (
           <span
             key={words}
-            {...stylex.props(styles.offer, styles.word(`${120 * nth}ms`))}
+            {...stylex.props(
+              styles.offer,
+              styles.word(`${spoken + 120 * nth}ms`)
+            )}
           >
             <Button
               disabled={text.includes(words)}
@@ -1091,8 +1147,7 @@ const Talk = ({
 }) => {
   const { t } = useLingui();
   const making = useMaking({ you, owner });
-  const { page, host, film, there, night, reduced, told, phase, place } =
-    making;
+  const { page, host, film, there, night, told, phase, place } = making;
   const ask = useQuestions(owner, you);
   /** What they were writing as they left. */
   const [unsaid, setUnsaid] = useKept<string>(`${place} unsaid`);
@@ -1109,7 +1164,7 @@ const Talk = ({
   const no = useNo();
   const said = useSaid(making, ask);
   const shown = lives ? said : said.toSpliced(1, 0, ...refused);
-  const offers = useOffers(told, reduced ? 0 : spokenIn(question.line));
+  const { line, offers, spoken } = useFitting(making, question.line);
   const talk = useRef<HTMLDivElement>(null);
   const head = useLeaving(making, you, text);
   useSpeaking(film, {
@@ -1201,6 +1256,7 @@ const Talk = ({
               <Offers
                 making={making}
                 offers={offers}
+                spoken={spoken}
                 onAnew={() => {
                   making.forget();
                   onAnew();
@@ -1216,7 +1272,7 @@ const Talk = ({
           <Foot>
             <Composer
               busy={!asks}
-              label={lives ? message : question.line}
+              label={lives ? message : line}
               onSend={(words) => {
                 if (asks) {
                   if (naming) {
