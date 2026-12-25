@@ -185,7 +185,7 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   person's Workspace object, which only their own session reaches.
 // - Size: what a brief reads is bounded for each connection
 //   (`perConnection`) and for the brief as a whole (`briefReads`, with
-//   the worst case in calls, well under a Worker's 1,000 subrequests).
+//   the worst case in calls, well under 1,000 subrequests).
 //   Only the person's own connections are read, with their reader resolved once.
 //   Meetings and mail each have their own room (`meetingsMax`,
 //   `shortlistMax`), so a flood of invitations pushes out no mail. What
@@ -242,9 +242,9 @@ const perConnection = {
 };
 
 /**
- * What one brief may read across all its connections (`Budget`), as a
- * Worker's invocation, and so the RPC socket a brief is made on, may make
- * at most 1,000 subrequests (D1, connect, each Durable Object call). Only
+ * What one brief may read across all its connections (`Budget`): kept
+ * under 1,000 subrequests (D1, connect, each Durable Object call), as every
+ * call on the RPC socket a brief is made on counts to the same limit. Only
  * the person's own connections are read: a shared one keeps nothing in
  * their own store. Each read of the Brain is one call to their own store,
  * their reader resolved once (`ownSyncedReaderAs`). The worst case of a

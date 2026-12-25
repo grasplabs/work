@@ -180,15 +180,26 @@ const leaseMs = clockLeaseMs;
  */
 const pollMs = clockPeriods.minute;
 
+/**
+ * How long a run goes on applying the pages of one round. With the minute
+ * in which it may start rounds, it stays well within the clock's lease on
+ * its task (`leaseMs`), past which the clock would start it again.
+ */
+const applyMs = 3 * pollMs;
+
 /** Connect schedules all reads. Core never schedules a source itself. */
 const never = new Date(8_640_000_000_000_000);
 
 /** A page of keys erased at once after a disconnect, or at a listing's end. */
 const erasedPerPage = 100;
 
-/** What one run may still spend: subrequests, each charged before it is made. */
+/**
+ * What one run may still spend: subrequests, each charged before it is
+ * made, and none once `until` has passed, where it says.
+ */
 export interface Budget {
   left: number;
+  until?: number;
 }
 
 /**
@@ -214,9 +225,12 @@ class SyncStoppedError extends Error {
 const stoppedFor = (error: unknown, why: SyncStoppedError["why"]): boolean =>
   error instanceof SyncStoppedError && error.why === why;
 
-/** Takes `calls` from `budget`, or throws when it hasn't that many left. */
+/** Takes `calls` from `budget`, or throws when it hasn't that many left, or its time is up. */
 const spend = (budget: Budget, calls: number): void => {
-  if (budget.left < calls) {
+  if (
+    budget.left < calls ||
+    (budget.until !== undefined && Date.now() >= budget.until)
+  ) {
     budget.left = 0;
     throw new SyncStoppedError("budget");
   }
@@ -2511,7 +2525,7 @@ const placeKeyOf = ({
  * then, once none is left, its sequence and the source itself.
  * A declared sync's place only once connect reads it no more
  * (`erasable`, `syncAtConnect`). One that fails is given up, logged and
- * tried again at the next run.
+ * tried again at the next round or run.
  */
 const completeDroppedPlaces = async (
   env: Env,
@@ -4267,8 +4281,8 @@ const applyOutboxedBrainPages = async (
  * whose owner isn't its connection's (or its parts name different ones),
  * of a person's own connection at a place, of a shared connection as a
  * whole, or of a source connect replaced since, as rejected. A page of which not every part is taken yet waits for the
- * next take. Until no page is left, or `budget` is spent: what was
- * applied is settled first. Returns whether a source has more to read,
+ * next take. Until no page is left, `budget` is spent or `applyMs` has
+ * passed: what was applied is settled first. Returns whether a source has more to read,
  * which connect reads only now that its page is settled.
  */
 const applyBrainPages = async (
@@ -4279,6 +4293,7 @@ const applyBrainPages = async (
   atConnect: AtConnect
 ): Promise<boolean> => {
   let more = false;
+  budget.until = Date.now() + applyMs;
   for (;;) {
     spend(budget, 1);
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack

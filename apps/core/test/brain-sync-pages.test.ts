@@ -185,4 +185,33 @@ describe("applying OneDrive pages", setUpTime, () => {
     await run(box);
     expect(box.acks.done).toHaveLength(1);
   });
+
+  it("leaves the pages it has no time for to the next run", async () => {
+    const owner = await signedInApi(idp, "user");
+    const { box, offer } = await oneDrivePages(owner);
+    for (let page = 0; page < 6; page += 1) {
+      offer([{ id: `f-${page}`, text: markerOf() }]);
+    }
+    // Every page's content takes a minute to read.
+    const given = {
+      ...box.given,
+      CONNECT: new Proxy(box.given.CONNECT, {
+        get: (target, name): unknown => {
+          if (name === "readSyncContent") {
+            vi.setSystemTime(Date.now() + pollMs);
+          }
+          return Reflect.get(target, name);
+        },
+      }),
+    };
+    await run({ ...box, given });
+    const first = box.acks.done.length;
+    await run({ ...box, given });
+    await run({ ...box, given });
+    expect({
+      first,
+      all: box.acks.done.length,
+      failed: box.acks.failed,
+    }).toStrictEqual({ first: 2, all: 6, failed: [] });
+  });
 });
