@@ -173,6 +173,13 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       async (by, key) => await createProfile(this.#env, by, key)
     );
   }
+  async suggest(input: Input<"suggest">): ReturnType<TeammatesApi["suggest"]> {
+    return await this.#run(teammateInputs.suggest, input, async (by, key) => {
+      await requireCreator(this.#env, by.userId);
+      const { suggestedFor } = await import("./soul-playbook.ts");
+      return await suggestedFor(this.#env, by, key);
+    });
+  }
   async rehearse(input: Input<"rehearse">): Promise<RehearsalResult> {
     return await this.#run(teammateInputs.rehearse, input, async (by, key) => {
       // Whether they may, also for the address it goes to, and what is

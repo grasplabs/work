@@ -3545,6 +3545,41 @@ describe("Desk review", () => {
     ]);
   });
 
+  it("counts with what its reviewer takes off a price, and asks for the reply once", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const provider = await fakeProvider(
+      answerFor("I’ll look at your invoice."),
+      answerFor("You pay 255 euros.")
+    );
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      task: "What do I have to pay?",
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    const { revision } = await reviewed(api, draft);
+    await api.redraft({
+      ...draft,
+      revision,
+      files: [attachment("Invoice 12: 285 euros.")],
+      instruction: "30 euros off.",
+    });
+    const { body, notes } = await reviewed(api, draft);
+
+    expect({ body, notes, asked: provider.requests.length }).toStrictEqual({
+      body: "You pay 255 euros.",
+      notes: [],
+      asked: 2,
+    });
+  });
+
   it("names the file that takes a request past the extracted text budget", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -3914,24 +3949,27 @@ describe("Desk review", () => {
     expect(place("asks")).toBeLessThan(place("body"));
   });
 
-  it("writes by the skills and notes in its playbook: it may state what it knows and give a short skill as its answer, but not repeat how it works, and is told no blank", async () => {
+  it("writes by the skills and notes in its playbook: it may state what it knows, give a short skill as its answer and repeat what is quoted for the customer, but not how it works, and is told no blank", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const knows =
       "We sell oak chairs and tables for gardens in the whole of Europe.";
     const how =
       "Offer them ten percent off at most, and only when they order more than twenty chairs at once and pay within two weeks.";
+    const quoted =
+      "Thank you for thinking of us for your garden. We make every chair to order, so we first look at how many you need and when.";
     const open = "We are open Monday to Friday from nine to five.";
     const { teammateId, generation } = await api.create({
       ...setup,
-      playbook: `Keep it short.\n\n## Good to know\n- What we sell: ${knows}\n- Who buys from us:\n\n## Use when someone asks for a discount\n${how}\n\n## Use when someone asks when we are open\n${open}`,
+      playbook: `Keep it short.\n\n## Good to know\n- What we sell: ${knows}\n- Who buys from us:\n\n## Use when someone asks for a discount\n${how}\n> ${quoted}\n\n## Use when someone asks when we are open\n${open}`,
       key: crypto.randomUUID(),
     });
     const key = { teammateId, generation };
     const provider = await fakeProvider(
       answerFor(how),
       answerFor(knows),
-      answerFor(open)
+      answerFor(open),
+      answerFor(quoted)
     );
     const written = async (task: string) => {
       const { draftId } = await api.assign({
@@ -3944,17 +3982,18 @@ describe("Desk review", () => {
     };
     const sells = await written("What do you sell?");
     const hours = await written("When are you open?");
+    const discount = await written("Can we have a discount?");
     const [told] = provider.requests.map(({ body }) => JSON.stringify(body));
 
     expect({
-      bodies: [sells.body, hours.body],
+      bodies: [sells.body, hours.body, discount.body],
       asked: provider.requests.length,
       told: [knows, how, "Who buys from us"].map((text) =>
         told?.includes(text)
       ),
     }).toStrictEqual({
-      bodies: [knows, open],
-      asked: 3,
+      bodies: [knows, open, quoted],
+      asked: 4,
       told: [true, true, false],
     });
   });

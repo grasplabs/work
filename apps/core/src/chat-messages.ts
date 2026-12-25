@@ -142,6 +142,7 @@ const webPagesOf = (message: ToolResultMessage) => {
   const pages = z
     .object({
       webSources: z.array(webSourceSchema),
+      webQueries: z.array(z.string()).exactOptional(),
     })
     .safeParse(message.details);
   return pages.success ? pages.data : {};

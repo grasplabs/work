@@ -394,12 +394,16 @@ export class Routines {
         }): RoutineNews[] => {
           const routine = { routineId: id, teammateId, name };
           if (refused !== null) {
-            const { at, code } = refused;
+            const { at, code, inARow } = refused;
             return [
               {
                 ...routine,
                 at: new Date(at).toISOString(),
-                outcome: { state: "refused", code, off: nextAt === null },
+                outcome: {
+                  state: "refused",
+                  code,
+                  off: nextAt === null && inARow > 0,
+                },
               },
             ];
           }
@@ -661,8 +665,9 @@ export class Routines {
       if (was === undefined) {
         return;
       }
-      const inARow = (was.refused?.inARow ?? 0) + 1;
-      const off = ends.has(code) || inARow >= refusedMost;
+      const isOn = was.nextAt !== null;
+      const inARow = isOn ? (was.refused?.inARow ?? 0) + 1 : 0;
+      const off = isOn && (ends.has(code) || inARow >= refusedMost);
       const settled = this.#settle(id, chatId, {
         claim: null,
         refused: { code, at, inARow },
