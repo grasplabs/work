@@ -5,12 +5,10 @@ import {
 import type { CatalogLogo, CatalogLogoType } from "@grasp-os/shared/connect";
 import { readAtMost } from "@grasp-os/shared/http";
 import { imageAnimated, imageHeaderOf } from "@grasp-os/shared/image-header";
-import { isPlatformHost } from "@grasp-os/shared/names";
-import { isIpLiteral } from "@grasp-os/shared/private-hosts";
 
 import { ImageCache } from "../image-cache.ts";
 import type { FoundImage } from "../image-cache.ts";
-import { publicPageOf } from "./public-url.ts";
+import { askablePageOf } from "./public-url.ts";
 
 // The icon of a page a search found. Its address is the page's own choice, so
 // it and what comes back are untrusted: only an address core signed as a
@@ -36,20 +34,11 @@ export const forgetWebIcons = (): void => {
   icons.clear();
 };
 
-/** `address` as an icon connect may fetch: on a public host but Grasp's own, at its scheme's own port, not too long. */
-export const webIconUrlOf = (address: unknown): URL | undefined => {
-  const url = typeof address === "string" ? publicPageOf(address) : undefined;
-  if (
-    url === undefined ||
-    url.port !== "" ||
-    isIpLiteral(url.hostname) ||
-    isPlatformHost(url.hostname)
-  ) {
-    return undefined;
-  }
-  url.hash = "";
-  return url.href.length <= webIconUrlMaxLength ? url : undefined;
-};
+/** `address` as an icon connect may fetch (`askablePageOf`). */
+export const webIconUrlOf = (address: unknown): URL | undefined =>
+  typeof address === "string"
+    ? askablePageOf(address, webIconUrlMaxLength)
+    : undefined;
 
 const isSmall = ({ width, height }: { width: number; height: number }) =>
   width > 0 && height > 0 && width <= maxIconPixels && height <= maxIconPixels;

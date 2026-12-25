@@ -15,7 +15,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { stillBuiltBy } from "./app-access.ts";
 import { appFor, stillBuiltApp } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { appIntegrations, permissions } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { entryKey } from "./hidden-connectors.ts";
@@ -77,7 +77,7 @@ export const listIntegrations = async (
       .where(eq(appIntegrations.appId, found.id)),
     heldConnections(env, found.id),
   ]);
-  const owners = await connectionOwnersOf(env, held);
+  const owners = await connectionAccessOf(env, held);
   const byKey = new Map<string, AppIntegration>();
   const note = (entry: CatalogEntryRef, why: AppIntegrationReason): void => {
     const key = entryKey(entry.source, entry.id);

@@ -83,8 +83,12 @@ const labelIdsArg = v.array(v.string().min(1).max(128)).max(100).optional();
  */
 const deletingLabels: ReadonlySet<string> = new Set(["TRASH", "SPAM"]);
 
-/** The headers a message's metadata is read with. */
-const summaryHeaders = ["Subject", "From", "To", "Cc", "Message-ID"];
+/**
+ * The headers a message's metadata is read with. Its Date says when it was
+ * sent, in words: from `internalDate`, in milliseconds, an agent can't tell
+ * which day "tomorrow" in a mail is.
+ */
+const summaryHeaders = ["Subject", "From", "To", "Cc", "Date", "Message-ID"];
 
 /** The headers a conversation's messages are read with: what a reply needs too. */
 const threadHeaders = [...summaryHeaders, "Reply-To", "References"];
@@ -346,7 +350,7 @@ const rawOf = (
 
 export const gmailTools = {
   "gmail.users.messages.list": tool({
-    description: `Lists the messages of a mailbox by its address, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'. ${mailboxNamed}`,
+    description: `Lists the messages of a mailbox by its address, newest first, with their metadata (the Date header says when each was sent): those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'. ${mailboxNamed}`,
     args: {
       userId: userIdArg,
       labelIds: labelIdsArg,
@@ -380,7 +384,7 @@ export const gmailTools = {
   // no place. Its class is the list tool's, by the same declaration.
   "gmail.users.me.messages.list": tool({
     description:
-      "Lists messages in the connected mailbox, the connected account's own, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'.",
+      "Lists messages in the connected mailbox, the connected account's own, newest first, with their metadata (the Date header says when each was sent): those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'.",
     args: {
       labelIds: labelIdsArg,
       q: v.string().min(1).max(512).optional(),
@@ -527,7 +531,7 @@ export const gmailTools = {
     },
   }),
   "gmail.users.threads.get": tool({
-    description: `Gets a conversation of a mailbox by its threadId: its messages, oldest first, with their metadata and no bodies (read one with gmail.users.messages.get). ${mailboxNamed}`,
+    description: `Gets a conversation of a mailbox by its threadId: its messages, oldest first, with their metadata (the Date header says when each was sent) and no bodies (read one with gmail.users.messages.get). ${mailboxNamed}`,
     args: { userId: userIdArg, id: idArg },
     returns: v.object({ id: v.string(), messages: v.array(listedMessage) }),
     readOnly: true,

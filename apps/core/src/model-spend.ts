@@ -38,6 +38,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { nanosPerDollar } from "./model-prices.ts";
+import { ownerName } from "./teammate-access.ts";
 
 // The overview includes estimates. Grasp AI admission counts reported
 // spend plus outstanding holds instead, with no user or internal key costs.
@@ -298,6 +299,16 @@ export const chatTurnPurpose = "chat.turn";
  */
 export const chatTitlePurpose = "chat.title";
 
+/** What reading one of a chat's many files is called for (agent-read-alone.ts). */
+export const chatReadAlonePurpose = "chat.read_alone";
+
+/** What counts as chat in the month's spend. */
+const isChat = inArray(modelUsage.purpose, [
+  chatTurnPurpose,
+  chatTitlePurpose,
+  chatReadAlonePurpose,
+]);
+
 /**
  * What an App card's sample records are made for (app-picture-samples.ts):
  * counted in the month's total and its day, for the builder who asked,
@@ -345,7 +356,8 @@ const monthDayBuckets = async (db: D1Database, month: string, now: Date) => {
  * the replies it wrote, and the chats people had with it, its routines
  * among them. Sums only: who asked is never told, as a Soul one colleague
  * uses would show what that colleague does. An erased Soul has no name
- * left and isn't listed. At most one more than are listed.
+ * left and isn't listed, nor is one whose model has no price. At most one
+ * more than are listed.
  */
 const soulSpend = async (
   db: DrizzleD1Database,
@@ -356,6 +368,8 @@ const soulSpend = async (
     .select({
       teammateId: teammates.id,
       name: teammates.name,
+      role: teammates.role,
+      ownerName: sql<string | null>`${ownerName}`,
       amount: spent,
       replies: sql<number>`sum(case when ${eq(modelUsage.triggerType, "teammate")} then ${modelUsage.cost} else 0 end)`,
     })
@@ -363,11 +377,13 @@ const soulSpend = async (
     .innerJoin(teammates, eq(teammates.id, modelUsage.agentId))
     .where(and(organizationIn(month), isNotNull(teammates.name)))
     .groupBy(teammates.id)
+    .having(sql`${spent} > 0`)
     .orderBy(desc(spent), teammates.id)
     .limit(modelSpendListed + 1);
-  return rows.flatMap(({ name, amount, replies, ...soul }) =>
-    // Never expected: the query keeps only Souls with a name.
-    name === null ? [] : [{ ...soul, name, amount, replies }]
+  return rows.flatMap(({ name, role, ...soul }) =>
+    // Never expected: a Soul with a name has a role, and the query keeps
+    // only those.
+    name === null || role === null ? [] : [{ ...soul, name, role }]
   );
 };
 
@@ -402,7 +418,7 @@ export const monthSpend = async (
         day,
         amount: spent,
         // A chat with a Soul counts with that Soul, below.
-        chat: sql<number>`sum(case when ${inArray(modelUsage.purpose, [chatTurnPurpose, chatTitlePurpose])} and ${isNull(teammates.id)} then ${modelUsage.cost} else 0 end)`,
+        chat: sql<number>`sum(case when ${isChat} and ${isNull(teammates.id)} then ${modelUsage.cost} else 0 end)`,
       })
       .from(modelUsage)
       .leftJoin(teammates, eq(teammates.id, modelUsage.agentId))
@@ -418,6 +434,7 @@ export const monthSpend = async (
       .from(modelUsage)
       .where(and(organizationIn(month), isNotNull(modelUsage.workflowId)))
       .groupBy(modelUsage.workflowAppId, modelUsage.workflowId)
+      .having(sql`${spent} > 0`)
       .orderBy(desc(spent))
       .limit(modelSpendListed + 1),
     soulSpend(db, month),
@@ -488,10 +505,6 @@ export const personalMonthSpend = async (
       eq(modelUsage.feature, "organization")
     )
   );
-  const isChat = inArray(modelUsage.purpose, [
-    chatTurnPurpose,
-    chatTitlePurpose,
-  ]);
   const [byDay, modelRows] = await Promise.all([
     db
       .select({

@@ -106,6 +106,9 @@ export const agentErrors = defineErrorFamily({
   "agent.erasure_unchecked":
     "Grasp couldn't check this chat just now. Try again in a moment.",
   "agent.turn_overdue": "This answer took too long, so it was stopped.",
+  // One nobody was there for (core's chat-harness.ts `unattendedMostUsd`).
+  "agent.turn_spent":
+    "This ran by itself and cost $5 so far, so it was stopped.",
   "agent.turn_lost":
     "Grasp couldn't reach this chat for a while, so the answer stopped.",
   // The run that held a change went on before it heard the decision.
