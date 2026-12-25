@@ -43,8 +43,9 @@ let root: Root | undefined;
 const letsGo = vi.fn<() => void>();
 const keepAlive = vi.fn<() => () => void>(() => letsGo);
 
-const opens = async () => {
-  const soul = { teammateId: "tm_1", name: "Mila", rights: [] };
+/** New Soul, in which `rights` are what who makes it may do with it; where the page is. */
+const opens = async (rights: readonly string[] = []) => {
+  const soul = { teammateId: "tm_1", name: "Mila", rights };
   const teammates = {
     create: async () => await Promise.resolve(soul),
     suggest: async () => await Promise.resolve([]),
@@ -75,6 +76,7 @@ const opens = async () => {
     );
     await router.load();
   });
+  return () => router.state.location.pathname;
 };
 const goes = async (frames: number, until?: () => boolean) => {
   await act(async () => {
@@ -97,6 +99,22 @@ const says = async (words: string) => {
   await goes(90);
 };
 const page = () => document.body.textContent;
+/** New Soul from the first picture of its film on. */
+const opensDark = async (rights?: readonly string[]) => {
+  const address = await opens(rights);
+  await goes(30);
+  comeIntoView();
+  // It is dark once the film has its first picture.
+  await goes(300, () => document.querySelector("[data-night]") !== null);
+  return address;
+};
+/** All that is asked, answered. */
+const saysAll = async () => {
+  await says("Mila");
+  await says("Answer my mail");
+  await says("Short and warm");
+  await says("About money");
+};
 
 describe("making a Soul", () => {
   beforeEach(() => {
@@ -112,17 +130,10 @@ describe("making a Soul", () => {
   });
 
   it("goes on within seconds of its last answer, though no frame of the film comes any more", async () => {
-    await opens();
-    await goes(30);
-    comeIntoView();
-    // It is dark once the film has its first picture.
-    await goes(300, () => document.querySelector("[data-night]") !== null);
+    await opensDark();
     // As in a tab nobody looks at.
     vi.stubGlobal("requestAnimationFrame", () => 0);
-    await says("Mila");
-    await says("Answer my mail");
-    await says("Short and warm");
-    await says("About money");
+    await saysAll();
     expect(document.querySelector("[data-night]")?.textContent).toContain(
       "Mila, are you ready?"
     );
@@ -132,5 +143,15 @@ describe("making a Soul", () => {
     // The connection was checked for as long as core had something to answer.
     expect(keepAlive).toHaveBeenCalledOnce();
     expect(letsGo).toHaveBeenCalledOnce();
+  });
+
+  it("goes on to its own chat, though its film stands still once it was born", async () => {
+    const address = await opensDark(["assign"]);
+    await saysAll();
+    await goes(25 * 60, () => page().includes("Hi, I’m Mila."));
+    expect(address()).toBe("/");
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    await goes(10 * 60, () => address() !== "/");
+    expect(address()).toMatch(/^\/chats\//u);
   });
 });

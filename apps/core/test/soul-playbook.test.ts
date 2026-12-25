@@ -1,5 +1,6 @@
 import type { Input, TeammatesApi } from "@grasp-os/shared/teammates";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { says } from "./agent-chat.ts";
 import { add, newSource } from "./brain-leaks-harness.ts";
@@ -7,7 +8,7 @@ import { sentText } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
-import { signedInApi } from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
 
 // What a new Soul works by, from a few short answers (src/soul-playbook.ts,
@@ -397,6 +398,28 @@ describe("what is suggested while a Soul is being made", () => {
       "Vraag naar de maten",
       "Noem de 10% korting",
     ]);
+  });
+
+  it("asks the small model, and only for somebody who may make one", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { api } = await signedInApi(idp, "user");
+    const provider = await fakeProvider(suggests("Noem de leverweek"));
+    await admin.api.orgSettings.updateMemberTeammates({ on: false });
+    const refused = await outcome(api.teammates.suggest({ name: "Pip", what }));
+    await admin.api.orgSettings.updateMemberTeammates({ on: true });
+
+    const suggested = await api.teammates.suggest({ name: "Pip", what });
+
+    const models = provider.requests.map(
+      ({ body }) => z.looseObject({ model: z.string() }).parse(body).model
+    );
+    expect({ refused, suggested }).toStrictEqual({
+      refused: "teammate.forbidden",
+      suggested: ["Noem de leverweek"],
+    });
+    // Not the one the organization chose for everything else.
+    expect(models).toHaveLength(1);
+    expect(provider.models).not.toContain(`anthropic/${models[0]}`);
   });
 
   it("is nothing where no model answers, or not in time", async () => {

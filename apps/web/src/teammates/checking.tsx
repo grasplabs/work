@@ -30,7 +30,8 @@ import { NoMailbox, Send, useMailing } from "./mailing.tsx";
 import type { Mailing } from "./mailing.tsx";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import type { Message } from "./message.ts";
-import { OpenQuestions, questionsIn } from "./open-questions.tsx";
+import { answersIn, OpenQuestions, questionsIn } from "./open-questions.tsx";
+import type { Answered } from "./open-questions.tsx";
 import { Failed, PriceColumns } from "./parts.tsx";
 import {
   filesNamed,
@@ -407,6 +408,12 @@ const useChecking = ({
   const [asks, setAsks] = useKept<string>(
     ofTeammate(teammateId, `redraft ${draftId}`)
   );
+  const [answers, setAnswers] = useKept<Answered>(answersIn(card));
+  /** Once it is settled nothing needs what they began to have it written anew with: an undo finds it, and leaving asks nothing. */
+  const setAsideAsks = () => {
+    setAsks(asks, true);
+    setAnswers(answers, true);
+  };
   const key = { teammateId, generation, draftId, revision };
   const { subject, text } = kept?.revision === revision ? kept : written;
   /** What the person made of it: written here just now, or approved before and not sent. */
@@ -533,6 +540,7 @@ const useChecking = ({
     if (settled !== undefined) {
       setKept(undefined);
       setAside(own, true);
+      setAsideAsks();
       put(settled);
       onSettled(settled);
       void tellDesks();
@@ -574,6 +582,7 @@ const useChecking = ({
     if (queued !== undefined && queued !== null) {
       // Core has the words now, and gives them back with an undo.
       setKept(undefined);
+      setAsideAsks();
       onPressed("sent");
       put(queued);
     }

@@ -13935,20 +13935,16 @@ msgid "I agree that Grasp will record both voices and may use my interview audio
 msgstr "Ik ga ermee akkoord dat Grasp beide stemmen opneemt en de audio van mijn interview in de toekomst mag gebruiken om Stephen te trainen en te verbeteren (verplicht)"
 
 #: src/teammates/ready.ts
-msgid "I answer customer questions from your knowledge."
-msgstr "Ik beantwoord klantvragen met wat jullie weten."
+msgid "I answer meeting requests with free times."
+msgstr "Ik beantwoord afspraakverzoeken met vrije momenten."
 
 #: src/teammates/ready.ts
 msgid "I break down tenders and draft answers."
-msgstr "Ik pluis aanbestedingen uit en schrijf de antwoorden voor."
+msgstr "Ik ontleed aanbestedingen en zet antwoorden klaar."
 
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "Die dag kan ik niet plannen. Typ er een zoals {example}, van {earliest} tot en met {latest}."
-
-#: src/teammates/ready.ts
-msgid "I chase suppliers for firm delivery dates."
-msgstr "Ik zit leveranciers achterna voor een vaste leverdatum."
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
@@ -13990,19 +13986,31 @@ msgstr "Ik kon niet opslaan dat je klaar bent. Probeer het zo nog eens."
 
 #: src/teammates/ready.ts
 msgid "I draft answers to everyday colleague questions."
-msgstr "Ik zet antwoorden klaar op alledaagse vragen van collega’s."
+msgstr "Ik zet antwoorden klaar op vragen van collega’s."
+
+#: src/teammates/ready.ts
+msgid "I draft answers to your customers’ questions."
+msgstr "Ik zet antwoorden klaar op klantvragen."
 
 #: src/teammates/ready.ts
 msgid "I draft calm replies to customer complaints."
 msgstr "Ik zet een rustig antwoord klaar op klachten."
 
 #: src/teammates/ready.ts
-msgid "I draft clear messages for ending contracts."
-msgstr "Ik zet een helder bericht klaar als een contract afloopt."
-
-#: src/teammates/ready.ts
 msgid "I draft clear reminders for unpaid invoices."
 msgstr "Ik zet duidelijke herinneringen klaar voor open facturen."
+
+#: src/teammates/ready.ts
+msgid "I draft emails about late supplier deliveries."
+msgstr "Ik zet mails klaar over te late leveringen."
+
+#: src/teammates/ready.ts
+msgid "I draft follow-ups on quotes gone quiet."
+msgstr "Ik zet berichten klaar voor onbeantwoorde offertes."
+
+#: src/teammates/ready.ts
+msgid "I draft messages about contracts that end."
+msgstr "Ik zet berichten klaar over aflopende contracten."
 
 #: src/teammates/ready.ts
 msgid "I draft public replies to customer reviews."
@@ -14013,40 +14021,32 @@ msgid "I draft respectful replies to job applicants."
 msgstr "Ik zet een net antwoord klaar voor sollicitanten."
 
 #: src/teammates/ready.ts
-msgid "I draft welcome steps for new customers."
-msgstr "Ik zet het welkom voor nieuwe klanten klaar."
+msgid "I draft welcome messages for new customers."
+msgstr "Ik zet welkomstberichten klaar voor nieuwe klanten."
 
 #: src/onboarding/forget-teams.tsx
 msgid "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
 msgstr "Ik wis alles wat je Brein van je teams bewaart, ook elke eerdere versie, voor iedereen. Je lijst met teams en mensen blijft zoals die is, en de volgende keer dat je hem bevestigt, krijgt je Brein hem weer. Dit kan niet ongedaan worden gemaakt."
-
-#: src/teammates/ready.ts
-msgid "I follow up on quotes gone quiet."
-msgstr "Ik ga achter offertes aan waar het stil bij bleef."
 
 #: src/onboarding/company-step.tsx
 msgid "I found nobody in {signIn}."
 msgstr "Ik heb in {signIn} niemand gevonden."
 
 #: src/teammates/ready.ts
-msgid "I offer free calendar times for meetings."
-msgstr "Ik stel vrije momenten uit je agenda voor."
-
-#: src/teammates/ready.ts
 msgid "I track what changes in your market."
-msgstr "Ik houd bij wat er in jullie markt verandert."
+msgstr "Ik volg wat er in jullie markt verandert."
 
 #: src/teammates/ready.ts
 msgid "I turn requests into priced draft quotes."
-msgstr "Ik maak van een aanvraag een conceptofferte met prijzen."
+msgstr "Ik zet aanvragen om in conceptoffertes."
 
 #: src/teammates/ready.ts
 msgid "I write a one-page brief before meetings."
-msgstr "Ik schrijf voor elke afspraak één pagina om je in te lezen."
+msgstr "Ik bereid je afspraken voor op één pagina."
 
 #: src/teammates/ready.ts
 msgid "I write weekly briefs from your apps."
-msgstr "Ik schrijf elke week een overzicht uit je apps."
+msgstr "Ik maak een weekoverzicht uit je apps."
 
 #: src/onboarding/forget-kickoff.tsx
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."

@@ -258,7 +258,7 @@ export const suggestedFor = async (
   }, suggestMs);
   try {
     const { models } = await import("./models.ts");
-    const { output } = await models(env).call({
+    const { output } = await models(env).small({
       system: suggesting,
       input: { name, what, way: way ?? null },
       schema: z.strictObject({ suggestions: z.array(z.string()) }),

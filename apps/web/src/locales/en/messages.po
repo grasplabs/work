@@ -13935,8 +13935,8 @@ msgid "I agree that Grasp will record both voices and may use my interview audio
 msgstr "I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)"
 
 #: src/teammates/ready.ts
-msgid "I answer customer questions from your knowledge."
-msgstr "I answer customer questions from your knowledge."
+msgid "I answer meeting requests with free times."
+msgstr "I answer meeting requests with free times."
 
 #: src/teammates/ready.ts
 msgid "I break down tenders and draft answers."
@@ -13945,10 +13945,6 @@ msgstr "I break down tenders and draft answers."
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
-
-#: src/teammates/ready.ts
-msgid "I chase suppliers for firm delivery dates."
-msgstr "I chase suppliers for firm delivery dates."
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
@@ -13993,16 +13989,28 @@ msgid "I draft answers to everyday colleague questions."
 msgstr "I draft answers to everyday colleague questions."
 
 #: src/teammates/ready.ts
+msgid "I draft answers to your customers’ questions."
+msgstr "I draft answers to your customers’ questions."
+
+#: src/teammates/ready.ts
 msgid "I draft calm replies to customer complaints."
 msgstr "I draft calm replies to customer complaints."
 
 #: src/teammates/ready.ts
-msgid "I draft clear messages for ending contracts."
-msgstr "I draft clear messages for ending contracts."
-
-#: src/teammates/ready.ts
 msgid "I draft clear reminders for unpaid invoices."
 msgstr "I draft clear reminders for unpaid invoices."
+
+#: src/teammates/ready.ts
+msgid "I draft emails about late supplier deliveries."
+msgstr "I draft emails about late supplier deliveries."
+
+#: src/teammates/ready.ts
+msgid "I draft follow-ups on quotes gone quiet."
+msgstr "I draft follow-ups on quotes gone quiet."
+
+#: src/teammates/ready.ts
+msgid "I draft messages about contracts that end."
+msgstr "I draft messages about contracts that end."
 
 #: src/teammates/ready.ts
 msgid "I draft public replies to customer reviews."
@@ -14013,24 +14021,16 @@ msgid "I draft respectful replies to job applicants."
 msgstr "I draft respectful replies to job applicants."
 
 #: src/teammates/ready.ts
-msgid "I draft welcome steps for new customers."
-msgstr "I draft welcome steps for new customers."
+msgid "I draft welcome messages for new customers."
+msgstr "I draft welcome messages for new customers."
 
 #: src/onboarding/forget-teams.tsx
 msgid "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
 msgstr "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
 
-#: src/teammates/ready.ts
-msgid "I follow up on quotes gone quiet."
-msgstr "I follow up on quotes gone quiet."
-
 #: src/onboarding/company-step.tsx
 msgid "I found nobody in {signIn}."
 msgstr "I found nobody in {signIn}."
-
-#: src/teammates/ready.ts
-msgid "I offer free calendar times for meetings."
-msgstr "I offer free calendar times for meetings."
 
 #: src/teammates/ready.ts
 msgid "I track what changes in your market."

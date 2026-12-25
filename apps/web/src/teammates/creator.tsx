@@ -271,7 +271,7 @@ const stands = async (
   }
 };
 
-/** So long whoever is born waits for a film that isn't there yet, in ms. */
+/** So long whoever is born waits for a film that isn't there yet, or stands still, in ms. */
 const WAITS = 3000;
 
 /** So long a birth may take, in ms, with all that was asked for before it: 14 s, and as much for a slow machine. */
@@ -450,12 +450,14 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       undefined,
       { repeatable: true }
     );
+    // What they said themselves is kept until there is a Soul of it. One that
+    // is ready made is a press away: it never comes back in place of a new
+    // one. Another may have been begun meanwhile, where they left and came back.
+    const done = soul !== undefined || all.ready !== undefined;
+    if (done && keptAs(core, place) === all) {
+      keep(core, place);
+    }
     if (soul !== undefined) {
-      // Another may have been begun meanwhile, where they left and came back.
-      const now = keptAs(core, place);
-      if (now === all) {
-        keep(core, place);
-      }
       void tellDesks();
     }
     return soul;
@@ -546,12 +548,14 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       resume();
     }
   }, [there]);
-  // They left before core had answered. It makes one Soul by a key, so it is
-  // asked again, once there is a film for it to be born in.
+  // One that is ready made, or one they left before core had answered: core
+  // makes one Soul by a key, however often it is asked. It is asked at once,
+  // so that whoever leaves again has their Soul all the same.
   const goOn = useEffectEvent(async (left: () => boolean) => {
+    const creating = create(told);
     await ready();
     if (!left()) {
-      await bear(create(told));
+      await bear(creating);
     }
   });
   const unborn = useEffectEvent(() => phase === "makes");
@@ -576,8 +580,9 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     setPhase("up");
     if (scene !== null && host.current && head && !reduced) {
       try {
-        // Only its head goes up: that is all of it that stands there.
-        await scene.home();
+        // Only its head goes up: that is all of it that stands there. In a
+        // tab nobody looks at there are no frames, and it is there without.
+        await Promise.race([scene.home(), after(WAITS)]);
         const last = scene.places()?.soul;
         if (last !== undefined) {
           await flyUp(host.current, last, head, design.head.bare);
@@ -816,12 +821,14 @@ const useSaid = (
     const words = t`Hi, I’m ${name}. What can I help you with?`;
     return [{ by: "soul", words }];
   }
-  if (told.ready !== undefined && phase !== "asks") {
+  const failed = t`That didn’t work. Shall we try again?`;
+  if (told.ready !== undefined) {
+    // What it was told is ours, not theirs: that is never shown as said.
     const words =
       made === undefined
         ? t`${name} knows the work already. One moment.`
         : t`${name}, are you ready?`;
-    return [{ by: "stephen", words }];
+    return [{ by: "stephen", words: phase === "asks" ? failed : words }];
   }
   const said = answers.flatMap((words, nth): Said[] => [
     { by: "stephen", words: ask(answers.slice(0, nth)).line },
@@ -834,8 +841,7 @@ const useSaid = (
     return [...said, { by: "stephen", words: ask(answers).line }];
   }
   if (phase === "asks") {
-    const words = t`That didn’t work. Shall we try again?`;
-    return [...said, { by: "stephen", words }];
+    return [...said, { by: "stephen", words: failed }];
   }
   // Core is writing how it will work: that takes a while.
   const words =
@@ -1027,12 +1033,12 @@ const Rows = ({
   const [name = ""] = told.answers;
   return (
     <div {...stylex.props(styles.said, phase === "fades" && styles.gone)}>
-      <MadeRows key={lively.has(phase) ? "its own" : "making"} role="log">
+      <MadeRows role="log">
         {shown.map(({ by, words }, nth) => (
           <MadeBubble
             by={by}
             fresh
-            key={nth}
+            key={`${by} ${nth}`}
             lasts={by === "you" ? 0 : spokenIn(words)}
             name={speakerOf(shown, nth, name)}
             soul={lookOf(told)}

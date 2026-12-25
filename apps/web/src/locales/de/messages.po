@@ -13935,8 +13935,8 @@ msgid "I agree that Grasp will record both voices and may use my interview audio
 msgstr "Ich stimme zu, dass Grasp beide Stimmen aufnimmt und die Audioaufnahme meines Interviews künftig verwenden darf, um Stephen zu trainieren und zu verbessern (erforderlich)"
 
 #: src/teammates/ready.ts
-msgid "I answer customer questions from your knowledge."
-msgstr "Ich beantworte Kundenfragen mit eurem Wissen."
+msgid "I answer meeting requests with free times."
+msgstr "Ich beantworte Terminanfragen mit freien Zeiten."
 
 #: src/teammates/ready.ts
 msgid "I break down tenders and draft answers."
@@ -13945,10 +13945,6 @@ msgstr "Ich zerlege Ausschreibungen und entwerfe Antworten."
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "Diesen Tag kann ich nicht planen. Geben Sie einen wie {example} ein, vom {earliest} bis zum {latest}."
-
-#: src/teammates/ready.ts
-msgid "I chase suppliers for firm delivery dates."
-msgstr "Ich hake bei Lieferanten nach, bis der Termin steht."
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
@@ -13990,19 +13986,31 @@ msgstr "Ich konnte nicht speichern, dass Sie fertig sind. Versuchen Sie es gleic
 
 #: src/teammates/ready.ts
 msgid "I draft answers to everyday colleague questions."
-msgstr "Ich entwerfe Antworten auf alltägliche Fragen von Kollegen."
+msgstr "Ich entwerfe Antworten auf Fragen von Kollegen."
+
+#: src/teammates/ready.ts
+msgid "I draft answers to your customers’ questions."
+msgstr "Ich entwerfe Antworten auf Kundenfragen."
 
 #: src/teammates/ready.ts
 msgid "I draft calm replies to customer complaints."
 msgstr "Ich entwerfe ruhige Antworten auf Beschwerden."
 
 #: src/teammates/ready.ts
-msgid "I draft clear messages for ending contracts."
-msgstr "Ich entwerfe klare Nachrichten, wenn Verträge auslaufen."
-
-#: src/teammates/ready.ts
 msgid "I draft clear reminders for unpaid invoices."
 msgstr "Ich entwerfe klare Erinnerungen an offene Rechnungen."
+
+#: src/teammates/ready.ts
+msgid "I draft emails about late supplier deliveries."
+msgstr "Ich entwerfe Mails zu verspäteten Lieferungen."
+
+#: src/teammates/ready.ts
+msgid "I draft follow-ups on quotes gone quiet."
+msgstr "Ich entwerfe Nachfragen zu unbeantworteten Angeboten."
+
+#: src/teammates/ready.ts
+msgid "I draft messages about contracts that end."
+msgstr "Ich entwerfe Nachrichten, wenn Verträge auslaufen."
 
 #: src/teammates/ready.ts
 msgid "I draft public replies to customer reviews."
@@ -14013,28 +14021,20 @@ msgid "I draft respectful replies to job applicants."
 msgstr "Ich entwerfe respektvolle Antworten an Bewerber."
 
 #: src/teammates/ready.ts
-msgid "I draft welcome steps for new customers."
-msgstr "Ich entwerfe die ersten Schritte für neue Kunden."
+msgid "I draft welcome messages for new customers."
+msgstr "Ich entwerfe Willkommensgrüße für neue Kunden."
 
 #: src/onboarding/forget-teams.tsx
 msgid "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
 msgstr "Ich lösche alles, was Ihr Gehirn von Ihren Teams aufbewahrt, auch jede frühere Fassung, für alle. Ihre Liste der Teams und Personen bleibt, wie sie ist, und wenn Sie sie das nächste Mal bestätigen, bekommt Ihr Gehirn sie wieder. Das lässt sich nicht rückgängig machen."
-
-#: src/teammates/ready.ts
-msgid "I follow up on quotes gone quiet."
-msgstr "Ich hake nach, wenn es um Angebote still wird."
 
 #: src/onboarding/company-step.tsx
 msgid "I found nobody in {signIn}."
 msgstr "Ich habe in {signIn} niemanden gefunden."
 
 #: src/teammates/ready.ts
-msgid "I offer free calendar times for meetings."
-msgstr "Ich schlage freie Termine aus deinem Kalender vor."
-
-#: src/teammates/ready.ts
 msgid "I track what changes in your market."
-msgstr "Ich behalte im Blick, was sich in deinem Markt tut."
+msgstr "Ich verfolge, was sich in eurem Markt ändert."
 
 #: src/teammates/ready.ts
 msgid "I turn requests into priced draft quotes."
@@ -14042,11 +14042,11 @@ msgstr "Ich mache aus Anfragen Angebotsentwürfe mit Preisen."
 
 #: src/teammates/ready.ts
 msgid "I write a one-page brief before meetings."
-msgstr "Ich schreibe vor jedem Termin eine Seite zum Einlesen."
+msgstr "Ich bereite deine Termine auf einer Seite vor."
 
 #: src/teammates/ready.ts
 msgid "I write weekly briefs from your apps."
-msgstr "Ich schreibe jede Woche einen Überblick aus deinen Apps."
+msgstr "Ich schreibe den Wochenbericht aus deinen Apps."
 
 #: src/onboarding/forget-kickoff.tsx
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."

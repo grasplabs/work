@@ -14,38 +14,27 @@ describe("Ready-made Souls", () => {
     expect({
       uniqueIds: new Set(ids).size,
       uniqueNames: new Set(readySouls.map(({ name }) => name)).size,
-      uniqueRoles: new Set(readySouls.map(({ role }) => role)).size,
       allSlugs: ids.every((id) => /^[a-z]+(?:-[a-z]+)*$/u.test(id)),
     }).toStrictEqual({
       uniqueIds: readySouls.length,
       uniqueNames: readySouls.length,
-      uniqueRoles: readySouls.length,
       allSlugs: true,
     });
   });
 
-  it.each(readySouls)("fits New Soul and card limits: $id", (soul) => {
-    const { name, role, about, starter, job, way, asks } = soul;
+  it.each(readySouls)("fits New Soul's limits: $id", (soul) => {
+    const { name, starter, job, way, asks } = soul;
     const playbook = [job, way, asks].join("\n");
     expect(
       soulDefinitionSchema
-        .pick({ name: true, role: true, starter: true, playbook: true })
-        .parse({ name, role, starter, playbook })
-    ).toStrictEqual({ name, role, starter, playbook });
+        .pick({ name: true, starter: true, playbook: true })
+        .parse({ name, starter, playbook })
+    ).toStrictEqual({ name, starter, playbook });
     expect({
-      role: between(wordsIn(role), 1, 4),
-      aboutWords: between(wordsIn(about), 5, 7),
-      aboutSentences: about
-        .trim()
-        .split(/[.!?]+/u)
-        .filter(Boolean).length,
       job: between(wordsIn(job), 1, 120),
       way: between(wordsIn(way), 1, 40),
       asks: between(wordsIn(asks), 1, 40),
     }).toStrictEqual({
-      role: true,
-      aboutWords: true,
-      aboutSentences: 1,
       job: true,
       way: true,
       asks: true,

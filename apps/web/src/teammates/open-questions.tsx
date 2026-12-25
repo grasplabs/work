@@ -22,6 +22,18 @@ const styles = stylex.create({
 /** The most core takes of what to write anew with (`redraft`). */
 const instructionMax = 1000;
 
+/** What was answered so far, each under its question. */
+export type Answered = Readonly<Record<string, string>>;
+
+/** The name the answers to what a reply's writer couldn't know are kept under. */
+export const answersIn = ({
+  teammateId,
+  draftId,
+}: {
+  teammateId: string;
+  draftId: string;
+}): string => ofTeammate(teammateId, `answers ${draftId}`);
+
 /** The questions in `missing`, as core joins them (its teammate-writing.ts). */
 export const questionsIn = (missing: string | null): string[] =>
   missing === null
@@ -36,10 +48,7 @@ export const questionsIn = (missing: string | null): string[] =>
       ];
 
 /** The answers given, each after what was asked, a line each. */
-const said = (
-  questions: readonly string[],
-  answers: Readonly<Record<string, string>>
-): string =>
+const said = (questions: readonly string[], answers: Answered): string =>
   questions
     .flatMap((question) => {
       const answer = answers[question]?.trim() ?? "";
@@ -68,8 +77,8 @@ export const OpenQuestions = ({
   /** Has it written again with what was answered; whether it is. */
   onAnswer: (instruction: string) => Promise<boolean>;
 }) => {
-  const [answers = {}, setAnswers] = useKept<Record<string, string>>(
-    ofTeammate(teammateId, `answers ${draftId}`)
+  const [answers = {}, setAnswers] = useKept<Answered>(
+    answersIn({ teammateId, draftId })
   );
   const instruction = said(questions, answers);
   // All of them together fit in what core takes.
