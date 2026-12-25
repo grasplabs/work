@@ -1,8 +1,5 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import {
-  connectionOwnersMax,
-  eventListenersMax,
-} from "@grasp-os/shared/connect";
+import { eventListenersMax } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";
@@ -19,6 +16,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { uuidFromHash } from "./audit-outbox.ts";
 import type { Held } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { members } from "./db/core/schema.ts";
 import { chunks } from "./db/d1.ts";
 import {
@@ -83,7 +81,7 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 // `failSyncRead`, `waitedOutLimit`) tells whoever can fix it instead
 // (`brainNoticesOf`): the owner of a personal connection, or the admins
 // of a company one, as connect says whose the connection is now
-// (`connectionOwners`). Never a trigger's owner, nor anyone of a
+// (`connectionAccess`). Never a trigger's owner, nor anyone of a
 // connection disconnected since. Once a stretch: connect writes the stop
 // once until a page of its changes is kept or the connection is signed in
 // to again (`failing_told_at`), and each notice's ID comes from the stop's
@@ -257,17 +255,11 @@ const brainNoticesOf = async (
   db: DrizzleD1Database,
   heard: readonly Heard[]
 ): Promise<Notice[]> => {
-  const ids = [...new Set(heard.map(({ connection }) => connection))];
-  const asked: string[][] = [];
-  for (let at = 0; at < ids.length; at += connectionOwnersMax) {
-    asked.push(ids.slice(at, at + connectionOwnersMax));
-  }
-  const found = await Promise.all(
-    asked.map(async (some) => await env.CONNECT.connectionOwners(some))
-  );
+  const found = await connectionAccessOf(env, [
+    ...new Set(heard.map(({ connection }) => connection)),
+  ]);
   const owners = new Map(
     found
-      .flat()
       .filter(({ status }) => status !== "disconnected")
       .map((owner) => [owner.id, owner.ownerUserId])
   );

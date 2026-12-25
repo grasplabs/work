@@ -19,6 +19,12 @@ export const fromBase64Url = (text: string): Uint8Array<ArrayBuffer> => {
   return Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
 };
 
+const encoder = new TextEncoder();
+
+/** How many bytes `text` is in UTF-8. */
+export const utf8Bytes = (text: string): number =>
+  encoder.encode(text).byteLength;
+
 /** Bytes as lowercase hex. */
 export const toHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -79,13 +85,18 @@ export const sha256Hex = async (text: string): Promise<string> =>
     )
   );
 
-/** Bytes as standard, padded base64 (RFC 4648 §4), for any length. */
+/**
+ * Bytes as standard, padded base64 (RFC 4648 §4), for any length: read in
+ * parts, as one string built a byte at a time takes several times the
+ * memory of a large file, and one call can't take all its bytes.
+ */
 export const toBase64 = (bytes: Uint8Array): string => {
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCodePoint(byte);
+  const part = 0x80_00;
+  const parts: string[] = [];
+  for (let start = 0; start < bytes.length; start += part) {
+    parts.push(String.fromCodePoint(...bytes.subarray(start, start + part)));
   }
-  return btoa(binary);
+  return btoa(parts.join(""));
 };
 
 /** `bytes` random bytes from the platform's CSPRNG, as base64url. */

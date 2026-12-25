@@ -13,10 +13,11 @@ import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
+import { canBeAsked } from "../chat/chat-soul.ts";
 import type { Writer } from "./checking.tsx";
 import { useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
@@ -50,6 +51,13 @@ const styles = stylex.create({
     gap: space["3"],
     paddingBlockStart: space["4"],
   },
+  // The way down stands beside the way to the chat, where it covers none of
+  // the words of a draft.
+  beside: {
+    position: "absolute",
+    insetInlineEnd: space["4"],
+    insetBlockEnd: space["1"],
+  },
   scroller: {
     // Its rows run up to the message box, whose edge alone ends them.
     [messageScrollerVars.fadeBottom]: "black, black",
@@ -57,6 +65,18 @@ const styles = stylex.create({
     minHeight: 0,
   },
 });
+
+/** The way down to the newest: beside the way to the chat, or over the work where the foot says why there is none. */
+const WayDown = ({
+  teammate,
+  beside = false,
+}: {
+  teammate: OpenTeammate;
+  beside?: boolean;
+}) =>
+  canBeAsked(teammate) === beside ? (
+    <MessageScrollerButton style={beside ? styles.beside : undefined} />
+  ) : null;
 
 /**
  * The work in the order it stands in the conversation: the oldest first,
@@ -218,12 +238,16 @@ export const Desk = ({
   if (unnamed !== undefined && unnamed !== inView) {
     setInView(unnamed);
   }
+  // Only once the router is done opening the page: a page opened again shows
+  // what was read last, and a new address before that calls off the read
+  // behind it.
+  const arrived = useRouterState({ select: ({ status }) => status === "idle" });
   const nameIt = useEffectEvent(go);
   useEffect(() => {
-    if (unnamed !== undefined) {
+    if (arrived && unnamed !== undefined) {
       nameIt(unnamed);
     }
-  }, [unnamed]);
+  }, [arrived, unnamed]);
   // oxlint-disable-next-line react/hook-use-state -- as it was opened, never told anew
   const [opened] = useState(draft);
   const empty =
@@ -317,9 +341,11 @@ export const Desk = ({
               )}
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <MessageScrollerButton />
+          <WayDown teammate={teammate} />
         </MessageScroller>
-        <Foot teammate={teammate} />
+        <Foot teammate={teammate}>
+          <WayDown beside teammate={teammate} />
+        </Foot>
       </MessageScrollerProvider>
       {details}
     </>

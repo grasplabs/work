@@ -122,6 +122,12 @@ const sectionOf = (system: unknown, tag: string): string =>
     blocksOf(system).join("\n")
   )?.[0] ?? "";
 
+/** The tools pi's listing in a turn's prompt declares for scripts, in order. */
+const declaredIn = (system: unknown): string[] =>
+  [...sectionOf(system, "codemode").matchAll(/^### `(?<name>\w+)`$/gmu)].map(
+    ({ groups }) => groups?.name ?? ""
+  );
+
 /** The instruction files a turn's system prompt holds: whose, and their words. */
 const instructionsOf = (system: unknown): [string, string][] =>
   [
@@ -213,7 +219,10 @@ describe("a chat's assistant", setUpTime, () => {
           start: { key, title: "Hello there" },
         });
       });
-    /** What a turn's chat with `who` is made of. */
+    /**
+     * What a turn's chat with `who` is made of, and what its prompt declares
+     * for scripts: never one of its tools once more.
+     */
     const shown = (
       told: Awaited<ReturnType<typeof nextTurn>>,
       who: typeof member
@@ -223,6 +232,7 @@ describe("a chat's assistant", setUpTime, () => {
       instructions: instructionsOf(told.system),
       named: sectionOf(told.system, "person").includes(String(who.person.name)),
       tools: toolNamesOf(told.tools),
+      forScripts: declaredIn(told.system),
       model: told.model,
     });
     const builderWeb = shown(await inGrasp(builder), builder);
@@ -319,6 +329,26 @@ describe("a chat's assistant", setUpTime, () => {
           "skillsSelect",
           "skillsRead",
         ],
+        forScripts: [
+          "appsList",
+          "appsFiles",
+          "appsVersions",
+          "brainFindEntities",
+          "brainGaps",
+          "buildBlueprints",
+          "buildFiles",
+          "chatInfo",
+          "chatFiles",
+          "chatReadFile",
+          "connectionsAvailable",
+          "connectionsCall",
+          "connectorBuildList",
+          "connectorBuildCreate",
+          "workflowBuildActionInput",
+          "workflowBuildTestRun",
+          "workflowsAskable",
+          "workflowsIndependent",
+        ],
         model: "claude-sonnet-4-5",
       },
       memberWeb: {
@@ -361,6 +391,23 @@ describe("a chat's assistant", setUpTime, () => {
           "skillsSelect",
           "skillsRead",
         ],
+        forScripts: [
+          "appsList",
+          "appsFiles",
+          "appsVersions",
+          "brainRecall",
+          "brainFindEntities",
+          "brainGaps",
+          "chatInfo",
+          "chatFiles",
+          "chatReadFile",
+          "connectionsAvailable",
+          "connectionsCall",
+          "workflowsAskable",
+          "workflowsOffer",
+          "workflowsIndependent",
+          "workflowsIndependentRuns",
+        ],
         model: "claude-sonnet-4-5",
       },
       memberTeams: {
@@ -385,6 +432,21 @@ describe("a chat's assistant", setUpTime, () => {
           "requestConnection",
           "skillsSelect",
           "skillsRead",
+        ],
+        forScripts: [
+          "appsList",
+          "appsFiles",
+          "appsCall",
+          "appsVersions",
+          "brainRecall",
+          "brainFindEntities",
+          "brainGaps",
+          "chatInfo",
+          "connectionsAvailable",
+          "connectionsCall",
+          "workflowsAskable",
+          "workflowsOffer",
+          "workflowsIndependent",
         ],
         model: "claude-sonnet-4-5",
       },

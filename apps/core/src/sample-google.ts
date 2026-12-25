@@ -101,6 +101,7 @@ const summaryOf = (
       ...(mail.cc.length === 0
         ? []
         : [{ name: "Cc", value: mail.cc.map(written).join(", ") }]),
+      { name: "Date", value: new Date(mail.at).toUTCString() },
       { name: "Message-ID", value: messageId(mail.id) },
       ...more,
     ],

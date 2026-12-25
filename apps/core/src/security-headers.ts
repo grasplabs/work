@@ -1,4 +1,3 @@
-import type { AiProviderId } from "@grasp-os/shared/ai-providers";
 import { appPicturesPrefix } from "@grasp-os/shared/apps";
 import {
   brainExportsPath,
@@ -22,18 +21,16 @@ import { runFilesPath } from "@grasp-os/shared/run-files";
  * Grasp's own address, a deployment people reach at `origin` whose Apps'
  * addresses `apps` matches (`frontendDirectives` says what each directive
  * is for); the interview page's also lets it reach its voice
- * conversation's hosts, for the deployment's `usual` providers
- * (`interviewDirectives`), and frames nothing.
+ * conversation's hosts (`interviewDirectives`), and frames nothing.
  */
 const contentSecurityPolicy = (
   origin: string,
   apps: string | undefined,
-  pathname: string,
-  usual: readonly AiProviderId[]
+  pathname: string
 ): string =>
   policy(
     isInterviewPagePath(pathname)
-      ? interviewDirectives(origin, usual)
+      ? interviewDirectives(origin)
       : frontendDirectives(origin, apps)
   );
 
@@ -265,8 +262,6 @@ export interface ServedAt {
   origin: string;
   /** The source matching every App's address (@grasp-os/shared/app-addresses). */
   apps: string | undefined;
-  /** The deployment's usual AI providers (the interview's policy). */
-  usual: readonly AiProviderId[];
   /** Whether the request came to an App's address (app-hosts.ts). */
   app: boolean;
 }
@@ -356,7 +351,7 @@ export const setSecurityHeaders = (
     if (!(isDocsPath(url.pathname) && headers.has("content-security-policy"))) {
       headers.set(
         "content-security-policy",
-        contentSecurityPolicy(at.origin, at.apps, url.pathname, at.usual)
+        contentSecurityPolicy(at.origin, at.apps, url.pathname)
       );
     }
     // A page opened from another site keeps no handle on its opener, and

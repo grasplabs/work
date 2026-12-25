@@ -40,9 +40,17 @@ export type Writer =
   /** Someone Grasp doesn't know on this platform. */
   | { kind: "unknown" };
 
+/**
+ * Whose accounts name the client's own people by Entra object id: their
+ * sign-in, and their directory.
+ */
+const theirProviders = [providerIds.entra, directoryProviderId];
+
+/** Whether an account is from its person's own sign-in, not the directory. */
+const signedIn = sql`${accounts.providerId} = ${providerIds.entra}`;
+
 /** The Teams sender whose Entra object id is `oid`. */
 const teamsWriter = async (env: Env, oid: string): Promise<Writer> => {
-  const signedIn = sql`${accounts.providerId} = ${providerIds.entra}`;
   const [row] = await drizzle(env.DB)
     .select({
       userId: accounts.userId,
@@ -51,10 +59,7 @@ const teamsWriter = async (env: Env, oid: string): Promise<Writer> => {
     })
     .from(accounts)
     .where(
-      and(
-        eq(accounts.oid, oid),
-        inArray(accounts.providerId, [providerIds.entra, directoryProviderId])
-      )
+      and(eq(accounts.oid, oid), inArray(accounts.providerId, theirProviders))
     )
     .orderBy(sql`${memberMayAct(accounts.userId)} DESC`, sql`${signedIn} DESC`)
     .limit(1);
@@ -135,10 +140,13 @@ export const teamsMembers = async (
     .where(
       and(
         inList(accounts.oid, oids),
-        eq(accounts.providerId, providerIds.entra),
+        inArray(accounts.providerId, theirProviders),
         memberMayAct(accounts.userId)
       )
-    );
+    )
+    // Of two under one object id, who signed in, as for a sender
+    // (`teamsWriter`): the last one stays in the map.
+    .orderBy(signedIn);
   return new Map(
     rows.flatMap(({ oid, userId }) => (oid === null ? [] : [[oid, userId]]))
   );
