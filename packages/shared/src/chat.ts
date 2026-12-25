@@ -1844,7 +1844,10 @@ export type ChatWaiting = {
   [K in ChatWaitingKind]: ChatWaitingOf<K>;
 }[ChatWaitingKind];
 
-/** What waits for a chat's person (`ChatUpdate.waits`), each kind read on its own. */
+/**
+ * What waits for a chat's person (`ChatUpdate.waits`), each kind read on its
+ * own, but a step always with what connect holds of it (`action`).
+ */
 export interface ChatWaits {
   /** The change of what waits its step was read after, as `decide` answers: 0 before one is read. */
   at: number;
@@ -1852,7 +1855,11 @@ export interface ChatWaits {
   waiting: ChatWaiting[];
   /** How many more of a kind with no bound wait than `waiting` carries. */
   more: Partial<Record<ChatWaitingKind, number>>;
-  /** The kinds that couldn't be read, with why, or none (`null`) while one is still being read: nothing of theirs is in `waiting`. */
+  /**
+   * The kinds that couldn't be read, with why, or none (`null`) while one is
+   * still being read, of which the page keeps what it has: nothing of theirs
+   * is in `waiting`.
+   */
   refused: { kind: ChatWaitingKind; stop: ChatStop | null }[];
 }
 

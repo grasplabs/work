@@ -1275,41 +1275,45 @@ describe("a chat followed on its own object, while it reads", () => {
   );
 
   it(
-    "keeps a waiting card on an open page while another opens and that part is slow",
+    "never sends a page that opens what was read before of a part that is slow, as it may be held back since",
     slow,
     async () => {
-      const { page, changed, ask, reads, release, opened } =
+      const { page, changed, ask, answer, reads, release, opened } =
         await slowlyReadChat(connectionsRead);
+      const before = waitsAt(lastWaits(page));
       const card = await ask();
       await changed();
+      // Slower than the others wait for it.
       await vi.waitFor(() => {
-        expect(reads).toHaveLength(1);
+        expect(waitsAt(lastWaits(page))).toBeGreaterThan(before);
       }, carried);
-      await scheduler.wait(5500);
       await release(0);
       await vi.waitFor(() => {
         expect(connectionsIn(lastWaits(page))).toStrictEqual([card]);
       }, carried);
-      const from = page.frames.length;
+
+      // Gone, and the chat isn't told: as what an erasure takes.
+      await answer(card);
       const later = await opened();
       await vi.waitFor(() => {
         expect(lastWaits(later)).toBeDefined();
+        expect(reads).toHaveLength(2);
       }, carried);
-      await scheduler.wait(500);
-      // Nothing changed: the card still waits, and its read is under way.
-      expect(
-        page.frames
-          .slice(from)
-          .filter(({ waits }) => waits !== undefined)
-          .map((frame) => connectionsIn(frame))
-          .filter((ids) => ids?.[0] !== card)
-      ).toStrictEqual([]);
-      expect(connectionsIn(lastWaits(later))).toStrictEqual([card]);
+      const meanwhile = connectionsIn(lastWaits(later));
+      await release(1);
+      await vi.waitFor(() => {
+        expect(connectionsIn(lastWaits(page))).toStrictEqual([]);
+      }, carried);
+
+      expect({
+        meanwhile,
+        ever: later.frames.flatMap((frame) => connectionsIn(frame) ?? []),
+      }).toStrictEqual({ meanwhile: undefined, ever: [] });
     }
   );
 
   it(
-    "never brings back a card answered while a slow part of what waits was read, to a page open or opened since",
+    "never brings back a card answered while a slow part of what waits was read, once a page opened since",
     slow,
     async () => {
       const { page, changed, ask, answer, reads, release, opened } =

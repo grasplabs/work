@@ -47,7 +47,7 @@ import {
 } from "./agent-chat.ts";
 import { refusalsIn, runRecords } from "./agent-code-runs.ts";
 import { requestGranted } from "./apps.ts";
-import { waitsOf } from "./chat-follow.ts";
+import { actionsIn, followedChat, stepIn, waitsOf } from "./chat-follow.ts";
 import { submitsUnder, withHostedHarness } from "./chat-harness-host.ts";
 import type { HostGates, HostedHarness } from "./chat-harness-host.ts";
 import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
@@ -993,6 +993,53 @@ const declinedForGood = {
 /** How often `part` stands in `body`, a request's JSON. */
 const timesIn = (body: string, part: string): number =>
   body.split(JSON.stringify(part).slice(1, -1)).length - 1;
+
+describe("the card of a change a page is sent", setUpTime, () => {
+  it("comes with what connect holds of it, however long connect takes, and holds nothing else back", async () => {
+    const { person, chat } = await setUp([], sendStep, says("Sent."));
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const gate = { open: false };
+    const restore = await setObjectEnv(object, {
+      CONNECT: connectBefore("listPendingActions", async () => {
+        while (!gate.open) {
+          // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+          await scheduler.wait(10);
+        }
+      }),
+    });
+    await chat.ask("Send Ben the mail.");
+    const page = await followedChat(object, person.userId);
+    const sent = () => page.frames.flatMap(({ waits }) => waits ?? []);
+    // The rest goes out without it, once it was waited for a while.
+    await vi.waitFor(
+      () => {
+        expect(sent().at(-1)?.refused).toStrictEqual([
+          { kind: "step", stop: null },
+          { kind: "action", stop: null },
+        ]);
+      },
+      { timeout: 30_000, interval: 50 }
+    );
+    gate.open = true;
+    await vi.waitFor(
+      () => {
+        expect(sent().at(-1)?.refused).toStrictEqual([]);
+      },
+      { timeout: 30_000, interval: 50 }
+    );
+    await restore();
+
+    expect(
+      sent().map((waits) => [
+        stepIn(waits)?.calls.length ?? 0,
+        actionsIn(waits).length,
+      ])
+    ).toStrictEqual([
+      [0, 0],
+      [1, 1],
+    ]);
+  });
+});
 
 describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
   it("reads as waiting for its person, not working, for the whole wait: its watchdog lets it wait, and its record leaves the wait out", async () => {
