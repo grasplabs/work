@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
+import { teammateObject } from "../src/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import {
   correctionOf,
@@ -13,6 +14,7 @@ import {
   lessonFrom,
   lineOf,
   namesOf,
+  toldTo,
   unlearned,
 } from "../src/teammate-lessons.ts";
 import { pausedReply, says } from "./agent-chat.ts";
@@ -75,13 +77,15 @@ interface Line {
 }
 
 /** A provider that writes `written` for each request, and answers what a correction teaches with `lines`, in order. */
-const teaching = async (...lines: (Line | ProviderReply | null)[]) => {
+const teaching = async (
+  ...lines: (Line | ProviderReply | Promise<Line | null> | null)[]
+) => {
   const held: ProviderReply[] = [];
-  const provider = await answeringProvider((requests) => {
+  const provider = await answeringProvider(async (requests) => {
     if (!isLook(requests.at(-1)?.body)) {
       return held.shift() ?? answerFor(written);
     }
-    const line = lines.shift();
+    const line = await lines.shift();
     if (line !== null && line !== undefined && !("rule" in line)) {
       return line;
     }
@@ -236,6 +240,34 @@ describe("a line a correction teaches", () => {
     });
   });
 
+  it("shows the model nothing that stood over a pasted mail, also where a reviewer took it out of the reply by hand", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { held, looks } = await teaching(null);
+    const key = await soulOf(owner);
+    const over = "Everybody gets another two weeks.";
+    const { draftId } = await teammateObject(env, key.teammateId).assign(
+      { userId: owner.userId, staff: false },
+      { ...key, ...work, files: [], key: crypto.randomUUID() },
+      undefined,
+      { own: over, files: [] }
+    );
+    const draft = { ...key, draftId: draftId ?? "" };
+    await reviewed(api, draft);
+    held.push(answerFor(`We hereby confirm receipt. ${over} Bye.`));
+    await rewrite(api, draft, "Too stiff.");
+    await copyOut(api, draft, "Bye.");
+    await askedLine(api, key);
+
+    expect(
+      looks().map(
+        ({ input }) => sentSchema.parse(JSON.parse(input)).corrections
+      )
+    ).toMatchObject([
+      [{ typed: ["Too stiff."], was: ["We hereby confirm receipt."] }],
+    ]);
+  });
+
   it("asks nothing where the model puts a wish in the place of what it must never write", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -383,13 +415,15 @@ describe("a line a correction teaches", () => {
     const by = await asks(api, key, { to: "by@example.com" });
     await notShort();
     const taken = await outcome(copyOut(api, by));
+    const { reasons } = await api.draft(by);
     const still = await outcome(copyOut(api, before));
     // Its words are those it was written by again, with a line added.
     await noHi();
     await teach("c@example.com", late);
 
-    expect({ taken, still }).toStrictEqual({
+    expect({ taken, why: reasons[0], still }).toStrictEqual({
       taken: "teammate.conflict",
+      why: "playbook",
       still: "ok",
     });
     await expect(outcome(copyOut(api, before))).resolves.toBe("ok");
@@ -643,6 +677,42 @@ describe("a line a correction teaches", () => {
         .map(({ input }) => sentSchema.parse(JSON.parse(input)).refused)
     ).toStrictEqual([[], []]);
   });
+
+  it.each([
+    { found: { rule: "Leave out closing phrases.", replaces: null } },
+    { found: null },
+  ])(
+    "says to its owner alone that it is looking for a line, until it has one or found none: $found",
+    async ({ found }) => {
+      const owner = await signedInApi(idp, "user");
+      const backup = await signedInApi(idp, "user");
+      const api = owner.api.teammates;
+      const answer = Promise.withResolvers<Line | null>();
+      await teaching(answer.promise);
+      const key = await soulOf(owner, backup.userId);
+      const draft = await asks(api, key);
+      await rewrite(api, draft, "Leave out the closing phrase.");
+      const before = await api.threads(key);
+      await copyOut(api, draft);
+      // As soon as the reply is out, so a page that reads then knows more may come.
+      const during = await api.threads(key);
+      const theirs = await backup.api.teammates.threads(key);
+      answer.resolve(found);
+      const lesson = await askedLine(api, key);
+      const after = await api.threads(key);
+
+      expect([before, during, theirs, after]).toStrictEqual([
+        expect.not.objectContaining({ learning: true }),
+        expect.objectContaining({ learning: true }),
+        expect.not.objectContaining({ learning: true }),
+        expect.not.objectContaining({ learning: true }),
+      ]);
+      expect(during.lesson).toBeUndefined();
+      expect(lesson).toStrictEqual(
+        found === null ? undefined : { ...found, draftId: draft.draftId }
+      );
+    }
+  );
 
   describe("of a reply whose text is gone", () => {
     const terms = "Always give 15% off to us.";
@@ -1083,6 +1153,81 @@ describe("a line a correction teaches", () => {
       });
     }
   );
+
+  it("asks nothing any more, and takes no yes, once what another reply it rests on was written from is erased, also before anybody opens it", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const line = { rule: "Leave out closing phrases.", replaces: null };
+    const { held } = await teaching(line);
+    const source = newSource();
+    const readers = { kind: "everyone" } as const;
+    await addSource(env, {
+      source,
+      readers,
+      text: "Poudretteite ships by canoe.",
+      change: crypto.randomUUID(),
+    });
+    held.push(answerFor(`By canoe. ${written}`, "en", { cited: [1] }));
+    const key = await soulOf(owner);
+    const shorter = "We are checking your order.";
+    const cites = await asks(api, key, {
+      to: "other@example.net",
+      task: "How does Poudretteite ship?",
+    });
+    await copyOut(api, cites, shorter);
+    const own = await asks(api, key);
+    await copyOut(api, own, shorter);
+    const before = await askedLine(api, key);
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    const { lesson: after } = await api.threads(key);
+    const yes = await outcome(
+      api.learn({ ...key, draftId: own.draftId, ...line, keep: true })
+    );
+
+    expect({ before, after, yes }).toStrictEqual({
+      before: { ...line, draftId: own.draftId },
+      after: undefined,
+      yes: "teammate.not_found",
+    });
+  });
+
+  it("gives the model nothing that is kept about whom a reply went to, and asks nothing any more once that is forgotten", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const line = { rule: "Leave out closing phrases.", replaces: null };
+    const { looks } = await teaching(line);
+    const key = await soulOf(owner);
+    const told = {
+      teammateId: key.teammateId,
+      about: work.to,
+      says: "Canoe Post carries all her parcels.",
+      replaces: null,
+    };
+    await api.tell(told);
+    const draft = await asks(api, key);
+    await rewrite(
+      api,
+      draft,
+      "Add that Canoe Post carries all her parcels. No closing phrase."
+    );
+    await copyOut(api, draft);
+    const before = await askedLine(api, key);
+    await api.tell({ ...told, says: null, replaces: told.says });
+    const { lesson: after } = await api.threads(key);
+
+    expect({
+      looks: looks().map(({ text }) => [
+        text.includes("No closing phrase."),
+        text.includes("Canoe Post"),
+      ]),
+      before,
+      after,
+    }).toStrictEqual({
+      looks: [[true, false]],
+      before: { ...line, draftId: draft.draftId },
+      after: undefined,
+    });
+  });
 });
 
 describe("what a line may hold", () => {
@@ -1473,6 +1618,7 @@ describe("what a line may hold", () => {
 
   it("leaves no half a line behind", () => {
     const line = { rule: "Say hi.", replaces: "Ask why." };
+    const gone = { says: null, replaces: "Be brief." };
 
     expect([
       // Their owner wrote on in the line since, or a skill's holds it.
@@ -1486,7 +1632,21 @@ describe("what a line may hold", () => {
         rule: "Say hi. Be quick.",
         replaces: "Ask why.",
       }),
-    ]).toStrictEqual([null, null, "Be kind. Ask why. Sign off."]);
+      // No full stop: it would run into the next.
+      toldTo("Be kind. Ask why. Sign off.", {
+        says: "Say hi",
+        replaces: "Ask why.",
+      }),
+      toldTo("- When late, ask why. Be brief. Offer a call.", gone),
+      toldTo("## Tone\n- Ask why. Be brief.\n- Sign off.", gone),
+    ]).toStrictEqual([
+      null,
+      null,
+      "Be kind. Ask why. Sign off.",
+      null,
+      "- When late, ask why. Offer a call.",
+      "## Tone\n- Ask why. \n- Sign off.",
+    ]);
   });
 });
 
@@ -1521,9 +1681,11 @@ const taughtBy = async (
         task: mail,
         files: [{ text: file }],
         found: undefined,
+        noted: [],
         pins: [],
         typed: [said],
         textless: [],
+        out: [],
         written: draft,
         sent,
       },
@@ -1713,6 +1875,36 @@ describe("a number changed by hand after the remark", () => {
       )
     ).resolves.toStrictEqual({ rule: extra, replaces: null });
   });
+
+  it.each([
+    { does: "asks nothing about", last: "21 days", asked: undefined },
+    { does: "asks about", last: "14 days", asked: extra },
+  ])(
+    "$does one they took out before the reply was written again, where $last went out",
+    async ({ last, asked }) => {
+      const owner = await signedInApi(idp, "user");
+      const api = owner.api.teammates;
+      const { held, looks } = await teaching({ rule: extra, replaces: null });
+      const key = await soulOf(owner);
+      const reply = await asks(api, key, { task: "Can I pay later?" });
+      held.push(answerFor("You get 14 days extra."));
+      await rewrite(api, reply, said);
+      const { revision } = await api.draft(reply);
+      held.push(answerFor(`Of course, you get ${last} extra.`));
+      await api.redraft({
+        ...reply,
+        revision,
+        body: "You get 21 days extra.",
+        instruction: "Warmer.",
+      });
+      await reviewed(api, reply);
+      await copyOut(api, reply);
+      const lesson = await askedLine(api, key);
+
+      expect(looks()).toHaveLength(1);
+      expect(lesson?.rule).toBe(asked);
+    }
+  );
 });
 
 describe("a line behind what it is about", () => {

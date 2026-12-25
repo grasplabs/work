@@ -570,28 +570,25 @@ const term = new RegExp(
     .join("|")})(?!\p{L})`,
   "giu"
 );
-/** What follows a term that is counted back from a day: "14 days or more before arrival", "twee weken van tevoren". */
-const countsBack =
-  /^(?:\s(?:or more|of meer|oder mehr|o más|ou plus))?\s(?:before|prior to|in advance|voor|van tevoren|vooraf|ervoor|vor|vorher|davor|im voraus|antes|avant|à l['’]avance)(?!\p{L})/iu;
+/**
+ * One the company says to lie before something: "10 days ahead", "10 days or
+ * more before the course". Only before what a day is: "10 dagen voor 50 euro"
+ * and "10 Tage vor Ort" count nothing back.
+ */
+const termAhead = new RegExp(
+  String.raw`${term.source}(?=['’]?(?:\s(?:written|(?:or|oder|of|o|ou)\s(?:more|mehr|meer|más|plus)))?\s(?:ahead|before(?:hand)?|prior\sto|in\sadvance|notice|vor(?:her)?(?!\sort(?!\p{L}))|im\svoraus|vooraf|voor(?=\s(?:de(?!\sprijs)|het|uw|je|aanvang|aankomst|vertrek)(?!\p{L}))|vóór|van\stevoren|antes|de\s(?:antel|anticip)ación|avant|à\sl['’]avance)(?!\p{L}))`,
+  "giu"
+);
 /** A term as it is known: "2 years" and "24 months" are one. */
 const termKey = (count: number, unit: keyof typeof endOf) => `${count} ${unit}`;
-interface Term {
-  said: number;
-  ends: (from: string) => string;
-}
-/** The terms `text` names, such as "5 working days", each the same in any language: the number it says, and the day one ends. Only those counted back where `back`. */
-const termsIn = (text: string, back = false): Map<string, Term> =>
+/** The terms `text` names, such as "5 working days", each the same in any language: the number it says, and the day one ends, or began when counted back. */
+const termsIn = (
+  text: string,
+  pattern = term,
+  way: 1 | -1 = 1
+): Map<string, { said: number; ends: (from: string) => string }> =>
   new Map(
-    [...seen(text).matchAll(term)].flatMap((found) => {
-      const { 0: whole, groups = {}, index, input } = found;
-      if (
-        back &&
-        !countsBack.test(
-          input.slice(index + whole.length, index + whole.length + 30)
-        )
-      ) {
-        return [];
-      }
+    [...seen(text).matchAll(pattern)].flatMap(({ groups = {} }) => {
       const word = groups.count?.toLowerCase() ?? "";
       const said = written.get(word) ?? Number(word);
       const at = termUnits.findIndex(
@@ -605,7 +602,7 @@ const termsIn = (text: string, back = false): Map<string, Term> =>
       return [
         [
           termKey(count, unit),
-          { said, ends: (from: string) => endOf[unit](from, count) },
+          { said, ends: (from: string) => endOf[unit](from, count * way) },
         ] as const,
       ];
     })
@@ -910,49 +907,48 @@ export const unfoundedIn = (
   // "by 11 February" alone, as a short reply has it. Never from any day the
   // company has: with much evidence, nearly every day ends some term. Nor from
   // a day somebody else says, in the mail or in the reply itself, or by a term
-  // that stands in an app alone: a customer can have typed that. A day only
+  // that stands in an app alone: a customer can have typed that. Back only by
+  // what the company says to be before something ("10 days ahead"), as by any
+  // term there would be a day for most that a model can make up. That may be
+  // before a day of the customer's own: "your course of 15 January". A day only
   // the pieces the reply cites have counts for a term the reply names: "within
   // 14 days of leaving, so by 7 April".
   const ourTerms = new Map(ours.flatMap((text) => [...termsIn(text)]));
-  const termsBack = new Map(ours.flatMap((text) => [...termsIn(text, true)]));
+  const ourTermsAhead = new Map(
+    ours.flatMap((text) => [...termsIn(text, termAhead, -1)])
+  );
   const saidTerms = termsIn(draft);
-  const ourDays = datesOf(given);
-  const isNamed = (our: Dated) =>
+  const isNamed = (said: Dated) =>
     facts.some(
       ({ date }) =>
-        date?.day === our.day &&
-        date?.month === our.month &&
-        (date.year ?? our.year) === (our.year ?? date.year)
+        date?.day === said.day &&
+        date?.month === said.month &&
+        (date.year ?? said.year) === (said.year ?? date.year)
     );
   const ends = new Set(
     factsOf(today)
       .flatMap(({ date }) => (date?.year === undefined ? [] : isoOf(date, "")))
       .slice(0, 1)
       .flatMap((day) => {
-        const isoDays = (dates: readonly Dated[]) =>
-          dates.flatMap((date) => isoOf(date, day));
         const next = nextDaysIn(draft, facts, pieces, day);
-        const named = [...new Set(isoDays(ourDays.filter(isNamed)))];
-        const cites = isoDays(datesOf(pieces.flatMap(factsOf)));
-        const inDraft = isoDays(datesOf(facts));
+        const isoIn = (dates: readonly Dated[]) =>
+          dates.flatMap((date) => isoOf(date, day));
+        const namedIn = (said: readonly Fact[]) =>
+          isoIn(datesOf(said).filter(isNamed));
+        const cites = isoIn(datesOf(pieces.flatMap(factsOf)));
+        const from = new Set([day, ...next, ...namedIn(given)]);
+        const before = new Set(namedIn([...given, ...mailed]));
         return [
           ...next,
           ...[...ourTerms].flatMap(([key, { ends: endsFrom }]) =>
             [
-              day,
-              ...next,
-              ...named,
-              ...(saidTerms.has(key) && !termsBack.has(key) ? cites : []),
+              ...from,
+              ...(saidTerms.has(key) && !ourTermsAhead.has(key) ? cites : []),
             ].map(endsFrom)
           ),
-          // "Up to 14 days before 1 March": a day from which that term ends then.
-          ...[...termsBack].flatMap(([key, { ends: endsFrom }]) => {
-            const until = new Set([
-              ...named,
-              ...(saidTerms.has(key) ? cites : []),
-            ]);
-            return inDraft.filter((start) => until.has(endsFrom(start)));
-          }),
+          ...[...ourTermsAhead].flatMap(([key, { ends: began }]) =>
+            [...before, ...(saidTerms.has(key) ? cites : [])].map(began)
+          ),
         ];
       })
   );

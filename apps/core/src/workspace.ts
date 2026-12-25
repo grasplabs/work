@@ -3653,7 +3653,10 @@ export class Workspace extends CoreObject {
       if (limit !== null && (spent >= limit || spent + reserved > limit)) {
         return false;
       }
-      this.#db.delete(homeSpend).where(lt(homeSpend.day, day)).run();
+      this.#db
+        .delete(homeSpend)
+        .where(lt(homeSpend.day, day.slice(0, 10)))
+        .run();
       this.#db
         .insert(homeSpend)
         .values({ day, microDollars: reserved })

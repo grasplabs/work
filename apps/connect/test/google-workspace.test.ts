@@ -759,6 +759,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
                   value: `Invoices <${invoices}>, "Doe, Jane" <jane@example.com>`,
                 },
                 { name: "Cc", value: "controller@example.com" },
+                { name: "Date", value: "Thu, 24 Sep 2026 08:11:00 GMT" },
                 {
                   name: "Message-ID",
                   value: "<CAF1x9Yq@mail.northwind.example.org>",
@@ -797,7 +798,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       [1, 2].map((n) => ({
         path: `${mailboxPath}/messages/${messageId(invoices, n)}`,
         format: "metadata",
-        headers: ["Subject", "From", "To", "Cc", "Message-ID"],
+        headers: ["Subject", "From", "To", "Cc", "Date", "Message-ID"],
       }))
     );
   });
@@ -946,6 +947,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
               value: `Invoices <${invoices}>, "Doe, Jane" <jane@example.com>`,
             },
             { name: "Cc", value: "controller@example.com" },
+            { name: "Date", value: "Thu, 24 Sep 2026 08:11:00 GMT" },
             {
               name: "Message-ID",
               value: "<CAF1x9Yq@mail.northwind.example.org>",
@@ -1403,6 +1405,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       "From",
       "To",
       "Cc",
+      "Date",
       "Message-ID",
       "Reply-To",
       "References",

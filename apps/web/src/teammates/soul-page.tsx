@@ -184,7 +184,7 @@ const useKnows = (
     // Its notes still empty are only for who can fill them in: it works without them.
     const filledIn = playbookFilledIn(playbook);
     const canFill = rights.includes("savePlaybook");
-    const { rules, notes } = playbookRead(canFill ? playbook : filledIn);
+    const { rules, notes, start } = playbookRead(canFill ? playbook : filledIn);
     if (rules !== "") {
       lines.push({
         id: "how",
@@ -197,7 +197,15 @@ const useKnows = (
         id: "notes",
         name: t`Good to know`,
         about: <OwnWords>{notes}</OwnWords>,
-        foot: canFill && filledIn !== playbook ? <StillEmpty /> : undefined,
+        foot:
+          playbookRead(filledIn).notes === notes ? undefined : <StillEmpty />,
+      });
+    }
+    if (start !== "") {
+      lines.push({
+        id: "start",
+        name: t`First chat`,
+        about: <OwnWords>{start}</OwnWords>,
       });
     }
   }

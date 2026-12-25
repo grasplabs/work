@@ -1,6 +1,7 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import type { HomeSoul } from "@grasp-os/shared/home-preferences";
 import { blueprintIdSchema } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -32,7 +33,7 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import { memberMayAct } from "./auth/membership-sql.ts";
-import type { Check } from "./company-evidence.ts";
+import type { Check, Pin } from "./company-evidence.ts";
 import {
   permissions,
   teammateDrafts,
@@ -207,6 +208,16 @@ export const names = sql`${ownerName},(select json_object('id',b.id,'description
 /** Whether a teammate's owner, where it has one, may act: while they are suspended nobody finds it. */
 const ownerActs = sql`(owner_id is null or ${eligible(sql`teammates.owner_id`)})`;
 /**
+ * The working teammates `user` owns that may write to people outside: those
+ * that write a reply on their own Home (home-soul.ts). Never one they are
+ * only the backup of, nor one for quotes or demos: Home puts no prices or free
+ * times under a reply.
+ */
+export const ownWritersOf = async (env: Env, user: string) =>
+  await drizzle(env.DB).all<HomeSoul & Pick<Row, "generation" | "role">>(
+    sql`select id "teammateId",name,hue,shape,role,generation from teammates where owner_id=${user} and ${working} and outside_mail='review' and starter='answers' order by lower(name),id`
+  );
+/**
  * Of `user`'s own teammates the working ones (`theirs`), as their page
  * lists them, and those of `ids` colleagues find now (`teammatesNow`). One
  * of a colleague's, whose backup `user` may be, is named with its owner.
@@ -247,7 +258,7 @@ export const teammatesNow = async (
   );
   return rows.map(publicOf);
 };
-interface Edge {
+export interface Edge {
   formerAllowed?: boolean;
   kind: "person" | "address";
   lookup: string;
@@ -483,6 +494,77 @@ export const mayAllRead = async (
     return "current";
   }
   return not.every(({ unchecked }) => unchecked) ? "unavailable" : "changed";
+};
+/** What a list needs to decide whether `user` may see a draft's `asks`. */
+export interface AskCheck {
+  asks: number;
+  pins: readonly Pin[];
+  found: string | null;
+  readers: readonly string[];
+}
+/** How many things a draft to check still needs from who checks it, where any. */
+export const asksOf = (asks: number | undefined) =>
+  asks !== undefined && asks > 0 ? { asks } : {};
+/**
+ * How many things each draft still needs, only where `user` may read the
+ * proof it rests on: none whose writer was erased, whose Brain evidence is
+ * withheld/erased/unavailable, or whose lookup workflow they may not read.
+ */
+export const visibleAsks = async (
+  env: Env,
+  user: string,
+  rows: readonly { id: string; state: string; ask: AskCheck | null }[]
+): Promise<Map<string, number>> => {
+  const candidates = rows.filter(
+    (row): row is { id: string; state: string; ask: AskCheck } =>
+      row.state === "review" && row.ask !== null && row.ask.asks > 0
+  );
+  if (candidates.length === 0) {
+    return new Map();
+  }
+  const readers = [...new Set(candidates.flatMap(({ ask }) => ask.readers))];
+  const workflows = [
+    ...new Set(
+      candidates
+        .map(({ ask }) => ask.found)
+        .filter((id): id is string => id !== null)
+    ),
+  ];
+  const anyPins = candidates.some(({ ask }) => ask.pins.length > 0);
+  const [erased, shownWorkflows, evidence] = await Promise.all([
+    readers.length === 0
+      ? new Set<string>()
+      : drizzle(env.DB)
+          .all<{ id: string }>(
+            sql`select user_id id from person_erasures where user_id in (select value from json_each(${JSON.stringify(readers)}))`
+          )
+          .then((found) => new Set(found.map(({ id }) => id))),
+    workflowsShown(env, user, workflows),
+    anyPins
+      ? import("./company-evidence.ts").then(
+          async ({ verifyCompanyEvidenceOfEach }) =>
+            await verifyCompanyEvidenceOfEach(
+              env,
+              user,
+              candidates.map(({ ask }) => ask.pins)
+            )
+        )
+      : candidates.map((): Check => "current"),
+  ]);
+  const readable = new Set(shownWorkflows.shown);
+  const shown = new Map<string, number>();
+  for (const [at, { id, ask }] of candidates.entries()) {
+    const state = evidence[at];
+    if (
+      ask.readers.some((reader) => erased.has(reader)) ||
+      (ask.found !== null && !readable.has(ask.found)) ||
+      (state !== "current" && state !== "changed")
+    ) {
+      continue;
+    }
+    shown.set(id, ask.asks);
+  }
+  return shown;
 };
 /** Who copied it last, as a card shows it. */
 export const copyOf = (
