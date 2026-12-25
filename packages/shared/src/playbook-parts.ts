@@ -189,3 +189,45 @@ export const playbookToShare = (playbook: string): string =>
       ? undefined
       : line.slice(0, line.indexOf(":") + 1)
   );
+
+/** A skill's heading: what the skill is for, and the marks that may stand around all of it. */
+const skillHeading =
+  /^[\s#]*(?<mark>[*_]*)[\s*_]*use\s+when:?[*_]*[\s:]*(?<says>.*)$/isu;
+
+/** What a skill is for, by its heading, without the marks that close it: `## Use when it is late ##`. */
+const whenOf = (heading: string): string => {
+  const { mark = "", says = heading } =
+    skillHeading.exec(heading)?.groups ?? {};
+  const when = says.trimEnd().replace(/\s#+$/u, "").trimEnd();
+  return (
+    // Once: `**Use when** it is **late**` has marks of its own.
+    (
+      mark !== "" && when.endsWith(mark) && when.split(mark).length === 2
+        ? when.slice(0, -mark.length)
+        : when
+    ).replace(/:$/u, "")
+  );
+};
+
+/** `playbook` as its owner reads it: its rules, its notes, and each skill by what it is for. */
+export const playbookRead = (playbook: string) => {
+  const parts = partsIn(playbook);
+  const linesOf = (kind: Part["kind"]): string =>
+    parts
+      .filter((part) => part.kind === kind)
+      .flatMap(({ heading, lines }) =>
+        kind === "rules" ? [...heading, ...lines] : lines
+      )
+      .join("\n")
+      .trim();
+  return {
+    rules: linesOf("rules"),
+    notes: linesOf("notes"),
+    skills: parts
+      .filter(({ kind }) => kind === "skill")
+      .map(({ heading, lines }) => ({
+        when: whenOf(heading.join(" ")),
+        how: lines.join("\n").trim(),
+      })),
+  };
+};

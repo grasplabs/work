@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { unfoundedIn } from "../src/draft-facts.ts";
+import { addedIn, unfoundedIn } from "../src/draft-facts.ts";
 import type { Given } from "../src/draft-facts.ts";
 
 /** What a writer was given of three invented companies, and the mail it answers. */
@@ -135,6 +135,27 @@ const desk: Given = {
 const call = (phone: string) => `Call us on ${phone} (9-17 h).`;
 /** `phone` with another last figure. */
 const misdialled = (phone: string) => phone.replace(/\d(?=\D*$)/u, "7");
+
+describe("what a person adds to a draft", () => {
+  it("is what stands there anew, and nothing said another way", () => {
+    expect(
+      addedIn(
+        ["It is €1.250,00.", "Can I come at 5 pm?"],
+        ["It is 1250 euros at 17:00, less 10%.", "10% off: grasp.example/pay."]
+      )
+    ).toStrictEqual(["10%", "grasp.example/pay"]);
+  });
+
+  it("is known again by the few words that are kept of it", () => {
+    const text =
+      "Wir liefern am 12. Februar 2027 um 9:30 Uhr, für 1.250,50 € und 10 % weniger. Auftrag R-17, 5 Stück, Telefon +49 30 5550 142, radhof.example/pay, DE89 3704 0044 0532 0130 00.";
+    const kept = addedIn([], [text]);
+
+    expect(kept).toContain("12. Februar");
+    expect(addedIn([], kept)).toStrictEqual(kept);
+    expect(addedIn(kept, [text])).toStrictEqual([]);
+  });
+});
 
 /** What is marked in a reply about a price, once its reviewer said `remark` of it. */
 const afterRemark = (
