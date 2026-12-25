@@ -400,10 +400,11 @@ export const homeCards = sqliteTable(
 /**
  * What this person's Home spent on models on one of the company's days, in
  * millionths of a US dollar at list prices (home-spend.ts): one row a day,
- * the days before it deleted as the next is written.
+ * and one for what their own Souls wrote there (`soulsShareOf`), the days
+ * before it deleted as the next is written.
  */
 export const homeSpend = sqliteTable("home_spend", {
-  /** `YYYY-MM-DD`, in the company's time zone. */
+  /** `YYYY-MM-DD`, in the company's time zone; with ` souls` behind it, that day's of their Souls. */
   day: text().primaryKey(),
   microDollars: integer("micro_dollars").notNull(),
 });

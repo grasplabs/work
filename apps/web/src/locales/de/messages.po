@@ -1460,6 +1460,10 @@ msgstr "{name} kann nicht gelesen werden. Nimm eine PDF-, Word-, Text- oder CSV-
 msgid "{name} can't name a field: choose another, of 64 characters at most."
 msgstr "{name} kann kein Feldname sein: Wähle einen anderen mit höchstens 64 Zeichen."
 
+#: src/home/use-home-rewrite.ts
+msgid "{name} can’t rewrite this any more. You can still change it yourself."
+msgstr "{name} kann das nicht mehr umschreiben. Du kannst es weiterhin selbst ändern."
+
 #: src/teammates/foot.tsx
 msgid "{name} can’t take work now."
 msgstr "{name} kann gerade keine Arbeit annehmen."
@@ -14796,7 +14800,7 @@ msgstr "Er läuft in Ihrem Namen, sobald er veröffentlicht und genehmigt ist."
 msgid "It runs once the rest is decided."
 msgstr "Es läuft, sobald der Rest entschieden ist."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
 msgstr "Da steht „{sentence}“. {name} schreibt nur: Prüfe, ob das wirklich passiert ist."
 
@@ -18465,7 +18469,7 @@ msgstr "Nicht so gut"
 msgid "Not in a team"
 msgstr "In keinem Team"
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "Not in anything {name} was given: {items}. Check it before you use it."
 msgstr "Steht in nichts, was {name} bekommen hat: {items}. Prüfe es, bevor du es verwendest."
 
@@ -19423,7 +19427,7 @@ msgstr "Nur ich"
 msgid "Only people with access to its connections can start it."
 msgstr "Nur Personen mit Zugriff auf die Verbindungen können ihn starten."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "Only someone outside your company says this: {items}. Check it before you use it."
 msgstr "Das sagt nur jemand außerhalb deines Unternehmens: {items}. Prüfe es, bevor du es verwendest."
 
@@ -26188,6 +26192,10 @@ msgstr "Fehlt noch, bevor er laufen kann: {names}."
 msgid "Still open"
 msgstr "Noch offen"
 
+#: src/home/home-mail-body.tsx
+msgid "Still open: {ask}"
+msgstr "Noch offen: {ask}"
+
 #: src/brain/interview-teams.tsx
 msgid "Still to talk"
 msgstr "Müssen noch sprechen"
@@ -29203,7 +29211,7 @@ msgstr "Das kostet Ihr Unternehmen Geld."
 msgid "This couldn't be exported. Try again."
 msgstr "Das konnte nicht exportiert werden. Versuchen Sie es noch einmal."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "This couldn’t be looked up in your apps. Check the facts yourself."
 msgstr "Das konnte in deinen Apps nicht nachgeschlagen werden. Prüfe die Fakten selbst."
 
@@ -30496,6 +30504,7 @@ msgstr "An {name}"
 msgid "To add something by voice, first agree to US processing."
 msgstr "Um noch etwas einzusprechen, stimme zuerst der Verarbeitung deiner Stimme in den USA zu."
 
+#: src/home/home-card.tsx
 #: src/teammates/draft-words.ts
 msgid "To check"
 msgstr "Zu prüfen"
@@ -31067,7 +31076,7 @@ msgstr "Zwei Felder heißen {name}: Gib jedem einen eigenen Namen."
 msgid "Two or more dotted lower-case words, like invoice.rejected."
 msgstr "Zwei oder mehr durch Punkte getrennte kleingeschriebene Wörter, etwa invoice.rejected."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "Two sources disagree. Check which one is right."
 msgstr "Zwei Quellen widersprechen sich. Prüfe, welche stimmt."
 
@@ -34008,6 +34017,11 @@ msgstr "Geschrieben"
 #: src/workflows/step-fields.tsx
 msgid "Written as a formula. Grasp can change it for you in the chat."
 msgstr "Als Formel geschrieben. Grasp kann sie im Chat für Sie ändern."
+
+#: src/home/home-mail-parts.tsx
+#: src/home/home-writer.tsx
+msgid "Written by {name}"
+msgstr "Geschrieben von {name}"
 
 #: src/brain/work-knowledge.tsx
 msgid "Written in a document"
