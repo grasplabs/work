@@ -233,7 +233,8 @@ export const madeFromAnswers = async (
   }
 };
 
-const suggesting = `A person is making a new Soul: a colleague of their own, who drafts one kind of reply for them. They said in their own words what it does (what) and, once they were asked, how it is to do that (way). Ask them the next question, and suggest what they might answer to it, so that they can pick an answer instead of typing it.
+const suggesting = `A person is making a new Soul: a colleague of their own, who drafts one kind of reply for them. They said in their own words what it does (what) and, once they were asked, how it is to do that (way). A question in way is Grasp's own, and tells you what their answer to it means. Ask them the next question, and suggest what they might answer to it, so that they can pick an answer instead of typing it.
+The person's language is that of their own words, whatever page they are on. Only where those are the same in several languages, as "mail" and "support" are, it is the language of their page (page).
 question is one short, whole sentence of at most fifteen words, in the person's language, as a good colleague would say it aloud. It takes up what they just said, and asks one thing.
 Where way is null, ask the first of these that they haven't told you yet:
 1. Which work it is, with the two likeliest answers in it. After only "mail": "Are those questions from customers, or is it your own inbox?"
@@ -253,7 +254,7 @@ const suggestMs = 5000;
 export const suggestedFor = async (
   env: Env,
   by: Identity,
-  { name, what, way }: Input<"suggest">
+  { name, what, way, locale }: Input<"suggest">
 ): Promise<Suggested | null> => {
   // Not the call's `timeoutMs`: that says the provider isn't answering, over
   // every page of the admins.
@@ -265,7 +266,12 @@ export const suggestedFor = async (
     const { models } = await import("./models.ts");
     const { output } = await models(env).small({
       system: suggesting,
-      input: { name, what, way: way ?? null },
+      input: {
+        name,
+        what,
+        way: way ?? null,
+        page: locale ? NAMED[locale] : null,
+      },
       schema: z.strictObject({
         question: z.string(),
         suggestions: z.array(z.string()),

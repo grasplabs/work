@@ -254,7 +254,14 @@ export const teammateInputs = {
     ownerId: person.optional(),
     backupId: person.optional(),
   }),
-  suggest: z.strictObject({ name, what: playbook, way: playbook.optional() }),
+  suggest: z.strictObject({
+    name,
+    what: playbook,
+    /** After the question it answers, where that was one of `suggest`'s own. */
+    way: playbook.optional(),
+    /** The language of the page, for words that could be of several: "mail". */
+    locale: interviewLocaleSchema.optional(),
+  }),
   rehearse: z.union([
     z.strictObject({ setup, sample }),
     z.strictObject({ setup, mail: trialMail }),

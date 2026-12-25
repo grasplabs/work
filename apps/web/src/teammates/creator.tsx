@@ -418,6 +418,16 @@ const useOwnChat = (you: string) => {
   };
 };
 
+/** What they said to the question after `nth` answers, with that question where it was one of its own, as it says little without: "both". Else `usual`. */
+const answered = (
+  { answers, fitting }: Told,
+  nth: number,
+  usual: string
+): string => {
+  const question = fitting?.[nth]?.question;
+  return question === undefined ? usual : `${question} ${answers[nth] ?? ""}`;
+};
+
 const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   const { t, i18n } = useLingui();
   const core = useCore();
@@ -450,8 +460,6 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   const setup = (all: Told) => {
     const { answers, ready: taken, key } = all;
     const [name = "", what = "", way = "", when = ""] = answers;
-    // An answer to a question of its own says little without it.
-    const asked = (nth: number) => all.fitting?.[nth]?.question;
     return {
       name,
       role: taken?.role ?? lineIn(what, 120),
@@ -460,10 +468,8 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       starter: taken?.starter ?? "answers",
       playbook: [
         what,
-        asked(2) === undefined ? t`How we do it: ${way}` : `${asked(2)} ${way}`,
-        asked(3) === undefined
-          ? t`Ask me first: ${when}`
-          : `${asked(3)} ${when}`,
+        answered(all, 2, t`How we do it: ${way}`),
+        answered(all, 3, t`Ask me first: ${when}`),
       ].join("\n"),
       outsideMail: "review" as const,
       fromAnswers:
@@ -727,6 +733,7 @@ const useFitting = (
   { told, phase, reduced, fits, thought }: ReturnType<typeof useMaking>,
   everybodys: string
 ) => {
+  const { i18n } = useLingui();
   const core = useCore();
   const known = told.answers.length;
   const { question: line = everybodys, offers = [] } =
@@ -741,7 +748,8 @@ const useFitting = (
         await teammates.suggest({
           name,
           what,
-          ...(way === undefined ? {} : { way }),
+          ...(way === undefined ? {} : { way: answered(told, 2, way) }),
+          locale: interviewLocaleSchema.safeParse(i18n.locale).data,
         }),
       signal
     );

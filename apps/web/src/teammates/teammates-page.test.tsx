@@ -3319,11 +3319,12 @@ describe("teammates", () => {
     // Each answer goes along with the question it was given to.
     expect({ asked, playbook: made[0]?.playbook }).toStrictEqual({
       asked: [
-        { name: "Mila", what: "Quotes for desks" },
+        { name: "Mila", what: "Quotes for desks", locale: "en" },
         {
           name: "Mila",
           what: "Quotes for desks",
-          way: "As short as we can, with a drawing",
+          way: `${whatFirst} As short as we can, with a drawing`,
+          locale: "en",
         },
       ],
       playbook: `Quotes for desks\n${whatFirst} As short as we can, with a drawing\n${whoDecides} Above ten desks`,

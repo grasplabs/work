@@ -364,7 +364,11 @@ describe("what is asked and suggested while a Soul is being made", () => {
       suggests(...moments)
     );
 
-    const how = await api.teammates.suggest({ name: "Pip", what });
+    const how = await api.teammates.suggest({
+      name: "Pip",
+      what,
+      locale: "nl",
+    });
     const when = await api.teammates.suggest({
       name: "Pip",
       what,
@@ -378,6 +382,8 @@ describe("what is asked and suggested while a Soul is being made", () => {
     const [one, two] = provider.requests.map((request) => sentText([request]));
     expect(one).toContain("Offertes maken voor kozijnen");
     expect(one).not.toContain("Altijd de leverweek noemen");
+    // Their words may be of several languages: "mail".
+    expect(one?.replaceAll("\\", "")).toContain('"page":"Dutch"');
     expect(two).toContain("Altijd de leverweek noemen");
   });
 
