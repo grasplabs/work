@@ -767,6 +767,12 @@ const at1 = `?item=${teammateId}&draft=${idOf(1)}`;
 const workOf = (id: Public["teammateId"]): string => `?view=work&item=${id}`;
 const at2 = `?item=${teammateId}&draft=${idOf(2)}`;
 
+/** The words marked as put in or taken out, as a screen reader says them. */
+const markedWords = () =>
+  [...document.querySelectorAll("ins, del")].map(
+    ({ localName, textContent }) => [localName, textContent]
+  );
+
 /** How often the desk says that some of it couldn't be read, its ways to what came before, and whether its work is there. */
 const deskShown = () => ({
   unread: pageText().split("This couldn’t be read just now.").length - 1,
@@ -2296,6 +2302,38 @@ describe("teammates", () => {
       { ...answer, keep: true },
       { ...answer, keep: false },
     ]);
+  });
+
+  it("marks what changes in a line of its playbook, and shows both plainly where most words do", async () => {
+    const core = fakeCore();
+    const { threads: work } = core.teammates;
+    let line = {
+      draftId: idOf(1),
+      rule: "Ask me first when they dispute it.",
+      replaces: "Ask me first when they ask for extra time or dispute it.",
+    };
+    const teammates = {
+      ...core.teammates,
+      threads: async (input: Input<"threads">) => ({
+        ...((await work?.(input)) ?? { items: [], next: null }),
+        ...(input.state !== "closed" && { lesson: line }),
+      }),
+    };
+    const { readAgain } = await open({ teammates }, at1);
+    await until(() => {
+      expect(markedWords()).toStrictEqual([
+        ["del", "Removed: ask for extra time or "],
+      ]);
+    });
+    expect(pageText()).toContain(line.rule);
+
+    line = { ...line, rule: "Everyone who asks gets 14 days more." };
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain(line.rule);
+    });
+    expect(markedWords()).toStrictEqual([]);
+    expect(pageText()).toContain(`In place of: ${line.replaces}`);
   });
 
   it("reads for a page only what that page shows", async () => {
