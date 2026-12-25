@@ -1935,10 +1935,6 @@ msgstr "{owner} puede responder"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} añade los horarios"
 
-#: src/teammates/soul-does.ts
-msgid "{ownerName} checks it before it goes out."
-msgstr "{ownerName} lo revisa antes de que salga."
-
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
 msgstr "{ownerName} lo revisará."

@@ -1935,10 +1935,6 @@ msgstr "{owner} peut répondre"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} ajoute les créneaux"
 
-#: src/teammates/soul-does.ts
-msgid "{ownerName} checks it before it goes out."
-msgstr "{ownerName} vérifie avant l’envoi."
-
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
 msgstr "{ownerName} vérifiera."

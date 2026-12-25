@@ -70,9 +70,10 @@ const useMail = (
   if (without !== "none" && without !== "off") {
     return { suite, mail: undefined };
   }
+  const off = without === "off" ? codeText("home.sending_off", "") : undefined;
   if (suite !== undefined) {
     const about = `${t`${name} can look things up here in a chat with you.`} ${
-      without === "off" ? codeText("home.sending_off", "") : ""
+      off ?? ""
     }`.trim();
     return { suite, mail: { ...inMail(suite, page), about } };
   }
@@ -81,8 +82,13 @@ const useMail = (
     mail: {
       id: "mail",
       name: t`Gmail or Outlook`,
-      about: t`Sends a reply from your own mailbox, once you press Send.`,
-      end: <Connect label={t`Connect your mail`} />,
+      // Nothing to connect it for while the company sends nothing.
+      ...(off === undefined
+        ? {
+            about: t`Sends a reply from your own mailbox, once you press Send.`,
+            end: <Connect label={t`Connect your mail`} />,
+          }
+        : { about: off }),
       app: { id: "gmail", name: t`Mail`, logo: null },
     },
   };

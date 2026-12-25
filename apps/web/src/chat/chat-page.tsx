@@ -141,15 +141,20 @@ const OwnBar = ({
       <ChatMoreMenu
         chat={summary}
         key={summary.id}
-        onRename={() => {
-          // Its name still coming: the head takes its own title now,
-          // drawn before the rename opens, so the rename opens as from
-          // a press on it and its field takes the focus.
-          flushSync(() => {
-            titled.finish();
-          });
-          setRenaming(true);
-        }}
+        // Stephen's bar has no title to rename in.
+        onRename={
+          stephens
+            ? undefined
+            : () => {
+                // Its name still coming: the head takes its own title now,
+                // drawn before the rename opens, so the rename opens as from
+                // a press on it and its field takes the focus.
+                flushSync(() => {
+                  titled.finish();
+                });
+                setRenaming(true);
+              }
+        }
         sourceNames={sourceNames}
       />
     );

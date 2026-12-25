@@ -182,9 +182,9 @@ const useKnows = (
   return lines;
 };
 
-const useAbilities = (teammate: OpenTeammate) => {
+const useAbilities = (teammate: OpenTeammate, earlier: boolean) => {
   const { t } = useLingui();
-  const { teammateId, rights } = teammate;
+  const { teammateId } = teammate;
   const kind = useJobOf(teammate);
   const core = useCore();
   const skills = useKept(core, skillsInChat);
@@ -209,19 +209,15 @@ const useAbilities = (teammate: OpenTeammate) => {
       about: t`Give it a task. It does the work and leaves the result for you to check.`,
     },
   }[kind];
-  let jobFoot: ReactNode;
-  // Who can give it work has its chat at the top of the page.
-  if (rights.includes("threads") && !canBeAsked(teammate)) {
-    jobFoot = (
-      <Link
-        search={{ item: teammateId, view: "work" }}
-        to="/teammates"
-        {...stylex.props(look.small, styles.plainLink, focusRingText)}
-      >
-        <Trans>See earlier work</Trans>
-      </Link>
-    );
-  }
+  const jobFoot = earlier ? (
+    <Link
+      search={{ item: teammateId, view: "work" }}
+      to="/teammates"
+      {...stylex.props(look.small, styles.plainLink, focusRingText)}
+    >
+      <Trans>See earlier work</Trans>
+    </Link>
+  ) : undefined;
   const lines: Line[] = [
     {
       id: "job",
@@ -490,6 +486,7 @@ export const SoulPage = ({
   playbook,
   playbookUnread,
   threads,
+  earlier,
   requests,
   moreRequests,
   blueprint,
@@ -504,6 +501,8 @@ export const SoulPage = ({
   playbookUnread: boolean;
   /** What it writes or has ready, for who sees its work. */
   threads: Listed<Thread> | null;
+  /** Whether they can look back at what it did before. */
+  earlier: boolean;
   /** What the person asked of it, where they don't. */
   requests: readonly OwnRequest[];
   moreRequests: ReactNode;
@@ -519,13 +518,15 @@ export const SoulPage = ({
   const { shown, show } = usePagePanelShown();
   const { name, role, rights, ownerId, ownerName, shared, management } =
     teammate;
-  const lead = useDoes(teammate, ownerId === you);
+  const lead = useDoes(teammate);
   const knows = useKnows(teammate, playbook, playbookUnread);
-  const abilities = useAbilities(teammate);
+  const abilities = useAbilities(teammate, earlier);
   const routines = useRoutines(teammate);
   const apps = useApps(teammate, () => {
     show(true);
   });
+  // What is still to be connected or chosen isn't used yet.
+  const used = apps.filter(({ end }) => end === undefined);
   const talks = canBeAsked(teammate);
   const seesWork = rights.includes("threads");
   const about = shared?.description ?? role;
@@ -608,9 +609,9 @@ export const SoulPage = ({
                 {formatNumber(routines.list.length)}
               </Fact>
             )}
-            {apps.length === 0 ? null : (
+            {used.length === 0 ? null : (
               <Fact name={t`Apps`}>
-                <Marks apps={apps} />
+                <Marks apps={used} />
               </Fact>
             )}
           </Facts>

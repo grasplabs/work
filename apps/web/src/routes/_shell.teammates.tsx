@@ -192,8 +192,9 @@ const readOne = async (api: TeammatesApi, item: string, you: string) => {
   const { teammate, key, works } = await readTeammate(api, item);
   const { rights, ownerId } = teammate;
   const own = ownerId === you;
-  const [threads, requests, books, all] = await Promise.all([
+  const [threads, closed, requests, books, all] = await Promise.all([
     works ? listed(api.threads(key)) : null,
+    works ? listed(api.threads({ ...key, state: "closed", limit: 1 })) : null,
     // Whoever sees its work sees what they asked among it.
     works ? null : listed(api.requests({ limit: 20 })),
     rights.includes("playbook")
@@ -211,6 +212,7 @@ const readOne = async (api: TeammatesApi, item: string, you: string) => {
     view: "one",
     teammate,
     threads,
+    earlier: closed !== null && closed.items.length > 0,
     requests,
     playbook: books?.items.at(0)?.body,
     playbookUnread: books?.unread === true,
@@ -407,6 +409,7 @@ const OpenOne = ({
   open: {
     teammate,
     threads,
+    earlier,
     requests: first,
     playbook,
     playbookUnread,
@@ -478,6 +481,7 @@ const OpenOne = ({
     <SoulPage
       blueprint={canCreate && !own ? shared?.id : undefined}
       details={details}
+      earlier={earlier}
       moreRequests={requests.button}
       others={
         others.length === 0 ? null : (

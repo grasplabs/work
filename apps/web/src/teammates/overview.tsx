@@ -186,7 +186,7 @@ export const Overview = ({
   sought: string;
 }) => {
   const { t } = useLingui();
-  const { busy, chatWith } = useChatWith();
+  const { chatWith } = useChatWith();
   const jobs = useJobs();
   const stands = useRequestStands();
   const ready = waiting.items.filter(isReady);
@@ -204,9 +204,7 @@ export const Overview = ({
   const opens = (teammate: Teammate) =>
     canBeAsked(teammate)
       ? () => {
-          if (!busy) {
-            void chatWith(teammate);
-          }
+          void chatWith(teammate);
         }
       : undefined;
   /** What it is doing, where there is something to say of it. */
