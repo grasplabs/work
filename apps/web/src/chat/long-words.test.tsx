@@ -4,7 +4,14 @@ import { I18nProvider } from "@lingui/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { LongWords } from "./long-words.tsx";
 
@@ -62,5 +69,25 @@ describe(LongWords, () => {
       await Promise.resolve();
     });
     expect(button()?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("shows all of it too once something further down is reached, as by the keyboard, and keeps that in view", async () => {
+    await draw("A line\n".repeat(30));
+    const reached = document.createElement("a");
+    reached.href = "https://shop.example.com";
+    const words = document.body.querySelector("p");
+    words?.append(reached);
+    const inView = vi.spyOn(reached, "scrollIntoView");
+    // The browser scrolls the fold to it, past its beginning.
+    const box = words?.parentElement;
+    await act(async () => {
+      reached.focus();
+      box?.scrollTo({ top: 120 });
+      box?.dispatchEvent(new Event("scroll"));
+      await Promise.resolve();
+    });
+
+    expect(button()?.getAttribute("aria-expanded")).toBe("true");
+    expect(inView).toHaveBeenCalledOnce();
   });
 });

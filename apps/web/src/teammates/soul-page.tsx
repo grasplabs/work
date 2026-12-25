@@ -422,7 +422,7 @@ const Marks = ({ apps }: { apps: readonly AppLine[] }) => {
 
 /** Somebody's own words, with the full stop they may have left out. */
 const sentence = (words: string): string =>
-  /[.!?…]$/u.test(words) ? words : `${words}.`;
+  /[.!?…。！？؟]["'”’»)\]]*$/u.test(words) ? words : `${words}.`;
 
 /** What to know of it right now, under its buttons. */
 const Now = ({

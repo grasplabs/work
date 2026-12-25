@@ -633,6 +633,8 @@ const useChecking = ({
     }
     setCopied(undefined);
     setAsks(undefined);
+    // Written again another way: what they answered is there if it asks again, and leaving asks nothing.
+    setAnswers(answers, true);
     put(next);
     void tellDesks();
     return true;

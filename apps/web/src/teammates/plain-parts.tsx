@@ -13,6 +13,7 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
+import { useFold } from "../chat/use-fold.ts";
 import { look } from "./look-styles.ts";
 import { PlaybookWords } from "./playbook-words.tsx";
 
@@ -295,11 +296,14 @@ export const Part = ({
 
 /** Somebody's own words, which may run long: their beginning first. */
 export const OwnWords = ({ children }: { children: string }) => {
-  const [all, setAll] = useState(false);
+  const { all, setAll, onScroll } = useFold();
   const long = children.length > 480 || children.split("\n").length > 6;
   return (
     <>
-      <div {...stylex.props(styles.own, long && !all && styles.short)}>
+      <div
+        onScroll={onScroll}
+        {...stylex.props(styles.own, long && !all && styles.short)}
+      >
         <PlaybookWords size="message">{children}</PlaybookWords>
       </div>
       {long && !all ? (

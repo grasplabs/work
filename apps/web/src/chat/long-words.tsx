@@ -2,8 +2,10 @@ import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { ReactElement } from "react";
+
+import { useFold } from "./use-fold.ts";
 
 // What a person sent in a Soul's chat, a pasted mail or a routine's whole
 // instruction: by its beginning, so that the answer under it stays in view.
@@ -53,10 +55,10 @@ export const LongWords = ({
 }) => {
   const { t } = useLingui();
   const id = useId();
-  const [all, setAll] = useState(false);
+  const { all, setAll, onScroll } = useFold();
   return isLong(text) ? (
     <>
-      <div id={id} {...stylex.props(!all && styles.start)}>
+      <div id={id} onScroll={onScroll} {...stylex.props(!all && styles.start)}>
         {children}
       </div>
       <button

@@ -1716,6 +1716,32 @@ describe("teammates", () => {
     });
   });
 
+  it("keeps an answer to what a Soul couldn’t know for where it asks again, as it writes again another way", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { missing: "whether we pay the taxi" });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(inputOf("Whether we pay the taxi")).not.toBeNull();
+    });
+    await writeIn(inputOf("Whether we pay the taxi"), "Yes, with the receipt");
+    await press("Redraft");
+    await press("Write it again");
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+    // Nothing on the page is unsaved.
+    expect(asksToLeave()).toBeFalsy();
+
+    const { revision } = core.cardOf(idOf(1));
+    core.change(idOf(1), { state: "review", revision: revision + 1 });
+    await readAgain();
+    await until(() => {
+      expect(inputOf("Whether we pay the taxi")?.value).toBe(
+        "Yes, with the receipt"
+      );
+    });
+  });
+
   it("lets no one finish a quote on a copy of what it said before", async () => {
     const core = fakeCore();
     const { readAgain } = await open(core, at1);
@@ -2975,6 +3001,37 @@ describe("teammates", () => {
       expect(pageText()).toContain("Hi, I’m Bram.");
     });
     expect(document.querySelector('[role="log"]')).toBe(log);
+    expect(new Set(made.map(({ key }) => key)).size).toBe(1);
+  });
+
+  it("makes a ready-made Soul once, though its card is pressed again while core tries a second time", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const made: Input<"create">[] = [];
+    core.teammates.create = async (input) => {
+      made.push(input);
+      if (made.length === 1) {
+        throw internalErrors.create("internal.unexpected");
+      }
+      return await Promise.withResolvers<never>().promise;
+    };
+    const { go } = await open(core, "");
+    await until(() => {
+      expect(buttonsNamed("Bram")).toHaveLength(1);
+    });
+    await press("Bram");
+    await until(() => {
+      expect(buttonsNamed("Try again")).toHaveLength(1);
+    });
+    await press("Try again");
+    await until(() => {
+      expect(made).toHaveLength(2);
+    });
+    await go("");
+    await press("Bram");
+    await until(() => {
+      expect(made).toHaveLength(3);
+    });
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 

@@ -51,7 +51,7 @@ const styles = stylex.create({
     minWidth: 0,
     scrollSnapAlign: "start",
   },
-  card: (light: string, middle: string, floor: string, shade: string) => ({
+  card: (light: string, middle: string, floor: string) => ({
     position: "relative",
     isolation: "isolate",
     display: "flex",
@@ -62,7 +62,7 @@ const styles = stylex.create({
     borderRadius: 24,
     color: { default: "#fff", [media.forcedColors]: "CanvasText" },
     backgroundImage: {
-      default: `linear-gradient(${shade}), radial-gradient(80% 48% at 50% 34%, color-mix(in oklab, color-mix(in oklab, ${light}, #fff 62%), transparent 12%), transparent 82%), linear-gradient(172deg, ${light}, ${middle} 62%, ${floor})`,
+      default: `linear-gradient(transparent 58%, color-mix(in oklch, ${floor}, #1d0a33 30%) 97%), radial-gradient(80% 48% at 50% 34%, color-mix(in oklab, color-mix(in oklab, ${light}, #fff 62%), transparent 12%), transparent 82%), linear-gradient(172deg, ${light}, ${middle} 62%, ${floor})`,
       [media.forcedColors]: "none",
     },
     outline: {
@@ -90,6 +90,14 @@ const styles = stylex.create({
     paddingInlineEnd: 12,
     paddingBlockEnd: 12,
   },
+  // Dark under all of its words, on however many lines, and over who stands there.
+  shaded: (dark: string) => ({
+    paddingBlockStart: 76,
+    backgroundImage: {
+      default: `linear-gradient(transparent, 48px, ${dark} 76px)`,
+      [media.forcedColors]: "none",
+    },
+  }),
   name: {
     margin: 0,
     fontSize: 18,
@@ -157,22 +165,22 @@ const Card = ({
   const design = designOf(soul);
   const [, light, middle, deep] = design.colours;
   const floor = `color-mix(in oklab, ${middle}, ${deep} 30%)`;
-  // Dark enough for the white words on it, in each of the colours.
-  const shade = high
-    ? `transparent 34%, color-mix(in oklab, color-mix(in oklab, ${middle}, ${deep} 45%), #1a0052 36%) 74%`
-    : `transparent 58%, color-mix(in oklch, ${floor}, #1d0a33 30%) 97%`;
+  // Dark enough for small white words, in each of the colours.
+  const dark = `color-mix(in oklab, color-mix(in oklab, ${middle}, ${deep} 45%), #1a0052 36%)`;
   return (
     <div
       data-soul-row=""
       {...stylex.props(
         stylex.defaultMarker(),
-        styles.card(light, middle, floor, shade)
+        styles.card(light, middle, floor)
       )}
     >
       <span {...stylex.props(styles.figure, high && styles.high)}>
         <SoulFigure design={design} ground="plate" size="fill" still />
       </span>
-      <div {...stylex.props(styles.foot)}>{children}</div>
+      <div {...stylex.props(styles.foot, high && styles.shaded(dark))}>
+        {children}
+      </div>
     </div>
   );
 };

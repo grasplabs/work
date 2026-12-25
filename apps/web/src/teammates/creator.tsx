@@ -445,6 +445,10 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   };
   /** Core has it from here on, also where nobody stays to see it born. */
   const create = async (all: Told) => {
+    if (all.ready !== undefined) {
+      // Its card, pressed again before core answers, is this one: also as it is tried again.
+      keep(core, place, all, true);
+    }
     const soul = await run(
       async (session) => await session.teammates.create(setup(all)),
       undefined,
@@ -582,8 +586,8 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       try {
         // Only its head goes up: that is all of it that stands there. In a
         // tab nobody looks at there are no frames, and it is there without.
-        await Promise.race([scene.home(), after(WAITS)]);
-        const last = scene.places()?.soul;
+        const home = await Promise.race([scene.home(), after(WAITS)]);
+        const last = home === true ? scene.places()?.soul : undefined;
         if (last !== undefined) {
           await flyUp(host.current, last, head, design.head.bare);
         }
