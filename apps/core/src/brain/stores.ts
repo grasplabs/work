@@ -10,6 +10,7 @@ import type {
   Reader,
   SourceId,
 } from "@grasp-os/brain/contract";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { and, eq, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -165,18 +166,6 @@ export interface OwnStoresTotals {
   nearLimit: number;
 }
 
-const encoder = new TextEncoder();
-
-/** A person's own store's row key: the SHA-256 of their id, in hex. */
-const keyOf = async (person: string): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", encoder.encode(person))
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
 /**
  * Keeps what `person`'s own store told of itself: in place of what it
  * told before, unless that was reported later (a late write of an older
@@ -187,7 +176,8 @@ export const keepOwnStoreHealth = async (
   person: string,
   health: OwnStoreHealth
 ): Promise<void> => {
-  const row = { store: await keyOf(person), ...health };
+  // The row's key: the person's id by its hash alone.
+  const row = { store: await sha256Hex(person), ...health };
   await drizzle(env.DB)
     .insert(brainOwnStores)
     .values(row)
@@ -216,7 +206,7 @@ export const forgetOwnStoreHealth = async (
   person: string,
   reportedAt?: Date
 ): Promise<void> => {
-  const store = eq(brainOwnStores.store, await keyOf(person));
+  const store = eq(brainOwnStores.store, await sha256Hex(person));
   await drizzle(env.DB)
     .delete(brainOwnStores)
     .where(

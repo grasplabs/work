@@ -1577,7 +1577,9 @@ const bringBack = async (
 /**
  * Erases every item of the listing that just ended (`source.listing`)
  * that it didn't name: a relist names no "gone" for what went away while
- * the cursor was lost. A page of rows at a time, until none is left.
+ * the cursor was lost. A page of rows at a time, until none is left, in
+ * no order: ordered by item, SQLite reads the feed's every place in that
+ * order instead of this one's rows (`brain_sync_items_place_idx`).
  */
 const sweep = async (applying: Applying): Promise<void> => {
   const { db, budget, source } = applying;
@@ -1596,7 +1598,6 @@ const sweep = async (applying: Applying): Promise<void> => {
           lt(brainSyncItems.listing, source.listing)
         )
       )
-      .orderBy(asc(brainSyncItems.itemId))
       .limit(erasedPerPage);
     if (left.length === 0) {
       return;
@@ -2370,9 +2371,10 @@ const takeDroppedPlace = async (
 
 /**
  * `completeDroppedPlaces` for one dropped source, which this run took
- * (`write`): each page of its rows begins with its lease renewed, so an
- * erase whose place was listed again, or which another run took over,
- * stops there, and every statement after is fenced by the same token.
+ * (`write`): each page of its rows, in no order, as in `sweep`, begins
+ * with its lease renewed, so an erase whose place was listed again, or
+ * which another run took over, stops there, and every statement after is
+ * fenced by the same token.
  */
 const eraseDroppedPlace = async (
   env: Env,
@@ -2400,7 +2402,6 @@ const eraseDroppedPlace = async (
       .select()
       .from(brainSyncItems)
       .where(itemsOfPlace(source))
-      .orderBy(asc(brainSyncItems.itemId))
       .limit(erasedPerPage);
     if (rows.length === 0) {
       break;
