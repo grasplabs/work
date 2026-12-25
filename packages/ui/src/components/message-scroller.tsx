@@ -286,6 +286,13 @@ const styles = stylex.create({
   root: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
+    // A row may keep a part of its own at the log's foot (`data-stays-at-foot`): a line of buttons
+    // and one of words. The place being written in and the jump stand clear of it.
+    [messageScrollerVars.foot]: "0px",
+    [messageScrollerVars.footRoom]: {
+      default: "0px",
+      ":has([data-stays-at-foot])": `calc(${size.controlSm} + ${space["16"]})`,
+    },
     position: "relative",
     display: "grid",
     // "Jump to start" in a row over the log, the log, and "Jump to latest" floating at its foot, each
@@ -313,6 +320,7 @@ const styles = stylex.create({
     minHeight: 0,
     overflowY: "auto",
     overscrollBehaviorY: "none",
+    scrollPaddingBottom: messageScrollerVars.footRoom,
     borderRadius: "inherit",
     cornerShape: "inherit",
     maskImage: {
@@ -413,7 +421,9 @@ const styles = stylex.create({
     transitionDuration: duration.mark,
     transitionDelay: duration.hover,
   },
-  jumpButtonEnd: { marginBlockEnd: space["3"] },
+  jumpButtonEnd: {
+    marginBlockEnd: `max(${space["3"]}, ${messageScrollerVars.footRoom})`,
+  },
   // The arrow points up for the way to the start.
   up: {
     display: "inline-flex",

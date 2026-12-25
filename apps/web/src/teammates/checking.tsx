@@ -2,10 +2,11 @@ import { twoAddressesIn } from "@grasp-os/shared/pasted-mail";
 import type { Card as DraftCard, Mailbox } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Input } from "@grasp-os/ui/components/input";
+import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { Text } from "@grasp-os/ui/components/text";
 import { ArchiveIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -64,6 +65,17 @@ import { useJustCopied } from "./use-just-copied.ts";
 const styles = stylex.create({
   notes: { gap: space["1"], paddingBlockEnd: space["3"] },
   rests: { paddingBlockStart: space["3"], paddingBlockEnd: space["1"] },
+  // In a chat, what can be done with a draft, and what is said of that, stay in
+  // sight for as long as any of it is: a phone has no room for all of both. Its
+  // ground has the card's own corners.
+  stays: {
+    position: "sticky",
+    insetBlockEnd: messageScrollerVars.foot,
+    zIndex: 1,
+    borderEndStartRadius: radius.lg,
+    borderEndEndRadius: radius.lg,
+    cornerShape: radius.shape,
+  },
   // What is done with it wraps in its own room, and putting it away keeps the
   // end of the first line; on a phone they are one row that wraps, which that ends.
   foot: {
@@ -1391,36 +1403,41 @@ export const Checking = (checked: Checked) => {
         </div>
       )}
       <Rests card={card} name={name} text={text} />
-      {doing.doubles === undefined ? null : (
-        <Twice card={card} doing={doing} mailing={mailing} />
-      )}
-      {doing.doubles !== undefined || asks !== undefined ? null : (
-        <Answers
+      <div
+        data-stays-at-foot=""
+        {...stylex.props(surface.raised, styles.stays)}
+      >
+        {doing.doubles === undefined ? null : (
+          <Twice card={card} doing={doing} mailing={mailing} />
+        )}
+        {doing.doubles !== undefined || asks !== undefined ? null : (
+          <Answers
+            card={card}
+            doing={doing}
+            mailing={mailing}
+            onAnew={onAnew}
+            you={you}
+          />
+        )}
+        {doing.doubles !== undefined || asks === undefined ? null : (
+          <Change
+            busy={busy}
+            instruction={asks}
+            name={name}
+            onCancel={unask}
+            onRedraft={(next) => {
+              void doing.redraft({ instruction: next });
+            }}
+            onWrite={ask}
+          />
+        )}
+        <Under
+          asked={checked.asked === true}
+          boxes={boxes}
           card={card}
           doing={doing}
-          mailing={mailing}
-          onAnew={onAnew}
-          you={you}
         />
-      )}
-      {doing.doubles !== undefined || asks === undefined ? null : (
-        <Change
-          busy={busy}
-          instruction={asks}
-          name={name}
-          onCancel={unask}
-          onRedraft={(next) => {
-            void doing.redraft({ instruction: next });
-          }}
-          onWrite={ask}
-        />
-      )}
-      <Under
-        asked={checked.asked === true}
-        boxes={boxes}
-        card={card}
-        doing={doing}
-      />
+      </div>
     </>
   );
 };

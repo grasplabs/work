@@ -10,4 +10,8 @@ export const messageScrollerVars = stylex.defineVars({
   fadeTop: `transparent, rgb(0 0 0 / 20%) ${space["1"]}, rgb(0 0 0 / 60%) ${space["2"]}, rgb(0 0 0 / 90%) ${space["3"]}, black ${space["4"]}`,
   /** Down to the foot. */
   fadeBottom: `black calc(100% - ${space["6"]}), transparent`,
+  /** The `inset-block-end` of a row's own part that stays at the log's foot (`data-stays-at-foot`, sticky): outside a log it stays nowhere. */
+  foot: "auto",
+  /** The room such a part takes there. */
+  footRoom: "0px",
 });

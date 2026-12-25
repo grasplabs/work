@@ -294,6 +294,17 @@ test("an owner sends a reply from their own mailbox and takes it back, and a lin
   await maySend(sender);
   await page.goto(bea);
   await expect(field("Subject")).toHaveValue("Another customer");
+  // On a phone with its keyboard open, Send is in sight with the head of a
+  // reply longer than the page.
+  const window = page.viewportSize() ?? { width: 1280, height: 720 };
+  await page.setViewportSize({ width: 390, height: 500 });
+  await field("The reply").fill(`${own}\n`.repeat(30));
+  await field("Subject").scrollIntoViewIfNeeded();
+  await expect(field("Subject")).toBeInViewport();
+  await expect(
+    main.getByRole("button", { name: "Send", exact: true })
+  ).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(window);
   await field("The reply").fill(own);
   await press("Send");
   await expect(
