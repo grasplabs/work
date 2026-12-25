@@ -137,8 +137,9 @@ export const staffNow = (
  * That `userId` is a member of the organization who may act now
  * (`mayAct`), with one of `roles` if given, as a SQL condition: one of
  * its own people, never Grasp's staff. For what is a person's own
- * presence in the company rather than an admin's power: who writes from
- * a chat app, who links an account of theirs there.
+ * presence in the company rather than an admin's power (who writes from
+ * a chat app, who links an account of theirs there), and for what only
+ * the company's own admins decide (organization-admin.ts, `companyAdmin`).
  */
 export const memberMayAct = (
   userId: string | SQLiteColumn | SQL,

@@ -255,10 +255,6 @@ export const actionWordList: readonly ActionWords[] = [
     action: "app.artifact.refused",
     text: msg`A page was refused the App's data`,
   },
-  {
-    action: "app.output.classified",
-    text: msg`Changed whether an App's data goes to code outside Grasp`,
-  },
   { action: "app.webhook.added", text: msg`Added a webhook to an App` },
   {
     action: "app.webhook.approved",
