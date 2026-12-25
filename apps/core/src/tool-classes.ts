@@ -105,10 +105,15 @@ type ClassedOwner = Pick<
 export const classOf = (
   owner: ClassedOwner,
   action: string
-): ToolClass | undefined =>
-  owner.source === "connector"
-    ? owner.toolClasses?.[action]
-    : nativeClasses.get(owner.provider)?.get(action);
+): ToolClass | undefined => {
+  if (owner.source === "connector") {
+    return owner.toolClasses !== undefined &&
+      Object.hasOwn(owner.toolClasses, action)
+      ? owner.toolClasses[action]
+      : undefined;
+  }
+  return nativeClasses.get(owner.provider)?.get(action);
+};
 
 /**
  * Whether `provider` is one of this release's suites: its connector pins

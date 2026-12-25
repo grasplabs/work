@@ -50,6 +50,13 @@ export const connectionOwnersOf = async (
  * turned off would count as on. The check goes once no client can go back to
  * such a release.
  */
+/** Whether a `connectionAccess` row carries valid `source` and `provider` values. */
+const hasSourceAndProvider = (
+  row: Readonly<Record<string, unknown>>
+): boolean =>
+  (row.source === "native" || row.source === "connector") &&
+  typeof row.provider === "string";
+
 export const connectionAccessOf = async (
   env: Pick<Env, "CONNECT">,
   ids: readonly string[]
@@ -60,7 +67,7 @@ export const connectionAccessOf = async (
     )
   );
   const rows = access.flat();
-  if (rows.some((row) => !("source" in row && "provider" in row))) {
+  if (rows.some((row) => !hasSourceAndProvider(row))) {
     throw new Error("Connect is of an earlier release than core");
   }
   return rows;
