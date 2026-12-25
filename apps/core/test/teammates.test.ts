@@ -2171,6 +2171,27 @@ describe("Desk review", () => {
     const after = [await remarks(owner), await remarks(backup)];
     await redraft(backup, { instruction: "Shorter." });
     await reviewed(backup.api.teammates, key);
+    const next = [await remarks(owner), await remarks(backup)];
+    await owner.api.teammates.update({
+      teammateId,
+      generation,
+      backupId: null,
+    });
+    const soloKey = {
+      teammateId,
+      generation: generation + 1,
+      draftId: key.draftId,
+    };
+    const { revision: soloRevision } = await reviewed(
+      owner.api.teammates,
+      soloKey
+    );
+    await owner.api.teammates.redraft({
+      ...soloKey,
+      revision: soloRevision,
+      instruction: "Warmer.",
+    });
+    await reviewed(owner.api.teammates, soloKey);
     const earlierAfterRemoval = provider.requests
       .slice(beforeRemoval)
       .map(({ body }) => firstInputOf(body).context.earlier);
@@ -2179,7 +2200,7 @@ describe("Desk review", () => {
       before,
       atOnce,
       after,
-      next: [await remarks(owner), await remarks(backup)],
+      next,
       earlierAfterRemoval,
     }).toStrictEqual({
       before: ["Say the chair is 89,50."],
@@ -2189,7 +2210,11 @@ describe("Desk review", () => {
         ["Without the list.", "Shorter."],
         ["Say the chair is 89,50.", "Shorter."],
       ],
-      earlierAfterRemoval: [undefined, undefined],
+      earlierAfterRemoval: [
+        undefined,
+        undefined,
+        ["Without the list.", "Shorter."],
+      ],
     });
   });
 

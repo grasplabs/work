@@ -128,6 +128,8 @@ const jobSchema = z.strictObject({
       instruction: z.string().nullable(),
       /** What was written before still held, all its files too, so it may be written on. */
       keeps: z.boolean(),
+      /** Workflow whose lookup the prior version rested on, kept even when `keeps` is false or a file was removed. */
+      found: z.string().optional(),
     })
     .nullable(),
 });
@@ -346,6 +348,29 @@ const rewritingOf = (draft: Draft, user: string, { body }: Input<"redraft">) =>
   body === draft.body
     ? undefined
     : body;
+const redraftJobOf = (
+  draft: Draft,
+  by: string,
+  key: Pick<Input<"redraft">, "generation" | "instruction">,
+  redraft: boolean,
+  keeps: boolean
+): string | null => {
+  if (!redraft) {
+    return null;
+  }
+  const found = proofOf(draft)?.found?.workflow;
+  const job: Job = {
+    by,
+    generation: key.generation,
+    redraft: {
+      instruction: key.instruction ?? null,
+      keeps,
+      ...(found === undefined ? {} : { found }),
+    },
+  };
+  return JSON.stringify(job);
+};
+
 /**
  * What of `draft` the next version is written on. What was written with the
  * access of someone erased is no text to go on with, and no word of theirs is
@@ -359,16 +384,27 @@ const writtenOn = (
   reviewers: readonly string[]
 ): Pick<
   Writing,
-  "added" | "earlier" | "previous" | "readers" | "rewritten"
-> => {
+  "added" | "earlier" | "previous" | "previousFound" | "readers" | "rewritten"
+> & { soleOnly?: true } => {
   const proof = proofOf(draft);
+  const previousFound =
+    proof?.found ??
+    (redraft?.found === undefined ? undefined : { workflow: redraft.found });
   if (proof === null || redraft === null || ownerGone(draft, gone)) {
-    return {};
+    return previousFound === undefined ? {} : { previousFound };
   }
   const { asked = [], reader, readers = [], rewritten } = proof;
-  const shared = reviewers.length > 1;
+  const otherReads = (by: string | null) =>
+    reviewers.some((reviewer) => reviewer !== by);
   const hidden = (each: (typeof asked)[number]) =>
-    gone.has(each.by) || (shared && (each.textGone === true || !redraft.keeps));
+    gone.has(each.by) ||
+    (otherReads(each.by) && (each.textGone === true || !redraft.keeps));
+  const usedPrivate = asked.some(
+    (each) =>
+      !hidden(each) &&
+      (each.textGone === true || !redraft.keeps) &&
+      (each.text !== "" || (each.added?.length ?? 0) > 0)
+  );
   // The last is what this one is written for.
   const earlier = asked
     .slice(0, -1)
@@ -376,7 +412,9 @@ const writtenOn = (
   return {
     // Also where its text went: the remarks were made of it.
     readers: [...new Set([reader, ...readers])],
+    ...(previousFound !== undefined && { previousFound }),
     ...(earlier.length > 0 && { earlier }),
+    ...(usedPrivate && { soleOnly: true as const }),
     added: asked.flatMap((each) => (hidden(each) ? [] : (each.added ?? []))),
     ...(redraft.keeps &&
       draft.body !== null && {
@@ -1505,12 +1543,20 @@ export class Teammate extends CoreObject {
         throw teammateErrors.create("teammate.changed");
       }
       const address = draft.contact;
+      const reviewers = reviewersOf(row);
+      const { soleOnly, ...carried } = writtenOn(
+        draft,
+        redraft,
+        row.gone,
+        reviewers
+      );
       const check = async () => {
         const current = await authority();
         if (
           // Erased while this is written: the next try starts without theirs.
           current.gone.size > row.gone.size ||
           current.owner_id !== reader ||
+          (soleOnly === true && current.backup_id !== row.backup_id) ||
           current.role !== row.role ||
           !this.#underWay(draft, signal) ||
           !this.#stands(book.version)
@@ -1520,14 +1566,13 @@ export class Teammate extends CoreObject {
       };
       const writer = actor(row);
       trigger = writer;
-      const reviewers = reviewersOf(row);
       const { writeDraft } = await import("./teammate-writing.ts");
       const written = await writeDraft(this.env, {
         reader,
         initiator: by,
         note: draft.note ?? undefined,
         instruction: redraft?.instruction ?? undefined,
-        ...writtenOn(draft, redraft, row.gone, reviewers),
+        ...carried,
         trigger: writer,
         provenance: [teammateId, id],
         setup: {
@@ -2672,15 +2717,7 @@ export class Teammate extends CoreObject {
       }[action];
       const settled = action === "dismiss" || action === "finish";
       const rewritten = keeps ? rewritingOf(draft, by.userId, key) : undefined;
-      const job: Job = {
-        by: by.userId,
-        generation: key.generation,
-        redraft: {
-          instruction: redraft ? (key.instruction ?? null) : null,
-          keeps,
-        },
-      };
-      const nextJob = redraft ? JSON.stringify(job) : null;
+      const nextJob = redraftJobOf(draft, by.userId, key, redraft, keeps);
       const decider = settled ? by.userId : null;
       const settledAt = settled ? now : null;
       this.#commit(

@@ -1010,10 +1010,30 @@ describe("a skill that looks things up", () => {
     const { key, ask } = await soulOf(builder, backup, "kunzites");
     const provider = await fakeProvider(
       answerFor("It has shipped.", "en", { cited: [1] }),
+      answerFor("It has shipped.", "en", { cited: [1] }),
+      answerFor("Which order do you mean?"),
       answerFor("Which order do you mean?"),
       answerFor("Which order do you mean?")
     );
     const { draftId, revision } = await ask();
+    const { draftId: fileDraftId } = await builder.api.teammates.assign({
+      ...key,
+      ...work,
+      subject: "My kunzites",
+      task: "Where are the kunzites I ordered, and when do my kunzites arrive?",
+      files: [
+        {
+          name: "note.txt",
+          bytes: Uint8Array.from(new TextEncoder().encode("note")),
+        },
+      ],
+      key: crypto.randomUUID(),
+    });
+    const withFile = fileDraftId ?? "";
+    const fileDraft = await reviewed(builder.api.teammates, {
+      ...key,
+      draftId: withFile,
+    });
     await callAuth("/organization/remove-team-member", admin.session, {
       teamId,
       userId: backup.userId,
@@ -1040,12 +1060,20 @@ describe("a skill that looks things up", () => {
       instruction: "Repeat earlier remarks.",
     });
     await reviewed(backup.api.teammates, { ...key, draftId });
+    await owned.redraft({
+      ...key,
+      draftId: withFile,
+      revision: fileDraft.revision,
+      removeFiles: [0],
+      instruction: "Say that 10234 has shipped.",
+    });
+    await reviewed(owned, { ...key, draftId: withFile });
 
     expect({
       before,
       after,
       own,
-      leakedToModel: JSON.stringify(provider.requests.slice(1)).includes(
+      leakedToModel: JSON.stringify(provider.requests.slice(2)).includes(
         "10234"
       ),
     }).toStrictEqual({

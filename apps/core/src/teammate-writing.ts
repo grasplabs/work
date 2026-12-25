@@ -405,6 +405,8 @@ export interface Writing {
    */
   note?: string | undefined;
   previous?: Proof;
+  /** Workflow whose lookup the prior version rested on, even when `previous` is not carried forward. */
+  previousFound?: { workflow: string };
   /** A reviewer rewrote the body of `previous`. */
   rewritten?: true;
   /** Whose access found the text that all of these are of. */
@@ -841,9 +843,9 @@ const guided = async (
 };
 /**
  * What `writeDraft` hands to the model and grounding check. A remark made on a
- * lookup that is now gone may quote it; when another reviewer reads the reply,
- * keep that remark out of the prompt and grounding, and drop earlier reviewer
- * additions once a reviewer can no longer read that lookup.
+ * lookup that is now gone may quote it, so drop remarks from the prompt and
+ * grounding once that lookup is gone, and drop earlier reviewer additions once
+ * a reviewer can no longer read that lookup.
  */
 const effectiveWork = async (
   env: Env,
@@ -851,8 +853,8 @@ const effectiveWork = async (
   previous: Writing["previous"],
   found: Found | null
 ): Promise<Writing> => {
-  const previousFound = work.previous?.found;
-  if (!(lookupGone(previousFound, found) && work.reviewers.length > 1)) {
+  const previousFound = work.previousFound ?? work.previous?.found;
+  if (!lookupGone(previousFound, found)) {
     return { ...work, previous, rewritten: previous && work.rewritten };
   }
   const readable =
