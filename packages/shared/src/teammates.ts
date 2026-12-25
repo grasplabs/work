@@ -314,6 +314,8 @@ export const teammateInputs = {
   dismissDraft: decision,
   redraft: decision.extend({
     instruction: teammateText(1000, true).optional(),
+    /** The reply as whoever asks rewrote it, copied or not, without what stands under it. */
+    body: reply.optional(),
     files: files.optional(),
     // Zero-based among this revision's references, before appending files.
     removeFiles: z
@@ -431,7 +433,8 @@ export type Request = Pick<
   "teammateId" | "name" | "hue" | "shape" | "variant" | "starter"
 > & {
   id: string;
-  to: string;
+  /** Null where the mail didn't say whom the reply goes to. */
+  to: string | null;
   subject: string;
   at: string;
   state: "writing" | "checking" | "done" | "dismissed" | "failed";
