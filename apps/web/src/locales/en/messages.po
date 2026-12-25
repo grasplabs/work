@@ -21560,6 +21560,10 @@ msgstr "Read the directory's people"
 msgid "Read the HR system for the onboarding"
 msgstr "Read the HR system for the onboarding"
 
+#: src/chat/thread.tsx
+msgid "Read the last answer"
+msgstr "Read the last answer"
+
 #: src/activity/audit-words.ts
 msgid "Read the onboarding kickoff"
 msgstr "Read the onboarding kickoff"
@@ -21641,6 +21645,10 @@ msgstr "Reading it kept failing, so your triggers there start nothing new for no
 #: src/brain/skill-doc-dialog.tsx
 msgid "Reading the instructions…"
 msgstr "Reading the instructions…"
+
+#: src/chat/thread.tsx
+msgid "Reading the last answer"
+msgstr "Reading the last answer"
 
 #: src/connections/sync-places.tsx
 msgid "Reading the places"

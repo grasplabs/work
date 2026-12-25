@@ -18,6 +18,7 @@ import {
 import { webSourceExcerptMaxLength } from "@grasp-os/shared/chat";
 import type { WebSource } from "@grasp-os/shared/chat";
 import { withinTime } from "@grasp-os/shared/deadline";
+import { goalOf } from "@grasp-os/shared/routines";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import {
@@ -42,6 +43,7 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
   batchQueryGuard,
   connectedLabelsOf,
+  copyGuard,
   groundedQueries,
   offersWebSearch,
   webSourcesProgress,
@@ -150,6 +152,28 @@ const readMatches = async (
     cursor = page.next;
   } while (cursor !== undefined);
   return false;
+};
+
+/**
+ * Whether a new routine's brief holds, past what its card shows at once, a
+ * name or an identifier the chat read and its person didn't type (`typed`).
+ * Its runs may search the web for each word of it.
+ */
+export const hidesRead = async (
+  conversation: Conversation,
+  request: TurnRequest,
+  brief: string,
+  typed: string
+): Promise<boolean> => {
+  // On one line: the guard takes a line's end for an unseen character.
+  const line = brief.replaceAll("\n", " ");
+  const copies = copyGuard(line, `${typed}\n${goalOf(brief)}`, {
+    phrases: false,
+  });
+  return (
+    copies === "refuse" ||
+    (copies !== "allow" && (await readMatches(conversation, request, copies)))
+  );
 };
 
 /**
