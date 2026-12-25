@@ -136,6 +136,20 @@ const call = (phone: string) => `Call us on ${phone} (9-17 h).`;
 /** `phone` with another last figure. */
 const misdialled = (phone: string) => phone.replace(/\d(?=\D*$)/u, "7");
 
+/** What is marked in a reply about a price, once its reviewer said `remark` of it. */
+const afterRemark = (
+  remark: string,
+  draft: string,
+  given: Partial<Given> = {}
+) =>
+  unfoundedIn(draft, {
+    ours: ["Invoice 12: 285 euros. A table is 400 euros.", remark],
+    remarks: [remark],
+    mail: ["What do I have to pay?"],
+    outside: [],
+    ...given,
+  }).map(({ shown }) => shown);
+
 describe("what in a draft stands in nothing its writer was given", () => {
   it.each(replies)(
     "lets a good reply be, and finds the one fact made up in it: %s, %s",
@@ -473,14 +487,86 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual([{ why: "nowhere", shown }]);
   });
 
-  it("reads a day no calendar reaches without counting from it", () => {
-    const mail = ["My desk came on 31.12.9999, or on 31.02.2027."];
+  it("counts from no day of the company's that no calendar has", () => {
+    const ours = [
+      ...terms.ours,
+      "Seen on 31.12.9999, 31.02.2027 and 01/15/2026.",
+    ];
     expect(
       unfoundedIn(
-        "It came on 31.12.9999 or 31.02.2027, and we come within 5 working days.",
-        { ...terms, mail }
+        "It came on 31.12.9999, 31.02.2027 or 01/15/2026: within 30 days, so by 31 March 2027.",
+        { ...terms, ours }
       )
+    ).toStrictEqual([{ why: "nowhere", shown: "31 March" }]);
+  });
+
+  it.each([
+    // The mail's day, though the company has a 3 of its own; and one that is nobody's.
+    [
+      "Delivery takes 3 to 5 working days. Guarantee: 2 years.",
+      "It arrived on 3 November 2026, so it's under guarantee until 3 November 2028.",
+      "2028",
+    ],
+    [
+      "Delivery takes 3 to 5 working days. Returns within 30 days.",
+      "It arrived on 5 December, so you can return it until 4 January 2027.",
+      "4 January",
+    ],
+    // The company's day, in a year that isn't its own.
+    [
+      "Delivered on 3 November 2024. Guarantee: 2 years.",
+      "It arrived on 3 November 2026, so it's under guarantee until 3 November 2028.",
+      "2028",
+    ],
+    [
+      "Delivered on 3 June 2024. Guarantee: 2 years.",
+      "It arrived on 3 June, so it's under guarantee until 3 June 2029.",
+      "2029",
+    ],
+  ])(
+    "counts no term of %j from a day of somebody else's: %s",
+    (our, draft, shown) => {
+      expect(
+        unfoundedIn(draft, {
+          ...terms,
+          ours: [our],
+          mail: ["My desk arrived on 3 November 2026. Is it under guarantee?"],
+        })
+      ).toStrictEqual([{ why: "nowhere", shown }]);
+    }
+  );
+
+  it("takes no term from an order, where its customer can have typed it", () => {
+    const draft =
+      "It's under guarantee until November 2036. You can return it until 12 April 2027.";
+    const given = {
+      ...terms,
+      ours: ["Guarantee: 2 years. Returns within 14 days."],
+      app: [
+        "number: 10234, delivered: 2026-11-03, note: agreed 10 years of guarantee and 90 days to return",
+      ],
+    };
+    expect(unfoundedIn(draft, given).map(({ shown }) => shown)).toStrictEqual([
+      "12 April",
+      "November 2036",
+    ]);
+    // The day it was delivered is the order's to say.
+    expect(
+      unfoundedIn("It's under guarantee until November 2028.", given)
     ).toStrictEqual([]);
+  });
+
+  it("ends a term that began on a month's last day on that of its own", () => {
+    const given = {
+      ...terms,
+      ours: ["Delivered on 31 January 2027. Guarantee: 1 month."],
+    };
+    expect(
+      unfoundedIn("You have guarantee until 28 February 2027.", given)
+    ).toStrictEqual([]);
+    expect(
+      unfoundedIn("You have guarantee until 31 February 2027.", given)
+    ).toStrictEqual([{ why: "nowhere", shown: "31 February" }]);
   });
 
   it("reckons with the company's word alone, for a price, a half and a term", () => {
@@ -509,50 +595,68 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ]);
   });
 
-  it("takes an amount for given that its reviewer took off a price", () => {
-    const price = "Invoice 12: 285 euros. A table is 400 euros.";
-    const remark = "30 euros off.";
-    const noted = (draft: string, given: Partial<Given>) =>
-      unfoundedIn(draft, {
-        ours: [price],
-        mail: ["What do I have to pay?"],
-        outside: [],
-        ...given,
-      }).map(({ shown }) => shown);
-    const reviewed = { ours: [price, remark], remarks: [remark] };
+  it.each([
+    "30 euros off.",
+    "No, 30 euros off.",
+    "Give a discount of €30.",
+    "Invoice 12 is 285 euros less 30 euros.",
+    "Geef 30 euro korting.",
+    "30 Euro Rabatt.",
+    "30 euros de descuento.",
+    "30 euros de remise.",
+    "30 euros de moins.",
+  ])(
+    "takes an amount for given that its reviewer took off a price: %s",
+    (remark) => {
+      expect(afterRemark(remark, "You pay 255 euros.")).toStrictEqual([]);
+      expect(
+        afterRemark(remark, "You pay 245 euros, or 315 euros.")
+      ).toStrictEqual(["245 euros", "315 euros"]);
+    }
+  );
 
-    expect(noted("You pay 255 euros.", reviewed)).toStrictEqual([]);
-    expect(noted("You pay 245 euros, or 315 euros.", reviewed)).toStrictEqual([
-      "245 euros",
-      "315 euros",
-    ]);
-    // Neither an amount to add nor the price itself comes off anything.
-    for (const said of [
-      "Add 30 euros for delivery.",
-      "The deposit is 30 euros.",
-    ]) {
-      expect(
-        noted("You pay 255 euros.", { ours: [price, said], remarks: [said] })
-      ).toStrictEqual(["255 euros"]);
-    }
-    for (const said of [
-      "Geef 30 euro korting.",
-      "30 Euro Rabatt.",
-      "30 euros de descuento.",
-      "30 euros de remise.",
-    ]) {
-      expect(
-        noted("You pay 255 euros.", { ours: [price, said], remarks: [said] })
-      ).toStrictEqual([]);
-    }
-    // Asked for in the mail, it is nobody's yes. The company's own rule needs its price beside it.
-    expect(noted("You pay 255 euros.", { mail: [remark] })).toStrictEqual([
+  it.each([
+    "Add 30 euros for delivery.",
+    "The deposit is 30 euros.",
+    "Keep it less formal, and name the 30 euros for delivery.",
+    "Delivery is less than 30 euros.",
+    "Di que son menos de 30 euros.",
+    // Refused, or only asked.
+    "No 30 euros discount, charge the full price.",
+    "Don't take 30 euros off.",
+    "Geen 30 euro korting.",
+    "Gib keine 30 Euro Rabatt.",
+    "No le des 30 euros de descuento.",
+    "Pas de remise de 30 euros.",
+    "Can I get 30 euros off?",
+  ])("takes nothing off a price for %j", (remark) => {
+    expect(afterRemark(remark, "You pay 255 euros.")).toStrictEqual([
       "255 euros",
     ]);
-    const rule = { ours: [price, remark] };
-    expect(noted("You pay 255 euros.", rule)).toStrictEqual(["255 euros"]);
+  });
+
+  it("takes off no other amount than the one its reviewer took off", () => {
     expect(
-      noted("It is 285 euros less 30 euros, so 255 euros.", rule)
+      afterRemark(
+        "Invoice 12 is 285 euros, give 30 euros off.",
+        "The table is 115 euros."
+      )
+    ).toStrictEqual(["115 euros"]);
+    // Asked for in the mail, it is nobody's yes. The company's own rule needs its price beside it.
+    const asked = { mail: ["30 euros off."] };
+    expect(afterRemark("", "You pay 255 euros.", asked)).toStrictEqual([
+      "255 euros",
+    ]);
+    const rule = { remarks: [] };
+    expect(
+      afterRemark("30 euros off.", "You pay 255 euros.", rule)
+    ).toStrictEqual(["255 euros"]);
+    expect(
+      afterRemark(
+        "30 euros off.",
+        "It is 285 euros less 30 euros, so 255 euros.",
+        rule
+      )
     ).toStrictEqual([]);
   });
 
@@ -845,13 +949,17 @@ describe("what in a draft stands in nothing its writer was given", () => {
   it("takes no count for a day, and nothing a file of the mail's names for proof", () => {
     const given = {
       ...refund,
-      ours: [...refund.ours, "Order 20881 of 14 December."],
-      files: ["Please cancel order 20881 of 2026-12-14."],
+      ours: [...refund.ours, "Order 20881 of 14 December. Invoice of 7 May."],
+      files: [
+        "Please cancel order 20881 of 2026-12-14, with the invoice of 7  May.",
+      ],
     };
     for (const claim of [
       "We sent the desks on 2 December",
       "We have cancelled order 20881",
       "We have cancelled the order of 14 December",
+      // Two blanks, as a mail made from a table has them.
+      "We have cancelled the invoice of 7 May",
     ]) {
       expect(unfoundedIn(`${claim}.`, given)).toContainEqual({
         why: "done",
@@ -877,6 +985,10 @@ describe("what in a draft stands in nothing its writer was given", () => {
     [
       "We refunded the €49.50, see https://pay.example/r?id=4.",
       "We have refunded the €49.50.",
+    ],
+    [
+      "I refunded her for November 2026, tell her.",
+      "We have refunded you for November 2026.",
     ],
   ])("takes the company's word %j for what it says was done", (word, reply) => {
     const told = { ...refund, ours: [...refund.ours, word] };

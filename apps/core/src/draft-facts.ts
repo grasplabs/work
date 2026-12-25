@@ -241,7 +241,7 @@ const patterns: [RegExp, Read][] = [
   // "11 February", "11. Februar 2027", "11 de febrero", "February 11, 2027".
   [
     new RegExp(
-      String.raw`(?:(?<!\d[.,:]?|\p{Sc}\s?)(?<said>(?<day>${dayOfMonth})(?:\.|st|nd|rd|th|er|o|e|de|ste)?[\s-]?(?:(?:de|of)\s)?(?<month>${month}))|(?<!\p{L})(?<said>(?<month>${month})\.?\s(?<day>${dayOfMonth})(?:st|nd|rd|th)?)(?!\p{L}|[.,:]?\d|\s?(?:%|\.?m(?!\p{L})|${currency}|${percentWord}|(?:de\s)?${month})))(?:\.?,?[\s-](?:de\s)?(?<year>(?:19|20)\d{2})(?!\d))?`,
+      String.raw`(?:(?<!\d[.,:]?|\p{Sc}\s?)(?<said>(?<day>${dayOfMonth})(?:\.|st|nd|rd|th|er|o|e|de|ste)?(?:\s+|-)?(?:(?:de|of)\s+)?(?<month>${month}))|(?<!\p{L})(?<said>(?<month>${month})\.?\s+(?<day>${dayOfMonth})(?:st|nd|rd|th)?)(?!\p{L}|[.,:]?\d|\s?(?:%|\.?m(?!\p{L})|${currency}|${percentWord}|(?:de\s)?${month})))(?:\.?,?(?:\s+|-)(?:de\s+)?(?<year>(?:19|20)\d{2})(?!\d))?`,
       "giu"
     ),
     (_, { said = "", day, month: name = "", year }) =>
@@ -308,7 +308,7 @@ const patterns: [RegExp, Read][] = [
   // "November 2028", "noviembre de 2028": known by its year, as a year alone is.
   [
     new RegExp(
-      String.raw`(?<!\p{L})(?<month>${month})\.?\s(?:de\s)?(?<year>(?:19|20)\d{2})(?![.,]?\d)`,
+      String.raw`(?<!\p{L})(?<month>${month})\.?\s+(?:de\s+)?(?<year>(?:19|20)\d{2})(?![.,]?\d)`,
       "giu"
     ),
     (_, { month: name = "", year = "" }) => [
@@ -441,14 +441,28 @@ const partsIn = (text: string): number[] =>
     words.test(seen(text)) ? [share] : []
   );
 
-/** Says that an amount comes off a price, in five languages. */
-const comesOff =
-  /(?<!\p{L})(?:off|less|minus|discount|deduct|korting|minder|eraf|aftrekken|rabatt|nachlass|weniger|abziehen|abzug|descuento|menos|rebaja|remise|réduction|moins)(?!\p{L})/iu;
-/** What a reviewer takes off in `remark`: "add 30 euros" and "it is 255, not 285" take off nothing. */
+const priced = String.raw`(?:${currency}\s?${amount}|${amount}(?:,-)?\s?${currency})`;
+const discount =
+  "discount|korting|rabatt|nachlass|abzug|descuento|rebaja|remise|r[eé]duction";
+const fewer = "less|minder|weniger|menos|moins";
+/** An amount beside a word that takes it off a price, in five languages: "30 euros off", "a discount of 30 euros", "285 euros less 30 euros". Never "less than 30 euros". */
+const comesOff = new RegExp(
+  [
+    String.raw`${priced}(?:\s\p{L}+)?\s(?:off|eraf|aftrekken|abziehen)(?![\p{L}-])`,
+    String.raw`${priced}(?:\s(?:(?:\p{L}+\s)?(?:${discount})|(?:de\s)?(?:${fewer})))(?![\p{L}-]|:?\s?(?:${currency}|\d))`,
+    String.raw`(?<!\p{L})(?:(?:${discount})(?:\s(?:of|van|von|de))?|off|minus|deduct|${fewer}):?\s${priced}`,
+  ].join("|"),
+  "giu"
+);
+/** Refuses or asks what its sentence says, and is no "No, 30 euros off". */
+const refuses =
+  /\?|(?<!\p{L})(?:no(?!,)|not|\p{L}+n['’]t|never|without|niet|nooit|geen|zonder|nicht|nie|kein\p{L}{0,2}|ohne|nunca|sin|ningún|pas|jamais|sans|aucune?)(?!\p{L})/iu;
+/** What a reviewer takes off in `remark`: "add 30 euros", "no 30 euros off" and "it is 255, not 285" take off nothing. */
 const takenOffIn = (remark: string): Fact[] =>
   seen(remark)
     .split(/(?<=[.!?;])\s+|\n+/u)
-    .filter((sentence) => comesOff.test(sentence))
+    .filter((sentence) => !refuses.test(sentence))
+    .flatMap((sentence) => sentence.match(comesOff) ?? [])
     .flatMap(factsOf);
 
 const inCents = (values: number[]) =>
@@ -540,6 +554,9 @@ const termsIn = (
       ];
     })
   );
+/** How many days that month has. */
+const daysOf = (ofYear: number, year: string) =>
+  new Date(Date.UTC(Number(year), ofYear, 0)).getUTCDate();
 /** The ISO day of `date`, in the year nearest to the day `today` where it says none: none for a day no month has, or one too far off to count from. */
 const isoOf = (
   { day, month: ofYear, year }: Dated,
@@ -549,7 +566,9 @@ const isoOf = (
   return (
     (year === undefined ? [near - 1, near, near + 1] : [Number(year)])
       .map((each) => new Date(Date.UTC(each, ofYear - 1, day ?? 0, 12)))
-      .filter((each) => each.getUTCDate() === day)
+      .filter(
+        (each) => each.getUTCDate() === day && each.getUTCMonth() === ofYear - 1
+      )
       .map((each) => each.toISOString().slice(0, 10))
       // Past the year 9999 an ISO day is written longer, and `addWorkingDays` never ends.
       .filter((each) => /^(?:19|20)/u.test(each))
@@ -581,23 +600,28 @@ const nextDaysIn = (
   text: string,
   facts: readonly Fact[],
   today: string
-): string[] =>
-  nextDays.flatMap(({ before, after }, at) => {
+): string[] => {
+  const read = seen(text);
+  return nextDays.flatMap(({ before, after }, at) => {
     const next = addDays(today, at + 1);
-    const isCalled = facts.some(
-      ({ date, shown }) =>
-        date !== undefined &&
-        isoOf(date, today).includes(next) &&
-        seen(text)
-          .split(shown)
-          .some(
-            (piece, part, { length }) =>
-              (part < length - 1 && before.test(piece)) ||
-              (part > 0 && after.test(piece))
-          )
+    // However often the draft says it, it is looked for once.
+    const names = new Set(
+      facts.flatMap(({ date, shown }) =>
+        date !== undefined && isoOf(date, today).includes(next) ? [shown] : []
+      )
+    );
+    const isCalled = [...names].some((name) =>
+      read
+        .split(name)
+        .some(
+          (piece, part, { length }) =>
+            (part < length - 1 && before.test(piece)) ||
+            (part > 0 && after.test(piece))
+        )
     );
     return isCalled ? [next] : [];
   });
+};
 
 /** Up to eight words between "ik heb" and what was done: Dutch and German put them there, and a "not" too. */
 const between = String.raw`(?:[\s,]+(?!(?:niet|nooit|geen|nicht|nie|kein\p{L}{0,2})(?!\p{L}))[\p{L}\p{N}'’€$£%.-]+){0,8}?`;
@@ -746,10 +770,20 @@ export const unfoundedIn = (
   // The days on which a term of the company's ends, from today or a day of the
   // company's that the reply names: "within 30 days, so by 11 February", and
   // "by 11 February" alone, as a short reply has it. Never from any day the
-  // company has: with much evidence, nearly every day ends some term.
-  const ourTerms = new Map(
-    [...ours, ...app].flatMap((text) => [...termsIn(text)])
+  // company has: with much evidence, nearly every day ends some term. Nor from
+  // a day somebody else says, in the mail or in the reply itself, or by a term
+  // that stands in an app alone: a customer can have typed that.
+  const ourTerms = new Map(ours.flatMap((text) => [...termsIn(text)]));
+  const ourDays = given.flatMap(({ date }) =>
+    date?.day === undefined ? [] : [date]
   );
+  const isNamed = (our: Dated) =>
+    facts.some(
+      ({ date }) =>
+        date?.day === our.day &&
+        date?.month === our.month &&
+        (date.year ?? our.year) === (our.year ?? date.year)
+    );
   const ends = new Set(
     factsOf(today)
       .flatMap(({ date }) => (date?.year === undefined ? [] : isoOf(date, "")))
@@ -759,11 +793,7 @@ export const unfoundedIn = (
         const from = new Set([
           day,
           ...next,
-          ...facts
-            .filter(isOwn)
-            .flatMap(({ date }) =>
-              date === undefined ? [] : isoOf(date, day)
-            ),
+          ...ourDays.filter(isNamed).flatMap((date) => isoOf(date, day)),
         ]);
         return [
           ...next,
@@ -781,7 +811,9 @@ export const unfoundedIn = (
     year !== undefined &&
     ourDates.some(
       (from) =>
-        (day === undefined || day === from.day) &&
+        (day === undefined ||
+          // From 31 January a month ends on the last of February.
+          day === Math.min(from.day ?? 0, daysOf(ofYear, year))) &&
         ourTerms.has(
           termKey(
             (Number(year) - Number(from.year)) * 12 + ofYear - from.month,
@@ -856,9 +888,10 @@ export const unfoundedIn = (
         !daysIn(sentence).some((day) => sameDays.has(day) || provesDay(day)) &&
         !factsOf(sentence).some(
           (fact) =>
-            fact.date === undefined &&
+            fact.date?.day === undefined &&
             !(fact.kind === "other" && Number(fact.key) <= 31) &&
-            (inKnown(fact, sameFacts) || proves(fact))
+            (inKnown(fact, sameFacts) ||
+              (fact.date === undefined && proves(fact)))
         )
       );
     })
