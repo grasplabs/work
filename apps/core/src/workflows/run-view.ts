@@ -1,7 +1,7 @@
 import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import type { RunSource } from "@grasp-os/shared/workflows";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { Member } from "../auth/identity.ts";
@@ -141,10 +141,18 @@ const columnsOf: RunColumns = {
  * timed out yet doesn't count: nobody can answer it, and the run goes on
  * by itself once it times it out. Nor does one of a run that ended, or
  * whose cancel was admitted.
+ *
+ * Asked of one run at a time (`run`, its ID), so its own decisions are read
+ * by the index named: without statistics, SQLite would as soon read every
+ * open decision there is for each run.
  */
-export const waits = (now: Date): SQL => sql`EXISTS (
+export const waits = (
+  now: Date,
+  run: SQLWrapper = workflowResourceRuns.id
+): SQL => sql`EXISTS (
   SELECT 1 FROM ${workflowDecisions}
-  WHERE ${workflowDecisions.resourceRunId} = ${workflowResourceRuns.id}
+    INDEXED BY workflow_decisions_resource_run_step_idx
+  WHERE ${workflowDecisions.resourceRunId} = ${run}
     AND ${resourceDecisionPending(now)}
 )`;
 

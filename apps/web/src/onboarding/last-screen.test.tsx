@@ -97,10 +97,8 @@ const data: SetupData = {
   documents: [],
   directory: null,
   suites: [],
-  places: null,
   sendingDomain: "mail.example.test",
   onGo: true,
-  review: { differences: [], mapped: 0 },
   choices: noChoices,
   signIn: ["microsoft"],
   ai: null,
@@ -275,9 +273,16 @@ const button = (name: string, inside: ParentNode = document) =>
       (each.getAttribute("aria-label") ?? each.textContent?.trim()) === name
   );
 
-const press = async (name: string, inside: ParentNode = document) => {
+/** Presses the button named `name`, as the `nth` press of one double click. */
+const press = async (
+  name: string,
+  inside: ParentNode = document,
+  nth = 1
+): Promise<void> => {
   await act(async () => {
-    button(name, inside)?.click();
+    button(name, inside)?.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, detail: nth })
+    );
     await Promise.resolve();
   });
   await settled();
@@ -440,6 +445,23 @@ describe("the setup's last screen where Grasp opens on its go", () => {
     expect({ finishes: page.asked.finishes, at: page.at() }).toStrictEqual({
       finishes: 1,
       at: "/",
+    });
+  });
+
+  it("tells the plan's story and stays with it when a double click lands on its Skip or its Continue", async () => {
+    const page = await opened("/setup?step=about", ["welcome", "about"], []);
+    // The second press of a double click on the Continue before the story.
+    await press("Skip", stage(), 2);
+    const told = button("Skip", stage()) !== undefined;
+    await press("Skip", stage());
+    await press("Continue", stage(), 2);
+    const stayed = page.asked.finishes;
+    await press("Continue", stage());
+
+    expect({ told, stayed, finishes: page.asked.finishes }).toStrictEqual({
+      told: true,
+      stayed: 0,
+      finishes: 1,
     });
   });
 
