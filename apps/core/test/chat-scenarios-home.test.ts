@@ -8,7 +8,7 @@ import { z } from "zod";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { codeStep, model, pausedReply, says, toolStep } from "./agent-chat.ts";
-import { routineAskedIn } from "./chat-follow.ts";
+import { connectionRequestsOf, routineAskedIn } from "./chat-follow.ts";
 import {
   ask,
   connectionOf,
@@ -21,6 +21,7 @@ import {
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
@@ -32,7 +33,8 @@ import { setup } from "./teammate-review.ts";
 // feed. The ways it can fail: nobody is told that it ended, stopped short
 // or waits on them; it is told twice, beside the change it waits on or the
 // routine that asked; it is told of a chat they looked at, or to someone
-// whose chat it isn't; or it comes back once set aside.
+// whose chat it isn't; a question goes before they answered it, or stays
+// after; or it comes back once set aside.
 
 const idp = mockIdp();
 guardNetwork();
@@ -141,6 +143,33 @@ const lastReceived = (tab: Awaited<ReturnType<typeof openTab>>): number =>
   );
 
 describe("a chat with a Soul its person left", slow, () => {
+  it("is on Home once it went on by itself, after its person allowed a connection and left", async () => {
+    const ann = await member(idp);
+    const mail = await appConnection([], mailWithSearch, {
+      owner: ann.userId,
+    });
+    await fakeProvider(
+      codeStep(
+        `return await tools.requestConnection({ connectionId: ${JSON.stringify(mail.id)}, actions: ["mail.search"], binding: "MAIL", reason: "To look." })`
+      ),
+      says("It waits for you."),
+      says("Found it.")
+    );
+    const chatId = await asksAndLeaves(ann, await soulOf(ann));
+    const asked = await told(ann);
+    await looksAt(ann, chatId);
+    const looked = await homeOf(ann);
+    const [request] = await connectionRequestsOf(ann.api.chats, chatId);
+    await ann.api.chats.grantConnection(chatId, request?.id ?? "");
+    await settled(await openTab(ann.api.chats, chatId));
+
+    expect({ asked, looked, after: await homeOf(ann) }).toMatchObject({
+      asked: [{ state: "done" }],
+      looked: [],
+      after: [{ chatId, state: "done" }],
+    });
+  });
+
   it("is on Home once it is done, not while it works, and until its person opens it", async () => {
     const ann = await member(idp);
     const finn = await soulOf(ann);
@@ -287,9 +316,10 @@ describe("a chat with a Soul its person left", slow, () => {
     });
   });
 
-  it("says that it asks something, until its person looked", async () => {
+  it("says that it asks something, though its person looked, until they answered", async () => {
     const ann = await member(idp);
-    await fakeProvider(asksBack, says("The first, then."));
+    const paused = pausedReply(says("The first, then."), 4);
+    await fakeProvider(asksBack, paused.reply);
     const chatId = await asksAndLeaves(ann, await soulOf(ann));
     const asked = await told(ann);
     await looksAt(ann, chatId);
@@ -297,10 +327,17 @@ describe("a chat with a Soul its person left", slow, () => {
     const { chats, drop } = await connectionOf(ann);
     await ask(chats, chatId, "The first.");
     drop();
+    await paused.reached;
+    const answered = await homeOf(ann);
+    paused.release();
+    const done = await told(ann);
+    await looksAt(ann, chatId);
 
     expect(asked).toMatchObject([{ chatId, state: "asks" }]);
-    expect(looked).toStrictEqual([]);
-    await expect(told(ann)).resolves.toMatchObject([{ state: "done" }]);
+    expect(looked).toStrictEqual(asked);
+    expect(answered).toStrictEqual([]);
+    expect(done).toMatchObject([{ chatId, state: "done" }]);
+    await expect(homeOf(ann)).resolves.toStrictEqual([]);
   });
 
   it("goes on asking for a yes it can't go on without, though its person looked, until they gave or refused it", async () => {

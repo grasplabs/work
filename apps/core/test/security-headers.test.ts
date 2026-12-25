@@ -64,6 +64,25 @@ const interviewWith = async (setting: string) =>
     await routedIn({ ...env, PLATFORM_AI_USUAL_HOSTS: setting }, "/interviews")
   ).get("connect-src");
 
+/** The static files as a build has them: a script under /assets/, and index.html for any other path. */
+const builtAssets: Fetcher = {
+  fetch: async (input, init) => {
+    const { pathname } = new URL(new Request(input, init).url);
+    return await Promise.resolve(
+      pathname === "/assets/index-DkT3x9aQ.js"
+        ? new Response("export {};", {
+            headers: { "content-type": "text/javascript" },
+          })
+        : new Response('<div id="root"></div>', {
+            headers: { "content-type": "text/html" },
+          })
+    );
+  },
+  connect: () => {
+    throw new Error("Core never opens sockets to its assets");
+  },
+};
+
 describe("security headers on the frontend", () => {
   it("serves the frontend's HTML under a policy", async () => {
     for (const response of await eachPage()) {
@@ -227,27 +246,26 @@ describe("security headers on the frontend", () => {
     expect(policyOf(response).get("frame-ancestors")).toStrictEqual(["'none'"]);
   });
 
+  it("has a page of the release before load again where its entry module is gone, and leaves any other file as it is", async () => {
+    const coreEnv = { ...env, ASSETS: builtAssets };
+    const entry = await routedIn(coreEnv, "/assets/index-BqW7n2Lz.js");
+    const chunk = await routedIn(coreEnv, "/assets/page-BqW7n2Lz.js");
+    await chunk.body?.cancel();
+
+    expect({
+      type: entry.headers.get("content-type"),
+      cache: entry.headers.get("cache-control"),
+      chunk: chunk.headers.get("content-type"),
+    }).toStrictEqual({
+      type: "text/javascript",
+      cache: "no-store",
+      chunk: "text/html",
+    });
+    await expect(entry.text()).resolves.toContain("location.reload()");
+  });
+
   it("gives the frontend's built files the same headers as its pages", async () => {
-    // The static files as a build has them: a script under /assets/, and
-    // index.html for any other path.
-    const assets: Fetcher = {
-      fetch: async (input, init) => {
-        const { pathname } = new URL(new Request(input, init).url);
-        return await Promise.resolve(
-          pathname === "/assets/index-DkT3x9aQ.js"
-            ? new Response("export {};", {
-                headers: { "content-type": "text/javascript" },
-              })
-            : new Response('<div id="root"></div>', {
-                headers: { "content-type": "text/html" },
-              })
-        );
-      },
-      connect: () => {
-        throw new Error("Core never opens sockets to its assets");
-      },
-    };
-    const coreEnv = { ...env, ASSETS: assets };
+    const coreEnv = { ...env, ASSETS: builtAssets };
     const page = await routedIn(coreEnv, "/");
     const file = await routedIn(coreEnv, "/assets/index-DkT3x9aQ.js");
     await page.body?.cancel();

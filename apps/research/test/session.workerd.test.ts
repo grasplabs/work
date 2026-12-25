@@ -2238,7 +2238,7 @@ describe("Grasp Research sessions", () => {
         "HttpOnly",
         "Secure",
         "SameSite=Lax",
-        "Max-Age=2592000",
+        `Max-Age=${400 * 86_400}`,
       ])
     );
     expect(page.headers.get("referrer-policy")).toBe("no-referrer");
@@ -2926,17 +2926,12 @@ describe("Grasp Research sessions", () => {
     });
   });
 
-  it("never erases the contact details of an interview kept less than 30 days before it expires, and its cookie lasts no longer", async () => {
+  it("never erases the contact details of an interview kept less than 30 days before it expires", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const start = Date.now();
       const store = env.LAB.getByName("research");
-      const { own, cookie } = await emailed(14);
-      const maxAge = Number(
-        /Max-Age=(?<seconds>\d+)/u.exec(cookie)?.groups?.seconds
-      );
-      expect(maxAge).toBeLessThanOrEqual(14 * 86_400);
-      expect(maxAge).toBeGreaterThan(13 * 86_400);
+      const { own } = await emailed(14);
       await expect(
         runInDurableObject(store, (_, ctx) =>
           ctx.storage.sql
@@ -3268,6 +3263,101 @@ describe("Grasp Research sessions", () => {
       success(await post(browser, "session", {}))
     ).resolves.not.toHaveProperty("needsVoiceConsent");
     await closeCall(browser);
+  });
+
+  it("keeps the browser's one cookie as long as browsers do, whatever this interview's retention, as it opens the others too", async () => {
+    const { cookie } = await emailed(14);
+    expect(cookie).toContain(`Max-Age=${400 * 86_400};`);
+  });
+
+  it.each(["pending", "failed"])(
+    "says no review comes once staff revoke a completed interview whose review is %s",
+    async (reviewStatus) => {
+      const browser = await agreed();
+      await complete(browser);
+      await runInDurableObject(env.LAB.getByName("research"), (_, state) => {
+        state.storage.sql.exec(
+          "UPDATE interviews SET record_json = json_set(record_json, '$.reviewStatus', ?) WHERE id = ?",
+          reviewStatus,
+          browser.id
+        );
+      });
+      const before = await readInterview(browser.id);
+      await manage({ action: "revoke", id: browser.id });
+
+      expect([
+        before,
+        await readInterview(browser.id),
+        await manage({ action: "review", id: browser.id }),
+      ]).toMatchObject([
+        { status: "completed", reviewStatus },
+        { status: "revoked", reviewStatus: "unavailable" },
+        {
+          type: "error",
+          message: "This link was revoked, so no AI review can run.",
+        },
+      ]);
+    }
+  );
+
+  it("says no review comes once staff revoke an interview while its review runs", async () => {
+    const { browser, store } = await scoredRole();
+    const { id } = browser;
+    const during: unknown[] = [];
+    const provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => {
+        during.push(await readInterview(id));
+        await manage({ action: "revoke", id });
+        during.push(await readInterview(id));
+        return new Response(null, { status: 400 });
+      });
+    try {
+      await manage({ action: "review", id });
+      await runDurableObjectAlarm(store);
+    } finally {
+      provider.mockRestore();
+    }
+
+    expect(during).toMatchObject([
+      { status: "completed", reviewStatus: "pending" },
+      { status: "revoked", reviewStatus: "unavailable" },
+    ]);
+  });
+
+  it("records a change in the staff trail only once it is made", async () => {
+    const { id } = await claim();
+    const { settings } = await research();
+    const change = { action: "settings" as const, settings };
+    const refusals = [
+      await manage({ ...change, expected: { ...settings, dailyLimit: 7 } }),
+      await manage({
+        action: "archivePersona",
+        id: crypto.randomUUID(),
+        version: 1,
+      }),
+      await manage({ action: "note", id, line: null, text: "Too early" }),
+      await manage({ action: "review", id }),
+    ];
+    const made = await manage({ ...change, expected: settings });
+    const trail = await runInDurableObject(
+      env.LAB.getByName("research"),
+      (_, state) =>
+        state.storage.sql
+          .exec<{ action: string }>("SELECT action FROM access_log ORDER BY id")
+          .toArray()
+          .map(({ action }) => action)
+    );
+
+    expect({
+      refusals: refusals.map(({ type }) => type),
+      made,
+      trail,
+    }).toStrictEqual({
+      refusals: ["error", "error", "error", "error"],
+      made: { type: "done" },
+      trail: ["addVersion", "create", "research", "settings"],
+    });
   });
 
   it("queues a review on completion and expires access before the erasure alarm", async () => {

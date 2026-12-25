@@ -41,7 +41,16 @@ export const homeSpendLimits = {
   ahead: 200_000,
   /** 25 cents: nothing runs in the background any more. */
   background: 250_000,
+  /** 50 cents, kept apart (`soulsShareOf`): the person's own Souls write no reply any more that nobody asked for (home-soul.ts). */
+  souls: 500_000,
 } as const;
+
+/**
+ * What a person's own Souls write on Home counts under, on the company's
+ * day `day`. Their replies come from the organization's main model, so a
+ * few of them would use up what Home's own calls may spend.
+ */
+export const soulsShareOf = (day: string): string => `${day} souls`;
 
 /** Thrown in place of a call that would take Home past its share of the day. */
 export class HomeSpentError extends Error {

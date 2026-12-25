@@ -14,7 +14,7 @@ import {
 } from "@grasp-os/shared/business-processes";
 import type { BusinessProcess } from "@grasp-os/shared/business-processes";
 import { draftErrors } from "@grasp-os/shared/drafts";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { sha256Hex, utf8Bytes } from "@grasp-os/shared/encoding";
 import { isExpectedError, messageOf } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -63,6 +63,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   getTableColumns,
   inArray,
   isNotNull,
@@ -97,6 +98,7 @@ import {
   workflowStateWrites,
 } from "./db/core/schema.ts";
 import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import type { DraftState } from "./draft-store.ts";
 import type { DraftKind } from "./drafts.ts";
@@ -161,35 +163,20 @@ import {
 //   build; its owner is whoever created it, never anything the definition
 //   says: a workflow/1 document names no workflow, and its semantic
 //   version is the one publication gives it (`buildVersion`).
-// - "latest" and ranges. A binding to another workflow names an exact
-//   `namespace/name/semver` contract; anything else isn't in the catalog,
-//   so the definition is refused. What it resolves to is recorded once, at
-//   publication, by ID, version and contract hash (`sdk_resource_bindings`
-//   and the manifest), so a later version of the target, or a new workflow
-//   given its name, never changes what a published version runs. Names
-//   are global to the deployment and aren't reused, deleted workflows'
-//   included, until an admin releases a deleted one's name
-//   (`releaseWorkflowName`, once nothing names any version of it). Even
-//   then its contract keys stay unanswered: no workflow publishes a
-//   semantic version it published, so a key never names two workflows
-//   and nobody's text binds the newcomer by naming an old key. A key with
-//   a version the old workflow never published does resolve to the
-//   newcomer, for a publisher with a role in it, as it would have to any
-//   new version of the old one: an explicit choice of that version. A
-//   builder
-//   learns whether a name is held (`workflow.name_taken`), nothing else
-//   of it. Refused creations are audited, and each person may
-//   create at most the quota limits' `workflowResourcesPerPerson`,
-//   deleted ones included, so names can't be hoarded without trace.
-// - Disclosure through bindings. A binding resolves only to a workflow
-//   the publisher has a role in; any other is "no such contract", exactly
-//   as one that doesn't exist, so publishing can't probe for another
-//   workflow's contract. A binding is a requirement, never a grant: who
-//   may start the target is decided when it starts. A version's bindings
-//   name the target resource (its ID and internal version) only to the
-//   target's builders. The contract key goes to them and to the binding
-//   workflow's builders, whose definition text names it anyway; anyone
-//   else sees only the alias and the contract's fingerprint.
+// - A name answering for two workflows. Names are global to the deployment
+//   and aren't reused, deleted workflows' included, until an admin releases a
+//   deleted one's name (`releaseWorkflowName`, once nothing names any version
+//   of it). Even then no workflow publishes a semantic version an earlier
+//   holder of its name published (`firstFreeVersion`), so a contract key
+//   never names two workflows. A builder learns whether a name is held
+//   (`workflow.name_taken`), nothing else of it. Refused creations are
+//   audited, and each person may create at most the quota limits'
+//   `workflowResourcesPerPerson`, deleted ones included, so names can't be
+//   hoarded without trace.
+// - Disclosure through bindings. A workflow binds host catalog contracts
+//   alone, never another workflow, so publishing can't probe for one. A
+//   binding is a requirement, never a grant: an admin's approval names what
+//   serves it (binding-approvals.ts).
 // - A stored version altered behind the registry's back. A definition is
 //   hashed as canonical JSON at publication and checked again before it
 //   is served; a contract is checked against its hash before a binding
@@ -292,10 +279,6 @@ const liveColumns = {
   createdAt: workflowResources.createdAt,
 };
 
-/** `values` as an SQL list, bound as one parameter whatever its length. */
-const jsonList = (values: readonly string[]): SQL =>
-  sql`(SELECT value FROM json_each(${JSON.stringify(values)}))`;
-
 /**
  * `by`'s role in each of `workflows`, by ID, in one read: builder for the
  * organization's admins; their ceiling for its owner; for whom it is
@@ -327,9 +310,10 @@ const rolesIn = async (
           .from(workflowResourceMembers)
           .where(
             and(
-              sql`${workflowResourceMembers.workflowResourceId} IN ${jsonList(
+              inList(
+                workflowResourceMembers.workflowResourceId,
                 shared.map(({ id }) => id)
-              )}`,
+              ),
               rowsOf(workflowResourceMembers, by)
             )
           );
@@ -455,7 +439,7 @@ const pausedAmong = async (
     .from(workflowResourceLifecycles)
     .where(
       and(
-        sql`${workflowResourceLifecycles.workflowResourceId} IN ${jsonList(workflows)}`,
+        inList(workflowResourceLifecycles.workflowResourceId, workflows),
         isNotNull(workflowResourceLifecycles.pausedAt)
       )
     );
@@ -479,9 +463,7 @@ const processesOf = async (
       process: workflowResourceProcesses.process,
     })
     .from(workflowResourceProcesses)
-    .where(
-      sql`${workflowResourceProcesses.workflowResourceId} IN ${jsonList(workflows)}`
-    );
+    .where(inList(workflowResourceProcesses.workflowResourceId, workflows));
   return new Map(
     rows.flatMap(({ id, process }) => {
       const stored = storedProcessOf(process);
@@ -609,51 +591,6 @@ export const createWorkflowResource = async (
   );
 };
 
-/**
- * Sets the name people see for workflow `id` to `input`
- * (`workflowTitleSchema`), or clears it with null or an empty one, for its
- * builders, as its business process is set: it names nobody and grants
- * nothing, and `name`, which everything references, stays. The change and
- * its audit event are one batch; setting what is set changes and records
- * nothing. The event has the title and the one before, as the business
- * process's has: everyone with a role reads a title in place of the name,
- * and two workflows may share one, so what it was called when is on
- * record.
- */
-export const setWorkflowTitle = async (
-  env: Env,
-  by: Acting,
-  id: unknown,
-  input: unknown
-): Promise<WorkflowResource> => {
-  const workflow = await requireWorkflowRole(env, by, id, "builder");
-  const title = titleOf(input);
-  if (title !== workflow.title) {
-    const db = drizzle(env.DB);
-    await auditedBatch(env, db, [
-      db
-        .update(workflowResources)
-        .set({ title })
-        .where(eq(workflowResources.id, workflow.id)),
-      outboxed(
-        db,
-        entry(by, "workflow.title_set", workflow.id, {
-          title,
-          previousTitle: workflow.title,
-        })
-      ),
-    ]);
-  }
-  const [process, paused] = await Promise.all([
-    processOf(env, workflow.id),
-    pausedAmong(env, [workflow.id]),
-  ]);
-  return resourceOf({ ...workflow, title }, workflow.role, {
-    process,
-    paused: paused.has(workflow.id),
-  });
-};
-
 /** Workflow `id`, for anyone with a role in it. */
 export const getWorkflowResource = async (
   env: Env,
@@ -672,10 +609,61 @@ export const getWorkflowResource = async (
 };
 
 /**
+ * Sets the name people see for workflow `id` to `input`
+ * (`workflowTitleSchema`), or clears it with null or an empty one, for its
+ * builders, as its business process is set: it names nobody and grants
+ * nothing, and `name`, which everything references, stays. The change and
+ * its audit event are one batch, the event stored first, while the title
+ * before is there to read; setting what is set, or one of a workflow
+ * deleted meanwhile, changes and records nothing. The event has the title
+ * and the one before, as the business
+ * process's has: everyone with a role reads a title in place of the name,
+ * and two workflows may share one, so what it was called when is on
+ * record.
+ */
+export const setWorkflowTitle = async (
+  env: Env,
+  by: Acting,
+  id: unknown,
+  input: unknown
+): Promise<WorkflowResource> => {
+  const workflow = await requireWorkflowRole(env, by, id, "builder");
+  const title = titleOf(input);
+  const changes = and(
+    eq(workflowResources.id, workflow.id),
+    isNull(workflowResources.deletedAt),
+    sql`${workflowResources.title} IS NOT ${title}`
+  );
+  const db = drizzle(env.DB);
+  await auditedBatch(env, db, [
+    outboxedEventWithDetailWhere(
+      db,
+      createAuditEvent(
+        entry(by, "workflow.title_set", workflow.id, { title }),
+        "core"
+      ),
+      {
+        previousTitle: sql`(SELECT ${workflowResources.title}
+          FROM ${workflowResources} WHERE ${workflowResources.id} = ${workflow.id})`,
+      },
+      exists(
+        db
+          .select({ id: workflowResources.id })
+          .from(workflowResources)
+          .where(changes)
+      )
+    ),
+    db.update(workflowResources).set({ title }).where(changes),
+  ]);
+  return await getWorkflowResource(env, by, workflow.id);
+};
+
+/**
  * Sets the business process workflow `id` serves to `input`
  * (`businessProcessSchema`), or clears it with null, for its builders. The
- * change and its audit event are one batch; setting what is set changes
- * and records nothing.
+ * change and its audit event are one batch, as a title's are
+ * (`setWorkflowTitle`); setting what is set, or one of a workflow deleted
+ * meanwhile, changes and records nothing.
  */
 export const setWorkflowProcess = async (
   env: Env,
@@ -689,41 +677,40 @@ export const setWorkflowProcess = async (
     businessProcessSchema.nullable(),
     input
   );
-  const before = await processOf(env, workflow.id);
-  if (process !== before) {
-    const db = drizzle(env.DB);
-    const processes = workflowResourceProcesses;
-    await auditedBatch(env, db, [
-      process === null
-        ? db
-            .delete(processes)
-            .where(eq(processes.workflowResourceId, workflow.id))
-        : db
-            .insert(processes)
-            .values({
-              workflowResourceId: workflow.id,
-              process,
-              setBy: by.userId,
-              setAt: new Date(),
-            })
-            .onConflictDoUpdate({
-              target: processes.workflowResourceId,
-              set: { process, setBy: by.userId, setAt: new Date() },
-            }),
-      outboxed(
-        db,
-        entry(by, "workflow.process_set", workflow.id, {
-          process,
-          previousProcess: before,
-        })
+  const processes = workflowResourceProcesses;
+  const before = sql`(SELECT ${processes.process} FROM ${processes}
+    WHERE ${processes.workflowResourceId} = ${workflow.id})`;
+  const changes = sql`${before} IS NOT ${process} AND EXISTS (
+    SELECT 1 FROM ${workflowResources}
+    WHERE ${workflowResources.id} = ${workflow.id}
+      AND ${workflowResources.deletedAt} IS NULL)`;
+  const set = { setBy: by.userId, setAt: new Date() };
+  const db = drizzle(env.DB);
+  await auditedBatch(env, db, [
+    outboxedEventWithDetailWhere(
+      db,
+      createAuditEvent(
+        entry(by, "workflow.process_set", workflow.id, { process }),
+        "core"
       ),
-    ]);
-  }
-  const paused = await pausedAmong(env, [workflow.id]);
-  return resourceOf(workflow, workflow.role, {
-    process,
-    paused: paused.has(workflow.id),
-  });
+      { previousProcess: before },
+      changes
+    ),
+    process === null
+      ? db
+          .delete(processes)
+          .where(and(eq(processes.workflowResourceId, workflow.id), changes))
+      : insertWhere(
+          db,
+          processes,
+          { workflowResourceId: workflow.id, ...set, process },
+          changes
+        ).onConflictDoUpdate({
+          target: processes.workflowResourceId,
+          set: { ...set, process },
+        }),
+  ]);
+  return await getWorkflowResource(env, by, workflow.id);
 };
 
 /** The live workflows `by` has a role in, by name. */
@@ -803,9 +790,6 @@ export interface PinnedBinding {
 const contractMaxBytes = 384 * 1024;
 const manifestMaxBytes = 64 * 1024;
 
-const bytesOf = (text: string): number =>
-  new TextEncoder().encode(text).byteLength;
-
 /** `text` read as JSON, or undefined when it isn't. */
 const parsedJson = (text: string): unknown => {
   try {
@@ -879,9 +863,8 @@ const contractOf = (checked: CheckedWorkflow): StoredContract => {
 };
 
 /**
- * A semantic version's major number, exactly, however large (a definition
- * may name one past `Number`'s safe integers), or 0 for one that names
- * none.
+ * A semantic version's major number, exactly, however large, or 0 for one
+ * that names none.
  */
 const majorOf = (version: string): bigint => {
   const major = version.split(".", 1)[0] ?? "";
@@ -889,8 +872,9 @@ const majorOf = (version: string): bigint => {
 };
 
 /**
- * The first contract version a workflow named `name` may publish: 1.0.0, or, under a released name, the major
- * version past every one its earlier holders published (`versionTaken`).
+ * The first contract version a workflow named `name` may publish: 1.0.0, or,
+ * under a released name, the major version past every one its earlier holders
+ * published.
  */
 export const firstFreeVersion = async (
   env: Env,
@@ -1371,7 +1355,7 @@ const inspectDefinition = async (
 > => {
   // Measured as text, before it is parsed: a definition saved some other
   // way than its draft's edits (a blueprint's) is held to it too.
-  if (bytesOf(definition) > formatLimits.bytes) {
+  if (utf8Bytes(definition) > formatLimits.bytes) {
     return {
       ok: false,
       problems: [
@@ -1410,7 +1394,7 @@ const inspectDefinition = async (
   }
   // Its contract must fit a version's row, checked here so a draft that
   // passes is one that publishes (workflow-editor.ts).
-  if (bytesOf(canonicalJson(contractOf(checked))) > contractMaxBytes) {
+  if (utf8Bytes(canonicalJson(contractOf(checked))) > contractMaxBytes) {
     return {
       ok: false,
       problems: [
@@ -1610,6 +1594,91 @@ const asksModelInTasks = (tasks: readonly SealedTask[]): boolean =>
   );
 
 /**
+ * Whether an operation of a binding only reads: the catalog contract its
+ * binding pinned states it, and the catalog still holds that exact contract
+ * (its fingerprint the one the version sealed). A binding, contract or
+ * operation that isn't there, or a contract that changed, may write.
+ */
+const statedReads = async (
+  lookup: CatalogLookup,
+  bindings: readonly PinnedContract[]
+): Promise<(alias: string, operation: string) => boolean> => {
+  const connectors = bindings.filter(({ kind }) => kind === "connector");
+  const catalog = await lookup(connectors.map(({ contractId }) => contractId));
+  return (alias, operation) => {
+    const binding = connectors.find((each) => each.alias === alias);
+    const contract =
+      binding === undefined ? undefined : catalog.get(binding.contractId);
+    return (
+      contract !== undefined &&
+      contract.fingerprint === binding?.fingerprint &&
+      contract.contract.operations?.[operation]?.readOnly === true
+    );
+  };
+};
+
+/**
+ * Whether a workflow uses what starts it (`args`) nowhere but in what it asks
+ * an app: then it can't write its own question on what an app found. An app
+ * that repeats the question in its answer gets round this, and nothing here
+ * tells that from a record's own word.
+ */
+const argsOnlyAsk = ({ document, reads }: CheckedWorkflow): boolean => {
+  const asks = eachStep(document.steps).flatMap(({ step, pointer }) =>
+    step.type === "call" && "connection" in step ? [`${pointer}/args`] : []
+  );
+  return [...reads].every(
+    ([pointer, roots]) =>
+      !roots.has("args") ||
+      asks.some((ask) => pointer === ask || pointer.startsWith(`${ask}/`))
+  );
+};
+
+/**
+ * Whether version `version` of workflow `id` does nothing but look things up
+ * in apps, as it was sealed: it changes nothing, asks no model, person, App,
+ * Soul or the Brain, waits for nothing, not to try again either, neither reads
+ * nor keeps what one run leaves for the next, keeps no file, and answers in the apps' words alone (`argsOnlyAsk`).
+ */
+export const onlyLooksUp = async (
+  env: Env,
+  id: string,
+  version: number
+): Promise<boolean> => {
+  const { row, checked } = await readWorkflowVersion(env, id, version);
+  if (!argsOnlyAsk(checked) || checked.roots.has("state")) {
+    return false;
+  }
+  const [readOnly, tasks] = await Promise.all([
+    statedReads(catalogOnce(env), sealedBindingsOf(row)),
+    reviewedTasksOf(
+      env,
+      id,
+      version,
+      row.manifest,
+      row.manifestHash,
+      row.sealId
+    ),
+  ]);
+  return tasks.every((task) => {
+    if (task.kind === "try") {
+      return task.catch.retry === undefined;
+    }
+    if (task.kind !== "call") {
+      return task.kind !== "wait" && task.kind !== "listen";
+    }
+    const { call, state } = task;
+    return (
+      call.name === "grasp.connector" &&
+      call.into === undefined &&
+      call.from === undefined &&
+      state === undefined &&
+      readOnly(call.binding, call.operation)
+    );
+  });
+};
+
+/**
  * What a version's review shows of the writes a model's answers may steer
  * (GRA-727), read from the version as sealed and the catalog, never
  * inspected again: when its build holds any model task, every write its
@@ -1617,40 +1686,18 @@ const asksModelInTasks = (tasks: readonly SealedTask[]): boolean =>
  * reaching every call, whatever their order or the flow of data between
  * them.
  *
- * A connector's operation counts as a write unless the catalog contract
- * its binding pinned states it is read-only, and only while the catalog
- * still holds that exact contract (its fingerprint the one the version
- * sealed): a binding, contract or operation that isn't there, or a
- * contract that changed, counts as a write. So the flag shows whenever a write can't be ruled out.
+ * A connector's operation counts as a write unless it surely only reads
+ * (`statedReads`). So the flag shows whenever a write can't be ruled out.
  */
 const steeringReview = async (
   lookup: CatalogLookup,
   bindings: readonly PinnedContract[],
   tasks: readonly SealedTask[]
 ): Promise<SteeredWrite[]> => {
-  const connectorOf = (alias: string): PinnedContract | undefined =>
-    bindings.find(
-      (binding) => binding.alias === alias && binding.kind === "connector"
-    );
   if (!asksModelInTasks(tasks)) {
     return [];
   }
-  const keys = bindings.flatMap((binding) =>
-    binding.kind === "connector" ? [binding.contractId] : []
-  );
-  const catalog = await lookup(keys);
-  const readOnly = (alias: string, operation: string): boolean => {
-    const binding = connectorOf(alias);
-    if (binding === undefined) {
-      return false;
-    }
-    const contract = catalog.get(binding.contractId);
-    return (
-      contract !== undefined &&
-      contract.fingerprint === binding.fingerprint &&
-      contract.contract.operations?.[operation]?.readOnly === true
-    );
-  };
+  const readOnly = await statedReads(lookup, bindings);
   const connectorWrites = (
     alias: string,
     operations: readonly string[]
@@ -1897,7 +1944,7 @@ const buildVersion = async (
     build: compiled.build,
     artifactTrust: "unreviewed",
   });
-  if (bytesOf(manifest) > manifestMaxBytes) {
+  if (utf8Bytes(manifest) > manifestMaxBytes) {
     throw definitionInvalid([
       {
         code: "manifest.too_large",
@@ -2571,25 +2618,22 @@ const liveRunsSql = (id: string) => sql`(SELECT COUNT(*)
       AND run.status IN ('starting', 'running', 'paused'))`;
 
 /**
- * That something still pins a version of `id`, as SQL: the current version
- * of another live workflow binds it, a live trigger
- * starts it, or an active App binding whose App may start it pins one of
- * its versions, or a run of it hasn't ended: its builders terminate one
- * (workflows/resource-runs.ts) to delete it sooner. Only another
- * workflow's current version counts, so an older, immutable version can't keep a workflow from ever being deleted;
- * and an App binding removed pins nothing: an App that needs it again
- * binds it again.
+ * That something still pins a version of `id`, as SQL: a trigger that may
+ * start it, an active App binding whose App may start it, or a run of it that
+ * hasn't ended: its builders terminate one (workflows/resource-runs.ts) to
+ * delete it sooner. An App binding removed pins nothing: an App that needs it
+ * again binds it again.
  */
 const boundSql = (id: string) => sql`(EXISTS (${pinningTriggersSql(id)})
   OR EXISTS (${pinningAppsSql(id)})
   OR ${liveRunsSql(id)} > 0)`;
 
 /**
- * Deletes workflow `id` in one statement that requires the current version
- * of no other live workflow, no trigger, App binding or live run to hold
- * it: whether it was deleted. Its triggers that were left (disabled, or
- * whose start no admin granted) go with it in the same batch, as a
- * trigger goes (triggers-deleted.ts), counted in its one audit event.
+ * Deletes workflow `id` in one statement that requires no trigger, App
+ * binding or live run to hold it: whether it was deleted. Its triggers that
+ * were left (disabled, or whose start no admin granted) go with it in the
+ * same batch, as a trigger goes (triggers-deleted.ts), counted in its one
+ * audit event.
  */
 const deletedOnce = async (
   env: Env,
@@ -2785,11 +2829,10 @@ export const deleteWorkflowResource = async (
 
 /**
  * What still names a version of workflow `id`, by kind, as SQL counts: any
- * version (not only the current one) of another live workflow that binds
- * it, any live trigger that starts it, any active App
- * binding to it whatever its grants, and its runs that haven't ended.
- * Stricter than what keeps it from being deleted (`boundSql`): releasing
- * its name is about who answers its name, not who may start it.
+ * live trigger that starts it, any active App binding to it whatever its
+ * grants, and its runs that haven't ended. Stricter than what keeps it from
+ * being deleted (`boundSql`): releasing its name is about who answers its
+ * name, not who may start it.
  */
 const namedBySql = (id: string) => sql`SELECT
     (SELECT COUNT(*) FROM trigger_resources AS trigger
@@ -2806,16 +2849,6 @@ const namedBySql = (id: string) => sql`SELECT
  * it is refused.
  */
 const releaseTries = 3;
-
-/**
- * Points in a release's retry for tests to change what pins the workflow
- * at (`recounting`, before its pins are counted again after a miss, and
- * `recounted`, after); nothing passes them otherwise.
- */
-export interface ReleaseSeam {
-  readonly recounting?: () => Promise<void>;
-  readonly recounted?: () => Promise<void>;
-}
 
 /** The most of a refused name an audit event keeps. */
 const workflowNameMaxShown = 128;
@@ -2836,19 +2869,15 @@ const namedBySchema = z.object({
  * released already and taken by nobody since is released: that changes
  * and records nothing.
  *
- * The old workflow keeps its row, its versions and its name in them: only
- * the unique index skips it (migration 0107). Its contract keys never
- * resolve again, to it or to another: a workflow may not publish a
- * semantic version a released workflow of its name published
- * (`versionTaken`), so `workspace/<name>/<semver>` never
- * names two workflows, and nobody's draft binds the newcomer by naming an
- * old key.
+ * The old workflow keeps its row, its versions and its name in them: only the
+ * unique index skips it (migration 0107). A workflow may not publish a semantic
+ * version a released workflow of its name published (`firstFreeVersion`), so
+ * `workspace/<name>/<semver>` never names two workflows.
  */
 export const releaseWorkflowName = async (
   env: Env,
   by: Acting,
-  name: unknown,
-  seam: ReleaseSeam = {}
+  name: unknown
 ): Promise<void> => {
   const db = drizzle(env.DB);
   const shown =
@@ -2959,11 +2988,7 @@ export const releaseWorkflowName = async (
       return;
     }
     // oxlint-disable-next-line no-await-in-loop -- see above
-    await seam.recounting?.();
-    // oxlint-disable-next-line no-await-in-loop -- see above
     const counts = namedBySchema.parse(await db.get(namedBySql(holder.id)));
-    // oxlint-disable-next-line no-await-in-loop -- see above
-    await seam.recounted?.();
     const pinned = {
       triggers: counts.triggers,
       appBindings: counts.app_bindings,
