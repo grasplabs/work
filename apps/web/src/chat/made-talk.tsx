@@ -17,8 +17,14 @@ export interface Said {
   words: string;
 }
 
+/** Its room opens with it, so what was said before glides up for it. */
 const comes = stylex.keyframes({
-  from: { opacity: 0, transform: "translateY(8px)" },
+  from: {
+    height: 0,
+    marginBlockStart: `calc(-1 * ${space["2"]})`,
+    opacity: 0,
+    transform: "translateY(8px)",
+  },
   to: { opacity: 1, transform: "none" },
 });
 
@@ -39,6 +45,9 @@ const styles = stylex.create({
   // An answer, and what comes of it.
   turn: { marginBlockStart: { default: space["2"], ":first-child": 0 } },
   comes: {
+    // Without it, what it says keeps it from starting at no height.
+    minHeight: 0,
+    interpolateSize: "allow-keywords",
     animationName: { default: comes, [media.reducedMotion]: "none" },
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
