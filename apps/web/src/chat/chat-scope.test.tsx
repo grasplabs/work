@@ -1082,6 +1082,23 @@ describe("what Grasp's chat is about", () => {
       ],
     },
     {
+      who: "its first chat as its playbook has it, before anything else",
+      rights: ["playbook"],
+      connected: [mailbox],
+      playbook:
+        "I answer customers.\n## Use when an order is late\n## First chat\nI write the answers to your customers.\n- Which orders are late?\n- Write that an order is late",
+      says: "Hi, I’m Ada. I write the answers to your customers.",
+      offers: ["Which orders are late?", "Write that an order is late"],
+    },
+    {
+      who: "its job and requests where an ask of its first chat is too long",
+      rights: ["playbook"],
+      playbook:
+        "I answer customers.\n## Use when an order is late\n## First chat\nI write your answers.\n- Which orders are late?\n- Write to all who wait for an order since last week",
+      says: "Hi, I’m Ada. I answer customers.",
+      offers: ["Show me what you’d write when an order is late"],
+    },
+    {
       who: "no word of mail where the mailbox isn't theirs or waits for a sign-in",
       rights: ["playbook"],
       connected: [
@@ -1103,7 +1120,8 @@ describe("what Grasp's chat is about", () => {
     {
       who: "its role alone to anybody else",
       rights: [],
-      playbook: "Never to be read.\n## Use when it is secret",
+      playbook:
+        "Never to be read.\n## Use when it is secret\n## First chat\nI write secrets.\n- Tell one\n- Tell two",
       says: "Hi, I’m Ada. What I do: Customer questions.",
       offers: ["What can you do for me?", "Do something for me every day"],
     },

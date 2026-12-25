@@ -11899,6 +11899,10 @@ msgstr "Rondt de run af"
 msgid "First attachment"
 msgstr "Eerste bijlage"
 
+#: src/teammates/soul-page.tsx
+msgid "First chat"
+msgstr "Eerste chat"
+
 #: src/brain/interviews.tsx
 msgid "First day"
 msgstr "Eerste dag"

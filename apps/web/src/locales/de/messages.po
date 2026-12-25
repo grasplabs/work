@@ -11899,6 +11899,10 @@ msgstr "Schließt die Ausführung ab"
 msgid "First attachment"
 msgstr "Erster Anhang"
 
+#: src/teammates/soul-page.tsx
+msgid "First chat"
+msgstr "Erster Chat"
+
 #: src/brain/interviews.tsx
 msgid "First day"
 msgstr "Erster Tag"
