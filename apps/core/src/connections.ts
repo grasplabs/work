@@ -116,6 +116,7 @@ import {
   users,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { errorResponse } from "./errors.ts";
 import { entryKey, hiddenAmong, hiddenEntries } from "./hidden-connectors.ts";
 import { nativeTenants } from "./native-tool-classes.gen.ts";
@@ -123,6 +124,11 @@ import {
   relayedAuthorizationUrl,
   startOAuthConnection,
 } from "./oauth-relay.ts";
+import {
+  requireStillAdmin,
+  stillAdmin,
+  stillAdminSql,
+} from "./organization-admin.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
@@ -897,6 +903,11 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         connectionErrors.create("connection.provider_unavailable")
       );
     }
+    // Read again after the build, right before connect takes core's word
+    // for the role: one demoted meanwhile adds nothing.
+    if (!(await stillAdmin(this.#env, person.userId))) {
+      return await refuse(roleErrors.create("role.forbidden"));
+    }
     return await this.#env.CONNECT.addConnector({
       person,
       origin: config.origin,
@@ -1307,23 +1318,29 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         eq(hiddenConnectors.source, entry.source),
         eq(hiddenConnectors.connectorId, entry.id)
       );
-      await (entry.offered
+      const admin = stillAdminSql(this.#env, identity);
+      const [changed] = await (entry.offered
         ? auditedBatch(this.#env, db, [
-            db.delete(hiddenConnectors).where(thisEntry),
+            db.delete(hiddenConnectors).where(and(thisEntry, admin)),
             event,
           ])
         : auditedBatch(this.#env, db, [
-            db
-              .insert(hiddenConnectors)
-              .values({
+            insertWhere(
+              db,
+              hiddenConnectors,
+              {
                 source: entry.source,
                 connectorId: entry.id,
                 hiddenBy: identity.userId,
                 hiddenAt: new Date(),
-              })
-              .onConflictDoNothing(),
+              },
+              admin
+            ).onConflictDoNothing(),
             event,
           ]));
+      if (changed.meta.changes === 0) {
+        await requireStillAdmin(this.#env, identity);
+      }
     });
   }
 

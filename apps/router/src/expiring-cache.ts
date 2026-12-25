@@ -4,7 +4,7 @@
  * the router, unknown ones included, and the broker takes any tenant id,
  * so past `maxEntries` the oldest entry goes.
  */
-export const routeCache = <T>(maxEntries: number, ttlMs: number) => {
+export const expiringCache = <T>(maxEntries: number, ttlMs: number) => {
   const entries = new Map<string, { value: T; expiresAt: number }>();
   return {
     /** The value remembered for `key`, or undefined if none or expired. */
