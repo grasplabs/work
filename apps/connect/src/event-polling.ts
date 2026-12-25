@@ -85,7 +85,7 @@ import {
   sourceOfEventSql,
   stopSource,
 } from "./event-sources.ts";
-import type { ReadPosition } from "./sync-index.ts";
+import type { CommitOutcome, ReadPosition } from "./sync-index.ts";
 import { markIfGrantLacks, pausedWait } from "./tokens.ts";
 
 // Reading the sources that are due (event-sources.ts says where that
@@ -118,13 +118,14 @@ import { markIfGrantLacks, pausedWait } from "./tokens.ts";
 // Reads use the connection's token, which never leaves connect. A read
 // stops once it has `readMaxItems` items (at most a page more); more
 // waits for the next read (`hasMore`), which is due at once, so the next
-// sync reads it: a sync polls each source that is due once, priming one
-// that has no position yet (a poll from now), reading it from the next
-// sync on. A read that fails, or whose result can't be kept, waits longer
-// after each failure, up to an hour, or as long as the provider asks; a
-// source that failed `failedLimit` times in a row is recorded in the
-// audit log, and, when it was refused access (401, 403, 404), read only
-// daily from then on. One whose service no connection fixes
+// sync reads it: a sync polls each source that is due once (one of the
+// Brain's twice while it is relisted: `pollDue`), priming one that has no
+// position yet (a poll from now), reading it from the next sync on. A
+// read that fails, or whose result can't be kept, waits longer after each
+// failure, up to an hour, or as long as the provider asks; a source that
+// failed `failedLimit` times in a row is recorded in the audit log, and,
+// when it was refused access (401, 403, 404), read only daily from then
+// on. One whose service no connection fixes
 // (`SourceError.noConnectionFixes`) is recorded as failed, never as
 // refused, and waits an hour at least between tries, also while it is
 // being primed. A sync's source is held otherwise (`failSyncRead`): one
@@ -1539,9 +1540,33 @@ const syncReadFailed = async (
 };
 
 /**
+ * Whether a source is caught up once `read`, a page with nothing to tell,
+ * was committed as `outcome` says: only on a page of its own that ends
+ * nothing and begins nothing. A relist's goes on; a finished listing may
+ * have left deletions to send, and its changes come next; a page that left
+ * a record out lists again.
+ */
+const caughtUpOn = (read: SyncRead, outcome: CommitOutcome): boolean =>
+  read.stream !== "relist" &&
+  outcome === "committed" &&
+  !read.hasMore &&
+  !read.relist;
+
+/** What a poll of a source did. */
+interface PollResult {
+  /** How many events it kept. */
+  kept: number;
+  /**
+   * When the source is due, if its daily relist is to be read now: its
+   * changes were read to their end and had nothing to tell core.
+   */
+  relistAt?: Date;
+}
+
+/**
  * Reads the next page of one sync source that is due (declared-syncs.ts),
  * a page of the deletions a finished listing found while any are left,
- * and keeps it: how many events it kept, or `null` when the sync's budget
+ * and keeps it: what it did, or `null` when the sync's budget
  * ran out (the source is left as it was, due, for a later sync; its
  * staged page is replaced by the next). The caller reads it only while
  * the outbox has room for a read (`eventsPerRead`), never less than its
@@ -1573,11 +1598,11 @@ export const readSyncSource = async (
   connection: Connection,
   budget: RequestBudget,
   refusals: Refusals
-): Promise<number | null> => {
+): Promise<PollResult | null> => {
   const db = drizzle(env.DB);
   const now = Date.now();
   if (!(await takeSource(env.DB, source, now))) {
-    return 0;
+    return { kept: 0 };
   }
   const leased = leasedAt(source, now);
   const dueAgain = db
@@ -1610,11 +1635,11 @@ export const readSyncSource = async (
           });
         });
       }
-      return 0;
+      return { kept: 0 };
     }
     if ("notStaged" in read) {
       await refusedPage(env, source, read.notStaged, dueAgain);
-      return 0;
+      return { kept: 0 };
     }
     const wrote = await keepRead(
       env,
@@ -1631,11 +1656,11 @@ export const readSyncSource = async (
       { ...read, held: leased }
     );
     if (!wrote) {
-      return 0;
+      return { kept: 0 };
     }
     if (read.events.length > 0) {
       // Core takes its events; the ack of the last commits the page.
-      return read.events.length;
+      return { kept: read.events.length };
     }
     const outcome = await read.commit();
     const committed = outcome === "committed" || outcome === "finished";
@@ -1647,18 +1672,12 @@ export const readSyncSource = async (
       });
     }
     // A relist's page is no quiet poll: the changes are read next, on
-    // their turn, its quiet polls as they were. Any other is caught up only
-    // on a page that ends nothing and begins nothing: a finished listing
-    // may have left deletions to send, and its changes come next; a page
-    // that left a record out lists again.
+    // their turn, its quiet polls as they were.
+    const caughtUp = caughtUpOn(read, outcome);
     const next =
       read.stream === "relist"
         ? { pollAt: new Date() }
-        : await nextQuietPoll(
-            env,
-            source,
-            outcome === "committed" && !read.hasMore && !read.relist
-          );
+        : await nextQuietPoll(env, source, caughtUp);
     await db
       .update(eventSources)
       .set({
@@ -1669,7 +1688,10 @@ export const readSyncSource = async (
         ...(outcome === "finished" ? foundAgain(now) : {}),
       })
       .where(leased);
-    return 0;
+    // Caught up and due again already: its relist is under way, or due.
+    return caughtUp && next.pollAt.getTime() <= Date.now()
+      ? { kept: 0, relistAt: next.pollAt }
+      : { kept: 0 };
   } catch (error) {
     if (error instanceof SourceError && error.spent) {
       await dueAgain;
@@ -1681,14 +1703,14 @@ export const readSyncSource = async (
       began,
       readAt: now,
     });
-    return 0;
+    return { kept: 0 };
   }
 };
 
 /**
  * Reads one source that is due as its kind is read: a sync's a page
  * (`readSyncSource`), any other's as far as `room` allows
- * (`readSource`). How many events it kept.
+ * (`readSource`).
  */
 const readDue = async (
   env: Env,
@@ -1698,17 +1720,19 @@ const readDue = async (
   room: number,
   budget: RequestBudget,
   refusals: Refusals
-): Promise<number> =>
+): Promise<PollResult> =>
   listened.sync === undefined
-    ? await readSource(
-        env,
-        listened,
-        source,
-        connection,
-        room,
-        budget,
-        refusals
-      )
+    ? {
+        kept: await readSource(
+          env,
+          listened,
+          source,
+          connection,
+          room,
+          budget,
+          refusals
+        ),
+      }
     : ((await readSyncSource(
         env,
         listened,
@@ -1716,7 +1740,7 @@ const readDue = async (
         connection,
         budget,
         refusals
-      )) ?? 0);
+      )) ?? { kept: 0 });
 
 /** Most sources one sync primes. */
 const primesPerSync = 25;
@@ -1971,12 +1995,21 @@ const connectorOfType = (type: string): string =>
  * has their worth left; primes go on meanwhile. Every poll starts before
  * `until`.
  *
- * Each source is polled at most once a sync, one of a connection at a
- * time, as providers limit how many requests one account may have out,
- * and at most `connectorPollsAtOnce` of a connector. A place that frees
- * goes to the connector that holds the fewest, to its first source
- * (`dueSources`). A source a sync doesn't poll keeps its place, and one it
- * polled waits for its next poll, so each has its turn.
+ * One source of a connection is polled at a time, as providers limit how
+ * many requests one account may have out, and at most
+ * `connectorPollsAtOnce` of a connector. A place that frees goes to the
+ * connector that holds the fewest, to its first source (`dueSources`). A
+ * source a sync doesn't poll keeps its place, and one it polled waits for
+ * its next poll, so each has its turn.
+ *
+ * Each source is polled once a sync, but one of the Brain's whose changes
+ * had nothing to tell while its relist is under way or due: a page of the
+ * relist follows, behind its connector's other sources. The two take
+ * turns, so with one of them a sync the relist of a large mailbox, which
+ * only the Brain reads, would take longer than its day. Never a second
+ * page of the relist: a page of Gmail's takes some 40% of what Google
+ * lets one person's account ask for a minute, and asking for more pauses
+ * the connection for everything that uses it.
  *
  * It polls none of `skipped`: the sources this sync's reconcile meant to
  * stop and couldn't, which the next sync stops again. A poll the vendor
@@ -2003,21 +2036,21 @@ export const pollDue = async (
   /** How many polls each connector has under way. */
   const held = new Map<string, number>();
 
-  /** Polls `next`, with `free` room in the outbox: how many events it kept. */
-  const poll = async (next: DueSource, free: number): Promise<number> => {
+  /** Polls `next`, with `free` room in the outbox. */
+  const poll = async (next: DueSource, free: number): Promise<PollResult> => {
     const found = await stillDue(env.DB, next);
     if (found === undefined) {
-      return 0;
+      return { kept: 0 };
     }
     const { source, connection } = found;
     const listened = listenedOf(source.type);
     if (listened === undefined || !activeNow(connection, refusals)) {
       await waitUnpolled(env, listened, source);
-      return 0;
+      return { kept: 0 };
     }
     if (next.unprimed && listened.sync === undefined) {
       await primeSource(env, listened, source, connection, budget, refusals);
-      return 0;
+      return { kept: 0 };
     }
     return await readDue(
       env,
@@ -2039,16 +2072,19 @@ export const pollDue = async (
     primes -= next.unprimed ? 1 : 0;
     held.set(connector, (held.get(connector) ?? 0) + 1);
     const run = async (): Promise<void> => {
-      let kept = 0;
+      let polled: PollResult = { kept: 0 };
       try {
-        kept = await poll(next, free);
+        polled = await poll(next, free);
       } catch (error) {
         log.error("events.source_failed", {
           type: next.type,
           ...errorFields(error),
         });
       }
-      room += reserved - kept;
+      room += reserved - polled.kept;
+      if (consumer === "brain" && polled.relistAt !== undefined) {
+        due.push({ ...next, pollAt: polled.relistAt });
+      }
       polling.delete(next.connectionId);
       held.set(connector, (held.get(connector) ?? 1) - 1);
     };
