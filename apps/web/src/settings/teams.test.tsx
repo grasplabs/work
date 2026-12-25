@@ -54,6 +54,21 @@ const nobodyToPlace: DirectoryPlacement = {
   pins: [],
 };
 
+/** `count` people without a team, by name as core lists them: "Person 01" first. */
+const peopleToPlace = (count: number): DirectoryPlacement => ({
+  ...nobodyToPlace,
+  unplaced: Array.from({ length: count }, (_, at) => {
+    const number = String(at + 1).padStart(2, "0");
+    return {
+      userId: `person-${number}`,
+      name: `Person ${number}`,
+      email: `person-${number}@acme.test`,
+      department: "",
+      departmentTeam: null,
+    };
+  }),
+});
+
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -79,16 +94,19 @@ const refusing = (code: string): string[] => {
 
 /**
  * The Teams tab on a core that lists `teams` (one team, Sales, that Ada
- * is in, unless given), each read once `answered` resolves; read again
- * after each change, so a team added to `teams` meanwhile shows. Until
+ * is in, unless given) and `placement` (nobody to place, unless given),
+ * each read once `answered` resolves; read again after each change, so a
+ * team added to `teams` meanwhile shows. Until
  * core answers, the tab stands as its route's pending view, which shows at
  * once (`defaultPendingMs` 0). `loaded` ends once the tab is read.
  */
 const shown = ({
   teams = [{ id: "team-sales", name: "Sales", memberIds: ["ada"] }],
+  placement = nobodyToPlace,
   answered = Promise.resolve(true),
 }: {
   teams?: OrganizationTeam[];
+  placement?: DirectoryPlacement;
   answered?: Promise<boolean>;
 } = {}) => {
   const session = {
@@ -98,7 +116,7 @@ const shown = ({
         return [...teams];
       },
       list: async () => await Promise.resolve([ada]),
-      directoryPlacement: async () => await Promise.resolve(nobodyToPlace),
+      directoryPlacement: async () => await Promise.resolve({ ...placement }),
     },
   };
   const core = {
@@ -320,6 +338,60 @@ const focusAfterDeleting = async (
   });
   document.body.innerHTML = "";
   return said;
+};
+
+/** The people without a team as the page stands: who is listed, first and last, and what is said of the list. */
+const toPlace = () => {
+  const list = found('[role="list"], ul, ol', "Not in a team");
+  const names = [...list.querySelectorAll("form button[aria-label]")].map(
+    (picker) => picker.getAttribute("aria-label")?.replace("Team for ", "")
+  );
+  const section = list.closest("section");
+  return {
+    listed: names.length,
+    first: names.at(0),
+    last: names.at(-1),
+    range:
+      section?.querySelector('nav [aria-live="polite"]')?.textContent ?? null,
+    count: /\d+ to place/u.exec(section?.textContent ?? "")?.[0],
+  };
+};
+
+/** Chooses Sales in the row of `name`. */
+const chooseSales = async (name: string): Promise<void> => {
+  await click(found("button", `Team for ${name}`));
+  await click(found('[role="option"]', "Sales"));
+};
+
+/** Presses Add in the row of `name`. */
+const pressAdd = async (name: string): Promise<void> => {
+  const add = found("button", `Team for ${name}`)
+    .closest("form")
+    ?.querySelector<HTMLElement>('button[type="submit"]');
+  if (add === null || add === undefined) {
+    throw new TypeError(`No Add for ${name}`);
+  }
+  await click(add);
+};
+
+/** Every alert on the page, as a screen reader says it. */
+const alerts = (): string[] =>
+  [...document.querySelectorAll('[role="alert"]')].map(wordsOf);
+
+/** Puts `name` in Sales from their row, on a core that then no longer lists them. */
+const placeInSales = async (
+  placement: DirectoryPlacement,
+  name: string
+): Promise<void> => {
+  vi.stubGlobal("fetch", async () => {
+    placement.unplaced = placement.unplaced.filter(
+      (person) => person.name !== name
+    );
+    return await Promise.resolve(Response.json({ ok: true }));
+  });
+  await chooseSales(name);
+  await pressAdd(name);
+  await settled();
 };
 
 describe("Settings › Members › Teams", () => {
@@ -635,6 +707,278 @@ describe("Settings › Members › Teams", () => {
       refused: true,
       retrying: false,
       focus: "Legal",
+    });
+  });
+
+  it("lists the people without a team twenty at a time, and all of them on one page while they fit", async () => {
+    await shownRead({ placement: peopleToPlace(20) });
+    const fitting = toPlace();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.innerHTML = "";
+    await shownRead({ placement: peopleToPlace(41) });
+    const first = toPlace();
+    const next = found("button", "Next page");
+    next.focus();
+    await click(next);
+    const second = { ...toPlace(), focus: focusedWords() };
+    await click(next);
+
+    expect({
+      fitting,
+      first,
+      second,
+      third: { ...toPlace(), focus: focusedWords() },
+    }).toStrictEqual({
+      fitting: {
+        listed: 20,
+        first: "Person 01",
+        last: "Person 20",
+        range: null,
+        count: "20 to place",
+      },
+      first: {
+        listed: 20,
+        first: "Person 01",
+        last: "Person 20",
+        range: "Showing 1 – 20 of 41 people",
+        count: "41 to place",
+      },
+      second: {
+        listed: 20,
+        first: "Person 21",
+        last: "Person 40",
+        range: "Showing 21 – 40 of 41 people",
+        count: "41 to place",
+        focus: "Next page",
+      },
+      third: {
+        listed: 1,
+        first: "Person 41",
+        last: "Person 41",
+        range: "Showing 41 – 41 of 41 people",
+        count: "41 to place",
+        focus: "Next page",
+      },
+    });
+  });
+
+  it("stays on the page someone is placed from, and goes to the one before once it has nobody left", async () => {
+    const placement = peopleToPlace(42);
+    await shownRead({ placement });
+    await click(found("button", "Next page"));
+    await placeInSales(placement, "Person 25");
+    const middle = toPlace();
+    await click(found("button", "Next page"));
+    await placeInSales(placement, "Person 42");
+
+    expect({ middle, emptied: toPlace() }).toStrictEqual({
+      middle: {
+        listed: 20,
+        first: "Person 21",
+        last: "Person 41",
+        range: "Showing 21 – 40 of 41 people",
+        count: "41 to place",
+      },
+      emptied: {
+        listed: 20,
+        first: "Person 21",
+        last: "Person 41",
+        range: "Showing 21 – 40 of 40 people",
+        count: "40 to place",
+      },
+    });
+  });
+
+  it("says a refused add on whatever page is open, and keeps the team chosen for it", async () => {
+    await shownRead({ placement: peopleToPlace(41) });
+    const held = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async () => await held.promise);
+    await chooseSales("Person 05");
+    await pressAdd("Person 05");
+    await click(found("button", "Next page"));
+    const waiting = alerts();
+    await act(async () => {
+      held.resolve(
+        Response.json({ code: "REFUSED", message: "Refused." }, { status: 409 })
+      );
+      await held.promise;
+    });
+    await settled();
+    const elsewhere = { first: toPlace().first, alerts: alerts() };
+    await click(found("button", "Previous page"));
+
+    const said = "Person 05 couldn't be added to the team. Try again.";
+    expect({
+      waiting,
+      elsewhere,
+      back: {
+        alerts: alerts(),
+        chosen: wordsOf(found("button", "Team for Person 05")),
+      },
+    }).toStrictEqual({
+      waiting: [],
+      elsewhere: { first: "Person 21", alerts: [`Person 05${said}`] },
+      back: { alerts: [said], chosen: "Sales" },
+    });
+  });
+
+  it("keeps a chosen team and a running add of someone whom another's add moves to another page", async () => {
+    const placement = peopleToPlace(42);
+    await shownRead({ placement });
+    const first = Promise.withResolvers<Response>();
+    const second = Promise.withResolvers<Response>();
+    const answers = [first, second];
+    vi.stubGlobal("fetch", async () => await answers.shift()?.promise);
+    const answer = async (
+      held: typeof first,
+      response: Response
+    ): Promise<void> => {
+      await act(async () => {
+        held.resolve(response);
+        await held.promise;
+      });
+      await settled();
+    };
+    await chooseSales("Person 05");
+    await pressAdd("Person 05");
+    await click(found("button", "Next page"));
+    await chooseSales("Person 21");
+    await pressAdd("Person 21");
+    await chooseSales("Person 22");
+    // Two fewer before them, so both move to the first page.
+    placement.unplaced = placement.unplaced.filter(
+      ({ name }) => name !== "Person 05" && name !== "Person 06"
+    );
+    await answer(first, Response.json({ ok: true }));
+    const moved = { first: toPlace().first, alerts: alerts() };
+    await answer(
+      second,
+      Response.json({ code: "REFUSED", message: "Refused." }, { status: 409 })
+    );
+    const refused = alerts();
+    await click(found("button", "Previous page"));
+
+    const said = "Person 21 couldn't be added to the team. Try again.";
+    expect({
+      moved,
+      refused,
+      back: {
+        alerts: alerts(),
+        chosen: wordsOf(found("button", "Team for Person 22")),
+      },
+    }).toStrictEqual({
+      moved: { first: "Person 23", alerts: [] },
+      refused: [`Person 21${said}`],
+      back: { alerts: [said], chosen: "Sales" },
+    });
+  });
+
+  it("stays on the page it stepped back to when the list grows again on a refresh", async () => {
+    const placement = peopleToPlace(41);
+    await shownRead({ placement });
+    await click(found("button", "Next page"));
+    await click(found("button", "Next page"));
+    await placeInSales(placement, "Person 41");
+    const steppedBack = toPlace();
+
+    // Another person joins the unplaced list when the next change refreshes it.
+    vi.stubGlobal("fetch", async () => {
+      placement.unplaced = [
+        ...placement.unplaced.filter(({ name }) => name !== "Person 25"),
+        {
+          userId: "person-42",
+          name: "Person 42",
+          email: "person-42@acme.test",
+          department: "",
+          departmentTeam: null,
+        },
+        {
+          userId: "person-43",
+          name: "Person 43",
+          email: "person-43@acme.test",
+          department: "",
+          departmentTeam: null,
+        },
+      ];
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await chooseSales("Person 25");
+    await pressAdd("Person 25");
+    await settled();
+
+    expect({ steppedBack, afterGrowth: toPlace() }).toStrictEqual({
+      steppedBack: {
+        listed: 20,
+        first: "Person 21",
+        last: "Person 40",
+        range: "Showing 21 – 40 of 40 people",
+        count: "40 to place",
+      },
+      afterGrowth: {
+        listed: 20,
+        first: "Person 21",
+        last: "Person 42",
+        range: "Showing 21 – 40 of 41 people",
+        count: "41 to place",
+      },
+    });
+  });
+
+  it("forgets an earlier refused add and chosen team once someone leaves the list and later returns", async () => {
+    const placement = peopleToPlace(4);
+    const [person01] = placement.unplaced;
+    if (person01 === undefined) {
+      throw new TypeError("Missing Person 01");
+    }
+    await shownRead({ placement });
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        await Promise.resolve(
+          Response.json(
+            { code: "REFUSED", message: "Refused." },
+            { status: 409 }
+          )
+        )
+    );
+    await chooseSales("Person 01");
+    await pressAdd("Person 01");
+    await settled();
+    const afterRefusal = alerts();
+
+    // Someone else places Person 01 meanwhile; refreshing via Person 02 removes both.
+    vi.stubGlobal("fetch", async () => {
+      placement.unplaced = placement.unplaced.filter(
+        ({ name }) => name !== "Person 01" && name !== "Person 02"
+      );
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await chooseSales("Person 02");
+    await pressAdd("Person 02");
+    await settled();
+
+    // Person 01 later comes back to the list on a subsequent refresh.
+    vi.stubGlobal("fetch", async () => {
+      placement.unplaced = [
+        person01,
+        ...placement.unplaced.filter(({ name }) => name !== "Person 03"),
+      ];
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await chooseSales("Person 03");
+    await pressAdd("Person 03");
+    await settled();
+
+    expect({
+      afterRefusal,
+      returnedAlerts: alerts(),
+      returnedChosen: wordsOf(found("button", "Team for Person 01")),
+    }).toStrictEqual({
+      afterRefusal: ["Person 01 couldn't be added to the team. Try again."],
+      returnedAlerts: [],
+      returnedChosen: "Choose a team",
     });
   });
 });

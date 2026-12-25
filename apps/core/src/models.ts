@@ -89,17 +89,25 @@ import {
 } from "./ai-model-choice.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
 import { allInOrder } from "./in-order.ts";
-import { adapterFor, catalogWindowOf, parseModelRef } from "./model-catalog.ts";
+import {
+  adapterFor,
+  carefulEffortOf,
+  catalogWindowOf,
+  parseModelRef,
+} from "./model-catalog.ts";
 import type { ModelRef } from "./model-catalog.ts";
+import { passes } from "./model-failures.ts";
 import {
   answerCapOf,
   canStart,
   countedAs,
   endUnanswered,
+  heldFor,
   isCount,
   quoteModel,
   reserveRequest,
   tookNothing,
+  unseenNanosOf,
   usageCounter,
 } from "./model-meter.ts";
 import type { Reservation } from "./model-meter.ts";
@@ -136,6 +144,7 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import {
+  withQuestionCached,
   withQuestionUncached,
   withSharedPrefixCached,
 } from "./prompt-cache.ts";
@@ -407,9 +416,14 @@ export const defaultModelOf = ({ models: chosen }: ModelsNow): string => {
   return model;
 };
 
+/** What a call may ask for: a level, or `careful` work of whichever model answers it. */
+const callEfforts = [...modelEfforts, "careful"] as const;
+type CallEffort = (typeof callEfforts)[number];
+
 /**
  * The thinking level a request asks `model` for: the call's effort, or
- * {@link defaultModelEffort}, as the model takes it. A level it lacks
+ * {@link defaultModelEffort}, as the model takes it. `careful` is the level
+ * that model does its best work at (`carefulEffortOf`). A level it lacks
  * becomes the next one up that it has, or its highest when it has none
  * above: pi's rule, which its OpenAI adapters apply anyway, applied here
  * for every provider (Anthropic's falls back its own way). So a call that
@@ -418,12 +432,15 @@ export const defaultModelOf = ({ models: chosen }: ModelsNow): string => {
  */
 const thinkingOf = (
   model: Model<Api>,
-  effort?: ModelEffort
+  effort: CallEffort = defaultModelEffort
 ): ThinkingLevel | undefined => {
   if (!model.reasoning) {
     return undefined;
   }
-  const level = clampThinkingLevel(model, effort ?? defaultModelEffort);
+  const level = clampThinkingLevel(
+    model,
+    effort === "careful" ? carefulEffortOf(model.id) : effort
+  );
   return level === "off" ? undefined : level;
 };
 
@@ -470,8 +487,9 @@ const sessionShape = {
   /**
    * How hard a model that thinks does so before it answers
    * ({@link thinkingOf}); {@link defaultModelEffort} without one.
+   * `careful` names no level: each model it goes to gets its own.
    */
-  effort: z.enum(modelEfforts).optional(),
+  effort: z.enum(callEfforts).optional(),
   /** Why the call is made, for the audit log. */
   purpose: z.string().max(modelPurposeMaxLength).regex(purposePattern),
   /** Who or what asked: a person, an agent, an App or the platform. */
@@ -670,6 +688,11 @@ type CallFields<Output> = z.input<typeof callSchema> & {
    * run's call whose approval or grant went meanwhile, resource-calls.ts).
    */
   reauthorize?: () => Promise<void>;
+  /**
+   * Told what each request used as it ends, also one whose answer the call
+   * can't use: a call that fails answers nothing to read it from.
+   */
+  onUsed?: (used: Used) => void;
   /** Cancels the call when its caller goes away: a request under way is cut off. */
   signal?: AbortSignal;
   /**
@@ -748,7 +771,7 @@ export const usableAnswerTokens = (model: string): number | undefined => {
   return ref === undefined ? undefined : promisedAnswer(ref.catalog);
 };
 
-const noUsage: Usage = {
+export const noUsage: Usage = {
   input: 0,
   output: 0,
   cacheRead: 0,
@@ -799,17 +822,21 @@ const answerText = (answer: AssistantMessage): string =>
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("");
 
-const jsonFencePattern = /^```(?:json)?\s*(?<body>[\s\S]*?)\s*```$/u;
+/**
+ * What a model may put around the JSON it was asked for alone: a code fence,
+ * and words before it, where it worked the answer out first. The JSON starts
+ * at the first bracket of all, so a piece of one cut short never counts.
+ */
+const aroundJsonPattern = /^(?!")[^[{]*(?=[[{])|^```(?:json)?|```$/gu;
 
 /** The answer's JSON parsed with the schema, or why it doesn't fit. */
 const parseOutput = <Output>(
   text: string,
   schema: z.ZodType<Output>
 ): { ok: true; output: Output } | { ok: false; problem: string } => {
-  const trimmed = text.trim();
   let value: unknown;
   try {
-    value = JSON.parse(jsonFencePattern.exec(trimmed)?.groups?.body ?? trimmed);
+    value = JSON.parse(text.trim().replaceAll(aroundJsonPattern, ""));
   } catch {
     return { ok: false, problem: "it isn't JSON." };
   }
@@ -839,6 +866,37 @@ const estimatedCharsPerToken = 4;
 /** Tokens `chars` characters of text take, by the rule of thumb above: for sizing a request before it is sent. */
 export const estimatedTokens = (chars: number): number =>
   Math.ceil(chars / estimatedCharsPerToken);
+
+/** Tokens taken for one picture: half the most any provider counts for one, as a hold doubles its estimate (`heldFor`). */
+const pictureTokens = 18_000;
+
+/**
+ * What `context`'s pictures weigh in a request's body beyond what their
+ * tokens are worth, if `model` is sent them (pi leaves them out for one
+ * that takes none): their tokens go by their pixels, not by their bytes.
+ * Less than 0 for pictures that weigh little.
+ */
+const pictureExcess = (
+  model: Model<Api>,
+  { messages }: TranscriptContext
+): number => {
+  let excess = 0;
+  for (const { content } of model.input.includes("image") ? messages : []) {
+    for (const block of typeof content === "string" ? [] : content) {
+      if (block.type === "image") {
+        excess += block.data.length - pictureTokens * estimatedCharsPerToken;
+      }
+    }
+  }
+  return excess;
+};
+
+/** What `usage` on Grasp's AI goes on holding by, when the provider's count of it isn't whole (`unseenNanosOf`). */
+const unseenOf = (
+  ref: ModelRef,
+  { sentAt, answerCap }: Pick<GatewayResponse, "sentAt" | "answerCap">,
+  usage: Usage
+): number => unseenNanosOf(ref, usage, { ms: Date.now() - sentAt, answerCap });
 
 /** The answer as far as it came: its text, reasoning and tool calls. */
 const receivedChars = ({ content }: AssistantMessage): number => {
@@ -927,6 +985,8 @@ interface Request extends Route {
   waitsUntil: number;
   system: string | undefined;
   messages: Message[];
+  /** Told what each request used (`ModelCall.onUsed`). */
+  onUsed: ((used: Used) => void) | undefined;
   /** Whether the call asks one thing once (`input`), so its question isn't cached. */
   asksOnce: boolean;
 }
@@ -951,8 +1011,14 @@ interface GatewayResponse {
   counted?: ProviderTokens | undefined;
   status: number | undefined;
   logId: string | undefined;
-  /** Characters of the request's body as sent; 0 before it was. */
-  sentChars: number;
+  /** When the last provider request was sent. */
+  sentAt: number;
+  /**
+   * The request's body as sent in bytes, as a script other than Latin takes
+   * more tokens a character, less its pictures' excess (`pictureExcess`);
+   * 0 before it was.
+   */
+  sentSize: number;
   /** What the log keeps of a response that refused the request. */
   refusal: ProviderRefusal | undefined;
   /** Each provider request sent, retries included, in order (`RequestFate`). */
@@ -1323,11 +1389,13 @@ const open = async (
     asksOnce: boolean;
   }
 ) => {
-  const { endpoint, call } = route;
+  const { endpoint, call, ref } = route;
+  const excess = pictureExcess(endpoint.model, context);
   const response: GatewayResponse = {
     status: undefined,
     logId: undefined,
-    sentChars: 0,
+    sentAt: 0,
+    sentSize: 0,
     refusal: undefined,
     requests: [],
     answering: undefined,
@@ -1359,7 +1427,16 @@ const open = async (
     const { id, reservation } = await reserveDispatch(route, response);
     const unanswered = async (refused: boolean, logId?: string) => {
       if (reservation) {
-        await endUnanswered(route.env, reservation, refused, logId);
+        const held = refused
+          ? 0
+          : heldFor(
+              reservation,
+              unseenOf(ref, response, {
+                ...noUsage,
+                input: estimatedTokens(response.sentSize),
+              })
+            );
+        await endUnanswered(route.env, reservation, held, logId);
       }
     };
     let callerAsked = false;
@@ -1381,7 +1458,11 @@ const open = async (
       await unanswered(true);
       throw error;
     }
-    response.sentChars = typeof init?.body === "string" ? init.body.length : 0;
+    response.sentAt = Date.now();
+    response.sentSize =
+      typeof init?.body === "string"
+        ? Math.max(0, new TextEncoder().encode(init.body).length - excess)
+        : 0;
     // Unknown until an answer's status says otherwise.
     const request = response.requests.push("maybe_billed") - 1;
     let answered;
@@ -1478,7 +1559,9 @@ const open = async (
   const countedBy = usageCounter(route.ref);
   let basePayload: ((payload: unknown) => unknown) | undefined;
   if (model.api === "anthropic-messages") {
-    basePayload = asksOnce ? withQuestionUncached : withSharedPrefixCached;
+    basePayload = asksOnce
+      ? withQuestionUncached
+      : (payload) => withQuestionCached(withSharedPrefixCached(payload));
   } else if (cap === "none") {
     basePayload = withoutAnswerCap;
   }
@@ -1583,6 +1666,17 @@ export const modelFailureOf = (
     code: namedFailure.exec(errorMessage ?? "")?.groups?.code,
   }) ?? "model.failed";
 
+/** What a request failed with that its provider (a 4xx) or a permission refused. */
+const refusedFailure = /\((?:4\d\d\b|permission\.)/u;
+
+/**
+ * Whether what failed an answer with `errorMessage` passes by itself: its
+ * provider down, limiting or slow, never a request that was refused.
+ */
+export const failurePasses = (errorMessage: string | undefined): boolean =>
+  passes(modelFailureOf(errorMessage)) &&
+  !refusedFailure.test(errorMessage ?? "");
+
 /**
  * The provider's own stop reasons (pi's `rawStopReason`) that say the
  * model declined to answer: Anthropic's `refusal` and its safety filter's
@@ -1644,6 +1738,8 @@ interface Used {
   cost: number;
   /** Whether any of it is an estimate, not the provider's count. */
   estimated: boolean;
+  /** For an estimate on Grasp's AI, what its hold goes by (`unseenNanosOf`). */
+  unseenNanos: number;
 }
 
 const countOf = (value: unknown): number => (isCount(value) ? value : 0);
@@ -1694,7 +1790,7 @@ const usedBy = ({ ref }: Pick<Route, "ref">, sent: Sent): Used => {
       : uncounted);
   // The estimate is of the prompt's own tokens, never the cache's.
   const input =
-    estimating && !promptCounted ? estimatedTokens(sent.sentChars) : 0;
+    estimating && !promptCounted ? estimatedTokens(sent.sentSize) : 0;
   const output = estimating
     ? Math.max(0, estimatedTokens(receivedChars(answer)) - usage.output)
     : 0;
@@ -1710,11 +1806,12 @@ const usedBy = ({ ref }: Pick<Route, "ref">, sent: Sent): Used => {
     outputTokens: used.output,
     cost: costOf(ref, used),
     estimated: uncounted || input + output > 0,
+    unseenNanos: unseenOf(ref, sent, used),
   };
 };
 
 /** What the audit log records of one request. */
-interface Recorded extends Used {
+interface Recorded extends Omit<Used, "unseenNanos"> {
   logId: string | undefined;
   attempt: number;
   outcome: Outcome;
@@ -1982,6 +2079,7 @@ const record = async (
             ? {
                 settlement: {
                   reservation: sent.reservation,
+                  unseenNanos: used.unseenNanos,
                   ...(logId === undefined ? {} : { providerRequestId: logId }),
                   cacheWriteHourTokens:
                     countsOf(sent.answer.usage).cacheWrite1h ?? 0,
@@ -2904,6 +3002,7 @@ const answerCall = async <Output>(
     usage.cacheRead += used.cacheReadTokens;
     usage.cacheWrite += used.cacheWriteTokens;
     cost += used.cost;
+    request.onUsed?.(used);
     const text = answerText(answer);
     const truncated = answer.stopReason === "length";
 
@@ -3019,6 +3118,7 @@ const callModel = async <Output>(
     askAgain,
     beforeSend,
     reauthorize,
+    onUsed,
     signal,
     providerRetries = true,
     ...fields
@@ -3047,6 +3147,7 @@ const callModel = async <Output>(
             ? call.system
             : structuredSystem(call.system, schema),
         messages: toMessages(call, route.endpoint.model),
+        onUsed,
         asksOnce: call.input !== undefined,
       },
       schema,
@@ -3918,16 +4019,16 @@ const recordSpeech = async (
 
 // Listening: a transcription model writes down what someone says
 // (voice-models.ts), live over the provider's realtime socket
-// (transcription.ts), or from a recording (onboarding/hear.ts). The rules
+// (transcription.ts). The rules
 // judge it before anything is sent, and the audit log records it once it
 // ended, with the seconds heard and what they cost (model-usage.ts), never
 // anything heard. The caller reaches the provider only through what its
-// admission hands it (`Listening.send`, `Listening.socket`), each through
+// admission hands it (`Listening.socket`), through
 // connect with Grasp's key, and is held to the seconds admitted. The
 // provider's own limit on sockets at once, the relay's per link, and the
 // router's per address bound how many are open.
 
-/** The most seconds one listening may hear: above any socket's or recording's. */
+/** The most seconds one listening may hear: above any socket's. */
 const maxListeningSeconds = 60 * 60;
 
 /** The longest one listening may stay open. */
@@ -3958,24 +4059,14 @@ export type ListeningOutcome = "answered" | "failed" | "cancelled";
 
 /** A listening the gateway admitted: the way to the provider, and how it is recorded. */
 export interface Listening {
-  /** The model as its provider's API names it, such as `gpt-4o-transcribe`. */
+  /** The model as its provider's API names it, such as `voxtral-mini-transcribe-realtime-3`. */
   modelId: string;
-  /**
-   * Sends one request of it to `path` at the provider (a recording to
-   * write down), through connect with Grasp's key, until it may no longer
-   * be open. Throws when no answer came.
-   */
-  send: (
-    path: string,
-    init: { headers: Record<string, string>; body: BodyInit },
-    signal?: AbortSignal
-  ) => Promise<Response>;
   /**
    * Opens its realtime socket to `pathAndQuery` at the provider, through
    * connect, which relays it with Grasp's key until it may no longer be
    * open. Throws when it won't open.
    */
-  socket: (pathAndQuery: string, signal?: AbortSignal) => Promise<WebSocket>;
+  socket: (pathAndQuery: string) => Promise<WebSocket>;
   /** The seconds admitted: the most it may hear. */
   seconds: number;
   /**
@@ -4073,18 +4164,14 @@ const listenThrough = async (
   // One provider request a listening, whatever its length.
   const id = crypto.randomUUID();
   const endsAt = Date.now() + call.openMs;
-  const sentBy = (stop: AbortSignal | undefined) => ({
-    providerRequest: id,
-    endsAt,
-    ...(stop === undefined ? {} : { signal: stop }),
-  });
   let ended = false;
   return {
     modelId: ref.id,
-    send: async (path, init, stop) =>
-      await connectRequest(env, target, path, init, sentBy(stop)),
-    socket: async (pathAndQuery, stop) =>
-      await connectSocket(env, target, pathAndQuery, sentBy(stop)),
+    socket: async (pathAndQuery) =>
+      await connectSocket(env, target, pathAndQuery, {
+        providerRequest: id,
+        endsAt,
+      }),
     seconds: call.seconds,
     heard: async (heard, outcome) => {
       if (ended) {

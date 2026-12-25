@@ -910,7 +910,11 @@ export const offAddress = async (
   const rows = await drizzle(db)
     .select({ id: connectors.id, url: connectors.url })
     .from(connectors)
-    .where(inArray(connectors.id, ofRelease));
+    // One list: D1 binds at most 100 to a statement, and the release has
+    // more built-ins than that.
+    .where(
+      sql`${connectors.id} IN (SELECT value FROM json_each(${JSON.stringify(ofRelease)}))`
+    );
   return new Set(rows.filter((row) => !atItsAddress(row)).map(({ id }) => id));
 };
 

@@ -444,8 +444,8 @@ export const coreProject = (
                 SLACK_BOT_TOKEN: slackApp.botToken,
                 // Grasp's own keys at OpenAI, Anthropic, Mistral and
                 // ElevenLabs for platform features, which the fakes there
-                // take once a test plans for them (OpenAI's transcription
-                // and Mistral's and ElevenLabs's speech answer unplanned).
+                // take once a test plans for them (Mistral's
+                // transcription and ElevenLabs's speech answer unplanned).
                 OPENAI_API_KEY: platformOpenAiKey,
                 ANTHROPIC_API_KEY: platformAnthropicKey,
                 MISTRAL_API_KEY: platformMistralKey,

@@ -3,12 +3,13 @@ import type { App } from "@grasp-os/shared/apps";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, asc, eq, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { revocationsOf, tellKept } from "./access-revocations.ts";
-import { appColumns, appFor, toApp } from "./apps.ts";
+import { stillBuiltBy } from "./app-access.ts";
+import { appColumns, appFor, stillBuiltApp, toApp } from "./apps.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -49,9 +50,11 @@ import {
 //   start reads the App again once its row is written (`startRun`). A
 //   restore waits for the stops still settling (`cancelledBeforeRestore`),
 //   and its write lands only with none settling (`app.stops_pending`).
-// - A change by someone who lost their role: the role is read for the
-//   call, and the write only applies to the archive read (`app.conflict`
-//   otherwise). Each is audited with the change itself.
+// - A change by someone who lost their role or share: the write itself
+//   holds that they still build the App (`stillBuiltBy`), and refuses them
+//   as any call of theirs then would be. It also applies only to the
+//   archive read (`app.conflict` otherwise). Each is audited with the
+//   change itself.
 
 /** When App `app` was archived, in ms; null while it isn't. */
 const archivedAtOf = async (env: Env, app: string): Promise<number | null> => {
@@ -198,7 +201,7 @@ export const setArchived = async (
           eq(apps.id, found.id),
           sql`${apps.archivedAt} IS ${fence}`,
           // Removed meanwhile (app-removal.ts), it stays removed.
-          isNull(apps.removedAt),
+          stillBuiltBy(env, by, found.id),
           // A restore waits, where it lands, for a stop claimed since its
           // check (`cancelledBeforeRestore`), as a removal does.
           archived ? undefined : sql`NOT ${stopsUnsettledSql(found.id)}`
@@ -227,6 +230,7 @@ export const setArchived = async (
         ]),
   ]);
   if (changed === undefined) {
+    await stillBuiltApp(env, by, found.id);
     throw appErrors.create(
       !archived && (await stopsUnsettled(env, found.id))
         ? "app.stops_pending"

@@ -18,22 +18,41 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, asc, eq, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  max,
+  or,
+  sql,
+} from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { stillBuiltBy } from "./app-access.ts";
 import { formKeptMs } from "./app-webhook-queue.ts";
-import { appFor, editableApp } from "./apps.ts";
+import {
+  appFor,
+  editableApp,
+  stillBuiltApp,
+  stillEditableSql,
+} from "./apps.ts";
 import {
   auditedBatch,
   outboxedIfChanged,
   outboxedWhere,
 } from "./audit-outbox.ts";
+import { actingNow } from "./auth/identity.ts";
 import {
   appFormSubmissions,
   apps,
   appWebhookDeliveries,
   appWebhooks,
 } from "./db/core/schema.ts";
+import { queriesPerInvocationMax } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import {
@@ -99,6 +118,10 @@ import type { SessionCheck } from "./session-check.ts";
 //   its settings show, never lost unseen; a delivery settled, and a
 //   submission told, are forgotten after `formKeptMs`, once no repeat can
 //   come.
+// - One receiver holding up every other: webhooks take turns, a delivery
+//   each, `webhooksAtOnce` side by side; one that fails gets no more in
+//   that drain, and in the next it goes after the rest in every place
+//   but one.
 // - The App's data leaving before anyone said it may (exfiltration): a
 //   delivery carries IDs and the event only, until an admin approves the
 //   webhook's URL (`approveWebhook`, and only while still an admin as it
@@ -248,7 +271,8 @@ export const addWebhook = async (
         approvedAt: null,
         dropped: 0,
       },
-      sql`${count} < ${appWebhookLimits.perApp}`
+      sql`${count} < ${appWebhookLimits.perApp}
+          AND ${stillEditableSql(env, found.id, by)}`
     ).returning(),
     outboxedIfChanged(db, {
       actor: actorOf(by),
@@ -259,6 +283,8 @@ export const addWebhook = async (
   ]);
   const [row] = inserted;
   if (row === undefined) {
+    // Archived, or their role taken away, since it was read.
+    await editableApp(env, await actingNow(env, by), found.id);
     throw webhookErrors.create("webhook.full");
   }
   return { webhook: toWebhook(row), secret: await webhookSecretOf(env, id) };
@@ -334,11 +360,15 @@ export const removeWebhook = async (
     throw webhookErrors.create("webhook.not_found");
   }
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const builds = stillBuiltBy(env, by, found.id);
+  const [, removed] = await auditedBatch(env, db, [
     db
       .delete(appWebhookDeliveries)
-      .where(eq(appWebhookDeliveries.webhookId, row.id)),
-    db.delete(appWebhooks).where(eq(appWebhooks.id, row.id)),
+      .where(and(eq(appWebhookDeliveries.webhookId, row.id), builds)),
+    db
+      .delete(appWebhooks)
+      .where(and(eq(appWebhooks.id, row.id), builds))
+      .returning({ id: appWebhooks.id }),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: "app.webhook.removed",
@@ -346,6 +376,9 @@ export const removeWebhook = async (
       detail: { webhook: row.id, origin: originOf(row.url) },
     }),
   ]);
+  if (removed.length === 0) {
+    await stillBuiltApp(env, by, found.id);
+  }
 };
 
 /** The body of `delivery`, for `webhook`: IDs, and values only if approved. */
@@ -380,30 +413,55 @@ const payloadOf = (
   return payload;
 };
 
-/** Most deliveries one drain takes at a time. */
-const deliveriesPerRead = 25;
+/**
+ * How many deliveries one drain sends, at most: one takes three queries
+ * (claim, webhook, settle), so three tenths of those D1 runs for one
+ * invocation, which every task of the clock's shares.
+ */
+const deliveriesPerDrain = queriesPerInvocationMax / 10;
+
+/** How many webhooks a drain sends to at once, one delivery each. */
+const webhooksAtOnce = 5;
 
 /** How long a drain holds a delivery it sends before another may take it. */
 const deliveryLeaseMs = 60_000;
 
-/** The delivery `id`, claimed under a lease until `lease`, if it is due. */
-const claimed = async (
+/** That a delivery isn't settled, nor held or backing off now, as SQL. */
+const isDue = () =>
+  and(
+    isNull(appWebhookDeliveries.deliveredAt),
+    or(
+      isNull(appWebhookDeliveries.deliveryAt),
+      lte(appWebhookDeliveries.deliveryAt, new Date())
+    )
+  );
+
+/**
+ * Webhook `webhook`'s next due delivery, claimed under a lease until
+ * `lease`: the least tried, then the oldest, so one its receiver keeps
+ * refusing never holds up those it would take.
+ */
+const claimedNext = async (
   env: Env,
-  id: string,
-  now: number,
+  webhook: string,
   lease: number
 ): Promise<DeliveryRow | undefined> => {
-  const [row] = await drizzle(env.DB)
+  const db = drizzle(env.DB);
+  const [row] = await db
     .update(appWebhookDeliveries)
     .set({ deliveryAt: new Date(lease) })
     .where(
-      and(
-        eq(appWebhookDeliveries.id, id),
-        isNull(appWebhookDeliveries.deliveredAt),
-        or(
-          isNull(appWebhookDeliveries.deliveryAt),
-          lte(appWebhookDeliveries.deliveryAt, new Date(now))
-        )
+      eq(
+        appWebhookDeliveries.id,
+        db
+          .select({ id: appWebhookDeliveries.id })
+          .from(appWebhookDeliveries)
+          .where(and(eq(appWebhookDeliveries.webhookId, webhook), isDue()))
+          .orderBy(
+            asc(appWebhookDeliveries.attempts),
+            asc(appWebhookDeliveries.occurredAt)
+          )
+          .limit(1)
       )
     )
     .returning();
@@ -528,11 +586,91 @@ export interface WebhookDrainOptions {
 }
 
 /**
- * Sends the webhook deliveries that are due, oldest first, each held
- * under a lease while it is, until none are due or the budget is spent:
- * how many were delivered. One that fails is tried again later, backing
- * off; one connect refuses, or that failed `maxAttempts` times, is given
- * up, audited.
+ * Sends `delivery`, held under `lease`, and settles it: how it went, or
+ * undefined for one whose webhook or App is gone, which goes unsent. One
+ * that fails is tried again later, backing off; one connect refuses, or
+ * that failed `maxAttempts` times, is given up, audited.
+ */
+const deliver = async (
+  env: Env,
+  delivery: DeliveryRow,
+  lease: number,
+  maxAttempts: number
+): Promise<WebhookOutcome | undefined> => {
+  const db = drizzle(env.DB);
+  // Its webhook, while its App isn't removed.
+  const live = await db
+    .select({ webhook: appWebhooks })
+    .from(appWebhooks)
+    .innerJoin(apps, eq(apps.id, appWebhooks.appId))
+    .where(and(eq(appWebhooks.id, delivery.webhookId), isNull(apps.removedAt)))
+    .get();
+  if (live === undefined) {
+    await db
+      .delete(appWebhookDeliveries)
+      .where(eq(appWebhookDeliveries.id, delivery.id));
+    return undefined;
+  }
+  const attempts = delivery.attempts + 1;
+  let outcome: WebhookOutcome;
+  try {
+    outcome = await send(env, delivery, live.webhook);
+  } catch (error) {
+    log.warn("app.webhook.send_failed", errorFields(error));
+    outcome = { outcome: "failed", reason: "network" };
+  }
+  if (outcome.outcome === "delivered") {
+    await settle(env, delivery, lease, { outcome: "delivered", attempts });
+  } else if (outcome.outcome === "refused" || attempts >= maxAttempts) {
+    await settle(env, delivery, lease, {
+      outcome: `${outcome.outcome}:${outcome.reason}`,
+      attempts,
+    });
+  } else {
+    await db
+      .update(appWebhookDeliveries)
+      .set({
+        attempts,
+        deliveryAt: new Date(Date.now() + backoffMs(attempts)),
+      })
+      .where(stillHeld(delivery, lease));
+  }
+  return outcome;
+};
+
+/**
+ * The webhooks with a delivery due, those with a failed attempt waiting
+ * apart, each at random, so none is always the last.
+ */
+const webhooksDue = async (
+  env: Env
+): Promise<{ healthy: string[]; failing: string[] }> => {
+  const rows = await drizzle(env.DB)
+    .select({
+      webhook: appWebhookDeliveries.webhookId,
+      attempts: max(appWebhookDeliveries.attempts),
+    })
+    .from(appWebhookDeliveries)
+    .where(isNull(appWebhookDeliveries.deliveredAt))
+    .groupBy(appWebhookDeliveries.webhookId)
+    .having(sql`max(${isDue()})`)
+    .orderBy(sql`random()`);
+  const named = (which: typeof rows) => which.map(({ webhook }) => webhook);
+  return {
+    healthy: named(rows.filter(({ attempts }) => attempts === 0)),
+    failing: named(rows.filter(({ attempts }) => attempts !== 0)),
+  };
+};
+
+/**
+ * Sends the webhook deliveries that are due (`claimedNext`) until none
+ * are, the budget is spent or `deliveriesPerDrain` were taken: how many
+ * were delivered. Webhooks take turns in `webhooksAtOnce` places: one has
+ * a delivery sent, then waits for its next turn behind the others, or, if
+ * it failed, for the next drain. One place serves those that failed
+ * before first, the others only when nothing else waits: so receivers
+ * that are down take little of the healthy ones' time, and one that is
+ * back is found.
  */
 export const drainWebhookDeliveries = async (
   env: Env,
@@ -542,92 +680,40 @@ export const drainWebhookDeliveries = async (
   }: WebhookDrainOptions = {}
 ): Promise<number> => {
   const ends = Date.now() + budgetMs;
-  const db = drizzle(env.DB);
   await forgetSettled(env);
-  const tried = new Set<string>();
+  const { healthy, failing } = await webhooksDue(env);
+  let taken = 0;
   let delivered = 0;
-  while (Date.now() < ends) {
-    const now = Date.now();
-    // oxlint-disable-next-line no-await-in-loop -- one read after another
-    const due = await db
-      .select({ id: appWebhookDeliveries.id })
-      .from(appWebhookDeliveries)
-      .where(
-        and(
-          isNull(appWebhookDeliveries.deliveredAt),
-          or(
-            isNull(appWebhookDeliveries.deliveryAt),
-            lte(appWebhookDeliveries.deliveryAt, new Date(now))
-          )
-        )
-      )
-      .orderBy(asc(appWebhookDeliveries.occurredAt))
-      .limit(deliveriesPerRead);
-    const fresh = due.filter(({ id }) => !tried.has(id));
-    if (fresh.length === 0) {
-      break;
-    }
-    for (const { id } of fresh) {
-      tried.add(id);
-      if (Date.now() >= ends) {
-        break;
+  const takeTurns = async (first: string[], then: string[]): Promise<void> => {
+    while (Date.now() < ends && taken < deliveriesPerDrain) {
+      const webhook = first.shift() ?? then.shift();
+      if (webhook === undefined) {
+        return;
       }
+      taken += 1;
       const lease = Date.now() + deliveryLeaseMs;
-      // oxlint-disable-next-line no-await-in-loop -- one delivery at a time
-      const delivery = await claimed(env, id, Date.now(), lease);
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      const delivery = await claimedNext(env, webhook, lease);
       if (delivery === undefined) {
         continue;
       }
-      // Its webhook, while its App isn't removed.
-      // oxlint-disable-next-line no-await-in-loop -- one delivery at a time
-      const live = await db
-        .select({ webhook: appWebhooks })
-        .from(appWebhooks)
-        .innerJoin(apps, eq(apps.id, appWebhooks.appId))
-        .where(
-          and(eq(appWebhooks.id, delivery.webhookId), isNull(apps.removedAt))
-        )
-        .get();
-      if (live === undefined) {
-        // Its webhook or its App removed: it goes, unsent.
-        // oxlint-disable-next-line no-await-in-loop -- one delivery at a time
-        await db
-          .delete(appWebhookDeliveries)
-          .where(eq(appWebhookDeliveries.id, delivery.id));
-        continue;
-      }
-      const { webhook } = live;
-      const attempts = delivery.attempts + 1;
-      let outcome: WebhookOutcome;
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one delivery at a time
-        outcome = await send(env, delivery, webhook);
-      } catch (error) {
-        log.warn("app.webhook.send_failed", errorFields(error));
-        outcome = { outcome: "failed", reason: "network" };
-      }
-      if (outcome.outcome === "delivered") {
-        // oxlint-disable-next-line no-await-in-loop -- one delivery at a time
-        await settle(env, delivery, lease, { outcome: "delivered", attempts });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const outcome = await deliver(env, delivery, lease, maxAttempts);
+      if (outcome?.outcome === "delivered") {
         delivered += 1;
-      } else if (outcome.outcome === "refused" || attempts >= maxAttempts) {
-        // oxlint-disable-next-line no-await-in-loop -- one delivery at a time
-        await settle(env, delivery, lease, {
-          outcome: `${outcome.outcome}:${outcome.reason}`,
-          attempts,
-        });
-      } else {
-        // oxlint-disable-next-line no-await-in-loop -- one delivery at a time
-        await db
-          .update(appWebhookDeliveries)
-          .set({
-            attempts,
-            deliveryAt: new Date(Date.now() + backoffMs(attempts)),
-          })
-          .where(stillHeld(delivery, lease));
+      }
+      if (outcome === undefined || outcome.outcome === "delivered") {
+        healthy.push(webhook);
       }
     }
-  }
+  };
+  await Promise.all(
+    Array.from({ length: webhooksAtOnce }, async (_, place) => {
+      await (place === 0
+        ? takeTurns(failing, healthy)
+        : takeTurns(healthy, failing));
+    })
+  );
   return delivered;
 };
 

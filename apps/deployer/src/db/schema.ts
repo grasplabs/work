@@ -232,9 +232,9 @@ export const clients = sqliteTable(
     createdBy: text("created_by"),
     /**
      * How its people sign in, as staff gave it when provisioning: JSON
-     * (`clientSignInSchema`, @grasp-os/shared's deployer/sign-in.ts), the
-     * client's own Entra tenant and/or Google Workspace, its email domains and
-     * first admins. Every deploy makes core's `SIGN_IN` from it; null for a
+     * (`clientSignInSchema`, @grasp-os/shared/deployer/sign-in), the client's own
+     * Entra tenant and/or Google Workspace, its email domains and first
+     * admins. Every deploy makes core's `SIGN_IN` from it; null for a
      * client without one, whose core gets no `SIGN_IN`.
      */
     signIn: text("sign_in"),

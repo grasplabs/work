@@ -43,7 +43,11 @@ export type {
 
 // Sources and their readers
 export type { Reach, SkillsReach, SourceReaders } from "./readers.ts";
-export { sourceKeyOf, versionRefSchema } from "./source-keys.ts";
+export {
+  sourceKeyOf,
+  sourceRefSchema,
+  versionRefSchema,
+} from "./source-keys.ts";
 export type {
   PinnedVersionRef,
   ProducerKind,
@@ -108,6 +112,7 @@ export {
   recallOwnedAs,
   recallPassagesAs,
   recalledTokens,
+  meaningOf,
 } from "./recall.ts";
 export {
   coversBrainReads,

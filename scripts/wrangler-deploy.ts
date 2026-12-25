@@ -35,6 +35,7 @@ import {
   stageNamed,
 } from "@grasp-os/shared/names";
 
+import { field } from "./jsonc.ts";
 import { optionalSecrets } from "./optional-secrets.ts";
 import { filledConfig } from "./wrangler-deploy-config.ts";
 
@@ -66,12 +67,6 @@ const required = (name: string): string => {
   }
   return value;
 };
-
-/** `value[key]` when value is an object, else undefined. */
-const field = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null
-    ? Reflect.get(value, key)
-    : undefined;
 
 const isList = (value: unknown): value is unknown[] => Array.isArray(value);
 

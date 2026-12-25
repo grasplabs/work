@@ -1,5 +1,10 @@
 import { entityIdSchema, memoryIdSchema } from "@grasp-os/brain/contract";
-import type { Pack, PackItem, PackMemory } from "@grasp-os/brain/contract";
+import type {
+  Pack,
+  PackItem,
+  PackMemory,
+  RecallRequest,
+} from "@grasp-os/brain/contract";
 import { brainCatalog } from "@grasp-os/runtime/brain";
 import { z } from "zod";
 
@@ -15,6 +20,8 @@ export const questionSchema = brainCatalog.recall.input.shape.question;
  */
 export interface Recall {
   question: string;
+  /** Its vector, where another search of the same question asks for it too (`meaningOf`). */
+  meaning?: Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">>;
   budget: { tokens: number };
   /** Limit the search to memories, leaving the full budget for them. */
   only?: "memories";
