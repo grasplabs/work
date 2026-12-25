@@ -10,11 +10,7 @@ import type {
   OrganizationApi,
   OrganizationChanges,
 } from "@grasp-os/shared/organization";
-import {
-  requireAdmin,
-  requireBuilder,
-  roleErrors,
-} from "@grasp-os/shared/roles";
+import { requireAdmin, requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { defaultTimeZone } from "@grasp-os/shared/workflows";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
@@ -22,12 +18,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { companyNameIn } from "./company-name.ts";
 import { organizations, teams } from "./db/core/schema.ts";
 import { mailInbox } from "./mail.ts";
-import { stillAdmin } from "./organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import {
   removeOrganizationLogo,
   setOrganizationLogo,
@@ -125,7 +121,7 @@ const updateOrganization = async (
   requireAdmin(by);
   const { name, timeZone } = parseChanges(changes);
   const db = drizzle(env.DB);
-  const admin = activeMember(env, by.userId, ["admin"]);
+  const admin = stillAdminSql(env, by);
   const ofOrganization = eq(organizations.id, organizationId);
   const target = { type: "organization", id: organizationId };
   const renames =
@@ -175,8 +171,8 @@ const updateOrganization = async (
   );
   // Nothing changed: it already was so, or the admin stopped being one
   // since their session was checked.
-  if (!(changed || (await stillAdmin(env, by.userId)))) {
-    throw roleErrors.create("role.forbidden");
+  if (!changed) {
+    await requireStillAdmin(env, by);
   }
   return await readOrganization(env);
 };

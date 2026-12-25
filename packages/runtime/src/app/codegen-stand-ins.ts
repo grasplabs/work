@@ -9,20 +9,6 @@ import { banner } from "./codegen-render.ts";
  */
 const symbolicTree = "symbolic()";
 
-/**
- * The modules inspection loads in place of `@server/_generated/api` and
- * `@server/_generated/internal` before the App's references exist: the
- * registration is what says which paths there are, so its code
- * gets symbolic references, which grant nothing and resolve only against
- * that registration. Sealing then generates the real modules and builds
- * the code again with them; nothing symbolic survives into a release.
- *
- * Typed `any`, they also stand in for the real modules in a draft's type
- * check while its server code doesn't register (core's draft-check-builds.ts):
- * what imports them is checked for everything else, and the one reason
- * the server code doesn't register is the one error, never one per file
- * that names a reference.
- */
 /** The SDK's type the stand-in trees name, imported as a type. */
 const standInImport =
   'import type { FunctionReference } from "@grasp-os/sdk/app";\n';
@@ -38,6 +24,20 @@ const standInTree = `
 type StandIn = FunctionReference<any, any, any, any, any> & { readonly [name: string]: StandIn };
 `;
 
+/**
+ * The modules inspection loads in place of `@server/_generated/api` and
+ * `@server/_generated/internal` before the App's references exist: the
+ * registration is what says which paths there are, so its code
+ * gets symbolic references, which grant nothing and resolve only against
+ * that registration. Sealing then generates the real modules and builds
+ * the code again with them; nothing symbolic survives into a release.
+ *
+ * Typed `any`, they also stand in for the real modules in a draft's type
+ * check while its server code doesn't register (core's draft-check-builds.ts):
+ * what imports them is checked for everything else, and the one reason
+ * the server code doesn't register is the one error, never one per file
+ * that names a reference.
+ */
 export const symbolicModules = (): Record<string, string> => {
   const prelude = `${banner}const symbolic = () => {
   const nodes = new Map<string, object>();

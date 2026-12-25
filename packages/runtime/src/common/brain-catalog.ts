@@ -26,7 +26,7 @@ import {
 } from "./brain-operations.ts";
 
 export * from "./brain-operations.ts";
-export type { BrainInput, BrainOutput } from "./brain-recall.ts";
+export type { BrainInput, BrainOutput } from "./brain-types.ts";
 
 // Only the host resolves the catalog's schemas. The SDK imports the
 // resulting types alone. Code never supplies a reader, a writer, groups,
