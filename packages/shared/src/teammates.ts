@@ -254,6 +254,13 @@ export const teammateInputs = {
   eraseContact: key.extend({ address: email }),
   playbook: key.extend(page.shape),
   savePlaybook: key.extend({ version: generation, body: playbook }),
+  // The line as its owner was shown it, so that a yes is to that one.
+  learn: key.extend({
+    draftId,
+    rule: teammateText(200),
+    replaces: teammateText(20_000).nullable(),
+    keep: z.boolean(),
+  }),
   assign: key.extend({
     to: email,
     subject,
@@ -345,6 +352,8 @@ export type Profile = Public &
       outsideMail: Setup["outsideMail"];
     } | null;
   };
+/** A line a teammate would add to its playbook, from how its replies were corrected. */
+export type Lesson = Pick<Input<"learn">, "rule" | "replaces">;
 export interface Slot {
   start: string;
   end: string;
@@ -353,7 +362,7 @@ export interface Slot {
 export interface Preview {
   name: string | null;
   index: number;
-  kind: "passage" | "memory" | "reference" | "skill";
+  kind: "passage" | "memory" | "reference" | "found" | "skill";
   excerpt: string;
   cited: boolean;
 }
@@ -362,13 +371,15 @@ export interface Preview {
  * changed: what it was written from says something else now.
  * withdrawn: whoever asks may not read what it was written from now, so its
  * text isn't shown to them. erased: that is gone for good, or its owner is,
- * and the text went with it.
+ * and the text went with it. lookup: what the company's skill has looked up
+ * for it wasn't answered.
  */
 export type Reason =
   | "changed"
   | "withdrawn"
   | "erased"
   | "availability"
+  | "lookup"
   | "conflict"
   | "missing"
   | "outside"
@@ -585,6 +596,8 @@ export interface TeammatesApi {
     input: Input<"playbook">
   ) => Promise<List<{ version: number; body: string; createdAt: string }>>;
   savePlaybook: (input: Input<"savePlaybook">) => Promise<{ version: number }>;
+  /** The owner's answer to a line the teammate asks about, or taking back the one they kept. */
+  learn: (input: Input<"learn">) => Promise<void>;
   assign: (
     input: Input<"assign">
   ) => Promise<Receipt & { draftId: string | null; existing: boolean }>;
@@ -607,6 +620,8 @@ export interface TeammatesApi {
     }> & {
       /** Some are left out: whether the person may see them couldn't be checked just now. */
       unread?: true;
+      /** What the teammate asks its owner: whether to always do so. */
+      lesson?: Lesson & { draftId: string };
     }
   >;
   draft: (input: Input<"draft">) => Promise<Card>;

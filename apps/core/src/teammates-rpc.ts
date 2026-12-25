@@ -273,6 +273,9 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           files: [],
           sample: true,
           ...(asOf === undefined ? {} : { asOf }),
+          reviewers: [],
+          // A trial (on a sample or a person's own mail) looks nothing up in apps.
+          lookUp: null,
           bookVersion: 0,
           suggestTimes: setup.starter === "demos",
           check,
@@ -415,6 +418,11 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       input,
       async (desk, by, key) => await desk.savePlaybook(by, key)
     );
+  }
+  async learn(input: Input<"learn">): ReturnType<TeammatesApi["learn"]> {
+    await this.#ask(teammateInputs.learn, input, async (desk, by, key) => {
+      await desk.learn(by, key);
+    });
   }
   async draft(input: Input<"draft">): ReturnType<TeammatesApi["draft"]> {
     return await this.#ask(
