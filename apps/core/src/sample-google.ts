@@ -371,5 +371,9 @@ export const googleAnswers: SampleAnswersOf<"google-workspace"> = {
       return detailOf(namedIn(meetings, eventId), owner);
     },
   },
-  "google-workspace.calendar.calendars.primary.events@1": { list: eventsIn },
+  "google-workspace.calendar.calendars.primary.events@1": {
+    list: eventsIn,
+    get: ({ eventId }, { meetings, owner }) =>
+      detailOf(namedIn(meetings, eventId), owner),
+  },
 };

@@ -10,14 +10,20 @@ import type {
   SourceErasure,
 } from "@grasp-os/brain/contract";
 import { oversizedChatQuestion } from "@grasp-os/brain/skills";
-import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
+import {
+  actorOf,
+  auditOutboxTakeMax,
+  createAuditEvent,
+} from "@grasp-os/shared/audit";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId } from "@grasp-os/shared/ids";
+import type { ChatAbout } from "@grasp-os/shared/subject";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
@@ -50,7 +56,16 @@ import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { Workspace } from "../src/workspace.ts";
-import { askIn, codeStep, model, says, storedInChat } from "./agent-chat.ts";
+import {
+  askIn,
+  codeStep,
+  model,
+  returnedOf,
+  says,
+  storedInChat,
+  toolResults,
+  toolStep,
+} from "./agent-chat.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { parkedWithKeys } from "./brain-worked.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
@@ -61,6 +76,7 @@ import type { ProviderReply } from "./model-provider.ts";
 import { refusingNotes } from "./refused-notes.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
+import { setup } from "./teammate-review.ts";
 import { conversationTurn } from "./teams-door.ts";
 
 // A person's chat turns in the new Brain (GRA-1805), through the real
@@ -510,6 +526,17 @@ const chatter = async (...replies: ProviderReply[]) => {
   return { person, stub, chatId, ask };
 };
 
+/** The passages a recall told the model, with whom each was asked of. */
+const askedSchema = z.object({
+  evidence: z.array(
+    z.object({ text: z.string(), askedOf: z.string().optional() })
+  ),
+});
+
+/** That the recall before a question and the search alike name `soul` for the one asked of a Soul, and nobody for the other. */
+const bothName = (soul: string) =>
+  Array.from({ length: 2 }, () => [[soul], ["nobody named"]]);
+
 describe("a person's chat turn", () => {
   it("is kept in their own store alone: recalled by them in their own chat, by nobody else, and never from the shared store", async () => {
     const marker = word();
@@ -544,6 +571,102 @@ describe("a person's chat turn", () => {
 
   // An answer can quote anything its prompt held, so none is kept
   // (GRA-1855 brings answers back); nor is the event any of the words.
+  it("tells whom it was asked of wherever it is recalled: a Soul by the name it has now, one that is gone as out of reach, and Stephen by naming none", async () => {
+    const marker = word();
+    const person = await signedInApi(idp, "user");
+    const { teammates } = person.api;
+    const stub = workspace(env, personalWorkspaceId(person.userId));
+    const soul = async (name: string) =>
+      await teammates.create({ ...setup, name, key: crypto.randomUUID() });
+    const walker = await soul("Walker");
+    const scout = await soul("Scout");
+    /** Asks `text` in a new chat, with Soul `teammateId` where given, answered by `replies`. */
+    const asked = async (
+      text: string,
+      replies: ProviderReply[],
+      teammateId?: string
+    ) => {
+      await fakeProvider(...replies);
+      const id = crypto.randomUUID();
+      const about: ChatAbout | undefined =
+        teammateId === undefined
+          ? undefined
+          : { kind: "teammate", id: teammateId };
+      await stub.startChat(id, person.userId, {
+        key: crypto.randomUUID(),
+        title: "Questions",
+        about,
+        by: actorOf({ userId: person.userId, staff: false }),
+      });
+      await askIn(stub, id, { text, model, about });
+      return id;
+    };
+    /** Whom each question kept was asked of, as Scout's recall and its own search tell its model. */
+    const told = async () => {
+      const id = await asked(
+        `Which depot is ${marker}? Tell me what the notes say.`,
+        [
+          toolStep("searchBrain", { question: `depot ${marker}` }),
+          says("Read."),
+        ],
+        scout.teammateId
+      );
+      const results = [
+        ...(await toolResults(stub, id, { recalls: true })),
+        ...(await toolResults(stub, id)),
+      ];
+      return results.map(({ text }) => {
+        const { evidence } = askedSchema.parse(returnedOf(text));
+        return ["Count", "Open"].map((question) =>
+          evidence.flatMap((passage) =>
+            passage.text.startsWith(question)
+              ? [passage.askedOf ?? "nobody named"]
+              : []
+          )
+        );
+      });
+    };
+    await asked(
+      `Count depot ${marker} every weekday.`,
+      [says("Noted.")],
+      walker.teammateId
+    );
+    await asked(`Open depot ${marker} on Monday.`, [says("Noted.")]);
+    await vi.waitFor(
+      async () => {
+        await handOverNow();
+        await expect(recalled(person.userId, marker)).resolves.toHaveLength(2);
+      },
+      { timeout: 15_000, interval: 200 }
+    );
+
+    const named = await told();
+    const renamed = await teammates.update({
+      teammateId: walker.teammateId,
+      generation: walker.generation,
+      profile: {
+        name: "Wendy",
+        role: setup.role,
+        hue: setup.hue,
+        shape: setup.shape,
+        variant: setup.variant,
+        outsideMail: setup.outsideMail,
+      },
+    });
+    const after = await told();
+    await teammates.erase({
+      teammateId: walker.teammateId,
+      generation: renamed.generation,
+    });
+    const gone = await told();
+
+    expect({ named, after, gone }).toStrictEqual({
+      named: bothName("Walker"),
+      after: bothName("Wendy"),
+      gone: bothName("a Soul they can't reach now"),
+    });
+  }, 60_000);
+
   it("holds what was asked, never what was answered, and its event holds neither", async () => {
     const marker = word();
     const answered = word();
@@ -1649,4 +1772,120 @@ describe("a turn delivered again", () => {
       left: await outboxLeft(stub),
     }).toStrictEqual({ held: 1, noted: [first], gaps: 0, left: 0 });
   });
+});
+
+/** A person with a Soul each of their own and a colleague's, and one question asked of each kept. */
+const scene = async (ownName: string, theirName: string) => {
+  const marker = word();
+  const person = await signedInApi(idp, "user");
+  const colleague = await signedInApi(idp, "user");
+  const stub = workspace(env, personalWorkspaceId(person.userId));
+  const own = await person.api.teammates.create({
+    ...setup,
+    name: ownName,
+    key: crypto.randomUUID(),
+  });
+  const theirs = await colleague.api.teammates.create({
+    ...setup,
+    name: theirName,
+    key: crypto.randomUUID(),
+  });
+  const asked = async (
+    text: string,
+    replies: ProviderReply[],
+    teammateId?: string
+  ) => {
+    await fakeProvider(...replies);
+    const id = crypto.randomUUID();
+    const about: ChatAbout | undefined =
+      teammateId === undefined
+        ? undefined
+        : { kind: "teammate", id: teammateId };
+    await stub.startChat(id, person.userId, {
+      key: crypto.randomUUID(),
+      title: "Questions",
+      about,
+      by: actorOf({ userId: person.userId, staff: false }),
+    });
+    await askIn(stub, id, { text, model, about });
+    return { id };
+  };
+  await asked(
+    `Count depot ${marker} every weekday.`,
+    [says("Noted.")],
+    own.teammateId
+  );
+  await asked(
+    `Open depot ${marker} on Monday.`,
+    [says("Noted.")],
+    theirs.teammateId
+  );
+  await vi.waitFor(
+    async () => {
+      await handOverNow();
+      await expect(recalled(person.userId, marker)).resolves.toHaveLength(2);
+    },
+    { timeout: 15_000, interval: 200 }
+  );
+  /** The recall and the model's own search in a new chat with `teammateId`. */
+  const look = async (teammateId?: string) => {
+    const { id } = await asked(
+      `Which depot is ${marker}? Tell me what the notes say.`,
+      [toolStep("searchBrain", { question: `depot ${marker}` }), says("Read.")],
+      teammateId
+    );
+    const recall = await toolResults(stub, id, { recalls: true });
+    const search = await toolResults(stub, id);
+    return {
+      recall: recall.map(({ text }) => text),
+      search: search.map(({ text }) => text),
+    };
+  };
+  return { own, theirs, look };
+};
+const askedOfs = (text: string | undefined) =>
+  askedSchema
+    .parse(returnedOf(text))
+    .evidence.map(
+      (passage) => `${passage.text.slice(0, 5)}: ${passage.askedOf ?? "-"}`
+    )
+    .toSorted();
+
+describe("whom a recalled question was asked of", () => {
+  it('says "you" for what was asked of the Soul itself, where another has its name', async () => {
+    const { theirs, look } = await scene("Walker", "Walker");
+    const { recall, search } = await look(theirs.teammateId);
+    expect([askedOfs(recall[0]), askedOfs(search[0])]).toStrictEqual(
+      Array.from({ length: 2 }, () => ["Count: Walker", "Open : you"])
+    );
+  }, 60_000);
+
+  it.for([
+    {
+      how: "fails",
+      teammatesOf: async () => await Promise.reject(new Error("Unavailable")),
+    },
+    {
+      how: "never answers",
+      teammatesOf: async () => await Promise.withResolvers<never>().promise,
+    },
+  ])(
+    "keeps the evidence, and says nobody knows whom it was asked of, when the lookup of names $how",
+    { timeout: 60_000 },
+    async ({ teammatesOf }) => {
+      const { own, look } = await scene("Walker", "Scout");
+      const real: unknown = Reflect.get(Workspace.prototype, "teammatesOf");
+      Reflect.set(Workspace.prototype, "teammatesOf", teammatesOf);
+      onTestFinished(() => {
+        Reflect.set(Workspace.prototype, "teammatesOf", real);
+      });
+      const { recall, search } = await look(own.teammateId);
+      expect([askedOfs(recall[0]), askedOfs(search[0])]).toStrictEqual(
+        Array.from({ length: 2 }, () => [
+          "Count: not known now",
+          "Open : not known now",
+        ])
+      );
+    }
+  );
 });

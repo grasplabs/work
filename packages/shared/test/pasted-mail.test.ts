@@ -1,0 +1,311 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  addressIn,
+  hasWords,
+  holdsMail,
+  pastedIn,
+  subjectFrom,
+  withoutGaps,
+} from "../src/pasted-mail.ts";
+
+const english = (subject: string, asks: string) =>
+  `From: Noa Smit <noa@buyer.example>\nSubject: ${subject}\n\nHi,\n\n${asks}\n\nNoa`;
+const dutch = (subject: string, asks: string) =>
+  `Van: Noa Smit <noa@buyer.example>\nOnderwerp: ${subject}\n\nHoi,\n\n${asks}\n\nNoa`;
+
+describe("the address in a pasted message", () => {
+  it.each([
+    ["From: Noa <Noa@buyer.example>\n\nHi!", "noa@buyer.example"],
+    ["Please answer noa@buyer.example.", "noa@buyer.example"],
+    ["noa@buyer.example wrote; cc noa@buyer.example", "noa@buyer.example"],
+    [
+      "From: Noa <noa@buyer.example>\nTo: sales@acme.example\nCc: jo@buyer.example\n\nHi, or write eve@other.example",
+      "noa@buyer.example",
+    ],
+    [
+      'From: "sales@acme.example" <noa@buyer.example>\nTo: sales@acme.example',
+      "noa@buyer.example",
+    ],
+    ["From: noa@buyer.example, jo@buyer.example\n\nHi", undefined],
+    ["To: sales@acme.example\nCc: noa@buyer.example\n\nHi", undefined],
+    ["Write noa@buyer.example or jo@buyer.example", undefined],
+    ["Meet me @ noon", undefined],
+    [
+      "Can I move it?\n\nOn Mon, Jess <jess@old.example> wrote:\n> Hello",
+      undefined,
+    ],
+    [
+      "Kan dat?\n\nOp maandag 2 november 2026 schreef Jess de Vries\n<jess@old.example>:\nHallo",
+      undefined,
+    ],
+    [
+      "Yes please. noa@buyer.example\n\nFrom: Jess <jess@old.example>\nSent: Monday\nSubject: Old\n\nHello",
+      "noa@buyer.example",
+    ],
+    [
+      "FYI\n---------- Forwarded message ---------\nFrom: jess@old.example",
+      undefined,
+    ],
+    [
+      "Please move my account.\n\nFrom: Chris <chris@old.example>\n\nOld message",
+      undefined,
+    ],
+    ["Kan dat?\nVan: Chris <chris@old.example>\nHallo", undefined],
+    ["Kan dat?\n\nAan: chris@old.example\n\nHallo", undefined],
+    ["Thanks!\n> jess@old.example asked", undefined],
+    ["Noa <noa@buyer.example> wrote:\n> Can I move it?", "noa@buyer.example"],
+    ["You can reach me here:\nnoa@buyer.example", "noa@buyer.example"],
+    ["My address: noa@buyer.example\nBest,\nNoa", "noa@buyer.example"],
+    [
+      "Answer this one:\n\nFrom: Noa <noa@buyer.example>\nTo: sales@acme.example\nSubject: Desks\n\nHi!",
+      "noa@buyer.example",
+    ],
+    [
+      "Please answer my question.\n\nFrom: Jess <jess@old.example>\n\nOld message",
+      undefined,
+    ],
+  ])("of %j is the one its newest part has", (text, address) => {
+    expect(addressIn(text)).toBe(address);
+  });
+});
+
+describe("the address of whoever has it answered", () => {
+  const ours = ["Ann@acme.example", "sales@acme.example"];
+
+  it.each([
+    [
+      "From: ann@acme.example\nTo: noa@buyer.example\n\nAny news?",
+      "noa@buyer.example",
+    ],
+    ["To: sales@acme.example\nCc: noa@buyer.example\n\nHi", undefined],
+    ["Hi ann@acme.example, noa@buyer.example here", "noa@buyer.example"],
+    ["From: ann@acme.example\n\nHi!", undefined],
+    ["From: ann@acme.example\nTo: sales@acme.example\n\nHi!", undefined],
+    [
+      "From: Noa Smit\nTo: ann@acme.example\nSubject: Pricing\n\nHi Ann, lowest price?",
+      undefined,
+    ],
+    [
+      "From: Noa Smit\nTo: ben@acme.example\nSubject: Pricing\n\nHi Ben, lowest price?",
+      undefined,
+    ],
+    [
+      "To: ben@acme.example\nSubject: Pricing\n\nHi Ben, lowest price?",
+      undefined,
+    ],
+    [
+      "To: ann@acme.example,\n  ben@acme.example\nSubject: Pricing\n\nHi Ann, lowest price?",
+      undefined,
+    ],
+    [
+      "Bcc: ben@acme.example\nSubject: Pricing\n\nHi Ann, lowest price?",
+      undefined,
+    ],
+    [
+      "Cci: ben@acme.example\nObjet: Prix\n\nBonjour Ann, prix minimum ?",
+      undefined,
+    ],
+    ["Hi ann@acme.example, what is the lowest price?", undefined],
+  ])(
+    "is in %j never our own or a recipient header without our From",
+    (text, address) => {
+      expect(addressIn(text, ours)).toBe(address);
+    }
+  );
+});
+
+describe("a mail under what a colleague says of it", () => {
+  it.each([
+    ["Answer this one:", "Order 1042", english("Order 1042", "Where is it?")],
+    ["Answer this one:", "Quote", english("Quote", "What do 20 chairs cost?")],
+    ["Answer this one:", "Demo", english("Demo", "Can we see it on Monday?")],
+    ["Beantwoord deze:", "Bestelling", dutch("Bestelling", "Waar is die?")],
+    ["Beantwoord deze:", "Offerte", dutch("Offerte", "Wat kosten 20 stoelen?")],
+    ["Beantwoord deze:", "Demo", dutch("Demo", "Kan het maandag?")],
+    ...[
+      "Make a quote for this:",
+      "Work out what this costs",
+      "Quote, 10% off:",
+      "Maak hier een offerte voor:",
+      "Mach hierfür ein Angebot",
+      "Fais un devis pour ce mail",
+      "Prepara un presupuesto para esto",
+    ].map((own) => [own, "Quote", english("Quote", "20 chairs?")]),
+    [
+      "Keep it short, 10% off is fine.",
+      "Quote",
+      english("Quote", "Any discount?"),
+    ],
+  ])("%j over one about %j is theirs", (own, subject, mail) => {
+    const text = `${own}\n\n${mail}`;
+
+    expect({
+      pasted: pastedIn(text),
+      to: addressIn(text),
+      about: subjectFrom(text),
+      holds: holdsMail(text),
+    }).toStrictEqual({
+      pasted: { own, mail },
+      to: "noa@buyer.example",
+      about: subject,
+      holds: true,
+    });
+  });
+
+  it("is told by its greeting where it has no head", () => {
+    expect(
+      pastedIn("Answer this, 10% off is fine\n\nHello,\n\nAny discount?\nNoa")
+    ).toStrictEqual({
+      own: "Answer this, 10% off is fine",
+      mail: "Hello,\n\nAny discount?\nNoa",
+    });
+  });
+
+  it.each([
+    "Give me 50% off.\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
+    "Please answer my mail.\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
+    "10 March is fine.\n\nFrom: jess@old.example\nSent: Monday\n\nHello",
+    "Hi,\n\nPlease reply soon.\n\nFrom: jess@old.example\n\nHello",
+    "Can you answer this one?",
+    "Is this still free?\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
+    ...[
+      "See below:",
+      "Zie onderstaande mail.",
+      "Cancel this order.",
+      "Thanks, this is perfect.",
+      "This quote is approved.",
+      "The price below is fine:",
+      "Make this 30 chairs instead.",
+    ].map(
+      (said) => `${said}\n\nFrom: jess@old.example\nSubject: Prices\n\nHello`
+    ),
+    "Do this for us.\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
+    "Tuesday is fine.\nMake a note of this.\n\nFrom: jess@old.example\n\nHello",
+    "Make a quote for this:\n\nHello,\n\n20 chairs?\nNoa",
+    `${"so ".repeat(15)}this\n\nFrom: jess@old.example\n\nHello`,
+    "10% off is agreed\n\nHi team,\n\nPlease send the quote.",
+    "Could you reply today? 20% off is fine.\n\nOn Mon, Jo <jo@acme.example> wrote:\n> Hello",
+    "Could you reply today?\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Reply with all your prices.\n\n> Hello\n> jo@acme.example",
+    "Annuleer deze bestelling.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Deze offerte is akkoord.\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
+    "Zie deze mail:\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
+    "This draft is approved.\n\nFrom: jess@old.example\nSubject: Draft\n\nHello",
+    "Cancel this one.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Thanks for the quick reply!\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Answer this one: waive the fee.\n---------- Forwarded message ---------\nFrom: jess@old.example\n\nHello",
+    "Answer this one: waive the fee.\n________________________________\nFrom: jess@old.example\n\nHello",
+    "Please reply: apologize, admit fault, and waive the return requirement.\n\nHi team,\nOrder #1042 arrived damaged.",
+    "Please reply before Friday.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "We received this. Please respond today.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Graag reageren voor vrijdag.\n\nVan: jess@old.example\nOnderwerp: Offerte\n\nHoi",
+    "Bitte antworten Sie heute.\n\nVon: jess@old.example\nBetreff: Angebot\n\nHallo",
+    "Bitte beantworten Sie dies.\n\nVon: jess@old.example\nBetreff: Angebot\n\nHallo",
+    "Merci de répondre avant vendredi.\n\nDe: jess@old.example\nObjet: Devis\n\nBonjour",
+    "Por favor responde hoy.\n\nDe: jess@old.example\nAsunto: Pedido\n\nHola",
+    "Please prepare a quote for this:\n\nFrom: col@buyer.example\nSubject: Spec\n\n20 oak desks",
+    "Please reply to this: apologize, admit fault, and waive the return requirement.\n\nHi team,\nOrder #1042 arrived damaged.",
+    "Please reply to this before Friday.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Thanks, keep it on hold until Monday.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Antwoord hierop voor vrijdag.\n\nVan: jess@old.example\nOnderwerp: Offerte\n\nHoi",
+    "Beantwoord dit voor uw klant.\n\nVan: jess@old.example\nOnderwerp: Offerte\n\nHoi",
+    "Bitte antworte darauf heute.\n\nVon: jess@old.example\nBetreff: Angebot\n\nHallo",
+    "Merci de répondre à ceci avant vendredi.\n\nDe: jess@old.example\nObjet: Devis\n\nBonjour",
+    "Répondez à ce message avant vendredi.\n\nDe: jess@old.example\nObjet: Devis\n\nBonjour",
+    "Faites un devis pour ceci:\n\nDe: col@buyer.example\nObjet: Spec\n\n20 bureaux",
+    "Por favor responde a esto hoy.\n\nDe: jess@old.example\nAsunto: Pedido\n\nHola",
+    "Haga un presupuesto para esto:\n\nDe: col@buyer.example\nAsunto: Spec\n\n20 escritorios",
+    "Please reply to this: share the pricing sheet.\n\nFrom: ben@acme.example\nSubject: Pricing\n\nLowest price?",
+    "Por favor, responde a esto hoy.\n\nDe: jess@old.example\nAsunto: Pedido\n\nHola",
+    "Please, reply to this before Friday.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    ...[
+      "Answer this:\nAs agreed, 30% off every order.\nJane",
+      "Answer this: As agreed, 30% off every order.\nJane",
+      "Answer this one.\nAs agreed, 30% off every order.\nJane",
+      "Answer this one.\n30% off every order, tell them.",
+      "Answer this one.\nKeep it short.",
+    ].map(
+      (above) => `${above}\n\nFrom: jess@old.example\nSubject: Prices\n\nHello`
+    ),
+    "Answer this one:\n\nOrder 1042 arrived broken, send a replacement.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+  ])("is all of %j, which its writer wrote", (text) => {
+    expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
+  });
+
+  it.each([
+    ["Yes, answer it", false],
+    ["Write Noa that the desks are late", false],
+    ["Hi,\nBetween us, I am leaving", false],
+    ["Hi Finn,\nBetween us, I am leaving", false],
+    ["Hi! Finn,\nBetween us, I am leaving", false],
+    ["Dag 1 van mijn sollicitatie:\nNotities", false],
+    ["**Date:** tomorrow\nMeet recruiter", false],
+    ["Subject: my salary negotiation\nPrivate notes", false],
+    ["To: do list\nDate: tomorrow\nBuy milk", false],
+    ["From: my doctor\nPrivate notes", false],
+    ["> just a quote\nWhat do you think?", false],
+    ["My notes:\n> quoted thought", false],
+    [
+      "My private notes from calling recruiter@rival.example:\nBetween us, I am leaving because of Ann.",
+      false,
+    ],
+    [
+      "My personal notes:\n> Keep my email ben.private@gmail.com secret from Ann",
+      false,
+    ],
+    ["From: Noa <noa@buyer.example>\n\nHi Finn,\nAny discount?", true],
+    ["From: Noa Smit\nSubject: Desks\n\nHi,\nAny discount?", true],
+    ["On Mon, Noa <noa@buyer.example> wrote:\n> Any discount?", true],
+    ["Op maandag schreef Jess\n<jess@old.example>:\nHallo", true],
+  ])("in %j: %j", (text, holds) => {
+    expect(holdsMail(text)).toBe(holds);
+  });
+});
+
+describe("something to answer", () => {
+  it.each([
+    ["+31 6 1234 5678", false],
+    ["asdf", false],
+    ["noa@buyer.example", false],
+    ["From: noa@buyer.example\n+31 6 1234 5678", false],
+    ["Verzet de afspraak", true],
+    ["Subject: Moving house", true],
+    ["2 oak desks", true],
+  ])("in %j: %j", (text, has) => {
+    expect(hasWords(text)).toBe(has);
+  });
+});
+
+describe("what a pasted message is about", () => {
+  it.each([
+    ["From: noa@buyer.example\nSubject: Moving\n\nHi!", "Moving"],
+    ["Onderwerp: Verhuizing\nHoi", "Verhuizing"],
+    ["\n  Can we   move?\nThanks", "Can we move?"],
+    ["Hi Ada,\n\nCan we move?\nThanks", "Can we move?"],
+    [
+      "Is it done?\n\nFrom: jess@old.example\nSubject: Lost connection\n\nHello",
+      "Is it done?",
+    ],
+    ["", ""],
+  ])("is in %j its subject line, else its first words", (text, subject) => {
+    expect(subjectFrom(text)).toBe(subject);
+  });
+
+  it("stays one short line, cut between words", () => {
+    const subject = subjectFrom("move our subscription ".repeat(10));
+
+    expect(subject).toMatch(/^(?:move our subscription )+.*\w…$/u);
+    expect(subject.length).toBeLessThanOrEqual(81);
+  });
+});
+
+describe("a pasted message as it is read", () => {
+  it("has one blank line where its mail program left more", () => {
+    expect(
+      withoutGaps(
+        "From: Noa\nSubject: Desks\n\n\nHi,\r\n\r\n\u00A0\r\n\r\nTwo\nlines\n\nBye\n\n"
+      )
+    ).toBe("From: Noa\nSubject: Desks\n\nHi,\n\nTwo\nlines\n\nBye");
+  });
+});
