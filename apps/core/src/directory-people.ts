@@ -34,6 +34,7 @@ import { groupStatements, mappedGroupsRead } from "./directory-group-reads.ts";
 import type { GroupRead } from "./directory-group-reads.ts";
 import { suspendedAt, suspensionStatements } from "./directory-suspensions.ts";
 import {
+  d1ValueBytes,
   jsonValuesOf,
   keptIn,
   leftIn,
@@ -133,9 +134,6 @@ const dayMs = 24 * 60 * 60 * 1000;
  */
 const readAheadMs = 30 * 60 * 1000;
 
-/** The most D1 takes in one value (its limits page: "Maximum string, BLOB or table row size"). */
-const d1ValueBytes = 2_000_000;
-
 /** The action the audit log records an applied read under. */
 const readAction = "directory.people_read";
 
@@ -157,8 +155,8 @@ interface Listed {
 
 /**
  * Every page `readPage` answers, from the first on, each handed to `take`:
- * refused past the clock's lease on the task (`deadline`), and at a next
- * link handed back before, the provider failing, never read again.
+ * refused past `deadline` (the clock's lease on the daily read), and at a
+ * next link handed back before, the provider failing, never read again.
  */
 export const everyPage = async <Page extends { next: string | null }>(
   deadline: number,

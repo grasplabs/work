@@ -1145,7 +1145,7 @@ export type Disconnect = z.input<typeof disconnectSchema>;
 /**
  * How long a person has to finish an OAuth flow at the provider. Core also
  * keeps retrying a removed person's disconnect this long after the
- * removal, for a flow that was already finishing when it ran.
+ * removal, for a connection being made with a key when it ran.
  */
 export const oauthFlowLifetimeMs = 10 * 60 * 1000;
 
@@ -3025,7 +3025,7 @@ export type UnknownOutcomeCursor = z.infer<typeof unknownOutcomeCursorSchema>;
 
 /**
  * A call of unknown outcome as an organization's admin reads it in an
- * export of the audit log (`AuditApi.export`): whose it is, what and
+ * export of the audit log (`auditExportPath`): whose it is, what and
  * where, and when.
  * Never what was sent, nor its key (App code chooses keys), its claim or
  * its origin: only that person resolves it, and only they see its input.

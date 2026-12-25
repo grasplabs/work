@@ -92,6 +92,7 @@
     "./channel-keys": "./src/channel-keys.ts",
     "./channels": "./src/channels.ts",
     "./chat": "./src/chat.ts",
+    "./client-address": "./src/client-address.ts",
     "./client-connectors": "./src/client-connectors.ts",
     "./chat-search": "./src/chat-search.ts",
     "./chunks": "./src/chunks.ts",
@@ -102,7 +103,6 @@
     "./connect-names": "./src/connect-names.ts",
     "./connector-attachment-rules": "./src/connector-attachment-rules.ts",
     "./connector-attachments": "./src/connector-attachments.ts",
-    "./data-policy": "./src/data-policy.ts",
     "./deadline": "./src/deadline.ts",
     "./decisions": "./src/decisions.ts",
     "./definition-formats": "./src/definition-formats.ts",
@@ -269,6 +269,7 @@
     "./workflows": "./src/workflows.ts"
   },
   "dependencies": {
+    "@better-auth/core": "catalog:",
     "@noble/hashes": "catalog:",
     "better-auth": "catalog:",
     "capnweb": "catalog:",

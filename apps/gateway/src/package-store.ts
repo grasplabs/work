@@ -89,6 +89,8 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
         headers: { "x-length": String(kept.size) },
       });
     }
+    // No deadline of its own: the builder, which reads this as it arrives,
+    // gives up on a registry that stalls (its store.ts, `progressMs`).
     const fetched = await fetch(`${npmRegistryOrigin}${url.pathname}`, {
       redirect: "manual",
     });

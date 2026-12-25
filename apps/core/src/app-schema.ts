@@ -16,6 +16,7 @@ import { changeEntry, editableApp, findApp, releaseIdsOf } from "./apps.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { liveStoreOf, openStore, resetAppStore } from "./data-stores.ts";
 import { runMigrations } from "./migration-run.ts";
+import { requireStillAdmin } from "./organization-admin.ts";
 import { publishSettleMs } from "./store-host.ts";
 import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 
@@ -333,6 +334,8 @@ const resetWith = async (env: Env, by: Identity, found: App): Promise<void> => {
           await readBackRelease(env, found.id, currentVersion),
           currentVersion
         );
+  // Read again right before it: one demoted meanwhile erases nothing.
+  await requireStillAdmin(env, by);
   await resetAppStore(env, by, found.id, {
     store: storeId,
     ...(apply === undefined ? {} : { apply }),
