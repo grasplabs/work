@@ -102,6 +102,7 @@ import { insertWhere } from "./db/insert-where.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import type { DraftState } from "./draft-store.ts";
 import type { DraftKind } from "./drafts.ts";
+import { stillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
 import { ceilingOf, roleFromMembers, rowsOf } from "./sharing.ts";
 import { teammatesNow } from "./teammate-access.ts";
@@ -335,6 +336,30 @@ const rolesIn = async (
     }
   }
   return roles;
+};
+
+/**
+ * `by`'s role in each live workflow of `ids`, by ID (`rolesIn`): what
+ * `requireWorkflowRole` reads for one, for a whole listing at once.
+ */
+export const workflowRoles = async (
+  env: Env,
+  by: Acting,
+  ids: readonly string[]
+): Promise<Map<string, MemberRole>> => {
+  if (ids.length === 0) {
+    return new Map();
+  }
+  const live = await drizzle(env.DB)
+    .select({ id: workflowResources.id, owner: workflowResources.ownerId })
+    .from(workflowResources)
+    .where(
+      and(
+        inList(workflowResources.id, [...new Set(ids)]),
+        isNull(workflowResources.deletedAt)
+      )
+    );
+  return await rolesIn(env, by, live);
 };
 
 /** `by`'s role in `workflow` (`rolesIn`), undefined when they have none. */
@@ -2935,8 +2960,10 @@ export const releaseWorkflowName = async (
     ]);
     throw error;
   };
+  const forbidden = async (): Promise<never> =>
+    await refuse("role.forbidden", roleErrors.create("role.forbidden"));
   if (!isAdmin(by.role)) {
-    return await refuse("role.forbidden", roleErrors.create("role.forbidden"));
+    return await forbidden();
   }
   const unreleasable = async (holder?: string): Promise<never> =>
     await refuse(
@@ -2983,8 +3010,9 @@ export const releaseWorkflowName = async (
   }
   // The release lands in one statement, only while nothing names the
   // workflow. One that lands nothing is asked why: released meanwhile by
-  // another admin (a release), a pin that went in between (tried again,
-  // a few times, then `workflow.name_busy`), or a pin (refused).
+  // another admin (a release), no longer an admin (refused), a pin that
+  // went in between (tried again, a few times, then `workflow.name_busy`),
+  // or a pin (refused).
   for (let tries = 1; ; tries += 1) {
     // oxlint-disable-next-line no-await-in-loop -- tried again only after a miss
     const [released] = await auditedBatch(env, db, [
@@ -2999,7 +3027,8 @@ export const releaseWorkflowName = async (
             // Read as the release lands: a pin made since the check above
             // keeps the name.
             sql`(SELECT triggers + app_bindings + live_runs
-              FROM (${namedBySql(holder.id)})) = 0`
+              FROM (${namedBySql(holder.id)})) = 0`,
+            stillAdminSql(env, by)
           )
         )
         .returning({ id: workflowResources.id }),
@@ -3010,6 +3039,11 @@ export const releaseWorkflowName = async (
     ]);
     if (released.length > 0) {
       return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    if (!(await stillAdmin(env, by.userId))) {
+      // oxlint-disable-next-line no-await-in-loop -- refused, the loop ends
+      return await forbidden();
     }
     // oxlint-disable-next-line no-await-in-loop -- see above
     const now = await db

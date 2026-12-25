@@ -20,7 +20,6 @@ import {
   platformMistralKey,
   platformElevenLabsKey,
   directoryClient,
-  documentsClient,
   googleConnectClient,
   googleDirectoryClient,
   platformOpenAiKey,
@@ -416,8 +415,6 @@ export const coreProject = (
                 TOKEN_ENCRYPTION_KEY: btoa("test-token-key-of-exactly-32-b!!"),
                 MICROSOFT_DIRECTORY_CLIENT_ID: directoryClient.id,
                 MICROSOFT_DIRECTORY_CLIENT_SECRET: directoryClient.secret,
-                MICROSOFT_DOCUMENTS_CLIENT_ID: documentsClient.id,
-                MICROSOFT_DOCUMENTS_CLIENT_SECRET: documentsClient.secret,
                 // The suites' connectors declare their sign-ins, so their
                 // clients are their entries here: Microsoft 365's, which
                 // Entra there knows, and Google Workspace's, which the

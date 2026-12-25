@@ -3,12 +3,7 @@ import type {
   OnboardingDirectory,
   OnboardingDirectoryAccount,
 } from "@grasp-os/shared/directory";
-import type { OnboardingPlaces } from "@grasp-os/shared/document-places";
-import type {
-  LinkToSend,
-  OnboardingReview,
-  OnboardingView,
-} from "@grasp-os/shared/onboarding";
+import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
 import {
@@ -448,14 +443,11 @@ interface Loaded {
   links: LinkToSend[];
   documents: OnboardingDocument[];
   choices: SetupChoices;
-  /** The steps people told two ways and nobody could explain, and how much of the work is mapped. */
-  review: OnboardingReview;
   /** The organization's name, as the message to the team is addressed; null when it has none. */
   company: string | null;
   directory: OnboardingDirectory | null;
   /** Every account's directory connected for the roster, the company's own first. */
   directoryAccounts: OnboardingDirectoryAccount[];
-  places: OnboardingPlaces | null;
   /** What Grasp's AI has to call; null when core can't say. */
   ai: AiReadiness | null;
   /** Whether the onboarding is behind the admin, as core says: where Grasp opens only on its go, once it gave it. */
@@ -507,7 +499,7 @@ export const Route = createFileRoute("/setup")({
     const signIn = signInOptions.flatMap(({ providerId, staff }) =>
       staff ? [] : [providerId]
     );
-    // The suites people sign in with here: their directories, and where their documents live, can be connected.
+    // The suites people sign in with here: their directories can be connected.
     const suites = directorySuites.filter((suite) =>
       signInOptions.some(({ providerId }) => providerId === suite)
     );
@@ -523,8 +515,6 @@ export const Route = createFileRoute("/setup")({
         company,
         directory,
         directoryAccounts,
-        places,
-        review,
         ai,
         place,
         flow,
@@ -537,8 +527,6 @@ export const Route = createFileRoute("/setup")({
         companyOf(async () => await session.organization.get()),
         session.onboarding.directory(),
         session.onboarding.directoryAccounts(),
-        session.onboarding.documentPlaces(),
-        session.onboarding.review(),
         aiReadinessOf(session),
         session.onboarding.place(),
         session.onboarding.flow(),
@@ -552,8 +540,6 @@ export const Route = createFileRoute("/setup")({
         company,
         directory,
         directoryAccounts,
-        places,
-        review,
         ai,
         place,
         flow,
