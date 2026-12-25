@@ -153,17 +153,35 @@ describe(quote, () => {
     }
   });
 
-  it("tells a row that says more than its name whole", () => {
-    const row = "Stoel;zwart leer;EUR;12,50";
-    const { block, matches } = made(
-      "10 stoelen",
-      [line({ row, price: "12,50" })],
-      [file(row)]
-    );
-    expect([block.split("\n").at(-1), matches[0]?.item]).toStrictEqual([
-      "Totaal € 125,00",
-      row,
-    ]);
+  it("tells whatever a row, or the heading over its price, says besides", () => {
+    const leather = "Stoel;zwart leer;EUR;12,50";
+    const plain = "Stoel;12,50";
+    const cases: [string, string, string][] = [
+      [leather, leather, leather],
+      // It may be a pack's price, or what the company pays itself.
+      [
+        `Produkt;Packungspreis EUR\n${plain}`,
+        plain,
+        "Stoel (Packungspreis EUR)",
+      ],
+      [
+        `Produit;Prix achat EUR HT\n${plain}`,
+        plain,
+        "Stoel (Prix achat EUR HT)",
+      ],
+      [`Product;Verkoopprijs EUR excl. btw\n${plain}`, plain, "Stoel"],
+    ];
+    for (const [list, row, told] of cases) {
+      const { block, matches } = made(
+        "10 stoelen",
+        [line({ row, price: "12,50" })],
+        [file(list)]
+      );
+      expect([block.includes("€ 125,00"), matches[0]?.item]).toStrictEqual([
+        true,
+        told,
+      ]);
+    }
   });
 
   it("reads a grouped count and a number word, and tells the reviewer how", () => {
@@ -229,8 +247,11 @@ describe(quote, () => {
         { price: "100,00", per: "per doos" },
         "Stoel;per doos;EUR;100,00",
       ],
+      ["10 stoelen", { price: "100,00", per: "EUR/m" }, "Stoel;EUR;100,00"],
+      ["10 stoelen", { price: "100,00", per: "100" }, "Stoel;EUR;100,00"],
       // Also where the model says nothing of it.
       ["10 stoelen", { price: "100,00" }, "Stoel;per doos;EUR;100,00"],
+      ["10 stoelen", { price: "55,00" }, "Stoel;55,00 € HT/h"],
       [
         "3 bureaus 160",
         { asked: "3 bureaus 160", written: "3", quantity: 3, name: "Bureau" },
@@ -540,6 +561,7 @@ describe(quote, () => {
         "Bureau voor Kinderen",
         "Bureau für Büro",
         "Bureau SL",
+        "Bureau Noor SA",
         "Bureau BV-200",
       ].map((name): [string, string, boolean, string] => [
         name,
@@ -593,6 +615,28 @@ describe(quote, () => {
     expect(own.block).toContain("Totaal € 900,00");
     // Anybody can write that name, so whoever checks it hears whose price it is.
     expect(own.customers).toStrictEqual(["Voorbeeld"]);
+    // By their number too, and by a name that the request has a word of.
+    const numbered = { ...of("Bureau", true), row: "10421;Bureau;300,00" };
+    const byNumber = (said: string) => {
+      const list = `Debiteurnr.;Product;EUR\n${numbered.row}\n10422;Stoel;90,00`;
+      const { block, customers } = made(
+        `Graag 3 bureaus. ${said}`,
+        [numbered],
+        [file(list)],
+        [said]
+      );
+      return [block !== "", customers];
+    };
+    const alike = "Bureau (Bureau BV)";
+    expect([
+      byNumber("Ons klantnummer is 1042."),
+      byNumber("Ons klantnummer is 10421."),
+      made(
+        "Graag 3 bureaus.",
+        [{ ...of("Bureau", true), row: `${alike};300,00` }],
+        [file(`Product;EUR\n${alike};300,00`)]
+      ).customers,
+    ]).toStrictEqual([[false, []], [true, ["10421"]], ["Bureau BV"]]);
     // A word of the request that is part of another's name makes it no less another's.
     const office: [string, string, string][] = [
       [
@@ -728,6 +772,8 @@ describe(quote, () => {
         "Non TTC",
         "Nos prix sont HT",
         "Los precios no incluyen IVA",
+        "All prices: no VAT included",
+        "Verkoopprijzen excl. btw",
       ].map((said): [string, string] => [
         `Product;EUR\n${row}\n${said}`,
         `${total} excl. btw`,
@@ -738,6 +784,7 @@ describe(quote, () => {
         "Please confirm VAT number",
         "VAT no.",
         "Montage incl. btw",
+        "Montageprijs incl. btw",
         "Montage;op aanvraag, incl. btw",
         "Moteur HT",
       ].map((said): [string, string] => [
@@ -764,13 +811,22 @@ describe(quote, () => {
       [`Product;EUR / 100\n${row}`, ""],
       [`Product;EUR / 1.000\n${row}`, ""],
       [`Product;EUR / m\n${row}`, ""],
+      // A heading can have a number of its own.
+      [`Product;Price per 100 EUR\n${row}`, ""],
+      [`Product;Inkoop 2026 EUR\n${row}`, ""],
       // The list says both, or its price is for more than one.
       [`Product;EUR\n${row}\nExcl. btw\nIncl. btw`, ""],
       [`Product;EUR per 100\n${row}`, ""],
       [`Product;EUR per month\n${row}`, ""],
       [`Product;EUR per piece\n${row}`, total],
       [`Produkt;Preis (EUR) pro Einheit\n${row}`, total],
+      [`Producto;Precio EUR / uds\n${row}`, total],
+      [`Produkt;Preis EUR / Stck.\n${row}`, total],
+      // Where and when it holds is no unit.
       [`Product;Prijs 2025/2026 (EUR)\n${row}`, total],
+      [`Product;Price (NL/BE) EUR\n${row}`, total],
+      [`Product;Prijs per 15 januari 2026 (EUR)\n${row}`, total],
+      [`Product;Prijs per 2026 (EUR)\n${row}`, total],
     ];
     for (const [list, block] of cases) {
       const result = made("5 chairs", five ? [five] : [], [file(list)]);
@@ -807,11 +863,33 @@ describe(quote, () => {
       table("| Klant | Product | EUR |", "|  | Stoel | 8,00 |"),
       table("| Klant | Product | EUR |", "| Voorbeeld | Stoel | 8,00 |"),
     ]).toStrictEqual(["", block, block, ""]);
+    // What stands over an earlier table goes for that one alone.
+    const row = "| Stoel | 8,00 |";
+    const earlier = ["Inkoop EUR", "Prijs EUR excl. btw", "Prijs per 100 EUR"];
+    expect(
+      earlier.map(
+        (heading) =>
+          made(
+            "10 stoelen",
+            [line({ row, price: "8,00" })],
+            [
+              file(
+                `| Product | ${heading} |\n| --- | --- |\n| Kast | 120,00 |\n\n| Product | Prijs EUR |\n| --- | --- |\n${row}`,
+                "list.docx"
+              ),
+            ]
+          ).block
+      )
+    ).toStrictEqual(earlier.map(() => block));
   });
 
   it("reads a line of a stranger's file only once, however long it is", () => {
-    const lines = ["1".repeat(500_000), `Kast ${"Aa ".repeat(100_000)}`];
-    const row = `Stoel ${"Aa ".repeat(100_000).trim()};EUR;12,50`;
+    const lines = [
+      "1".repeat(500_000),
+      " ".repeat(500_000),
+      `Kast ${"Aa ".repeat(100_000)}`,
+    ];
+    const row = `Stoel ${"Aa ".repeat(100_000)}${"A.".repeat(100_000)};EUR;12,50`;
     const { block } = made(
       "10 stoelen",
       [line({ row, price: "12,50" })],
