@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource, rememberAs } from "../src/brain/index.ts";
+import { firstPagesIn } from "../src/chat-addresses.ts";
 import { routineKeyPrefix } from "../src/chat-entries.ts";
 import { chatMessageOf } from "../src/chat-messages.ts";
 import { workspace } from "../src/durable-objects.ts";
@@ -166,6 +167,35 @@ const expectSearchAudit = async (person: string, chat: string) => {
   );
   expect(JSON.stringify(events)).not.toMatch(/Celeste|Rutte|NAVO/u);
 };
+
+describe("the pages a message names", () => {
+  it.each([
+    ["Look at https://acme.nl/prices.", ["acme.nl/prices"]],
+    ["(see acme.nl/prices/)", ["acme.nl/prices/"]],
+    ["[our prices](https://acme.nl/prices), please", ["acme.nl/prices"]],
+    ["www.acme.nl<http://www.acme.nl/>", ["www.acme.nl"]],
+    ["Link:HTTP://acme.nl/a?b=c#d", ["acme.nl/a?b=c#d"]],
+    [
+      "en.wikipedia.org/Mercury_(planet)?",
+      ["en.wikipedia.org/Mercury_(planet)"],
+    ],
+    ["Is münchen.de/preise right?", ["münchen.de/preise"]],
+    [
+      "O.a. offer.pdf d.w.z. 1.250,00 of jo@acme.nl, https://jo@acme.nl/x, acme.nl:8443/x and acme.co.uk",
+      ["acme.co.uk"],
+    ],
+    ["> acme.nl/quoted\nacme.nl/own", ["acme.nl/own"]],
+    [
+      "acme.nl/1 https://acme.nl/1/ acme.nl/2, acme.nl/3 acme.nl/4",
+      ["acme.nl/1", "acme.nl/2", "acme.nl/3"],
+    ],
+    // One for each word, however it is made up.
+    ["acme.nl/1?x=https://acme.nl/2.", ["acme.nl/1?x=https://acme.nl/2"]],
+  ])("reads %s as it is meant", async (said, addresses) => {
+    const pages = await firstPagesIn(said, 3);
+    expect([...pages.values()]).toStrictEqual(addresses);
+  });
+});
 
 describe("web search in a personal chat", () => {
   beforeEach(async () => {
@@ -1046,7 +1076,7 @@ describe("web search in a personal chat", () => {
     const chat = await chatOf(
       userId,
       open("https://a.example.com/347"),
-      open("a.example.com/2"),
+      open("http://a.example.com/2/"),
       says("Done.")
     );
     const restore = await enableWebSearch(
@@ -1065,12 +1095,12 @@ describe("web search in a personal chat", () => {
         "347 euros"
       );
       const results = await toolResults(chat.stub, chat.chat.id);
-      expect(
-        results.map(({ text }) => readResult(text).error ?? "read")
-      ).toStrictEqual([
-        expect.stringContaining("Search for the page first"),
-        "read",
-      ]);
+      const [picked, third] = results.map(({ text }) => readResult(text));
+      expect(picked?.error).toContain("Search for the page first");
+      // As the mail has it: a slash of the model's own would tell something too.
+      expect(third).toMatchObject({
+        returned: { url: "https://a.example.com/2" },
+      });
       await expect(searchCount()).resolves.toBe(1);
     } finally {
       await restore();

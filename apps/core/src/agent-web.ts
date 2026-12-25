@@ -34,7 +34,7 @@ import {
 } from "./agent-scope.ts";
 import { callAs } from "./agent-tools.ts";
 import type { CodeTurn } from "./agent.ts";
-import { firstPagesIn, typedOf } from "./chat-addresses.ts";
+import { firstPagesIn } from "./chat-addresses.ts";
 import { noteKind } from "./chat-agent.ts";
 import { ProfileEntry, questionKind } from "./chat-entries.ts";
 import type { ChatOwn, TurnRequest } from "./chat-harness.ts";
@@ -253,6 +253,22 @@ const persistedWeb = async (conversation: Conversation) => {
 // list one for every answer.
 const pagesPerQuestion = 3;
 
+/** The page at `asked`, as the person typed it: one of the first few in `typed`. */
+const typedPage = async (
+  typed: string,
+  asked: string
+): Promise<string | undefined> => {
+  const [theirs, wanted] = await Promise.all([
+    firstPagesIn(typed, pagesPerQuestion),
+    firstPagesIn(asked, 1),
+  ]);
+  const [key = ""] = wanted.keys();
+  const page = theirs.get(key);
+  return page === undefined || opaqueAddress(page)
+    ? undefined
+    : `https://${page}`;
+};
+
 export const webFor = async (
   turn: CodeTurn,
   request: TurnRequest,
@@ -332,11 +348,8 @@ export const webFor = async (
             await persistedWeb(conversation);
           openedNow.set(callId, question);
           const found = sources.get(asked);
-          const isTyped =
-            !opaqueAddress(asked) &&
-            typedOf(await firstPagesIn(typed, pagesPerQuestion), [asked])
-              .length > 0;
-          if (found === undefined && !isTyped) {
+          const url = found?.url ?? (await typedPage(typed, asked));
+          if (url === undefined) {
             throw await refuse(
               "web.address_refused",
               `Only a result of a search in this chat, by its \`id\`, or one of the first ${pagesPerQuestion} addresses in the person's latest message can be opened, and never one that signs in or confirms something. Search for the page first.`
@@ -360,7 +373,7 @@ export const webFor = async (
             workspace: scope.workspaceId,
             chat: scope.chatId,
             policyRevision,
-            url: found?.url ?? `https://${asked.replace(/^https?:\/\//iu, "")}`,
+            url,
           };
           await admitEffect(env, call.scope, { method: "web.open" });
           const grant = await signWebGrant(env.CAPABILITY_SIGNING_KEY, input);
