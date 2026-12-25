@@ -2537,6 +2537,64 @@ describe("teammates", () => {
     }
   );
 
+  it.each([{ taught: true }, { taught: false }])(
+    "reads its work again by itself while a Soul learns from a reply that went out, and no longer: a question comes of it, $taught",
+    async ({ taught }) => {
+      vi.useFakeTimers();
+      const core = fakeCore();
+      core.change(idOf(2), { state: "done" });
+      const { threads: work, confirmCopy } = core.teammates;
+      let learns: "after" | "before" | "now" = "before";
+      core.teammates.threads = async (input) => {
+        const told = {
+          before: {},
+          now: { learning: true as const },
+          after: taught && {
+            lesson: {
+              draftId: idOf(1),
+              rule: "Greet people by saying hi.",
+              replaces: null,
+            },
+          },
+        }[learns];
+        return {
+          ...((await work?.(input)) ?? listOf([])),
+          ...(input.state !== "closed" && told),
+        };
+      };
+      core.teammates.confirmCopy = async (input) => {
+        learns = "now";
+        return (await confirmCopy?.(input)) ?? core.change(idOf(1), {});
+      };
+      const looksIn = async (ms: number) => {
+        core.asked.length = 0;
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+        return core.asked.filter((call) => call === "get").length;
+      };
+      await open(core, at1);
+      await looksIn(0);
+      const idle = await looksIn(4 * writingMs);
+      await press("Copy");
+      await looksIn(0);
+      const learning = await looksIn(2 * writingMs);
+      const early = pageText().includes("Should Ada always do this?");
+      learns = "after";
+      await looksIn(writingMs);
+      const asks = pageText().includes("Should Ada always do this?");
+      const over = await looksIn(4 * writingMs);
+
+      expect({ idle, learning, early, asks, over }).toStrictEqual({
+        idle: 0,
+        learning: 2,
+        early: false,
+        asks: taught,
+        over: 0,
+      });
+    }
+  );
+
   it("reads for a page only what that page shows", async () => {
     const core = fakeCore();
     const { go } = await open(core, "?view=company");

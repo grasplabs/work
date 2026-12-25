@@ -659,6 +659,8 @@ export interface TeammatesApi {
       unread?: true;
       /** What the teammate asks its owner: whether to always do so. */
       lesson?: Lesson & { draftId: string };
+      /** It is working out whether a reply that just went out teaches it something to ask about. */
+      learning?: true;
     }
   >;
   draft: (input: Input<"draft">) => Promise<Card>;
