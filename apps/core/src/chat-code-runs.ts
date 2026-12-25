@@ -43,9 +43,9 @@ const decidedRunOf = (id: string): string => `decided:${id}`;
 
 /**
  * Most ended runs an object remembers, code runs and tool calls alike
- * (agent-tools.ts), to refuse and log a call from one: a few turns' worth.
- * A turn opens at most 430: 30 code runs, and 20 tool calls in each of
- * its 20 responses.
+ * (agent-tools.ts), to refuse and log a call from one: many turns' worth,
+ * though a turn may open any number (chat-agent.ts). One forgotten is
+ * refused all the same (`#leases`).
  */
 export const endedRunsKept = 3000;
 

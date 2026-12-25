@@ -10,6 +10,12 @@ const TRAILING_COMMA = /(?<string>"(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/gu;
 
 const keepStrings = (_match: string, string?: string): string => string ?? "";
 
+/** `value[key]` when value is an object, else undefined. */
+export const field = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Reflect.get(value, key)
+    : undefined;
+
 /** Wrangler's JSONC: JSON with comments and trailing commas. */
 export const parseJsonc = (text: string): unknown =>
   JSON.parse(

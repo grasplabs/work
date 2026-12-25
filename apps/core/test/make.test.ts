@@ -429,8 +429,12 @@ describe("Make something", { timeout: 120_000 }, () => {
       await make(builder, making.id, "Yes, no.", on);
       await make(builder, other.id, "Hi", on);
       const messages = await messagesOf(stub, making.id, builder.userId);
+      // Compare the tool definitions themselves, ignoring cache_control which
+      // withQuestionCached moves off the last tool once a turn has answered.
       const toolsOf = provider.requests.map(({ body }) =>
-        JSON.stringify(toolsSchema.parse(body).tools)
+        JSON.stringify(toolsSchema.parse(body).tools, (key, value: unknown) =>
+          key === "cache_control" ? undefined : value
+        )
       );
 
       expect({
@@ -1157,8 +1161,8 @@ describe("Make something", { timeout: 120_000 }, () => {
           hosted.harness().run(await hosted.request("And the weather?"))
         );
         await hosted.settled();
-        const last = await hosted.harness().lastScope();
-        return { ran: failed === "ok", targets: last?.targets };
+        const last = await hosted.harness().lastTaken();
+        return { ran: failed === "ok", targets: last?.scope.targets };
       }
     );
 
@@ -1211,14 +1215,14 @@ describe("Make something", { timeout: 120_000 }, () => {
         const failed = await outcome(hosted.harness().run(next));
         gates.stored = undefined;
         await hosted.reopen();
-        const scopeAfterReopen = await hosted.harness().lastScope();
+        const lastAfterReopen = await hosted.harness().lastTaken();
         await hosted.settled();
-        const scopeAfterSync = await hosted.harness().lastScope();
+        const lastAfterSync = await hosted.harness().lastTaken();
         return {
           restarted,
           ran: failed === "ok",
-          rightAfterReopen: scopeAfterReopen?.targets,
-          afterSync: scopeAfterSync?.targets,
+          rightAfterReopen: lastAfterReopen?.scope.targets,
+          afterSync: lastAfterSync?.scope.targets,
         };
       }
     );

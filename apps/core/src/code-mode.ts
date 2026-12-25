@@ -1,5 +1,6 @@
 import piDurable from "@earendil-works/pi-durable/package.json" with { type: "json" };
 import { agentErrors } from "@grasp-os/shared/agent";
+import { utf8Bytes } from "@grasp-os/shared/encoding";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { redact } from "@grasp-os/shared/redact";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
@@ -127,9 +128,6 @@ export const codeTimeoutMs = (
 };
 
 const encoder = new TextEncoder();
-
-/** The UTF-8 bytes of `text`. */
-export const utf8Bytes = (text: string): number => encoder.encode(text).length;
 
 /** `text` cut to at most `bytes` UTF-8 bytes, never inside a character. */
 export const cutToBytes = (text: string, bytes: number): string => {

@@ -1,8 +1,9 @@
 import { actorOf } from "@grasp-os/shared/audit";
+import { utf8Bytes } from "@grasp-os/shared/encoding";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
-import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { roleErrors } from "@grasp-os/shared/roles";
 import {
   workflowResourceErrors,
   workflowStateKeySchema,
@@ -102,10 +103,6 @@ const stateBytesSql = (workflowId: string) =>
     FROM workflow_state WHERE workflow_resource_id = ${workflowId})`;
 
 const valuesSchema = z.record(workflowStateKeySchema, z.json());
-
-/** The bytes of `text` in UTF-8, as SQLite's `length` of it as a blob. */
-const bytesOf = (text: string): number =>
-  new TextEncoder().encode(text).byteLength;
 
 /** The query of the state's rows of workflow `workflowId`, by key. */
 const rowsQuery = (db: DrizzleD1Database, workflowId: string) =>
@@ -240,7 +237,7 @@ export const writeWorkflowState = async (
     return undefined;
   }
   const written = entries.reduce(
-    (total, [key, text]) => total + bytesOf(key) + bytesOf(text),
+    (total, [key, text]) => total + utf8Bytes(key) + utf8Bytes(text),
     0
   );
   if (written > workflowStateMaxBytes) {
@@ -385,18 +382,6 @@ export const writeWorkflowState = async (
   throw workflowResourceErrors.create("workflow.call_denied");
 };
 
-/**
- * Workflow `id` as `by` may read and reset its state: its builders and the
- * organization's admins; `role.forbidden` for its other users.
- */
-const requireStateReader = async (env: Env, by: Acting, id: unknown) => {
-  const workflow = await requireWorkflowRole(env, by, id, "user");
-  if (workflow.role !== "builder" && !isAdmin(by.role)) {
-    throw roleErrors.create("role.forbidden");
-  }
-  return workflow;
-};
-
 /** Why a key's value isn't shown, by how its run's evidence stands. */
 const withheldFor = {
   refused: "revoked",
@@ -429,7 +414,7 @@ const stateOf = (
   let bytes = 0;
   for (const { key, value, evidence } of rows) {
     if (evidence === "holds") {
-      bytes += bytesOf(key) + bytesOf(value);
+      bytes += utf8Bytes(key) + utf8Bytes(value);
     }
   }
   return { entries, bytes };
@@ -441,7 +426,7 @@ export const readWorkflowState = async (
   by: Acting,
   id: unknown
 ): Promise<WorkflowState> => {
-  const workflow = await requireStateReader(env, by, id);
+  const workflow = await requireWorkflowRole(env, by, id, "builder");
   if (!(await mayReadWorkflowData(env, workflow.id, by.userId))) {
     throw roleErrors.create("role.forbidden");
   }
@@ -458,7 +443,7 @@ export const resetWorkflowState = async (
   by: Acting,
   id: unknown
 ): Promise<WorkflowState> => {
-  const workflow = await requireStateReader(env, by, id);
+  const workflow = await requireWorkflowRole(env, by, id, "builder");
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     db

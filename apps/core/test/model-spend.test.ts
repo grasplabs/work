@@ -711,7 +711,7 @@ describe("model spend", { timeout: 60_000 }, () => {
   it("sum a month's spend in the overview: the total across every caller, chat's with its titles, and each workflow's apart", async () => {
     const invoices = `workflow-${crypto.randomUUID()}`;
     const orders = `workflow-${crypto.randomUUID()}`;
-    const { call, month } = withProvider(times(6, pricedAnswer));
+    const { call, month } = withProvider(times(7, pricedAnswer));
     const step = async (workflowId: string) =>
       await call(
         hello({
@@ -727,10 +727,11 @@ describe("model spend", { timeout: 60_000 }, () => {
     );
     await step(orders);
     // A new person: the total counts every caller, in this month, and
-    // chat's spend its turns and its titles.
+    // chat's spend its turns, its titles and the files it read one by one.
     await call(hello());
     await call(hello({ purpose: "chat.title" }));
-    await recordedUsage(month, 6);
+    await call(hello({ purpose: "chat.read_alone" }));
+    await recordedUsage(month, 7);
     const spend = await monthSpend(env, month);
 
     expect({
@@ -743,8 +744,8 @@ describe("model spend", { timeout: 60_000 }, () => {
       ]),
       more: spend.more,
     }).toStrictEqual({
-      total: 6 * pricedMicros,
-      chat: 2 * pricedMicros,
+      total: 7 * pricedMicros,
+      chat: 3 * pricedMicros,
       workflows: [
         [null, invoices, 3 * pricedMicros],
         [null, orders, pricedMicros],
