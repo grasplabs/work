@@ -6801,10 +6801,6 @@ msgid "Changed what the Brain kept from a connection"
 msgstr "A modifié ce que le Cerveau a gardé d’une connexion"
 
 #: src/activity/audit-words.ts
-msgid "Changed whether an App's data goes to code outside Grasp"
-msgstr "A modifié si les données d’une application vont à du code hors de Grasp"
-
-#: src/activity/audit-words.ts
 msgid "Changed whether Grasp staff may sign in"
 msgstr "A modifié si le personnel de Grasp peut se connecter"
 
@@ -7767,10 +7763,6 @@ msgstr "Confirmer"
 msgctxt "confirm an answer to a decision"
 msgid "Confirm"
 msgstr "Confirmer"
-
-#: src/error-words.ts
-msgid "Confirm the link to open it."
-msgstr "Confirmez le lien pour l’ouvrir."
 
 #: src/error-words.ts
 msgid "Confirm who will be able to read everything in these places before you save."
@@ -8865,6 +8857,10 @@ msgstr "Coupé"
 #: src/teammates/routine-when.ts
 msgid "Daily at {time}"
 msgstr "Chaque jour à {time}"
+
+#: src/workflows/workflow-settings.tsx
+msgid "Damaged: contact Grasp support"
+msgstr "Endommagée : contactez le support Grasp"
 
 #: src/apps/app-settings.tsx
 msgid "Danger zone"
@@ -12959,6 +12955,7 @@ msgstr "Grasp n’a pas pu vérifier ce chat pour le moment."
 msgid "Grasp couldn't check this chat just now. Try again in a moment."
 msgstr "Grasp n’a pas pu vérifier ce chat pour le moment. Réessayez dans un instant."
 
+#: src/error-words.ts
 #: src/pages/frame-failure.tsx
 msgid "Grasp couldn't check this page. Try again."
 msgstr "Grasp n’a pas pu vérifier cette page. Réessayez."
@@ -14676,8 +14673,8 @@ msgid "It answers in no fields yet. Add the first."
 msgstr "Il ne répond encore dans aucun champ. Ajoutez le premier."
 
 #: src/workflows/delete-workflow.tsx
-msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
-msgstr "Il peut être supprimé dès que rien ne l’utilise : aucun autre workflow ne l’appelle, aucun déclencheur ni aucune app ne le démarre, et aucune de ses exécutions n’est en cours."
+msgid "It can be deleted once nothing uses it: no trigger or app starts it, and none of its runs is still going."
+msgstr "Il peut être supprimé dès que rien ne l’utilise : aucun déclencheur ni aucune app ne le démarre, et aucune de ses exécutions n’est en cours."
 
 #: src/pages/call-failed.tsx
 msgid "It can't reach something it needs, such as a connected app or the Brain."
@@ -27184,10 +27181,6 @@ msgstr "Cette option n’est plus disponible. Faites un autre choix."
 msgid "That code didn't work. Check it, or ask for a new one."
 msgstr "Ce code n’a pas fonctionné. Vérifiez-le ou demandez-en un nouveau."
 
-#: src/error-words.ts
-msgid "That couldn't be written down. Say it once more, or type it."
-msgstr "Cela n’a pas pu être transcrit. Redites-le, ou tapez-le."
-
 #: src/onboarding/ai-choice.tsx
 msgid "That didn’t go through. Try again."
 msgstr "Cela n’a pas abouti. Réessayez."
@@ -28913,10 +28906,6 @@ msgstr "Cette app ne peut pas utiliser ceci tant que l'accès n'est pas approuv�
 msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
 msgstr "Cette application ne peut pas écrire dans le Cerveau : elle peut contenir des données que tout le monde dans l’entreprise n’est pas autorisé à voir, ou qui viennent de personnes extérieures à l’entreprise, et tout le monde dans l’entreprise lit le Cerveau. Pour écrire dans le Cerveau, utilisez une application qui ne contient ni l’un ni l’autre."
 
-#: src/error-words.ts
-msgid "This App changed since you opened it. Reload the page."
-msgstr "Cette application a changé depuis que vous l’avez ouverte. Rechargez la page."
-
 #: src/apps/app-data.tsx
 msgid "This App changed. Reload to see its current version."
 msgstr "Cette application a changé. Rechargez pour voir sa version actuelle."
@@ -29721,8 +29710,8 @@ msgid "This month’s Grasp AI limit of {limit} is already reached. Requests usi
 msgstr "La limite de {limit} pour Grasp AI est déjà atteinte ce mois-ci. Les requêtes utilisant Grasp AI seront suspendues jusqu’au mois prochain."
 
 #: src/error-words.ts
-msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
-msgstr "Ce nom est encore utilisé par un autre workflow, un déclencheur, une application ou une exécution non terminée. Vous pourrez le libérer quand plus rien ne l’utilisera."
+msgid "This name is still used by a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
+msgstr "Ce nom est encore utilisé par un déclencheur, une application ou une exécution non terminée. Vous pourrez le libérer quand plus rien ne l’utilisera."
 
 #: src/brain/opportunities-page.tsx
 msgid "This needs {systems}."
@@ -30292,10 +30281,6 @@ msgid "This version of the App is no longer available. Someone who builds the Ap
 msgstr "Cette version de l’application n’est plus disponible. Une personne qui crée l’application peut la republier."
 
 #: src/error-words.ts
-msgid "This version of the App isn't approved to use its data yet."
-msgstr "Cette version de l’application n’est pas encore autorisée à utiliser ses données."
-
-#: src/error-words.ts
 msgid "This version of the App no longer exists."
 msgstr "Cette version de l’application n’existe plus."
 
@@ -30392,8 +30377,8 @@ msgid "This workflow asks: {names}"
 msgstr "Ce workflow sollicite : {names}"
 
 #: src/error-words.ts
-msgid "This workflow can't be deleted: another workflow or a trigger still uses it."
-msgstr "Ce workflow ne peut pas être supprimé : un autre workflow ou un déclencheur l’utilise encore."
+msgid "This workflow can't be deleted: a trigger, an App or a run still uses it."
+msgstr "Ce workflow ne peut pas être supprimé : un déclencheur, une application ou une exécution l’utilise encore."
 
 #: src/error-words.ts
 msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › What it may use."
@@ -32003,16 +31988,8 @@ msgid "Voice conversation"
 msgstr "Conversation vocale"
 
 #: src/error-words.ts
-msgid "Voice input is used up for today. Type your answer; voice is back tomorrow."
-msgstr "La saisie vocale est épuisée pour aujourd’hui. Tapez votre réponse ; la voix revient demain."
-
-#: src/error-words.ts
 msgid "Voice input is used up for today. Type your answers; voice is back tomorrow."
 msgstr "La saisie vocale est épuisée pour aujourd’hui. Tapez vos réponses ; la voix revient demain."
-
-#: src/error-words.ts
-msgid "Voice input isn't set up for your company yet. Type your answer."
-msgstr "La saisie vocale n’est pas encore configurée pour votre entreprise. Tapez votre réponse."
 
 #: src/error-words.ts
 msgid "Voice input isn't set up for your company yet. Type your answers."

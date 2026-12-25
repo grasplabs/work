@@ -61,8 +61,10 @@ import {
 import type { EditorKind } from "../internal/data-table-cells.ts";
 import { dataTableTexts } from "../internal/data-table-text.ts";
 import type { DataTableText } from "../internal/data-table-text.ts";
+import { lastInput } from "../internal/date-input.ts";
 import { documentLanguage, pageText } from "../internal/language.ts";
 import { QueryBoundary } from "../internal/query-boundary.tsx";
+import { idOf } from "../internal/record-id.ts";
 
 export type { DataTableText } from "../internal/data-table-text.ts";
 
@@ -296,15 +298,6 @@ const readColumn = <Row,>(
   };
 };
 
-/** A record's `_id`, if it has one. */
-const idOf = (row: unknown): string | undefined =>
-  typeof row === "object" &&
-  row !== null &&
-  "_id" in row &&
-  typeof row._id === "string"
-    ? row._id
-    : undefined;
-
 /** `row`'s value of `field`. */
 const valueOf = (row: unknown, field: string): unknown =>
   typeof row === "object" && row !== null && Object.hasOwn(row, field)
@@ -483,16 +476,17 @@ const EditableCell = <Row,>({
       </div>
     );
   }
-  const commit = (typed: string): void => {
+  const commit = (typed: string, unread: boolean): void => {
     if (!open.current) {
       return;
     }
     open.current = false;
-    if (typed === draftOf(value, kind)) {
+    if (!unread && typed === draftOf(value, kind)) {
       setDraft(undefined);
+      setFailure(undefined);
       return;
     }
-    const parsed = parsedDraft(typed, kind, descriptor, text);
+    const parsed = parsedDraft(typed, unread, kind, descriptor, text);
     if ("problem" in parsed) {
       open.current = true;
       setFailure(parsed.problem);
@@ -500,11 +494,13 @@ const EditableCell = <Row,>({
     }
     void save(typed, parsed.value);
   };
-  const keys = (event: React.KeyboardEvent): void => {
+  const keys = (
+    event: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>
+  ): void => {
     if (event.key === "Enter") {
       event.preventDefault();
       refocus.current = true;
-      commit(draft);
+      commit(draft, event.currentTarget.validity.badInput);
     }
     if (event.key === "Escape") {
       event.preventDefault();
@@ -529,12 +525,13 @@ const EditableCell = <Row,>({
               refocus.current = false;
               open.current = false;
               setDraft(undefined);
+              setFailure(undefined);
             }
           }}
           onChange={(event) => {
             setDraft(event.target.value);
             refocus.current = true;
-            commit(event.target.value);
+            commit(event.target.value, false);
           }}
           onKeyDown={keys}
           value={draft}
@@ -554,12 +551,15 @@ const EditableCell = <Row,>({
           aria-invalid={failure !== undefined}
           aria-label={name}
           autoFocus
-          onBlur={() => {
+          max={
+            kind === "day" || kind === "moment" ? lastInput[kind] : undefined
+          }
+          onBlur={(event) => {
             // Left for elsewhere, an edit still open: saved, and the cell
             // doesn't take focus back.
             if (open.current) {
               refocus.current = false;
-              commit(draft);
+              commit(draft, event.currentTarget.validity.badInput);
             }
           }}
           onChange={(event) => {

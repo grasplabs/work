@@ -28,12 +28,13 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+import { freePort } from "../free-port.ts";
+import { median } from "../median.ts";
 import { nativeWorkerd } from "../workerd-sandbox.ts";
 import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
 
@@ -95,18 +96,6 @@ const capnpTypes = {
   text: "text",
   data: "data",
 } as const;
-
-const freePort = async (): Promise<number> => {
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const address = probe.address();
-  probe.close();
-  await once(probe, "close");
-  if (address === null || typeof address === "string") {
-    throw new Error("no free port for workerd");
-  }
-  return address.port;
-};
 
 const config = (
   port: number,
@@ -190,11 +179,6 @@ const timeStart = async (capnp: string, port: number): Promise<number> => {
 
 const rounded = (values: readonly number[]): string =>
   values.map((value) => Math.round(value)).join(", ");
-
-const median = (values: readonly number[]): number => {
-  const sorted = values.toSorted((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
-};
 
 const { positionals } = parseArgs({ allowPositionals: true });
 const [releaseDir] = positionals;

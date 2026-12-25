@@ -5,6 +5,7 @@ import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
 import { modelSettings, defaultModelOf, models } from "../models.ts";
+import { promptJsonOf } from "../prompt-text.ts";
 import { ownId, withoutNames } from "./brain-intake.ts";
 import { wordsPattern } from "./names.ts";
 import {
@@ -318,7 +319,7 @@ export const teamCandidates = async (
       checks,
       model,
       candidatesSystem,
-      `<lines>\n${JSON.stringify(dataOf(run), null, 1)}\n</lines>`,
+      `<lines>\n${promptJsonOf(dataOf(run))}\n</lines>`,
       candidatesSchema
     );
     const inRun = new Set(run.map(({ label }) => label));
@@ -553,7 +554,7 @@ const mergedOpinions = async (
       checks,
       model,
       opinionsSystem,
-      `<views>\n${JSON.stringify(mergeDataOf(run), null, 1)}\n</views>`,
+      `<views>\n${promptJsonOf(mergeDataOf(run))}\n</views>`,
       opinionsSchema
     );
     const byLabel = new Map(run.map((view) => [view.label, view]));

@@ -487,7 +487,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.run_lineage_accounts": noPerson,
   "core.run_lineage_children": noPerson,
   "core.run_lineages": noPerson,
-  "core.screen_policies": noPerson,
   "core.sdk_artifact_refs": noPerson,
   "core.sdk_artifacts": noPerson,
   "core.sdk_release_manifests": noPerson,

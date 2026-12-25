@@ -1,4 +1,3 @@
-import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
 import type { LinkDecision } from "@grasp-os/shared/app-links";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -6,15 +5,14 @@ import { linkOpener, refuseLinks } from "./page-links.ts";
 import type { LinkChannel, LinkPage } from "./page-links.ts";
 
 // The page's side of a frame's links: a link opens only as core answered
-// it, directly after the person's click in the frame, otherwise once they
-// confirmed it in the page's dialog naming its origin; and the frame
-// hears only whether it opened. Core's own decisions are app-links.test.ts's
-// in core.
+// it, once the person confirmed it in the page's dialog, which shows its
+// origin and the whole URL; and the frame hears only whether it opened. Core's
+// own decisions are app-links.test.ts's in core.
 
 /** What the fake core decided, and how it was asked. */
 interface Asked {
   checked: string[];
-  opened: { url: string; intent: LinkIntent }[];
+  opened: string[];
 }
 
 /**
@@ -33,7 +31,6 @@ const coreDeciding = (
     return await Promise.resolve({
       url,
       origin: "https://help.example.com",
-      confirm: false,
       ...decision,
     });
   };
@@ -44,33 +41,33 @@ const coreDeciding = (
         asked.checked.push(url);
         return await answer(url);
       },
-      open: async (_resource, url, intent) => {
-        asked.opened.push({ url, intent });
+      open: async (_resource, url) => {
+        asked.opened.push(url);
         return await answer(url);
       },
     },
   };
 };
 
-/** The page, as a test drives it: whether the person clicked, and confirms. */
+/**
+ * The page, as a test drives it: whether the person confirms, and their act
+ * still counts.
+ */
 const pageWith = ({
-  clicked = false,
   stillActive = true,
   confirms = true,
 }: {
-  clicked?: boolean;
   stillActive?: boolean;
   confirms?: boolean;
-}) => {
+} = {}) => {
   const seen: { confirmed: string[]; opened: string[] } = {
     confirmed: [],
     opened: [],
   };
   const page: LinkPage = {
-    take: () => clicked,
     active: () => stillActive,
     confirm: async ({ origin, url }) => {
-      seen.confirmed.push(url === undefined ? origin : `${origin} ${url}`);
+      seen.confirmed.push(`${origin} ${url}`);
       return await Promise.resolve(confirms);
     },
     open: (url) => {
@@ -123,14 +120,20 @@ const open = (url = "https://help.example.com/guide") => ({
   url,
 });
 
+/** What the dialog shows of the link `open` asks for. */
+const guide = "https://help.example.com https://help.example.com/guide";
+
 describe("a frame's links, as the page opens them", () => {
-  it("opens a link right after the person's click, as core answered it, asking nothing", async () => {
-    const core = coreDeciding({ url: "https://xn--bcher-kva.example/k" });
-    const { page, seen } = pageWith({ clicked: true });
+  it("opens a link once the person confirmed it, as core answered it, shown its origin and the whole URL", async () => {
+    const core = coreDeciding({
+      url: "https://xn--bcher-kva.example/k?q=1",
+      origin: "https://xn--bcher-kva.example",
+    });
+    const { page, seen } = pageWith();
 
     expect({
       answer: await answerTo(
-        open("https://bücher.example/k"),
+        open("https://bücher.example/k?q=1"),
         core.channel,
         page
       ),
@@ -139,91 +142,24 @@ describe("a frame's links, as the page opens them", () => {
     }).toStrictEqual({
       answer: { type: "opened" },
       asked: {
-        checked: ["https://bücher.example/k"],
-        opened: [{ url: "https://bücher.example/k", intent: "activation" }],
+        checked: ["https://bücher.example/k?q=1"],
+        opened: ["https://bücher.example/k?q=1"],
       },
-      // Core's URL opens, never the frame's text.
-      seen: { confirmed: [], opened: ["https://xn--bcher-kva.example/k"] },
-    });
-  });
-
-  it("asks the person, naming the origin core checked, when they didn't click", async () => {
-    const core = coreDeciding({});
-    const { page, seen } = pageWith({ clicked: false });
-
-    expect({
-      answer: await answerTo(open(), core.channel, page),
-      intents: core.asked.opened.map(({ intent }) => intent),
-      seen,
-    }).toStrictEqual({
-      answer: { type: "opened" },
-      intents: ["confirmation"],
+      // Core's URL is shown and opens, never the frame's text.
       seen: {
-        confirmed: ["https://help.example.com"],
-        opened: ["https://help.example.com/guide"],
+        confirmed: [
+          "https://xn--bcher-kva.example https://xn--bcher-kva.example/k?q=1",
+        ],
+        opened: ["https://xn--bcher-kva.example/k?q=1"],
       },
     });
   });
 
-  it("asks too when the click's activation lapsed while core answered, or core wants each link confirmed", async () => {
-    const lapsed = pageWith({ clicked: true, stillActive: false });
-    const confirming = pageWith({ clicked: true });
-
-    await answerTo(open(), coreDeciding({}).channel, lapsed.page);
-    await answerTo(
-      open(),
-      coreDeciding({ confirm: true }).channel,
-      confirming.page
-    );
-
-    expect([lapsed.seen.confirmed, confirming.seen.confirmed]).toStrictEqual([
-      // Lapsed throughout: asked again once core recorded the open, and
-      // once more when even the dialog's Open gave none to open with.
-      [
-        "https://help.example.com",
-        "https://help.example.com",
-        "https://help.example.com",
-      ],
-      // Confirmed by core's wish: the whole URL is shown too.
-      ["https://help.example.com https://help.example.com/guide"],
-    ]);
-  });
-
-  it("asks when the activation lapsed while core recorded the open, rather than open a window the browser blocks", async () => {
+  it("asks once more when the activation of the dialog's Open lapsed while core recorded the open, opening only with one", async () => {
     const core = coreDeciding({});
-    let checks = 0;
-    const { page, seen } = pageWith({ clicked: true });
-    const lapsing: LinkPage = {
-      ...page,
-      // Still active when core checked, lapsed once it recorded the open,
-      // active again from the dialog's Open.
-      active: () => {
-        checks += 1;
-        return checks !== 2;
-      },
-    };
-
-    expect({
-      answer: await answerTo(open(), core.channel, lapsing),
-      intents: core.asked.opened.map(({ intent }) => intent),
-      seen,
-    }).toStrictEqual({
-      answer: { type: "opened" },
-      intents: ["activation"],
-      seen: {
-        confirmed: ["https://help.example.com"],
-        opened: ["https://help.example.com/guide"],
-      },
-    });
-  });
-
-  it("asks once more when the dialog's activation lapsed while core decided again, opening only with one", async () => {
-    const core = coreDeciding({});
-    const { page, seen } = pageWith({ clicked: true });
-    // Active as core checked; lapsed once it recorded the open; lapsed
-    // again while it decided after the dialog's Open (a slow answer); held
-    // after the next Open.
-    const activations = [true, false, false, true];
+    const { page, seen } = pageWith();
+    // Lapsed once core recorded the open; held after the next Open.
+    const activations = [false, true];
     const slow: LinkPage = {
       ...page,
       active: () => activations.shift() ?? false,
@@ -235,10 +171,10 @@ describe("a frame's links, as the page opens them", () => {
       seen,
     }).toStrictEqual({
       answer: { type: "opened" },
-      // Before the open, and after each confirmation.
-      checked: 3,
+      // Before the open, and after the second confirmation.
+      checked: 2,
       seen: {
-        confirmed: ["https://help.example.com", "https://help.example.com"],
+        confirmed: [guide, guide],
         opened: ["https://help.example.com/guide"],
       },
     });
@@ -246,7 +182,7 @@ describe("a frame's links, as the page opens them", () => {
 
   it("refuses, opening nothing, when even the dialog's Open leaves no activation to open with", async () => {
     const core = coreDeciding({});
-    const { page, seen } = pageWith({ clicked: false, stillActive: false });
+    const { page, seen } = pageWith({ stillActive: false });
 
     expect({
       answer: await answerTo(open(), core.channel, page),
@@ -264,7 +200,7 @@ describe("a frame's links, as the page opens them", () => {
 
   it("opens nothing the person turned down, and nothing is recorded as opened", async () => {
     const core = coreDeciding({});
-    const { page, seen } = pageWith({ clicked: false, confirms: false });
+    const { page, seen } = pageWith({ confirms: false });
 
     expect({
       answer: await answerTo(open(), core.channel, page),
@@ -282,7 +218,7 @@ describe("a frame's links, as the page opens them", () => {
 
   it("passes core's refusal on, asking and opening nothing", async () => {
     const core = coreDeciding({}, "link.not_allowed");
-    const { page, seen } = pageWith({ clicked: true });
+    const { page, seen } = pageWith();
 
     expect({
       answer: await answerTo(open(), core.channel, page),
@@ -300,7 +236,7 @@ describe("a frame's links, as the page opens them", () => {
   });
 
   it("refuses what isn't an open, and every open of a preview, which opens no links", async () => {
-    const { page } = pageWith({ clicked: true });
+    const { page } = pageWith();
 
     expect({
       resource: await answerTo(
@@ -331,7 +267,7 @@ describe("a frame's links, as the page opens them", () => {
       },
       open: async () => await held.promise,
     };
-    const opener = linkOpener(channel, pageWith({}).page);
+    const opener = linkOpener(channel, pageWith().page);
     const answer = outcomeOf(opener.open("help", open().url));
     // The page's check is out when the frame stops.
     await asked.promise;
@@ -343,40 +279,6 @@ describe("a frame's links, as the page opens them", () => {
     });
   });
 
-  it("asks again, showing the whole URL, when core wants the link confirmed by the time it opens, after the person saw only the origin", async () => {
-    let calls = 0;
-    const channel: LinkChannel = {
-      check: async (_resource, url) =>
-        await Promise.resolve({
-          url,
-          origin: "https://help.example.com",
-          confirm: false,
-        }),
-      open: async (_resource, url) => {
-        calls += 1;
-        return await Promise.resolve({
-          url,
-          origin: "https://help.example.com",
-          confirm: true,
-        });
-      },
-    };
-    const { page, seen } = pageWith({ clicked: false });
-
-    expect({
-      answer: await answerTo(open(), channel, page),
-      calls,
-      seen: seen.confirmed,
-    }).toStrictEqual({
-      answer: { type: "opened" },
-      calls: 1,
-      seen: [
-        "https://help.example.com",
-        "https://help.example.com https://help.example.com/guide",
-      ],
-    });
-  });
-
   it("opens nothing confirmed after core revoked the link while the dialog waited", async () => {
     let revoked = false;
     const decision = (url: string): LinkDecision => {
@@ -385,22 +287,15 @@ describe("a frame's links, as the page opens them", () => {
           code: "link.not_allowed",
         });
       }
-      return { url, origin: "https://help.example.com", confirm: false };
+      return { url, origin: "https://help.example.com" };
     };
     const channel: LinkChannel = {
       check: async (_resource, url) => await Promise.resolve(decision(url)),
       open: async (_resource, url) => await Promise.resolve(decision(url)),
     };
-    let checks = 0;
-    const { page, seen } = pageWith({ clicked: true });
+    const { page, seen } = pageWith();
     const revoking: LinkPage = {
       ...page,
-      // The click's activation held when core checked, and lapsed once it
-      // recorded the open: the page asks in its dialog.
-      active: () => {
-        checks += 1;
-        return checks === 1;
-      },
       // The permission is revoked while the person reads that dialog; then
       // they confirm.
       confirm: async (question) => {
@@ -421,13 +316,13 @@ describe("a frame's links, as the page opens them", () => {
           message: "This App isn't allowed to open links to this site.",
         },
       },
-      seen: { confirmed: ["https://help.example.com"], opened: [] },
+      seen: { confirmed: [guide], opened: [] },
     });
   });
 
   it("opens nothing confirmed after the frame ended while the dialog waited", async () => {
     const core = coreDeciding({});
-    const { page, seen } = pageWith({ clicked: true, stillActive: false });
+    const { page, seen } = pageWith({ stillActive: false });
     const asking = Promise.withResolvers<null>();
     const answer = Promise.withResolvers<boolean>();
     const opener = linkOpener(core.channel, {

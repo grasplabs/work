@@ -43,7 +43,6 @@ import {
   orgReads,
   requireTargetServes,
 } from "./binding-targets.ts";
-import { reachWidened } from "./data-policy.ts";
 import {
   bindingApprovals,
   permissions,
@@ -57,6 +56,7 @@ import {
   requireStillAdmin,
   stillAdminSql,
 } from "./permissions.ts";
+import { reachWidened } from "./reach-widened.ts";
 import { targetKindOf, unchecked } from "./resource-adapter.ts";
 import { declarationHash, declaredContract } from "./resource-declarations.ts";
 import {
@@ -719,14 +719,12 @@ export const approveBinding = async (
       // An event binding, which only a workflow declares, may let
       // outsiders send its runs events (app-provenance.ts `outsideIn`):
       // what every App holding the workflow's data may hold widens
-      // (data-policy.ts). Another kind names a grant, which widened as it
+      // (reach-widened.ts). Another kind names a grant, which widened as it
       // landed, or brings in no source.
       ...reachWidened(
         db,
-        by.actor ?? actorOf(by),
         { kind: subject.type, id: subject.id },
-        declared.kind === "event" ? landed : sql`0`,
-        { approval: row.id }
+        declared.kind === "event" ? landed : sql`0`
       ),
       // The connections the declaration's approvals, old and new, are on:
       // what the earlier one's personal kept events may lose their use with.
