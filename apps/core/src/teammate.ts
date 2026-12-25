@@ -2730,7 +2730,13 @@ export class Teammate extends CoreObject {
       if (!readable) {
         const { id } = draft;
         this.#shown.delete(`${by.userId} ${id}`);
-        const unread = { contact: null, subject: "", task: "" };
+        const unread = {
+          contact: null,
+          contact_hash: null,
+          subject: "",
+          task: "",
+          note: null,
+        };
         return Teammate.#card(
           row,
           { ...withheld(this.#draft(id), "withdrawn"), ...unread },
