@@ -330,8 +330,8 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
 //   the mail and asks for an answer to it is theirs (`pastedIn`). It steers
 //   the reply only where its person checks the teammate's drafts, and no
 //   figure in it is the company's word (`Writing.note`).
-// - A file they gave the chat for something else lands on its owner's desk,
-//   or in the reply, because a model, or the mail, named it: only what came
+// - A file they gave the chat for something else lands in a draft its
+//   owner reads, or in the reply, because a model, or the mail, named it: only what came
 //   with the mail, or with their word to answer it, goes along.
 // - "Shorter please" makes a second draft, and the longer one can still be
 //   sent: once the last mail has its reply, what the person says of it
@@ -350,7 +350,7 @@ const isLong = (text: string): boolean =>
  * say of it: the last message, or, `earlier`, the last before it that holds
  * one, of which the last then speaks. None where there is no such message.
  * Words that hold no mail are a request only from who `checks` the drafts:
- * anyone else's would leave their own chat for its owner's desk because a
+ * anyone else's would leave their own chat for its owner to read because a
  * model took them for one, or for words about a mail pasted before.
  * `questions` are the messages it was given in, whose files may go along.
  */

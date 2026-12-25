@@ -52,7 +52,7 @@ export const teammateErrors = defineErrorFamily({
     "Something changed since this was written. Redraft it first.",
   "teammate.unavailable": "This didn’t work just now. Try again.",
 });
-/** Safe on stored text too, without making older desks pass input validation again. */
+/** Safe on stored text too, without making older teammates pass input validation again. */
 export const cleanTeammateText = (value: string) =>
   stripIgnorables(value, "emoji").replaceAll("\r\n", "\n").trim();
 

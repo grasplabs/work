@@ -295,10 +295,10 @@ export const edgesOf = (draft: Parties): Edge[] => [
  * The teammate `key` names, for `user` with the right `need` to it.
  * `state`: `any`, or only one that is `working` now, refused while it is
  * paused; with `workingOrOwned`, its owner has it paused too. `parties`:
- * whom a draft of its is between, refused once one of them is erased, and with `acting` once one who
- * takes part in it may no longer act. `gone` are those of `wrote`, whose work
- * is in that draft, who were erased, also while the clean-up still has to
- * take it.
+ * whom a draft of its is between, refused once one of them is erased, and
+ * with `acting` once one who takes part in it may no longer act. `gone` are
+ * those of `wrote`, whose work is in that draft, who were erased, also while
+ * the clean-up still has to take it.
  */
 export const requireTeammate = async (
   env: Env,

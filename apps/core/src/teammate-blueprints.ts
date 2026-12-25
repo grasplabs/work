@@ -31,9 +31,10 @@ import {
 } from "./teammate-access.ts";
 
 // Only an active owner can publish. Take the profile from that generation
-// and the reviewed text from the request. Never read a teammate's
-// object, even to fill in an omitted playbook. What everyone sees of it is its ID and what it
-// says it does (teammate-access.ts `publicOf`); Get alone reads the rest.
+// and the reviewed text from the request. Never read a teammate's object,
+// even to fill in an omitted playbook. What everyone sees of it is its ID and
+// what it says it does (teammate-access.ts `publicOf`); Get alone reads the
+// rest.
 // The withdrawal trigger covers loss of ownership, including removal. A
 // suspended owner keeps the teammate, so their edition only hides meanwhile.
 // A stale take-down or Get names the old edition, never its replacement.
