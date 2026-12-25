@@ -2206,6 +2206,44 @@ describe("teammates", () => {
     expect(pageText()).not.toContain("Working on");
   });
 
+  it("tries a routine from where its whole brief is read, and leaves it as it was", async () => {
+    const core = fakeCore();
+    const kept: Routine = {
+      id: "routine-1",
+      teammateId: finn.teammateId,
+      name: "Morning inbox",
+      task: "Sum up my mail.",
+      days: "weekdays",
+      time: "08:00",
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      on: false,
+      lastChatId: null,
+    };
+    core.routines.push(kept);
+    const tried: string[] = [];
+    core.teammates.routines.run = async ({ id }) => {
+      tried.push(id);
+      return await Promise.resolve(chatIdSchema.parse("chat-tried"));
+    };
+    const { address } = await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Morning inbox");
+    });
+    await press("Morning inbox Weekdays at 08:00");
+    await until(() => {
+      expect(pageText()).toContain("Sum up my mail.");
+    });
+    await press("Try it now");
+    await until(() => {
+      expect(address()).toBe("/chats/chat-tried");
+    });
+    expect({ routines: core.routines, tried }).toStrictEqual({
+      routines: [kept],
+      tried: ["routine-1"],
+    });
+  });
+
   it("closes a routine view when opening its last answer in the same chat", async () => {
     const core = fakeCore();
     core.routines.push({

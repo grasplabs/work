@@ -83,7 +83,7 @@ const styles = stylex.create({
   failed: { paddingBlock: space["2"], paddingInline: space["4"] },
 });
 
-/** Has routine `id` ask now, once `save` kept what its form says, and opens the chat it asked in. */
+/** Has routine `id` ask now, where it is being changed once `save` kept that, and opens the chat it asked in. */
 const TryNow = ({
   id,
   save,
@@ -413,6 +413,7 @@ const RoutineView = ({
             <Folded text={task} />
           </section>
           <Failed why={action.failure} />
+          <TryNow action={action} id={id} onDone={onDone} />
         </div>
       </DialogBody>
       <DialogFooter>
