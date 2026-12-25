@@ -3079,6 +3079,72 @@ describe("a chat's own page", () => {
     });
   });
 
+  it.each([
+    { tool: "proposeRoutine", kind: "routine" as const },
+    { tool: "webSearch", kind: "webSearch" as const },
+  ])(
+    "never says the $tool step stopped while its card waits for a yes",
+    async ({ tool, kind }) => {
+      await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        const routine = {
+          id: "7d0c1c1e-0f3f-4e5e-9d5e-0d6c4f3a2b10",
+          teammateId: teammateIdSchema.parse(
+            "tm_7d0c1c1e-0f3f-4e5e-9d5e-0d6c4f3a2b11"
+          ),
+          name: "Morning inbox",
+          task: "Sum up what came in.",
+          days: "daily" as const,
+          time: "08:00",
+          timeZone: null,
+        };
+        onUpdate({
+          ...answering([]),
+          messages: [
+            ...answering([]).messages,
+            {
+              id: 2,
+              role: "assistant",
+              text: "",
+              code: [],
+              tools: [{ callId: "ask", tool, codeBefore: 0, input: {} }],
+              at: "2026-11-01T08:01:00.000Z",
+              end: "done",
+            },
+          ],
+          partial: null,
+          running: false,
+          waits: {
+            at: 1,
+            waiting: [
+              kind === "routine"
+                ? {
+                    kind,
+                    item: { id: "ask-1", act: "make", was: null, routine },
+                  }
+                : { kind, item: { id: "ask-1", queries: ["NAVO"] } },
+            ],
+            more: {},
+            refused: [],
+          },
+        });
+        return await Promise.withResolvers<never>().promise;
+      });
+      await settled();
+      for (const button of document.querySelectorAll<HTMLElement>(
+        'button[aria-expanded="false"]'
+      )) {
+        if (/Worked|Propos|Search/u.test(button.textContent)) {
+          // oxlint-disable-next-line no-await-in-loop -- one press after the other, as a person does
+          await press(button);
+        }
+      }
+      await settled();
+      expect(document.body.textContent).toContain("Waiting for you");
+      expect(document.body.textContent).not.toContain("Stopped");
+    }
+  );
+
   it("shows each public query verbatim and approves only the waiting search by ID", async () => {
     const queries = ["Attio  pricing", "NAVO news"];
     const { asked } = await opened(
@@ -3852,8 +3918,48 @@ const typesOther = async (value: string) => {
   });
 };
 
+/** Whether the thread says that the Soul works. */
+const works = () => threadLog().textContent.includes("Thinking");
+
 describe("a chat with a Soul", () => {
   afterEach(leaves);
+
+  it("says it works from the moment it goes on under its own last answer, and no more once its last word is in", async () => {
+    const { push } = await talk("goes-on", twoTurns.slice(0, 2));
+    const runs = async (
+      messages: ChatMessage[],
+      partial: ChatUpdate["partial"] = null
+    ) => {
+      act(() => {
+        push({ ...answering([]), partial, messages });
+      });
+      await settled();
+      return works();
+    };
+    const before = works();
+
+    expect({
+      before,
+      // Once its person allowed what it asked for: nobody asked anew.
+      goesOn: await runs([]),
+      lastWord: await runs([message(4, "assistant")]),
+      // Allowed as it wrote that: the next turn follows with no pause seen.
+      again: await runs([], {
+        from: 0,
+        text: "",
+        code: [],
+        tools: [],
+        reasoning: { from: 0, text: "" },
+      }),
+      lastWordAgain: await runs([message(6, "assistant")]),
+    }).toStrictEqual({
+      before: false,
+      goesOn: true,
+      lastWord: false,
+      again: true,
+      lastWordAgain: false,
+    });
+  });
 
   it("asks in the Soul's own bubble, the box under it, and sends the choice that is pressed", async () => {
     const { asked } = await talk("asks", askingBack("Sure.", [which]));

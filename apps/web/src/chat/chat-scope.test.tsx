@@ -12,6 +12,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { teammateErrors } from "@grasp-os/shared/teammates";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
+import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -39,6 +40,8 @@ import {
 
 import { AppStart } from "../apps/app-start.tsx";
 import { validateWorkspaceSearch } from "../apps/workspace-search.ts";
+import { keepRead } from "../frame/frame-read.ts";
+import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import { tellDesks } from "../teammates/sync.ts";
 import { withSessionOn } from "../test-core.ts";
@@ -114,6 +117,34 @@ const ada: Soul = {
   state: "active",
   shared: null,
 };
+
+type Item = WaitingFeed["items"][number];
+
+const draftId = (n: number): string =>
+  `0b5d2bd2-7b07-402d-8000-0000000000a${n}`;
+
+/** A reply Ada wrote, which waits for the person's word. */
+const written = (n: number, more: object = {}): Item => {
+  const draft: object = {
+    ...ada,
+    draftId: draftId(n),
+    state: "review",
+    subject: `Question ${n}`,
+    updatedAt: "2026-10-27T09:00:00.000Z",
+    ...more,
+  };
+  // SAFETY: only what a chat reads of a waiting reply.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return { kind: "teammateDraft", id: draftId(n), draft } as Item;
+};
+
+const waitingOf = (items: Item[]): WaitingFeed => ({
+  readAt: "2026-10-27T09:00:00.000Z",
+  items,
+  itemStates: {},
+  unread: [],
+  unreadNotifications: 0,
+});
 
 /** The person's chats: their own, about nothing, the one about the App, and one that set up an agent. */
 const own = "chat-own";
@@ -308,6 +339,8 @@ interface Answers {
   teammate?: (input: { teammateId: string }) => Promise<unknown>;
   /** What core's list has of a chat. */
   summary?: (chatId: string) => Promise<ChatSummary>;
+  /** What waits on the person, as Home last read it. */
+  waits?: WaitingFeed;
 }
 
 /** The app at `address`, the questions core was sent, and where each file went. */
@@ -319,6 +352,7 @@ const opened = async (
     following,
     teammate,
     summary = async (id) => await Promise.resolve(summaryOf(id)),
+    waits,
   }: Answers = {}
 ) => {
   const sent: { chatId: string; question: ChatQuestion }[] = [];
@@ -382,6 +416,11 @@ const opened = async (
       },
     }),
   };
+  if (waits !== undefined) {
+    // SAFETY: a stand-in for the tab's connection, which only keeps what was read.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    keepRead(core as never, waitingFor(identity.role), waits);
+  }
   const rootRoute = createRootRoute({ component: Outlet });
   const shell = createRoute({
     getParentRoute: () => rootRoute,
@@ -943,6 +982,32 @@ describe("what Grasp's chat is about", () => {
       asked: ["What can you do for me?"],
       model: null,
       offers: false,
+    });
+  });
+
+  it("says in a Soul's chat how many of its replies wait to be checked, and leads to the first, never one that is going out", async () => {
+    const going = { state: "queued", sendAt: "2026-10-27T09:01:00.000Z" };
+    const another = "tm_0b5d2bd2-7b07-402d-8000-000000000002";
+    await opened(`/chats/${own}`, {
+      following: async () => await Promise.resolve(withAda()),
+      teammate: async () => await Promise.resolve(ada),
+      waits: waitingOf([
+        written(1, { teammateId: another }),
+        written(2, { delivery: going }),
+        written(3),
+        written(4),
+      ]),
+    });
+    const line = [...document.querySelectorAll("a")].find(({ textContent }) =>
+      textContent.includes("ready for you to check")
+    );
+
+    expect({
+      says: line?.textContent,
+      leads: line?.getAttribute("href"),
+    }).toStrictEqual({
+      says: "2 replies are ready for you to check",
+      leads: `/teammates?item=${ada.teammateId}&draft=${draftId(3)}`,
     });
   });
 

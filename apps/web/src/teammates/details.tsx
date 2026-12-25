@@ -43,7 +43,11 @@ import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { codeOf } from "../error-words.ts";
-import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
+import {
+  PagePanel,
+  PagePanelClose,
+  PagePanelHeader,
+} from "../frame/page-panel.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { mailTime } from "../home/home-mail-words.ts";
 import { isAddress } from "../home/home-recipients.ts";
@@ -60,6 +64,7 @@ import { usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
+import { OwnWords } from "./plain-parts.tsx";
 import { Running } from "./running.tsx";
 import { letGoOf } from "./sending.ts";
 import { Share } from "./share.tsx";
@@ -485,7 +490,7 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
             </div>
           </>
         ) : (
-          <p {...stylex.props(look.small, styles.book)}>{current.body}</p>
+          <OwnWords small>{current.body}</OwnWords>
         )}
         <Failed why={failure} />
         {earlier.length === 0 ? null : (
@@ -1020,16 +1025,7 @@ interface Behind {
 }
 
 /** The parts of the panel the person may use; beside a chat with it too (chat/soul-bar.tsx). */
-export const DetailParts = ({
-  teammate,
-  you,
-  admin,
-  open,
-  children,
-}: Behind & {
-  /** After how it works, before what can be set. */
-  children?: ReactNode;
-}) => {
+export const DetailParts = ({ teammate, you, admin, open }: Behind) => {
   const { ownerId, rights, management } = teammate;
   const owns = ownerId === you;
   // For choosing its owner, and for its owner its backup.
@@ -1047,7 +1043,6 @@ export const DetailParts = ({
       {rights.includes("playbook") ? (
         <Works open={open} teammate={teammate} />
       ) : null}
-      {children}
       {management === null ? null : (
         <Checks owns={owns} people={people} teammate={teammate} />
       )}
@@ -1086,6 +1081,11 @@ export const Details = ({
   return (
     <PagePanel byRequest label={label} onOpenChange={onOpen} open={open}>
       <SidePanel aria-label={label}>
+        <PagePanelClose
+          onClose={() => {
+            onOpen(false);
+          }}
+        />
         <PagePanelHeader title={t`Details`} />
         <SidePanelContent key={teammateId}>
           {opened ? <DetailParts {...behind} /> : null}

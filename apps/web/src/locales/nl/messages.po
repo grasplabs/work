@@ -110,6 +110,7 @@ msgid "{0, plural, one {# page} other {# pages}}"
 msgstr "{0, plural, one {# pagina} other {# pagina’s}}"
 
 #. placeholder {0}: ready.length
+#: src/chat/soul-ready.tsx
 #: src/teammates/soul-page.tsx
 msgid "{0, plural, one {# reply is ready for you to check} other {# replies are ready for you to check}}"
 msgstr "{0, plural, one {# antwoord staat klaar om na te kijken} other {# antwoorden staan klaar om na te kijken}}"
@@ -1439,6 +1440,10 @@ msgstr "{name} kan hier dingen opzoeken in een chat met jou."
 msgid "{name} can suggest times up to {date}."
 msgstr "{name} kan tijden voorstellen tot en met {date}."
 
+#: src/teammates/soul-apps.tsx
+msgid "{name} can use it in a chat with you, as far as its settings allow."
+msgstr "{name} kan dit gebruiken in een chat met jou, voor zover de instellingen het toestaan."
+
 #: src/teammates/files.ts
 msgid "{name} can’t be read. In Excel, save it as CSV UTF-8 and add that."
 msgstr "{name} kan niet worden gelezen. Sla het in Excel op als CSV UTF-8 en voeg dat toe."
@@ -1482,6 +1487,10 @@ msgstr "{name} heeft dit gekopieerd, {when}"
 #: src/settings/teams.tsx
 msgid "{name} couldn't be deleted. Try again."
 msgstr "{name} kon niet worden verwijderd. Probeer het opnieuw."
+
+#: src/teammates/open-questions.tsx
+msgid "{name} couldn’t find this. Do you know?"
+msgstr "{name} kon dit niet vinden. Weet jij het?"
 
 #: src/teammates/checking.tsx
 msgid "{name} couldn’t write this one."
@@ -1680,6 +1689,7 @@ msgstr "{name} is aan het schrijven. {ownerName} controleert het straks."
 msgid "{name} is writing…"
 msgstr "{name} is aan het schrijven…"
 
+#: src/chat/soul-card.tsx
 #: src/home/home-item-text.ts
 msgid "{name} is yours now"
 msgstr "{name} is nu van jou"
@@ -1691,6 +1701,10 @@ msgstr "{name} staat nog niet op de inlogpagina."
 #: src/teammates/creator.tsx
 msgid "{name} it is. What should {name} do for you?"
 msgstr "{name} wordt het. Wat moet {name} voor je doen?"
+
+#: src/teammates/creator.tsx
+msgid "{name} knows the work already. One moment."
+msgstr "{name} kent het werk al. Een momentje."
 
 #: src/onboarding/leads-step.tsx
 msgid "{name} leads the team"
@@ -4573,10 +4587,6 @@ msgstr "Antwoord zoals {name} zou doen, in je eigen woorden. Je kunt dit tijdens
 msgid "Answer customer questions"
 msgstr "Vragen van klanten beantwoorden"
 
-#: src/teammates/jobs.ts
-msgid "Answer directly. Check the policy and ask for missing details."
-msgstr "Geef direct antwoord. Controleer het beleid en vraag naar ontbrekende gegevens."
-
 #: src/settings/chat-apps-settings.tsx
 msgid "Answer in {name}"
 msgstr "Antwoorden in {name}"
@@ -4692,6 +4702,7 @@ msgid "Any value"
 msgstr "Elke waarde"
 
 #: src/activity/audit-log.tsx
+#: src/teammates/soul-page.tsx
 msgid "Anyone"
 msgstr "Iedereen"
 
@@ -4766,6 +4777,10 @@ msgstr "App-versie {version} gebruikt deze gegevens nog. Controleer of de versie
 #: src/settings/sections.ts
 msgid "Appearance"
 msgstr "Weergave"
+
+#: src/teammates/ready.ts
+msgid "Applicant replies"
+msgstr "Sollicitaties beantwoorden"
 
 #: src/brain/brain.ts
 msgid "Application"
@@ -6219,10 +6234,6 @@ msgctxt "a tool Grasp can reach once connected"
 msgid "Can be connected"
 msgstr "Kan worden gekoppeld"
 
-#: src/teammates/soul-page.tsx
-msgid "Can do"
-msgstr "Kan"
-
 #: src/apps/draft-changes.tsx
 msgid "Can hand files people can read to its workflows."
 msgstr "Kan bestanden die mensen mogen lezen doorgeven aan haar workflows."
@@ -7540,6 +7551,10 @@ msgstr "Code van {file}"
 msgid "Collapse all"
 msgstr "Alles inklappen"
 
+#: src/teammates/ready.ts
+msgid "Colleague questions"
+msgstr "Vragen van collega’s"
+
 #: src/teammates/share.tsx
 msgid "Colleagues can get their own {name}."
 msgstr "Collega’s kunnen hun eigen {name} toevoegen."
@@ -7670,6 +7685,10 @@ msgstr "Vergelijkt {topic}"
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
 msgstr "Klacht"
+
+#: src/teammates/ready.ts
+msgid "Complaints"
+msgstr "Klachten"
 
 #: src/brain/opportunity-figures.tsx
 msgid "Completed"
@@ -8179,6 +8198,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Contract end"
 msgstr "Einde contract"
 
+#: src/teammates/ready.ts
+msgid "Contract renewals"
+msgstr "Contracten verlengen"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Contract value"
@@ -8539,6 +8562,10 @@ msgid "Couldn't load more. Try again"
 msgstr "Meer laden lukte niet. Probeer het opnieuw"
 
 #: src/activity/audit-words.ts
+msgid "Couldn’t open a web page"
+msgstr "Een webpagina kon niet worden geopend"
+
+#: src/activity/audit-words.ts
 msgid "Couldn't read a notification an App asked to send"
 msgstr "Kon een melding die een app wilde versturen niet lezen"
 
@@ -8595,6 +8622,10 @@ msgstr "Afbeeldingen, video's en audio maken en bewerken"
 #: src/connections/descriptions.ts
 msgid "Create and manage business proposals"
 msgstr "Zakelijke offertes maken en beheren"
+
+#: src/teammates/routines.tsx
+msgid "Create and try it"
+msgstr "Maken en uitproberen"
 
 #: src/connections/descriptions.ts
 msgid "Create content for AI search visibility"
@@ -8766,9 +8797,9 @@ msgctxt "what the Brain remembers about something"
 msgid "Customer"
 msgstr "Klant"
 
-#: src/teammates/soul-page.tsx
-msgid "Customers"
-msgstr "Klanten"
+#: src/teammates/ready.ts
+msgid "Customer questions"
+msgstr "Klantvragen"
 
 #: src/brain/memories-page.tsx
 msgctxt "memories of a kind"
@@ -9264,6 +9295,10 @@ msgstr "Als je dit verwijdert, worden ook meer dan {linkedMax} gekoppelde record
 msgid "Demo Desk"
 msgstr "Demoplanner"
 
+#: src/teammates/ready.ts
+msgid "Demos and appointments"
+msgstr "Demo’s en afspraken"
+
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
 msgid "Denied"
@@ -9717,10 +9752,6 @@ msgstr "gedeeld door"
 msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Doen"
-
-#: src/teammates/soul-page.tsx
-msgid "Do its job"
-msgstr "Het eigen werk doen"
 
 #: src/chat/chat-body.tsx
 msgid "Do something for me every day"
@@ -12269,6 +12300,7 @@ msgid "Get"
 msgstr "Toevoegen"
 
 #: src/teammates/get-soul.tsx
+#: src/teammates/soul-cards.tsx
 msgid "Get {name}"
 msgstr "{name} toevoegen"
 
@@ -13584,11 +13616,8 @@ msgstr "Hoi {name}, heb je even tijd\n"
 msgid "Hi everyone,"
 msgstr "Hoi allemaal,"
 
-#: src/teammates/creator.tsx
-msgid "Hi, I’m {name}."
-msgstr "Hoi, ik ben {name}."
-
 #: src/chat/chat-body.tsx
+#: src/teammates/creator.tsx
 msgid "Hi, I’m {name}. What can I help you with?"
 msgstr "Hoi, ik ben {name}. Waar kan ik je mee helpen?"
 
@@ -13919,9 +13948,13 @@ msgstr "Ik ga akkoord en wil doorgaan"
 msgid "I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)"
 msgstr "Ik ga ermee akkoord dat Grasp beide stemmen opneemt en de audio van mijn interview in de toekomst mag gebruiken om Stephen te trainen en te verbeteren (verplicht)"
 
-#: src/teammates/jobs.ts
-msgid "I answer customer questions."
-msgstr "Ik beantwoord vragen van klanten."
+#: src/teammates/ready.ts
+msgid "I answer meeting requests with free times."
+msgstr "Ik beantwoord afspraakverzoeken met vrije momenten."
+
+#: src/teammates/ready.ts
+msgid "I break down tenders and draft answers."
+msgstr "Ik ontleed aanbestedingen en zet antwoorden klaar."
 
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
@@ -13965,6 +13998,46 @@ msgstr "Deze kon ik niet lezen"
 msgid "I couldn’t save that you’ve finished. Try again in a moment."
 msgstr "Ik kon niet opslaan dat je klaar bent. Probeer het zo nog eens."
 
+#: src/teammates/ready.ts
+msgid "I draft answers to everyday colleague questions."
+msgstr "Ik zet antwoorden klaar op vragen van collega’s."
+
+#: src/teammates/ready.ts
+msgid "I draft answers to your customers’ questions."
+msgstr "Ik zet antwoorden klaar op klantvragen."
+
+#: src/teammates/ready.ts
+msgid "I draft calm replies to customer complaints."
+msgstr "Ik zet een rustig antwoord klaar op klachten."
+
+#: src/teammates/ready.ts
+msgid "I draft clear reminders for unpaid invoices."
+msgstr "Ik zet duidelijke herinneringen klaar voor open facturen."
+
+#: src/teammates/ready.ts
+msgid "I draft emails about late supplier deliveries."
+msgstr "Ik zet mails klaar over te late leveringen."
+
+#: src/teammates/ready.ts
+msgid "I draft follow-ups on quotes gone quiet."
+msgstr "Ik zet berichten klaar voor onbeantwoorde offertes."
+
+#: src/teammates/ready.ts
+msgid "I draft messages about contracts that end."
+msgstr "Ik zet berichten klaar over aflopende contracten."
+
+#: src/teammates/ready.ts
+msgid "I draft public replies to customer reviews."
+msgstr "Ik zet openbare reacties klaar op klantreviews."
+
+#: src/teammates/ready.ts
+msgid "I draft respectful replies to job applicants."
+msgstr "Ik zet een net antwoord klaar voor sollicitanten."
+
+#: src/teammates/ready.ts
+msgid "I draft welcome messages for new customers."
+msgstr "Ik zet welkomstberichten klaar voor nieuwe klanten."
+
 #: src/onboarding/forget-teams.tsx
 msgid "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
 msgstr "Ik wis alles wat je Brein van je teams bewaart, ook elke eerdere versie, voor iedereen. Je lijst met teams en mensen blijft zoals die is, en de volgende keer dat je hem bevestigt, krijgt je Brein hem weer. Dit kan niet ongedaan worden gemaakt."
@@ -13973,17 +14046,21 @@ msgstr "Ik wis alles wat je Brein van je teams bewaart, ook elke eerdere versie,
 msgid "I found nobody in {signIn}."
 msgstr "Ik heb in {signIn} niemand gevonden."
 
-#: src/teammates/creator.tsx
-msgid "I know what to do for you."
-msgstr "Ik weet wat ik voor je moet doen."
+#: src/teammates/ready.ts
+msgid "I track what changes in your market."
+msgstr "Ik volg wat er in jullie markt verandert."
 
-#: src/teammates/jobs.ts
-msgid "I suggest times for a demo."
-msgstr "Ik stel tijden voor een demo voor."
+#: src/teammates/ready.ts
+msgid "I turn requests into priced draft quotes."
+msgstr "Ik zet aanvragen om in conceptoffertes."
 
-#: src/teammates/jobs.ts
-msgid "I write quotes from your price list."
-msgstr "Ik schrijf offertes op basis van je prijslijst."
+#: src/teammates/ready.ts
+msgid "I write a one-page brief before meetings."
+msgstr "Ik bereid je afspraken voor op één pagina."
+
+#: src/teammates/ready.ts
+msgid "I write weekly briefs from your apps."
+msgstr "Ik maak een weekoverzicht uit je apps."
 
 #: src/onboarding/forget-kickoff.tsx
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
@@ -14033,6 +14110,10 @@ msgstr "Ik wis je teams uit je Brein. Dat is nog niet klaar, en ik maak het zelf
 #: src/interview/guide.tsx
 msgid "I’m ready"
 msgstr "Ik ben er klaar voor"
+
+#: src/teammates/creator.tsx
+msgid "I’m writing down how {name} will work. One moment."
+msgstr "Ik schrijf even op hoe {name} gaat werken. Momentje."
 
 #: src/activity/audit-event.tsx
 msgid "ID"
@@ -14576,6 +14657,10 @@ msgstr "Er zijn wijzigingen die niet zijn opgeslagen, of een wijziging waarop no
 #: src/workflows/step-inspector.tsx
 msgid "It has nothing to read yet. Add information to the trigger, or a step before this one."
 msgstr "Hij heeft nog niets om te lezen. Voeg informatie toe aan de trigger, of een stap vóór deze."
+
+#: src/teammates/routines.tsx
+msgid "It hasn’t started yet. It keeps trying, and the answer shows on Home."
+msgstr "Het is nog niet begonnen. Het blijft proberen en het antwoord verschijnt op Home."
 
 #: src/teammates/checking.tsx
 msgid "It is copied, but others who check this can’t see that yet. Copy it again in a moment."
@@ -16440,14 +16525,14 @@ msgstr "Afgevinkt"
 msgid "Marked done: {title}"
 msgstr "Afgevinkt: {title}"
 
+#: src/teammates/ready.ts
+msgid "Market watch"
+msgstr "De markt volgen"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
 msgstr "Marketing"
-
-#: src/teammates/jobs.ts
-msgid "Match quantities to current prices. Explain terms and flag gaps."
-msgstr "Koppel aantallen aan actuele prijzen. Leg de voorwaarden uit en geef aan wat ontbreekt."
 
 #: src/activity/audit-words.ts
 msgid "Matched a directory group to a team"
@@ -16458,6 +16543,10 @@ msgctxt "thinking effort"
 msgid "Max"
 msgstr "Maximaal"
 
+#: src/teammates/soul-page.tsx
+msgid "May write to"
+msgstr "Mag schrijven naar"
+
 #: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
 msgid "Maybe"
@@ -16467,6 +16556,10 @@ msgstr "Misschien"
 msgctxt "thinking effort"
 msgid "Medium"
 msgstr "Gemiddeld"
+
+#: src/teammates/ready.ts
+msgid "Meeting preparation"
+msgstr "Afspraken voorbereiden"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -18997,10 +19090,6 @@ msgstr "Uit tot er een AI-aanbieder gekoppeld is"
 msgid "Off until an AI provider is connected. Go to AI providers."
 msgstr "Uit tot er een AI-aanbieder gekoppeld is. Naar AI-aanbieders."
 
-#: src/teammates/jobs.ts
-msgid "Offer two verified times with the time zone. Never book."
-msgstr "Stel twee gecontroleerde tijden met tijdzone voor. Boek nooit zelf."
-
 #: src/activity/audit-words.ts
 msgid "Offered an agent to the company, or took the offer back"
 msgstr "Een agent aan het bedrijf aangeboden, of het aanbod ingetrokken"
@@ -19189,7 +19278,6 @@ msgid "One mail folder"
 msgstr "Eén e-mailmap"
 
 #: src/interview/route.tsx
-#: src/teammates/creator.tsx
 msgid "One moment"
 msgstr "Even geduld"
 
@@ -19724,6 +19812,10 @@ msgstr "Geopend"
 #: src/activity/audit-words.ts
 msgid "Opened a link from an App's page"
 msgstr "Een link vanaf de pagina van een app geopend"
+
+#: src/activity/audit-words.ts
+msgid "Opened a web page"
+msgstr "Een webpagina geopend"
 
 #: src/activity/audit-words.ts
 msgid "Opened Grasp to the whole company"
@@ -20283,6 +20375,10 @@ msgstr "Op pauze tot je het wakker maakt"
 msgid "Pausing keeps your transcript and any recorded audio. Continue now or reopen your private link later in this browser."
 msgstr "Als je pauzeert, bewaren we het transcript en eventuele opnames. Ga nu verder of open je persoonlijke link later opnieuw in deze browser."
 
+#: src/teammates/ready.ts
+msgid "Payment reminders"
+msgstr "Betalingsherinneringen"
+
 #: src/brain/upload-files-dialog.tsx
 msgid "PDF, Word, Excel, PowerPoint or text, up to {limit}"
 msgstr "PDF, Word, Excel, PowerPoint of tekst, tot {limit}"
@@ -20719,10 +20815,6 @@ msgstr "Positie"
 #: src/settings/time-zone-field.tsx
 msgid "Prague"
 msgstr "Praag"
-
-#: src/teammates/creator.tsx
-msgid "Precise, with every detail"
-msgstr "Precies, met elk detail"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -21226,9 +21318,17 @@ msgstr "Snelste antwoord"
 msgid "Quiet"
 msgstr "Stil"
 
+#: src/teammates/ready.ts
+msgid "Quote follow-up"
+msgstr "Offertes opvolgen"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "quote-a-tender"
 msgstr "offerte-opstellen"
+
+#: src/teammates/ready.ts
+msgid "Quotes"
+msgstr "Offertes"
 
 #: src/teammates/jobs.ts
 msgid "Quotes & Proposals"
@@ -21320,6 +21420,10 @@ msgstr "Een skill gelezen"
 #: src/activity/audit-words.ts
 msgid "Read a snapshot of the workspace"
 msgstr "Een momentopname van de werkruimte gelezen"
+
+#: src/chat/thread.tsx
+msgid "Read a web page"
+msgstr "Een webpagina gelezen"
 
 #: src/connections/descriptions.ts
 msgid "Read and log tracked time"
@@ -21553,6 +21657,10 @@ msgid "Reading a skill"
 msgstr "Een skill lezen"
 
 #: src/chat/thread.tsx
+msgid "Reading a web page"
+msgstr "Een webpagina lezen"
+
+#: src/chat/thread.tsx
 msgid "Reading files, each by itself"
 msgstr "Leest bestanden, elk apart"
 
@@ -21661,6 +21769,10 @@ msgstr "Direct klaar, niets in te stellen."
 #: src/teammates/desk.tsx
 msgid "Ready to check: {subject}"
 msgstr "Klaar om te controleren: {subject}"
+
+#: src/teammates/soul-cards.tsx
+msgid "Ready-made Souls"
+msgstr "Kant-en-klare Souls"
 
 #: src/chat/answer-steps.tsx
 msgid "Reasoning"
@@ -22726,6 +22838,10 @@ msgstr "Marketingresultaten bekijken en rapporten maken"
 #: src/connections/descriptions.ts
 msgid "Review recorded meetings and their summaries"
 msgstr "Opgenomen vergaderingen en hun samenvattingen bekijken"
+
+#: src/teammates/ready.ts
+msgid "Review replies"
+msgstr "Reviews beantwoorden"
 
 #: src/chat/use-creation-chat.ts
 msgid "Review the plan in chat."
@@ -24724,10 +24840,6 @@ msgctxt "Google's spreadsheets, a group of tools"
 msgid "Sheets"
 msgstr "Spreadsheets"
 
-#: src/teammates/creator.tsx
-msgid "Short and friendly"
-msgstr "Kort en vriendelijk"
-
 #: src/connections/descriptions.ts
 msgid "Shorten links and see their clicks"
 msgstr "Links inkorten en kliks bekijken"
@@ -24759,6 +24871,7 @@ msgctxt "shows a hidden opportunity again for every admin, named for it"
 msgid "Show again: “{title}”"
 msgstr "Weer tonen: “{title}”"
 
+#: src/chat/long-words.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
@@ -24838,6 +24951,7 @@ msgstr "Sleutel tonen"
 
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
+#: src/chat/long-words.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
@@ -25296,6 +25410,10 @@ msgstr "Sommige gebeurtenissen daar pasten niet bij wat de connector van de verb
 #: src/home/home-greeting.tsx
 msgid "Some items may be missing."
 msgstr "Er ontbreken misschien een paar items."
+
+#: src/teammates/soul-page.tsx
+msgid "Some lines are still empty. <0>Fill in what you know.</0>"
+msgstr "Sommige regels zijn nog leeg. <0>Vul in wat je weet.</0>"
 
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -26333,6 +26451,10 @@ msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Supplier"
 msgstr "Leverancier"
 
+#: src/teammates/ready.ts
+msgid "Supplier delivery dates"
+msgstr "Leverdata van leveranciers"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Supplies"
@@ -26730,6 +26852,10 @@ msgstr "Vertel het Stephen"
 #: src/apps/app-access-requests.tsx
 msgid "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
 msgstr "Onderscheidt deze toegang van de andere toegang van de app. Hoofdletters, cijfers en underscores, beginnend met een letter, zoals CRM."
+
+#: src/teammates/ready.ts
+msgid "Tenders"
+msgstr "Aanbestedingen"
 
 #: src/brain/memory-words.tsx
 msgctxt "a kind of thing the Brain remembers, as one"
@@ -30795,6 +30921,10 @@ msgstr "Probeer in chat"
 msgid "Try it first. Share it when it's ready."
 msgstr "Probeer het eerst uit. Deel het als het klaar is."
 
+#: src/teammates/routines.tsx
+msgid "Try it now"
+msgstr "Nu uitproberen"
+
 #: src/workflows/test-draft.tsx
 msgid "Try no answer"
 msgstr "Zonder antwoord proberen"
@@ -31998,10 +32128,6 @@ msgstr "Leg ‘{title}’ stap voor stap uit."
 msgid "Wants to share it with {name}"
 msgstr "Wil die delen met {name}"
 
-#: src/teammates/creator.tsx
-msgid "Warm, with a little humour"
-msgstr "Warm, met een beetje humor"
-
 #: src/home/home-rewrite-strip.tsx
 msgid "Warmer"
 msgstr "Hartelijker"
@@ -32216,6 +32342,10 @@ msgstr "Werkdagen"
 msgid "Weekdays at {time}"
 msgstr "Werkdagen om {time}"
 
+#: src/teammates/ready.ts
+msgid "Weekly report"
+msgstr "Weekoverzicht"
+
 #. Shown while Grasp compares things the person named.
 #: src/chat/working-words.tsx
 msgid "Weighing the differences"
@@ -32232,6 +32362,10 @@ msgstr "Welkom terug. {question}"
 #: src/interview/words.ts
 msgid "Welcome back. Ready to continue?"
 msgstr "Welkom terug. Zullen we verdergaan?"
+
+#: src/teammates/ready.ts
+msgid "Welcoming new customers"
+msgstr "Nieuwe klanten verwelkomen"
 
 #: src/workflows/today-lanes.tsx
 msgid "went to people"
@@ -32917,10 +33051,6 @@ msgstr "Als het mislukt"
 msgid "When it goes differently"
 msgstr "Als het anders gaat"
 
-#: src/teammates/creator.tsx
-msgid "When it is about money"
-msgstr "Als het over geld gaat"
-
 #: src/apps/indexes-view.tsx
 msgid "When it last changed"
 msgstr "Wanneer het het laatst is gewijzigd"
@@ -32937,14 +33067,6 @@ msgstr "Wanneer het is toegevoegd"
 #: src/settings/chat-apps-settings.tsx
 msgid "When off, Stephen only answers questions."
 msgstr "Uit: Stephen beantwoordt alleen vragen."
-
-#: src/teammates/creator.tsx
-msgid "When somebody is upset"
-msgstr "Als iemand boos is"
-
-#: src/teammates/creator.tsx
-msgid "When something is unclear"
-msgstr "Als iets niet duidelijk is"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "When the interview links go out"
@@ -33749,6 +33871,10 @@ msgstr "Schrijf vriendelijk en zakelijk. Sluit e-mails aan klanten af met “Met
 msgid "Write it again"
 msgstr "Opnieuw laten schrijven"
 
+#: src/teammates/open-questions.tsx
+msgid "Write it with this"
+msgstr "Schrijf het hiermee"
+
 #: src/connections/descriptions.ts
 msgid "Write marketing content in your brand voice"
 msgstr "Marketingteksten schrijven in de stijl van je merk"
@@ -33803,10 +33929,6 @@ msgstr "Schrijft een e-mail die eerst iemand controleert."
 #: src/teammates/jobs.ts
 msgid "Writes quotes from your prices"
 msgstr "Schrijft offertes met jouw prijzen"
-
-#: src/teammates/soul-page.tsx
-msgid "Writes to"
-msgstr "Schrijft aan"
 
 #: src/chat/thread.tsx
 msgid "Writing"
@@ -34564,6 +34686,11 @@ msgstr "Je bedrijf biedt deze koppeling niet aan. Een beheerder kan hem aanbiede
 #: src/apps/apps-overview.tsx
 msgid "Your company has no apps here yet."
 msgstr "Je bedrijf heeft hier nog geen apps."
+
+#: src/teammates/checking.tsx
+#: src/teammates/open-questions.tsx
+msgid "Your company has this about it: “{words}”"
+msgstr "Dit weet je bedrijf hierover: “{words}”"
 
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."

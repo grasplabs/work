@@ -4,7 +4,11 @@ import type { AgentsApi } from "./agents.ts";
 import type { AiProviderConnectApi } from "./ai-providers.ts";
 import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
-import type { HeldBinding, WebSearchRequest } from "./capability.ts";
+import type {
+  HeldBinding,
+  WebOpenRequest,
+  WebSearchRequest,
+} from "./capability.ts";
 import { chatPlatformSchema, chatSecretInputSchema, askLine } from "./chat.ts";
 import {
   companyToolClasses,
@@ -3511,6 +3515,17 @@ export interface WebSearchHit {
   icon?: string;
 }
 
+/** One public web page, as text. */
+export interface WebPageText {
+  url: string;
+  host: string;
+  title: string;
+  /** The page as Markdown, from its start: all of it, or as much as connect gives of one. */
+  text: string;
+  /** How many characters the whole page has. */
+  length: number;
+}
+
 /**
  * What core reaches in connect, over the `CONNECT` service binding: the
  * npm registry among the rest (`PackageRegistryApi`), the chat platforms
@@ -3520,6 +3535,8 @@ export interface ConnectApi
   extends PackageRegistryApi, ChannelApi, AiProviderConnectApi, WebhookApi {
   webSearchPolicy: () => Promise<string | null>;
   webSearch: (request: WebSearchRequest) => Promise<WebSearchHit[]>;
+  /** Opens the one page at `request.url`, never a link on it. */
+  webOpen: (request: WebOpenRequest) => Promise<WebPageText>;
   /**
    * The icon of a page a search found, by its address as core signed it
    * (`signWebIcon`). `null` where that isn't one connect may fetch, or what

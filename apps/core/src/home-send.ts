@@ -22,9 +22,11 @@ import {
   homeCall,
   homeReachOf,
   latestOf,
+  mailboxSignature,
   offerStands,
   sendActionOf,
   sendInThread,
+  signed,
 } from "./home-calls.ts";
 import type { HomeReach, HomeSuite, LatestMessage } from "./home-calls.ts";
 import { preparedFor, takenTimesOf } from "./home-drafts.ts";
@@ -135,13 +137,13 @@ const signedBody = async (
   if (suite.provider !== "google" || include === false) {
     return body;
   }
-  const signature = await workspace(env, personalWorkspaceId(userId))
-    .homeSignature(userId, suite.connectionId)
-    .catch(() => null);
+  const signature = await mailboxSignature(env, userId, suite).catch(
+    () => null
+  );
   if (include === true && signature === null) {
     throw homePreferencesErrors.create("home.send_failed");
   }
-  return signature === null ? body : `${body}\n\n${signature}`;
+  return signed(body, signature);
 };
 
 export const clearReplyFiles = async (

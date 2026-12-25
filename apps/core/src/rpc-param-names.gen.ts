@@ -477,6 +477,7 @@ export const rpcParamNames: ParamNames = {
   "RoutinesRpc": {
     "list": ["input"],
     "remove": ["input"],
+    "run": ["input"],
     "save": ["input"],
     "switch": ["input"],
   },
@@ -546,6 +547,7 @@ export const rpcParamNames: ParamNames = {
     "requests": ["input"],
     "resolveSend": ["input"],
     "savePlaybook": ["input"],
+    "suggest": ["input"],
     "threads": ["input"],
     "trial": ["input"],
     "undoDraft": ["input"],

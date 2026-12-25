@@ -9,6 +9,7 @@ import {
   identifierSchema,
 } from "./ids.ts";
 import type { BlueprintId } from "./ids.ts";
+import { interviewLocaleSchema } from "./onboarding.ts";
 import type { RoutinesApi } from "./routines.ts";
 import { isRudeName } from "./soul-names.ts";
 
@@ -62,7 +63,8 @@ export const teammateText = (max: number, body = false) =>
         !/[\p{Zl}\p{Zp}]/u.test(value) &&
         (body || !/[\p{Cc}]/u.test(value))
     )
-    .transform(cleanTeammateText)
+    // It stays text, also in the JSON Schema a model is sent.
+    .overwrite(cleanTeammateText)
     .refine(
       (value) =>
         value.length > 0 &&
@@ -244,9 +246,15 @@ export const teammateInputs = {
      * does, rather than `picked` one of the kinds of work, also its role and kind.
      */
     fromAnswers: z.enum(["picked", "typed"]).optional(),
+    /**
+     * The person's language, where what they `picked` is a ready-made Soul:
+     * its answers stand in English, and its playbook is written in this.
+     */
+    locale: interviewLocaleSchema.optional(),
     ownerId: person.optional(),
     backupId: person.optional(),
   }),
+  suggest: z.strictObject({ name, what: playbook, way: playbook.optional() }),
   rehearse: z.union([
     z.strictObject({ setup, sample }),
     z.strictObject({ setup, mail: trialMail }),
@@ -298,6 +306,8 @@ export const teammateInputs = {
     to: email,
     subject,
     text: reply,
+    // As the page showed it under the reply, so that what goes out is what was read.
+    signature: teammateText(20_000, true).optional(),
   }),
   undoSend: decision,
   resolveSend: decision.extend({ outcome: z.enum(["sent", "not_sent"]) }),
@@ -381,6 +391,8 @@ export interface Preview {
   kind: "passage" | "memory" | "reference" | "found" | "skill";
   excerpt: string;
   cited: boolean;
+  /** What is still open (`missing`) that it says something about, where it is the company's own word. */
+  open?: string[];
 }
 /**
  * Why a reviewer has to look at a draft.
@@ -431,6 +443,8 @@ export interface Mailbox {
   connectionId: z.infer<typeof connectionIdSchema>;
   provider: "google" | "microsoft";
   from: string;
+  /** What goes out under a reply sent from it; absent where it has none. */
+  signature?: string;
 }
 export type Delivery = { edited?: true } & (
   | { state: "queued"; sendAt: string }
@@ -455,6 +469,8 @@ export type Card = Decision & {
   /** The whole message as its reviewer last approved or copied it, in place of `body` and `block`, which stay as they were written. `copied`: it was copied, not approved. */
   edit?: { subject: string; text: string; copied?: true };
   delivery?: Delivery;
+  /** What its mailbox put under it as it was sent. */
+  signature?: string;
   approvedBy?: Person | null;
   requester: Person | null;
   /**
@@ -590,6 +606,13 @@ export interface TeammatesApi {
   >;
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
+  /**
+   * At most three short answers that fit the next question about a Soul that
+   * is being made, from its name and what the person said it does (`what`):
+   * how they do that or, once they said so (`way`), when it asks them first.
+   * None where nothing fits, or none came in time.
+   */
+  suggest: (input: Input<"suggest">) => Promise<string[]>;
   /**
    * What `setup` would write, with nothing made, sent or kept: to a message
    * typed for it (`sample`), or to one of the person's own mails (`mail`,

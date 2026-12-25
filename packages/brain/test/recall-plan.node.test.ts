@@ -1,4 +1,4 @@
-import { createBrainClient } from "@grasp-os/brain";
+import { createBrainClient, searchedPartsOf } from "@grasp-os/brain";
 import type { RecallModel } from "@grasp-os/brain";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -92,15 +92,35 @@ describe("planning recall with a host's model", () => {
       if (plan.action !== "search") {
         throw new Error("Expected a search");
       }
-      for (const text of [...read, plan.query]) {
-        expect(text).toContain(ask);
-        expect(text).toContain("Dear all");
-        expect(text).toContain("Regards, Ana");
-        expect(text.length).toBeLessThanOrEqual(2000);
-      }
       expect(read).toHaveLength(1);
-      // A search asks for the first words only.
-      expect(plan.query.indexOf(ask)).toBeLessThan(100);
+      for (const part of [ask, "Dear all", "Regards, Ana"]) {
+        expect(read[0]).toContain(part);
+      }
+      // Each search asks for its first words only, so each end has its own.
+      expect(
+        [plan.query, plan.resolved ?? ""].some((text) =>
+          text.slice(0, 200).includes(ask)
+        )
+      ).toBeTruthy();
+    }
+  );
+
+  it.each([
+    [
+      "the cut falls inside an ID",
+      `ORDER-2026-778812 ${"=".repeat(480)} Regards, Ana`,
+      `${"=".repeat(480)} Regards, Ana`,
+    ],
+    ["it is a file's bytes", "QUJD".repeat(750), undefined],
+  ])(
+    "searches a long message's closing by whole words when %s",
+    async (_how, end, closing) => {
+      const plan = await decide(
+        { question: `${"the crane comes later. ".repeat(100)}${end}` },
+        async () => await Promise.resolve({ action: "search", query: null })
+      );
+      expect(plan).toMatchObject({ action: "search" });
+      expect("resolved" in plan ? plan.resolved : undefined).toBe(closing);
     }
   );
 
@@ -245,5 +265,34 @@ describe("planning recall with a host's model", () => {
           })
       )
     ).resolves.toStrictEqual({ action: "defer", reason: "invalid" });
+  });
+});
+
+describe("the parts a long text is searched in", () => {
+  it("fills each part with what a search counts, from the end, and loses no word", () => {
+    const words = Array.from({ length: 40 }, (_, i) => `pallet${i}`);
+    expect(searchedPartsOf(`${words.join(" ")}\n`)).toStrictEqual([
+      words.slice(0, 8).join(" "),
+      words.slice(8, 24).join(" "),
+      words.slice(24).join(" "),
+    ]);
+  });
+
+  it("keeps a short text whole", () => {
+    expect(
+      searchedPartsOf("The grinder keeps rattling, warranty?")
+    ).toStrictEqual(["The grinder keeps rattling, warranty?"]);
+  });
+
+  it("returns no parts for blank input and stays linear on repeated stop words and CJK", () => {
+    expect(searchedPartsOf("   \n\t ")).toStrictEqual([]);
+    const start = performance.now();
+    const stop = searchedPartsOf("a ".repeat(5000));
+    const mixed = searchedPartsOf(`${"à ".repeat(999)}中`);
+    expect({
+      stopParts: stop.length,
+      mixedParts: mixed.length,
+      fast: performance.now() - start < 250,
+    }).toStrictEqual({ stopParts: 1, mixedParts: 1, fast: true });
   });
 });

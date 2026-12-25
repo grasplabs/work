@@ -74,6 +74,7 @@ export const dedicatedToolNames = [
   "searchFiles",
   "searchBrain",
   "webSearch",
+  "openPage",
   "connectionsList",
   "connectionsSearch",
   "connectionsDescribe",

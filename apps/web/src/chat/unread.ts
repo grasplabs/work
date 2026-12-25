@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { frameChanged } from "../frame/frame-read.ts";
 import { useCore } from "../use-core.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import { markedRead } from "./chat-watch.ts";
@@ -85,6 +86,7 @@ export const useMarkRead = (
       }
       return;
     }
+    const opened = marked.current === undefined;
     // A stored reply can still be part of a running turn. Mark it again
     // when the turn ends and core updates the sidebar.
     marked.current = { chatId, answer: answer ?? noAnswer, upTo };
@@ -96,6 +98,10 @@ export const useMarkRead = (
           { repeatable: true }
         );
         markedRead(core, chatId, Math.max(upTo, previous ?? 0));
+        if (opened && previous !== null && previous < upTo) {
+          // Home may have counted what the person now sees here.
+          frameChanged();
+        }
       } catch {
         // Still unread on core. Try again on the next answer or opening.
       }
