@@ -331,7 +331,7 @@ export const Overview = ({
                     mood={state === "writing" ? "working" : "watching"}
                     name={subject}
                     soul={request}
-                    words={t`${name}, to ${to}`}
+                    words={to === null ? name : t`${name}, to ${to}`}
                   />
                 );
               })}

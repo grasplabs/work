@@ -1,7 +1,7 @@
 import type { Card } from "@grasp-os/shared/teammates";
 import { useLingui } from "@lingui/react/macro";
 
-import { formatList } from "../format.ts";
+import { firstFew } from "../home/home-mail-words.ts";
 
 // What to look at before a Soul's words are used, said the same wherever
 // they stand: on its desk (checking.tsx) and on a mail's card on Home
@@ -19,13 +19,13 @@ export const useFactNotes = (
   const outsider = shownFor("outsider");
   const notes: string[] = [];
   if (nowhere.length > 0) {
-    const items = formatList(nowhere);
+    const items = firstFew(nowhere);
     notes.push(
       t`Not in anything ${name} was given: ${items}. Check it before you use it.`
     );
   }
   if (outsider.length > 0) {
-    const items = formatList(outsider);
+    const items = firstFew(outsider);
     notes.push(
       t`Only someone outside your company says this: ${items}. Check it before you use it.`
     );

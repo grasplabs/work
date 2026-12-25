@@ -76,7 +76,7 @@ import {
   wentOut,
 } from "./teammate-delivery.ts";
 import type { Mail, MailRow, Outcome } from "./teammate-delivery.ts";
-import { isOutside, targetOf, pageOf } from "./teammate-input.ts";
+import { isOutside, targetOf, pageOf, unaddressed } from "./teammate-input.ts";
 import type { Corrected, Taught } from "./teammate-lessons.ts";
 import { became, ofWorkflows, openOf, tallyOf } from "./teammate-tally.ts";
 import {
@@ -170,9 +170,12 @@ interface Draft extends Record<string, SqlStorageValue>, MailRow {
   failure_code: string | null;
   updated_at: number;
   contact: string | null;
+  /** Null once whom it went to is erased; of one whose mail said no address, a key no address has (`unaddressed`). */
   contact_hash: string | null;
   subject: string;
   task: string;
+  /** What whoever asked said of the mail that `task` holds, in their own words (`keptWith`). */
+  note: string | null;
   audience: "member" | "former" | "outside";
   suggest_times: number;
   author: string | null;
@@ -296,6 +299,19 @@ const aboutOf = (
   address: draft.contact_hash,
   ...(draft.workflow !== null && { workflow: draft.workflow }),
 });
+/**
+ * What a person says in a chat of the mail in `task`: a note to follow, from
+ * whoever checks the teammate's drafts. Anyone else may ask, but not say how
+ * it answers: their words stay with the mail, as in the form.
+ */
+const notedOf = (own: string, task: string, checks: boolean) => {
+  if (own === "") {
+    return { note: null, asked: task };
+  }
+  return checks
+    ? { note: own, asked: task }
+    : { note: null, asked: `${own}\n\n${task}` };
+};
 const isClosed = ({ state }: Draft) =>
   state === "done" || state === "dismissed";
 const actor = (row: Row) =>
@@ -308,11 +324,17 @@ const actor = (row: Row) =>
 /** Who checks what `row`'s teammate writes. */
 const reviewersOf = ({ owner_id: owner, backup_id: backup }: Row) =>
   [owner, backup].filter((id) => id !== null);
-const joined =
-  "t.contact,t.contact_hash,t.subject,t.audience,t.person_id participant,m.person_id author,m.workflow from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id";
+/**
+ * Who a draft of thread `t` goes to. One whose mail said no address goes, for
+ * all anybody knows, outside: stored as nobody's, as one erased is, whose
+ * `contact_hash` went too.
+ */
+const audience =
+  "iif(t.contact is null and t.contact_hash is not null,'outside',t.audience) audience";
+const joined = `t.contact,t.contact_hash,t.subject,${audience},t.person_id participant,m.person_id author,m.workflow from drafts d join threads t on d.thread_id=t.id join messages m on m.id=d.message_id`;
 // Never the request's files, up to 512 KB of text: who shows or writes from
 // them reads them (`#files`).
-const fields = `select d.*,m.suggest_times,m.body task,${joined}`;
+const fields = `select d.*,m.suggest_times,m.body task,(select value->>'text' from json_each(m.files) where value->>'note') note,${joined}`;
 const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit','$.signature') mail,d.mail_due,d.decided_by,json_extract(d.proof,'$.reader') reader,${became} became,${joined}`;
 /**
  * That the address, subject and request of a `summary` hold each word of a
@@ -466,7 +488,7 @@ export class Teammate extends CoreObject {
         message_id
       )
       .one();
-    return stored<Reference[]>(files, "array");
+    return stored<Reference[]>(files, "array").filter(({ note }) => !note);
   }
   prepare(id: string, body: string, until: number) {
     this.ctx.storage.transactionSync(() => {
@@ -686,7 +708,7 @@ export class Teammate extends CoreObject {
   ): Promise<Draft[]> {
     const rows = this.#sql
       .exec<Draft>(
-        `${fields} where (d.settled_at is not null) in (0,1) and d.updated_at>? and d.id<>? and t.contact_hash<>? and d.lesson is null and (d.copied_edited=1 or json_extract(d.mail,'$.edited')) order by d.updated_at desc,d.id desc limit 20`,
+        `${fields} where (d.settled_at is not null) in (0,1) and d.updated_at>? and d.id<>? and t.contact is not null and t.contact_hash<>? and d.lesson is null and (d.copied_edited=1 or json_extract(d.mail,'$.edited')) order by d.updated_at desc,d.id desc limit 20`,
         Date.now() - 90 * 86_400_000,
         id,
         contact
@@ -838,7 +860,8 @@ export class Teammate extends CoreObject {
       corrected,
       role: row.role,
       playbook: book.body,
-      refused: refused.map(({ rule }) => rule),
+      refused: no.map(({ rule }) => rule),
+      told: refused.map(({ rule }) => rule),
       trigger: actor(row),
       provenance: [key.teammateId, id],
       check: async (from) => {
@@ -1023,12 +1046,17 @@ export class Teammate extends CoreObject {
    * `by`'s work for the teammate, or, with `run`, a workflow run's for them
    * (workflows/teammate-calls.ts): the draft its step asked for, once for
    * each key, never one someone asked for beside it. A run looked at no form,
-   * so it gives no generation and takes the teammate as it is.
+   * so it gives no generation and takes the teammate as it is. Nor did a chat
+   * (chat-teammate-tools.ts), whose files are read already, whose mail may
+   * say no address (`to`), and where the person may say of it, in words of
+   * their `own`, how to answer.
    */
   async assign(
-    by: Pick<Identity, "userId" | "email" | "staff">,
-    input: Omit<Input<"assign">, "generation"> & Partial<Key>,
-    run?: { workflow: string; run: string }
+    by: Pick<Identity, "userId" | "staff">,
+    input: Omit<Input<"assign">, "generation" | "to"> &
+      Partial<Key> & { to: string | null },
+    run?: { workflow: string; run: string },
+    chat?: { own: string; files: Reference[] }
   ): ReturnType<TeammatesApi["assign"]> {
     const { teammateId, subject, task, suggestTimes } = input;
     const seen = { teammateId, generation: input.generation };
@@ -1042,11 +1070,12 @@ export class Teammate extends CoreObject {
     ]);
     const hashOf = async (files: readonly Reference[]) =>
       await digest(this.env, [
-        normalizedEmail(input.to),
+        input.to === null ? null : normalizedEmail(input.to),
         subject,
         task,
         files.map((file) => [file.name, file.digest]),
         suggestTimes,
+        ...(chat ? [chat.own] : []),
       ]);
     if (run !== undefined) {
       // What its step made already stands, whatever the teammate takes now.
@@ -1065,20 +1094,47 @@ export class Teammate extends CoreObject {
     if (suggestTimes && row.starter !== "demos") {
       return refuse("invalid");
     }
-    const target = await targetOf(this.env, input.to, row.outside_mail);
-    const { references } = await import("./teammate-writing.ts");
-    const files = await references(this.env, input.files, async () => {
-      await check();
-    });
+    const thread = `tmthread_${crypto.randomUUID()}`;
+    const target =
+      input.to === null
+        ? await unaddressed(this.env, thread, row.outside_mail)
+        : await targetOf(this.env, input.to, row.outside_mail);
+    const { keptWith, references, validateReferences } =
+      await import("./teammate-writing.ts");
+    const files =
+      chat?.files ??
+      (await references(this.env, input.files, async () => {
+        await check();
+      }));
+    validateReferences(files);
+    const { note, asked } = notedOf(
+      chat?.own ?? "",
+      task,
+      reviewsTeammate(row, by.userId)
+    );
     const hash = await hashOf(files);
     const edges = [
       ...(await personEdges(this.env, by.userId)),
       ...(target.person === null
-        ? [{ kind: "address" as const, lookup: target.hash }]
+        ? []
         : await personEdges(this.env, target.person)),
+      ...(target.person === null && target.address !== null
+        ? [{ kind: "address" as const, lookup: target.hash }]
+        : []),
     ];
     const job = await this.#serial(async () => {
-      const { generation, owner_id: owner, backup_id: backup } = await check();
+      // Pin `row.generation` so `outside_mail`, `notedOf` and `draftId` stay as checked.
+      const {
+        generation,
+        owner_id: owner,
+        backup_id: backup,
+      } = await live(
+        this.env,
+        by.userId,
+        { teammateId, generation: row.generation },
+        "public",
+        true
+      );
       await checkAddresses(this.env, teammateId, edges);
       const made = await this.#madeFor(
         teammateId,
@@ -1139,14 +1195,13 @@ export class Teammate extends CoreObject {
         return refuse("conflict");
       }
       const id = `tmmsg_${crypto.randomUUID()}`;
-      const thread = `tmthread_${crypto.randomUUID()}`;
       const draftId = `tmdraft_${crypto.randomUUID()}`;
       const now = Date.now();
       this.#commit(
         eventFor(actorOf(by), { teammateId, generation }, "assigned", {
           draftId,
           ...(run === undefined
-            ? { origin: "form" }
+            ? { origin: chat === undefined ? "form" : "chat" }
             : { origin: "workflow", ...run }),
         }),
         () => {
@@ -1156,7 +1211,7 @@ export class Teammate extends CoreObject {
             target.address,
             target.hash,
             target.person,
-            target.audience,
+            target.address === null ? "former" : target.audience,
             subject
           );
           this.#sql.exec(
@@ -1168,8 +1223,8 @@ export class Teammate extends CoreObject {
             by.userId,
             run?.workflow ?? null,
             run?.run ?? null,
-            task,
-            JSON.stringify(files),
+            asked,
+            JSON.stringify(keptWith(files, note)),
             Number(suggestTimes)
           );
           this.#sql.exec(
@@ -1314,7 +1369,7 @@ export class Teammate extends CoreObject {
       }
       if (
         by === null ||
-        draft.contact === null ||
+        draft.contact_hash === null ||
         draft.audience === "former" ||
         draft.author === null
       ) {
@@ -1342,6 +1397,7 @@ export class Teammate extends CoreObject {
       const written = await writeDraft(this.env, {
         reader,
         initiator: by,
+        note: draft.note ?? undefined,
         instruction: redraft?.instruction ?? undefined,
         previous: previous ?? undefined,
         trigger: writer,
@@ -1364,7 +1420,7 @@ export class Teammate extends CoreObject {
         suggestTimes: draft.suggest_times === 1,
         // A workflow that asks for a draft hands over what it found itself.
         lookUp:
-          draft.workflow === null
+          draft.workflow === null && address !== null
             ? async (lookup) => await this.#lookUp(row, address, lookup, signal)
             : null,
         sample: false,
@@ -1826,7 +1882,7 @@ export class Teammate extends CoreObject {
       .exec<
         Pick<Draft, "id" | "audience" | "state"> & { job_by: string | null }
       >(
-        "select d.id,d.state,json_extract(d.job,'$.by') job_by,t.audience from drafts d join threads t on t.id=d.thread_id where json_extract(d.proof,'$.reader')=? limit 50",
+        `select d.id,d.state,json_extract(d.job,'$.by') job_by,${audience} from drafts d join threads t on t.id=d.thread_id where json_extract(d.proof,'$.reader')=? limit 50`,
         owner
       )
       .toArray();
@@ -2065,13 +2121,13 @@ export class Teammate extends CoreObject {
       if (
         row.state === "active" &&
         draft.author !== null &&
-        draft.contact !== null &&
+        draft.contact_hash !== null &&
         (draft.audience !== "outside" || row.outside_mail === "review")
       ) {
         actions.push("redraft");
         if (usable) {
           actions.push("copyDraft");
-          if (draft.failure === null) {
+          if (draft.failure === null && draft.contact !== null) {
             actions.push("approveSend");
           }
         }
@@ -2137,7 +2193,7 @@ export class Teammate extends CoreObject {
       to: draft.contact,
       outside,
       subject: draft.subject,
-      task: draft.task,
+      task: draft.note === null ? draft.task : `${draft.note}\n\n${draft.task}`,
       body: draft.body,
       ...editOf(draft),
       ...deliveryOf(draft, people),
@@ -2353,7 +2409,7 @@ export class Teammate extends CoreObject {
     const check = async () => {
       await live(this.env, by.userId, key, "review", true);
     };
-    const { references, validateReferences } =
+    const { keptWith, references, validateReferences } =
       await import("./teammate-writing.ts");
     const added = await references(
       this.env,
@@ -2468,7 +2524,7 @@ export class Teammate extends CoreObject {
             }
             this.#sql.exec(
               "update messages set files=? where id=?",
-              JSON.stringify(files),
+              JSON.stringify(keptWith(files, draft.note)),
               draft.message_id
             );
           }
@@ -2742,7 +2798,13 @@ export class Teammate extends CoreObject {
       if (!readable) {
         const { id } = draft;
         this.#shown.delete(`${by.userId} ${id}`);
-        const unread = { contact: null, subject: "", task: "" };
+        const unread = {
+          contact: null,
+          contact_hash: null,
+          subject: "",
+          task: "",
+          note: null,
+        };
         return Teammate.#card(
           row,
           { ...withheld(this.#draft(id), "withdrawn"), ...unread },
@@ -3249,7 +3311,7 @@ export class Teammate extends CoreObject {
               job_by: string | null;
               audience: Draft["audience"];
             }>(
-              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') is ?1 or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) behind,json_extract(d.job,'$.by') job_by,t.audience from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
+              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') is ?1 or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) behind,json_extract(d.job,'$.by') job_by,${audience} from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
               lookup
             )
             .toArray();

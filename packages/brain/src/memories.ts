@@ -499,7 +499,7 @@ LEFT JOIN entities AS object ON object.row = m.object
 WHERE judged.row IN (SELECT row FROM base) AND ${filter}`;
   const statement =
     outer === undefined
-      ? `${tables}${select}\nORDER BY ${order}\nLIMIT ?5`
+      ? `${tables}${select}\nORDER BY ${order}\nLIMIT +?5`
       : `${tables},\nrows AS (${select}\n)\n${outer}`;
   const anchors = `WITH ${readableSql},${prelude === undefined ? "" : `${prelude},`}
  initial AS MATERIALIZED (${base})
@@ -812,7 +812,7 @@ const aboutSql = (history: boolean) =>
     scope: "rows",
     seeds: "SELECT ?6,NULL",
     base: "SELECT value AS row FROM json_each(?1)",
-    filter: "(?7 OR judged.is_current=1) AND (m.entity=?6 OR m.object=?6)",
+    filter: "(?7 OR judged.is_current=1) AND (m.entity=+?6 OR m.object=+?6)",
     order: "m.row",
   });
 
@@ -823,7 +823,7 @@ const aboutSql = (history: boolean) =>
 export const attributeScope = {
   wholePairs: true,
   base: `SELECT m.row FROM identity_map i CROSS JOIN main.memories m
-    ON m.entity=i.anchor AND m.attribute=?6 WHERE i.card=?1`,
+    ON m.entity=i.anchor AND m.attribute=+?6 WHERE i.card=+?1`,
 } as const;
 
 export const currentOfAttributeSql = memoriesSql({
@@ -833,7 +833,7 @@ export const currentOfAttributeSql = memoriesSql({
   anchors: subjectAnchorSql,
   preferred: true,
   base: `SELECT row FROM memories
-    WHERE entity = ?1 AND attribute = ?6`,
+    WHERE entity = +?1 AND attribute = +?6`,
   filter: "judged.is_current = 1",
   order: "m.row",
 });
@@ -1225,7 +1225,7 @@ page AS (
     about > ?9 OR (about = ?9 AND attribute > ?10)
   ))
   ORDER BY first, about, attribute
-  LIMIT ?6
+  LIMIT +?6
 )
 SELECT * FROM (
   SELECT rows.*, page.first AS fact_first,
