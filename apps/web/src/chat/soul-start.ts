@@ -131,6 +131,6 @@ export const useGreeting = () => {
       return t`Hi, I’m ${name}. What can I help you with?`;
     }
     const does = /[.!?…。]$/u.test(job) ? job : `${job}.`;
-    return t`Hi, I’m ${name}. My job: ${does}`;
+    return t`Hi, I’m ${name}. What I do: ${does}`;
   };
 };

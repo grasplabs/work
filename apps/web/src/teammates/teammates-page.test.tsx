@@ -3144,7 +3144,9 @@ describe("teammates", () => {
     });
     await press("Bram");
     await until(() => {
-      expect(pageText()).toContain("Hi, I’m Bram. My job: Price each request.");
+      expect(pageText()).toContain(
+        "Hi, I’m Bram. What I do: Price each request."
+      );
     });
     expect(made).toMatchObject([
       {

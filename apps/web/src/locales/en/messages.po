@@ -13617,12 +13617,12 @@ msgid "Hi everyone,"
 msgstr "Hi everyone,"
 
 #: src/chat/soul-start.ts
-msgid "Hi, I’m {name}. My job: {does}"
-msgstr "Hi, I’m {name}. My job: {does}"
-
-#: src/chat/soul-start.ts
 msgid "Hi, I’m {name}. What can I help you with?"
 msgstr "Hi, I’m {name}. What can I help you with?"
+
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. What I do: {does}"
+msgstr "Hi, I’m {name}. What I do: {does}"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"

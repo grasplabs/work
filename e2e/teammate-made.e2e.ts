@@ -139,7 +139,9 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await last.fill("When a date is asked for");
   await last.press("Enter");
   await expect(
-    main.getByText("Hi, I’m Ada. My job: I answer customer questions.").first()
+    main
+      .getByText("Hi, I’m Ada. What I do: I answer customer questions.")
+      .first()
   ).toBeVisible({ timeout: 30_000 });
   await page.emulateMedia({ reducedMotion: null });
   // It goes on in Ada's own chat, and what was said to make it is gone.

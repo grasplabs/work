@@ -1029,7 +1029,7 @@ describe("what Grasp's chat is about", () => {
       rights: ["playbook"],
       playbook:
         "Answer customers in one mail. Refunds are mine.\n## Use when an order is late\n## Use when something broke\n## Use when somebody is angry",
-      says: "Hi, I’m Ada. My job: Answer customers in one mail.",
+      says: "Hi, I’m Ada. What I do: Answer customers in one mail.",
       offers: [
         "What do you do when an order is late?",
         "What do you do when something broke?",
@@ -1040,7 +1040,7 @@ describe("what Grasp's chat is about", () => {
       rights: ["playbook"],
       playbook:
         "Beantwoord vragen van klanten.\n## Use when iemand iets wil terugsturen of ruilen\n## Use when klacht over de levering",
-      says: "Hi, I’m Ada. My job: Beantwoord vragen van klanten.",
+      says: "Hi, I’m Ada. What I do: Beantwoord vragen van klanten.",
       offers: [
         "Wat doe je als iemand iets wil terugsturen of ruilen?",
         "Klacht over de levering",
@@ -1050,7 +1050,7 @@ describe("what Grasp's chat is about", () => {
       who: "its role alone to anybody else",
       rights: [],
       playbook: "Never to be read.\n## Use when it is secret",
-      says: "Hi, I’m Ada. My job: Customer questions.",
+      says: "Hi, I’m Ada. What I do: Customer questions.",
       offers: ["What can you do for me?", "Do something for me every day"],
     },
     {
