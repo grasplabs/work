@@ -35,6 +35,7 @@ import { z } from "zod";
 import { companyDayZone, dayInWords } from "./company-day.ts";
 import {
   checkCompanyEvidence,
+  fromOutside,
   meaningFor,
   readCompanyEvidence,
   toldOf,
@@ -148,6 +149,8 @@ export type Proof = {
   Omit<Quote, "ambiguous"> & {
     /** What the request asks that nothing the writer was given answers. */
     missing: string | null;
+    /** Which of its sources say something about that. A draft from before this was kept has none. */
+    open?: number[];
     pins: Pin[];
     slots: Slot[];
     timesUntil: string | null;
@@ -270,7 +273,7 @@ export const linesOf = ({ records }: Pick<Found, "records">) =>
 /** What a card shows of what `sourcesOf` numbers. */
 export const previews = (
   from: WrittenFrom,
-  cited: number[],
+  { cited, open = [] }: Pick<Proof, "cited" | "open">,
   pins?: number
 ): Preview[] => {
   const sources = sourcesOf(from, pins);
@@ -280,6 +283,10 @@ export const previews = (
       kind: pin.kind,
       excerpt: text,
       index,
+      // An outsider's claim is never put to who decides as what the company says.
+      ...(open.includes(index) && !fromOutside(pin)
+        ? { open: true as const }
+        : {}),
     })),
     ...sources.files.map(({ index, name, text }) => ({
       name,
@@ -908,6 +915,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     cited,
     noReplyReason,
     missing,
+    open: asks.flatMap((item) => (item.open ? item.sources : [])),
     notes,
     pins,
     slots,
@@ -918,5 +926,5 @@ export const writeDraft = async (env: Env, work: Writing) => {
     reader,
     ...given,
   };
-  return { proof, reasons, sources: previews(from, cited) };
+  return { proof, reasons, sources: previews(from, proof) };
 };

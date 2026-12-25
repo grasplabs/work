@@ -2143,7 +2143,7 @@ export class Teammate extends CoreObject {
             },
       sources: previews(
         { ...from, files },
-        proof?.cited ?? [],
+        proof ?? { cited: [] },
         proof?.pins.length
       ),
       actions: Teammate.#actions(row, draft, usable, copied, user),

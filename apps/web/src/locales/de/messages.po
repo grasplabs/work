@@ -34574,6 +34574,10 @@ msgstr "Ihr Unternehmen bietet diese Verbindung nicht an. Ein Admin kann sie anb
 msgid "Your company has no apps here yet."
 msgstr "Ihr Unternehmen hat hier noch keine Apps."
 
+#: src/teammates/checking.tsx
+msgid "Your company has this about it: “{words}”"
+msgstr "Das weiß dein Unternehmen dazu: „{words}“"
+
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."
 msgstr "Ihr Unternehmen hat das Senden von Mails aus Grasp nicht eingeschaltet."

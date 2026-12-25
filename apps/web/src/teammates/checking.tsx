@@ -214,6 +214,14 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
   return notes;
 };
 
+/** The start of what a source says, on one line; its pill has the whole. */
+const startOf = (text: string) => {
+  const line = text.replaceAll(/\s+/gu, " ").trim();
+  return line.length <= 240
+    ? line
+    : `${line.slice(0, 240).replace(/\s\S*$/u, "")}…`;
+};
+
 /** What the person has to know of it before they use it, a line each. */
 const useNotes = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
@@ -226,7 +234,7 @@ const useNotes = (card: DraftCard, name: string): string[] => {
     unmatched,
     lines,
   } = card;
-  const { timesUntil, slots } = card;
+  const { timesUntil, slots, sources } = card;
   const factNotes = useFactNotes(card, name);
   const priceNotes = usePriceNotes(card, name);
   const noText = useNoText(card);
@@ -236,6 +244,11 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   }
   if (missing !== null) {
     notes.push(t`${name} still needs: ${missing}`);
+    // What they decide by stands with the question, not behind a pill below the reply.
+    for (const { excerpt } of sources.filter(({ open }) => open)) {
+      const words = startOf(excerpt);
+      notes.push(t`Your company has this about it: “${words}”`);
+    }
   } else if (
     reasons.includes("missing") &&
     noReplyReason === null &&

@@ -2701,7 +2701,10 @@ describe("Desk review", () => {
       change: crypto.randomUUID(),
     });
     const provider = await fakeProvider(
-      answerFor("It costs €80.", "en", { cited: [1, 2, 3] })
+      answerFor("It costs €80.", "en", {
+        cited: [1, 2, 3],
+        asks: [{ ask: "the discount", sources: [1, 2, 3, 4], open: true }],
+      })
     );
     const { draftId } = await api.assign({
       ...key,
@@ -2775,6 +2778,10 @@ describe("Desk review", () => {
         { name: "prices.csv", excerpt: "Hiddenite,EUR,80" },
       ])
     );
+    // And beside what is still open, the company's own word alone.
+    expect(sources.filter(({ open }) => open)).toMatchObject([
+      { name: "Price list" },
+    ]);
   });
 
   it("knows whom it answers and what day it is, and finds what the company knows of them, however long their mail", async () => {

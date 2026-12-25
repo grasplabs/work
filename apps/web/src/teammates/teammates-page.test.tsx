@@ -1900,6 +1900,37 @@ describe("teammates", () => {
     expect(asksToLeave()).toBeFalsy();
   });
 
+  it("puts the start of what the company says about an open question with it, and of nothing else", async () => {
+    const core = fakeCore();
+    const rule = "Any customer may pay in two parts: half now, half in 30 days";
+    const source = { kind: "memory", cited: true } as const;
+    core.change(idOf(1), {
+      missing: "whether he may pay in parts",
+      reasons: ["missing"],
+      sources: [
+        { ...source, index: 1, name: "Rattle", excerpt: "Brush it clean." },
+        {
+          ...source,
+          index: 2,
+          name: "Paying in parts",
+          excerpt: `${rule}.\n${"More of it. ".repeat(30)}`,
+          open: true,
+        },
+      ],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Ada still needs: whether he may pay in parts"
+      );
+    });
+    const text = pageText();
+
+    expect(text).toContain(`Your company has this about it: “${rule}. More of`);
+    expect(text).toContain("it. More of…”");
+    expect(text).not.toContain("Brush it clean.");
+  });
+
   it("says what a price list looks like once one is asked for, or was no good", async () => {
     const core = fakeCore();
     core.teammates.get = async () =>
