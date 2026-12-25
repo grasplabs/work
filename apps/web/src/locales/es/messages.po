@@ -13798,6 +13798,10 @@ msgstr "Cómo se compara {about}"
 msgid "How {name} works"
 msgstr "Cómo trabaja {name}"
 
+#: src/teammates/checking.tsx
+msgid "How {name} works changed since this was written. Redraft it first."
+msgstr "La forma en que trabaja {name} ha cambiado desde que se escribió. Primero vuelve a redactarlo."
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
 msgstr "Cómo se hace una tarea aquí, con tus palabras. Si guardas una skill con un nombre que ya tienes, será su siguiente versión."

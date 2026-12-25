@@ -1556,7 +1556,7 @@ describe("Desk review", () => {
         state: "review",
         body,
         copied: confirmed.copied,
-        reasons: ["changed", "missing", "outside"],
+        reasons: ["playbook", "missing", "outside"],
         actions: ["dismissDraft", "finishDraft", "redraft"],
       },
       anew: "teammate.conflict",

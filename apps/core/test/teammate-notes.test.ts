@@ -550,7 +550,9 @@ describe("what changes while a reply is written", () => {
     expect({
       body: card.body,
       asked: sent.length,
-      changed: card.reasons.includes("changed"),
+      changed: card.reasons.some(
+        (reason) => reason === "changed" || reason === "playbook"
+      ),
       last: [
         sent.at(-1)?.includes("She rides a mule."),
         sent.at(-1)?.includes("Use a formal tone."),
@@ -740,10 +742,10 @@ describe("a rule a Soul is told", () => {
       book,
     ]);
     expect(undone[0]).toBe(book);
-    expect(waits.reasons).not.toContain("changed");
+    expect(waits.reasons).not.toContain("playbook");
     // The first was written by the very words that came back.
     expect(
-      since.map(({ reasons }) => reasons.includes("changed"))
+      since.map(({ reasons }) => reasons.includes("playbook"))
     ).toStrictEqual([false, true]);
   });
 
@@ -767,7 +769,7 @@ describe("a rule a Soul is told", () => {
     ];
 
     expect(
-      since.map(({ reasons }) => reasons.includes("changed"))
+      since.map(({ reasons }) => reasons.includes("playbook"))
     ).toStrictEqual([false, false, true]);
   });
 
@@ -791,7 +793,7 @@ describe("a rule a Soul is told", () => {
     const undone = await again(owner, by);
 
     expect(
-      [back, added, undone].map(({ reasons }) => reasons.includes("changed"))
+      [back, added, undone].map(({ reasons }) => reasons.includes("playbook"))
     ).toStrictEqual([true, false, true]);
   });
 
@@ -808,7 +810,7 @@ describe("a rule a Soul is told", () => {
     const since = [await again(owner, before), await again(owner, by)];
 
     expect(
-      since.map(({ reasons }) => reasons.includes("changed"))
+      since.map(({ reasons }) => reasons.includes("playbook"))
     ).toStrictEqual([false, true]);
   });
 

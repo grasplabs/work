@@ -437,7 +437,8 @@ export type Preview = {
 );
 /**
  * Why a reviewer has to look at a draft.
- * changed: what it was written from says something else now.
+ * changed: what it was written from says something else now. playbook: how
+ * the teammate works, its playbook or its role, does.
  * withdrawn: whoever asks may not read what it was written from now, so its
  * text isn't shown to them. erased: that is gone for good, or its owner is,
  * and the text went with it. lookup: what the company's skill has looked up
@@ -445,6 +446,7 @@ export type Preview = {
  */
 export type Reason =
   | "changed"
+  | "playbook"
   | "withdrawn"
   | "erased"
   | "availability"
@@ -711,6 +713,8 @@ export interface TeammatesApi {
       unread?: true;
       /** What the teammate asks its owner: whether to always do so. */
       lesson?: Lesson & { draftId: string };
+      /** It is working out whether a reply that just went out teaches it something to ask about. */
+      learning?: true;
     }
   >;
   draft: (input: Input<"draft">) => Promise<Card>;

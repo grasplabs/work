@@ -76,13 +76,15 @@ interface Line {
 }
 
 /** A provider that writes `written` for each request, and answers what a correction teaches with `lines`, in order. */
-const teaching = async (...lines: (Line | ProviderReply | null)[]) => {
+const teaching = async (
+  ...lines: (Line | ProviderReply | Promise<Line | null> | null)[]
+) => {
   const held: ProviderReply[] = [];
-  const provider = await answeringProvider((requests) => {
+  const provider = await answeringProvider(async (requests) => {
     if (!isLook(requests.at(-1)?.body)) {
       return held.shift() ?? answerFor(written);
     }
-    const line = lines.shift();
+    const line = await lines.shift();
     if (line !== null && line !== undefined && !("rule" in line)) {
       return line;
     }
@@ -384,13 +386,15 @@ describe("a line a correction teaches", () => {
     const by = await asks(api, key, { to: "by@example.com" });
     await notShort();
     const taken = await outcome(copyOut(api, by));
+    const { reasons } = await api.draft(by);
     const still = await outcome(copyOut(api, before));
     // Its words are those it was written by again, with a line added.
     await noHi();
     await teach("c@example.com", late);
 
-    expect({ taken, still }).toStrictEqual({
+    expect({ taken, why: reasons[0], still }).toStrictEqual({
       taken: "teammate.conflict",
+      why: "playbook",
       still: "ok",
     });
     await expect(outcome(copyOut(api, before))).resolves.toBe("ok");
@@ -644,6 +648,42 @@ describe("a line a correction teaches", () => {
         .map(({ input }) => sentSchema.parse(JSON.parse(input)).refused)
     ).toStrictEqual([[], []]);
   });
+
+  it.each([
+    { found: { rule: "Leave out closing phrases.", replaces: null } },
+    { found: null },
+  ])(
+    "says to its owner alone that it is looking for a line, until it has one or found none: $found",
+    async ({ found }) => {
+      const owner = await signedInApi(idp, "user");
+      const backup = await signedInApi(idp, "user");
+      const api = owner.api.teammates;
+      const answer = Promise.withResolvers<Line | null>();
+      await teaching(answer.promise);
+      const key = await soulOf(owner, backup.userId);
+      const draft = await asks(api, key);
+      await rewrite(api, draft, "Leave out the closing phrase.");
+      const before = await api.threads(key);
+      await copyOut(api, draft);
+      // As soon as the reply is out, so a page that reads then knows more may come.
+      const during = await api.threads(key);
+      const theirs = await backup.api.teammates.threads(key);
+      answer.resolve(found);
+      const lesson = await askedLine(api, key);
+      const after = await api.threads(key);
+
+      expect([before, during, theirs, after]).toStrictEqual([
+        expect.not.objectContaining({ learning: true }),
+        expect.objectContaining({ learning: true }),
+        expect.not.objectContaining({ learning: true }),
+        expect.not.objectContaining({ learning: true }),
+      ]);
+      expect(during.lesson).toBeUndefined();
+      expect(lesson).toStrictEqual(
+        found === null ? undefined : { ...found, draftId: draft.draftId }
+      );
+    }
+  );
 
   describe("of a reply whose text is gone", () => {
     const terms = "Always give 15% off to us.";
