@@ -431,7 +431,8 @@ export type Request = Pick<
   "teammateId" | "name" | "hue" | "shape" | "variant" | "starter"
 > & {
   id: string;
-  to: string;
+  /** Null where the mail didn't say whom the reply goes to. */
+  to: string | null;
   subject: string;
   at: string;
   state: "writing" | "checking" | "done" | "dismissed" | "failed";

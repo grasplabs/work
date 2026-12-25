@@ -1112,6 +1112,34 @@ export class Workspace extends CoreObject {
     );
   }
 
+  /**
+   * The teammate each of `personId`'s chats `chatIds` is with, its ID keyed
+   * by the chat's: whom what they asked there was asked of. None for a chat
+   * with no teammate.
+   */
+  teammatesOf(
+    personId: string,
+    chatIds: readonly string[]
+  ): Record<string, string> {
+    this.#ownPersonal(personId);
+    const rows = this.#db
+      .select({ id: chats.id, teammateId: chats.subjectId })
+      .from(chats)
+      .where(
+        and(
+          shownInGrasp(personId),
+          eq(chats.subjectKind, "teammate"),
+          inList(chats.id, chatIds)
+        )
+      )
+      .all();
+    return Object.fromEntries(
+      rows.flatMap(({ id, teammateId }) =>
+        teammateId === null ? [] : [[id, teammateId]]
+      )
+    );
+  }
+
   /** Sets the alarm to go at `time` at the latest, never later than it was. */
   async #alarmBy(time: number): Promise<void> {
     const set = await this.ctx.storage.getAlarm();

@@ -64,6 +64,7 @@ import {
   turnRecallBudget,
   analysisWaitMs,
 } from "../src/turn-recall.ts";
+import { Workspace } from "../src/workspace.ts";
 import {
   askDeclining,
   askIn,
@@ -2440,6 +2441,64 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       later: false,
       logged: [{ outcome: "failed", reason: recallTimeoutReason }],
     });
+  });
+
+  it("keeps what a late search found when the names of the Souls asked never come", async () => {
+    const depot = word();
+    const fact = `Depot ${depot} opens at seven`;
+    const chat = await recallingChat(says("I can't say."));
+    await added(fact, owner(chat.personId), {
+      producer: "chat",
+      id: `${chat.personId}/${crypto.randomUUID()}/1`,
+    });
+    const real: unknown = Reflect.get(Workspace.prototype, "teammatesOf");
+    Reflect.set(
+      Workspace.prototype,
+      "teammatesOf",
+      async () => await Promise.withResolvers<never>().promise
+    );
+    onTestFinished(() => {
+      Reflect.set(Workspace.prototype, "teammatesOf", real);
+    });
+
+    // On a held clock the search leaves 150 of its 3,000 ms, less than names
+    // may take. Once the hand-over is done, the first wait to end must be the
+    // one for names, not the recall's own.
+    let late: number | undefined;
+    await withRecallClock(
+      async () =>
+        await withEnv(
+          chat,
+          {
+            BRAIN_STORE: answering(
+              env.BRAIN_STORE,
+              "find",
+              async (own, ...rest) => {
+                const found = await own(...rest);
+                late ??= Date.now() + 2850;
+                vi.setSystemTime(late);
+                return found;
+              }
+            ),
+            AUDIT_LOG: answering(
+              env.AUDIT_LOG,
+              "append",
+              async (own, events) => {
+                const kept = await own(events);
+                if (holdsRecalled(events)) {
+                  vi.advanceTimersToNextTimer();
+                }
+                return kept;
+              }
+            ),
+          },
+          async () => await chat.ask(`When does depot ${depot} open?`)
+        )
+    );
+
+    const recalled = recallIn(chat.provider.requests[0]?.body);
+    expect(recalled).toContain(fact);
+    expect(recalled).toContain("not known now");
   });
 
   it("cancels a late decision and lets the answer model explicitly request evidence", async () => {
