@@ -49,6 +49,7 @@ import m0046 from './0046_evidence_spans.sql';
 import m0047 from './0047_evidence_week.sql';
 import m0048 from './0048_source_title.sql';
 import m0049 from './0049_sources_listed_by_reader_set.sql';
+import m0050 from './0050_vector_groups_by_reader_set.sql';
 
   export default {
     journal,
@@ -102,7 +103,8 @@ m0045,
 m0046,
 m0047,
 m0048,
-m0049
+m0049,
+m0050
     }
   }
   
