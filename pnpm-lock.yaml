@@ -1214,9 +1214,15 @@ importers:
       country-flag-icons:
         specifier: 'catalog:'
         version: 1.6.20
+      csv-parse:
+        specifier: 'catalog:'
+        version: 7.0.3
       emojibase-data:
         specifier: 'catalog:'
         version: 18.0.0(emojibase@18.0.0)
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       frimousse:
         specifier: 'catalog:'
         version: 0.4.0(react@19.3.0)(typescript@7.0.2)
