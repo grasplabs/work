@@ -334,13 +334,20 @@ const replyOf = async (
   return completionReply(raw);
 };
 
+/** As this file loads, before a test's IdP (idp.ts) answers all of `fetch`. */
+const outside: typeof fetch = globalThis.fetch.bind(globalThis);
+
 /**
  * The provider: each request the model gateway sends goes on to the
  * provider's own API with the real `key`, from the test's isolate, and
- * what the model said to it goes to `log`.
+ * what the model said to it goes to `log`. `send` stands in for that API.
  */
 export const realProvider =
-  (key: string, log: (exchange: ModelExchange) => void) =>
+  (
+    key: string,
+    log: (exchange: ModelExchange) => void,
+    send: typeof fetch = outside
+  ) =>
   async (requests: readonly SentRequest[]): Promise<ProviderReply> => {
     const request = requests.at(-1);
     if (request === undefined) {
@@ -348,7 +355,7 @@ export const realProvider =
     }
     const format = formatOf(request.url);
     const started = performance.now();
-    const response = await fetch(request.url, {
+    const response = await send(request.url, {
       method: "POST",
       headers: withRealKey(request, key),
       body: unstreamed(request),

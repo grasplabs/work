@@ -72,7 +72,6 @@ import type {
   ChatHarness,
   ChatHost,
   HeldCheck,
-  openViewer,
   QueuedQuestion,
   TurnEnd,
   TurnRequest,
@@ -91,12 +90,14 @@ import type {
   HeldOutcome,
 } from "./chat-held-calls.ts";
 import type { ShownBody } from "./chat-messages.ts";
+import type { openViewer } from "./chat-shown.ts";
 import { soulsMadeIn } from "./chat-souls.ts";
 import { boundSubject, draftRevisionOf } from "./chat-subjects.ts";
 import {
   chatTeammate,
   helpersIn,
   reviewsIn,
+  routineIn,
   routinesIn,
   soulsIn,
 } from "./chat-teammate.ts";
@@ -632,6 +633,7 @@ export class AgentConversation {
       running: ctx.storage.kv.get(runningKey) === true,
       queued: [],
       waiting: null,
+      reading: null,
       stopped:
         stoppedSchema.safeParse(ctx.storage.kv.get(stoppedKey)).data ?? null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
@@ -2641,7 +2643,7 @@ export class AgentConversation {
       // waits for this page.
       this.#viewer ??= {
         opened: (async () => {
-          const { openViewer: open } = await import("./chat-harness.ts");
+          const { openViewer: open } = await import("./chat-shown.ts");
           // Read alone: pi runs nothing, so nothing is blanked first
           // (settled-calls.ts).
           return await open(await this.#piStorage());
@@ -4065,6 +4067,7 @@ export class AgentConversation {
             ...soulsIn(teammate, personal, scope),
             ...reviewsIn(teammate, personal),
             ...routinesIn(teammate, personal, scope, member),
+            ...routineIn(personal, scope, key),
             ...helpersIn(
               souls,
               teammate,

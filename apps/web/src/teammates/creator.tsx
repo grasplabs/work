@@ -1,3 +1,4 @@
+import { nameTrouble } from "@grasp-os/shared/soul-names";
 import type { Profile } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
@@ -24,6 +25,7 @@ import { flushSync } from "react-dom";
 import { ChatBar, chatPill } from "../chat/chat-bar.tsx";
 import { boxOf, chatColumn, Foot, Standing } from "../chat/chat-body.tsx";
 import { chatLink } from "../chat/chat-link.ts";
+import { keepSaid } from "../chat/chat-soul.ts";
 import type { Said } from "../chat/chat-soul.ts";
 import { starting } from "../chat/chat-starts.ts";
 import { Composer } from "../chat/composer.tsx";
@@ -31,7 +33,7 @@ import { keepDraft } from "../chat/drafts.ts";
 import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import { resolvedTheme } from "../frame/theme.ts";
 import { loadDrawing, usePlain } from "../souls/drawing.ts";
-import { SoulHead } from "../souls/soul-head.tsx";
+import { PillHead } from "../souls/pill-head.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
@@ -94,6 +96,10 @@ const styles = stylex.create({
     colorScheme: "dark",
     "--damsko-background": "#110f33",
     "--damsko-card": "#1a1842",
+    "--damsko-muted-foreground": "#a9a6cf",
+    // The send button while there is nothing to send.
+    "--damsko-mint-deep": "#cfcaf5",
+    "--damsko-bubble-tinted": "#2d2a63",
     "--damsko-primary": "#f0ecff",
     "--damsko-primary-hover": "#fff",
     "--damsko-primary-disabled": "rgb(240 236 255 / 14%)",
@@ -128,6 +134,8 @@ const styles = stylex.create({
     transitionDuration: { default: "700ms", [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
   },
+  // The first of it stands clear of the fade.
+  clear: { paddingBlockStart: space["12"] },
   // Once nobody plays there any more, what was said before is there again.
   whole: {
     marginBlockStart: 0,
@@ -352,6 +360,7 @@ const STAYS = 3400;
 
 /** What a chat of its own begins with, for who made it: everything that was said, and what they were writing. */
 const useOwnChat = (you: string) => {
+  const core = useCore();
   const navigate = useNavigate();
   return async (soul: Profile, said: readonly Said[], text: string) => {
     const chatId = crypto.randomUUID();
@@ -363,10 +372,11 @@ const useOwnChat = (you: string) => {
     if (text !== "") {
       keepDraft(you, chatId, "chat", { text, mentions: [] });
     }
+    keepSaid(core, chatId, said);
     await navigate({
       ...chatLink(chatId),
       replace: true,
-      state: { chatWith: { chatId, soul, said } },
+      state: { chatWith: { chatId, soul } },
     });
   };
 };
@@ -405,6 +415,8 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
         t`Ask me first: ${when}`,
       ].join("\n"),
       outsideMail: "review" as const,
+      fromAnswers:
+        starter === undefined ? ("typed" as const) : ("picked" as const),
       key,
       ...(owner.userId === you ? {} : { ownerId: owner.userId }),
     };
@@ -587,7 +599,7 @@ const useQuestions = (
     const [what, way] = rest;
     if (what === undefined) {
       return {
-        line: t`${name}, that’s a good name. What should ${name} do for you?`,
+        line: t`${name} it is. What should ${name} do for you?`,
         placeholder: t`Tell Stephen`,
         offers: jobs.map(({ about, starter }) => ({ words: about, starter })),
       };
@@ -650,7 +662,7 @@ const Pill = ({
           ref={head}
           {...stylex.props(styles.waits, phase === "here" && styles.comes)}
         >
-          <SoulHead look={soul} mood="watching" size="xs" />
+          <PillHead look={soul} mood="watching" />
         </span>
       )}
     </span>
@@ -686,9 +698,32 @@ const useSpeaking = (
   }, [film, line, soul, there]);
 };
 
+/** What Stephen says to a name a Soul can't have; `again`, once he has said it. */
+const useNo = () => {
+  const { t } = useLingui();
+  return (
+    trouble: NonNullable<ReturnType<typeof nameTrouble>>,
+    again: boolean
+  ): string => {
+    if (trouble === "sentence") {
+      return t`That’s a whole sentence. Just a name is enough.`;
+    }
+    if (trouble === "nonsense") {
+      return t`Try calling that across the office. What’s a real name for it?`;
+    }
+    return again
+      ? t`Nice try. I’ll wait for one you’d say to a customer.`
+      : t`Not that one, it has to introduce itself to people. What else?`;
+  };
+};
+
 /** Everything that was said, the last of it just now. */
 const useSaid = (
-  { told, phase }: Pick<ReturnType<typeof useMaking>, "phase" | "told">,
+  {
+    told,
+    made,
+    phase,
+  }: Pick<ReturnType<typeof useMaking>, "made" | "phase" | "told">,
   ask: ReturnType<typeof useQuestions>
 ): Said[] => {
   const { t } = useLingui();
@@ -709,7 +744,9 @@ const useSaid = (
     const words = t`That didn’t work. Shall we try again?`;
     return [...said, { by: "stephen", words }];
   }
-  said.push({ by: "stephen", words: t`${name}, are you ready?` });
+  // Core is writing how it will work: that takes a while.
+  const words = made === undefined ? t`One moment` : t`${name}, are you ready?`;
+  said.push({ by: "stephen", words });
   if (phase !== "makes") {
     const hello =
       jobs.find((job) => job.starter === starter)?.hello ??
@@ -914,9 +951,13 @@ const Talk = ({
   const stuck = phase === "asks" && answers.length === ALL;
   const asks = phase === "asks" && !stuck;
   const look = lookFrom(key);
-  const said = useSaid(making, ask);
+  /** The names it can't have, each with what Stephen said to it: here alone, never in the chat it gets. */
+  const [refused, setRefused] = useState<readonly Said[]>([]);
+  const no = useNo();
+  const kept = useSaid(making, ask);
+  const said = kept.toSpliced(1, 0, ...refused);
   const talk = useRef<HTMLDivElement>(null);
-  const head = useLeaving(making, you, { said, text });
+  const head = useLeaving(making, you, { said: kept, text });
   useSpeaking(film, {
     there,
     line: phase === "hears" ? "" : (said.at(-1)?.words ?? ""),
@@ -938,6 +979,23 @@ const Talk = ({
     }
   };
   const naming = answers.length === 0;
+  const call = (words: string) => {
+    const called = nameIn(words);
+    const trouble = nameTrouble(called);
+    if (trouble === undefined || called === "") {
+      tell(called, starter);
+      return;
+    }
+    write("");
+    setRefused([
+      ...refused,
+      { by: "you", words: called },
+      {
+        by: "stephen",
+        words: no(trouble, refused.length > 0),
+      },
+    ]);
+  };
   const message = t`Message ${name}…`;
   return (
     <div
@@ -969,29 +1027,36 @@ const Talk = ({
           )}
         >
           <Standing>
-            <MadeRows role="log">
-              {said.map(({ by, words }, nth) => (
-                <MadeBubble
-                  by={by}
-                  fresh
-                  key={nth}
-                  name={speakerOf(said, nth, name)}
-                  soul={look}
-                >
-                  {by === "you" ? words : <Says key={words}>{words}</Says>}
-                </MadeBubble>
-              ))}
-              <Offers
-                making={making}
-                onAnew={() => {
-                  making.forget();
-                  onAnew();
-                }}
-                onTell={tell}
-                question={question}
-              />
-              {stuck ? <Failed why={making.failure} /> : null}
-            </MadeRows>
+            <div
+              {...stylex.props(
+                phase !== "up" && phase !== "here" && styles.clear
+              )}
+            >
+              <MadeRows role="log">
+                {said.map(({ by, words }, nth) => (
+                  <MadeBubble
+                    by={by}
+                    fresh
+                    key={nth}
+                    lasts={by === "you" ? 0 : words.split(" ").length * PACE}
+                    name={speakerOf(said, nth, name)}
+                    soul={look}
+                  >
+                    {by === "you" ? words : <Says key={words}>{words}</Says>}
+                  </MadeBubble>
+                ))}
+                <Offers
+                  making={making}
+                  onAnew={() => {
+                    making.forget();
+                    onAnew();
+                  }}
+                  onTell={tell}
+                  question={question}
+                />
+                {stuck ? <Failed why={making.failure} /> : null}
+              </MadeRows>
+            </div>
           </Standing>
         </div>
         <div {...stylex.props(styles.foot)}>
@@ -1001,7 +1066,11 @@ const Talk = ({
               label={lives ? message : question.line}
               onSend={(words) => {
                 if (asks) {
-                  tell(naming ? nameIn(words) : wordsIn(words), starter);
+                  if (naming) {
+                    call(words);
+                  } else {
+                    tell(wordsIn(words), starter);
+                  }
                 }
               }}
               onText={(words) => {

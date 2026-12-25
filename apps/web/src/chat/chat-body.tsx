@@ -43,6 +43,7 @@ import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import { isOwnJob, useJobs } from "../teammates/jobs.ts";
 import { useMediaQuery } from "../use-media-query.ts";
 import { setActiveChat, showPageChat } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
@@ -52,7 +53,7 @@ import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { ChatScope } from "./chat-scope.ts";
 import { useChatScope } from "./chat-scope.ts";
-import { useSaidBefore } from "./chat-soul.ts";
+import { canBeAsked, useSaidBefore } from "./chat-soul.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useFollowedChat, useOlder } from "./chat-watch.ts";
@@ -67,14 +68,23 @@ import { unavailableText } from "./models-unavailable.tsx";
 import { isUnsent, taken, useQuestions } from "./pending-question.ts";
 import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
-import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
+import {
+  reading,
+  readingStyles,
+  speaking,
+  threadTop,
+} from "./reading.stylex.ts";
 import type { SoulAsking } from "./soul-asks.tsx";
+import { lookOf } from "./soul-line.tsx";
+import type { ThreadSoul } from "./soul-line.tsx";
 import { ChatSources } from "./sources.tsx";
+import { Speaker, speakerRoom } from "./speaker.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import { BoundBadge, useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
 import { useMarkRead } from "./unread.ts";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
+import { useStephenIn } from "./with-stephen.ts";
 
 // One chat's conversation and the box to ask in under it, as the chat
 // beside a page (chat-panel.tsx) and a chat's own page (chat-page.tsx)
@@ -98,17 +108,30 @@ const styles = stylex.create({
   greeting: {
     boxSizing: "border-box",
     flexShrink: 0,
+    minHeight: "100%",
     paddingInline: space["4"],
     // All of a long talk can be read clear of a bar over it.
     paddingBlock: `${threadTop.room} ${space["12"]}`,
   },
-  // From its end up, and there it stays as more is said.
+  // From the top down, and at its end as soon as there is more than fits.
   standing: {
     display: "flex",
     flexDirection: "column-reverse",
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
+  },
+  // Level with what the Soul says.
+  openers: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: space["2"],
+    minWidth: 0,
+    margin: 0,
+    marginBlockStart: space["3"],
+    padding: 0,
+    paddingInlineStart: speaking.room,
+    borderWidth: 0,
   },
   centre: {
     display: "flex",
@@ -146,16 +169,20 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     color: {
       default: colors.bodyForeground,
-      ":hover:not([aria-disabled=true])": {
+      ":hover:not([aria-disabled=true]):not(:disabled)": {
         default: null,
         [media.hover]: colors.foreground,
       },
-      ":focus-visible:not([aria-disabled=true])": colors.foreground,
+      ":focus-visible:not([aria-disabled=true]):not(:disabled)":
+        colors.foreground,
     },
-    cursor: { default: "pointer", ":is([aria-disabled=true])": "default" },
+    cursor: {
+      default: "pointer",
+      ":is([aria-disabled=true], :disabled)": "default",
+    },
     opacity: {
       default: null,
-      ":is([aria-disabled=true])": size.opacityDisabled,
+      ":is([aria-disabled=true], :disabled)": size.opacityDisabled,
     },
     transitionProperty: "color",
     transitionDuration: duration.hover,
@@ -189,6 +216,9 @@ const styles = stylex.create({
   // on a chat's page, its column's width, never the box's own most.
   box: { maxWidth: "none" },
 });
+
+/** What somebody can begin with, under a first hello: their row, and one of them. */
+export const openers = { row: styles.openers, one: styles.idea };
 
 // The log fills the canvas. Only its content and the foot below it
 // share a reading width.
@@ -571,13 +601,19 @@ const useOwnAsked = (
 };
 
 /** What the Soul the chat is with says before the person's first question. */
-const Hello = ({ name }: { name: string }) => (
-  <Bubble variant="tinted">
-    <BubbleContent>
-      <Trans>Hi, I’m {name}. What can I help you with?</Trans>
-    </BubbleContent>
-  </Bubble>
-);
+export const Hello = ({ soul }: { soul: ThreadSoul }) => {
+  const { name } = soul;
+  return (
+    <div {...stylex.props(speakerRoom)}>
+      <Speaker look={lookOf(soul)} name={name} />
+      <Bubble variant="tinted">
+        <BubbleContent>
+          <Trans>Hi, I’m {name}. What can I help you with?</Trans>
+        </BubbleContent>
+      </Bubble>
+    </div>
+  );
+};
 
 /**
  * Who says the same over what was asked, once it is known that the thread
@@ -628,10 +664,22 @@ const Greeting = ({
 }) => {
   const said = useSaidBefore(chatId);
   return said === undefined ? (
-    <Hello name={soul.name} />
+    <Hello soul={soul} />
   ) : (
     <MadeTalk said={said} soul={soul} />
   );
+};
+
+/** What stands over the first question: what `greeter` said before it, or `stephen`. */
+const greetingOf = (
+  chatId: string,
+  greeter: Soul | undefined,
+  stephen: ThreadSoul | undefined
+): ReactNode => {
+  if (greeter !== undefined) {
+    return <Greeting chatId={chatId} soul={greeter} />;
+  }
+  return stephen === undefined ? undefined : <Hello soul={stephen} />;
 };
 
 /**
@@ -693,6 +741,47 @@ const useSoulAsking = (
       };
 };
 
+/** What somebody can begin with who doesn't know what to say to `soul` yet: a press says it. */
+const Openers = ({
+  soul,
+  chat: { ask, composer },
+}: {
+  soul: Soul;
+  chat: GlobalChat;
+}) => {
+  const { t } = useLingui();
+  const own = isOwnJob(soul, useJobs());
+  const work = {
+    answers: t`Help me answer a customer`,
+    quotes: t`Help me write a quote`,
+    demos: t`Help me plan a demo`,
+  }[soul.starter];
+  const offers = [
+    ...(own ? [] : [work]),
+    t`What can you do for me?`,
+    t`Do something for me every day`,
+  ];
+  const off = composer.busy || lacksModel(composer.model);
+  return (
+    <fieldset {...stylex.props(styles.openers)}>
+      <legend {...stylex.props(visuallyHidden)}>{t`Start with`}</legend>
+      {offers.map((words) => (
+        <button
+          disabled={off}
+          key={words}
+          onClick={() => {
+            void ask(words);
+          }}
+          type="button"
+          {...stylex.props(styles.idea, focusRing)}
+        >
+          {words}
+        </button>
+      ))}
+    </fieldset>
+  );
+};
+
 /** A chat nothing is asked in yet. */
 const NothingAsked = ({
   chat,
@@ -700,13 +789,18 @@ const NothingAsked = ({
 }: {
   chat: GlobalChat;
   compact: boolean;
-}) => (
-  <Standing compact={compact}>
-    {chat.soul === undefined ? null : (
-      <Greeting chatId={chat.chatId} soul={chat.soul} />
-    )}
-  </Standing>
-);
+}) => {
+  const { soul, chatId } = chat;
+  if (soul === undefined) {
+    return <Standing compact={compact}>{null}</Standing>;
+  }
+  return (
+    <Standing compact={compact}>
+      <Greeting chatId={chatId} soul={soul} />
+      {canBeAsked(soul) ? <Openers chat={chat} soul={soul} /> : null}
+    </Standing>
+  );
+};
 
 /**
  * The conversation, or what to ask before there is one; `focusBox` takes
@@ -750,6 +844,7 @@ export const ChatConversation = ({
   const older = useOlder(chatId);
   const { pending, notSent, asked } = useOwnAsked(chat, focusBox);
   const asking = useSoulAsking(chat, pending, focusBox, seen);
+  const stephen = useStephenIn(chatId);
   // What waits for the person: its state here, whichever row of the thread
   // draws it (its last answer, or after it), so a move keeps every press.
   const forYou = useForYou(chat);
@@ -829,7 +924,7 @@ export const ChatConversation = ({
     <Suspense fallback={<Loading compact={compact} />}>
       <Thread
         chatId={chatId}
-        soul={soul}
+        soul={soul ?? stephen}
         soulId={soulId}
         compact={compact}
         loaded={view.loaded || failure !== undefined || asked !== undefined}
@@ -854,12 +949,9 @@ export const ChatConversation = ({
         sourceNames={sourceNames}
         held={heldStepsOf(view.waits)}
         changeWaits={changeWaitsIn(view.waits)}
-        greeting={
-          greeter === undefined ? undefined : (
-            <Greeting chatId={chatId} soul={greeter} />
-          )
-        }
+        greeting={greetingOf(chatId, greeter, stephen)}
         tools={view.tools}
+        reading={view.reading}
       >
         {turnFailureOf(chat, stopped, retry)}
       </Thread>
@@ -961,6 +1053,26 @@ const usePlaceholder = ({
   const placeholder = t`Message ${name}…`;
   return { label: placeholder, startsWith, placeholder };
 };
+
+/** Whether the chat's last model call failed, so the person can switch to another model. */
+const modelFailed = ({ view }: GlobalChat): boolean => {
+  if (view.stopped?.code.startsWith("model.") === true) {
+    return true;
+  }
+  const last = view.messages.findLast(
+    (message) => message.role === "assistant"
+  );
+  return last?.end === "failed" && last.failure !== undefined;
+};
+
+/** Which model a Soul thinks with is nothing to choose at each message, unless the one it has can't be called. */
+const withoutModels = (
+  chat: GlobalChat,
+  unavailable: boolean
+): { onModel?: undefined } =>
+  chat.soulId === undefined || unavailable || modelFailed(chat)
+    ? {}
+    : { onModel: undefined };
 
 const ActiveFooter = ({
   chat,
@@ -1070,6 +1182,7 @@ const ActiveFooter = ({
         placeholder={placeholder}
         {...(answer === undefined ? {} : { answer })}
         unlit={chat.soul !== undefined}
+        {...withoutModels(chat, modelsUnavailable !== undefined)}
       />
     </div>
   );

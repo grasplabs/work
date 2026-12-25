@@ -279,7 +279,7 @@ const DoorPage = () => {
       </button>
       <button
         onClick={() => {
-          void chatWith(ada, true);
+          void chatWith(ada, { fresh: true });
         }}
         type="button"
       >
@@ -766,7 +766,7 @@ describe("what Grasp's chat is about", () => {
       reads,
       before,
       says: pill === undefined ? undefined : wordsOf(pill),
-      back: control("Back to Ada")?.getAttribute("href"),
+      back: control("Back to Souls")?.getAttribute("href"),
       labels: labels(),
       look: drawn?.dataset.soul,
       placeholder: box.getAttribute("aria-placeholder"),
@@ -776,7 +776,7 @@ describe("what Grasp's chat is about", () => {
       reads: [ada.teammateId],
       before: false,
       says: "Ada",
-      back: `/teammates?item=${ada.teammateId}`,
+      back: "/teammates",
       labels: [],
       look: "oval-leaf",
       placeholder: "Message Ada…",
@@ -913,6 +913,71 @@ describe("what Grasp's chat is about", () => {
       about,
       start: { key: question?.start?.key, title: "What is new?", about },
     });
+  });
+
+  it("offers something to begin with in a new chat with a Soul, which a press asks, and no model to choose", async () => {
+    const door = await opened("/door", {
+      forSubject: async () => await Promise.resolve([]),
+      following: async () => {
+        await Promise.resolve();
+        throw agentErrors.create("agent.chat_not_found");
+      },
+      taking: async () => {
+        await Promise.withResolvers<never>().promise;
+      },
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("New chat with Ada");
+    await settled();
+    const model = document.querySelector('[aria-label^="Model"]');
+    await press("What can you do for me?");
+    await settled();
+
+    expect({
+      asked: door.sent.map(({ question }) => question?.text),
+      model,
+      offers: document.body.textContent.includes(
+        "Do something for me every day"
+      ),
+    }).toStrictEqual({
+      asked: ["What can you do for me?"],
+      model: null,
+      offers: false,
+    });
+  });
+
+  it("shows the model selector in a Soul's chat when its model could not be called", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    const failedAda = (): ChatUpdate => ({
+      ...withAda(),
+      messages: [
+        {
+          id: 1,
+          role: "user",
+          text: "Hello",
+          at,
+        },
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [],
+          end: "failed",
+          failure: "model.provider_unavailable",
+          at,
+        },
+      ],
+    });
+    await opened("/door", {
+      forSubject: async () => await Promise.resolve([summaryOf(own)]),
+      following: async () => await Promise.resolve(failedAda()),
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("Chat");
+    await settled();
+
+    expect(document.querySelector('[aria-label^="Model"]')).not.toBeNull();
   });
 
   it("keeps a new chat with a Soul that Soul's beside another page too, all the way to what core has of it", async () => {
@@ -1657,6 +1722,22 @@ describe("what Grasp's chat is about", () => {
       slot: seen.chat?.slot,
       box: document.querySelector('[role="textbox"]')?.textContent,
     }).toStrictEqual({ nothing: false, slot: "chat", box: "A letter to" });
+  });
+
+  it("opens no chat with a Soul over the page the person went to while core looked for it", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatSummary[]>();
+    const { at, go } = await opened("/door", {
+      forSubject: async () => await promise,
+    });
+    await press("Chat");
+    await go("/apps/invoices");
+    const there = at();
+    resolve([summaryOf(own)]);
+    await settled();
+    expect({ there, after: at() }).toStrictEqual({
+      there: "/apps/invoices",
+      after: "/apps/invoices",
+    });
   });
 
   it("leads back to a new chat of their own that holds only a file", async () => {

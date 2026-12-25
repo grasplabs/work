@@ -19,7 +19,7 @@ import { useTakesFocus } from "../home/use-takes-focus.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { addedNumbers } from "./added-numbers.ts";
-import { askedFor, beforeOf, useAnew, usePriceLists } from "./begun.ts";
+import { askedFor, beforeOf, useAnew } from "./begun.ts";
 import { useCopied, useNoText } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
 import { Going } from "./going.tsx";
@@ -271,6 +271,11 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   if (reasons.includes("availability")) {
     notes.push(
       t`The calendar couldn’t be checked, so there are no times in it.`
+    );
+  }
+  if (reasons.includes("lookup")) {
+    notes.push(
+      t`This couldn’t be looked up in your apps. Check the facts yourself.`
     );
   }
   // Asked for a day after that, there are no times in it.
@@ -1209,7 +1214,6 @@ export const Checking = (checked: Checked) => {
     checked;
   const { t } = useLingui();
   const doing = useChecking(checked);
-  usePriceLists(card);
   const boxes = useMailing(card, doing);
   const { mailing } = boxes;
   const { busy, subject, text, fixed, asks, ask, unask } = doing;

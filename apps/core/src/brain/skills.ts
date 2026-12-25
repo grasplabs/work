@@ -15,6 +15,7 @@ import type {
 import {
   homeMetaFrom,
   homeSkillMetaOf,
+  skillLookupOf,
   skillNeedsFrom,
   skillNeedsOf,
 } from "@grasp-os/brain/skill-needs";
@@ -87,15 +88,16 @@ export const skillTextOf = (name: string, text: unknown): string => {
     instructionsTextSchema,
     text
   );
-  // Its card names it, and what it says it needs, and of itself for Home,
-  // is the format's (skill-needs.ts): a declaration that can't be read is
-  // refused here, never read later as needing nothing.
+  // Its card names it, and what it says it needs, looks things up with, and
+  // of itself for Home, is the format's (skill-needs.ts): a declaration that
+  // can't be read is refused here, never read later as needing nothing.
   const needs = skillNeedsOf(checkedText);
   const home = homeSkillMetaOf(checkedText);
   if (
     skillCardOf(checkedText)?.name !== name ||
     needs === null ||
     home === null ||
+    skillLookupOf(checkedText) === null ||
     !needs.connections.every(
       (id) => skillProviderSchema.safeParse(id).success
     ) ||

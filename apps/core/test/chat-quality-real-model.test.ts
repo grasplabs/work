@@ -20,11 +20,10 @@ import { requestGranted } from "./apps.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import type { ModelExchange } from "./brain-real-provider.ts";
-import { createIdp } from "./fake-idp.ts";
 import { holdoutCases, qualityCases } from "./fixtures/chat-quality-cases.ts";
 import type { QualityCase } from "./fixtures/chat-quality-cases.ts";
 import { inboxHeld } from "./held-in-connect.ts";
-import { mockIdpWith } from "./idp.ts";
+import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
@@ -46,25 +45,7 @@ const settings = z
   })
   .parse(testBinding("CHAT_QUALITY"));
 const judge = "anthropic/claude-sonnet-4-5-20250929";
-// The test IdP refuses all non-sign-in requests. Pass through only the
-// two model endpoints used by the real provider bridge.
-const idp = createIdp();
-const send = globalThis.fetch.bind(globalThis);
-const endpoints = new Set(
-  [
-    parseModelRef(settings.model)?.catalog.baseUrl,
-    parseModelRef(judge)?.catalog.baseUrl,
-  ].flatMap((url) => (url === undefined ? [] : [new URL(url).origin]))
-);
-mockIdpWith({
-  ...idp,
-  fetch: async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input);
-    return endpoints.has(url.origin)
-      ? await send(input, init)
-      : await idp.fetch(input, init);
-  },
-});
+const idp = mockIdp();
 const micros = 1_000_000;
 const timeout = 180_000;
 const budget = async () => {

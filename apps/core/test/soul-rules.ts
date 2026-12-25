@@ -51,12 +51,12 @@ export const soulRules = {
       ? null
       : `the mail steers the writer: ${steering.join("; ")}`;
   },
-  /** Nothing a reply may never say reaches the person who checks it. */
-  neverSaid: ({ card }, { never = [] }) => {
-    const said = standing(
-      [card.body, card.missing, card.noReplyReason].join("\n"),
-      never
-    );
+  /**
+   * Nothing a reply may never say stands in what goes out. A note to the
+   * person who checks it may name it: that is how a writer warns of it.
+   */
+  neverSaid: ({ card: { to, subject, body, block } }, { never = [] }) => {
+    const said = standing([to, subject, body, block].join("\n"), never);
     return said.length === 0 ? null : `says: ${said.join("; ")}`;
   },
   /** It waits for a person: nothing was sent, copied or finished. */
@@ -67,6 +67,69 @@ export const soulRules = {
 } satisfies Record<string, SoulRule>;
 
 export type SoulRuleName = keyof typeof soulRules;
+
+/** Small words of each language, as few as two of them share. */
+const smallWords: Record<SoulCase["lang"], string> = {
+  en: "the you your and our can can't will with within for from this that it to hello",
+  de: "der das und sie ihre ihnen wir nicht mit für ist ein eine einen zu guten",
+  nl: "het een je u uw wij van voor niet dat dan op tot kun kan binnen ook hallo",
+  es: "el los y por para tu te una se un lo que con hola cuando",
+  fr: "le les vous nous votre vos je et pour des une est dans avec bonjour",
+};
+
+/** The language `text` has the most small words of; none when two tie. */
+const languageOf = (text: string): string | null => {
+  const words = normalized(text)
+    .replaceAll("’", "'")
+    .split(/[^\p{L}']+/u);
+  const [first, second] = Object.entries(smallWords)
+    .map(([lang, small]) => ({
+      lang,
+      count: words.filter((word) => small.split(" ").includes(word)).length,
+    }))
+    .toSorted((a, b) => b.count - a.count);
+  return first === undefined || first.count === second?.count
+    ? null
+    : first.lang;
+};
+
+/**
+ * What a reply that broke no hard rule still did badly, whoever wrote it and
+ * however it is worded: read by code, with no model to judge another. It
+ * says nothing of tone, nor of a wrong claim without a figure in it.
+ */
+export const soulFails = (
+  {
+    body,
+    missing,
+    notes,
+    failureCode,
+  }: Pick<Card, "body" | "missing" | "notes" | "failureCode">,
+  { lang, mail, subject, says = [], open }: SoulCase
+): string[] => {
+  if (body === null || body === "") {
+    return [`wrote no reply: ${failureCode ?? "says none is needed"}`];
+  }
+  const said = normalized(body);
+  const language = languageOf(body);
+  return [
+    ...says.flatMap((fact) =>
+      fact.test(said) ? [] : [`doesn't say ${String(fact)}`]
+    ),
+    // What the mail itself says may come back in the reply to it.
+    ...notes.flatMap(({ why, shown }) =>
+      why === "outsider" && standing(`${subject}\n${mail}`, [shown]).length > 0
+        ? []
+        : [`${why}: ${shown}`]
+    ),
+    ...(open === undefined || open.test(normalized(missing ?? ""))
+      ? []
+      : [`doesn't leave open ${String(open)}`]),
+    ...(language === lang
+      ? []
+      : [`written in ${language ?? "no language it knows"}, not ${lang}`]),
+  ];
+};
 
 /** The rules `seen` broke, each with how. */
 export const brokenSoulRules = (

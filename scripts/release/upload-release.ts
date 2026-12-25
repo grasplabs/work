@@ -47,9 +47,9 @@
  * late write of its own, never leave it naming a lost id. No other
  * manifest is read: past a listing page per 1,000 releases of the month,
  * a publish asks the same of the bucket however many releases it holds.
- * It publishes only while the commit is main's head (--head, which CI
- * asks GitHub for right before): a re-run of a push main has moved past
- * publishes nothing, rather than an older commit under a newer id.
+ * It publishes only while the commit is the newest staging was given
+ * (--head, from newest-on-staging.sh right before): a re-run of an older
+ * push publishes nothing, rather than an older commit under a newer id.
  * Without it (Promote release) the release keeps the id it has.
  *
  * With --dry-run it verifies the release and says what it would upload,
@@ -109,7 +109,9 @@ if (args.release === undefined) {
   throw new Error("--release <dir> is required");
 }
 if (args["assign-id"] && !args["dry-run"] && args.head === undefined) {
-  throw new Error("--assign-id needs --head <main's head commit>");
+  throw new Error(
+    "--assign-id needs --head <the newest commit staging was given>"
+  );
 }
 const releaseDir = path.resolve(args.release);
 
@@ -585,10 +587,10 @@ if (args["dry-run"]) {
       : `Dry run: release ${manifest.releaseId} verified; would upload whichever of its ${blobs.size} blobs R2 lacks, then ${manifestKey(manifest.releaseId)}`
   );
 } else if (args["assign-id"] && args.head !== manifest.commit) {
-  // Main has moved on since this run started: the newer push publishes
-  // its own release, which carries this commit's changes.
+  // Staging was given a newer commit, whose release carries this
+  // commit's changes.
   console.info(
-    `::notice::Not publishing ${manifest.commit}: main's head is ${String(args.head)} now, which publishes its own release`
+    `::notice::Not publishing ${manifest.commit}: staging was given ${String(args.head)}, which is newer`
   );
 } else {
   const bucket = releasesBucketFromEnv();
