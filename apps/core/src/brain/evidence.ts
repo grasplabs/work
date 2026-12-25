@@ -1,3 +1,4 @@
+import { searchedPartsOf } from "@grasp-os/brain";
 import { currentReadMax } from "@grasp-os/brain/contract";
 import type {
   Brain,
@@ -25,7 +26,7 @@ import type { HistoryRead, MemoryBasis, PinnedMemory } from "./access.ts";
 import { readerOf } from "./readers.ts";
 import { pinnedPlacementKey } from "./recall-contract.ts";
 import type { Recall } from "./recall-contract.ts";
-import { recallOwnedAs } from "./recall.ts";
+import { recallCompanyWithReaderAs } from "./recall.ts";
 import { recordAccess } from "./record-access.ts";
 import { sourceKeyOf } from "./source-keys.ts";
 import type { SourceVersionRef } from "./source-keys.ts";
@@ -332,21 +333,18 @@ const pinAccessOf = async (
 /** What is looked for, and as of when. */
 type Sought = Pick<Recall, "question" | "meaning" | "asOf">;
 
-const candidatesOf = async (
+const searched = async (
   env: Env,
   readerId: string,
-  request: Sought
-): Promise<Candidate[]> => {
-  const { pack, fromOwn } = await recallOwnedAs(
+  reader: Reader,
+  request: Sought & Pick<Recall, "budget">
+): Promise<{ candidates: Candidate[]; truncated: boolean }> => {
+  const { pack, fromOwn } = await recallCompanyWithReaderAs(
     env,
     readerId,
-    {
-      ...request,
-      budget: { tokens: 4000 },
-      company: true,
-      personal: false,
-    },
-    "search"
+    reader,
+    request,
+    { recordOutcome: false }
   );
   if (fromOwn || pack.memories.some(({ store }) => store !== "shared")) {
     throw new Error("Company recall returned personal evidence");
@@ -376,7 +374,124 @@ const candidatesOf = async (
       };
     })
   );
-  return [...passages, ...memories];
+  return {
+    candidates: [...passages, ...memories],
+    truncated: pack.truncated,
+  };
+};
+
+/** Whether `part` quotes some of the passage that `whole` gives more of. */
+const holds = (whole: Candidate, part: Candidate): boolean =>
+  "excerpt" in whole &&
+  "excerpt" in part &&
+  whole.position === part.position &&
+  versionOf(whole.source) === versionOf(part.source) &&
+  whole.excerpt.includes(part.excerpt);
+
+/** What identifies a search candidate so later searches don't add the same one again. */
+const candidateKey = (pin: Candidate): string =>
+  pin.kind === "memory"
+    ? `m:${pin.memoryId}`
+    : JSON.stringify([
+        "p",
+        versionOf(pin.source),
+        pin.position,
+        "excerpt" in pin ? pin.excerpt : pin.digest,
+      ]);
+
+/** Whether one of `pins` is a memory from the passage's own source that says it word for word. */
+const isRemembered = async (
+  passage: PassageRequest & { excerpt: string },
+  pins: readonly Candidate[]
+): Promise<boolean> => {
+  const version = versionOf(passage.source);
+  const fromSource = pins.filter(
+    (pin): pin is MemoryPin =>
+      pin.kind === "memory" &&
+      pin.source !== null &&
+      versionOf(pin.source) === version
+  );
+  if (fromSource.length === 0) {
+    return false;
+  }
+  const digest = await sha256Hex(passage.excerpt);
+  return fromSource.some((pin) => pin.digest === digest);
+};
+
+/** Most tokens of what the first search finds, and of all the others together. */
+const searchTokens = 4000;
+
+/** Most searches after the first: a mail of loose words, which anyone can send, would take dozens. */
+const laterSearches = 7;
+
+/**
+ * What a question finds, before what only its later words add: a search
+ * counts its first ones alone. `meaning` is the whole question's.
+ */
+const candidatesOf = async (
+  env: Env,
+  readerId: string,
+  reader: Reader,
+  { question, meaning, asOf }: Sought
+): Promise<Candidate[]> => {
+  const searches = [
+    question,
+    ...searchedPartsOf(question).slice(1).slice(-laterSearches),
+  ];
+  const later = Math.floor(searchTokens / (searches.length - 1));
+  const found = await Promise.all(
+    searches.map(
+      async (each, i) =>
+        await searched(env, readerId, reader, {
+          question: each,
+          asOf,
+          // The whole question's meaning covers its parts: one of each would
+          // take the embedder from the people whose chats wait for it.
+          meaning: i === 0 ? meaning : Promise.resolve({}),
+          budget: { tokens: i === 0 ? searchTokens : later },
+        })
+    )
+  );
+  const seen = new Map<string, Candidate>();
+  const fromFirst = new Set<Candidate>();
+  for (const [at, { candidates }] of found.entries()) {
+    for (const pin of candidates) {
+      const key = candidateKey(pin);
+      if (!seen.has(key)) {
+        seen.set(key, pin);
+        if (at === 0) {
+          fromFirst.add(pin);
+        }
+      }
+    }
+  }
+  const pins = [...seen.values()];
+  // A search with less room quotes a passage that another gave whole.
+  const whole = pins.filter(
+    (pin) => !pins.some((other) => other !== pin && holds(other, pin))
+  );
+  // Nor does a later search add the text of a fact that is there as a memory.
+  const repeated =
+    found.length <= 1
+      ? []
+      : await Promise.all(
+          whole.map(
+            async (pin) =>
+              "excerpt" in pin &&
+              !fromFirst.has(pin) &&
+              (await isRemembered(pin, whole))
+          )
+        );
+  const kept = whole.filter((_, at) => repeated[at] !== true);
+  try {
+    await brain(env).noteRecallOutcome({
+      empty: kept.length === 0,
+      truncated: found.some(({ truncated }) => truncated),
+    });
+  } catch {
+    log.warn("brain.recall.outcome_failed", {});
+  }
+  return kept;
 };
 
 /** A memory `readCompanyEvidence` found, as the erasure ledger and a chat's history name it. */
@@ -439,10 +554,11 @@ export const companyEvidenceAs = async (
   readerId: string,
   request: Sought | { pins: readonly Pin[] }
 ): Promise<Result[]> => {
-  const [pins, reader] = await Promise.all([
-    "pins" in request ? request.pins : candidatesOf(env, readerId, request),
-    readerOf(env, readerId, "company"),
-  ]);
+  const reader = await readerOf(env, readerId, "company");
+  const pins =
+    "pins" in request
+      ? request.pins
+      : await candidatesOf(env, readerId, reader, request);
   const store = brain(env);
   const remembered = async () => {
     const memoryPins = pins.filter((pin) => pin.kind === "memory");

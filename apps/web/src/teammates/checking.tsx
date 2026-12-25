@@ -30,7 +30,12 @@ import { NoMailbox, Send, useMailing } from "./mailing.tsx";
 import type { Mailing } from "./mailing.tsx";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import type { Message } from "./message.ts";
-import { answersIn, OpenQuestions, questionsIn } from "./open-questions.tsx";
+import {
+  answersIn,
+  OpenQuestions,
+  questionsIn,
+  rulesOn,
+} from "./open-questions.tsx";
 import type { Answered } from "./open-questions.tsx";
 import { Failed, PriceColumns } from "./parts.tsx";
 import {
@@ -223,9 +228,16 @@ const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
 /** What it was written without, unless that is asked (`canAnswer`). */
 const useLacks = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
-  const { missing, reasons, noReplyReason, failure, unmatched } = card;
+  const { missing, reasons, noReplyReason, failure, unmatched, sources } = card;
   if (missing !== null) {
-    return canAnswer(card) ? [] : [t`${name} still needs: ${missing}`];
+    return canAnswer(card)
+      ? []
+      : [
+          t`${name} still needs: ${missing}`,
+          ...rulesOn(sources).map(
+            (words) => t`Your company has this about it: “${words}”`
+          ),
+        ];
   }
   return reasons.includes("missing") &&
     noReplyReason === null &&
@@ -1263,6 +1275,7 @@ export const Checking = (checked: Checked) => {
           name={name}
           onAnswer={async (instruction) => await doing.redraft({ instruction })}
           questions={questionsIn(card.missing)}
+          sources={card.sources}
           teammateId={card.teammateId}
         />
       ) : null}

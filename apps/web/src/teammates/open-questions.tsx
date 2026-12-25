@@ -1,5 +1,10 @@
+import type { Preview } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
+import {
+  Field,
+  FieldDescription,
+  FieldLabel,
+} from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -47,6 +52,29 @@ export const questionsIn = (missing: string | null): string[] =>
         ),
       ];
 
+/** The longest a source is shown whole beside a question. */
+const ruleMax = 240;
+
+/**
+ * What the company itself says about `question`, or about anything that is
+ * open, for the person to decide by: each source in full. One that is too
+ * long for that stays behind its pill, as its start may be about something
+ * else.
+ */
+export const rulesOn = (
+  sources: readonly Preview[],
+  question?: string
+): string[] => [
+  ...new Set(
+    sources.flatMap(({ excerpt, open = [] }) => {
+      const rule = excerpt.replaceAll(/\s+/gu, " ").trim();
+      const isAbout =
+        question === undefined ? open.length > 0 : open.includes(question);
+      return isAbout && rule !== "" && rule.length <= ruleMax ? [rule] : [];
+    })
+  ),
+];
+
 /** The answers given, each after what was asked, a line each. */
 const said = (questions: readonly string[], answers: Answered): string =>
   questions
@@ -65,6 +93,7 @@ export const OpenQuestions = ({
   draftId,
   name,
   questions,
+  sources,
   busy,
   onAnswer,
 }: {
@@ -73,6 +102,8 @@ export const OpenQuestions = ({
   /** Who asks. */
   name: string;
   questions: readonly string[];
+  /** What it was written from. */
+  sources: readonly Preview[];
   busy: boolean;
   /** Has it written again with what was answered; whether it is. */
   onAnswer: (instruction: string) => Promise<boolean>;
@@ -108,6 +139,11 @@ export const OpenQuestions = ({
       {questions.map((question) => (
         <Field key={question}>
           <FieldLabel>{alone(question)}</FieldLabel>
+          {rulesOn(sources, question).map((words) => (
+            <FieldDescription key={words}>
+              <Trans>Your company has this about it: “{words}”</Trans>
+            </FieldDescription>
+          ))}
           <Input
             autoComplete="off"
             maxLength={room}

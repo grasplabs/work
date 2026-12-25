@@ -186,6 +186,29 @@ const refOf = (person: Person, chatId: string) => ({
   chatId: chatIdSchema.parse(chatId),
 });
 
+/** Has the next call that asks a Soul hear only once `heard` is set that it has its task. */
+const heardLate = () => {
+  // Told by a flag, never a promise: the person's object runs in its own context.
+  const late = { heard: false };
+  // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
+  const { askSoul } = Workspace.prototype;
+  const asking = vi
+    .spyOn(Workspace.prototype, "askSoul")
+    .mockImplementationOnce(async function hold(this: Workspace, ...given) {
+      const asked = await askSoul.apply(this, given);
+      while (!late.heard) {
+        // oxlint-disable-next-line no-await-in-loop -- until the test says
+        await scheduler.wait(20);
+      }
+      return asked;
+    });
+  return Object.assign(late, {
+    [Symbol.dispose]: () => {
+      asking.mockRestore();
+    },
+  });
+};
+
 /** What chat `chatId`'s words rest on. */
 const restsOf = async (person: Person, chatId: string) =>
   await conversation(env, refOf(person, chatId)).restsOn(person.userId);
@@ -779,20 +802,7 @@ describe("a part of the work another Soul does", slow, () => {
     await working([asks("Finn", "Count the parcels")], {
       "Count the parcels": [slowly.reply],
     });
-    // Told by a flag, never a promise: the person's object runs in its own context.
-    const late = { heard: false };
-    // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
-    const { askSoul } = Workspace.prototype;
-    using _asking = vi
-      .spyOn(Workspace.prototype, "askSoul")
-      .mockImplementationOnce(async function hold(this: Workspace, ...given) {
-        const asked = await askSoul.apply(this, given);
-        while (!late.heard) {
-          // oxlint-disable-next-line no-await-in-loop -- until the test says
-          await scheduler.wait(20);
-        }
-        return asked;
-      });
+    using late = heardLate();
     const { chats } = ann.api;
     const chatId = await startChat(chats, "How many?");
     await slowly.reached;
@@ -807,15 +817,18 @@ describe("a part of the work another Soul does", slow, () => {
     slowly.release();
   });
 
-  it("has the answer at once where the Soul is done before the call sleeps", async () => {
+  it.each([
+    ["before the call sleeps", true],
+    ["once the call looked at it", false],
+  ])("has the answer at once where the Soul is done %s", async (_, early) => {
     const ann = await member(idp);
     await soulOf(ann, "Finn");
     const slowly = pausedReply(says("Seven parcels."), 3);
     await working([asks("Finn", "Count the parcels"), says("Seven.")], {
       "Count the parcels": [slowly.reply],
     });
-    // Told by flags, never a promise: each object runs in its own context.
-    const word = { came: false, goesOn: false };
+    // Told by a flag, never a promise: each object runs in its own context.
+    const word = { came: false };
     // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
     const { soulAnswered } = AgentConversation.prototype;
     using _telling = vi
@@ -827,18 +840,8 @@ describe("a part of the work another Soul does", slow, () => {
         await soulAnswered.apply(this, given);
         word.came = true;
       });
-    // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
-    const { askSoul } = Workspace.prototype;
-    using _asking = vi
-      .spyOn(Workspace.prototype, "askSoul")
-      .mockImplementationOnce(async function hold(this: Workspace, ...given) {
-        const asked = await askSoul.apply(this, given);
-        while (!word.goesOn) {
-          // oxlint-disable-next-line no-await-in-loop -- until the test says
-          await scheduler.wait(20);
-        }
-        return asked;
-      });
+    using late = heardLate();
+    late.heard = !early;
     const chatId = await startChat(ann.api.chats, "How many?");
     await slowly.reached;
     // One may have come as its chat was made, before it worked.
@@ -847,17 +850,21 @@ describe("a part of the work another Soul does", slow, () => {
     await vi.waitFor(() => {
       expect(word.came).toBeTruthy();
     }, soon);
-    word.goesOn = true;
+    late.heard = true;
 
-    // Far less than the 20 seconds after which the call looks by itself.
-    await vi.waitFor(
-      async () => {
-        await expect(askedIn(ann, chatId)).resolves.toMatchObject([
-          { soul: "Finn", answer: "Seven parcels." },
-        ]);
-      },
-      { timeout: 10_000, interval: 50 }
-    );
+    await vi.waitFor(async () => {
+      // Without its alarm, the call never looks by itself.
+      await runInDurableObject(
+        conversation(env, refOf(ann, chatId)),
+        async (_instance, state) => {
+          await state.storage.deleteAlarm();
+        }
+      );
+      await expect(askedIn(ann, chatId)).resolves.toMatchObject([
+        { soul: "Finn", answer: "Seven parcels." },
+      ]);
+    }, soon);
+    await settled(await openTab(ann.api.chats, chatId));
   });
 
   it("gives the last word, also where the person says something there as it works", async () => {

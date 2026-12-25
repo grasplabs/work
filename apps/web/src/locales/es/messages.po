@@ -25411,6 +25411,10 @@ msgstr "Algunos eventos ahí no encajaban con lo que espera el conector de la co
 msgid "Some items may be missing."
 msgstr "Puede que falten algunos elementos."
 
+#: src/teammates/soul-page.tsx
+msgid "Some lines are still empty. <0>Fill in what you know.</0>"
+msgstr "Algunas líneas siguen vacías. <0>Completa lo que sepas.</0>"
+
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Algunas de sus conexiones todavía se están desconectando. Grasp termina de borrar sus datos por sí solo cuando eso acabe."
@@ -34682,6 +34686,11 @@ msgstr "Tu empresa no ofrece esta conexión. Un administrador puede ofrecerla."
 #: src/apps/apps-overview.tsx
 msgid "Your company has no apps here yet."
 msgstr "Tu empresa todavía no tiene apps aquí."
+
+#: src/teammates/checking.tsx
+#: src/teammates/open-questions.tsx
+msgid "Your company has this about it: “{words}”"
+msgstr "Esto es lo que sabe tu empresa sobre ello: «{words}»"
 
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."
