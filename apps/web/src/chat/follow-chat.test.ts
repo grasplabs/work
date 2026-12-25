@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { deadline, unlessAborted } from "../core.ts";
 import { applyUpdate, emptyView, followChat } from "./follow-chat.ts";
+import type { ChatView } from "./follow-chat.ts";
 
 // How the chat page puts a chat together from the updates core streams:
 // pure logic, so tested on its own. And following a chat across a dropped
@@ -137,6 +138,47 @@ describe("a chat as the page shows it", () => {
       [3, "Three"],
       [4, "Four"],
     ]);
+  });
+
+  it("knows what was said before the turn that runs, also once back after a gap", () => {
+    const opened = applyUpdate(
+      emptyView,
+      update({ messages: [question(1, "One"), answer(2)], older: false })
+    );
+    const runs = (view: ChatView, changes: Partial<ChatUpdate> = {}) =>
+      applyUpdate(view, update({ running: true, ...changes }));
+    const goesOn = runs(opened);
+    const asked = runs(opened, { messages: [question(3, "Two")] });
+    const writes = runs(asked, {
+      messages: [answer(4)],
+      partial: {
+        from: 0,
+        text: "",
+        code: [],
+        tools: [],
+        reasoning: { from: 0, text: "" },
+      },
+    });
+    const answered = { messages: [answer(4)] };
+
+    expect({
+      goesOn: goesOn.ranAfter,
+      // Its own answer came after it, whether or not a word was seen before.
+      answered: runs(goesOn, answered).ranAfter,
+      atOnce: runs(opened, {
+        messages: [question(3, "Two"), answer(4)],
+      }).ranAfter,
+      writes: writes.ranAfter,
+      opened: runs(emptyView, answered).ranAfter,
+      back: runs({ ...goesOn, resuming: true }, answered).ranAfter,
+    }).toStrictEqual({
+      goesOn: 2,
+      answered: 2,
+      atOnce: 2,
+      writes: 4,
+      opened: 4,
+      back: 4,
+    });
   });
 
   it("takes a window in place of every message it had, back after a long absence", () => {

@@ -157,15 +157,17 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
           ...kept.map((message) => replaced.get(message.id) ?? message),
           ...added,
         ];
-  const writes = update.partial !== null;
-  const before = view.loaded && !writes ? view.messages : messages;
+  // Nothing written, and the update right after what `view` holds: one after
+  // a gap (a chat opened, a watch taken up again) doesn't say when its turn began.
+  const next = view.loaded && view.resuming !== true && update.partial === null;
+  const before = next ? view.messages : messages;
   return {
     messages,
     partial: applyPartial(view.partial, update.partial),
     tools: mergedTools(view.tools, update.tools),
     reading: update.reading,
     running: update.running,
-    ranAfter: view.running && !writes ? view.ranAfter : before.at(-1)?.id,
+    ranAfter: next && view.running ? view.ranAfter : before.at(-1)?.id,
     queued: update.queued ?? [],
     // Sent first, then only when it changes.
     provenance: update.provenance ?? view.provenance,
