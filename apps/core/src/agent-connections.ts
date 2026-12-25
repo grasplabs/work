@@ -72,7 +72,11 @@ import {
 import type { AskedConnection } from "./chat-connections.ts";
 import { withFileText } from "./chat-files.ts";
 import { connectionAudienceOf, sharedFor } from "./connection-audiences.ts";
-import { captureConsentOf, captureRead } from "./connection-capture.ts";
+import {
+  captureConsentOf,
+  captureRead,
+  keepsOutputOf,
+} from "./connection-capture.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { channelConversation, conversation } from "./durable-objects.ts";
 import { endOfCompanyDay } from "./organization.ts";
@@ -1413,7 +1417,20 @@ export class ConnectionsApi extends RunApi {
     try {
       // A file's text before it is kept, so what a chat app's chat keeps
       // to trace its writes by is what its agent read.
-      output = await withFileText(this.env, JSON.parse(result.output));
+      const answer: { output: unknown } = {
+        output: JSON.parse(result.output),
+      };
+      // Drop the raw JSON string when capture won't read it (non-kept calls
+      // and base64 file reads), so it doesn't sit in memory beside decoded
+      // file bytes while the sandbox runs.
+      if (
+        result.keep !== true ||
+        shape === undefined ||
+        !keepsOutputOf(shape.provider, request.action, input)
+      ) {
+        result = { ...result, output: "" };
+      }
+      output = await withFileText(this.env, answer);
     } catch (error) {
       await recordSources(this.env, scope, [connectionId], [read]);
       await recordToolCall(this.env, scope, shown, endedBy(error));
