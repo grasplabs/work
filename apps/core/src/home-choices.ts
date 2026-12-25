@@ -47,7 +47,7 @@ export const ownAmong = <C extends ConnectionSummary>(
 /** The connections `person` may have Home read now, by ID. */
 export const usableBy = async (
   env: Env,
-  person: Identity
+  person: Omit<Identity, "expiresAt">
 ): Promise<Map<ConnectionId, BriefUsableConnection>> => {
   const offered = await offeredConnections(env, await personOf(env, person));
   return new Map(
@@ -96,7 +96,7 @@ export interface HomeChoices extends HomeConnections {
  */
 export const homeConnectionsOf = async (
   env: Env,
-  person: Identity
+  person: Omit<Identity, "expiresAt">
 ): Promise<HomeChoices> => {
   const [kept, usable] = await Promise.all([
     workspace(env, personalWorkspaceId(person.userId)).homePreferences(
