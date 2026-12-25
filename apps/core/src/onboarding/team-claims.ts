@@ -13,6 +13,7 @@ import {
   models,
   usableAnswerTokens,
 } from "../models.ts";
+import { promptJsonOf } from "../prompt-text.ts";
 import { newestOf, statementKinds, withoutNames } from "./brain-intake.ts";
 import { allowed, hidden, terminal } from "./plain-text.ts";
 import type { Took } from "./usage.ts";
@@ -202,7 +203,7 @@ const promptOf = (facts: readonly Labelled[]): string => {
       .filter((fact) => fact.person === person)
       .map(({ label, kind, text }) => ({ id: label, kind, text })),
   }));
-  return `<facts>\n${JSON.stringify(data, null, 1)}\n</facts>`;
+  return `<facts>\n${promptJsonOf(data)}\n</facts>`;
 };
 
 /** Longest a claim may be: one short sentence. */
@@ -444,7 +445,7 @@ const fitsOf =
     limits: { answer: number | undefined; input: number }
   ) =>
   (run: readonly T[]): boolean =>
-    estimatedTokens(system.length + JSON.stringify(dataOf(run)).length) <=
+    estimatedTokens(system.length + promptJsonOf(dataOf(run)).length) <=
       limits.input &&
     (limits.answer === undefined ||
       run.reduce((sum, item) => sum + answerOf(item), 0) <= limits.answer);
@@ -518,7 +519,7 @@ const ask = async <Output>(
     work: { onboarding: true },
     effort: "low",
     system,
-    input: `<data>\n${JSON.stringify(data)}\n</data>`,
+    input: `<data>\n${promptJsonOf(data)}\n</data>`,
     schema,
   });
   count({
@@ -705,7 +706,7 @@ export const howItRunsOf = async (
 
 // Bump for changes to framing, schemas, splitting or verdict interpretation.
 // The prompt words themselves are part of the digest.
-const verificationVersion = 1;
+const verificationVersion = 2;
 
 /**
  * Cache a whole checker batch: another item in the same prompt can change

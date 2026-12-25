@@ -35,7 +35,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, BlueprintId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { requireBuilder } from "@grasp-os/shared/roles";
+import { requireBuilder, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { dataErrors } from "@grasp-os/shared/stores";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
@@ -79,13 +79,14 @@ import type { Release } from "./app-releases.ts";
 import { queuedWebhookDeliveries } from "./app-webhook-queue.ts";
 import {
   auditedBatch,
-  outboxed,
   outboxedEventWhere,
+  outboxedIfChanged,
   outboxedWhere,
   storedEvent,
 } from "./audit-outbox.ts";
 import { actingNow } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import {
   appMembers,
   appReleaseStores,
@@ -93,6 +94,7 @@ import {
   apps,
 } from "./db/core/schema.ts";
 import { isUniqueViolation, retriedBatch } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import type { DraftState } from "./draft-store.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
@@ -424,6 +426,20 @@ export const editableApp = async (
   requireNotArchived(app);
   return app;
 };
+
+/**
+ * The App `app`, after a write that held `stillBuiltBy` changed nothing:
+ * refuses, as any call does, once `by` no longer builds it, by their role,
+ * teams and shares now.
+ */
+export const stillBuiltApp = async (
+  env: Env,
+  by: Member,
+  app: AppId
+): Promise<App> =>
+  await appFor(env, await actingNow(env, by), app, "builder", {
+    managing: true,
+  });
 
 /**
  * That App `app` is archived when the statement runs, as SQL: for a write
@@ -906,13 +922,22 @@ export const createApp = async (
   const db = drizzle(env.DB);
   // Admitted last, with nothing slow left before the write.
   await admit?.();
-  await auditedBatch(env, db, [
-    db.insert(apps).values(row),
-    outboxed(
+  const [created] = await auditedBatch(env, db, [
+    insertWhere(
+      db,
+      apps,
+      row,
+      activeMember(env, by.userId, ["builder", "admin"])
+    ).returning({ id: apps.id }),
+    outboxedIfChanged(
       db,
       changeEntry(by, "app.created", app.id, { blueprint: row.blueprint })
     ),
   ]);
+  if (created.length === 0) {
+    // Their role taken away since their session was read.
+    throw roleErrors.create("role.forbidden");
+  }
   return app;
 };
 
@@ -1558,20 +1583,18 @@ const rebound = ({
  * (null for none), and only while the version is still published and
  * whoever publishes still builds the App, in the statement that makes it
  * current: they may have been let in long before, as building and testing
- * takes minutes, so their role and teams are read again first (`actingNow`). A version runs only from its
- * release, read back from storage here first, every byte
- * checked, so a publish never switches to bytes changed since they were
- * sealed. Its tests ran as it was published, never again
- * here. It takes its label (`nextLabel`) as it goes live, in the batch
- * that makes it live, and one that was live before is refused
- * (`draft.invalid`): a version goes live once. Its first live
- * version opens the App to everyone it is shared with. That batch records
- * `made`, who made it live and from which revision of the draft
- * (object-drafts.ts, `madeLiveStatement`), audited as
- * `version.published`; one whose answer was lost is answered as live once
- * it landed (`landedLive`). What
- * an admin granted the App stays granted, whichever version runs: only
- * new access waits for an admin, asked for as the version declares it.
+ * takes minutes, so their role and teams are read again first (`actingNow`). A
+ * version runs only from its release, read back from storage here first, every
+ * byte checked, so a publish never switches to bytes changed since they were
+ * sealed. Its tests ran as it was published, never again here. It takes its
+ * label (`nextLabel`) as it goes live, in the batch that makes it live, and one
+ * that was live before is refused (`draft.invalid`): a version goes live once.
+ * Its first live version opens the App to everyone it is shared with. That
+ * batch records `made`, who made it live and from which revision of the draft
+ * (object-drafts.ts, `madeLiveStatement`), audited as `version.published`; one
+ * whose answer was lost is answered as live once it landed (`landedLive`). What
+ * an admin granted the App stays granted, whichever version runs: only new
+ * access waits for an admin, asked for as the version declares it.
  */
 export const activateVersion = async (
   env: Env,
@@ -1635,9 +1658,6 @@ export const activateVersion = async (
   // checked now and bound in the same batch (app-workflow-bindings.ts).
   const bindingsOf = async () =>
     await versionBindingChanges(env, await actingNow(env, by), found, release);
-  // Refused here before the store changes; checked again once it has
-  // (below), as roles may have changed while its schema applied.
-  await bindingsOf();
   // Last before the batch, after every gate above, so no refused gate
   // leaves the store changed: the version's schema applied to its store,
   // its migrations with it, all or nothing (app-schema.ts). The store and
@@ -1649,7 +1669,16 @@ export const activateVersion = async (
   // after all is answered as such. A batch that doesn't make it current
   // puts the current version's schema back, or clears a first publish's,
   // or, where it can't, says so (`unfinishedPublish`).
-  const applied = await applyVersionSchema(env, by, release, previous);
+  const applied = await applyVersionSchema(env, by, release, previous, {
+    // Whether they still build the App is asked here alone: once the store
+    // has changed, the batch below holds it, so a source of the App's that
+    // can't be read just then leaves no publish unfinished.
+    admit: async () => {
+      await editableApp(env, await actingNow(env, by), appId);
+      await bindingsOf();
+    },
+  });
+  // Again, as roles may have changed while its schema applied.
   let rebinding: Awaited<ReturnType<typeof bindingsOf>>;
   try {
     rebinding = await bindingsOf();

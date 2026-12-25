@@ -27,8 +27,6 @@ import {
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   keepStaffOut,
-  openRpc,
-  outcome,
   routed,
   signedIn,
   signedInApi,
@@ -66,11 +64,6 @@ import {
 // - Listening with a model the gateway or the rules don't let it use
 //   (GRA-1064). It is charged to Grasp's own key, never the
 //   deployment's.
-// - What a page is told up front of whether dictation is set up
-//   (`dictationSetUp`) saying something else than a dictation then does:
-//   offered where core refuses it, or hidden where core listens, for a
-//   member who isn't an admin too; a day's budget spent read as not set
-//   up; or the question itself a model call, audited or charged.
 
 const idp = mockIdp();
 
@@ -255,17 +248,6 @@ const memberStart = {
 
 /** A start whose audio is at 8 kHz. */
 const slowStart = { ...memberStart, sampleRate: 8000 } as const;
-
-/** Whether dictation is set up, as the page behind `cookie` is told. */
-const dictationSetUp = async (cookie: string, coreEnv = env) => {
-  const { core } = await openRpc(cookie, { coreEnv });
-  try {
-    using session = core.authenticate();
-    return await session.dictationSetUp();
-  } finally {
-    core[Symbol.dispose]();
-  }
-};
 
 /** The model calls the audit log holds after `head`, oldest first. */
 const modelCallsAudited = async (head: number) => {
@@ -692,86 +674,21 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     });
   });
 
-  it.each(["admin", "user"] as const)(
-    "tells a member signed in as %s that dictation is set up where core then listens, with no model call made to say so",
-    async (role) => {
-      const { session } = await signedInWithRole(idp, role);
-      const head = await logHead();
-
-      const asked = await relaying(async () => await dictationSetUp(session));
-      const events = await eventsAfter(head);
-      const modelEvents = events.filter(({ action }) =>
-        action.startsWith("model.")
-      );
-      const listened = await relaying(async () => {
-        const page = await listen({ cookie: session });
-        page.start(memberStart);
-        const ready = await page.next();
-        page.socket.close(1000, "Done");
-        await page.ended();
-        return ready?.type;
-      });
-
-      expect({
-        setUp: asked.result,
-        askedUpstream: asked.upstream.opened.length,
-        askedAudited: modelEvents.length,
-        heard: listened.result,
-      }).toStrictEqual({
-        setUp: true,
-        askedUpstream: 0,
-        askedAudited: 0,
-        heard: "ready",
-      });
-    }
-  );
-
-  it("tells a member dictation isn't set up where Grasp has no key to listen with, as a dictation there is refused", async () => {
+  it("refuses a member's dictation as not set up where Grasp has no key to listen with", async () => {
     const { session } = await signedInWithRole(idp, "user");
     const coreEnv = { ...env, CONNECT: connectWithoutGraspKeys(env.CONNECT) };
 
     const { upstream, result } = await relaying(async () => {
-      const setUp = await dictationSetUp(session, coreEnv);
       const page = await listen({ cookie: session }, coreEnv);
       page.start(memberStart);
-      return { setUp, ...(await refusalOf(page)) };
+      return await refusalOf(page);
     });
 
     expect({ ...result, upstream: upstream.opened.length }).toStrictEqual({
-      setUp: false,
       errors: ["transcription.unavailable"],
       code: 1011,
       upstream: 0,
     });
-  });
-
-  it("still tells a member whose day is spent that dictation is set up", async () => {
-    const { session, userId } = await signedInWithRole(idp, "user");
-    await holdOfDay(userId, 30 * 60);
-
-    const { result } = await relaying(async () => {
-      const page = await listen({ cookie: session });
-      page.start(memberStart);
-      return {
-        ...(await refusalOf(page)),
-        setUp: await dictationSetUp(session),
-      };
-    });
-
-    expect(result).toStrictEqual({
-      errors: ["transcription.limited"],
-      code: 1008,
-      setUp: true,
-    });
-  });
-
-  it("tells Grasp's staff whether dictation is set up, as it tells an admin", async () => {
-    const staff = await signedIn(idp, "grasp-staff", staffPerson());
-    const { session: admin } = await signedInWithRole(idp, "admin");
-
-    await expect(outcome(dictationSetUp(staff))).resolves.toBe(
-      await outcome(dictationSetUp(admin))
-    );
   });
 
   it("goes on listening for a member whose role changes while the socket is open", async () => {

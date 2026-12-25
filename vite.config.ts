@@ -527,7 +527,7 @@ export default defineConfig({
         rules: {
           "no-restricted-imports": [
             "error",
-            { patterns: [...brainPrivateImports, adminSourceImports] },
+            { patterns: [...brainInternals, adminSourceImports] },
           ],
         },
       },

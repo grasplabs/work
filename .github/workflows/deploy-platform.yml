@@ -22,8 +22,9 @@
 # 1Password to copy it without deploying; a secrets rollout from the admin
 # then takes it to every client. The master keys (ROUTER_KEY, CLIENT_KEY,
 # ADMIN_KEY) are the exception: a copy creates them but never replaces them, and
-# stops when 1Password's value no longer matches the store's, since
-# rotating one is a procedure of its own (scripts/store-secrets-lib.ts). The account and store ids come from the
+# stops when 1Password's value doesn't match the store's or can't be
+# compared with it, since rotating one is a procedure of its own
+# (scripts/store-secrets-lib.ts). The account and store ids come from the
 # names module, and the deployer's and the admin's settings are their
 # wrangler.jsonc vars, per stage.
 #
@@ -35,8 +36,8 @@ name: Deploy platform
 
 on:
   # CI calls it for staging on every push to main. The job reads the
-  # stage's OP_SERVICE_ACCOUNT_TOKEN from its own GitHub environment, so
-  # the caller passes no secrets.
+  # stage's OP_SERVICE_ACCOUNT_TOKEN from its own GitHub environment, which
+  # a called workflow gets only while its caller says `secrets: inherit`.
   workflow_call:
     inputs:
       stage:

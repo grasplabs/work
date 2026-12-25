@@ -7,16 +7,13 @@ import {
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
-import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { readableWorkflows } from "../app-provenance.ts";
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import { membersAmong, nameableRoleOf } from "../auth/identity.ts";
 import { holds } from "../db/d1.ts";
 import {
@@ -26,6 +23,12 @@ import {
 } from "../decisions/decisions.ts";
 import type { DecisionOutcome, DecisionRun } from "../decisions/decisions.ts";
 import { sourceAudienceHolds } from "../workflow-source-access.ts";
+import {
+  callDenied,
+  callInvalid,
+  callReceipt,
+  receiptKept,
+} from "./call-receipts.ts";
 import { takesPageAnswers } from "./exact-values.ts";
 import {
   callAuthoritySql,
@@ -106,12 +109,6 @@ export interface DecisionAnswer {
   by: string;
   value: Json;
 }
-
-export const callInvalid = (issue: string) =>
-  workflowResourceErrors.create("workflow.call_invalid", { issues: [issue] });
-
-export const callDenied = () =>
-  workflowResourceErrors.create("workflow.call_denied");
 
 /** The decision run `run` is, as the decision service names it. */
 export const decisionRunOf = (run: CallingRun): DecisionRun => ({
@@ -296,53 +293,19 @@ export const inputOf = (descriptor: string | undefined, input: Json): Json => {
   return checked;
 };
 
-/** Keeps `entry` in the audit log, or fails before anything more. */
-const audited = async (env: Env, entry: AuditEntry): Promise<void> => {
-  const db = drizzle(env.DB);
-  await auditedBatch(env, db, [outboxed(db, entry)]);
-};
-
 /** A receipt of `run`'s decision call of task `task`, as a call's is. */
 const receiptOf = (
   run: CallingRun,
   task: string,
   binding: FrozenCatalogBinding,
   outcome: string
-): AuditEntry => ({
-  actor: { type: "system" },
-  action: "workflow.run.called",
-  target: { type: "workflow_run", id: run.runId },
-  detail: {
-    workflow: run.workflowId,
-    version: run.version,
-    task,
-    call: "grasp.decision",
-    binding: binding.alias,
-    approval: binding.approval,
-    person: run.principal,
-    outcome,
-  },
-});
-
-/** Keeps `run`'s receipt of `outcome` (`receiptOf`), or logs that it couldn't. */
-const keepReceipt = async (
-  env: Env,
-  run: CallingRun,
-  task: string,
-  binding: FrozenCatalogBinding,
-  outcome: string
-): Promise<void> => {
-  try {
-    await audited(env, receiptOf(run, task, binding, outcome));
-  } catch (error) {
-    log.error("workflow.run_receipt_unkept", {
-      runId: run.runId,
-      task,
-      outcome,
-      ...errorFields(error),
-    });
-  }
-};
+): AuditEntry =>
+  callReceipt(
+    run,
+    { task, call: "grasp.decision" },
+    { binding: binding.alias, approval: binding.approval },
+    outcome
+  );
 
 /**
  * Runs `work`, `run`'s decision call of task `task` through `binding`,
@@ -364,7 +327,7 @@ const receipted = async <T>(
     outcome = isExpectedError(error) ? error.code : "internal.unexpected";
     throw error;
   } finally {
-    await keepReceipt(env, run, task, binding, outcome);
+    await receiptKept(env, run, task, receiptOf(run, task, binding, outcome));
   }
 };
 
