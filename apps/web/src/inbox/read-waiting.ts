@@ -12,7 +12,6 @@ import type { CoreConnection } from "../core-connection.ts";
 import { deadline, unlessAborted } from "../core.ts";
 import type { Directory } from "../directory.ts";
 import { codeText } from "../error-words.ts";
-import { frameChanged } from "../frame/frame-read.ts";
 import { isLocale } from "../i18n.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -143,8 +142,7 @@ const titled = (
  */
 export const markListedRead = async (
   core: Pick<CoreConnection, "withSession">,
-  feed: WaitingFeed,
-  onMarked?: () => void
+  feed: WaitingFeed
 ): Promise<void> => {
   const listed = feed.items.flatMap((item) =>
     "notification" in item &&
@@ -162,7 +160,6 @@ export const markListedRead = async (
       core.withSession(
         async (session) => {
           await markShownRead(session, listed);
-          onMarked?.();
         },
         signal,
         { repeatable: true }
@@ -187,7 +184,7 @@ export const readWaiting = async (
   if (read.state !== "ready") {
     return read;
   }
-  await markListedRead(core, read.data, frameChanged);
+  await markListedRead(core, read.data);
   const { items } = read.data;
   const requests = items.flatMap((item) =>
     item.kind === "permissionRequest" ? [item.request] : []

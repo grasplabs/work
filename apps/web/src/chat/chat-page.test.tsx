@@ -1149,6 +1149,25 @@ describe("a chat's own page", () => {
     );
   });
 
+  it("offers no Rename in a chat begun with Stephen, whose bar has no title to rename in", async () => {
+    const { router } = await opened("leave");
+    await act(async () => {
+      await router.navigate({
+        to: "/chats/$chatId",
+        params: { chatId: "leave" },
+        state: { withStephen: "leave" },
+      });
+    });
+    await settled();
+    await press(buttonLabelled("More for this chat"));
+    const menu = [...document.querySelectorAll('[role="menuitem"]')].map(
+      wordsOf
+    );
+    expect(document.querySelector("header")?.textContent).toContain("Stephen");
+    expect(menu).toContain("Delete");
+    expect(menu).not.toContain("Rename");
+  });
+
   it("keeps the typed title in the field and says so when the rename fails, and Escape brings the original back", async () => {
     const { rename } = await opened("leave");
     rename.mockRejectedValueOnce(new Error("Core refused"));
@@ -3060,6 +3079,72 @@ describe("a chat's own page", () => {
     });
   });
 
+  it.each([
+    { tool: "proposeRoutine", kind: "routine" as const },
+    { tool: "webSearch", kind: "webSearch" as const },
+  ])(
+    "never says the $tool step stopped while its card waits for a yes",
+    async ({ tool, kind }) => {
+      await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        const routine = {
+          id: "7d0c1c1e-0f3f-4e5e-9d5e-0d6c4f3a2b10",
+          teammateId: teammateIdSchema.parse(
+            "tm_7d0c1c1e-0f3f-4e5e-9d5e-0d6c4f3a2b11"
+          ),
+          name: "Morning inbox",
+          task: "Sum up what came in.",
+          days: "daily" as const,
+          time: "08:00",
+          timeZone: null,
+        };
+        onUpdate({
+          ...answering([]),
+          messages: [
+            ...answering([]).messages,
+            {
+              id: 2,
+              role: "assistant",
+              text: "",
+              code: [],
+              tools: [{ callId: "ask", tool, codeBefore: 0, input: {} }],
+              at: "2026-11-01T08:01:00.000Z",
+              end: "done",
+            },
+          ],
+          partial: null,
+          running: false,
+          waits: {
+            at: 1,
+            waiting: [
+              kind === "routine"
+                ? {
+                    kind,
+                    item: { id: "ask-1", act: "make", was: null, routine },
+                  }
+                : { kind, item: { id: "ask-1", queries: ["NAVO"] } },
+            ],
+            more: {},
+            refused: [],
+          },
+        });
+        return await Promise.withResolvers<never>().promise;
+      });
+      await settled();
+      for (const button of document.querySelectorAll<HTMLElement>(
+        'button[aria-expanded="false"]'
+      )) {
+        if (/Worked|Propos|Search/u.test(button.textContent)) {
+          // oxlint-disable-next-line no-await-in-loop -- one press after the other, as a person does
+          await press(button);
+        }
+      }
+      await settled();
+      expect(document.body.textContent).toContain("Waiting for you");
+      expect(document.body.textContent).not.toContain("Stopped");
+    }
+  );
+
   it("shows each public query verbatim and approves only the waiting search by ID", async () => {
     const queries = ["Attio  pricing", "NAVO news"];
     const { asked } = await opened(
@@ -3101,15 +3186,20 @@ describe("a chat's own page", () => {
   });
 
   it.each([
-    { where: "its Soul's chat", with: {}, soul: [], line: "Morning inbox" },
     {
-      where: "any other chat, with its Soul",
-      with: { soul: "Finn" },
+      where: "its Soul's chat, the rest of its brief one press away",
+      with: {},
+      soul: [],
+      line: "Morning inbox",
+    },
+    {
+      where: "any other chat, with its Soul and whole where core says so",
+      with: { soul: "Finn", whole: true as const },
       soul: ["Finn"],
       line: "Morning inbox · Finn",
     },
   ])(
-    "shows a routine proposed in $where whole, keeps it on a yes at the page's own time, and then says so in one line",
+    "shows a routine proposed in $where, keeps it on a yes at the page's own time, and then says so in one line",
     async ({ with: named, soul, line }) => {
       const ask = {
         id: "ask-1",
@@ -3120,7 +3210,7 @@ describe("a chat's own page", () => {
           id: "routine-1",
           teammateId: teammateIdSchema.parse(`tm_${crypto.randomUUID()}`),
           name: "Morning inbox",
-          task: "Sum up what came in overnight.\nThen what needs me.",
+          task: "What came in overnight, so you start calm.\n\nSteps: read the inbox.",
           days: "weekdays" as const,
           time: "08:00",
           timeZone: null,
@@ -3149,10 +3239,17 @@ describe("a chat's own page", () => {
       );
       await settled();
       const card = document.querySelector('[aria-label="New routine"]');
-      const facts = Array.from(
-        card?.querySelectorAll("dd") ?? [],
-        (node) => node.textContent
-      );
+      const factsShown = () =>
+        Array.from(
+          card?.querySelectorAll("dd") ?? [],
+          (node) => node.textContent
+        );
+      const facts = factsShown();
+      const folded = !("whole" in named);
+      if (folded) {
+        await press(buttonNamed("Show more"));
+      }
+      const brief = factsShown().at(-1);
       const { stop } = offered();
       await press(buttonNamed("Create"));
       await act(async () => {
@@ -3217,13 +3314,16 @@ describe("a chat's own page", () => {
       });
       await settled();
 
-      expect({ facts, stop }).toStrictEqual({
+      expect({ facts, brief, stop }).toStrictEqual({
         facts: [
           ask.routine.name,
           ...soul,
           "Weekdays at 08:00",
-          ask.routine.task,
+          folded
+            ? "What came in overnight, so you start calm.Show more"
+            : ask.routine.task,
         ],
+        brief: `${ask.routine.task}${folded ? "Show less" : ""}`,
         stop: true,
       });
       expect(asked).toStrictEqual([
@@ -3818,8 +3918,48 @@ const typesOther = async (value: string) => {
   });
 };
 
+/** Whether the thread says that the Soul works. */
+const works = () => threadLog().textContent.includes("Thinking");
+
 describe("a chat with a Soul", () => {
   afterEach(leaves);
+
+  it("says it works from the moment it goes on under its own last answer, and no more once its last word is in", async () => {
+    const { push } = await talk("goes-on", twoTurns.slice(0, 2));
+    const runs = async (
+      messages: ChatMessage[],
+      partial: ChatUpdate["partial"] = null
+    ) => {
+      act(() => {
+        push({ ...answering([]), partial, messages });
+      });
+      await settled();
+      return works();
+    };
+    const before = works();
+
+    expect({
+      before,
+      // Once its person allowed what it asked for: nobody asked anew.
+      goesOn: await runs([]),
+      lastWord: await runs([message(4, "assistant")]),
+      // Allowed as it wrote that: the next turn follows with no pause seen.
+      again: await runs([], {
+        from: 0,
+        text: "",
+        code: [],
+        tools: [],
+        reasoning: { from: 0, text: "" },
+      }),
+      lastWordAgain: await runs([message(6, "assistant")]),
+    }).toStrictEqual({
+      before: false,
+      goesOn: true,
+      lastWord: false,
+      again: true,
+      lastWordAgain: false,
+    });
+  });
 
   it("asks in the Soul's own bubble, the box under it, and sends the choice that is pressed", async () => {
     const { asked } = await talk("asks", askingBack("Sure.", [which]));

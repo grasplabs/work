@@ -242,9 +242,11 @@ describe("the Google Workspace connector's scoping", () => {
               path.startsWith("/gmail/v1/users/me/")) ||
             // The person's own primary calendar, by Google's keyword: a
             // literal path, which reaches no one else's.
-            (name === "calendar.calendars.primary.events.list" &&
+            (name.startsWith("calendar.calendars.primary.events.") &&
               resource === null &&
-              path === "/calendar/v3/calendars/primary/events") ||
+              /^\/calendar\/v3\/calendars\/primary\/events(?:\/\{eventId\})?$/u.test(
+                path
+              )) ||
             (name === "drive.changes.list" &&
               resource === null &&
               path === "/drive/v3/changes") ||
@@ -272,6 +274,7 @@ describe("the Google Workspace connector's scoping", () => {
         "upload.drive.files.create",
         "gmail.users.me.messages.list",
         "calendar.calendars.primary.events.list",
+        "calendar.calendars.primary.events.get",
         "drive.changes.list",
         "drive.files.own.list",
         "drive.drives.list",
@@ -1705,6 +1708,47 @@ describe("the Google Workspace connector's Calendar tools", () => {
           maxResults: "1",
         },
       },
+    ]);
+  });
+
+  it("get an event of the person's own primary calendar with its description and attendees, and no other calendar's", async () => {
+    const connection = await connected();
+    const own = "calendar.calendars.primary.events.get";
+    const id = eventId("primary", 1);
+    await expect(
+      outputOf(call(connection, own, { eventId: id }))
+    ).resolves.toMatchObject({
+      id,
+      description: "Agenda: open invoices over EUR 10,000.",
+      attendees: [
+        {
+          email: "controller@example.com",
+          displayName: "Controller",
+          responseStatus: "accepted",
+        },
+        {
+          email: "jane@example.com",
+          responseStatus: "needsAction",
+          optional: true,
+        },
+      ],
+    });
+    // A calendar named anyway isn't an argument it takes, and an event's ID
+    // can't lead the path to another calendar's.
+    await expect(
+      toolError(
+        call(connection, own, { eventId: id, calendarId: teamCalendar })
+      )
+    ).resolves.toBe("Invalid input: value.unknown_key at calendarId");
+    await expect(
+      toolError(
+        call(connection, own, {
+          eventId: `../../${teamCalendar}/events/${eventId(teamCalendar, 1)}`,
+        })
+      )
+    ).resolves.toMatch(/^Invalid input: /u);
+    expect(requests().map(({ path }) => path)).toStrictEqual([
+      `/calendar/v3/calendars/primary/events/${id}`,
     ]);
   });
 

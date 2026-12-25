@@ -405,10 +405,13 @@ export const ownGmail = async (person: Person, clock?: Date) => {
       world.down = status;
       await set();
     },
-    /** Google fails the next mail sent: after taking it (a lost answer), or refusing it. */
+    /**
+     * Google fails the next mail sent from this mailbox, never another's:
+     * after taking it (a lost answer), or refusing it.
+     */
     failSend: async (how: "lost" | "refused"): Promise<void> => {
       await google({
-        failNext: "send",
+        failNext: `${encodeURIComponent(mailbox)}/messages/send`,
         failStatus: how === "lost" ? 503 : 400,
       });
     },

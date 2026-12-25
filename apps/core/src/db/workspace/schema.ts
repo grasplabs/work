@@ -417,7 +417,7 @@ export interface RoutineClaim {
   goesOn?: true;
 }
 
-/** Why a routine couldn't ask when it was due, the last of `inARow` times. */
+/** Why a routine couldn't ask when it was due, the last of `inARow` times; 0 where it was tried while off. */
 export interface RoutineRefusal {
   code: string;
   /** When it was last tried. */
@@ -445,4 +445,6 @@ export const routines = sqliteTable("routines", {
   refused: text({ mode: "json" }).$type<RoutineRefusal>(),
   /** The chat it last asked in. */
   chatId: text("chat_id").$type<ChatId>(),
+  /** The one it asked in before that. */
+  beforeChatId: text("before_chat_id").$type<ChatId>(),
 });

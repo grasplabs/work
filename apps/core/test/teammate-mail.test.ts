@@ -6,10 +6,18 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
-import { teammateObject } from "../src/durable-objects.ts";
+import { teammateObject, workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
@@ -23,9 +31,15 @@ import {
 } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
-import { fakeProvider } from "./model-provider.ts";
-import { steppedDb } from "./racing-db.ts";
-import { outcome, signedInApi } from "./sign-in.ts";
+import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import { interruptedDb, steppedDb } from "./racing-db.ts";
+import {
+  googlePerson,
+  outcome,
+  signedIn,
+  signedInApi,
+  whoami,
+} from "./sign-in.ts";
 import {
   answerFor,
   lineFor,
@@ -46,7 +60,7 @@ const decision = ({ teammateId, generation, draftId, revision }: Card) => ({
   draftId,
   revision,
 });
-const press = (card: Card, { from, connectionId }: Mailbox) => ({
+const press = (card: Card, { from, connectionId, signature }: Mailbox) => ({
   ...decision(card),
   seenCopy: null,
   from,
@@ -54,6 +68,7 @@ const press = (card: Card, { from, connectionId }: Mailbox) => ({
   to: work.to,
   subject: work.subject,
   text: [card.body, card.block].filter(Boolean).join("\n\n"),
+  signature,
 });
 const fixture = async (starter: "answers" | "demos" | "quotes" = "answers") => {
   await reachingOthers(true);
@@ -286,6 +301,92 @@ describe("Approving a teammate's reply to be sent", () => {
       "teammate.invalid",
       "teammate.mailbox_unavailable",
     ]);
+  });
+
+  it("can be tried on the person's own address, from the first try to the sent mail", async () => {
+    const { api, owner, key, box, alarm, gmail } = await fixture();
+    const { email } = await owner.api.whoami();
+    const to = email.toUpperCase();
+    // They have an account, so writing outside the company may be off.
+    const tried = {
+      setup: { ...setup, outsideMail: "off" as const },
+      sample: { to, subject: work.subject, message: work.task },
+    };
+    await fakeProvider(answerFor(body), answerFor(body));
+    await expect(api.rehearse(tried)).resolves.toMatchObject({
+      outcome: "written",
+      body,
+    });
+    const { draftId } = await api.assign({
+      ...work,
+      ...key,
+      to,
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    const card = await reviewed(api, draft);
+    expect(card).toMatchObject({ to: email, body });
+    advance(await api.approveSend({ ...press(card, box), to: email }));
+    await alarm();
+    await alarm();
+    await expect(gmail.sent()).resolves.toMatchObject([
+      { to: email, subject: work.subject },
+    ]);
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      delivery: { state: "sent" },
+    });
+  });
+
+  it("takes who signed in at the company's own domain for a colleague, and an account elsewhere only once its address is proven", async () => {
+    const { api, backup } = await fixture();
+    const microsoft = await backup.api.whoami();
+    const google = await whoami(await signedIn(idp, "google", googlePerson()));
+    // Writing outside the company is off, so only a colleague is written to.
+    const answered = async (to: string) => {
+      await fakeProvider(answerFor(body));
+      return await outcome(
+        api.rehearse({
+          setup: { ...setup, outsideMail: "off" },
+          sample: { to, subject: work.subject, message: work.task },
+        })
+      );
+    };
+    await expect(answered(microsoft.email)).resolves.toBe("ok");
+    await expect(answered(google.email)).resolves.toBe("ok");
+
+    // Put there by hand: the company's people sign in at its own domain,
+    // exact (no subdomains).
+    const [, signInDomain = "acme.test"] = microsoft.email.split("@");
+    const subdomain = `guest-${crypto.randomUUID()}@sub.${signInDomain}`;
+    await env.DB.prepare("update users set email=? where id=?")
+      .bind(subdomain, backup.userId)
+      .run();
+    await expect(answered(subdomain)).resolves.toBe("teammate.address_refused");
+
+    const elsewhere = `guest-${crypto.randomUUID()}@elsewhere.example`;
+    await env.DB.prepare("update users set email=? where id=?")
+      .bind(elsewhere, backup.userId)
+      .run();
+    await expect(answered(elsewhere)).resolves.toBe("teammate.address_refused");
+    await env.DB.prepare("update users set email_verified=1 where id=?")
+      .bind(backup.userId)
+      .run();
+    await expect(answered(elsewhere)).resolves.toBe("ok");
+  });
+
+  it("says that it is the address, when a colleague has left", async () => {
+    const { api, backup } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    const { email } = await backup.api.whoami();
+    await admin.api.members.remove(backup.userId);
+    await expect(
+      outcome(
+        api.rehearse({
+          setup,
+          sample: { to: email, subject: work.subject, message: work.task },
+        })
+      )
+    ).resolves.toBe("teammate.address_refused");
   });
 
   it("says that sending is off where there is a mailbox that may not send", async () => {
@@ -1143,7 +1244,8 @@ describe("Approving a teammate's reply to be sent", () => {
   it("erases the backup's edits without unlocking a sent draft", async () => {
     const { api, backup, key, draft, card, alarm } = await fixture();
     const admin = await signedInApi(idp, "admin");
-    await ownGmail(backup);
+    const other = await ownGmail(backup);
+    await other.setSignature("Julia Berg");
     const second = backup.api.teammates;
     const [box] = await second.mailboxes(key);
     if (!box) {
@@ -1155,6 +1257,7 @@ describe("Approving a teammate's reply to be sent", () => {
     await alarm();
     await expect(api.draft(draft)).resolves.toMatchObject({
       edit,
+      signature: "Julia Berg",
       delivery: { state: "sent", edited: true },
     });
     vi.useRealTimers();
@@ -1163,13 +1266,25 @@ describe("Approving a teammate's reply to be sent", () => {
     const left = async () => {
       const { generation } = await api.get({ teammateId: key.teammateId });
       const after = await api.draft({ ...draft, generation });
-      return [after.edit, after.approvedBy, after.delivery, after.actions];
+      return [
+        after.edit,
+        after.signature,
+        after.approvedBy,
+        after.delivery,
+        after.actions,
+      ];
     };
     const atOnce = await left();
     await cleanupTeammates(env, new Date());
     await cleanupTeammates(env, new Date());
     await cleanupTeammates(env, new Date());
-    const gone = [undefined, null, { state: "sent", edited: true }, []];
+    const gone = [
+      undefined,
+      undefined,
+      null,
+      { state: "sent", edited: true },
+      [],
+    ];
     expect([atOnce, await left()]).toStrictEqual([gone, gone]);
   });
 
@@ -1363,7 +1478,8 @@ describe("Approving a teammate's reply to be sent", () => {
   it("never sends what an erased person approved, and says so once it was due", async () => {
     const { backup, gmail, key, draft, card, alarm, stub } = await fixture();
     const admin = await signedInApi(idp, "admin");
-    await ownGmail(backup);
+    const other = await ownGmail(backup);
+    await other.setSignature("Sam Smith");
     const second = backup.api.teammates;
     const [box] = await second.mailboxes(key);
     if (!box) {
@@ -1383,6 +1499,7 @@ describe("Approving a teammate's reply to be sent", () => {
     // Neither their address nor their connection stays until it is due.
     const [waiting] = await kept();
     expect(waiting?.mail).toContain('"mailbox":null');
+    expect(waiting?.mail).not.toContain("Sam Smith");
     advance(queued);
     await alarm();
     await expect(kept()).resolves.toStrictEqual([
@@ -1402,6 +1519,128 @@ describe("Approving a teammate's reply to be sent", () => {
       { detail: { draftId: draft.draftId, outcome: "teammate.forbidden" } },
     ]);
     await expect(gmail.sent()).resolves.toStrictEqual([]);
+  });
+
+  it.each([
+    ["approves", "the owner it was written for, who left it, is erased"],
+    ["sends", "the owner it was written for, who left it, is erased"],
+    ["sends", "the teammate is paused"],
+  ])("%s nothing once %s, however late", async (act, loss) => {
+    const { api, owner, backup, key, alarm, stub } = await fixture();
+    const next = await signedInApi(idp, "user");
+    const second = backup.api.teammates;
+    await ownGmail(backup);
+    const [box] = await second.mailboxes(key);
+    if (!box) {
+      throw new Error("Missing mailbox");
+    }
+    await answeringProvider(() => answerFor(body));
+    const { DB: database } = env;
+    const run = async (query: string, id: string, ...values: string[]) =>
+      await database
+        .prepare(query)
+        .bind(id, ...values)
+        .run();
+    const ownedBy = async (userId: string) =>
+      await run(
+        "update teammates set owner_id=?2 where id=?1",
+        key.teammateId,
+        userId
+      );
+    const isPaused = loss === "the teammate is paused";
+    const take = async () =>
+      await (isPaused
+        ? run("update teammates set state='paused' where id=?1", key.teammateId)
+        : run(
+            "insert into person_erasures(user_id,name,email_key_version,requested_by,requested_at) values(?1,'Before',1,'test',0)",
+            owner.userId
+          ));
+    const giveBack = async () =>
+      await (isPaused
+        ? run("update teammates set state='active' where id=?1", key.teammateId)
+        : run("delete from person_erasures where user_id=?1", owner.userId));
+    let ahead: (() => Promise<void>) | undefined;
+    const restore = await setObjectEnv(stub(), {
+      DB: interruptedDb(async () => {
+        await ahead?.();
+      }),
+    });
+    onTestFinished(restore);
+    /** Has it happen ahead of trip `trip`: the state of the reply's mail by then, and after. */
+    const lostAhead = async (trip: number) => {
+      // Written for the owner, whose teammate is somebody else's since.
+      const subject = `Request ${trip}`;
+      await ownedBy(owner.userId);
+      await next.api.teammates.assign({
+        ...key,
+        ...work,
+        subject,
+        key: crypto.randomUUID(),
+      });
+      const { items } = await api.threads(key);
+      const asked = items.find((item) => item.subject === subject);
+      const draft = { ...key, draftId: asked?.draftId ?? "" };
+      const card = await reviewed(api, draft);
+      const kept = async () =>
+        await runInDurableObject(stub(), (_obj, state) =>
+          state.storage.sql
+            .exec<{ state: string | null; settled: number }>(
+              "select json_extract(mail,'$.state') state,sync_due is null settled from drafts where id=?",
+              draft.draftId
+            )
+            .one()
+        );
+      // Its copy in D1 follows by itself: no trip of what is done here.
+      await expect.poll(kept).toMatchObject({ settled: 1 });
+      await ownedBy(next.userId);
+      const mail = async () => {
+        const { state } = await kept();
+        return state;
+      };
+      const approve = async () => {
+        await outcome(second.approveSend({ ...press(card, box), subject }));
+      };
+      if (act === "sends") {
+        await approve();
+        await dueNow(stub);
+      }
+      let passed = 0;
+      let was: string | null | undefined;
+      ahead = async () => {
+        passed += 1;
+        if (passed === trip) {
+          was = await mail();
+          await take();
+        }
+      };
+      await (act === "sends" ? alarm() : approve());
+      ahead = undefined;
+      const is = await mail();
+      await giveBack();
+      if (is === "queued") {
+        await second.undoSend(decision(await second.draft(draft)));
+      }
+      return { was, is };
+    };
+    const [from, to, done] =
+      act === "sends" ? ["queued", "refused", "sent"] : [null, null, "queued"];
+    const became = new Set<string | null>();
+    let whole: string | null | undefined;
+    for (let trip = 1; whole === undefined; trip += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one try at a time
+      const { was, is } = await lostAhead(trip);
+      if (was === undefined) {
+        // Over before that trip came: nothing was lost.
+        whole = is;
+      } else if (was === from) {
+        // Approved or sent by then, it was while all still held.
+        became.add(is);
+      }
+    }
+    expect({ became: [...became], whole }).toStrictEqual({
+      became: [to],
+      whole: done,
+    });
   });
 
   it("uses the backup's primary address and never the owner's connection", async () => {
@@ -1424,6 +1663,93 @@ describe("Approving a teammate's reply to be sent", () => {
       { to: work.to, text: body },
     ]);
     await expect(gmail.sent()).resolves.toStrictEqual([]);
+  });
+
+  it("sends a reply with the signature its reviewer read under it, whatever their mailbox has by then", async () => {
+    const { api, backup, key, draft, card, alarm } = await fixture();
+    const other = await ownGmail(backup);
+    const second = backup.api.teammates;
+    /** What the page reads once the mailbox has `html`, and nothing is remembered of before. */
+    const readWith = async (html: string) => {
+      await other.setSignature(html);
+      await evictDurableObject(
+        workspace(env, personalWorkspaceId(backup.userId))
+      );
+      const [box] = await second.mailboxes(key);
+      if (!box) {
+        throw new Error("Missing mailbox");
+      }
+      return box;
+    };
+    // Nothing to read in it is none: core would refuse the empty one.
+    const blank = await readWith("<div>\u200B</div>");
+    const box = await readWith("<b>Sam Smith</b><br>Acme &amp; Co");
+    // Words of the page's own can't go out as a signature, which counts as no edit.
+    await expect(
+      outcome(second.approveSend(press(card, { ...box, signature: "20% off" })))
+    ).resolves.toBe("teammate.conflict");
+    const queued = await second.approveSend(press(card, box));
+    const changed = await readWith("Changed since");
+    advance(queued);
+    await alarm();
+    // It is no edit of what the teammate wrote.
+    const { delivery, signature: under } = await api.draft(draft);
+    expect([delivery, under]).toStrictEqual([
+      { state: "sent" },
+      "Sam Smith\nAcme & Co",
+    ]);
+    await expect(other.sent()).resolves.toMatchObject([
+      { to: work.to, text: `${body}\n\nSam Smith\nAcme & Co` },
+    ]);
+    // One that may not be read is not shown, and a reply can still go.
+    await backup.api.connections.setToolChoices({
+      connectionId: other.connectionId,
+      choices: [{ tool: "gmail.users.me.messages.list", choice: "never" }],
+    });
+    const unread = await readWith("Unread");
+    expect(
+      [blank, box, changed, unread].map(({ signature }) => signature)
+    ).toStrictEqual([
+      undefined,
+      "Sam Smith\nAcme & Co",
+      "Changed since",
+      undefined,
+    ]);
+  });
+
+  it("drops an amplified signature, preserves link spacing and normalizes lone surrogates", async () => {
+    const { backup, key, card } = await fixture();
+    const other = await ownGmail(backup);
+    const second = backup.api.teammates;
+    const readWith = async (html: string) => {
+      await other.setSignature(html);
+      await evictDurableObject(
+        workspace(env, personalWorkspaceId(backup.userId))
+      );
+      const [box] = await second.mailboxes(key);
+      if (!box) {
+        throw new Error("Missing mailbox");
+      }
+      return box;
+    };
+    const amplified = await readWith(
+      `<p><a href="https://x.test/${"a".repeat(9600)}">x${"<p>x".repeat(2400)}`
+    );
+    const links = await readWith(
+      '<div>Hi<a href="https://acme.example/book"> book now </a>thanks <a href="tel:+31 20 123 4567">Call us</a> <a href="mailto:?subject=hi">Share</a> <a href="https://">Bad</a></div>'
+    );
+    const surrogate = await readWith("Sam\uD800Smith");
+    expect(
+      [amplified, links, surrogate].map(({ signature }) => signature)
+    ).toStrictEqual([
+      undefined,
+      "Hi book now: https://acme.example/book thanks Call us: +31 20 123 4567 Share Bad",
+      "Sam\uFFFDSmith",
+    ]);
+    // A normalized surrogate signature is accepted by approveSend.
+    await expect(
+      second.approveSend(press(card, surrogate))
+    ).resolves.toMatchObject({ delivery: { state: "queued" } });
   });
 
   it("refuses a stale copy receipt and checks permission again when the alarm fires", async () => {
