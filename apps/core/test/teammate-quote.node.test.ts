@@ -68,6 +68,24 @@ const chairs = (written: string, quantity = Number(written)) =>
     price: "45",
   });
 
+/** The model's line for a desk of a list in which it is `name`. */
+const of = (name: string, count: boolean): QuoteLine =>
+  line({
+    asked: count ? "3 bureaus" : "bureaus",
+    written: count ? "3" : null,
+    quantity: count ? 3 : null,
+    row: `${name};300,00`,
+    name,
+    price: "300,00",
+  });
+/** What ten chairs come to by a table of a Word file with this one row. */
+const table = (heading: string, row: string) =>
+  made(
+    "10 stoelen",
+    [line({ row, price: "8,00" })],
+    [file(`${heading}\n| --- | --- | --- |\n${row}`, "list.docx")]
+  ).block;
+
 describe(quote, () => {
   it("adds up what the request and one row of the list literally say", () => {
     const cases: [string, Partial<QuoteLine>, string, string?][] = [
@@ -433,6 +451,18 @@ describe(quote, () => {
         ],
         `Bureau Wim × 2 × € 385,00 = € 770,00\nTotaal € 770,00\n${said}`,
       ],
+      // By the hour it is no price for a piece, said behind the price or only beside it.
+      ...(
+        [
+          ["Montage;55,00/uur", ""],
+          ["Montage;55,00;uur", "Montage: € 55,00"],
+        ] as const
+      ).map(([row, block]): [string, QuoteLine[], string, string] => [
+        "Wat kost montage?",
+        [cost("montage", { row, name: "Montage", price: "55,00" })],
+        block,
+        row,
+      ]),
       // A number the model made up, half of one, or one it kept to itself.
       [
         "Wat kosten bureaustoelen?",
@@ -486,15 +516,6 @@ describe(quote, () => {
   });
 
   it("asks about a row that names another customer, whose name and price go to nobody else", () => {
-    const of = (name: string, count: boolean): QuoteLine =>
-      line({
-        asked: count ? "3 bureaus" : "bureaus",
-        written: count ? "3" : null,
-        quantity: count ? 3 : null,
-        row: `${name};300,00`,
-        name,
-        price: "300,00",
-      });
     const costs = "Wat kosten jullie bureaus?";
     const cases: [string, string, boolean, string][] = [
       // Whose it is stands in the name, or in a column of its own.
@@ -502,8 +523,6 @@ describe(quote, () => {
         "Bureau voor Voorbeeld BV",
         "Bureau (Voorbeeld B.V.)",
         "Bureau Voorbeeld GmbH",
-        "Bureau for Voorbeeld",
-        "Bureau pour la Voorbeeld",
       ].flatMap((name): [string, string, boolean, string][] => [
         [name, costs, false, ""],
         [name, "Graag 3 bureaus.", true, ""],
@@ -515,45 +534,55 @@ describe(quote, () => {
           `${name}: € 300,00 per stuk`,
         ],
       ]),
-      // What it is for is no customer, nor is a word of the request.
-      [
+      // What it is for is no customer, with a capital or not, nor is what was asked for.
+      ...[
         "Bureau voor twee personen",
+        "Bureau voor Kinderen",
+        "Bureau für Büro",
+        "Bureau SL",
+        "Bureau BV-200",
+      ].map((name): [string, string, boolean, string] => [
+        name,
         costs,
         false,
-        "Bureau voor twee personen: € 300,00 per stuk",
-      ],
-      ["Bureau SL", costs, false, "Bureau SL: € 300,00 per stuk"],
+        `${name}: € 300,00 per stuk`,
+      ]),
     ];
     for (const [name, request, count, block] of cases) {
       const files = [file(`Product;EUR\n${name};300,00`)];
       const result = made(request, [of(name, count)], files);
-      expect({ name, request, block: result.block }).toStrictEqual({
+      // Only a real one is told to the reviewer.
+      const customers = block !== "" && request !== costs ? 1 : 0;
+      expect({
         name,
         request,
-        block,
-      });
+        block: result.block,
+        customers: result.customers.length,
+      }).toStrictEqual({ name, request, block, customers });
       expect(result.questions.length > 0).toBe(block === "");
     }
     // One of several, and one the model gives the name of the plain row.
+    // There a name alone is enough: nobody chose the row it stands in.
     const plainRow = "Bureau;385,00";
-    const both = made(
-      costs,
-      [
-        line({
-          asked: "bureaus",
-          written: null,
-          quantity: null,
-          row: plainRow,
-          name: "Bureau",
-          price: "385,00",
-        }),
-      ],
-      [file(`Product;EUR\n${plainRow}\nBureau voor Voorbeeld BV;300,00`)]
+    const both = ["Voorbeeld BV", "Voorbeeld", "de Voorbeeld"].map((name) =>
+      made(
+        costs,
+        [
+          line({
+            asked: "bureaus",
+            written: null,
+            quantity: null,
+            row: plainRow,
+            name: "Bureau",
+            price: "385,00",
+          }),
+        ],
+        [file(`Product;EUR\n${plainRow}\nBureau voor ${name};300,00`)]
+      )
     );
-    expect([both.block, why(both)]).toStrictEqual([
-      "",
-      [["bureaus", "several"]],
-    ]);
+    expect(both.map((each) => [each.block, why(each)])).toStrictEqual(
+      both.map(() => ["", [["bureaus", "several"]]])
+    );
     const hidden = { ...of("Bureau", true), row: "Voorbeeld;Bureau;300,00" };
     const column = (request: string) =>
       made(request, [hidden], [file(`Klant;Product;EUR\n${hidden.row}`)]);
@@ -575,11 +604,6 @@ describe(quote, () => {
         "Product;EUR",
         "Bureau (Voorbeeld Kantoor BV);300,00",
         "Voorbeeld Kantoor BV",
-      ],
-      [
-        "Product;EUR",
-        "Bureau voor Voorbeeld Kantoor;300,00",
-        "Voorbeeld Kantoor",
       ],
     ];
     for (const [heading, row, name] of office) {
@@ -613,6 +637,13 @@ describe(quote, () => {
       ["Het is 9 euro per gebruiker per maand.", "Wat kost het?", [], true],
       ["It is €9 a month.", "What is it?", [], true],
       ["Levering kost 1250 euro.", "Wat kost levering?", list, true],
+      // "Voor" stands in the list too, and says nothing of what is asked.
+      [
+        "Het is 9 euro voor één gebruiker.",
+        "Wat kost het voor ons?",
+        [file("Kast voor boeken;EUR;385,00")],
+        true,
+      ],
       ["It is $9 a month.", "What is it?", [], false],
       // A number that stands beside no currency there is no price.
       ["It is 100 euros a month.", "What is it?", [], false],
@@ -621,6 +652,12 @@ describe(quote, () => {
       ["It is 9.50 euros.", "What is it?", [], false],
       ["That is 340 euros.", "What does an oak desk cost?", list, false],
       ["Our desks are 340 euros.", "What do you charge?", list, false],
+      [
+        "Dat is 9 euro.",
+        "Wat kosten krukken?",
+        [file("Kruk Noor;EUR;89,00")],
+        false,
+      ],
       // A list with two prices in a row, or one that reads in two ways, has it too.
       [
         "An oak desk is € 210,00.",
@@ -646,6 +683,21 @@ describe(quote, () => {
         "It is €9 a month, €9 for each of 3, and delivery is 50 euros."
       )
     ).toStrictEqual(["€9", "50 euros"]);
+    // It answers what no list has, and nothing else the request counts.
+    const told = [["20 gebruikers"], []].map((uncounted) =>
+      quote(
+        { lines: [], uncounted, language: "nl", isTold: true },
+        {
+          subject: "",
+          task: "Wat kost het voor 20 gebruikers, en graag een kast en 10 krukken.",
+        },
+        [file("Kast;EUR;385,00")]
+      )
+    );
+    expect(told.map(({ unmatched }) => unmatched)).toStrictEqual([
+      ["10 krukken", "kast"],
+      ["20 gebruikers", "10 krukken", "kast"],
+    ]);
   });
 
   it("says of a total and a price whether VAT is in it as the list does, and adds up no two that differ", () => {
@@ -669,30 +721,68 @@ describe(quote, () => {
       ...[
         "Prices do not include VAT",
         "Prices don't include 21% VAT",
+        "All prices without VAT",
         "Prijzen niet inclusief btw",
         "Preise nicht inkl. MwSt.",
         "Prix non TTC",
+        "Non TTC",
+        "Nos prix sont HT",
         "Los precios no incluyen IVA",
       ].map((said): [string, string] => [
         `Product;EUR\n${row}\n${said}`,
         `${total} excl. btw`,
       ]),
+      // Of VAT, but not whether it is in the price, or of something else.
+      ...[
+        "Consulte IVA",
+        "Please confirm VAT number",
+        "VAT no.",
+        "Montage incl. btw",
+        "Montage;op aanvraag, incl. btw",
+        "Moteur HT",
+      ].map((said): [string, string] => [
+        `Product;EUR\n${row}\n${said}`,
+        total,
+      ]),
+      [`Product;EUR;Adviesprijs EUR incl. btw\n${row}`, total],
+      // What another row says goes for that one alone.
+      ...[
+        "EUR 80,00 incl. btw",
+        "EUR 80,00 per 100",
+        "EUR 80,00 / doos",
+        "inkoop EUR 80,00",
+      ].map((other): [string, string] => [
+        `Product;EUR\nTafel;${other}\n${row}`,
+        total,
+      ]),
       // What the company pays, and a box: no price for one of them.
       [`Product;Inkoopprijs EUR\n${row}`, ""],
       [`Product;Purchase price EUR\n${row}`, ""],
+      [`Produkt;EK EUR\n${row}`, ""],
       [`Product;Doosprijs EUR\n${row}`, ""],
       [`Product;Price EUR (box)\n${row}`, ""],
       [`Product;EUR / 100\n${row}`, ""],
+      [`Product;EUR / 1.000\n${row}`, ""],
+      [`Product;EUR / m\n${row}`, ""],
       // The list says both, or its price is for more than one.
       [`Product;EUR\n${row}\nExcl. btw\nIncl. btw`, ""],
       [`Product;EUR per 100\n${row}`, ""],
       [`Product;EUR per month\n${row}`, ""],
       [`Product;EUR per piece\n${row}`, total],
+      [`Produkt;Preis (EUR) pro Einheit\n${row}`, total],
+      [`Product;Prijs 2025/2026 (EUR)\n${row}`, total],
     ];
     for (const [list, block] of cases) {
       const result = made("5 chairs", five ? [five] : [], [file(list)]);
       expect({ list, block: result.block }).toStrictEqual({ list, block });
     }
+    // What a product is called says nothing of VAT.
+    const named = "Chair HT-200;45";
+    expect(
+      made("5 chairs", five ? [{ ...five, row: named }] : [], [
+        file(`Product;EUR\n${named}\nTable;90\nAll prices incl. VAT`),
+      ]).block
+    ).toBe(`${total} incl. btw`);
     const mixed = made(
       "5 chairs and 2 lamps",
       [five, lamps].filter((each) => each !== undefined),
@@ -705,6 +795,29 @@ describe(quote, () => {
       "",
       [["2 lamps", "currency"]],
     ]);
+  });
+
+  it("goes by the column a price stands in, past the empty cells of a table", () => {
+    const block = "Stoel × 10 × € 8,00 = € 80,00\nTotaal € 80,00";
+    expect([
+      // Only what it is bought for is known.
+      table("| Product | Verkoop EUR | Inkoop EUR |", "| Stoel |  | 8,00 |"),
+      table("| Product | Verkoop EUR | Inkoop EUR |", "| Stoel | 8,00 |  |"),
+      // For all, and for one customer.
+      table("| Klant | Product | EUR |", "|  | Stoel | 8,00 |"),
+      table("| Klant | Product | EUR |", "| Voorbeeld | Stoel | 8,00 |"),
+    ]).toStrictEqual(["", block, block, ""]);
+  });
+
+  it("reads a line of a stranger's file only once, however long it is", () => {
+    const lines = ["1".repeat(500_000), `Kast ${"Aa ".repeat(100_000)}`];
+    const row = `Stoel ${"Aa ".repeat(100_000).trim()};EUR;12,50`;
+    const { block } = made(
+      "10 stoelen",
+      [line({ row, price: "12,50" })],
+      [file([row, ...lines].join("\n"))]
+    );
+    expect(block).toContain("Totaal € 125,00");
   });
 
   it("takes the product from the subject where the request says only how many, and nothing else from it", () => {
@@ -727,6 +840,7 @@ describe(quote, () => {
       ["Vraagje", "Graag prijs voor 40 stuks.", ""],
       ["", "Graag prijs voor 40 stuks.", ""],
       ["Kruk Noor", "40 stuks, en later nog 10.", ""],
+      ["Kruk Noor", "Graag 40 stuks van de nieuwe tafel.", ""],
       ["Kruk", "Graag prijs voor 40 stuks.", "", "Kruk Lars;EUR;120,00"],
     ];
     for (const [subject, request, expected, more = ""] of cases) {
@@ -760,6 +874,8 @@ describe(quote, () => {
       ],
       // The list has it after all, with a price, without one, or by a row that isn't there.
       ["2 lamps", [none("2 lamps")], ""],
+      ["2 red lamps", [none("2 red lamps")], ""],
+      ["2 armchairs", [none("2 armchairs")], ""],
       ["2 phone booths", [none("2 phone booths")], ""],
       ["2 sofas", [none("2 sofas", { row: "Sofa;EUR;900" })], ""],
       ["2 sofas", [none("2 sofas", { others: ["Couch;EUR;900"] })], ""],

@@ -1,3 +1,4 @@
+import { isTelling } from "@grasp-os/brain/words";
 import type { Card } from "@grasp-os/shared/teammates";
 import { teammateText } from "@grasp-os/shared/teammates";
 import { parse as parseCsv } from "csv-parse/sync";
@@ -108,6 +109,10 @@ const pieces = new Set(
     ","
   )
 );
+/** What else is a piece behind "per" or a slash. By itself "PC" is a product. */
+const alsoPieces = new Set(
+  "ea,pc,item,article,st,eenheid,einheit,me,artikel,ud,articulo".split(",")
+);
 const wordsOf = (text: string): string[] => {
   const words = (text.match(/\p{L}[\p{L}\p{M}]*/gu) ?? [])
     .map(folded)
@@ -200,12 +205,15 @@ const marksIn = (text: string): Mark[] =>
       return [{ index, end, fits }];
     }
     // "TOP" and "CUP" are currencies too: a code counts by a number, or alone in its cell.
+    // Only the end of what stands before it is read: a text can name thousands.
     const before = text.slice(0, index);
+    const cell = before.trimEnd();
     const after = text.slice(end);
     return currencies.has(word) &&
-      (/\d[^\p{L}\p{N}]{0,2}$/u.test(before) ||
+      (/\d[^\p{L}\p{N}]{0,2}$/u.test(before.slice(-3)) ||
         /^[^\p{L}\p{N}]{0,4}\d/u.test(after) ||
-        (/(?:^|[;,|\t("])\s*$/u.test(before) &&
+        ((/^[;,|("]?$/u.test(cell.slice(-1)) ||
+          before.slice(cell.length).includes("\t")) &&
           /^\s*(?:$|[;,|\t)"])/u.test(after)))
       ? [{ index, end, fits: new Set([word]) }]
       : [];
@@ -217,75 +225,119 @@ const currencyOf = (marks: Mark[]) =>
         marks.every(({ fits }) => fits.has(currency))
       );
 
+const isCurrency = (word: string) =>
+  currencies.has(word.toUpperCase()) || namedCurrencies.has(word);
+
+/** The amounts `text` names with a currency beside them, each the same however it is laid out. */
+const pricesIn = (text: string) => {
+  const marks = marksIn(text);
+  const endsAt = new Map(marks.map((mark) => [mark.end, mark]));
+  const startsAt = new Map(marks.map((mark) => [mark.index, mark]));
+  return numbersOf(text).flatMap(({ value, index }) => {
+    const end = index + value.length;
+    const before = /[^\S\n]$/u.test(text.slice(index - 1, index)) ? 1 : 0;
+    const after = /^(?:,-)?[^\S\n]?/u.exec(text.slice(end, end + 3))?.[0] ?? "";
+    const mark = endsAt.get(index - before) ?? startsAt.get(end + after.length);
+    const currency = mark && currencyOf([mark]);
+    if (mark === undefined || currency === undefined) {
+      return [];
+    }
+    const start = Math.min(index, mark.index);
+    const stop = Math.max(end, mark.end);
+    return [
+      {
+        start,
+        end: stop,
+        shown: text.slice(start, stop),
+        key: `${currency} ${money(value, currency)?.minor ?? value}`,
+      },
+    ];
+  });
+};
+
 type Tax = "excl" | "incl";
 /** "Not", and what stands between it and "including". */
 const taxNot = String.raw`(?<!\p{L})(?:do(?:es)?n['’]t|isn['’]t|aren['’]t|not|no|niet|nicht|non)\s+`;
-const taxName = String.raw`(?:\d+(?:[.,]\d+)?\s?%\s*)?(?:btw|vat|mwst|ust|tva|iva)(?!\p{L})`;
-const taxForms: [Tax, RegExp][] = [
+const taxName = String.raw`(?:(?<!\d)\d+(?:[.,]\d+)?\s?%\s*)?(?:btw|vat|mwst|ust|tva|iva)(?!\p{L})`;
+const including = String.raw`in[ck]l\p{L}*\.?(?:\s+of)?`;
+const taxForms: [Tax, RegExp][] = (
   [
-    "excl",
-    new RegExp(
-      String.raw`(?<!\p{L})(?:ex|zzgl|zuz|hors|sin|ohne|zonder|without|plus)\p{L}*\.?\s*${taxName}|(?<!\p{L})${taxName}\s+(?:ex|no|non|nicht|niet)(?:\p{L}*\.?)`,
-      "iu"
-    ),
-  ],
-  ["excl", /(?<!\p{L})H\.?T(?!\p{L})/u],
-  [
-    "excl",
-    new RegExp(
-      String.raw`${taxNot}(?:in[ck]l\p{L}*\.?\s*${taxName}|TTC(?!\p{L}))`,
-      "iu"
-    ),
-  ],
-  [
-    "incl",
-    new RegExp(
-      String.raw`(?<!${taxNot})(?<!\p{L})(?:in[ck]l|mit|met|con|with|avec)\p{L}*\.?\s*${taxName}|(?<!\p{L})${taxName}\s+(?:in[ck]l|compris)\p{L}*`,
-      "iu"
-    ),
-  ],
-  ["incl", new RegExp(String.raw`(?<!${taxNot})(?<!\p{L})TTC(?!\p{L})`, "u")],
-];
+    [
+      "excl",
+      String.raw`(?<!\p{L})(?:ex(?:[ck]l\p{L}*)?|zzgl|zuz\p{L}*|hors|sin|ohne|zonder|without|plus)\.?(?:\s+of)?\s*${taxName}|(?<!\p{L})${taxName}\.?\s+(?:ex[ck]l|(?:no|not|non|nicht|niet)\s+(?:in|comp|enth))`,
+    ],
+    // A product can be called "HT" too: it counts behind a price or a word for one, or alone.
+    [
+      "excl",
+      String.raw`(?:(?:\d|\p{Sc}|EUR|euros?)\s?\(?|(?<!\p{L})(?:prix|tarif|montant|P\.?U(?!\p{L}))[^;|\t]{0,40}(?<!\p{L}))H\.?T(?![\p{L}\p{N}-])|(?:^|[;,|\t(])\s?H\.?T\.?\s?(?:$|[;,|\t)])`,
+    ],
+    ["excl", String.raw`${taxNot}(?:${including}\s*${taxName}|TTC(?!\p{L}))`],
+    [
+      "incl",
+      String.raw`(?<!${taxNot})(?<!\p{L})(?:${including}|mit|met|con|with|avec)\s*${taxName}|(?<!\p{L})${taxName}\.?\s+(?:in[ck]l|compris)`,
+    ],
+    ["incl", String.raw`(?<!${taxNot})(?<!\p{L})TTC(?!\p{L})`],
+  ] as const
+).map(([tax, form]) => [tax, new RegExp(form, "iu")]);
 /** Whether `text` says that a price is without VAT, or with it. */
 const taxesIn = (text: string): Tax[] =>
   taxForms.flatMap(([tax, form]) => (form.test(text) ? [tax] : []));
+/** What says that a line is about every price. */
+const everyPrice =
+  /(?<!\p{L})(?:alle?s?|tou[st]\p{L}*|tod[oa]s)(?!\p{L})|pri[jcx]|prei|preci|tari|bedrag|betr[aä]g|amount|montant|importe/iu;
+/** What a line of its own says of VAT: "Assembly on request, incl. VAT" goes for that alone. */
+const notedIn = (line: string): Tax[] =>
+  taxForms.flatMap(([tax, form]) => {
+    const { 0: said = "", index = 0 } = form.exec(line) ?? {};
+    return said !== "" &&
+      (!/\p{L}/u.test(line.slice(0, index)) ||
+        everyPrice.test(line.slice(0, index + said.length)))
+      ? [tax]
+      : [];
+  });
 
 /** What a company pays itself, which no customer is told. */
 const buying =
-  /(?<!\p{L})(?:inkoop|kostprijs|purchas|buying|cost\s?price|einkauf|selbstkosten|(?:prix\s)?d['’]achat|(?:precio\s(?:de\s)?)?(?:compra|coste))/iu;
+  /(?<!\p{L})(?:inkoop|kostprijs|purchas|buying|cost\s?price|einkauf|H?EK(?:-?preis)?(?![\p{L}\p{N}-])|selbstkosten|(?:prix\s)?d['’]achat|(?:precio\s(?:de\s)?)?(?:compra|coste)(?!\p{L}))/iu;
 /** A price for a box or a pack, over a column: "Doosprijs", "Price (box)". */
 const packed =
   /(?<!\p{L})(?:box(?:es)?(?!\p{L})|doos|dozen(?!\p{L})|karton|carton|caja|boîte|pack(?!\p{L})|pak(?!\p{L})|pallet|palette)/iu;
 
 /** A name, all the words of it: of "Voorbeeld Kantoor BV", "Kantoor" alone is nobody's. */
-const fullName = String.raw`(?<!\p{L})\p{Lu}[\p{L}\p{M}\d&'’.-]*(?:\s+(?:&\s+)?\p{Lu}[\p{L}\p{M}\d&'’.-]*)*`;
-const legalForm = String.raw`,?\s+(?:B\.?V|N\.?V|V\.?O\.?F|GmbH|AG|UG|OHG|GbR|S\.?A\.?R\.?L|S\.?A(?:\.?S)?|S\.?L(?:\.?U)?|Ltd|LLC|LLP|PLC|Inc|Corp)(?![\p{L}\d])\.?`;
+const fullName = String.raw`(?<!\p{L})\p{Lu}[\p{L}\p{M}\d&'’.-]*(?:\s+(?:&\s+)?\p{Lu}[\p{L}\p{M}\d&'’.-]*){0,5}`;
+const legalForm = String.raw`,?\s+(?:B\.?V|N\.?V|V\.?O\.?F|GmbH|AG|UG|OHG|GbR|S\.?A\.?R\.?L|S\.?A(?:\.?S)?|S\.?L(?:\.?U)?|Ltd|LLC|LLP|PLC|Inc|Corp)(?![\p{L}\p{N}-])\.?`;
+const legalForms = new RegExp(legalForm, "gu");
 /** A company, by its legal form: "Desk (Voorbeeld BV)". */
 const company = new RegExp(`(?<name>${fullName}${legalForm})`, "gu");
-/** Whom or what a product is for, where that has a name: "Desk for Voorbeeld". */
+/** Whom or what a product is for, where that has a name: "Desk for Voorbeeld", but "Desk for Kids" too. */
 const meantFor = new RegExp(
-  String.raw`(?:^(?:For|Voor|Para|Pour|Für)|(?<!\p{L})(?:for|voor|para|pour|für))\s+(?:(?:the|de|het|die|das|den|la|le|el)\s+)?(?<name>${fullName}(?:${legalForm})?)`,
+  String.raw`(?:^(?:For|Voor|Para|Pour|Für)|(?<!\p{L})(?:for|voor|para|pour|für))\s+(?:(?:the|de|het|die|das|den|la|le|el)\s+)?(?<name>${fullName})`,
   "gu"
 );
-const legalForms = new RegExp(legalForm, "gu");
 /** What stands over a column of customers. */
 const customers =
-  /^(?:customer|client|klant|afnemer|kund(?:e|en|in)|cliente)s?(?:\s?na(?:me|am))?$/iu;
+  /^(?:customer|client|klant|afnemer|debit(?:eu|o)r|relatie|opdrachtgever|kund(?:e|en|in)|auftraggeber|cliente)s?(?:\s?na(?:me|am))?$/iu;
 
 interface Row {
   file: number;
   text: string;
+  /** Where it stands in its file. */
+  at: number;
   cells: string[];
   words: string[];
   /** The file's own currency, for a row that names none. */
   currency: string | undefined;
   /** What its file says of VAT beside its rows, and above its columns. */
   taxes: Tax[];
-  headings: string[][];
+  headings: Pick<Row, "at" | "cells">[];
 }
 const cellsOf = (type: string, row: string): string[] => {
   if (row.includes("|")) {
-    return row.split("|").map(plain).filter(Boolean);
+    // An empty cell keeps its place: the column says what a price is.
+    return plain(row)
+      .replaceAll(/^\||\|$/gu, "")
+      .split("|")
+      .map(plain);
   }
   for (const delimiter of type === "csv" ? [";", "\t", ","] : ["\t"]) {
     try {
@@ -301,48 +353,59 @@ const cellsOf = (type: string, row: string): string[] => {
   }
   return [plain(row)];
 };
+/** Whether a cell has a number of its own, or a price: "4101", "EUR 12.50 each", not "EUR per 100". */
+const isValue = (cell: string) =>
+  /^\P{L}*\d/u.test(cell) ||
+  /\d[.,]\d\d(?!\d)/u.test(cell) ||
+  pricesIn(cell).length > 0;
 /** The rows of a file that may hold a price: any with a number in a table, elsewhere those that say so. */
 const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
-  const lines = [...new Set(text.replace(/^\uFEFF/u, "").split("\n"))];
+  const lines = [...new Set(text.replace(/^\uFEFF/u, "").split("\n"))].map(
+    (line, at) => ({ at, line, cells: cellsOf(type, line) })
+  );
   // "Price EUR" above a column says it for every row.
   const currency = currencyOf(
-    lines.flatMap((line) =>
+    lines.flatMap(({ line }) =>
       /\d/u.test(line) ? marksIn(line) : marksIn(line.replaceAll(/\s+/gu, ","))
     )
   );
+  const isTable = ({ cells }: Pick<Row, "cells">) =>
+    cells.filter(Boolean).length > 1;
   // "All prices excl. 21% VAT" goes for each row too, and "per 100" for its column.
-  const taxes = lines
-    .filter((line) => !/\d/u.test(line.replaceAll(/\d+(?:[.,]\d+)?\s?%/gu, "")))
-    .flatMap(taxesIn);
-  const headings = lines
-    .map((line) => cellsOf(type, line))
-    .filter(
-      (cells) =>
-        cells.length > 1 &&
-        !cells.some((cell) => /^\P{L}*\d\P{L}*$/u.test(cell))
-    );
+  const taxes = lines.flatMap((each) =>
+    isTable(each) ||
+    /\d/u.test(each.line.replaceAll(/(?<!\d)\d+(?:[.,]\d+)?\s?%/gu, ""))
+      ? []
+      : notedIn(each.line)
+  );
+  const headings = lines.filter(
+    (each) => isTable(each) && !each.cells.some(isValue)
+  );
   return lines
     .filter(
-      (line) =>
+      ({ line }) =>
         /\d/u.test(line) &&
         (type === "csv" ||
           line.includes("|") ||
           marksIn(line).length > 0 ||
           /\d[.,]\d\d(?!\d)/u.test(line))
     )
-    .map((line) => {
-      const cells = cellsOf(type, line);
-      return {
-        file,
-        text: plain(line),
-        cells,
-        words: wordsOf(cells.join(" ")),
-        currency,
-        taxes,
-        headings,
-      };
-    });
+    .map(({ at, line, cells }) => ({
+      file,
+      text: plain(line),
+      at,
+      cells,
+      words: wordsOf(cells.join(" ")),
+      currency,
+      taxes,
+      headings,
+    }));
 };
+/** What stands over a row in one of its columns. */
+const over = ({ at, headings }: Row, column: number): string[] =>
+  headings.flatMap((heading) =>
+    heading.at < at ? [heading.cells[column] ?? ""] : []
+  );
 const amountsOf = ({ cells }: Pick<Row, "cells">) =>
   cells.flatMap((cell, at) =>
     numbersOf(cell).map((number) => ({ ...number, cell, at }))
@@ -443,6 +506,10 @@ const joins = /^[^\S\n]*(?:$|\n|[^\s\p{L}(]|(?:and|und|en|y|e|et)\s)/iu;
 interface Priced {
   row: Row;
   item: string;
+  /** Whether nothing there says that it is for something else than a piece. */
+  isEach: boolean;
+  /** Whom it is for, as the row names them. */
+  customers: string[];
   tax: Tax | undefined;
   currency: string;
   minor: number;
@@ -502,7 +569,7 @@ const rowFor = (
   const name = teammateText(120).safeParse(plain(line.name ?? ""));
   if (
     !name.success ||
-    !row.cells.join(" ").includes(name.data) ||
+    !plain(row.cells.join(" ")).includes(name.data) ||
     !holds(row.words, words, near) ||
     !wordsOf(name.data).some((word) => words.some((each) => near(each, word)))
   ) {
@@ -512,9 +579,38 @@ const rowFor = (
     ? { why: "several", rows: [row, ...others] }
     : { row, item: name.data };
 };
+/** What a slash says a price is for: "EUR / m", "p/m". None in "2025/2026", "w/o" and "c/u". */
+const slashed = /(?<!(?:\d|(?<!\p{L})[^\P{L}pP])\s?)\/\s?(?<unit>\p{L}+)/gu;
+/** What a price is for besides a piece, also where the model left it out: "per box", and "55/hour" behind the price itself. */
+const unitsOf = (
+  { per }: QuoteLine,
+  { text }: Row,
+  above: string,
+  behind: string
+): string[] => {
+  const beside =
+    /^[^\p{L}\p{N}/]*(?:(?:p|[A-Z]{3}|euros?)\s?)?\/\s?\p{L}+/u.exec(behind) ??
+    "";
+  const said = [
+    ...`${text} ; ${above}`.matchAll(
+      /(?<!\p{L})(?:per|pro|par|por)\s+(?<unit>\p{L}+)/giu
+    ),
+    ...`${above} ; ${beside[0] ?? ""}`.matchAll(slashed),
+  ].map(({ groups }) => groups?.unit ?? "");
+  return wordsOf([per ?? "", ...said].join(" ")).filter(
+    (word) => !alsoPieces.has(word) && !isCurrency(word)
+  );
+};
+/** Whether a heading has its prices for more than one: "per 100", "EUR / 1.000", but not "2025/2026" or "per 1-1-2026". */
+const isForMany = (above: string) =>
+  [
+    ...above.matchAll(
+      /(?:(?<!\p{L})(?:per|pro|par|por|je)\s+|(?<!\d\s?)\/\s?)(?<count>\d{1,3}(?:[., ]\d{3})+|\d+)(?![-./]?\d)/giu
+    ),
+  ].some(({ groups }) => countOf(groups?.count ?? "") !== 1);
 /** Whether the row's price is for something else than what is counted. */
 const isOtherUnit = (
-  { per }: QuoteLine,
+  units: string[],
   row: Row,
   above: string,
   { words, asked, after }: Wish
@@ -524,36 +620,47 @@ const isOtherUnit = (
     /\d\W*$/u.test(asked) && !joins.test(after)
       ? wordsOf(/^[\s(]*(?<unit>\p{L}+)/u.exec(after)?.groups?.unit ?? "")
       : [];
-  // "Per box" says so by itself, also where the model left it out.
-  const said = [
-    ...`${row.text} ${above}`.matchAll(
-      /(?<!\p{L})(?:per|pro|par|por)\s+(?<unit>\p{L}+)/giu
-    ),
-  ].map(({ groups }) => groups?.unit ?? "");
   return (
-    /(?:(?<!\p{L})(?:per|pro|par|por)\s+|\/\s*)(?!1(?!\d))\d/iu.test(above) ||
+    isForMany(above) ||
     ([above, ...row.cells.filter((cell) => wordsOf(cell).length === 1)].some(
       (text) => packed.test(text)
     ) &&
       !packed.test(asked)) ||
     counted.some((word) => !row.words.some((each) => near(word, each))) ||
-    wordsOf([per ?? "", ...said].join(" ")).some(
+    units.some(
       (word) => ![...words, ...counted].some((each) => near(word, each))
     )
   );
 };
-/** Whether no file has a word on it, also in a heading, or as "on request", which is no row with a price. */
+/** Whether `whole` has `word` in it, whatever its ending: "stools" in "barstool". */
+const hasIn: Alike = (whole, word) =>
+  word.length > 3 &&
+  whole.includes(word.slice(0, Math.max(4, word.length - 3)));
+/** Whether no file has anything like it: not a word of it in a product, a heading, or what is "on request" and so no row with a price. */
 const isAbsent = (
   { row, price, others }: QuoteLine,
   words: string[],
   files: Reference[]
-) =>
-  row === null &&
-  price === null &&
-  others.length === 0 &&
-  !files.some(({ text }) =>
-    text.split("\n").some((each) => holds(wordsOf(each), words, near))
+) => {
+  const telling = words.filter(isTelling);
+  return (
+    row === null &&
+    price === null &&
+    others.length === 0 &&
+    !files.some(({ text }) =>
+      text
+        .split("\n")
+        .map(wordsOf)
+        .some(
+          (each) =>
+            holds(each, words, near) ||
+            each.some((word) =>
+              telling.some((other) => hasIn(word, other) || hasIn(other, word))
+            )
+        )
+    )
   );
+};
 /** What a line asks for, as the request has it. */
 interface Wish {
   asked: string;
@@ -563,16 +670,47 @@ interface Wish {
   /** Its numbers that aren't its count. */
   known: string[];
 }
-/** The price in the row a line is for, or why it is asked about instead. */
-const priceIn = (
-  line: QuoteLine,
-  { row, item }: { row: Row; item: string },
-  wish: Wish,
-  rows: Row[]
-): Doubt | Priced => {
+/**
+ * The customers a row has its price for, as it names them. What was asked for
+ * is no part of a name: "3 PLCs" are not for "Siemens PLC".
+ */
+const customersOf = (
+  row: Row,
+  item: string,
+  { words }: Wish,
+  forms: RegExp[]
+): string[] =>
+  row.cells.flatMap((cell, at) => {
+    if (over(row, at).some((heading) => customers.test(heading))) {
+      // "All" are nobody's.
+      return wordsOf(cell).some(isTelling) ? [cell] : [];
+    }
+    if (!cell.includes(item) && !item.includes(cell)) {
+      return [];
+    }
+    const rest = cell.replaceAll(/\p{L}[\p{L}\p{M}]*/gu, (word) =>
+      words.some((each) => same(each, folded(word))) ? "" : word
+    );
+    return forms.flatMap((form) =>
+      [...rest.matchAll(form)].flatMap(({ groups }) => groups?.name ?? [])
+    );
+  });
+/** Whether a row says nothing but its product and a price: any other word could be a unit, such as "m". */
+const isBare = ({ cells }: Row, item: string) =>
+  (
+    plain(cells.join(" "))
+      .replace(item, " ")
+      .match(/\p{L}+/gu) ?? []
+  )
+    .map(folded)
+    .every((word) => pieces.has(word) || isCurrency(word));
+/** The amount a line takes from its row, and what stands around it, or null where it isn't there or isn't clear. */
+const amountIn = (line: QuoteLine, row: Row) => {
   const numbers = amountsOf(row);
   const [amount, ...more] = numbersOf(line.price ?? "");
-  const at = numbers.findIndex(({ value }) => value === amount?.value);
+  // A name or a code can have the same number: a price stands behind it.
+  const at = numbers.findLastIndex(({ value }) => value === amount?.value);
+  const found = numbers[at];
   const currency = line.currency ?? "";
   const marks = marksIn(row.cells.join(" ; "));
   const isIn =
@@ -580,19 +718,38 @@ const priceIn = (
       ? row.currency === currency
       : marks.every(({ fits }) => fits.has(currency));
   const value =
-    amount && more.length === 0 && at !== -1 && isIn && currencies.has(currency)
-      ? money(amount.value, currency)
+    found && more.length === 0 && isIn && currencies.has(currency)
+      ? money(found.value, currency)
       : null;
-  // What stands over the column the price is in.
-  const column = numbers[at]?.at ?? 0;
-  const above = row.headings.map((cells) => cells[column] ?? "").join(" ; ");
+  return found && value
+    ? {
+        ...value,
+        currency,
+        above: over(row, found.at).join(" ; "),
+        behind: found.cell.slice(found.index + found.value.length),
+        others: numbers.toSpliced(at, 1),
+      }
+    : null;
+};
+/** The price in the row a line is for, or why it is asked about instead. */
+const priceIn = (
+  line: QuoteLine,
+  { row, item }: { row: Row; item: string },
+  wish: Wish,
+  rows: Row[],
+  forms = [company]
+): Doubt | Priced => {
+  const amount = amountIn(line, row);
+  if (!amount) {
+    return { why: "price", rows: [row] };
+  }
+  const { minor, scale, currency, above, behind, others } = amount;
   const [tax, ...taxes] = new Set(
     [taxesIn(row.text), taxesIn(above), row.taxes].find(
       ({ length }) => length > 0
     )
   );
   if (
-    !value ||
     taxes.length > 0 ||
     buying.test(above) ||
     (buying.test(row.text) && !buying.test(wish.asked))
@@ -603,14 +760,28 @@ const priceIn = (
   const file = rows.filter((each) => each.file === row.file);
   const { known } = wish;
   const isExplained =
-    known.every((number) => numbers.some((each) => each.value === number)) &&
-    numbers
-      .toSpliced(at, 1)
-      .every((number) => known.includes(number.value) || isCode(number, file));
-  return isExplained && !isOtherUnit(line, row, above, wish)
-    ? { row, item, tax, currency, ...value }
+    known.every((number) =>
+      amountsOf(row).some((each) => each.value === number)
+    ) &&
+    others.every(
+      (number) => known.includes(number.value) || isCode(number, file)
+    );
+  const units = unitsOf(line, row, above, behind);
+  return isExplained && !isOtherUnit(units, row, above, wish)
+    ? {
+        row,
+        item,
+        isEach: units.length === 0 && isBare(row, item),
+        customers: customersOf(row, item, wish, forms),
+        tax,
+        currency,
+        minor,
+        scale,
+      }
     : { why: "unit", rows: [row] };
 };
+/** "Of the new table", behind "40 pieces": the request names the product itself. */
+const ofWhat = /^\s*(?:(?:of|van|von|vom|de|del|des|du)(?!\p{L})|d['’])/iu;
 /** What a line asks for, or null where the request doesn't say. */
 const wishIn = (
   line: QuoteLine,
@@ -624,7 +795,7 @@ const wishIn = (
   }
   let numbers = count.rest;
   let words = wordsOf(count.words);
-  if (words.length === 0 && numbers.length === 0) {
+  if (words.length === 0 && numbers.length === 0 && !ofWhat.test(after)) {
     // "40 pieces", of what the subject names. Its own numbers, and any word
     // that isn't in the row, are asked about as if they stood in the request.
     numbers = numbersOf(subject);
@@ -676,7 +847,8 @@ const read = (
       { ...line, price, currency },
       { row, item },
       wish,
-      rows
+      rows,
+      [company, meantFor]
     );
     // Two prices under one name tell nobody which is which.
     if (
@@ -691,25 +863,13 @@ const read = (
   return each;
 };
 
-/** The customers a row has its price for, as it names them. */
-const customersOf = ({ row, item }: Priced): string[] =>
-  row.cells.flatMap((cell, at) => {
-    if (row.headings.some((cells) => customers.test(cells[at] ?? ""))) {
-      return cell === "" ? [] : [cell];
-    }
-    return cell.includes(item) || item.includes(cell)
-      ? [...cell.matchAll(company), ...cell.matchAll(meantFor)].flatMap(
-          ({ groups }) => groups?.name ?? []
-        )
-      : [];
-  });
 /**
  * Whether a row names somebody `mail` doesn't: another customer's price,
  * whose name goes to nobody else either. All of the name counts, but for its
  * legal form: a word of it can stand in any request.
  */
 const isAnothers = (one: Priced, mail: string[]) =>
-  customersOf(one)
+  one.customers
     .map((name) => wordsOf(name.replaceAll(legalForms, "")))
     .some(
       (name) =>
@@ -857,6 +1017,22 @@ interface PriceLine {
   quantity: number | null;
   read: Priced;
 }
+/** Why a price can't stand beside the ones before it: its row is there already, or it can't be added to them. */
+const clashOf = (
+  before: PriceLine[],
+  { quantity, read: one }: PriceLine
+): Doubt | null => {
+  if (before.some(({ read: { row } }) => row.text === one.row.text)) {
+    return { why: "repeated", rows: [one.row] };
+  }
+  // Prices that aren't added up may stand in two currencies.
+  const first = before.find((other) => other.quantity !== null);
+  return quantity !== null &&
+    first &&
+    (first.read.currency !== one.currency || first.read.tax !== one.tax)
+    ? { why: "currency", rows: [first.read.row, one.row] }
+    : null;
+};
 /** The prices as they go below the reply: what is counted with its total, what that leaves out, and what was only asked for. */
 const blockOf = (
   lines: PriceLine[],
@@ -868,7 +1044,7 @@ const blockOf = (
   let total = 0;
   let sum = "";
   for (const { quantity, read: one } of lines) {
-    const { item, tax, minor, scale, currency } = one;
+    const { item, isEach, tax, minor, scale, currency } = one;
     const taxed = tax === undefined ? "" : taxWords[tax][language];
     const format = new Intl.NumberFormat(language, {
       style: "currency",
@@ -877,8 +1053,8 @@ const blockOf = (
     });
     const price = format.format(minor / scale);
     if (quantity === null) {
-      const said = `${item}: ${price} ${perPiece[language]}`;
-      prices.push([said, taxed].filter(Boolean).join(", "));
+      const said = `${item}: ${price} ${isEach ? perPiece[language] : ""}`;
+      prices.push([said.trim(), taxed].filter(Boolean).join(", "));
     } else {
       total += minor * quantity;
       counted.push(
@@ -888,8 +1064,11 @@ const blockOf = (
         `${totals[language]} ${format.format(total / scale)} ${taxed}`.trim();
     }
   }
+  // Said of a total, so not where there is none.
   const left =
-    absent.length > 0 ? `${notIncluded[language]}: ${absent.join(", ")}` : "";
+    sum !== "" && absent.length > 0
+      ? `${notIncluded[language]}: ${absent.join(", ")}`
+      : "";
   const text = [...counted, sum, left, ...prices].filter(Boolean).join("\n");
   return { total, text };
 };
@@ -898,10 +1077,13 @@ export const quote = (
     lines,
     uncounted,
     language,
+    isTold = false,
   }: {
     lines: QuoteLine[];
     uncounted: string[];
     language: (typeof languages)[number];
+    /** Whether the reply names a price itself, for what no list has. */
+    isTold?: boolean;
   },
   { subject, task: request }: { subject: string; task: string },
   files: Reference[]
@@ -957,24 +1139,18 @@ export const quote = (
       }
       continue;
     }
-    const { quantity } = line;
-    // Prices that aren't added up may stand in two currencies.
-    const first = priceLines.find((other) => other.quantity !== null);
     for (const one of found) {
-      if (priceLines.some(({ read: { row } }) => row.text === one.row.text)) {
-        ask(asked, "repeated", [one.row]);
-      } else if (
-        quantity !== null &&
-        first &&
-        (first.read.currency !== one.currency || first.read.tax !== one.tax)
-      ) {
-        ask(asked, "currency", [first.read.row, one.row]);
+      const next = { asked, quantity: line.quantity, read: one };
+      const clash = clashOf(priceLines, next);
+      if (clash) {
+        ask(asked, clash.why, clash.rows);
       } else {
-        priceLines.push({ asked, quantity, read: one });
+        priceLines.push(next);
       }
     }
   }
-  if (lines.length === 0) {
+  // A price in the reply answers what no list has, and nothing else of it.
+  if (lines.length === 0 && !isTold) {
     ask(request, "missing");
   } else {
     for (const asked of unanswered(task, spans, uncounted, rows, answered)) {
@@ -992,10 +1168,7 @@ export const quote = (
       asked,
       // A row that says more than its name is told whole.
       item: row.words.every(
-        (word) =>
-          wordsOf(item).includes(word) ||
-          currencies.has(word.toUpperCase()) ||
-          namedCurrencies.has(word)
+        (word) => wordsOf(item).includes(word) || isCurrency(word)
       )
         ? item
         : row.text,
@@ -1027,46 +1200,16 @@ export const quote = (
       (a, b) => a - b
     ),
     customers: [
-      ...new Set(priceLines.flatMap(({ read: one }) => customersOf(one))),
+      ...new Set(priceLines.flatMap(({ read: one }) => one.customers)),
     ],
     block: isPriced ? text : "",
   };
 };
 
-/** The amounts `text` names with a currency beside them, each the same however it is laid out. */
-const pricesIn = (text: string) => {
-  const marks = marksIn(text);
-  return numbersOf(text).flatMap(({ value, index }) => {
-    const end = index + value.length;
-    const mark = marks.find(
-      (each) =>
-        (each.end <= index &&
-          /^[^\S\n]?$/u.test(text.slice(each.end, index))) ||
-        (end <= each.index &&
-          /^(?:,-)?[^\S\n]?$/u.test(text.slice(end, each.index)))
-    );
-    const currency = mark && currencyOf([mark]);
-    return mark === undefined || currency === undefined
-      ? []
-      : [
-          {
-            start: Math.min(index, mark.index),
-            end: Math.max(end, mark.end),
-            shown: text.slice(
-              Math.min(index, mark.index),
-              Math.max(end, mark.end)
-            ),
-            key: `${currency} ${money(value, currency)?.minor ?? value}`,
-          },
-        ];
-  });
-};
 /** The prices `body` names, as it writes them. */
 export const pricesNamed = (body: string): string[] => [
   ...new Set(pricesIn(body).map(({ shown }) => shown)),
 ];
-const isCurrency = (word: string) =>
-  currencies.has(word.toUpperCase()) || namedCurrencies.has(word);
 /**
  * `body` without the prices the company's own words name, for a reply that
  * prices no line. Any other stays in, and so does each one where the request
@@ -1079,11 +1222,18 @@ export const withoutOwnPrices = (
   ours: readonly string[],
   files: Reference[]
 ): string => {
-  const about = wordsOf(`${request}\n${body}`);
+  const about = [...new Set(wordsOf(`${request}\n${body}`))].filter(isTelling);
   const isListed = files.flatMap(rowsOf).some((row) =>
     // Also of a row whose price can't be read: that one is asked about.
     wordsOf(priced(row)?.item ?? row.cells.join(" ")).some(
-      (word) => !isCurrency(word) && about.some((each) => same(each, word))
+      (word) =>
+        !isCurrency(word) &&
+        about.some(
+          (each) =>
+            same(each, word) ||
+            // "Kruk" and "krukken".
+            same(each, word + word.slice(-1))
+        )
     )
   );
   if (isListed) {

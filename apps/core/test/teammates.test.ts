@@ -4087,9 +4087,13 @@ describe("Desk review", () => {
         ],
       }),
       answerFor(body),
+      answerFor(body),
       answerFor("Happy to help.", "en", {
         lines: [
-          lineFor("3 office chairs", 3, ["Office chair for Example", "5.25"]),
+          lineFor("3 office chairs", 3, [
+            "Office chair for Example Ltd",
+            "5.25",
+          ]),
         ],
       }),
       // The price of a listed product only ever comes from its row.
@@ -4109,8 +4113,9 @@ describe("Desk review", () => {
     };
     const listed = await written("What do your office chairs cost?", files);
     const own = await written("What does it cost?", []);
+    const half = await written("What does it cost? And 10 stools, please.", []);
     const theirs = await written("3 office chairs, at what Example pays.", [
-      attachment("Office chair for Example,EUR,5.25"),
+      attachment("Office chair for Example Ltd,EUR,5.25"),
     ]);
     const wrong = await written("How much are office chairs?", files);
     expect(listed).toMatchObject({
@@ -4127,11 +4132,13 @@ describe("Desk review", () => {
       notes: [{ why: "price", shown: "9 euros" }],
       unmatched: [],
     });
+    // It answers nothing else they asked for.
+    expect(half).toMatchObject({ failure: "prices", unmatched: ["10 stools"] });
     // Nor whether whoever names a customer is that customer.
     expect(theirs).toMatchObject({
       failure: null,
-      block: "Office chair for Example × 3 × €5.25 = €15.75\nTotal €15.75",
-      notes: [{ why: "customer", shown: "Example" }],
+      block: "Office chair for Example Ltd × 3 × €5.25 = €15.75\nTotal €15.75",
+      notes: [{ why: "customer", shown: "Example Ltd" }],
     });
     expect(wrong).toMatchObject({ body: null, failure: "writing" });
   });
