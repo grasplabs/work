@@ -284,6 +284,10 @@ export interface TeammateDraftItem extends ItemBase {
       "requester" | "copied" | "subject" | "outside" | "delivery" | "approvedBy"
     > & {
       state: "writing" | "review";
+      /** Held back until a problem passes or its Soul wakes. */
+      waiting?: true;
+      /** To check, and how many things its Soul still needs; absent where that is none. */
+      asks?: number;
       reviewerRole: "owner" | "backup";
       contact: string | null;
       failure: Card["failure"];
@@ -294,7 +298,7 @@ type Face = Pick<
   Public,
   "teammateId" | "name" | "hue" | "shape" | "variant" | "starter"
 > | null;
-/** A routine of the person's that answered, asks something, or couldn't ask: gone once they open its chat. */
+/** A routine of the person's that answered, asks something, or couldn't ask: gone once they open its chat, or answer what it asks. */
 export interface RoutineItem extends ItemBase {
   kind: "routine";
   verdicts: never[];
@@ -312,7 +316,7 @@ export interface TeammateChatNews {
 }
 /** How long after a chat with a Soul was last active Home tells of it. */
 export const teammateChatNewsMs = 30 * 24 * 60 * 60 * 1000;
-/** A chat of the person's with a Soul that ended, or asks something: gone once they open it. */
+/** A chat of the person's with a Soul that ended, or asks something: gone once they open it, or answer what it asks. */
 export interface TeammateChatItem extends ItemBase {
   kind: "teammateChat";
   verdicts: never[];
@@ -474,7 +478,7 @@ export interface BriefSyncIssue {
   /** What it reaches, as people know it (e.g. Google Workspace, Microsoft 365). */
   name: string;
   status: "failing" | "stale";
-  /** When it last synced successfully (ISO 8601), or null if never. */
+  /** When it last synced successfully (ISO 8601), or null if never or not known now. */
   lastSuccessAt: string | null;
 }
 

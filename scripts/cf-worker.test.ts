@@ -54,6 +54,10 @@ const textBindings = (vars: Record<string, string>) =>
     Object.entries(vars).map(([name, value]) => [name, { type: "text", value }])
   );
 
+/** Builds the deployer from its config with `from` written as `to`. */
+const buildWith = (from: string, to: string) => () =>
+  cfWorker(deployerText.replace(from, to), "production");
+
 /** A Worker's config as its build writes it: cf's builders' shapes, as JSON. */
 type Built = Record<string, unknown>;
 
@@ -508,6 +512,64 @@ describe("the deployer's Worker for cf", () => {
       missing: [],
       build: consumer("grasp-release-manifests-staging"),
       limits: { cpuMs: 120_000 },
+    });
+  });
+
+  it.each([
+    ['"queues":', '"tail_consumers": [], "queues":', "tail_consumers"],
+    ['"queues":', '"routes": ["a.example/*"], "queues":', "routes"],
+    [
+      '"max_retries":',
+      '"dead_letter_queue": "lost", "max_retries":',
+      "queues.consumers.dead_letter_queue",
+    ],
+    ['"new_sqlite_classes":', '"new_classes":', "migrations.new_classes"],
+  ])(
+    "refuses a setting it doesn't translate, rather than deploy without it: %s as %s",
+    (from, to, setting) => {
+      expect(buildWith(from, to)).toThrow(`doesn't translate ${setting} of`);
+    }
+  );
+
+  it("refuses a var that isn't text, rather than bind it as text", () => {
+    expect(buildWith('"STAGE": "production"', '"STAGE": false')).toThrow(
+      "STAGE isn't text"
+    );
+  });
+
+  it("gives staging no mail binding of production's when its own environment names none", () => {
+    const text = configOf("research").replace(
+      /"send_email": \[\s*\{[^}]*staging[^}]*\},\s*\],/u,
+      ""
+    );
+    expect(
+      (["production", "staging"] as const).map(
+        (stage) =>
+          bindingOf(cfWorker(text, stage), "RESEARCH_MAIL")
+            ?.allowedSenderAddresses
+      )
+    ).toStrictEqual([["onboarding@mail.joingrasp.app"], undefined]);
+  });
+
+  it("refuses the one address mail may go to, rather than let it go to anyone", () => {
+    expect(() =>
+      cfWorker(
+        configOf("research").replaceAll(
+          '"allowed_sender_addresses":',
+          '"destination_address": "a@example.com", "allowed_sender_addresses":'
+        ),
+        "staging"
+      )
+    ).toThrow("doesn't translate send_email.destination_address of");
+  });
+
+  it("runs the Worker first on the paths a config names", () => {
+    const text = configOf("research").replaceAll(
+      '"run_worker_first": true',
+      '"run_worker_first": ["/api/*"]'
+    );
+    expect(cfWorker(text, "staging").assets).toStrictEqual({
+      runWorkerFirst: ["/api/*"],
     });
   });
 

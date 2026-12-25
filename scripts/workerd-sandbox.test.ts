@@ -29,18 +29,17 @@ import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { isolateSettings } from "../apps/core/src/on-prem/sandbox-settings.ts";
-import { sandboxUnstartedHeader } from "../apps/core/src/sandbox-headers.ts";
+import {
+  sandboxDeadlineHeader,
+  sandboxUnstartedHeader,
+  sandboxVerdictHeader,
+  sandboxWaitHeader,
+} from "../apps/core/src/sandbox-headers.ts";
 import { npmRegistryOrigin } from "../packages/shared/src/dependencies.ts";
 import { packageBuilderContract } from "../packages/shared/src/packages.ts";
 import { platformLimits } from "../packages/shared/src/platform-limits.ts";
 import { isolateBase } from "../packages/shared/src/runtime.ts";
-import {
-  deadlineHeader,
-  nativeWorkerd,
-  startSandboxSupervisor,
-  verdictHeader,
-  waitHeader,
-} from "./workerd-sandbox.ts";
+import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type {
   SandboxSupervisor,
   SandboxSupervisorOptions,
@@ -175,8 +174,8 @@ const callSupervisor = async (
     method: "POST",
     headers: {
       "content-type": "application/json",
-      [deadlineHeader]: String(deadlineMs),
-      ...(waitMs === undefined ? {} : { [waitHeader]: String(waitMs) }),
+      [sandboxDeadlineHeader]: String(deadlineMs),
+      ...(waitMs === undefined ? {} : { [sandboxWaitHeader]: String(waitMs) }),
     },
     ...(signal === undefined ? {} : { signal }),
   });
@@ -189,7 +188,7 @@ const callSupervisor = async (
   const text = await textOf(response);
   return {
     status: response.statusCode,
-    verdict: response.headers[verdictHeader],
+    verdict: response.headers[sandboxVerdictHeader],
     /** Whether it says it refused the call before the call started. */
     unstarted: response.headers[sandboxUnstartedHeader] === "1",
     answer:
@@ -932,7 +931,7 @@ setInterval(() => undefined, 1000);
 import { startSandboxSupervisor } from ${JSON.stringify(path.join(import.meta.dirname, "workerd-sandbox.ts"))};
 const supervisor = await startSandboxSupervisor({ workerd: ${JSON.stringify(droppingHost())}, processes: 1, log: () => undefined });
 // A call its host drops: the supervisor waits for that process to go.
-const call = request({ socketPath: supervisor.socket, path: "/call", method: "POST", headers: { ${JSON.stringify(deadlineHeader)}: "20000" } });
+const call = request({ socketPath: supervisor.socket, path: "/call", method: "POST", headers: { ${JSON.stringify(sandboxDeadlineHeader)}: "20000" } });
 call.on("error", () => undefined);
 call.end("{}");
 await new Promise((resolve) => setTimeout(resolve, 300));

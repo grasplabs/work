@@ -13,14 +13,13 @@ import { connect } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
-  callIdHeader,
-  cpuHeader,
-  deadlineHeader,
-  nativeWorkerd,
-  ownerHeader,
-  startSandboxSupervisor,
-  waitHeader,
-} from "./workerd-sandbox.ts";
+  sandboxCallIdHeader,
+  sandboxCpuHeader,
+  sandboxDeadlineHeader,
+  sandboxOwnerHeader,
+  sandboxWaitHeader,
+} from "../apps/core/src/sandbox-headers.ts";
+import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { runIn } from "./workerd-session-cases.ts";
 import { serveStandIn } from "./workerd-stand-in.ts";
@@ -125,11 +124,11 @@ describe("a session on the on-prem sandbox", () => {
           "upgrade: websocket",
           "sec-websocket-version: 13",
           "sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==",
-          `${deadlineHeader}: 20000`,
-          `${cpuHeader}: 5000`,
-          `${waitHeader}: 500`,
-          `${callIdHeader}: ${crypto.randomUUID()}`,
-          `${ownerHeader}: app-one`,
+          `${sandboxDeadlineHeader}: 20000`,
+          `${sandboxCpuHeader}: 5000`,
+          `${sandboxWaitHeader}: 500`,
+          `${sandboxCallIdHeader}: ${crypto.randomUUID()}`,
+          `${sandboxOwnerHeader}: app-one`,
           "\r\n",
         ].join("\r\n")
       );

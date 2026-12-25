@@ -78,7 +78,10 @@ import {
 // - One owed that no try can ever make, its connector's row off the sign-in
 //   its manifest pins (`offPin`): it would keep a sealed token for good and
 //   hold up its owner's erasure. It is given up at once, kept for an admin
-//   to make by hand (`revokeGivenUp` on the disconnect's event).
+//   to make by hand (`revokeGivenUp` on the disconnect's event). So is one
+//   whose tokens don't open.
+// - A renewal storing new tokens while the disconnect revokes the old
+//   ones: the new ones are owed a revoke of their own.
 // - Providers without a revocation endpoint (Microsoft): nothing is owed,
 //   and their tokens go, as ever.
 
@@ -219,13 +222,32 @@ export const revokeAtProvider = async (
   );
 
 /**
- * The active connections that hold `connection`'s grant now, where its
- * provider's grant is the account's (`accountWideGrant`): connections of
- * the same account at a provider of the same group. By the account's ID,
+ * The connections of `connection`'s account, as SQL: by the account's ID,
  * or, where either side has none recorded, its email, so a Google account
  * named only by its address is still found; never by email between two
- * different IDs. None where each token is a
- * grant of its own: revoking the old one ends nothing new.
+ * different IDs, which are two accounts whatever address each once had.
+ * Undefined where it names no account (its person was erased).
+ */
+const sameAccountAs = ({
+  accountId,
+  accountEmail,
+}: ConnectionRow): SQL | undefined =>
+  or(
+    accountId === null ? undefined : eq(connections.accountId, accountId),
+    accountEmail === null
+      ? undefined
+      : and(
+          sql`lower(${connections.accountEmail}) = lower(${accountEmail})`,
+          accountId === null ? undefined : isNull(connections.accountId)
+        )
+  );
+
+/**
+ * The active connections that hold `connection`'s grant now, where its
+ * provider's grant is the account's (`accountWideGrant`): connections of
+ * the same account (`sameAccountAs`) at a provider of the same group. None
+ * where each token is a grant of its own: revoking the old one ends
+ * nothing new.
  */
 const liveOnSameGrant = async (
   env: Env,
@@ -237,20 +259,7 @@ const liveOnSameGrant = async (
   if (group === undefined) {
     return [];
   }
-  const { accountId, accountEmail } = connection;
-  // An email names the account only where one side has no ID: two
-  // different IDs are two accounts, whatever address each once had.
-  const sameEmail =
-    accountEmail === null
-      ? undefined
-      : and(
-          sql`lower(${connections.accountEmail}) = lower(${accountEmail})`,
-          accountId === null ? undefined : isNull(connections.accountId)
-        );
-  const sameAccount = or(
-    accountId === null ? undefined : eq(connections.accountId, accountId),
-    sameEmail
-  );
+  const sameAccount = sameAccountAs(connection);
   if (sameAccount === undefined) {
     return [];
   }
@@ -338,17 +347,16 @@ const signInOpen = async (
 };
 
 /**
- * Whether an active connection holds `refreshToken` now: the same
+ * The active connections that may hold the grant `connection` had: the same
  * connection connected again in place, or another of the same account at
- * the same provider (by its ID, or its email where an ID is missing).
+ * the same provider (`sameAccountAs`).
  */
-const heldWithToken = async (
+export const connectedAgain = async (
   env: Env,
-  connection: ConnectionRow,
-  refreshToken: string
-): Promise<boolean> => {
-  const { accountId, accountEmail } = connection;
-  const live = await drizzle(env.DB)
+  connection: ConnectionRow
+): Promise<{ id: string }[]> => {
+  const sameAccount = sameAccountAs(connection);
+  return await drizzle(env.DB)
     .select({ id: connections.id })
     .from(connections)
     .where(
@@ -356,20 +364,21 @@ const heldWithToken = async (
         eq(connections.status, "active"),
         or(
           eq(connections.id, connection.id),
-          and(
-            eq(connections.provider, connection.provider),
-            or(
-              accountId === null
-                ? undefined
-                : eq(connections.accountId, accountId),
-              accountEmail === null
-                ? undefined
-                : sql`lower(${connections.accountEmail}) = lower(${accountEmail})`
-            )
-          )
+          sameAccount === undefined
+            ? undefined
+            : and(eq(connections.provider, connection.provider), sameAccount)
         )
       )
     );
+};
+
+/** Whether one of those (`connectedAgain`) holds `refreshToken` now. */
+const heldWithToken = async (
+  env: Env,
+  connection: ConnectionRow,
+  refreshToken: string
+): Promise<boolean> => {
+  const live = await connectedAgain(env, connection);
   for (const { id } of live) {
     // oxlint-disable-next-line no-await-in-loop -- one or two connections
     const current = await revocableToken(env, id);

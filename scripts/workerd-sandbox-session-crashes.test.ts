@@ -20,15 +20,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
-  callIdHeader,
-  cpuHeader,
-  deadlineHeader,
-  nativeWorkerd,
-  ownerHeader,
-  parentHeader,
-  startSandboxSupervisor,
-  waitHeader,
-} from "./workerd-sandbox.ts";
+  sandboxCallIdHeader,
+  sandboxCpuHeader,
+  sandboxDeadlineHeader,
+  sandboxOwnerHeader,
+  sandboxParentHeader,
+  sandboxWaitHeader,
+} from "../apps/core/src/sandbox-headers.ts";
+import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { outcomeSchema, runIn } from "./workerd-session-cases.ts";
 import { serveStandIn } from "./workerd-stand-in.ts";
@@ -64,7 +63,13 @@ describe("a session on the on-prem sandbox", () => {
       owner = "app-raw",
       parent,
       socket,
-    }: { owner?: string; parent?: string; socket?: string } = {}
+      deadlineMs = 10_000,
+    }: {
+      owner?: string;
+      parent?: string;
+      socket?: string;
+      deadlineMs?: number;
+    } = {}
   ): Promise<{ status: number; socket?: Socket }> => {
     const upgrade = httpRequest({
       socketPath: socket ?? supervisor.socket,
@@ -74,12 +79,12 @@ describe("a session on the on-prem sandbox", () => {
         upgrade: "websocket",
         "sec-websocket-version": "13",
         "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
-        [deadlineHeader]: "10000",
-        [cpuHeader]: "5000",
-        [waitHeader]: "3000",
-        [callIdHeader]: id,
-        [ownerHeader]: owner,
-        ...(parent === undefined ? {} : { [parentHeader]: parent }),
+        [sandboxDeadlineHeader]: `${deadlineMs}`,
+        [sandboxCpuHeader]: "5000",
+        [sandboxWaitHeader]: "3000",
+        [sandboxCallIdHeader]: id,
+        [sandboxOwnerHeader]: owner,
+        ...(parent === undefined ? {} : { [sandboxParentHeader]: parent }),
       },
     });
     upgrade.end();
@@ -210,13 +215,16 @@ describe("a session on the on-prem sandbox", () => {
         const opened = await rawOpen(parent, {
           owner: "run-parent",
           socket: small.socket,
+          // Longer than its child takes to crash on a slow machine: ended
+          // before it, the parent would end the child, no crash of its own.
+          deadlineMs: 60_000,
         });
         const crashing = run("crashes", "app-crash", url, parent);
         await expect
           .poll(() => small.stats().children, { timeout: 3000, interval: 20 })
           .toBe(1);
         await expect
-          .poll(() => small.stats().children, { timeout: 15_000, interval: 20 })
+          .poll(() => small.stats().children, { timeout: 30_000, interval: 20 })
           .toBe(0);
         // Its places came back while its verdict (V8 ended it at its heap
         // limit: its memory) still waits on its exit.
