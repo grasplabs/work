@@ -51,6 +51,15 @@ describe("A playbook in parts", () => {
       filled: playbookParts(playbookFilledIn(blank)).notes,
     }).toStrictEqual({
       parts: {
+        // Neither of its two skills.
+        rules: [
+          playbook.slice(0, start),
+          playbook.slice(prices, playbook.indexOf("## Use when")),
+          playbook.slice(
+            playbook.indexOf("# Last"),
+            playbook.indexOf("\n ##  good")
+          ),
+        ].join(""),
         guides:
           playbook.slice(0, start) +
           playbook.slice(prices, playbook.indexOf("\n ##  good")),
@@ -58,6 +67,7 @@ describe("A playbook in parts", () => {
         skills: true,
       },
       bold: {
+        rules: "",
         guides: "## **Use when** late\nSay so.",
         notes: true,
         skills: true,
@@ -76,8 +86,8 @@ describe("A playbook in parts", () => {
       empty: playbookParts(""),
       kept: [playbookFilledIn, playbookToShare].map((as) => as(plain)),
     }).toStrictEqual({
-      parts: { guides: plain, ...rest },
-      empty: { guides: "", ...rest },
+      parts: { rules: plain, guides: plain, ...rest },
+      empty: { rules: "", guides: "", ...rest },
       kept: [plain, plain],
     });
   });
@@ -107,7 +117,12 @@ describe("A playbook in parts", () => {
       parts: playbookParts(text),
       shared: playbookToShare(text),
     }).toStrictEqual({
-      parts: { guides: "## Tone\nFriendly.", notes: true, skills: false },
+      parts: {
+        rules: "## Tone\nFriendly.",
+        guides: "## Tone\nFriendly.",
+        notes: true,
+        skills: false,
+      },
       shared: "## Good to know\n- Painite:\n## Tone\nFriendly.",
     });
   });
@@ -130,7 +145,12 @@ describe("A playbook in parts", () => {
       shared: playbookToShare(text),
       filled: playbookFilledIn(text),
     }).toStrictEqual({
-      parts: { guides: "## Tone\nFriendly.", notes: true, skills: false },
+      parts: {
+        rules: "## Tone\nFriendly.",
+        guides: "## Tone\nFriendly.",
+        notes: true,
+        skills: false,
+      },
       shared: "## Good to know\n- Contact:\n## Tone\nFriendly.",
       filled: text,
     });
