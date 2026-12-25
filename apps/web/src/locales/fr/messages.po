@@ -2947,6 +2947,10 @@ msgctxt "a workflow step"
 msgid "A Soul"
 msgstr "Un Soul"
 
+#: src/error-words.ts
+msgid "A Soul can’t write to this address. Use another one."
+msgstr "Un Soul ne peut pas écrire à cette adresse. Utilisez-en une autre."
+
 #: src/teammates/overview.tsx
 msgid "A Soul is a teammate with one job, such as answering customers’ questions. It writes the replies, and nothing goes out before you have checked it."
 msgstr "Un Soul est un membre de l’équipe avec une seule tâche, comme répondre aux questions des clients. Il rédige les réponses, et rien ne part avant votre vérification."
