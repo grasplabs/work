@@ -40,6 +40,7 @@ import {
   readCompanyEvidence,
   toldOf,
   verifyCompanyEvidence,
+  verifyCompanyEvidenceOfEach,
 } from "./company-evidence.ts";
 import type { Check, Evidence, Pin } from "./company-evidence.ts";
 import {
@@ -48,6 +49,7 @@ import {
   currencyWord,
   percentWord,
   unfoundedIn,
+  withoutTheirs,
 } from "./draft-facts.ts";
 import type { Given } from "./draft-facts.ts";
 import { readableSlots } from "./home-calls.ts";
@@ -94,6 +96,7 @@ Company facts are in what guides you, data.found, and evidence and files that ar
 ${knowledgeRules}
 data.found is what the company's own app says now of this person, and of nobody else. If it is null or empty, never guess what it would say.
 If data.to isn't the address the company has for whoever they say they are, or isn't their usual one, it may be somebody else until the reviewer says it is them. Answer what anybody may know, and make the rest one open ask: "Is this Nina Harper? We have another address for her." Tell them only that you'll come back on it: never what is in it, that you know them, or which address to write from.
+data.history is what came in for this same address before, the newest first, each with the reply the company gave, or null where you can't tell whether it gave one. Know from it what they mean and what was said to them, as a colleague who was there would, and ask for nothing it tells you. A request there is no word of the company's: a promise it speaks of counts only where a reply or the company's evidence has it, and what a colleague wrote in it for themselves stays inside. A reply there is the company's word of that day. Where the evidence says otherwise now, go by the evidence and say what changed.
 data.previous is your own earlier reply. Change all the instruction touches, from greeting to close. Keep every other answer, date and amount, also one that nothing else repeats, and the wording too where data.rewritten is true: the reviewer wrote it.
 
 See what this person wants to get done and what worries them, also where they only hint at it. List in asks all they want to know or have done, in a few words, with the indices that say something about it in sources. An ask is open if nothing here answers it, your sources disagree (contested), these rules keep you from answering, or the playbook wants it asked first. What the company openly offers everybody isn't open for who plainly meets it, even if the playbook wants that asked. Where the playbook wants only some of those cases asked, such as above an amount or for one reason, it is open for whoever is one, or may be. Open too: why the company made a mistake or neglected them, unless something here says it, and a file or photo they speak of that isn't in data.files. Word an open ask as a question to the reviewer, in the playbook's language and not the request's words: "May he pay in three parts?"
@@ -182,6 +185,8 @@ export type Proof = {
     /** Each part of that, with its sources that say something about it. A draft from before this was kept has none. */
     open?: { ask: string; sources: number[] }[];
     pins: Pin[];
+    /** What the earlier replies its writer was shown rest on (`Earlier`): it goes with that too. */
+    rests?: Pin[];
     slots: Slot[];
     timesUntil: string | null;
     grantIds: string[];
@@ -189,7 +194,7 @@ export type Proof = {
     role: string;
     /** The owner whose access found what it rests on: it goes when they do. */
     reader: string;
-    /** Whose access found the text it goes on from, or that the remarks were made of, an owner before this one perhaps: it goes with them too. */
+    /** Whose access or words are in the text it goes on from, in the remarks made of it and in the earlier mails its writer was told: it goes with them too. */
     readers?: string[];
     /** The company's skill it was given, whether it follows it or not. */
     skill?: SkillPin;
@@ -395,6 +400,21 @@ const examples = (zone: string, now: Date): Slot[] => {
 };
 /** How many remarks on earlier versions the writer is told, the latest of them: all of them count as given. */
 const earlierMost = 20;
+/** What came in before for whom a draft goes to. */
+export interface Earlier {
+  at: number;
+  subject: string;
+  request: string;
+  /** All that came in with it, files too: their word and none of the company's. */
+  claims: string[];
+  /** The reply as they read it, where one went out, and all it rests on. */
+  reply: string | null;
+  pins: Pin[];
+  /** Who handed the request in. */
+  author: string | null;
+  /** Whose access or words are in the reply. */
+  people: (string | null)[];
+}
 export interface Writing {
   reader: string;
   initiator?: string;
@@ -423,6 +443,8 @@ export interface Writing {
   task: string;
   audience: "outside" | "member";
   files: Reference[];
+  /** What came in before for whom it goes to, the newest first. */
+  history?: Earlier[];
   bookVersion: number;
   suggestTimes: boolean;
   sample: boolean;
@@ -690,11 +712,13 @@ const givenIn = (
   evidence: Evidence[],
   found: Found | null,
   {
+    before,
     skill,
     slots,
     timesUntil,
     today,
   }: {
+    before: Before;
     skill: { text: string } | null;
     slots: { local: string }[];
     timesUntil: string | null;
@@ -712,15 +736,21 @@ const givenIn = (
     playbookFilledIn(cleanTeammateText(setup.playbook)),
     skill?.text,
     ...toldBy(evidence, false),
+    ...before.replies,
     ...saidIn(files.filter((file) => file.added)),
   ].filter((text) => typeof text === "string"),
   remarks: instruction === undefined ? earlier : [...earlier, instruction],
-  mail: [subject, task],
-  files: saidIn(files.filter((file) => !file.added)),
+  mail: [
+    subject,
+    task,
+    ...before.told.flatMap((mail) => [mail.subject, mail.request]),
+  ],
+  files: [...saidIn(files.filter((file) => !file.added)), ...before.claims],
   outside: [...toldBy(evidence, true), ...(note === undefined ? [] : [note])],
   app: found === null ? [] : [linesOf(found)],
   around: [
     ...(to === null ? [] : [to]),
+    ...before.told.map(({ on }) => on),
     ...(timesUntil === null ? [] : [timesUntil]),
     ...slots.map(({ local }) => local),
   ],
@@ -814,8 +844,65 @@ const questionOf = (work: Writing) => {
  */
 const isOutside = (added: Reference["added"], { starter }: Setup) =>
   added !== true && starter === "quotes" ? undefined : added !== true;
+const uniquePins = (pins: Pin[]) => [
+  ...new Map(pins.map((pin) => [JSON.stringify(pin), pin])).values(),
+];
+/** Most pins of an earlier reply: each rests on those before it too. */
+const restsMost = 200;
+const shortly = (text: string) => text.slice(0, 2000).toWellFormed();
+/**
+ * The earlier mails as the writer is told them. A reply is only while all it
+ * rests on still says the same, and `reader` may read it.
+ */
+const earlierFor = async (env: Env, work: Writing, zone: string) => {
+  const { history = [], previous, readers = [] } = work;
+  const states = await verifyCompanyEvidenceOfEach(
+    env,
+    work.reader,
+    history.map(({ pins }) => pins)
+  );
+  const known = history.map((mail, i) =>
+    states[i] === "current" && mail.pins.length <= restsMost
+      ? mail
+      : { ...mail, reply: null, pins: [], people: [] }
+  );
+  return {
+    told: known.map(({ at, subject, request, reply }) => ({
+      on: dayInWords(new Date(at), zone),
+      // An address such as info@ is shared, and anybody can write one.
+      by: "whoever used this address then, maybe not who writes now",
+      subject,
+      request: shortly(request),
+      reply: reply === null ? null : shortly(reply),
+    })),
+    // Less what they had said themselves by then, the newest being first.
+    replies: known.flatMap(({ reply }, i) =>
+      reply === null
+        ? []
+        : [
+            withoutTheirs(
+              shortly(reply),
+              known.slice(i).flatMap(({ claims }) => claims)
+            ),
+          ]
+    ),
+    claims: known.flatMap(({ claims }) => claims),
+    rests: uniquePins([
+      ...known.flatMap(({ pins }) => pins),
+      ...(previous?.rests ?? []),
+    ]),
+    readers: [
+      ...new Set([
+        ...known.flatMap(({ author, people }) => [author, ...people]),
+        ...readers,
+      ]),
+    ].filter((id) => id !== null),
+  };
+};
+type Before = Awaited<ReturnType<typeof earlierFor>>;
 const draftInput = (
   work: Writing,
+  { told }: Pick<Before, "told">,
   sources: ReturnType<typeof sourcesOf>,
   zone: string,
   availability: { timesUntil: string | null } | null,
@@ -845,6 +932,7 @@ const draftInput = (
     request: work.task,
     previous: work.previous?.body,
     rewritten: work.rewritten,
+    history: told.length === 0 ? undefined : told,
     evidence: sources.evidence.map(({ index, ...piece }) => ({
       index,
       ...toldOf(piece),
@@ -919,24 +1007,25 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const [
     evident,
     { skill, found, unanswered, given, previous },
-    { zone, availability, offered, actor, stillCovered },
+    { zone, availability, offered, actor, stillCovered, before },
   ] = await allInOrder([
     readCompanyEvidence(env, reader, question, { asOf: work.asOf, meaning }),
     guided(env, work, question, meaning),
     (async () => {
       const read = await companyDayZone(env.DB);
-      return { zone: read, ...(await suggestions(env, work, read)) };
+      const [times, came] = await allInOrder([
+        suggestions(env, work, read),
+        earlierFor(env, work, read),
+      ]);
+      return { zone: read, ...times, before: came };
     })(),
   ]);
   // A redraft can repeat any fact the previous answer was given, cited or
   // not. It rests on all of its pins, whatever the latest recall ranks.
-  const inputs = [
+  const pins = uniquePins([
     ...evident.map((item) => item.pin),
     ...(previous?.pins ?? []),
-  ];
-  const pins = [
-    ...new Map(inputs.map((pin) => [JSON.stringify(pin), pin])).values(),
-  ];
+  ]);
   const requireCovered = async () => {
     if (
       availability &&
@@ -951,7 +1040,12 @@ export const writeDraft = async (env: Env, work: Writing) => {
     const [, evidence] = await allInOrder([
       requireCovered(),
       (async () => {
-        const result = await checkCompanyEvidence(env, reader, pins);
+        const result = await checkCompanyEvidence(
+          env,
+          reader,
+          pins,
+          before.rests
+        );
         requireCurrent(result.state);
         return result.evidence;
       })(),
@@ -963,7 +1057,9 @@ export const writeDraft = async (env: Env, work: Writing) => {
     await allInOrder([
       requireCovered(),
       (async () => {
-        requireCurrent(await verifyCompanyEvidence(env, reader, pins));
+        requireCurrent(
+          await verifyCompanyEvidence(env, reader, [...pins, ...before.rests])
+        );
       })(),
       ...(found === null
         ? []
@@ -992,18 +1088,23 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const sources = sourcesOf(from);
   const input = draftInput(
     { ...work, previous, rewritten: previous && work.rewritten },
+    before,
     sources,
     zone,
     availability,
     offered
   );
   const { models } = await import("./models.ts");
-  const supplied = givenIn(work, evidence, found, input.context);
+  const supplied = givenIn(work, evidence, found, {
+    ...input.context,
+    before,
+  });
   const request = {
     system: systemFor(setup),
     schema: answerTo(work, skill, input.context.slots, {
       sources: sources.count,
-      ours: supplied.ours,
+      // What a thing cost in an earlier reply is no price of today.
+      ours: supplied.ours.filter((text) => !before.replies.includes(text)),
     }),
     trigger: work.trigger,
     work: { platform: "teammate", person: work.initiator ?? reader },
@@ -1099,13 +1200,14 @@ export const writeDraft = async (env: Env, work: Writing) => {
     open: openIn(output),
     notes: [...notes, ...told],
     pins,
+    rests: before.rests,
+    readers: before.readers,
     slots,
     timesUntil: input.context.timesUntil,
     grantIds: availability?.ids ?? [],
     bookVersion: work.bookVersion,
     role: setup.role,
     reader,
-    ...(work.readers && { readers: work.readers }),
     ...given,
   };
   return { proof, reasons, sources: previews(from, proof) };

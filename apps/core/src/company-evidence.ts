@@ -76,15 +76,20 @@ const stateOfFailure = (error: unknown): Check => {
 };
 
 /** `pins` come only from core's own storage, never from a model or a client,
- * because "erased" answers for any key named, whoever may read it. */
+ * because "erased" answers for any key named, whoever may read it. `rests`
+ * count for the state alone. */
 export const checkCompanyEvidence = async (
   env: Env,
   readerId: string,
-  pins: readonly Pin[]
+  pins: readonly Pin[],
+  rests: readonly Pin[] = []
 ): Promise<{ state: Check; evidence: Evidence[] }> => {
   try {
-    const results = await companyEvidenceAs(env, readerId, { pins });
-    const state = stateOf(results);
+    const [results, others] = await Promise.all([
+      companyEvidenceAs(env, readerId, { pins }),
+      rests.length === 0 ? [] : companyEvidenceStatesAs(env, readerId, rests),
+    ]);
+    const state = stateOf([...results, ...others]);
     return {
       state,
       evidence:

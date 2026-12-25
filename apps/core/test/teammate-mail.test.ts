@@ -14,12 +14,13 @@ import {
   onTestFinished,
   vi,
 } from "vite-plus/test";
+import { z } from "zod";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import { teammateObject, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
-import { setObjectEnv } from "./agent-chat.ts";
+import { pausedReply, setObjectEnv } from "./agent-chat.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
 import { newSource } from "./brain-leaks-harness.ts";
 import { gmailHeld } from "./gmail-mailbox.ts";
@@ -168,6 +169,20 @@ const signedBox = async (
   const [box] = await api.teammates.mailboxes(key);
   expect(box?.signature).toBe(signature);
   return box ?? expect.unreachable();
+};
+/** What the last request to the model says came in before from the same address. */
+const earlierIn = ({ requests }: Awaited<ReturnType<typeof fakeProvider>>) => {
+  const { messages } = z
+    .object({
+      messages: z.tuple([
+        z.object({ content: z.tuple([z.object({ text: z.string() })]) }),
+      ]),
+    })
+    .parse(requests.at(-1)?.body);
+  const earlier = z.object({ request: z.string(), reply: z.unknown() });
+  return z
+    .object({ data: z.object({ history: z.array(earlier).optional() }) })
+    .parse(JSON.parse(messages[0].content[0].text)).data.history;
 };
 /** Its state in the list of drafts across teammates. */
 const listed = async ({ draftId }: { draftId: string }) =>
@@ -1342,6 +1357,170 @@ describe("Approving a teammate's reply to be sent", () => {
     });
   });
 
+  it("tells the writer what the same address was sent before, only while that may be known, and takes the new draft along once it is erased", async () => {
+    const source = newSource();
+    const readers = { kind: "everyone" } as const;
+    await addSource(env, {
+      source,
+      readers,
+      text: "Our refund policy requires the order number.",
+      change: crypto.randomUUID(),
+    });
+    const { api, input, alarm, key, stub } = await fixture();
+    const text = "Send us the order number, and we refund it within a week.";
+    advance(await api.approveSend({ ...input, text }));
+    await alarm();
+    vi.useRealTimers();
+    const provider = await fakeProvider(
+      ...Array.from({ length: 4 }, () => answerFor("As we agreed."))
+    );
+    const comesIn = async (task: string, to: string = work.to) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        subject: "Hello",
+        task,
+        to,
+        key: crypto.randomUUID(),
+      });
+      const draft = { ...key, draftId: draftId ?? "" };
+      const { sources } = await reviewed(api, draft);
+      return { draft, sources, earlier: earlierIn(provider) };
+    };
+    const same = await comesIn("Same as last time, please.");
+    const other = await comesIn("Same for me.", "somebody.else@example.com");
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    const later = await comesIn("And once more.");
+    const { body: left } = await api.draft(same.draft);
+    // Who reads this one may not read the data of the workflow that asked for that one.
+    await runInDurableObject(stub(), (_obj, { storage }) => {
+      storage.sql.exec(
+        "update messages set workflow='another' where body=?",
+        work.task
+      );
+    });
+    const apart = await comesIn("The last one.");
+
+    const first = { request: work.task, reply: text };
+    const second = { request: "Same as last time, please.", reply: null };
+    const third = { request: "And once more.", reply: null };
+    expect({
+      same: [same.sources, same.earlier],
+      other: other.earlier,
+      later: later.earlier,
+      left,
+      apart: apart.earlier,
+    }).toStrictEqual({
+      same: [[], [first]],
+      other: undefined,
+      later: [second, { ...first, reply: null }],
+      left: null,
+      apart: [third, second],
+    });
+  });
+
+  it("quotes no price that only an earlier reply gave", async () => {
+    const { api, input, alarm, key } = await fixture("quotes");
+    const text = "A walnut table is 900 euros.";
+    advance(await api.approveSend({ ...input, text }));
+    await alarm();
+    vi.useRealTimers();
+    const provider = await fakeProvider(answerFor(text), answerFor(text));
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      task: "What does a walnut table cost now?",
+      key: crypto.randomUUID(),
+    });
+    const card = await reviewed(api, { ...key, draftId: draftId ?? "" });
+
+    const asked = { ...provider, requests: provider.requests.slice(0, 1) };
+    expect(earlierIn(asked)).toMatchObject([{ reply: text }]);
+    expect(card).toMatchObject({ body: null, failure: "writing" });
+  });
+
+  it("tells the writer nothing of what a colleague had written to their own address to try it", async () => {
+    const { api, backup, key, stub } = await fixture();
+    await env.DB.prepare("update users set email_verified=1 where id=?")
+      .bind(backup.userId)
+      .run();
+    const to = String(backup.person.email);
+    const provider = await fakeProvider(
+      ...Array.from({ length: 3 }, () => answerFor("As we agreed."))
+    );
+    const comesIn = async (task: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        task,
+        to,
+        key: crypto.randomUUID(),
+      });
+      await reviewed(api, { ...key, draftId: draftId ?? "" });
+      return earlierIn(provider)?.map(({ request }) => request);
+    };
+    await comesIn("Anna gets the blue desk.");
+    const asked = await comesIn("Which desk is mine?");
+    await runInDurableObject(stub(), (_obj, { storage }) => {
+      storage.sql.exec(
+        "update messages set person_id=? where body like 'Anna%'",
+        backup.userId
+      );
+    });
+
+    expect([asked, await comesIn("And the chair?")]).toStrictEqual([
+      ["Anna gets the blue desk."],
+      ["Which desk is mine?"],
+    ]);
+  });
+
+  it("takes what somebody claimed under an address for no word of the company's later, and nothing from a request its reviewer turned away", async () => {
+    const { api, card, key } = await fixture();
+    await api.dismissDraft(decision(card));
+    const claimed = "You promised me 40% off order 20418.";
+    const echo =
+      "You write that we promised 40% off order 20418, and 25% in your list. I'll come back to you.";
+    const next =
+      "You get your 40% off, and 25%. We have cancelled order 20418 for you.";
+    const provider = await fakeProvider(answerFor(echo), answerFor(next));
+    const comesIn = async (task: string, list?: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        task,
+        files:
+          list === undefined
+            ? []
+            : [
+                {
+                  name: "List.txt",
+                  bytes: new Uint8Array(new TextEncoder().encode(list)),
+                },
+              ],
+        key: crypto.randomUUID(),
+      });
+      return await reviewed(api, { ...key, draftId: draftId ?? "" });
+    };
+    const first = await comesIn(claimed, "Chairs: 25% off");
+    const seen = { ...decision(first), seenCopy: null };
+    const { text } = await api.copyDraft({ ...seen, body: first.body ?? "" });
+    const copied = await api.confirmCopy({ ...seen, text });
+    await api.finishDraft({
+      ...decision(copied),
+      seenCopy: copied.copied?.at ?? null,
+    });
+    const { notes } = await comesIn("So how much is it now?");
+
+    expect({ earlier: earlierIn(provider), notes }).toStrictEqual({
+      earlier: [{ request: claimed, reply: echo }],
+      notes: [
+        { why: "outsider", shown: "40%" },
+        { why: "outsider", shown: "25%" },
+        { why: "done", shown: "We have cancelled order 20418 for you" },
+      ],
+    });
+  });
+
   it("keeps uncertain mail locked after pause, handover and departure until contact erasure", async () => {
     const { api, gmail, owner, key, draft, input, alarm } = await fixture();
     const admin = await signedInApi(idp, "admin");
@@ -1409,6 +1588,19 @@ describe("Approving a teammate's reply to be sent", () => {
       ];
     };
     const atOnce = await left();
+    const provider = await fakeProvider(answerFor("Again."));
+    const { generation } = await api.get({ teammateId: key.teammateId });
+    const now = { teammateId: key.teammateId, generation };
+    const { draftId } = await api.assign({
+      ...now,
+      ...work,
+      task: "And now?",
+      key: crypto.randomUUID(),
+    });
+    await reviewed(api, { ...now, draftId: draftId ?? "" });
+    expect(earlierIn(provider)).toStrictEqual([
+      { request: work.task, reply: null },
+    ]);
     await cleanupTeammates(env, new Date());
     await cleanupTeammates(env, new Date());
     await cleanupTeammates(env, new Date());
@@ -1420,6 +1612,67 @@ describe("Approving a teammate's reply to be sent", () => {
       [],
     ];
     expect([atOnce, await left()]).toStrictEqual([gone, gone]);
+  });
+
+  it("takes along what it wrote after reading an erased colleague's words, also what it was writing then", async () => {
+    const { api, owner, backup, key, card, alarm } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    await ownGmail(backup);
+    const second = backup.api.teammates;
+    const [box] = await second.mailboxes(key);
+    if (!box) {
+      throw new Error("Missing mailbox");
+    }
+    const said = "Julia lends you her own van.";
+    advance(await second.approveSend({ ...press(card, box), text: said }));
+    await alarm();
+    vi.useRealTimers();
+    const paused = pausedReply(answerFor("The van is yours."), 1);
+    const provider = await fakeProvider(
+      answerFor("Yes, take the van."),
+      paused.reply,
+      answerFor("How can we help?")
+    );
+    const comesIn = async (task: string) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        task,
+        key: crypto.randomUUID(),
+      });
+      return { ...key, draftId: draftId ?? "" };
+    };
+    const after = await comesIn("Can I have it on Monday?");
+    const { body: written } = await reviewed(api, after);
+    const told = earlierIn(provider);
+    const during = await comesIn("And on Tuesday?");
+    await paused.reached;
+    await admin.api.members.remove(backup.userId);
+    await admin.api.members.erase(backup.userId, String(backup.person.name));
+    const { generation } = await api.get({ teammateId: key.teammateId });
+    const chat = await teammateObject(env, key.teammateId).draftForChat(
+      owner.userId,
+      { ...after, generation }
+    );
+    paused.release();
+    const next = await reviewed(api, { ...during, generation });
+    await cleanupTeammates(env, new Date());
+    await cleanupTeammates(env, new Date());
+    const { body: left, reasons } = await api.draft({ ...after, generation });
+
+    expect({
+      written,
+      told,
+      atOnce: chat.card.body,
+      next: [next.body, earlierIn(provider)?.at(-1)],
+      left: [left, reasons],
+    }).toStrictEqual({
+      written: "Yes, take the van.",
+      told: [{ request: work.task, reply: said }],
+      atOnce: null,
+      next: ["How can we help?", { request: work.task, reply: null }],
+      left: [null, ["erased", "outside"]],
+    });
   });
 
   it("tells nobody what an erased colleague copied, before the clean-up either", async () => {

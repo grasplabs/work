@@ -449,6 +449,15 @@ const knownIn = (texts: readonly string[]): Set<string> => {
   return known;
 };
 
+/** `text` without `shown`, where that stands on its own: the 4 of "4 boxes" is not the one in "14 days". */
+const without = (text: string, shown: string) =>
+  text.replaceAll(shown, (match, at: number) =>
+    /\d[.,]?$/u.test(text.slice(0, at)) ||
+    /^[.,]?\d/u.test(text.slice(at + shown.length))
+      ? match
+      : " "
+  );
+
 /** A half, a third and a quarter in words, where they are no hour, no turn and no part of a year. What is paid "in two parts" is paid by halves. */
 const partWords: [RegExp, number][] = [
   [
@@ -473,6 +482,35 @@ const partsIn = (text: string): number[] =>
   partWords.flatMap(([words, share]) =>
     words.test(seen(text)) ? [share] : []
   );
+
+/** A share said in words, such as "forty percent": which one isn't read. */
+const worded = new RegExp(String.raw`\p{L}[\s-]${percentWord}`, "iu");
+
+/** `text` without the figures, links and accounts that `asked` said first, a share also where one of them has it in words: a reply that repeats a claim doesn't make it the company's word. */
+export const withoutTheirs = (
+  text: string,
+  asked: readonly string[]
+): string => {
+  const theirs = knownIn(asked);
+  const shares = asked.flatMap(partsIn);
+  const anyShare = asked.some((said) => worded.test(seen(said)));
+  let own = seen(text);
+  for (const fact of factsOf(text)) {
+    if (
+      inKnown(fact, theirs) ||
+      (fact.kind === "percent" &&
+        (anyShare || shares.some((share) => share === fact.value)))
+    ) {
+      own = without(own, fact.shown);
+    }
+  }
+  for (const [words, share] of partWords) {
+    if (anyShare || shares.includes(share) || theirs.has(`${share}%`)) {
+      own = own.replaceAll(new RegExp(words, "giu"), " ");
+    }
+  }
+  return own;
+};
 
 /** Says that an amount comes off a price, in five languages, and is no "less than 30 euros". */
 const comesOff =
