@@ -234,6 +234,10 @@ const pageless = "pageless";
 
 let root: Root | undefined;
 
+/** How many Souls stand large on the page. */
+const figures = (): number =>
+  document.querySelectorAll('[data-slot="soul-figure"]').length;
+
 const settled = async (): Promise<void> => {
   await act(async () => {
     const { promise, resolve } = Promise.withResolvers<boolean>();
@@ -1171,6 +1175,73 @@ describe("what Grasp's chat is about", () => {
       });
     }
   );
+
+  it("has its Soul wait large in a new chat, and never in one where something was said", async () => {
+    const door = await opened("/door", {
+      forSubject: async () => await Promise.resolve([summaryOf(own)]),
+      // What its routine left there, with nothing asked by a person.
+      following: async (chatId) =>
+        await Promise.resolve({
+          ...withAda(),
+          messages:
+            chatId === own
+              ? [
+                  {
+                    id: 1,
+                    role: "assistant",
+                    text: "Two mails came in.",
+                    code: [],
+                    tools: [],
+                    end: "done",
+                    at: "2026-10-27T09:00:05.000Z",
+                  },
+                ]
+              : [],
+        }),
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("Chat");
+    await settled();
+    const said = document.body.textContent.includes("Two mails came in.");
+    const kept = figures();
+    await door.go("/door");
+    await press("New chat with Ada");
+    await settled();
+    const fresh = figures();
+    await asked("Hello");
+    await settled();
+
+    expect({ said, kept, fresh, asked: figures() }).toStrictEqual({
+      said: true,
+      kept: 0,
+      fresh: 1,
+      asked: 0,
+    });
+  });
+
+  it("has the very Soul that waited fade as something is asked, and go once it has", async () => {
+    // There is room for it, which happy-dom doesn't measure.
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
+    await opened("/door", {
+      following: async () => await Promise.resolve(withAda()),
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("New chat with Ada");
+    await settled();
+    const figure = document.querySelector('[data-slot="soul-figure"]');
+    await asked("Hello");
+    await settled();
+    const still = document.querySelector('[data-slot="soul-figure"]');
+    const same = figure !== null && still === figure;
+    await act(async () => {
+      still?.parentElement?.parentElement?.dispatchEvent(
+        new Event("transitionend", { bubbles: true })
+      );
+      await Promise.resolve();
+    });
+
+    expect({ same, after: figures() }).toStrictEqual({ same: true, after: 0 });
+  });
 
   it("shows the model selector in a Soul's chat when its model could not be called", async () => {
     const at = "2026-10-27T09:00:05.000Z";

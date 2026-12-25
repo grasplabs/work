@@ -59,10 +59,11 @@ const fadeTop = `transparent, rgb(0 0 0 / 4%) ${space["4"]}, rgb(0 0 0 / 12%) ${
 
 const styles = stylex.create({
   // The page down the card: the bar floating over the reading column.
-  // Its width is what the thread's rail of questions asks (question-rail.tsx).
+  // Its width is what the thread's rail of questions asks (question-rail.tsx),
+  // and its height whether there is room for its Soul (chat-body.tsx).
   page: {
     containerName: "chat-page",
-    containerType: "inline-size",
+    containerType: "size",
     display: "flex",
     flexDirection: "column",
     height: "100%",

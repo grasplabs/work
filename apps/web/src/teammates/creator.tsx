@@ -24,7 +24,13 @@ import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 
 import { ChatBar, chatPill } from "../chat/chat-bar.tsx";
-import { boxOf, chatColumn, Foot, Standing } from "../chat/chat-body.tsx";
+import {
+  boxOf,
+  chatColumn,
+  Foot,
+  Standing,
+  Waits,
+} from "../chat/chat-body.tsx";
 import { chatLink } from "../chat/chat-link.ts";
 import { starting } from "../chat/chat-starts.ts";
 import { Composer } from "../chat/composer.tsx";
@@ -42,12 +48,12 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useKeepAlive } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
-import { flyUp } from "./go-up.ts";
 import { keep, keptAs, useKept } from "./kept.ts";
 import { lookFrom } from "./look.ts";
 import { page as pageStyles } from "./page-styles.ts";
 import { Failed } from "./parts.tsx";
 import { readyPlace } from "./ready.ts";
+import { stepsIn } from "./steps-in.ts";
 import { tellDesks } from "./sync.ts";
 import { ALL } from "./told.ts";
 import type { Told } from "./told.ts";
@@ -57,8 +63,8 @@ import type { Whom } from "./whom.ts";
 // things are said with Stephen. In the room over what is said it gets dark, and
 // he has a small light on his hand: it grows with every answer,
 // until the Soul is born out of it and it is day. What was said until then
-// fades, as nobody needs it any more. The Soul says hello, goes up to its place
-// over the chat, and its words go up to the top with it: from there on it is
+// fades, as nobody needs it any more. The Soul says hello and stays where it
+// stands, over its words, until it is asked something: from there on it is
 // its own chat (chat/chat-page.tsx). Nobody fills in anything or picks a look.
 
 const clears = stylex.keyframes({
@@ -85,9 +91,6 @@ const breathes = stylex.keyframes({
 
 /** So long it takes to get dark, in ms. */
 const DUSK = 900;
-
-/** So long after they begin to go the chat takes their place, in ms. */
-const GOES = 700;
 
 /** A phone with its keyboard open: what is asked keeps its place there. */
 const low = "@container chat-page (height < 36rem)";
@@ -134,8 +137,6 @@ const styles = stylex.create({
     transitionTimingFunction: "ease-in-out",
   },
   there: { opacity: 1 },
-  // On its way up it passes in front of everything.
-  over: { zIndex: 2 },
   // Whoever plays stands small over it, and it goes on under them as any chat does under its bar.
   talk: {
     position: "relative",
@@ -152,8 +153,18 @@ const styles = stylex.create({
   // Once nobody plays there any more, what was said before is there again.
   whole: {
     marginBlockStart: 0,
-    transitionDelay: { default: `${GOES}ms`, [media.reducedMotion]: "0s" },
+    transitionDuration: {
+      default: "0s",
+      [low]: "700ms",
+      [media.reducedMotion]: "0s",
+    },
   },
+  // The Soul of its chat has the film's room: what it says stays where it is.
+  ready: {
+    marginBlockStart: { default: 0, [low]: "35cqh" },
+    transitionDuration: "0s",
+  },
+  unseen: { opacity: 0 },
   said: {
     transitionProperty: "opacity",
     transitionDuration: { default: "450ms", [media.reducedMotion]: "0s" },
@@ -604,22 +615,14 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   const forget = () => {
     setKept(undefined);
   };
-  /** Up into its place over the chat, where its head is from then on. */
-  const goUp = async (head: HTMLElement | null) => {
+  /** On into its own chat, where it stands as large as here. */
+  const goIn = async (figure: HTMLElement | null) => {
     const scene = film.current;
     setPhase("up");
-    if (scene !== null && host.current && head && !reduced) {
-      try {
-        // Only its head goes up: that is all of it that stands there. In a
-        // tab nobody looks at there are no frames, and it is there without.
-        const home = await Promise.race([scene.home(), after(WAITS)]);
-        const last = home === true ? scene.places()?.soul : undefined;
-        if (last !== undefined) {
-          await flyUp(host.current, last, head, design.head.bare);
-        }
-      } catch {
-        // It is up there, whether or not anybody saw it go.
-      }
+    const last = scene?.places()?.soul;
+    if (last !== undefined && host.current && figure && !reduced) {
+      // In a tab nobody looks at there are no frames, and it is there without.
+      await Promise.race([stepsIn(host.current, last, figure), after(WAITS)]);
     }
     flushSync(() => {
       setPhase("here");
@@ -642,7 +645,7 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     job,
     make,
     tell,
-    goUp,
+    goIn,
     forget,
   };
 };
@@ -747,7 +750,6 @@ const Pill = ({
   day,
   soul,
   phase,
-  head,
 }: {
   name: string;
   /** So much was said. */
@@ -757,7 +759,6 @@ const Pill = ({
   /** Whoever comes up here, once it is born. */
   soul: Look | undefined;
   phase: string;
-  head: RefObject<HTMLSpanElement | null>;
 }) => (
   <div {...stylex.props(chatPill, styles.pill)}>
     <span
@@ -773,10 +774,7 @@ const Pill = ({
         />
       )}
       {soul === undefined ? null : (
-        <span
-          ref={head}
-          {...stylex.props(styles.waits, phase === "here" && styles.comes)}
-        >
+        <span {...stylex.props(styles.waits, phase === "here" && styles.comes)}>
           <PillHead look={soul} mood="watching" />
         </span>
       )}
@@ -980,18 +978,18 @@ const Offers = ({
   );
 };
 
-/** Hello, and up it goes; from there on the chat is its own. */
+/** Hello; and from there on the chat is its own. */
 const useLeaving = (
-  { made, phase, goUp }: ReturnType<typeof useMaking>,
+  { made, phase, goIn }: ReturnType<typeof useMaking>,
   you: string,
   text: string
 ) => {
   const goOn = useOwnChat(you);
-  const head = useRef<HTMLSpanElement>(null);
+  const figure = useRef<HTMLDivElement>(null);
   const up = useEffectEvent(async (left: () => boolean) => {
     await after(STAYS);
     if (!left()) {
-      await goUp(head.current);
+      await goIn(figure.current);
     }
   });
   const go = useEffectEvent(async () => {
@@ -1021,16 +1019,15 @@ const useLeaving = (
       gone = true;
     };
   }, [here, lives]);
-  return head;
+  /** Its own figure stands ready, in the room of the film. */
+  return { figure, own: chats && lively.has(phase) ? made : undefined };
 };
 
 /** The way back, and whom it is with. */
 const Bar = ({
   making: { told, phase, day },
-  head,
 }: {
   making: ReturnType<typeof useMaking>;
-  head: RefObject<HTMLSpanElement | null>;
 }) => {
   const { t } = useLingui();
   const { answers } = told;
@@ -1047,7 +1044,6 @@ const Bar = ({
       menu={undefined}
     >
       <Pill
-        head={head}
         day={day}
         known={answers.length}
         name={answers[0] ?? ""}
@@ -1057,6 +1053,22 @@ const Bar = ({
     </ChatBar>
   );
 };
+
+/** Whoever was born, as it stands in its own chat; to be seen once the film is over. */
+const Own = ({
+  soul,
+  phase,
+  figure,
+}: {
+  soul: Profile | undefined;
+  phase: string;
+  figure: RefObject<HTMLDivElement | null>;
+}) =>
+  soul === undefined ? null : (
+    <div {...stylex.props(phase === "lives" && styles.unseen)}>
+      <Waits ref={figure} soul={soul} />
+    </div>
+  );
 
 /** Everything that is `shown` of the talk, and what comes under it. */
 const Rows = ({
@@ -1121,7 +1133,7 @@ const Talk = ({
   const shown = lives ? said : said.toSpliced(1, 0, ...refused);
   const offers = useOffers(told, reduced ? 0 : spokenIn(question.line));
   const talk = useRef<HTMLDivElement>(null);
-  const head = useLeaving(making, you, text);
+  const { figure, own } = useLeaving(making, you, text);
   useSpeaking(film, {
     there,
     line: phase === "hears" ? "" : (shown.at(-1)?.words ?? ""),
@@ -1187,13 +1199,9 @@ const Talk = ({
       </h1>
       <div
         ref={host}
-        {...stylex.props(
-          styles.room,
-          there > 0 && styles.there,
-          phase === "up" && styles.over
-        )}
+        {...stylex.props(styles.room, there > 0 && styles.there)}
       />
-      <Bar head={head} making={making} />
+      <Bar making={making} />
       <section
         aria-label={name === "" ? t`New Soul` : name}
         {...stylex.props(chatColumn.canvas)}
@@ -1203,10 +1211,12 @@ const Talk = ({
           {...stylex.props(
             readingStyles.underPill,
             styles.talk,
-            (phase === "up" || phase === "here") && styles.whole
+            own !== undefined &&
+              (phase === "lives" ? styles.ready : styles.whole)
           )}
         >
           <Standing>
+            <Own figure={figure} phase={phase} soul={own} />
             <Rows making={making} shown={shown}>
               <Offers
                 making={making}

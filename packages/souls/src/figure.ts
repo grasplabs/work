@@ -90,6 +90,8 @@ export interface Figure {
 
 /** Those that show a Soul already: another look takes the place of the one before it there, and need not come in softly. */
 const painted = new WeakSet<HTMLCanvasElement>();
+/** Who was drawn last where a figure went. On the page that follows it is still there, and doesn't come in again. */
+let went: string | undefined;
 /** How softly the first of them comes in, in ms. */
 const COMES = 240;
 
@@ -250,10 +252,12 @@ export const mountFigure = (
     }
     if (!painted.has(canvas)) {
       painted.add(canvas);
-      canvas.animate(
-        { opacity: [0, 1] },
-        { duration: COMES, easing: "ease-out" }
-      );
+      if (name !== went) {
+        canvas.animate(
+          { opacity: [0, 1] },
+          { duration: COMES, easing: "ease-out" }
+        );
+      }
     }
   };
   const lead: Parameters<Soul["lead"]>[0] = (_, p) => {
@@ -557,6 +561,9 @@ export const mountFigure = (
     },
     stop: () => {
       gone = true;
+      if (told) {
+        went = name;
+      }
       lenders.delete(canvas);
       seat.leave(soul);
       soul = undefined;

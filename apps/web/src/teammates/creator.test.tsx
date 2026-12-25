@@ -45,7 +45,13 @@ const keepAlive = vi.fn<() => () => void>(() => letsGo);
 
 /** New Soul, in which `rights` are what who makes it may do with it; where the page is. */
 const opens = async (rights: readonly string[] = []) => {
-  const soul = { teammateId: "tm_1", name: "Mila", rights };
+  const soul = {
+    teammateId: "tm_1",
+    name: "Mila",
+    shape: "cloud",
+    hue: "coral",
+    rights,
+  };
   const teammates = {
     create: async () => await Promise.resolve(soul),
     suggest: async () => await Promise.resolve([]),
