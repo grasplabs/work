@@ -179,7 +179,32 @@ describe(quote, () => {
         plain,
         "Stoel (Prix achat EUR HT)",
       ],
-      [`Product;Verkoopprijs EUR excl. btw\n${plain}`, plain, "Stoel"],
+      // Where its VAT is from, if not from the row itself.
+      [
+        `Product;Verkoopprijs EUR excl. btw\n${plain}`,
+        plain,
+        "Stoel (Verkoopprijs EUR excl. btw)",
+      ],
+      [
+        `Product;EUR\n${plain}\nAlle prijzen zijn excl. btw en zonder transport.`,
+        plain,
+        "Stoel (EUR ; Alle prijzen zijn excl. btw)",
+      ],
+      [
+        `Product;EUR\n${plain}\n${"Wij leveren graag. ".repeat(20)}Alle prijzen zijn excl. btw.`,
+        plain,
+        "Stoel",
+      ],
+      [
+        `Product;EUR\n${plain}\nExcl. btw\nIncl. btw`,
+        plain,
+        "Stoel (EUR ; Excl. btw ; Incl. btw)",
+      ],
+      [
+        `Product;EUR excl. btw\n${plain}\nAlle prijzen excl. btw`,
+        plain,
+        "Stoel (EUR excl. btw)",
+      ],
       [`Product;Prijs EUR p/st\n${plain}`, plain, "Stoel"],
       [`Product;Prijs in EUR\n${plain}`, plain, "Stoel"],
       // However short: a pack, so many of them, a unit.
@@ -850,6 +875,8 @@ describe(quote, () => {
         "Los precios no incluyen IVA",
         "All prices: no VAT included",
         "Verkoopprijzen excl. btw",
+        "Prijslijst 2026 excl. btw",
+        "Prices are excl. VAT and hold until 31-12-2026",
       ].map((said): [string, string] => [
         `Product;EUR\n${row}\n${said}`,
         `${total} excl. btw`,
@@ -861,13 +888,20 @@ describe(quote, () => {
         "VAT no.",
         "Montage incl. btw",
         "Montageprijs incl. btw",
+        "Montageprijzen incl. btw",
         "Montage;op aanvraag, incl. btw",
+        // Below another row, or what goes on with it.
+        "Table;90\n;incl. btw",
+        "Table;90\n;delivery in 2 weeks\n;incl. btw",
         "Moteur HT",
+        "Prijs incl. btw voor 10 stuks",
       ].map((said): [string, string] => [
         `Product;EUR\n${row}\n${said}`,
         total,
       ]),
       [`Product;EUR;Adviesprijs EUR incl. btw\n${row}`, total],
+      [`Product;EUR\nTable;90\nIncl. btw\n${row}`, total],
+      [`Product;EUR\nTable;90\n;in oak\n;incl. btw\n${row}`, total],
       // What another row says goes for that one alone.
       ...[
         "EUR 80,00 incl. btw",
@@ -902,8 +936,11 @@ describe(quote, () => {
       [`Product;Inkoop 2026 EUR\n${row}`, ""],
       [`Product;2026 Inkoop (EUR)\n${row}`, ""],
       [`Product;Inkoop (€) 2026\n${row}`, ""],
-      // The list says both, or its price is for more than one.
-      [`Product;EUR\n${row}\nExcl. btw\nIncl. btw`, ""],
+      // Nothing where the list says both.
+      [`Product;EUR\n${row}\nExcl. btw\nIncl. btw`, total],
+      [`Product;EUR excl. btw;\n;incl. btw\n${row}`, total],
+      [`Product;EUR excl. btw\n${row}\nAll prices incl. VAT`, total],
+      // Its price is for more than one.
       [`Product;EUR per 100\n${row}`, ""],
       [`Product;EUR per month\n${row}`, ""],
       [`Product;EUR per piece\n${row}`, total],
@@ -925,13 +962,19 @@ describe(quote, () => {
       const result = made("5 chairs", five ? [five] : [], [file(list)]);
       expect({ list, block: result.block }).toStrictEqual({ list, block });
     }
-    // What a product is called says nothing of VAT.
-    const named = "Chair HT-200;45";
+    // What a product is called says nothing of it, and a row that says both is asked about.
+    const others: [string, string][] = [
+      ["Chair HT-200;45", `${total} incl. btw`],
+      ["Chair;45 excl. btw;or incl. btw", ""],
+    ];
     expect(
-      made("5 chairs", five ? [{ ...five, row: named }] : [], [
-        file(`Product;EUR\n${named}\nTable;90\nAll prices incl. VAT`),
-      ]).block
-    ).toBe(`${total} incl. btw`);
+      others.map(
+        ([other]) =>
+          made("5 chairs", five ? [{ ...five, row: other }] : [], [
+            file(`Product;EUR\n${other}\nTable;90\nAll prices incl. VAT`),
+          ]).block
+      )
+    ).toStrictEqual(others.map((each) => each[1]));
     const mixed = made(
       "5 chairs and 2 lamps",
       [five, lamps].filter((each) => each !== undefined),
@@ -955,7 +998,10 @@ describe(quote, () => {
       // For all, and for one customer.
       table("| Klant | Product | EUR |", "|  | Stoel | 8,00 |"),
       table("| Klant | Product | EUR |", "| Voorbeeld | Stoel | 8,00 |"),
-    ]).toStrictEqual(["", block, block, ""]);
+      // Another list below begins where its products are called the same again.
+      lastOf("Meubels;Inkoop EUR\nKast;120,00\nMeubels;Prijs EUR\nStoel;8,00"),
+      below("Prijs EUR", "Product;Per 100"),
+    ]).toStrictEqual(["", block, block, "", block, ""]);
     // What stands over an earlier table goes for that one alone.
     const row = "| Stoel | 8,00 |";
     const earlier = ["Inkoop EUR", "Prijs EUR excl. btw", "Prijs per 100 EUR"];
@@ -986,6 +1032,10 @@ describe(quote, () => {
       "\nKrukken;Nettoprijs EUR",
       "\nMeubles;Prix de vente",
       "\nMuebles;Precio de venta",
+      "\nMeubels;Stuksprijs EUR",
+      "\nMöbel;Verkaufspreise EUR",
+      "Onze producten;Prijs EUR",
+      "Naam van het artikel;Prijs EUR",
     ];
     expect(
       next.map((each) => earlier.map((heading) => below(heading, each)))
@@ -1058,7 +1108,7 @@ describe(quote, () => {
       "\nStoelen;",
       "\nBank;vanaf 1995 EUR",
       "\nModel 3;in overleg",
-      "\nType A;in overleg",
+      "\nModel N;meerprijs",
       "\nMontage;uurtarief excl. btw",
       "\nMontage;EUR in overleg",
       "\nOptie;meerprijs",
@@ -1123,6 +1173,29 @@ describe(quote, () => {
         block,
       ],
       ["Dienst;Prijs EUR", "Montage;prijs per uur", "Stoel;8,00", block],
+      ["Dienst;Stuksprijs EUR", "Montage;prijs per uur", "Stoel;8,00", block],
+      // A name counts only where the products stand.
+      ...[
+        "Naam",
+        "Op naam",
+        "By name",
+        "Pro Artikel",
+        "Avec nom",
+        "Con nombre",
+      ].flatMap((option): typeof cases => [
+        [
+          "Product;Uitvoering;Prijs EUR excl. btw",
+          `Gravure;${option};prijs incl. btw`,
+          "Stoel;Eiken;8,00",
+          block,
+        ],
+        [
+          "Product;Uitvoering;Inkoop EUR",
+          `Gravure;${option};meerprijs`,
+          "Stoel;Eiken;8,00",
+          "",
+        ],
+      ]),
       [
         "Code;Product;Prijs EUR",
         "Geen code;Montage;per uur",
