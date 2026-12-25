@@ -194,7 +194,6 @@ const OpenWork = ({
   writer,
   you,
   teammate,
-  threads,
   onSettled,
   onOpen,
 }: {
@@ -208,7 +207,6 @@ const OpenWork = ({
   /** It was finished or dismissed, here or by someone else, or came back. */
   onSettled: () => void;
   teammate: OpenTeammate;
-  threads: readonly Thread[];
   /** Opens another piece of its work, or whichever waits. */
   onOpen: (draftId?: string) => void;
 }) => {
@@ -256,17 +254,12 @@ const OpenWork = ({
           <Anew
             before={before}
             onCancel={stop}
-            onOpen={(other) => {
-              stop();
-              onOpen(other);
-            }}
             onSent={() => {
               stop();
               void putAway(core, card);
               onOpen();
             }}
             teammate={teammate}
-            threads={threads.filter((each) => each.draftId !== draftId)}
           />
         ) : (
           <DraftBody

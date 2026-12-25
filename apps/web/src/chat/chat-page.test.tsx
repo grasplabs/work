@@ -1149,6 +1149,25 @@ describe("a chat's own page", () => {
     );
   });
 
+  it("offers no Rename in a chat begun with Stephen, whose bar has no title to rename in", async () => {
+    const { router } = await opened("leave");
+    await act(async () => {
+      await router.navigate({
+        to: "/chats/$chatId",
+        params: { chatId: "leave" },
+        state: { withStephen: "leave" },
+      });
+    });
+    await settled();
+    await press(buttonLabelled("More for this chat"));
+    const menu = [...document.querySelectorAll('[role="menuitem"]')].map(
+      wordsOf
+    );
+    expect(document.querySelector("header")?.textContent).toContain("Stephen");
+    expect(menu).toContain("Delete");
+    expect(menu).not.toContain("Rename");
+  });
+
   it("keeps the typed title in the field and says so when the rename fails, and Escape brings the original back", async () => {
     const { rename } = await opened("leave");
     rename.mockRejectedValueOnce(new Error("Core refused"));
@@ -3059,6 +3078,72 @@ describe("a chat's own page", () => {
       files: ["rows.csv"],
     });
   });
+
+  it.each([
+    { tool: "proposeRoutine", kind: "routine" as const },
+    { tool: "webSearch", kind: "webSearch" as const },
+  ])(
+    "never says the $tool step stopped while its card waits for a yes",
+    async ({ tool, kind }) => {
+      await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        const routine = {
+          id: "7d0c1c1e-0f3f-4e5e-9d5e-0d6c4f3a2b10",
+          teammateId: teammateIdSchema.parse(
+            "tm_7d0c1c1e-0f3f-4e5e-9d5e-0d6c4f3a2b11"
+          ),
+          name: "Morning inbox",
+          task: "Sum up what came in.",
+          days: "daily" as const,
+          time: "08:00",
+          timeZone: null,
+        };
+        onUpdate({
+          ...answering([]),
+          messages: [
+            ...answering([]).messages,
+            {
+              id: 2,
+              role: "assistant",
+              text: "",
+              code: [],
+              tools: [{ callId: "ask", tool, codeBefore: 0, input: {} }],
+              at: "2026-11-01T08:01:00.000Z",
+              end: "done",
+            },
+          ],
+          partial: null,
+          running: false,
+          waits: {
+            at: 1,
+            waiting: [
+              kind === "routine"
+                ? {
+                    kind,
+                    item: { id: "ask-1", act: "make", was: null, routine },
+                  }
+                : { kind, item: { id: "ask-1", queries: ["NAVO"] } },
+            ],
+            more: {},
+            refused: [],
+          },
+        });
+        return await Promise.withResolvers<never>().promise;
+      });
+      await settled();
+      for (const button of document.querySelectorAll<HTMLElement>(
+        'button[aria-expanded="false"]'
+      )) {
+        if (/Worked|Propos|Search/u.test(button.textContent)) {
+          // oxlint-disable-next-line no-await-in-loop -- one press after the other, as a person does
+          await press(button);
+        }
+      }
+      await settled();
+      expect(document.body.textContent).toContain("Waiting for you");
+      expect(document.body.textContent).not.toContain("Stopped");
+    }
+  );
 
   it("shows each public query verbatim and approves only the waiting search by ID", async () => {
     const queries = ["Attio  pricing", "NAVO news"];

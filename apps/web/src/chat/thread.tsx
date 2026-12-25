@@ -133,7 +133,7 @@ import type { WorkState } from "./sign.ts";
 import { SoulSays } from "./soul-asks.tsx";
 import type { SoulAsking } from "./soul-asks.tsx";
 import { pendingSoul, SoulCard, soulOf } from "./soul-card.tsx";
-import { SoulLine } from "./soul-line.tsx";
+import { lookOf, SoulLine } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
 import { Speaker } from "./speaker.tsx";
@@ -1755,7 +1755,7 @@ const AnswerBody = ({
           speaker={
             context.soul === undefined ? null : (
               <Speaker
-                look={context.soul}
+                look={lookOf(context.soul)}
                 name={context.soul.name}
                 outside
                 speaking={turn.live}

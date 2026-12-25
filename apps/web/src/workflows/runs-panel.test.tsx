@@ -322,10 +322,10 @@ const toggleRuns = async (): Promise<string | null> => {
   return checked;
 };
 
-/** Where the runs stand: beside the canvas, in the card in its place, in a sheet over it, or out of sight. */
+/** Where the runs stand: beside the canvas, in the card in its place, in a sheet over it, or nowhere in reach, gone or on their way out. */
 const seen = () => {
   const runs = document.querySelector('aside[aria-label="Runs"]');
-  if (runs === null) {
+  if (runs === null || runs.closest("[inert]") !== null) {
     return "none";
   }
   if (runs.closest('[data-slot="app-shell-page-panel"]') !== null) {

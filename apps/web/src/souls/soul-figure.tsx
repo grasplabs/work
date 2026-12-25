@@ -18,11 +18,12 @@ import type { Drawing } from "./drawing.ts";
 import { PlainHead } from "./plain-head.tsx";
 import { useSeed } from "./soul-head.tsx";
 import { usePointed } from "./use-pointed.ts";
+import { useWaves } from "./use-waves.ts";
 
 // A Soul's whole figure, alive where it is what the page is about: it
-// breathes, looks to the pointer, and waves when it is pointed at. One of
-// several on a page stands still until it is, or in a line until someone
-// there is. Under reduced motion it always does. Paused it sleeps: it is one
+// breathes, looks to the pointer, and now and then waves to who stays with it
+// (use-waves.ts). One of several on a page stands still until it is pointed
+// at, or in a line until someone there is. Under reduced motion it always does. Paused it sleeps: it is one
 // still picture that breathes slowly.
 
 const breathe = stylex.keyframes({
@@ -157,12 +158,14 @@ export const SoulFigure = ({
     standing.current?.does(doing, reduced);
     place.current?.wake();
   }, [doing, reduced]);
-  useEffect(() => {
-    if (waves && standing.current?.act !== "wave") {
-      standing.current?.wave();
+  useWaves(waves, () => {
+    if (standing.current !== null && standing.current.act !== "wave") {
+      standing.current.wave();
       place.current?.wake();
+      return true;
     }
-  }, [waves]);
+    return false;
+  });
 
   useEffect(() => {
     standing.current?.enter(entrance);

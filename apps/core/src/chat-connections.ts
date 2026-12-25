@@ -16,7 +16,17 @@ import {
 } from "@grasp-os/shared/permissions";
 import type { Permission } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -40,7 +50,7 @@ import {
 import { permissions, users } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { callObject, chatSession } from "./durable-objects.ts";
+import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import {
   changeEntry,
   findRow,
@@ -96,7 +106,14 @@ import {
 // - A name taken over: a chat's binding and one that holds everywhere
 //   never both go live (`noBindingClash`), whichever is granted later.
 // - Asking without end: at most a few requests wait in a chat, and one
-//   turned down there can't be asked for again, both in the insert itself.
+//   turned down there can't be asked for again, whatever is asked beside
+//   it, nor any part of it by a turn nobody is there for (`turnedDown`),
+//   both in the insert itself.
+// - An Allow that does more than allow: once the last request is decided,
+//   the agent goes on by itself, in one turn (`goOnOnceDecided`), started
+//   only by the chat's own person and as one nobody is there for. The turn
+//   says nothing of what the agent or anyone else wrote, and each change in
+//   it still waits for its own yes.
 
 /** Most requests one chat may have waiting: no flood of cards. */
 export const maxWaitingRequests = 5;
@@ -266,6 +283,23 @@ export const callableConnections = async (
   }));
 };
 
+/**
+ * The requests of `chat` turned down that stand in the way of `actions`
+ * (JSON) on connection `objectId`: in a turn its person asked, one whose
+ * every action is among them, so less than they turned down may be asked
+ * for; in one nobody is there for (`unattended`), one with any of them.
+ */
+const turnedDown = (
+  chat: ChatRef & Pick<AgentScope, "unattended">,
+  objectId: string,
+  actions: string
+): SQL => {
+  const asked = sql`(SELECT value FROM json_each(${actions}))`;
+  const each = sql`SELECT 1 FROM json_each(${permissions.actions}) WHERE value`;
+  return sql`${ofChat(permissions, chat)} AND ${permissions.status} = 'revoked' AND ${permissions.objectId} = ${objectId}
+    AND ${chat.unattended === true ? sql`EXISTS (${each} IN ${asked})` : sql`NOT EXISTS (${each} NOT IN ${asked})`}`;
+};
+
 /** Why a request wasn't stored, read once the insert took nothing. */
 const whyNotStored = async (
   env: Env,
@@ -273,14 +307,12 @@ const whyNotStored = async (
     chat,
     agentId,
     objectId,
-    resource,
     actions,
     binding,
   }: {
-    chat: ChatRef;
+    chat: ChatRef & Pick<AgentScope, "unattended">;
     agentId: string;
     objectId: string;
-    resource: string | null;
     actions: string;
     binding: string;
   }
@@ -290,17 +322,7 @@ const whyNotStored = async (
     db
       .select({ id: permissions.id })
       .from(permissions)
-      .where(
-        and(
-          ofChat(permissions, chat),
-          eq(permissions.status, "revoked"),
-          eq(permissions.objectId, objectId),
-          resource === null
-            ? isNull(permissions.resource)
-            : eq(permissions.resource, resource),
-          eq(permissions.actions, actions)
-        )
-      )
+      .where(turnedDown(chat, objectId, actions))
       .get(),
     db
       .select({ id: permissions.id })
@@ -434,7 +456,7 @@ export const askInChat = async (
     permissions,
     row,
     sql`(SELECT count(*) FROM ${permissions} WHERE ${ofChat(permissions, scope)} AND status = 'requested') < ${maxWaitingRequests}
-      AND NOT EXISTS (SELECT 1 FROM ${permissions} WHERE ${ofChat(permissions, scope)} AND status = 'revoked' AND object_id = ${row.objectId} AND resource IS ${row.resource} AND actions = ${row.actions})
+      AND NOT EXISTS (SELECT 1 FROM ${permissions} WHERE ${turnedDown(scope, row.objectId, row.actions)})
       AND NOT EXISTS (SELECT 1 FROM ${permissions} WHERE subject_type = 'agent' AND subject_id = ${row.subjectId} AND binding = ${binding} AND chat_id IS NULL AND status <> 'revoked')`
   );
   try {
@@ -466,7 +488,6 @@ export const askInChat = async (
       chat: scope,
       agentId: scope.agentId,
       objectId: row.objectId,
-      resource: row.resource,
       actions: row.actions,
       binding,
     });
@@ -509,6 +530,44 @@ export const chatRequests = async (
       requestedAt: permission.requestedAt,
     };
   });
+};
+
+/**
+ * Has `chat`'s agent go on by itself once its person `personId` decided the
+ * last of what it asked for, and allowed any of it (`goOnAllowed`): by the
+ * last they allowed, so two decided at once start one turn. Read after the
+ * decision is stored, and again as a turn ends in which they allowed any
+ * (chat-session.ts). A failure is logged: the decision stands.
+ */
+export const goOnOnceDecided = async (
+  env: Env,
+  personId: string,
+  chat: ChatRef
+): Promise<void> => {
+  try {
+    const stands = await drizzle(env.DB)
+      .select({ id: permissions.id, grantedAt: permissions.grantedAt })
+      .from(permissions)
+      .where(and(ofChat(permissions, chat), ne(permissions.status, "revoked")))
+      .orderBy(desc(permissions.grantedAt), desc(permissions.id));
+    const [last] = stands;
+    if (
+      last === undefined ||
+      last.grantedAt === null ||
+      stands.some(({ grantedAt }) => grantedAt === null)
+    ) {
+      return;
+    }
+    await callObject(async () => {
+      await workspace(env, chat.workspaceId).goOnAllowed(
+        chat.chatId,
+        personId,
+        last.id
+      );
+    });
+  } catch (error) {
+    log.warn("chat.allowed_not_gone_on", { ...chat, ...errorFields(error) });
+  }
 };
 
 /**
@@ -583,6 +642,7 @@ const decide = async (
   }
   const permission = toPermission(decided);
   await tellChat(env, permission, decision);
+  await goOnOnceDecided(env, by.userId, chat);
   return permission;
 };
 

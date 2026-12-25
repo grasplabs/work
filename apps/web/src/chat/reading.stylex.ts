@@ -1,4 +1,4 @@
-import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 /**
@@ -41,5 +41,12 @@ export const readingStyles = stylex.create({
     maxWidth: `calc(${reading.width} - 2 * ${space["4"]})`,
     marginInline: "auto",
   },
-  topRoom: { flexShrink: 0, height: threadTop.room },
+  topRoom: {
+    flexShrink: 0,
+    height: threadTop.room,
+    // It changes as a panel beside the page makes that narrower: the thread glides along.
+    transitionProperty: "height",
+    transitionDuration: { default: duration.open, [media.reducedMotion]: "0s" },
+    transitionTimingFunction: duration.ease,
+  },
 });

@@ -886,6 +886,48 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual([]);
   });
 
+  it.each([
+    "I ordered on 9/12, have you sent it?",
+    "I ordered on 12/9, have you sent it?",
+    "I ordered on the 9th, have you sent it?",
+    "I ordered on December the 9th, have you sent it?",
+    "Ik heb de 9e besteld, is het al verstuurd?",
+    "Ich habe am 9. bestellt, ist es schon unterwegs?",
+    "Lo pedí el 9, ¿ya está en camino?",
+    "J'ai commandé le 9, est-ce parti ?",
+    "Ich habe am 9.12. bestellt, ist es schon unterwegs?",
+    "Ik heb op 9-12 besteld, is het al verstuurd?",
+    "Ik heb de 9de besteld, is het al verstuurd?",
+    "Lo pedí el día 9, ¿ya está en camino?",
+  ])("takes the day a customer asks about for no proof: %s", (mail) => {
+    expect(
+      unfoundedIn("We sent it on 9 December.", {
+        ours: [],
+        mail: [mail],
+        outside: [],
+        app: ["number: 10234, placed: 2026-12-09"],
+      })
+    ).toStrictEqual([{ why: "done", shown: "We sent it on 9 December" }]);
+  });
+
+  it.each([
+    "No dude que hemos reembolsado los €49.50",
+    "Como no llego hemos reembolsado los €49.50",
+  ])("reads a Spanish no that belongs to something else: %s", (said) => {
+    expect(unfoundedIn(`${said}.`, refund)).toStrictEqual([
+      { why: "done", shown: said },
+    ]);
+  });
+
+  it.each(["No se lo hemos", "Tampoco te hemos", "Nunca hemos"])(
+    "reads a Spanish no before its own verb: %s",
+    (said) => {
+      expect(
+        unfoundedIn(`${said} reembolsado los €49.50.`, refund)
+      ).toStrictEqual([]);
+    }
+  );
+
   it("ignores Spanish negations in both the company's word and the draft, and catches a second unproved claim in one sentence", () => {
     expect(
       unfoundedIn("No hemos cancelado el pedido 10234 todavía.", refund)
