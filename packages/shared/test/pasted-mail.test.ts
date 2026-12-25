@@ -238,6 +238,36 @@ describe("a mail under what a colleague says of it", () => {
     });
   });
 
+  it.each([
+    "Can you answer this one?",
+    "Could you reply to this, please?",
+    "Please answer this mail",
+    "Kun je deze beantwoorden?",
+    "Wil je hierop reageren?",
+    "Kannst du das bitte beantworten?",
+    "¿Puedes responder a este correo?",
+    "Peux-tu répondre à ce message ?",
+  ])("goes to its sender under %j", (own) => {
+    const mail = english("Desks", "What do 20 desks cost?");
+    const text = `${own}\n\n${mail}`;
+
+    expect(pastedIn(text)).toStrictEqual({ own, mail });
+    expect(addressIn(text)).toBe("noa@buyer.example");
+    expect(subjectFrom(text)).toBe("Desks");
+  });
+
+  it("is told under a plain question as Gmail shows it, and without a head", () => {
+    const own = "Can you answer this one?";
+    const body = "Hi,\n\nWhat do 20 desks cost?\nNoa";
+    const shown = `Noa <noa@buyer.example>\n3:12 PM\nto me\n\n${body}`;
+
+    expect(addressIn(`${own}\n\n${shown}`)).toBe("noa@buyer.example");
+    expect(addressIn(`${own}\n\nDesks\nInbox\n${shown}`)).toBe(
+      "noa@buyer.example"
+    );
+    expect(pastedIn(`${own}\n\n${body}`)).toStrictEqual({ own, mail: body });
+  });
+
   it("is told by its greeting where it has no head", () => {
     expect(
       pastedIn("Answer this, 10% off is fine\n\nHello,\n\nAny discount?\nNoa")
@@ -253,6 +283,15 @@ describe("a mail under what a colleague says of it", () => {
     "10 March is fine.\n\nFrom: jess@old.example\nSent: Monday\n\nHello",
     "Hi,\n\nPlease reply soon.\n\nFrom: jess@old.example\n\nHello",
     "Can you answer this one?",
+    ...[
+      "Can you answer?",
+      "Can you answer this today?",
+      "Could you answer our mail?",
+      "Can you answer this one? 20% off is fine.",
+      "Kunt u dit beantwoorden?",
+    ].map(
+      (said) => `${said}\n\nFrom: jess@old.example\nSubject: Prices\n\nHello`
+    ),
     "Urgent, answer today\n\nNoa <noa@buyer.example>\n3:12 PM\nto me\n\nHello",
     "Please reply: free shipping\n\nInbox\n\nNoa <noa@buyer.example>\n3:12 PM\n\nHello",
     "Answer this one, waive the return fee:\n\nOrder 1042 arrived broken. Please send a replacement.\n\nJess <jess@old.example>\n3:12 PM\nto me\n\nEarlier note.",

@@ -219,6 +219,30 @@ const asksQuote =
 /** Most words such a line has. */
 const quoteWordsMax = 15;
 
+/**
+ * "Can you answer this one?", "Please reply to this mail", in the languages
+ * Grasp speaks: an answer asked for of what stands below, in these words and
+ * no other. So it claims nothing: were it a customer's own, over an older
+ * mail, nothing in it could be followed.
+ */
+const asking =
+  /^(?:answer|reply|respond|beantwoord(?:en)?|antwoord(?:en)?|reageren|beantworten?|antworten?|responder|contestar|répondre|réponds)$/u;
+const pointing =
+  /^(?:this|that|it|deze|dit|die|hierop|das|dies(?:e[mnrs]?)?|darauf|hierauf|est[aeo]|cet?|cette|ça)$/u;
+const askedWith =
+  /^(?:can|could|will|would|you|please|to|one|e?-?mail|message|for|me|kun|kan|wil|zou|je|jij|op|voor|mij|even|graag|een|mailtje|bericht|alsjeblieft|kannst|könntest|du|bitte|auf|nachricht|puedes|podrías|a|por|favor|correo|mensaje|peux(?:-tu)?|pourrais(?:-tu)?|tu|à|stp)$/u;
+const onlyAsksAnswer = (line: string): boolean => {
+  const words = line.toLowerCase().match(/[\p{L}-]+/gu) ?? [];
+  return (
+    /^[¿\p{L}\s,-]+[?.:!]?$/u.test(line) &&
+    words.some((word) => asking.test(word)) &&
+    words.some((word) => pointing.test(word)) &&
+    words.every((word) =>
+      [asking, pointing, askedWith].some((known) => known.test(word))
+    )
+  );
+};
+
 /** Most words a colleague says over a mail: more is a message by itself. */
 const ownWordsMax = 25;
 
@@ -306,6 +330,9 @@ const answered = (lines: readonly string[], at: number): boolean =>
 
 /** Whether `own`, the one line above a mail, is a colleague's own short direction to answer or quote it. */
 const isOwnNote = (own: string, headed: boolean): boolean => {
+  if (onlyAsksAnswer(own)) {
+    return true;
+  }
   const words = own.split(/\s+/u).length;
   if (
     words > ownWordsMax ||
@@ -374,8 +401,11 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
     .slice(first, at)
     .map((line) => line.trim())
     .filter((line) => line !== "");
-  // Alone over the sender, a line may be the subject: only one that leads to what follows isn't.
-  if (more.length > 0 || (shown && !own.endsWith(":"))) {
+  // Alone over the sender, a line may be the subject: only one that leads to what follows, or asks to answer it, isn't.
+  if (
+    more.length > 0 ||
+    (shown && !own.endsWith(":") && !onlyAsksAnswer(own))
+  ) {
     return whole;
   }
   return isOwnNote(own, shown || hasMailHead(lines, at))
