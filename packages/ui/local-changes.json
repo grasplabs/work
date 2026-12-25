@@ -486,7 +486,7 @@
   },
   {
     "path": "src/lib/word-beat.ts",
-    "reason": "Pace words from uneven streaming chunks for Message and Markdown.",
+    "reason": "Pace words from uneven streaming chunks for Message and Markdown. The words that waited through a slow frame come with it, so an answer never reads as cut off on a busy computer.",
     "since": "2026-12-15"
   },
   {

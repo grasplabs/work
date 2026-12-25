@@ -117,10 +117,13 @@ export const useWordBeat = (
   const drawn = useRef(0);
   const late = useRef(0);
   const rest = useRef(0);
-  const drawing = useRef(nothing);
+  const drawings = useRef<Set<() => void>>(new Set());
   useEffect(
     () => () => {
-      drawing.current();
+      for (const cancel of drawings.current) {
+        cancel();
+      }
+      drawings.current.clear();
     },
     []
   );
@@ -141,19 +144,42 @@ export const useWordBeat = (
       };
     }
     const gap = Math.min(BEAT, CATCH_UP / ends.length);
+    // Nothing waited before now, so a pause in the stream leaves no words to make up for. A slow
+    // frame does: the words that waited through it come with it.
+    const since = performance.now();
     return untilDone((now) => {
       const due = Math.max(next.current, rest.current);
       if (now < due) {
         return false;
       }
-      // Nothing came for a while (or the tab was away): on from now, with no words to make up for.
-      // Right after a rest there are some: those due during it.
-      const from = now - due > LATE ? now : next.current;
+      // Nothing came for a while, or a single frame hiccuped: on from now without lumping words.
+      // After a slow-device rest or a whole catch-up window away (hidden tab), let out what waited.
+      let from = Math.min(now, Math.max(next.current, since));
+      if (rest.current > 0 && now - due <= LATE) {
+        from = next.current;
+      } else if (now - due > LATE && now - since < CATCH_UP) {
+        from = now;
+      }
       const count = Math.min(ends.length, Math.floor((now - from) / gap) + 1);
       next.current = from + count * gap;
       rest.current = 0;
       const start = performance.now();
-      drawing.current = onceDrawn(() => {
+      let hid = document.hidden;
+      const onHide = () => {
+        if (document.hidden) {
+          hid = true;
+        }
+      };
+      document.addEventListener("visibilitychange", onHide);
+      const pending = drawings.current;
+      let stop = nothing;
+      const cancel = onceDrawn(() => {
+        pending.delete(stop);
+        document.removeEventListener("visibilitychange", onHide);
+        if (hid || document.hidden) {
+          late.current = 0;
+          return;
+        }
         const end = performance.now();
         // Words let out while others were still being drawn: only their own time.
         const took = end - Math.max(start, drawn.current);
@@ -165,6 +191,11 @@ export const useWordBeat = (
           rest.current = end + Math.min(took, CATCH_UP);
         }
       });
+      stop = () => {
+        document.removeEventListener("visibilitychange", onHide);
+        cancel();
+      };
+      pending.add(stop);
       setAt(
         count === ends.length && !streaming
           ? text.length
