@@ -23,13 +23,14 @@ const dayMs = 24 * 60 * 60 * 1000;
 const held = async (
   id: string,
   ago: number,
-  settled: "dropped" | "refused" | null
+  settled: "dropped" | "refused" | null,
+  heldFor: string | null = null
 ) => {
   const at = Date.now() - ago;
   await env.DB.prepare(
-    "INSERT INTO connector_trigger_holds (trigger_id, event_key, held_since, settled, settled_at) VALUES (?, ?, ?, ?, ?)"
+    "INSERT INTO connector_trigger_holds (trigger_id, event_key, held_since, held_for, settled, settled_at) VALUES (?, ?, ?, ?, ?, ?)"
   )
-    .bind(id, unique(), at, settled, settled === null ? null : at)
+    .bind(id, unique(), at, heldFor, settled, settled === null ? null : at)
     .run();
 };
 
@@ -119,6 +120,10 @@ describe("an email trigger's latest messages", () => {
     await held(trigger.id, 3000, null);
     await held(trigger.id, 2 * dayMs, "dropped");
     await held(trigger.id, 3 * dayMs, "refused");
+    await held(trigger.id, 4 * dayMs, null, "workflow.run_limit");
+    await held(trigger.id, 5 * dayMs, "dropped", "workflow.run_limit");
+    // Held a while, then refused for good: why it was refused.
+    await held(trigger.id, 6 * dayMs, "refused", "workflow.run_limit");
     const few = await triggers.arrivals(trigger.id);
     for (let more = 0; more < 10; more += 1) {
       // oxlint-disable-next-line no-await-in-loop -- a row at a time
@@ -134,6 +139,9 @@ describe("an email trigger's latest messages", () => {
       few: [
         ["waiting", null],
         ["dropped", null],
+        ["refused", null],
+        ["waiting", "cannot_start"],
+        ["dropped", "cannot_start"],
         ["refused", null],
       ],
       many: Array.from({ length: 10 }, () => "waiting"),

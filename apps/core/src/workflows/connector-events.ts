@@ -313,8 +313,8 @@ const turnAt = async (
  * triggers that started drop out of its takers then (`connectorTakers`),
  * and those held back take their turn again first. An event cut off
  * where it was the minute's first to take turns, none of them getting
- * anywhere (each to be tried again: held back at its hourly limit, core
- * failing), is delivered again (`failed`), its attempt counted: left, it
+ * anywhere (each to be tried again: held back at its hourly limit or for
+ * a refusal that may pass, core failing), is delivered again (`failed`), its attempt counted: left, it
  * would spend every minute's share the same way, and connect would never
  * give up on it. An event all of whose triggers had their turn, one of
  * which may go another time, is delivered again whole (`failed`).

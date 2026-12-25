@@ -9629,6 +9629,10 @@ msgid "Didn't start a run: it waited a day because too many emails came in."
 msgstr "Aucune exécution lancée : l’e-mail a attendu un jour, car trop d’e-mails sont arrivés."
 
 #: src/workflows/trigger-arrivals.tsx
+msgid "Didn't start a run: it waited a day, and the workflow still couldn't start one. An approval or a setting may be missing, or too many runs haven't finished."
+msgstr "Aucune exécution lancée : l’e-mail a attendu un jour et le workflow ne pouvait toujours pas en lancer. Il manque peut-être une approbation ou un réglage, ou trop d’exécutions ne sont pas terminées."
+
+#: src/workflows/trigger-arrivals.tsx
 msgid "Didn't start a run: it was an automatic message."
 msgstr "Aucune exécution lancée : c’était un message automatique."
 
@@ -32188,6 +32192,10 @@ msgstr "En attente de votre navigateur…"
 msgctxt "a filter of runs"
 msgid "Waiting on someone"
 msgstr "En attente de quelqu’un"
+
+#: src/workflows/trigger-arrivals.tsx
+msgid "Waiting: the workflow can't start a run now. An approval or a setting may be missing, or too many runs haven't finished. Grasp tries it again."
+msgstr "En attente : le workflow ne peut pas lancer d’exécution pour le moment. Il manque peut-être une approbation ou un réglage, ou trop d’exécutions ne sont pas terminées. Grasp réessaiera."
 
 #: src/workflows/trigger-arrivals.tsx
 msgid "Waiting: too many emails came in this hour. Grasp tries it again."

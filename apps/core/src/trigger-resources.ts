@@ -1682,6 +1682,7 @@ export const triggerArrivals = async (
     db
       .select({
         at: holds.heldSince,
+        heldFor: holds.heldFor,
         settled: holds.settled,
         reason: holds.settledReason,
       })
@@ -1707,11 +1708,15 @@ export const triggerArrivals = async (
       outcome: "started" as const,
       reason: null,
     })),
-    ...held.map(({ at, settled, reason }) => ({
-      at,
-      outcome: settled ?? ("waiting" as const),
-      reason,
-    })),
+    ...held.map(({ at, heldFor, settled, reason }) =>
+      settled === "refused"
+        ? { at, outcome: settled, reason }
+        : {
+            at,
+            outcome: settled ?? ("waiting" as const),
+            reason: heldFor === null ? null : ("cannot_start" as const),
+          }
+    ),
   ]
     .toSorted((one, other) => other.at.getTime() - one.at.getTime())
     .slice(0, arrivalsListed.most)
