@@ -6,7 +6,7 @@
  */
 import { isRecord } from "@grasp-os/shared/json";
 
-import { parseJsonc } from "./jsonc.ts";
+import { field, parseJsonc } from "./jsonc.ts";
 
 /** The `store_id` a config names instead of a real one. */
 export const storePlaceholder = '"account-secrets-store"';
@@ -36,12 +36,6 @@ export interface DeployTarget {
    */
   optional: ReadonlySet<string>;
 }
-
-/** `value[key]` when value is an object, else undefined. */
-const field = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null
-    ? Reflect.get(value, key)
-    : undefined;
 
 /**
  * Where the deployed Worker's Secrets Store bindings sit in `config`: its

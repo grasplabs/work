@@ -35,8 +35,8 @@ name: Deploy platform
 
 on:
   # CI calls it for staging on every push to main. The job reads the
-  # stage's OP_SERVICE_ACCOUNT_TOKEN from its own GitHub environment, so
-  # the caller passes no secrets.
+  # stage's OP_SERVICE_ACCOUNT_TOKEN from its own GitHub environment, which
+  # a called workflow gets only while its caller says `secrets: inherit`.
   workflow_call:
     inputs:
       stage:

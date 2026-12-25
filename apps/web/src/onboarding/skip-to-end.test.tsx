@@ -36,7 +36,9 @@ import { aiDraft, orgConfirmed, orgDraft, planDraft } from "./visit.ts";
 // (routes/setup.tsx), on the page itself over a fake core: a change made
 // on a step and not saved keeps it away, on that step and on any other
 // the admin goes to, until the step's own Continue saves it. And a step's
-// way on, pressed twice at once, goes one step on.
+// way on, pressed twice at once, goes one step on. And leads confirmed before
+// on the page, which are sent again only once their teams were erased from
+// the Brain.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -188,8 +190,12 @@ const opened = async (
       finishSteps: async (done: string[]) => await Promise.resolve({ done }),
       confirmRoster: async (picks: Roster) => {
         asked.confirms += 1;
-        current = { ...current, roster: picks };
+        current = { ...current, roster: picks, teamsInBrain: "in" };
         return await Promise.resolve(current);
+      },
+      eraseTeamsFromBrain: async () => {
+        current = { ...current, teamsInBrain: null };
+        await Promise.resolve();
       },
       savePlan: async () => {
         asked.plans += 1;
@@ -294,7 +300,21 @@ const opened = async (
       });
       await settled();
     },
-    forwardTo: async (step: "ai" | "leads") => {
+    /** Says yes in the dialog that asks first. */
+    agree: async (): Promise<void> => {
+      await act(async () => {
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            '[role="alertdialog"] button'
+          ),
+        ]
+          .at(-1)
+          ?.click();
+        await Promise.resolve();
+      });
+      await settled();
+    },
+    goTo: async (step: "ai" | "leads" | "welcome") => {
       await act(async () => {
         await router.navigate({ to: "/setup", search: { step } });
       });
@@ -338,7 +358,7 @@ describe("the way straight to the end of a finished setup", () => {
     const changed = { step: page.step(), offered: page.offered() };
     await page.press("Back");
     const back = { step: page.step(), offered: page.offered() };
-    await page.forwardTo("leads");
+    await page.goTo("leads");
     const again = {
       lead: page.button("Ana leads the team")?.getAttribute("aria-pressed"),
       offered: page.offered(),
@@ -370,7 +390,7 @@ describe("the way straight to the end of a finished setup", () => {
     const held = page.offered();
     await page.press("Back");
     const untouched = { step: page.step(), offered: page.offered() };
-    await page.forwardTo("ai");
+    await page.goTo("ai");
     // Our own system, picked again: it is no model answering yet.
     await page.pick(1);
     await page.pick(0);
@@ -384,6 +404,35 @@ describe("the way straight to the end of a finished setup", () => {
       untouched: { step: "welcome", offered: true },
       picked: { step: "welcome", offered: false },
     });
+  });
+});
+
+describe("the leads confirmed before on the page", () => {
+  beforeEach(() => {
+    forgetAll();
+    // Stephen keeps quiet: nothing here asks core to say a line.
+    setVoiceOn(false);
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
+  afterEach(forgetAll);
+
+  it("are not sent again as they stand, but are once their teams were erased from the Brain", async () => {
+    const page = await opened(withTeam, "leads");
+    await page.press("Continue");
+    await page.goTo("leads");
+    await page.press("Continue");
+    const unchanged = page.asked.confirms;
+    await page.goTo("welcome");
+    await page.press("Erase your teams from your Brain");
+    await page.agree();
+    await page.goTo("leads");
+    await page.press("Continue");
+    expect({
+      unchanged,
+      erased: page.asked.confirms,
+      step: page.step(),
+    }).toStrictEqual({ unchanged: 1, erased: 2, step: "team" });
   });
 });
 
