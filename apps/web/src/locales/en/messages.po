@@ -24869,6 +24869,10 @@ msgstr "Shorter"
 msgid "Should {name} always do this?"
 msgstr "Should {name} always do this?"
 
+#: src/teammates/checking.tsx
+msgid "Should this go to whoever sent the mail?"
+msgstr "Should this go to whoever sent the mail?"
+
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
 msgid "Show"

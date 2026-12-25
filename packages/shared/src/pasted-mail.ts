@@ -30,8 +30,9 @@ const headLabelOnly = new RegExp(
 export const sentLine =
   /^[^\S\n]*[*_]{0,2}(?:sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha)[^\S\n]*:[^\d\n]*\d{1,2}(?:[./-]\d{1,2}[./-]|,[^\S\n]?|\.?[^\S\n](?:de[^\S\n])?\p{L}{3,10}\.?,?[^\S\n](?:de[^\S\n])?)20\d{2}[^\d\n]{1,12}\d{1,2}[:.]\d{2}(?::\d{2})?(?!\d)/gimu;
 
-/** A line that only divides: what stands under it is an older message. */
-const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
+/** A line that only divides, or says that a mail is sent on, as Apple Mail does: what stands under it is an older message. */
+const divider =
+  /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,}|(?:begin forwarded message|begin doorgestuurd bericht|anfang der weitergeleiteten nachricht|début du message (?:réexpédié|transféré)|inicio del mensaje reenviado)\s*:)\s*$/iu;
 
 /** Whom a message went to, in a head or as Gmail shows an open one ("to me, bob@other.example"): not who wrote it. */
 const recipientPrefix =
@@ -241,13 +242,13 @@ const asking =
 const pointing =
   /^(?:this|that|it|deze|dit|die|hierop|das|dies(?:e[mnrs]?)?|darauf|hierauf|est[aeo]|cet?|cette|ça)$/u;
 const askedWith =
-  /^(?:can|could|will|would|you|please|to|one|e?-?mail|message|for|me|kun|kan|wil|zou|je|jij|op|voor|mij|even|graag|een|mailtje|bericht|alsjeblieft|kannst|könntest|du|bitte|auf|nachricht|puedes|podrías|a|por|favor|correo|mensaje|peux(?:-tu)?|pourrais(?:-tu)?|tu|à|stp)$/u;
-const onlyAsksAnswer = (line: string): boolean => {
+  /^(?:can|could|will|would|you|please|pls|plz|to|one|e?-?mail|message|for|me|kun|kan|wil|zou|je|jij|op|voor|mij|even|graag|een|mailtje|bericht|alsjeblieft|aub|kannst|könntest|du|bitte|auf|nachricht|puedes|podrías|a|por|favor|porfa|correo|mensaje|peux(?:-tu)?|pourrais(?:-tu)?|tu|à|stp|svp)$/u;
+const onlyAsksAnswer = (line: string, pointed: boolean): boolean => {
   const words = line.toLowerCase().match(/[\p{L}-]+/gu) ?? [];
   return (
     /^[¿\p{L}\s,-]+[?.:!]?$/u.test(line) &&
     words.some((word) => asking.test(word)) &&
-    words.some((word) => pointing.test(word)) &&
+    (!pointed || words.some((word) => pointing.test(word))) &&
     words.every((word) =>
       [asking, pointing, askedWith].some((known) => known.test(word))
     )
@@ -336,7 +337,8 @@ const answered = (lines: readonly string[], at: number): boolean =>
 
 /** Whether `own`, the one line above a mail, is a colleague's own short direction to answer or quote it. */
 const isOwnNote = (own: string, headed: boolean): boolean => {
-  if (onlyAsksAnswer(own)) {
+  // Over a head it has to point at what is below, for the address hangs on it.
+  if (onlyAsksAnswer(own, headed)) {
     return true;
   }
   const words = own.split(/\s+/u).length;
@@ -388,13 +390,17 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
   const gap = lines.findIndex(
     (line, each) => each > first && line.trim() === ""
   );
-  const at =
-    shown &&
-    gap !== -1 &&
-    gap < start &&
-    shownHeaderAt(lines.slice(gap + 1)) === start - (gap + 1)
-      ? gap + 1
-      : start;
+  // Under a line that asks for an answer to what follows, and says nothing else, all of the rest is the mail: also where that shows no beginning, as a message from a phone.
+  const isAsked = gap === first + 1 && onlyAsksAnswer(lines[first] ?? "", true);
+  const over =
+    isAsked ||
+    (shown &&
+      gap !== -1 &&
+      gap < start &&
+      shownHeaderAt(lines.slice(gap + 1)) === start - (gap + 1));
+  const at = over
+    ? lines.findIndex((line, each) => each > gap && line.trim() !== "")
+    : start;
   if (
     at === -1 ||
     answered(lines, at) ||
@@ -410,7 +416,7 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
   // Alone over the sender, a line may be the subject: only one that leads to what follows, or asks to answer it, isn't.
   if (
     more.length > 0 ||
-    (shown && !own.endsWith(":") && !onlyAsksAnswer(own))
+    (shown && !own.endsWith(":") && !onlyAsksAnswer(own, true))
   ) {
     return whole;
   }
@@ -552,6 +558,27 @@ const newestIn = (text: string): string => {
     return false;
   });
   return (end === -1 ? lines : lines.slice(0, end)).join("\n");
+};
+
+/**
+ * The mail under a few words that may be a colleague's ("New customer!!",
+ * "Ada") or a customer's own over an older mail ("Yes please"): nobody can
+ * tell, so nothing is taken from it: its sender is only offered
+ * (`mayAnswer`).
+ */
+const underWordsIn = (text: string): string | undefined => {
+  const lines = linesOf(pastedIn(text).mail);
+  const first = lines.findIndex((line) => line.trim() !== "");
+  const at = mailAt(lines);
+  const over = lines.slice(first, Math.max(at, first)).join(" ").trim();
+  return over === "" ||
+    begins(lines, first) ||
+    over.includes("@") ||
+    over.split(/\s+/u).length > ownWordsMax ||
+    introduces(lines, at) ||
+    isShown(lines, at)
+    ? undefined
+    : lines.slice(at).join("\n");
 };
 
 /** Who the line `mail` begins with says wrote it, where it has no head. */
@@ -1263,11 +1290,26 @@ export const subjectFrom = (text: string): string => {
 };
 
 /**
+ * Whom the reply may be for, and what it is then about, where words that may
+ * be anyone's stand over a mail (`underWordsIn`): for the person to press,
+ * both at once, so that no subject of one goes to another. Never chosen.
+ */
+export const mayAnswer = (
+  text: string
+): { to: string; subject: string } | undefined => {
+  const under = underWordsIn(text);
+  const to = under === undefined ? undefined : senderIn(newestIn(under));
+  return under === undefined || to === undefined
+    ? undefined
+    : { to, subject: subjectFrom(under) };
+};
+
+/**
  * Whether there is something to answer in `text`: two words at least, apart
  * from addresses, numbers and what a head calls its lines.
  */
 export const hasWords = (text: string): boolean => {
-  const words = newestIn(text)
+  const words = newestIn(underWordsIn(text) ?? text)
     .split("\n")
     .map((line) =>
       headLine.test(line) ? line.slice(line.indexOf(":") + 1) : line

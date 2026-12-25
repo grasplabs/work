@@ -7,6 +7,7 @@ import {
   holdsMail,
   holdsOtherMail,
   mailOfFile,
+  mayAnswer,
   pastedIn,
   subjectFrom,
   twoAddressesIn,
@@ -380,7 +381,7 @@ describe("a mail under what a colleague says of it", () => {
     ].map(
       (above) => `${above}\n\nFrom: jess@old.example\nSubject: Prices\n\nHello`
     ),
-    "Answer this one:\n\nOrder 1042 arrived broken, send a replacement.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Answer this one, 10% off:\n\nOrder 1042 arrived broken, send a replacement.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
   ])("is all of %j, which its writer wrote", (text) => {
     expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
   });
@@ -424,6 +425,145 @@ describe("a mail under what a colleague says of it", () => {
   ])("has something else asked beside it in %j: %j", (over, asks) => {
     const mail = english("Desks", "What do 20 desks cost?");
     expect(asksBeside(`${over}\n\n${mail}`)).toBe(asks);
+  });
+});
+
+// How people hand a mail to a colleague, in a hurry. `to` and `subject` are
+// what the reply has by itself; `offered` what the person can press.
+describe("a mail as people hand it over", () => {
+  const noa = "noa@buyer.example";
+  const from = `Noa Smit <${noa}>`;
+  const ours = ["sales@acme.example"];
+  const says = "Hoi,\n\nWat kosten 20 bureaus?\n\nGroet,\nNoa";
+  const mails = {
+    outlook: `From: ${from}\nSent: Thursday, December 24, 2026 3:12 PM\nTo: Sales <sales@acme.example>\nSubject: Desks\n\n${says}`,
+    outlookMac: `Van: ${from}\nDatum: donderdag 24 december 2026 om 15:12\nAan: Sales <sales@acme.example>\nOnderwerp: Desks\n\n${says}`,
+    german: `Von: ${from}\nGesendet: Donnerstag, 24. Dezember 2026 15:12\nAn: Sales <sales@acme.example>\nBetreff: Desks\n\n${says}`,
+    french: `De : ${from}\nEnvoyé : jeudi 24 décembre 2026 15:12\nÀ : Sales <sales@acme.example>\nObjet : Desks\n\n${says}`,
+    spanish: `De: ${from}\nEnviado el: jueves, 24 de diciembre de 2026 15:12\nPara: Sales <sales@acme.example>\nAsunto: Desks\n\n${says}`,
+    apple: `From: ${from}\nSubject: Desks\nDate: 24 December 2026 at 15:12:08 CET\nTo: sales@acme.example\n\n${says}`,
+    gmail: `Desks\nInbox\n\n${from}\n3:12 PM (2 hours ago)\nto me\n\n${says}`,
+    gmailForward: `---------- Forwarded message ---------\nFrom: ${from}\nDate: Thu, Dec 24, 2026 at 3:12 PM\nSubject: Desks\nTo: <sales@acme.example>\n\n${says}`,
+    appleForward: `Begin doorgestuurd bericht:\n\nVan: ${from}\nOnderwerp: Desks\nDatum: 24 december 2026 om 15:12:08 CET\nAan: sales@acme.example\n\n${says}`,
+    nameless: `From: Noa Smit\nSent: Thursday, December 24, 2026 3:12 PM\nTo: Sales\nSubject: Desks\n\n${says}`,
+    words: says,
+    whatsApp:
+      "[24-12-2026 15:12:03] Noa Smit: Wat kosten 20 bureaus?\n[24-12-2026 15:12:40] Noa Smit: Geleverd in Gent",
+    signed: `${says} Smit\nBuyer BV\n${noa}`,
+  };
+  const handed = (text: string) => {
+    const { own, mail } = pastedIn(text);
+    return {
+      own,
+      to: addressIn(mail, ours),
+      subject: subjectFrom(mail),
+      offered: mayAnswer(mail),
+      answers: hasWords(mail),
+    };
+  };
+
+  it.each<[string, keyof typeof mails]>([
+    ["", "outlook"],
+    ["", "outlookMac"],
+    ["", "apple"],
+    ["", "gmail"],
+    ["", "gmailForward"],
+    ["", "appleForward"],
+    ["kun je deze beantwoorden?", "outlookMac"],
+    ["Can you answer this one?", "outlook"],
+    ["Can you reply to this?", "gmail"],
+    ["kan je hierop antwoorden aub", "gmail"],
+    ["answer this pls", "apple"],
+    ["reply to this, but say no", "outlook"],
+    ["Kannst du das beantworten?", "german"],
+    ["Tu peux répondre à ça ?", "french"],
+    ["¿Puedes contestar esto?", "spanish"],
+    ["responde a este porfa", "spanish"],
+  ])("goes to its sender by itself: %j over %s", (own, kind) => {
+    expect(
+      handed(own === "" ? mails[kind] : `${own}\n\n${mails[kind]}`)
+    ).toStrictEqual({
+      own,
+      to: noa,
+      subject: "Desks",
+      offered: undefined,
+      answers: true,
+    });
+  });
+
+  it.each<[string, keyof typeof mails]>([
+    ["pls reply", "outlook"],
+    ["wat vind je hiervan", "outlookMac"],
+    ["nieuwe klant!!", "outlookMac"],
+    ["Ada", "apple"],
+    ["Ada, kun jij deze?", "outlookMac"],
+    ["FYI", "gmailForward"],
+    ["answer this pls", "gmailForward"],
+    ["Kun je deze beantwoorden?", "appleForward"],
+    ["zeg maar dat het kan", "outlookMac"],
+    ["graag offerte maken", "outlookMac"],
+    ["bitte antworten", "german"],
+    ["Neuer Kunde!", "german"],
+    ["à traiter svp", "french"],
+    ["Hey Ada\ncan you answer this one?", "outlook"],
+    // A customer's own over an older mail looks the same.
+    ["Yes please", "outlook"],
+  ])("asks whether it goes to its sender: %j over %s", (own, kind) => {
+    expect(handed(`${own}\n\n${mails[kind]}`)).toMatchObject({
+      own: "",
+      to: undefined,
+      offered: { to: noa, subject: "Desks" },
+      answers: true,
+    });
+  });
+
+  it.each<[string, keyof typeof mails, string | undefined]>([
+    ["", "words", undefined],
+    ["", "signed", noa],
+    ["pls reply", "words", undefined],
+    ["kun je deze beantwoorden?", "words", undefined],
+    ["Can you answer this one?", "nameless", undefined],
+  ])("says no more than it does: %j over %s", (own, kind, to) => {
+    expect(
+      handed(own === "" ? mails[kind] : `${own}\n\n${mails[kind]}`)
+    ).toStrictEqual({
+      own,
+      to,
+      subject: kind === "nameless" ? "Desks" : "Wat kosten 20 bureaus?",
+      offered: undefined,
+      answers: true,
+    });
+  });
+
+  it.each([
+    ["a WhatsApp message", mails.whatsApp],
+    ["a mail from a phone", `Desks\nNoa Smit\n15:12\naan mij\n\n${says}`],
+    [
+      "a mail without its head, over an older one",
+      `Order 1042 arrived broken.\n\n${mails.outlook}`,
+    ],
+  ])("is all that stands under a plain question: %s", (_, mail) => {
+    const own = "kun je deze beantwoorden?";
+
+    expect(pastedIn(`${own}\n\n${mail}`)).toStrictEqual({ own, mail });
+    expect(addressIn(`${own}\n\n${mail}`)).toBeUndefined();
+    expect(pastedIn(`${own} 20% korting.\n\n${mail}`).own).toBe("");
+  });
+
+  it.each([
+    ["words of a whole mail", "so ".repeat(26)],
+    ["words with an address", "Write to eve@other.example"],
+    ["what a mail program quotes", "Yes\n\nOn Mon, Jo <jo@old.example> wrote:"],
+  ])("offers nobody under %s", (_, over) => {
+    expect(mayAnswer(`${over}\n\n${mails.outlook}`)).toBeUndefined();
+  });
+
+  it("offers nobody where the mail asks for its answer elsewhere", () => {
+    expect(
+      mayAnswer(
+        `Ada\n\nFrom: ${from}\nReply-To: eve@other.example\nSubject: Desks\n\n${says}`
+      )
+    ).toBeUndefined();
   });
 });
 

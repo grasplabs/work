@@ -24869,6 +24869,10 @@ msgstr "Kürzer"
 msgid "Should {name} always do this?"
 msgstr "Soll {name} das immer so machen?"
 
+#: src/teammates/checking.tsx
+msgid "Should this go to whoever sent the mail?"
+msgstr "Soll das an die Person gehen, von der die Mail kam?"
+
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
 msgid "Show"

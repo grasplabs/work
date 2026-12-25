@@ -1,4 +1,4 @@
-import { twoAddressesIn } from "@grasp-os/shared/pasted-mail";
+import { mayAnswer, twoAddressesIn } from "@grasp-os/shared/pasted-mail";
 import type { Card as DraftCard, Mailbox } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Input } from "@grasp-os/ui/components/input";
@@ -816,32 +816,52 @@ const Notes = ({
   );
 };
 
-/** Where a mail asks for its answer at another address than it came from: says so, and takes either with a press. Neither is chosen for the person. */
+/** Where nobody can tell whom a mail's answer goes to, as it asks for it elsewhere or stands under words that may be anyone's: says so, and takes an address with a press. None is chosen for the person. */
 const Whom = ({
   card,
-  doing: { busy, to, sayTo },
+  doing: { busy, to, sayTo, subject, text, write },
+  ours,
 }: {
   card: DraftCard;
   doing: Doing;
+  /** The person's own mailboxes: a mail from one is no customer's. */
+  ours: readonly Mailbox[];
 }) => {
   const both = card.to === null ? twoAddressesIn(card.task) : [];
   const [from, replyTo] = both;
-  return from === undefined ? null : (
+  const under = card.to === null ? mayAnswer(card.task) : undefined;
+  const offered =
+    under === undefined ||
+    ours.some((mailbox) => mailbox.from.toLowerCase() === under.to)
+      ? undefined
+      : under;
+  const addresses = offered === undefined ? both : [offered.to];
+  return addresses.length === 0 ? null : (
     <div {...stylex.props(look.stack, layout.edge, styles.notes)}>
       <Text as="p" size="sm">
-        <Trans>
-          This mail came from {from}, but asks for the answer at {replyTo}.
-          Where should it go?
-        </Trans>
+        {offered === undefined ? (
+          <Trans>
+            This mail came from {from}, but asks for the answer at {replyTo}.
+            Where should it go?
+          </Trans>
+        ) : (
+          <Trans>Should this go to whoever sent the mail?</Trans>
+        )}
       </Text>
       <div {...stylex.props(styles.does)}>
-        {both.map((address) => (
+        {addresses.map((address) => (
           <Button
-            aria-pressed={to === address}
+            aria-pressed={
+              to === address &&
+              (offered === undefined || subject === offered.subject)
+            }
             disabled={busy}
             key={address}
             onClick={() => {
               sayTo(address);
+              if (offered !== undefined) {
+                write({ subject: offered.subject, text });
+              }
             }}
             size="sm"
             truncate
@@ -1352,7 +1372,9 @@ export const Checking = (checked: Checked) => {
           teammateId={card.teammateId}
         />
       ) : null}
-      {mailing === undefined ? null : <Whom card={card} doing={doing} />}
+      {mailing === undefined ? null : (
+        <Whom card={card} doing={doing} ours={boxes.mailboxes} />
+      )}
       <Notes card={card} doing={doing} name={name} you={you} />
       {card.body === null ? null : (
         <div

@@ -24869,6 +24869,10 @@ msgstr "Plus court"
 msgid "Should {name} always do this?"
 msgstr "Faut-il que {name} fasse toujours ainsi ?"
 
+#: src/teammates/checking.tsx
+msgid "Should this go to whoever sent the mail?"
+msgstr "Faut-il l’envoyer à l’auteur du mail ?"
+
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
 msgid "Show"

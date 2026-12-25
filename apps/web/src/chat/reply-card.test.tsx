@@ -133,12 +133,13 @@ const show = async (
     sends = false,
     state = "review",
     body = cardTo(null).body,
+    task = cardTo(null).task,
   } = {}
 ) => {
   const asked: unknown[] = [];
   const approved: unknown[] = [];
   let isTheirs = true;
-  let card = { ...cardTo(reply.to), state, body };
+  let card = { ...cardTo(reply.to), state, body, task };
   const start = { messages, running };
   const thread: { goOn: (next: typeof start) => void } = { goOn: nothing };
   if (sends) {
@@ -240,6 +241,15 @@ const buttons = () =>
   [...(draft()?.querySelectorAll("button") ?? [])].map(
     ({ textContent }) => textContent
   );
+
+const pressNamed = async (name: string) => {
+  await act(async () => {
+    [...(draft()?.querySelectorAll("button") ?? [])]
+      .find(({ textContent }) => textContent === name)
+      ?.click();
+    await Promise.resolve();
+  });
+};
 
 /** Its card came, whose code comes as the first one opens. */
 const written = async () => {
@@ -643,6 +653,37 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
       expect(approved).toMatchObject([{ to: "orders@buyer.example" }]);
     });
   });
+
+  it.each([
+    ["offers", "noa@buyer.example", true],
+    ["offers no mailbox of the person's own as", "olga@acme.test", false],
+  ])(
+    "%s the sender of a mail under words that may be anyone's",
+    async (_, sender, isOffered) => {
+      const { approved } = await show(
+        { draftId, subject: "New customer!!", to: null },
+        {
+          sends: true,
+          task: `New customer!!\n\nFrom: Noa <${sender}>\nTo: olga@acme.test\nSubject: Desks\n\nWhat do 20 desks cost?`,
+        }
+      );
+      await written();
+      await vi.waitFor(() => {
+        expect(buttons()).toContain("Send");
+      });
+      await pressNamed("Send");
+      expect(approved).toStrictEqual([]);
+      expect(buttons().includes(sender)).toBe(isOffered);
+
+      await pressNamed(sender);
+      await pressNamed("Send");
+      await vi.waitFor(() => {
+        expect(approved).toMatchObject(
+          isOffered ? [{ to: sender, subject: "Desks" }] : []
+        );
+      });
+    }
+  );
 
   it("keeps its height until it says that it is sent, or the talk would scroll up", async () => {
     await show(
