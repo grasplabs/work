@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-schema";
 import type { TurnRecallReads } from "@grasp-os/shared/audit";
 import { withinTime } from "@grasp-os/shared/deadline";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { errorName, log } from "@grasp-os/shared/log";
 import { freshnessOf, oldEvidenceNote } from "@grasp-os/shared/work-knowledge";
 
 import {
@@ -66,9 +66,9 @@ const lostSoul = "a Soul they can't reach now";
 const notRead = "not known now";
 
 /**
- * The longest a recall waits for the names of the Souls asked: well within
- * what it keeps for handing over (turn-recall.ts `handoverReserveMs`), so
- * a slow name never costs it what it found.
+ * The longest a search waits for the names of the Souls asked. A recall
+ * waits at most half the time it has left, so a slow name never costs it
+ * what it found, however late the search ended.
  */
 const namesWaitMs = 250;
 
@@ -117,13 +117,15 @@ const askedNames = async (
  * the chat each was asked in, named as the person knows them now
  * (`soulsOf`): read for each recall, never kept with the question, as a
  * Soul's name can change and is not the person's word. None for a question
- * asked of Stephen. Never fails: names that can't be read in time are said
- * to be unknown, as none would say Stephen was asked.
+ * asked of Stephen. Never fails: names that can't be read in time, at most
+ * half of the caller's `leftMs`, are said to be unknown, as none would say
+ * Stephen was asked.
  */
 export const soulsAskedIn = async (
   env: Env,
   { personId, chatId }: Pick<AgentScope, "chatId" | "personId">,
-  { items }: Pick<RecalledPack, "items">
+  { items }: Pick<RecalledPack, "items">,
+  leftMs = Number.POSITIVE_INFINITY
 ): Promise<ReadonlyMap<string, string>> => {
   const chatIds = items.flatMap(({ source }) => {
     const asked = askedInOf(source);
@@ -135,10 +137,11 @@ export const soulsAskedIn = async (
   try {
     return await withinTime(
       async () => await askedNames(env, personId, chatId, chatIds),
-      namesWaitMs
+      Math.min(namesWaitMs, leftMs / 2)
     );
   } catch (error) {
-    log.warn("brain.asked_of_failed", errorFields(error));
+    // Its name alone: a failed query's message holds the person's IDs.
+    log.warn("brain.asked_of_failed", { errorName: errorName(error) });
     return new Map(chatIds.map((id) => [id, notRead]));
   }
 };
