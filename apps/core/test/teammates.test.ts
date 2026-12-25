@@ -4428,6 +4428,67 @@ describe("Desk review", () => {
     ]);
   });
 
+  it.each([
+    // Its request comes with the company's own price list too, and nothing tells which it is.
+    { starter: "quotes", came: {} },
+    { starter: "answers", came: { outside: true } },
+  ] as const)(
+    "tells the writer whose each file is, also of two with one name: $starter",
+    async ({ starter, came }) => {
+      const owner = await signedInApi(idp, "user");
+      const api = owner.api.teammates;
+      const { teammateId, generation } = await api.create({
+        ...setup,
+        starter,
+        key: crypto.randomUUID(),
+      });
+      const key = { teammateId, generation };
+      const reply = answerFor("I’ll look into the desk.");
+      const provider = await fakeProvider(reply, reply);
+      const theirs = "Your price list 2025: Oak desk,EUR,480";
+      const ours = "Oak desk,EUR,540";
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        task: "Is the oak desk still 480 euros, as on your list?",
+        files: [attachment(theirs)],
+        key: crypto.randomUUID(),
+      });
+      const draft = { ...key, draftId: draftId ?? "" };
+      const { revision } = await reviewed(api, draft);
+      await api.redraft({ ...draft, revision, files: [attachment(ours)] });
+      await reviewed(api, draft);
+      const told = provider.requests.map(({ body }) => {
+        const { messages } = z
+          .object({
+            messages: z.tuple([
+              z.object({ content: z.tuple([z.object({ text: z.string() })]) }),
+            ]),
+          })
+          .parse(body);
+        return z
+          .object({
+            data: z.object({
+              files: z.array(
+                z.object({
+                  name: z.string(),
+                  outside: z.boolean().optional(),
+                  text: z.string(),
+                })
+              ),
+            }),
+          })
+          .parse(JSON.parse(messages[0].content[0].text)).data.files;
+      });
+      const first = { name: "prices.csv", ...came, text: theirs };
+
+      expect(told).toStrictEqual([
+        [first],
+        [first, { name: "prices.csv", outside: false, text: ours }],
+      ]);
+    }
+  );
+
   it("counts with what its reviewer takes off a price, also once they ask for something else, and asks for each reply once", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
