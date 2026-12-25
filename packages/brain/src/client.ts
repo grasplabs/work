@@ -18,7 +18,7 @@ import {
   sharedEntityRefPrefix,
   standingMemoriesOf,
 } from "./links.ts";
-import { planRecall, searchedIn } from "./recall-plan.ts";
+import { planRecall, searchesOf } from "./recall-plan.ts";
 import type { RecallConversation, RecallPlan } from "./recall-plan.ts";
 
 /** A host authorizes the reader and binds its stores. No namespace or credentials cross this boundary. */
@@ -162,7 +162,7 @@ const differsByOwn = (
         budget.tokens,
         [shared],
         original && {
-          question: original.question,
+          ...original,
           findings: [original.findings[0]],
         }
       )
@@ -489,6 +489,7 @@ const recalledOf = (
 interface Original {
   question: string;
   findings: Findings;
+  evenly?: boolean | undefined;
 }
 
 /** What a recall packed, and what it was packed from (`packedFrom`). */
@@ -637,7 +638,9 @@ const packedFrom = (
     found,
     first,
     company,
-  }: SearchResult & { first?: SearchResult | undefined },
+  }: SearchResult & {
+    first?: (SearchResult & Pick<Original, "evenly">) | undefined;
+  },
   open = false
 ): Packed => {
   const available = open ? openFindings(found) : found;
@@ -651,6 +654,7 @@ const packedFrom = (
     prior && {
       question: first.request.question,
       findings: prior,
+      evenly: first.evenly,
     };
   const packed = packAcross(
     request.question,
@@ -921,6 +925,14 @@ const startTurnRecall = (
     packedFrom(await findAs(options, { request, company }));
   const first = search();
   const firstPass = async () => withOwnership(await first);
+  /** Whether what `earlier` found may still join what `later` did. */
+  const joins = async (earlier: Findings, later: Findings) =>
+    sameEpochs(earlier, later) &&
+    (!earlier.some((result) => result?.snapshot?.revocable === true) ||
+      (await options.stillAllowed?.(
+        earlier[0].snapshot?.revocableKeys ?? [],
+        earlier[1]?.snapshot?.revocableKeys ?? []
+      )) === true);
   let settled = false;
   return {
     first: firstPass(),
@@ -967,9 +979,10 @@ const startTurnRecall = (
             : null;
         },
         read: async (
-          query: Pick<RecallRequest, "question" | "meaning" | "withoutMeaning">
+          query: Pick<RecallRequest, "question" | "meaning" | "withoutMeaning">,
+          evenly: boolean
         ) => {
-          // Refresh the literal first. The resolved question wins any intervening change.
+          // Refresh the literal first. A resolved question wins any intervening change.
           const earlier =
             keepFirst && refresh ? await findAs(options, prior) : prior;
           const next = await findAs(options, {
@@ -982,18 +995,26 @@ const startTurnRecall = (
             },
             company: scope.company,
           });
-          if (
-            !keepFirst ||
-            !sameEpochs(earlier.found, next.found) ||
-            (refresh &&
-              (await options.stillAllowed?.(
-                earlier.found[0].snapshot?.revocableKeys ?? [],
-                earlier.found[1]?.snapshot?.revocableKeys ?? []
-              )) !== true)
-          ) {
+          if (keepFirst && (await joins(earlier.found, next.found))) {
+            return withOwnership(
+              packedFrom({ ...next, first: { ...earlier, evenly } })
+            );
+          }
+          if (!evenly) {
             return withOwnership(packedFrom(next));
           }
-          return withOwnership(packedFrom({ ...next, first: earlier }));
+          // A closing doesn't say what the opening asks: search that again.
+          const again = await findAs(options, {
+            request: { ...request, reader: scope.reader },
+            company: scope.company,
+          });
+          return withOwnership(
+            packedFrom(
+              (await joins(next.found, again.found))
+                ? { ...next, first: { ...again, evenly } }
+                : again
+            )
+          );
         },
       };
     },
@@ -1060,7 +1081,8 @@ const searchConversation = async (
   request: ConversationalRecallRequest,
   plan: SearchPlan
 ) => {
-  const { query, resolved } = plan;
+  const { query, resolved, closing } = plan;
+  const other = resolved ?? closing;
   const { budget, embed } = request;
   const scope = async (): Promise<RecallScope> =>
     request.scope ? await request.scope() : { reader: request.reader };
@@ -1068,7 +1090,7 @@ const searchConversation = async (
     const { meaning, withoutMeaning } = (await embed?.(question)) ?? {};
     return { question, meaning, withoutMeaning };
   };
-  const window = await request.beforeSearch?.(query, resolved);
+  const window = await request.beforeSearch?.(query, other);
   const deadline = window?.deadline;
   const { turn, first } = await before(deadline, async () => {
     const [{ reader, company }, literal] = await Promise.all([
@@ -1094,7 +1116,7 @@ const searchConversation = async (
   };
   const cutoff = window ? window.deadline - window.reserveMs : undefined;
   const remaining = cutoff === undefined ? undefined : cutoff - Date.now();
-  if (resolved === undefined || (remaining !== undefined && remaining < 1)) {
+  if (other === undefined || (remaining !== undefined && remaining < 1)) {
     return await finish(first);
   }
   // Unknown membership cannot authorize a fallback, even on timeout.
@@ -1107,7 +1129,7 @@ const searchConversation = async (
   try {
     second = await before(
       cutoff,
-      async () => await next.read(await queryFor(resolved))
+      async () => await next.read(await queryFor(other), resolved === undefined)
     );
   } catch (error) {
     const fallback = await before(deadline, next.fallback);
@@ -1162,7 +1184,7 @@ export const createBrainClient = (options: BrainClientOptions | StoresFor) => {
       }
       return await searchConversation(storesFor, request, {
         action: "search",
-        query: searchedIn(request.question),
+        ...searchesOf(request.question),
       });
     }
     return await searchConversation(storesFor, request, plan);

@@ -144,7 +144,7 @@ const letterOrDigit = /[\p{L}\p{N}]/u;
 const oneWord = /^[\p{L}\p{N}\p{M}\p{Co}]+$/u;
 
 /** Most words of each kind (telling, stop) of a question that count. */
-const maxTerms = 16;
+export const maxTerms = 16;
 
 /**
  * Longest word the stemmers reduce: longer than any word of the five

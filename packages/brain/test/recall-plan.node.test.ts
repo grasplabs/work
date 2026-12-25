@@ -92,15 +92,35 @@ describe("planning recall with a host's model", () => {
       if (plan.action !== "search") {
         throw new Error("Expected a search");
       }
-      for (const text of [...read, plan.query]) {
-        expect(text).toContain(ask);
-        expect(text).toContain("Dear all");
-        expect(text).toContain("Regards, Ana");
-        expect(text.length).toBeLessThanOrEqual(2000);
-      }
       expect(read).toHaveLength(1);
-      // A search asks for the first words only.
-      expect(plan.query.indexOf(ask)).toBeLessThan(100);
+      for (const part of [ask, "Dear all", "Regards, Ana"]) {
+        expect(read[0]).toContain(part);
+      }
+      // Each search asks for its first words only, so each end has its own.
+      expect(
+        [plan.query, plan.resolved ?? ""].some((text) =>
+          text.slice(0, 200).includes(ask)
+        )
+      ).toBeTruthy();
+    }
+  );
+
+  it.each([
+    [
+      "the cut falls inside an ID",
+      `ORDER-2026-778812 ${"=".repeat(480)} Regards, Ana`,
+      `${"=".repeat(480)} Regards, Ana`,
+    ],
+    ["it is a file's bytes", "QUJD".repeat(750), undefined],
+  ])(
+    "searches a long message's closing by whole words when %s",
+    async (_how, end, closing) => {
+      const plan = await decide(
+        { question: `${"the crane comes later. ".repeat(100)}${end}` },
+        async () => await Promise.resolve({ action: "search", query: null })
+      );
+      expect(plan).toMatchObject({ action: "search" });
+      expect("resolved" in plan ? plan.resolved : undefined).toBe(closing);
     }
   );
 
