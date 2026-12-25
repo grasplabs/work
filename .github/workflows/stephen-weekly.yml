@@ -1,14 +1,17 @@
 # Stephen's eval against the real model once a week (GRA-739), on main as
-# staging runs it, at the model's provider's own API with staging's key for
-# it (`STEPHEN_EVAL_MODEL_KEY`) and a budget of its own
+# staging runs it, at the model's provider's own API with the eval's own key
+# for it (`STEPHEN_EVAL_MODEL_KEY`) and a budget of its own
 # (`STEPHEN_WEEKLY_BUDGET_USD`, about €20), which stops the run between
 # cases once its calls cost that much; the key's own spend limit at the
 # provider is the hard cap. So a model's drift shows even when nothing in
-# Stephen changed. Its numbers go to the run's summary, to the issue
+# Stephen changed. Souls answer their own mails first, out of the same
+# budget (apps/core/test/fixtures/soul-cases.ts). Its numbers go to the run's summary, to the issue
 # `STEPHEN_EVAL_ISSUE` names when set, and its report and every model
 # exchange to the run's artifact. Also by hand, from the Actions tab.
-# Those settings, like the key, come from the staging 1Password
-# Environment (.github/actions/load-1password).
+# Those settings, like the key, come from the stephen-eval 1Password
+# Environment (.github/actions/load-1password), which holds only the eval's
+# key and settings: the job runs the repository's dependencies, build
+# scripts included, so it never opens staging's.
 name: Stephen's eval, weekly
 
 on:
@@ -27,13 +30,12 @@ concurrency:
 jobs:
   eval:
     name: eval
-    # A run by hand from another branch runs that branch's copy of this
-    # file, with staging's 1Password token: staging's environment refuses
-    # it, and this skips it first.
+    # The numbers are main's: a branch is measured by hand with
+    # stephen-eval.yml.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    environment: staging
+    environment: stephen-eval
     permissions:
       contents: read
       issues: write
@@ -43,17 +45,17 @@ jobs:
           persist-credentials: false
           ref: main
       # Node.js, node_modules and oxc.wasm (.github/actions/setup), not from
-      # main's cache: the job holds staging's 1Password token. It runs
-      # core's tests, so it installs with their build scripts and Vite+.
+      # main's cache: the job holds the eval's model key. It runs core's
+      # tests, so it installs with their build scripts and Vite+.
       - uses: ./.github/actions/setup
         with:
           cache: false
-      # The model's provider key and the eval's settings, from the staging
-      # 1Password Environment; a setting left out takes its default, and
-      # with no issue named nothing is posted.
+      # The model's provider key and the eval's settings, from the
+      # stephen-eval 1Password Environment; a setting left out takes its
+      # default, and with no issue named nothing is posted.
       - uses: ./.github/actions/load-1password
         with:
-          environment: staging
+          environment: stephen-eval
           service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           secrets: STEPHEN_EVAL_MODEL_KEY
           settings: STEPHEN_EVAL_MODEL STEPHEN_WEEKLY_BUDGET_USD STEPHEN_EVAL_ISSUE

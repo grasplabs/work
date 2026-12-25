@@ -742,6 +742,52 @@ describe("an independent workflow's triggers over /rpc", () => {
     });
   });
 
+  it("list their permissions in as many reads however many a builder has", async () => {
+    const { owner } = await ownerWithTrigger();
+    const by: Identity = {
+      userId: owner.userId,
+      email: `${owner.userId}@acme.test`,
+      name: "Builder",
+      role: "builder",
+      teams: [],
+      staff: false,
+      expiresAt: new Date(Date.UTC(2100, 0)).toISOString(),
+    };
+    /** What the builder is listed, and the statements reading it took. */
+    const listed = async () => {
+      let statements = 0;
+      const counting: Env = {
+        ...env,
+        DB: new Proxy(env.DB, {
+          get: (db, key): unknown => {
+            const value: unknown = Reflect.get(db, key, db);
+            if (typeof value !== "function") {
+              return value;
+            }
+            return (...args: unknown[]): unknown => {
+              statements += key === "prepare" ? 1 : 0;
+              return Reflect.apply(value, db, args);
+            };
+          },
+        }),
+      };
+      const permissions = await permissionsOpenTo(counting, by);
+      const triggers = new Set(permissions.map(triggerOf));
+      return { triggers: triggers.size, statements };
+    };
+
+    const one = await listed();
+    for (let more = 0; more < 2; more += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one workflow after another
+      await nightlyTrigger(owner, await reporting(owner));
+    }
+
+    await expect(listed()).resolves.toStrictEqual({
+      triggers: 3,
+      statements: one.statements,
+    });
+  });
+
   it("ask an admin, as a connector trigger is created, to start and to read its event on exactly its connection, named by what they are, and once granted hear and start", async () => {
     const owner = await personApi("builder");
     const decider = await personApi("admin");

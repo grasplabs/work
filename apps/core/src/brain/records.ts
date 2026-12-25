@@ -1,5 +1,4 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import type { AuditActor } from "@grasp-os/shared/audit";
 import type {
   Candidate,
   Gap,
@@ -39,6 +38,7 @@ import { z } from "zod";
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import { brainRecords, workflowResources } from "../db/core/schema.ts";
 import { inList, notNullFailed, statementsWithin } from "../db/d1.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
 import { settleRecordProjections } from "./record-projection.ts";
 
 // The brain's records, as core keeps them (`brain_records`), and adding
@@ -393,19 +393,21 @@ const isTakenId = (error: unknown): boolean =>
 const maxWriteAttempts = 3;
 
 /**
- * Writes `fresh` as `actor`, with its audit event, in one batch: none of
- * it when an id was taken or a reference was forgotten since the read.
+ * Writes `fresh` as `person`, with its audit event, in one batch: none of
+ * it when an id was taken, a reference was forgotten or `person` stopped
+ * being an admin since the read.
  */
 const writeRecords = async (
   env: Env,
-  actor: AuditActor,
+  person: Identity,
   fresh: readonly BrainRecord[]
 ): Promise<void> => {
   await requireRoom(env, fresh);
   const db = drizzle(env.DB);
   const addedAt = new Date();
   // Records never disappear. Guard the first insert against any referenced
-  // tombstone, so a NULL id rolls back all inserts and their audit event.
+  // tombstone, and a person who is no longer an admin, so a NULL id rolls
+  // back all inserts and their audit event.
   // A statement goes as soon as its source does, even between cleanup batches.
   const references = [
     ...new Set(fresh.flatMap(referencesOf).map(({ id }) => id)),
@@ -413,8 +415,8 @@ const writeRecords = async (
   const row = (record: BrainRecord) => ({
     type: record.type,
     id:
-      record === fresh[0] && references.length > 0
-        ? sql`CASE WHEN NOT EXISTS (
+      record === fresh[0]
+        ? sql`CASE WHEN ${stillAdminSql(env, person)} AND NOT EXISTS (
           SELECT 1 FROM ${brainRecords} AS ref
           LEFT JOIN ${brainRecords} AS source
             ON ref.type = 'statement' AND source.id = json_extract(ref.body, '$.sourceId')
@@ -439,7 +441,7 @@ const writeRecords = async (
     first,
     ...more,
     outboxed(db, {
-      actor,
+      actor: actorOf(person),
       action: "brain.records.added",
       target: { type: "brain", id: "records" },
       provenance: fresh.map(keyOf),
@@ -449,12 +451,12 @@ const writeRecords = async (
 };
 
 /**
- * Keeps `records` as `actor`, all or none, beside what `onboarding` gives
+ * Keeps `records` as `person`, all or none, beside what `onboarding` gives
  * the brain. A record held already, exactly so, is left as it is.
  */
 const keepRecords = async (
   env: Env,
-  actor: AuditActor,
+  person: Identity,
   records: readonly BrainRecord[],
   onboarding: OnboardingHeld
 ): Promise<BrainRecordsAdded> => {
@@ -470,10 +472,12 @@ const keepRecords = async (
     }
     try {
       // oxlint-disable-next-line no-await-in-loop -- write again after a race
-      await writeRecords(env, actor, fresh);
+      await writeRecords(env, person, fresh);
       return { added: fresh.length, unchanged };
     } catch (error) {
       if (notNullFailed(error, "brain_records.id")) {
+        // oxlint-disable-next-line no-await-in-loop -- refused, the loop ends
+        await requireStillAdmin(env, person);
         throw brainRecordErrors.create("brain.record_missing");
       }
       if (!isTakenId(error) || attempt === maxWriteAttempts) {
@@ -547,7 +551,7 @@ export const addBrainRecords = async (
       issues: taken.map(({ id }) => `${id}: the onboarding's team`),
     });
   }
-  const result = await keepRecords(env, actorOf(person), records, held);
+  const result = await keepRecords(env, person, records, held);
   await settleRecordProjections(
     env,
     records.map(({ id }) => id)

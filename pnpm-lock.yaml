@@ -716,6 +716,9 @@ importers:
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.3(@cloudflare/workers-types@5.20261201.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6)
+      mdast-util-from-markdown:
+        specifier: 'catalog:'
+        version: 2.1.0(supports-color@10.2.2)
       tldts:
         specifier: 'catalog:'
         version: 7.4.13
@@ -738,6 +741,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
+      '@types/mdast':
+        specifier: 'catalog:'
+        version: 4.0.4
       drizzle-kit:
         specifier: 'catalog:'
         version: 0.31.11
@@ -795,6 +801,9 @@ importers:
       '@grasp-os/embed':
         specifier: workspace:*
         version: link:../../packages/embed
+      '@grasp-os/mail':
+        specifier: workspace:*
+        version: link:../../packages/mail
       '@grasp-os/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -1056,6 +1065,9 @@ importers:
 
   apps/research:
     dependencies:
+      '@grasp-os/mail':
+        specifier: workspace:*
+        version: link:../../packages/mail
       '@grasp-os/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -1129,9 +1141,6 @@ importers:
 
   apps/router:
     dependencies:
-      '@better-auth/core':
-        specifier: 'catalog:'
-        version: 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.2.12)(kysely@0.29.6)(nanostores@1.5.3)
       '@grasp-os/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -1205,9 +1214,15 @@ importers:
       country-flag-icons:
         specifier: 'catalog:'
         version: 1.6.20
+      csv-parse:
+        specifier: 'catalog:'
+        version: 7.0.3
       emojibase-data:
         specifier: 'catalog:'
         version: 18.0.0(emojibase@18.0.0)
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       frimousse:
         specifier: 'catalog:'
         version: 0.4.0(react@19.3.0)(typescript@7.0.2)
@@ -1706,6 +1721,9 @@ importers:
 
   packages/shared:
     dependencies:
+      '@better-auth/core':
+        specifier: 'catalog:'
+        version: 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.2.12)(kysely@0.29.6)(nanostores@1.5.3)
       '@noble/hashes':
         specifier: 'catalog:'
         version: 2.4.0

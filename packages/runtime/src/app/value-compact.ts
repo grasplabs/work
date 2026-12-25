@@ -1,6 +1,8 @@
 import { canonicalText, isPlainObject } from "@grasp-os/shared/json";
 import { z } from "zod";
 
+import { namePattern } from "../common/declaration.ts";
+import { kindKeys } from "../common/descriptor-keys.ts";
 import { seal } from "../common/descriptor-seal.ts";
 import {
   descriptorVersion,
@@ -43,7 +45,7 @@ interface CompactModifiers {
 }
 
 /** What each kind adds, as its `v` builder and modifiers say it. */
-export type CompactKind =
+type CompactKind =
   | {
       readonly kind: "string";
       readonly trim?: true;
@@ -91,30 +93,6 @@ const modifierKeys: ReadonlySet<string> = new Set([
   "optional",
   "default",
 ]);
-
-/** The keys each kind adds; a compact descriptor with any other is refused. */
-const kindKeys: Readonly<Record<string, readonly string[]>> = {
-  array: ["item", "min", "max"],
-  boolean: [],
-  enum: ["values"],
-  id: ["tableName", "onDelete"],
-  json: [],
-  literal: ["value"],
-  null: [],
-  number: ["integer", "min", "max"],
-  object: ["fields"],
-  record: ["value"],
-  string: ["trim", "email", "datetime", "date", "url", "segment", "min", "max"],
-  union: ["members"],
-  duration: [],
-  file: [],
-  model: [],
-  money: [],
-  person: [],
-  schedule: [],
-  template: [],
-  timestamp: [],
-};
 
 /** The keys that are flags: present only as `true`. */
 const flagKeys: ReadonlySet<string> = new Set([
@@ -261,7 +239,7 @@ const refuse = (message: string): never => {
 
 /** Refuses a key `input`'s kind doesn't have, and a flag that isn't `true`. */
 const checkKeys = (input: Record<string, unknown>, kind: string): void => {
-  const own = kindKeys[kind] ?? [];
+  const own = kindKeys.get(kind) ?? [];
   for (const key of Object.keys(input)) {
     if (key !== "kind" && !own.includes(key) && !modifierKeys.has(key)) {
       refuse(`\`${key.slice(0, 64)}\` isn't a key of a \`${kind}\`.`);
@@ -278,9 +256,9 @@ const checkKeys = (input: Record<string, unknown>, kind: string): void => {
 /** The kind `input` names, once it is one of the kinds `v` has. */
 const kindOf = (input: Record<string, unknown>): string => {
   const { kind } = input;
-  if (typeof kind !== "string" || !Object.hasOwn(kindKeys, kind)) {
+  if (typeof kind !== "string" || !kindKeys.has(kind)) {
     return refuse(
-      `\`kind\` is one of ${Object.keys(kindKeys).join(", ")}, as \`v\` names them.`
+      `\`kind\` is one of ${[...kindKeys.keys()].join(", ")}, as \`v\` names them.`
     );
   }
   return kind;
@@ -533,7 +511,7 @@ export const compactDescriptorZod: z.ZodType<CompactDescriptor> = z
           ),
       }),
       compactKind(z.literal("id"), {
-        tableName: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u),
+        tableName: z.string().regex(namePattern),
         onDelete: z.literal("cascade").optional(),
       }),
       compactKind(z.literal("object"), {

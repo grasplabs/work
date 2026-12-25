@@ -36,7 +36,7 @@ import {
   stillEditableSql,
 } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { identify } from "./auth/identity.ts";
+import { actingNow, identify } from "./auth/identity.ts";
 import { apps, appVersions } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
 import { routeMember } from "./staff-audit.ts";
@@ -163,7 +163,7 @@ export const setPicture = async (
             isNull(appVersions.picture),
             currentSql(app, version),
             publishedSql(app, version),
-            stillEditableSql(app, by)
+            stillEditableSql(env, app, by)
           )
         )
         .returning({ version: appVersions.version }),
@@ -184,7 +184,7 @@ export const setPicture = async (
   if (changed.length === 0) {
     await forget(env, key);
     // Taken away since it was checked: refused as such.
-    await appKind.editable(env, by, app);
+    await appKind.editable(env, await actingNow(env, by), app);
     if (!(await isPublished(env, app, version))) {
       throw versionErrors.create("version.unpublished");
     }

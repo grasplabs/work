@@ -75,7 +75,6 @@ import {
   closeGap,
   gapAnswerOf,
   gapsWith,
-  openGaps,
   redactGapAnswer,
 } from "./gaps.ts";
 import {
@@ -1469,14 +1468,6 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
     return await withPerson(
       this.#check,
       async (person) => await askAboutGap(this.#env, person, gapId)
-    );
-  }
-
-  async openGaps(): Promise<Gap[]> {
-    return await withPerson(
-      this.#check,
-      async (person) =>
-        await openGaps(this.#env, person, await brainGaps(this.#env, person))
     );
   }
 

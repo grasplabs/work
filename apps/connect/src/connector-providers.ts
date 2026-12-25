@@ -186,7 +186,7 @@ export const storedManifest = (
  * release, a URL-made one's from its version, as connect read it from the
  * code when it added it. Every path reads what a connector is through
  * this, so the two kinds are taken the same way. Only the manifest: a
- * version's code is run for nothing else until GRA-1378 (db/schema.ts
+ * version's code is run for nothing else (db/schema.ts
  * `connectorVersions`). Undefined for any other ID, and for a URL-made one
  * whose manifest this release doesn't read. Every URL-made one has a
  * version.
@@ -910,7 +910,11 @@ export const offAddress = async (
   const rows = await drizzle(db)
     .select({ id: connectors.id, url: connectors.url })
     .from(connectors)
-    .where(inArray(connectors.id, ofRelease));
+    // One list: D1 binds at most 100 to a statement, and the release has
+    // more built-ins than that.
+    .where(
+      sql`${connectors.id} IN (SELECT value FROM json_each(${JSON.stringify(ofRelease)}))`
+    );
   return new Set(rows.filter((row) => !atItsAddress(row)).map(({ id }) => id));
 };
 

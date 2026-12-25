@@ -20,7 +20,6 @@ import {
   platformMistralKey,
   platformElevenLabsKey,
   directoryClient,
-  documentsClient,
   googleConnectClient,
   googleDirectoryClient,
   platformOpenAiKey,
@@ -416,8 +415,6 @@ export const coreProject = (
                 TOKEN_ENCRYPTION_KEY: btoa("test-token-key-of-exactly-32-b!!"),
                 MICROSOFT_DIRECTORY_CLIENT_ID: directoryClient.id,
                 MICROSOFT_DIRECTORY_CLIENT_SECRET: directoryClient.secret,
-                MICROSOFT_DOCUMENTS_CLIENT_ID: documentsClient.id,
-                MICROSOFT_DOCUMENTS_CLIENT_SECRET: documentsClient.secret,
                 // The suites' connectors declare their sign-ins, so their
                 // clients are their entries here: Microsoft 365's, which
                 // Entra there knows, and Google Workspace's, which the
@@ -445,8 +442,8 @@ export const coreProject = (
                 SLACK_BOT_TOKEN: slackApp.botToken,
                 // Grasp's own keys at OpenAI, Anthropic, Mistral and
                 // ElevenLabs for platform features, which the fakes there
-                // take once a test plans for them (OpenAI's transcription
-                // and Mistral's and ElevenLabs's speech answer unplanned).
+                // take once a test plans for them (Mistral's
+                // transcription and ElevenLabs's speech answer unplanned).
                 OPENAI_API_KEY: platformOpenAiKey,
                 ANTHROPIC_API_KEY: platformAnthropicKey,
                 MISTRAL_API_KEY: platformMistralKey,

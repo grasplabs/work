@@ -1,3 +1,4 @@
+import { mailError } from "@grasp-os/mail/sender";
 import { platformMailSender } from "@grasp-os/shared/names";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -132,7 +133,7 @@ describe("Research invitations", () => {
       env.LAB.getByName("research"),
       async (_, { storage }) => {
         const reserve = async (recipient: string, address: string | null) =>
-          await reserveSend(storage, recipient, address, 6);
+          await reserveSend(storage, recipient, address, 12);
         await expect(reserve(email, ip)).resolves.toBe("reserved");
         await expect(reserve(email.toUpperCase(), null)).resolves.toBe(
           "cooldown"
@@ -149,6 +150,54 @@ describe("Research invitations", () => {
         expect(pruneEmailLimits(storage)).toBe(noon + 900_000);
         vi.setSystemTime(noon + 900_000);
         await expect(reserve(email, ip)).resolves.toBe("reserved");
+      }
+    );
+  });
+
+  it("keeps half of the day's emails for staff, however many addresses sign up", async () => {
+    await runInDurableObject(
+      env.LAB.getByName("research"),
+      async (_, { storage }) => {
+        const reserve = async (n: number, address: string | null) =>
+          await reserveSend(storage, `${n}@example.com`, address, 4);
+        const signUps = [
+          await reserve(1, "192.0.2.1"),
+          await reserve(2, "192.0.2.2"),
+          await reserve(3, "192.0.2.3"),
+        ];
+        const staff = [
+          await reserve(4, null),
+          await reserve(5, null),
+          await reserve(6, null),
+        ];
+        expect({ signUps, staff }).toStrictEqual({
+          signUps: ["reserved", "reserved", "limited"],
+          staff: ["reserved", "reserved", "limited"],
+        });
+      }
+    );
+  });
+
+  it("counts every address of one IPv6 network as one", async () => {
+    await runInDurableObject(
+      env.LAB.getByName("research"),
+      async (_, { storage }) => {
+        const attempts: string[] = [];
+        for (const n of [1, 2, 3, 4, 5, 6]) {
+          attempts.push(
+            // oxlint-disable-next-line no-await-in-loop -- in order
+            await reserveSend(
+              storage,
+              `${n}@example.com`,
+              `2001:db8:1:2::${n}`,
+              100
+            )
+          );
+        }
+        expect(attempts).toStrictEqual([
+          ...Array.from({ length: 5 }, () => "reserved"),
+          "limited",
+        ]);
       }
     );
   });
@@ -221,7 +270,13 @@ describe("Research invitations", () => {
       .fn<(message: EmailMessageBuilder) => Promise<EmailSendResult>>()
       .mockResolvedValueOnce({ messageId: "accepted" })
       .mockRejectedValueOnce(new Error("unavailable"))
-      .mockResolvedValueOnce({ messageId: "" });
+      .mockResolvedValueOnce({ messageId: "" })
+      .mockRejectedValueOnce(
+        mailError("E_DELIVERY_FAILED", "The other server didn't answer")
+      )
+      .mockRejectedValueOnce(
+        mailError("E_RATE_LIMIT_EXCEEDED", "Too many mails")
+      );
     const sender = { STAGE: "staging", RESEARCH_MAIL: { send } };
     const mail = {
       email,
@@ -245,14 +300,25 @@ describe("Research invitations", () => {
     expect(send.mock.calls[0]?.[0].text).toMatch(
       /^Open deze link steeds in dezelfde browser: .* mail dan naar info@joingrasp\.com\./mu
     );
-    // A thrown send and an answer naming no message may both have gone out.
+    // A send that failed without a refusal, and an answer naming no message,
+    // may have gone out; a refused one never did.
     expect([
       accepted,
       await sendInvitation(sender, mail),
       await sendInvitation(sender, mail),
+      await sendInvitation(sender, mail),
+      await sendInvitation(sender, mail),
       await sendInvitation({}, mail),
       send.mock.calls.length,
-    ]).toStrictEqual(["sent", "unconfirmed", "unconfirmed", "failed", 3]);
+    ]).toStrictEqual([
+      "sent",
+      "unconfirmed",
+      "unconfirmed",
+      "unconfirmed",
+      "failed",
+      "failed",
+      5,
+    ]);
     // So may one that never answers, and staff stop waiting for it.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     send.mockReturnValueOnce(Promise.withResolvers<EmailSendResult>().promise);

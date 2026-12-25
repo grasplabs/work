@@ -32,7 +32,8 @@ export const rounds: Record<
   Doing,
   { does: readonly ActName[]; least: number; more: number }
 > = {
-  idle: { does: ["wave", "nod", "clasp", "look"], least: 6, more: 9 },
+  // Seldom, and never a wave or a change of colour: several stand on one page.
+  idle: { does: ["look", "nod"], least: 14, more: 16 },
   listening: { does: ["nod"], least: 3, more: 4 },
   thinking: { does: ["think"], least: 0.8, more: 2.4 },
   speaking: { does: ["show", "nod", "show", "shrug"], least: 1.6, more: 2.6 },
