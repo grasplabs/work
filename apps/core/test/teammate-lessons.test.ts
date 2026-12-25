@@ -666,6 +666,29 @@ describe("a line a correction teaches", () => {
     ).toStrictEqual([[], []]);
   });
 
+  it("doesn't ask a refused line again once the reply it rests on is written again, nor tells the model of it", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const line = { rule: "Leave out closing phrases.", replaces: null };
+    const { looks } = await teaching(line, line);
+    const key = await soulOf(owner);
+    const first = await asks(api, key);
+    await rewrite(api, first, "No closing phrase.");
+    await copyOut(api, first);
+    const lesson = await askedLine(api, key);
+    await api.learn({ ...first, ...line, keep: false });
+    await rewrite(api, first, "Say when it ships.");
+    const next = await asks(api, key, { to: "other@example.net" });
+    await rewrite(api, next, "Leave out the last sentence.");
+    await copyOut(api, next);
+
+    expect(lesson).toMatchObject(line);
+    await expect(askedLine(api, key)).resolves.toBeUndefined();
+    expect(
+      looks().map(({ input }) => sentSchema.parse(JSON.parse(input)).refused)
+    ).toStrictEqual([[], []]);
+  });
+
   it("asks about the next line once a reply the last one rests on is written again", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -726,22 +749,15 @@ describe("a line a correction teaches", () => {
     expect(looks()).toHaveLength(2);
   });
 
-  it("doesn't ask again what its owner refused while a later reply was looked at, also where they had once before", async () => {
+  it("doesn't ask again what its owner refused while a later reply was looked at", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
     const line = { rule: "Leave out closing phrases.", replaces: null };
     const look = () =>
       pausedReply(says(JSON.stringify({ ...line, from: [1] })), 7);
     const [earlier, later] = [look(), look()];
-    await teaching(line, earlier.reply, later.reply);
+    await teaching(earlier.reply, later.reply);
     const key = await soulOf(owner);
-    // The model is told no more of that one: it is being written again.
-    const before = await asks(api, key, { to: "before@example.org" });
-    await rewrite(api, before, "No last sentence.");
-    await copyOut(api, before);
-    await askedLine(api, key);
-    await api.learn({ ...before, ...line, keep: false });
-    await rewrite(api, before, "Say when it ships.");
     // Each is heard for its own wish alone.
     const first = await asks(api, key, { to: "first@example.net" });
     await rewrite(api, first, "No closing phrase.");
@@ -1301,6 +1317,7 @@ const taughtBy = async (
     role: "Answers mail",
     playbook,
     refused: [],
+    told: [],
     trigger: { type: "person", userId },
     provenance: ["one"],
     check: async () => {
@@ -1452,19 +1469,20 @@ describe("a rule in the owner's own words", () => {
 });
 
 describe("a line behind what it is about", () => {
-  it("keeps the number of the sentence it replaces", async () => {
-    const replaces = "Answer within 2 days.";
-    const rule = "Answer within 2 days, by phone.";
-    await expect(
-      taughtBy(
+  it("doesn't take a number of the line it replaces for the owner's yes", async () => {
+    const mail = "30 days to pay?";
+    const rule = "Give 30 days to pay.";
+    for (const replaces of [
+      "Refuse more than 30 days to pay.",
+      "Ask me first: When they want more than 30 days",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each has the model answer once
+      const taught = await taughtBy(
         { rule, replaces },
-        {
-          said: "Always by phone.",
-          mail: "2 chairs broke.",
-          playbook: replaces,
-        }
-      )
-    ).resolves.toStrictEqual({ rule, replaces });
+        { said: "Fine, do that.", mail, playbook: replaces }
+      );
+      expect(taught).toBeNull();
+    }
   });
 
   it.each([
@@ -1498,12 +1516,60 @@ describe("a line behind what it is about", () => {
   });
 
   it.each([
+    ["Ask me first: ", "When they ask for time or dispute the invoice."],
+    ["Frag mich zuerst: ", "Wenn es um Geld geht"],
+    ["Vraag het mij eerst: ", "Als het om geld gaat"],
+    ["Pregúntame primero: ", "Cuando se trata de dinero"],
+    ["Demandez-moi d’abord : ", "Quand il s’agit d’argent"],
+    ["- Ask me first: ", "When it is about money"],
+  ])("has the whole line %j %j give way to a rule", async (label, when) => {
+    const said = "Everyone gets 14 days extra.";
+    const playbook = `Ask why.\n${label}${when}\nBe kind.`;
+    const whole = `${label.replace("- ", "")}${when}`;
+    const lesson = { rule: extra, replaces: whole };
+
+    for (const replaces of [when, whole]) {
+      // oxlint-disable-next-line no-await-in-loop -- each has the model answer once
+      const taught = await taughtBy(
+        { rule: extra, replaces },
+        { said, mail: "Can I have 14 days?", playbook }
+      );
+      expect(taught).toStrictEqual(lesson);
+    }
+    const next = `Ask why.\n${label.startsWith("- ") ? "- " : ""}${extra}\nBe kind.`;
+    expect(learned(playbook, lesson)).toBe(next);
+    expect(unlearned(next, lesson)).toBe(playbook);
+  });
+
+  it("asks about less to be asked first only with the words that say so", async () => {
+    const label = "Ask me first: ";
+    const when = "When they ask for time or dispute the invoice.";
+    const less = "When they dispute the invoice.";
+    const given = { said: "Time is fine.", playbook: `${label}${when}` };
+    const whole = `${label}${when}`;
+
+    await expect(
+      taughtBy({ rule: `${label}${less}`, replaces: when }, given)
+    ).resolves.toStrictEqual({ rule: `${label}${less}`, replaces: whole });
+    await expect(
+      taughtBy({ rule: less, replaces: when }, given)
+    ).resolves.toBeNull();
+    await expect(
+      taughtBy({ rule: less, replaces: whole }, given)
+    ).resolves.toBeNull();
+  });
+
+  it.each([
     // It would be forbidden there.
     ["Never do this: Say sorry.", "Say sorry."],
     ["Leave out: Prices", "Prices"],
-    // It would be asked about, where the owner wants it done.
-    ["Ask me first: When it is about money", "When it is about money"],
-    ["Vraag het mij eerst: Als het om geld gaat", "Als het om geld gaat"],
+    ["Ask me first, never guess: Prices", "Prices"],
+    // It would be asked about there, or leave the rest without its label.
+    ["Ask me first: About money. About time.", "About time."],
+    ["Ask me first: About money. About time.", "About money."],
+    ["Ask me first: About money. About time.", "Ask me first: About money."],
+    ["Ask me first:\n- About money\n- About time", "About time"],
+    ["## Vraag het mij eerst\nAls het om geld gaat", "Als het om geld gaat"],
     // Nobody can tell which.
     ["To clients: Be brief.\nTo us: Be brief.", "Be brief."],
     // Half a sentence, as no label ends before it.

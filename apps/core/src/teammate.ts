@@ -826,7 +826,8 @@ export class Teammate extends CoreObject {
       corrected,
       role: row.role,
       playbook: book.body,
-      refused: refused.map(({ rule }) => rule),
+      refused: no.map(({ rule }) => rule),
+      told: refused.map(({ rule }) => rule),
       trigger: actor(row),
       provenance: [key.teammateId, id],
       check: async (from) => {
