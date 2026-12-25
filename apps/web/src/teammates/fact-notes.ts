@@ -20,19 +20,17 @@ export const useFactNotes = (
   const notes: string[] = [];
   if (nowhere.length > 0) {
     const items = firstFew(nowhere);
-    notes.push(
-      t`Not in anything ${name} was given: ${items}. Check it before you use it.`
-    );
+    notes.push(t`${name} couldn’t find this anywhere: ${items}. Is it right?`);
   }
   if (outsider.length > 0) {
     const items = firstFew(outsider);
     notes.push(
-      t`Only someone outside your company says this: ${items}. Check it before you use it.`
+      t`Only someone outside your company says this: ${items}. Is it right?`
     );
   }
   for (const sentence of shownFor("done")) {
     notes.push(
-      t`It says “${sentence}”. ${name} only writes, so make sure that really happened.`
+      t`It says “${sentence}”. ${name} only writes, so did that really happen?`
     );
   }
   return notes;
@@ -42,7 +40,7 @@ export const useFactNotes = (
 export const useDoubts = (): Record<"conflict" | "lookup", string> => {
   const { t } = useLingui();
   return {
-    conflict: t`Two sources disagree. Check which one is right.`,
-    lookup: t`This couldn’t be looked up in your apps. Check the facts yourself.`,
+    conflict: t`Two sources disagree. Which one is right?`,
+    lookup: t`This couldn’t be looked up in your apps. Are the facts right?`,
   };
 };

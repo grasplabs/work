@@ -141,7 +141,9 @@ export const OpenQuestions = ({
           <FieldLabel>{alone(question)}</FieldLabel>
           {rulesOn(sources, question).map((words) => (
             <FieldDescription key={words}>
-              <Trans>Your company has this about it: “{words}”</Trans>
+              <Trans>
+                {name} found this about it: “{words}”
+              </Trans>
             </FieldDescription>
           ))}
           <Input

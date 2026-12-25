@@ -1187,10 +1187,10 @@ describe("Home's mail", () => {
       );
       // The desk's own words; none of what isn't in the text any more.
       expect(staged().textContent).toContain(
-        "Not in anything Ada was given: 9 March. Check it before you use it."
+        "Ada couldn’t find this anywhere: 9 March. Is it right?"
       );
       expect(staged().textContent).toContain(
-        "This couldn’t be looked up in your apps. Check the facts yourself."
+        "This couldn’t be looked up in your apps. Are the facts right?"
       );
       // Another day, though the old one's letters are in it.
       await write("Hi Lena, we come on 19 March.");
@@ -1274,7 +1274,7 @@ describe("Home's mail", () => {
       });
 
       const checks = [
-        "Not in anything Ada was given: 1.200,00 € and 9 March.",
+        "Ada couldn’t find this anywhere: 1.200,00 € and 9 March.",
         "It says “We have called the bank.”",
         "Only someone outside your company says this: NL91 ABNA 0417 1643 00 and https://pay.example/now.",
       ];
