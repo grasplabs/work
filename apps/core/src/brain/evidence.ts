@@ -388,6 +388,21 @@ const holds = (whole: Candidate, part: Candidate): boolean =>
   versionOf(whole.source) === versionOf(part.source) &&
   whole.excerpt.includes(part.excerpt);
 
+/** Whether one of `pins` is a memory from the passage's own source that says it word for word. */
+const isRemembered = async (
+  passage: PassageRequest & { excerpt: string },
+  pins: readonly Candidate[]
+): Promise<boolean> => {
+  const digest = await sha256Hex(passage.excerpt);
+  return pins.some(
+    (pin) =>
+      pin.kind === "memory" &&
+      pin.source !== null &&
+      pin.digest === digest &&
+      versionOf(pin.source) === versionOf(passage.source)
+  );
+};
+
 /** Most tokens of what the first search finds, and of all the others together. */
 const searchTokens = 4000;
 
@@ -430,9 +445,20 @@ const candidatesOf = async (
     ).values(),
   ];
   // A search with less room quotes a passage that another gave whole.
-  const kept = pins.filter(
+  const whole = pins.filter(
     (pin) => !pins.some((other) => other !== pin && holds(other, pin))
   );
+  // Nor does a later search add the text of a fact that is there as a memory.
+  const first = new Set(found[0]?.candidates.map((pin) => JSON.stringify(pin)));
+  const repeated = await Promise.all(
+    whole.map(
+      async (pin) =>
+        "excerpt" in pin &&
+        !first.has(JSON.stringify(pin)) &&
+        (await isRemembered(pin, whole))
+    )
+  );
+  const kept = whole.filter((_, at) => repeated[at] !== true);
   try {
     await brain(env).noteRecallOutcome({
       empty: kept.length === 0,
