@@ -702,7 +702,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       conversationAt(first, "processing", 90),
     ]);
     await close(link, pass);
-    await store.countHeard(who, "interviews", 1);
+    await store.countVoice(who, "interviews", 1);
     // The next one at once: the first, still processing, is over and holds the interview no more.
     const readsBefore = await conversationsRead();
     await plan(platformElevenLabsKey, [
@@ -885,7 +885,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       { ...held, hold: "next", over: [kept] },
       at(1)
     );
-    await store.countHeard(who, "interviews", 1, at(2));
+    await store.countVoice(who, "interviews", 1, at(2));
     const closing = await store.reserveListening(
       who,
       { ...held, hold: "closing", over: [kept, "next"] },
@@ -896,7 +896,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       store.settleListening(who, kept, 60),
     ]);
     const settled = await store.voiceSaid(who, at(4));
-    await store.countHeard(who, "interviews", room - settled + 1, at(5));
+    await store.countVoice(who, "interviews", room - settled + 1, at(5));
     const spent = await store.reserveListening(
       who,
       { ...held, hold: "spent", over: ["next"] },
@@ -1155,7 +1155,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     const { link, person } = await openedFor();
     const store = onboardingStore(env);
     const who = `link:${person}:heard`;
-    await store.countHeard(who, "interviews", room - longest + 1);
+    await store.countVoice(who, "interviews", room - longest + 1);
     const before = await tokensAsked();
     const spent = await outcome(join(link));
     const after = await tokensAsked();

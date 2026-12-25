@@ -142,8 +142,6 @@ const styles = stylex.create({
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
   },
-  centred: { alignSelf: "center" },
-  lineFlex: { flexBasis: 0, flexGrow: 1, minWidth: 0 },
   block: { display: "block" },
   // Attendees pill trigger: neutral tinted pill showing names + "+N" only.
   peopleButton: {

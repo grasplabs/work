@@ -43,8 +43,10 @@ import type { Proposer } from "./onboarding/proposals.ts";
 import { drawingText } from "./onboarding/routine.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { StandingDrawing } from "./onboarding/store.ts";
-import { companyAdmin, workflowFeedback } from "./opportunity-feedback.ts";
+import { workflowFeedback } from "./opportunity-feedback.ts";
+import { companyAdmin } from "./organization-admin.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
+import { promptJsonOf } from "./prompt-text.ts";
 import { withClassesOff } from "./tool-classes.ts";
 
 // Opportunities (GRA-1750): the Brain notices a team's routines (GRA-1749),
@@ -343,7 +345,7 @@ const propose = async (
     work: { platform: "opportunities" },
     effort: "medium",
     system: proposeSystem,
-    input: `<data>\n${JSON.stringify({ routine: text, apps: listed })}\n</data>`,
+    input: `<data>\n${promptJsonOf({ routine: text, apps: listed })}\n</data>`,
     schema: answerSchema,
   });
   const held = heldOf(
