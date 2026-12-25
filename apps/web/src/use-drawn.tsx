@@ -28,8 +28,8 @@ export const useDrawn = (
       return undefined;
     }
     const watcher = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting === true) {
+      (entries) => {
+        if (entries.some(({ isIntersecting }) => isIntersecting)) {
           setDrawn((count) => count + step);
         }
       },

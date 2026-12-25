@@ -478,7 +478,8 @@ const scrolledByHand = () => {
       readonly #near: () => void;
       constructor(heard: (entries: { isIntersecting: boolean }[]) => void) {
         this.#near = () => {
-          heard([{ isIntersecting: true }]);
+          // Away and then near in one go, as a busy page hears of them.
+          heard([{ isIntersecting: false }, { isIntersecting: true }]);
         };
       }
       observe(): void {
