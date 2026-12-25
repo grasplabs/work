@@ -16,7 +16,8 @@ import { resultLimits } from "./code-mode.ts";
 // anywhere but in the chat, as the calls themselves: what withholds or
 // erases an answer takes them with it.
 
-const jsonSchemaOf = (schema: z.ZodType) => {
+/** `schema` as a tool's parameters: what the model is told is what core checks. */
+export const jsonSchemaOf = (schema: z.ZodType) => {
   const { $schema: _dialect, ...json } = z.toJSONSchema(schema);
   return json;
 };
@@ -29,7 +30,11 @@ const documentParameters = lazy(() =>
 );
 
 /** What `args` hold by `schema`, or why not, told to the model. */
-const taken = <T>(name: string, schema: z.ZodType<T>, args: unknown): T => {
+export const taken = <T>(
+  name: string,
+  schema: z.ZodType<T>,
+  args: unknown
+): T => {
   const parsed = schema.safeParse(args);
   if (!parsed.success) {
     throw new Error(

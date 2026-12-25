@@ -359,6 +359,56 @@ describe("model gateway", { timeout: 30_000 }, () => {
     expect(maxOfNone).toStrictEqual(await sentAt(mistral));
   });
 
+  it("asks for careful work at the level each model does best, and records that level", async () => {
+    const sonnet = "anthropic/claude-sonnet-5-5";
+    const sonnetElsewhere = "openrouter/anthropic/claude-sonnet-5.5";
+    for (const [model, effort] of [
+      [sonnet, "high"],
+      [sonnetElsewhere, "high"],
+      [sol, "medium"],
+      [mistralSmall, "medium"],
+      [mistral, undefined],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one model at a time
+      const careful = await sentAt(model, "careful");
+      // oxlint-disable-next-line no-await-in-loop -- one model at a time
+      expect(careful).toStrictEqual(await sentAt(model, effort));
+    }
+    const trigger = newPerson();
+    const { provider, providerEnv } = await withProvider(
+      [{ status: 401, errorType: "authentication_error" }, answer("Two")],
+      { models: [sonnet, sol] }
+    );
+    const result = await models(providerEnv).call({
+      model: sonnet,
+      input: "Take care.",
+      effort: "careful",
+      purpose: "chat.turn",
+      trigger,
+      work: work(),
+    });
+    expect({
+      model: result.model,
+      requests: provider.requests.length,
+      fallback: provider.requests[1]?.body,
+    }).toMatchObject({
+      model: sol,
+      requests: 2,
+      fallback: { reasoning: { effort: "medium" } },
+    });
+    const events = await auditedFor(trigger.userId, 3);
+    expect(
+      Object.fromEntries(
+        events
+          .filter(({ action }) => action === "model.call")
+          .map(({ model, detail }) => [model?.model, detail.effort])
+      )
+    ).toStrictEqual({
+      "claude-sonnet-5-5": "high",
+      "gpt-5.6-sol": "medium",
+    });
+  });
+
   it("records in the audit log the effort each request asked its model for", async () => {
     const trigger = newPerson();
     const { providerEnv } = await withProvider(
@@ -406,6 +456,48 @@ describe("model gateway", { timeout: 30_000 }, () => {
     });
 
     expect(result.output).toStrictEqual({ vendor: "Acme", total: 42.5 });
+  });
+
+  it.each([
+    'It is 40 and "tax" of 2.\n{ "total": 42 }',
+    'With tax:\n```json\n{ "total": 42 }\n```',
+  ])("takes the JSON after words, asking once: %s", async (text) => {
+    const { provider, providerEnv } = await withProvider([answer(text)]);
+
+    const { output } = await models(providerEnv).call({
+      model: mistral,
+      input: "What's the total?",
+      schema: z.object({ total: z.number() }),
+      purpose: "workflow.step",
+      trigger: newPerson(),
+      work: work(),
+    });
+
+    expect({ output, asked: provider.requests.length }).toStrictEqual({
+      output: { total: 42 },
+      asked: 1,
+    });
+  });
+
+  it("asks again rather than take a piece of JSON cut short", async () => {
+    const { provider, providerEnv } = await withProvider([
+      answer('Both:\n{ "items": [{ "name": "one" },\n{ "name": "two" }'),
+      answer('{ "total": 2 }'),
+    ]);
+
+    const { output } = await models(providerEnv).call({
+      model: mistral,
+      input: "What's the total?",
+      schema: z.object({ total: z.number().optional() }),
+      purpose: "workflow.step",
+      trigger: newPerson(),
+      work: work(),
+    });
+
+    expect({ output, asked: provider.requests.length }).toStrictEqual({
+      output: { total: 2 },
+      asked: 2,
+    });
   });
 
   it("asks once more when the answer doesn't match the schema", async () => {

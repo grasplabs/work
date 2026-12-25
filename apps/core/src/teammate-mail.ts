@@ -1,17 +1,22 @@
 import { teammateMailPrefix } from "@grasp-os/shared/connect";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
+import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { Card, Mailbox, Slot } from "@grasp-os/shared/teammates";
+import { cleanTeammateText } from "@grasp-os/shared/teammates";
+import type { Mailbox, Slot } from "@grasp-os/shared/teammates";
 
 import { signedHomeCall } from "./bindings.ts";
 import {
   homeAuthority,
   homeCall,
   homeReachOf,
+  mailboxSignature,
   sendActionOf,
+  signed,
 } from "./home-calls.ts";
 import { refuse } from "./teammate-access.ts";
-import type { Receipt } from "./teammate-delivery.ts";
+import type { Outcome, Receipt } from "./teammate-delivery.ts";
 
 /** A new message: Home's own action for Outlook only answers one. */
 const mailAction = (mailbox: Pick<Mailbox, "provider">) =>
@@ -33,7 +38,39 @@ const ownMailboxesOf = async (env: Env, person: Identity) => {
 };
 
 /**
- * The mailboxes `person` may send a teammate's reply from. None where they
+ * `mailbox` with the signature its mail goes out with. One that can't be read
+ * now is left out, as it is then from what its reviewer reads as well.
+ */
+const withSignature = async (
+  env: Env,
+  personId: string,
+  mailbox: Mailbox
+): Promise<Mailbox> => {
+  const signature = cleanTeammateText(
+    (await mailboxSignature(env, personId, mailbox).catch((error: unknown) => {
+      log.warn("teammate.signature_unread", errorFields(error));
+      return null;
+    })) ?? ""
+  );
+  return signature === "" ? mailbox : { ...mailbox, signature };
+};
+
+/** Whether `shown`, which a page put under the reply, is the signature its mailbox has now. */
+export const signatureStands = async (
+  env: Env,
+  personId: string,
+  { signature: shown, ...mailbox }: Mailbox
+): Promise<boolean> => {
+  if (shown === undefined) {
+    return true;
+  }
+  const { signature } = await withSignature(env, personId, mailbox);
+  return signature === shown;
+};
+
+/**
+ * The mailboxes `person` may send a teammate's reply from, each with its
+ * signature. None where they
  * have none; where they have, but none may send, their company hasn't turned
  * that on, and it says so.
  */
@@ -45,33 +82,32 @@ export const mailboxesOf = async (
   if (own.length > 0 && !own.some(({ sends }) => sends)) {
     throw homePreferencesErrors.create("home.sending_off");
   }
-  return own.flatMap(({ mailbox, sends }) => (sends ? [mailbox] : []));
-};
-
-/** The mailbox `person` chose, if they may still send from it. */
-export const mailboxOf = async (
-  env: Env,
-  person: Identity,
-  { connectionId, from }: Pick<Mailbox, "connectionId" | "from">
-): Promise<Mailbox> => {
-  const own = await ownMailboxesOf(env, person);
-  return (
-    own.find(
-      ({ mailbox, sends }) =>
-        sends && mailbox.connectionId === connectionId && mailbox.from === from
-    )?.mailbox ?? refuse("mailbox_unavailable")
+  return await Promise.all(
+    own.flatMap(({ mailbox, sends }) =>
+      sends ? [withSignature(env, person.userId, mailbox)] : []
+    )
   );
 };
 
-/** The message a card's reply is, as its reviewer reads it. */
-export const messageOf = ({
-  subject,
-  body,
-  block,
-}: Pick<Card, "subject" | "body" | "block">) => ({
-  subject,
-  text: [body, block].filter(Boolean).join("\n\n"),
-});
+/**
+ * The mailbox `person` chose, if they may still send from it, with the
+ * signature they read under the reply: never one that changed since.
+ */
+export const mailboxOf = async (
+  env: Env,
+  person: Identity,
+  { connectionId, from, signature }: Omit<Mailbox, "provider">
+): Promise<Mailbox> => {
+  const own = await ownMailboxesOf(env, person);
+  const { mailbox } =
+    own.find(
+      (each) =>
+        each.sends &&
+        each.mailbox.connectionId === connectionId &&
+        each.mailbox.from === from
+    ) ?? refuse("mailbox_unavailable");
+  return signature === undefined ? mailbox : { ...mailbox, signature };
+};
 
 /**
  * Of the times a reply offered, those `text` may still name: any figure in
@@ -124,7 +160,8 @@ export const sendMail = async (
     beforeSend: () => Promise<void>;
   }
 ) => {
-  const { from, connectionId, provider } = mailbox;
+  const { from, connectionId, provider, signature = null } = mailbox;
+  const body = signed(text, signature);
   await homeCall(env, {
     personId,
     connectionId,
@@ -133,12 +170,12 @@ export const sendMail = async (
     beforeSend,
     input:
       provider === "google"
-        ? { userId: from, to: [to], subject, body: text }
+        ? { userId: from, to: [to], subject, body }
         : {
             mailbox: from,
             message: {
               subject,
-              body: { contentType: "text", content: text },
+              body: { contentType: "text", content: body },
               toRecipients: [{ emailAddress: { address: to } }],
             },
           },
@@ -146,24 +183,39 @@ export const sendMail = async (
 };
 
 /**
- * Whether connect kept a refusal of the very send `receipt` names. One that
- * is missing, expired or still under way is never evidence of a refusal.
+ * What connect kept of the very send `receipt` names; undefined while it is
+ * still under way or connect can't be asked. Only its own record says that
+ * it was sent, or refused: one that is missing or expired says neither.
  */
-export const wasRefused = async (
+export const outcomeOf = async (
   env: Env,
   personId: string | null,
   receipt: Receipt | null
-): Promise<boolean> => {
+): Promise<Outcome | undefined> => {
   if (personId === null || receipt === null) {
-    return false;
+    return { state: "unknown" };
   }
   const { connectionId, press: idempotencyKey } = receipt;
   const call = { connectionId, action: mailAction(receipt), idempotencyKey };
-  const { capability } = await signedHomeCall(
-    env,
-    { authority: homeAuthority(personId), connectionId, press: true },
-    call
-  );
-  const result = await env.CONNECT.heldOutcome({ ...call, capability });
-  return result.state === "failed" && result.reason === "connect.action_failed";
+  try {
+    const { capability } = await signedHomeCall(
+      env,
+      { authority: homeAuthority(personId), connectionId, press: true },
+      call
+    );
+    const result = await env.CONNECT.heldOutcome({ ...call, capability });
+    if (result.state === "sending") {
+      return undefined;
+    }
+    if (result.state === "done") {
+      return { state: "sent" };
+    }
+    return result.state === "failed" &&
+      result.reason === "connect.action_failed"
+      ? { state: "refused", code: "teammate.send_refused" }
+      : { state: "unknown" };
+  } catch (error) {
+    log.warn("teammate.send_unread", errorFields(error));
+    return isExpectedError(error) ? { state: "unknown" } : undefined;
+  }
 };

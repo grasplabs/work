@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { z } from "zod";
 
-import { parseJsonc } from "./wrangler-config-rules.ts";
+import { parseJsonc } from "./jsonc.ts";
 
 /** One migration file, as the D1 service applies it (its `D1Migration`). */
 export interface D1Migration {
