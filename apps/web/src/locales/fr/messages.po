@@ -33947,6 +33947,10 @@ msgstr "Écriture de {file}"
 msgid "Writing a code step"
 msgstr "Écrit une étape de code"
 
+#: src/chat/thread.tsx
+msgid "Writing a draft"
+msgstr "Rédaction d'un brouillon"
+
 #: src/frame/ui-words.tsx
 msgid "Writing it down"
 msgstr "Transcription en cours"
@@ -33976,6 +33980,10 @@ msgstr "Écrit dans un document"
 #: src/chat/thread.tsx
 msgid "Wrote {file}"
 msgstr "{file} écrit"
+
+#: src/chat/thread.tsx
+msgid "Wrote a draft"
+msgstr "Rédigé un brouillon"
 
 #: src/activity/audit-words.ts
 msgid "Wrote what a workflow keeps between its runs"

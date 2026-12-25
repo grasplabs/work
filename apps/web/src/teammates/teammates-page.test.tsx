@@ -3787,6 +3787,34 @@ describe("teammates", () => {
     expect(playbookLimits).toStrictEqual([1]);
   });
 
+  it("omits the address on unaddressed colleague requests in overview and work", async () => {
+    const core = fakeCore();
+    core.teammates.requests = async () =>
+      await Promise.resolve(
+        listOf([{ ...requestOf(finn, 1), to: null, subject: "No address yet" }])
+      );
+    const { go } = await open(core, "");
+    await until(() => {
+      expect(pageText()).toContain("No address yet");
+    });
+    expect(pageText()).not.toContain("to null");
+    expect(pageText()).not.toContain("Finn, to");
+
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    await go(`?item=${finn.teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("No address yet");
+    });
+    expect(pageText()).not.toContain("to null");
+    expect(pageText()).not.toContain("Finn, to");
+  });
+
   it("lists under Apps only active, offered connections reachable by this person", async () => {
     const core = fakeCore();
     await open(core, `?item=${teammateId}`, undefined, {

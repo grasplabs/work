@@ -369,6 +369,7 @@ const toolKinds: Readonly<Record<LineToolName, StepKind>> = {
   askSoul: "tool",
   teammateDesk: "read",
   teammateDraft: "read",
+  teammateWrite: "write",
   listRoutines: "read",
   answerBefore: "read",
   proposeRoutine: "write",
@@ -530,6 +531,8 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       done ? t`Checked drafts` : t`Checking drafts`,
     teammateDraft: (_input, done) =>
       done ? t`Read a draft` : t`Reading a draft`,
+    teammateWrite: (_input, done) =>
+      done ? t`Wrote a draft` : t`Writing a draft`,
     listRoutines: (_input, done) =>
       done ? t`Checked routines` : t`Checking routines`,
     answerBefore: (_input, done) =>
