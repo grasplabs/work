@@ -114,6 +114,49 @@ describe("the first playbook of a Soul made from a few answers", () => {
     );
   });
 
+  it("opens its first chat with what its person has connected, and writes no reply by that", async () => {
+    const { api, userId } = await signedInApi(idp, "user");
+    const other = await signedInApi(idp, "user");
+    await appConnection([], [], { name: "Repair desk", owner: userId });
+    await appConnection([], [], { name: "Not theirs", owner: other.userId });
+    const start =
+      "## First chat\nI write your answers about repairs.\n- Which repairs wait for an answer?\n- Write that a bike is ready";
+    const book = `${whole()}\n${start}`;
+    const provider = await answeringProvider((requests) =>
+      JSON.stringify(requests.at(-1)).includes("You set up a new Soul")
+        ? writes(book)
+        : answerFor("Please send us a photo.")
+    );
+
+    const made = await api.teammates.create(asked());
+    const key = { teammateId: made.teammateId, generation: made.generation };
+    const { draftId } = await api.teammates.assign({
+      ...work,
+      ...key,
+      task: "Can you mend my wheel?",
+      key: crypto.randomUUID(),
+    });
+    if (draftId === null) {
+      throw new Error("Missing draft");
+    }
+    await reviewed(api.teammates, { ...key, draftId });
+
+    const [writer = "", ...replies] = provider.requests.map((request) =>
+      sentText([request])
+    );
+    expect(writer).toContain("Repair desk");
+    expect(writer).not.toContain("Not theirs");
+    await expect(playbookOf(api.teammates, made)).resolves.toStrictEqual([
+      { version: 1, body: book },
+    ]);
+    const written = replies.join("\n");
+    expect(
+      ["Always ask for a photo", "First chat", "Which repairs wait"].filter(
+        (words) => written.includes(words)
+      )
+    ).toStrictEqual(["Always ask for a photo"]);
+  });
+
   it("is asked for in the person's language where they took a ready-made Soul, and else in the one they typed", async () => {
     const { api } = await signedInApi(idp, "user");
     const book = whole();

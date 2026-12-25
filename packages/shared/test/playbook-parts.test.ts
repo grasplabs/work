@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   playbookFilledIn,
+  playbookFirstChat,
   playbookParts,
   playbookRead,
   playbookRequests,
@@ -87,6 +88,7 @@ describe("A playbook in parts", () => {
     ).toStrictEqual({
       rules: "Be kind.\n## Prices\nIn euro.",
       notes: "- Who buys from us: shops\n- What we sell:",
+      start: "",
       skills: [
         { when: "late", how: "Say so.\n### Lost\nSend another." },
         { when: "asked", how: "" },
@@ -120,6 +122,55 @@ describe("A playbook in parts", () => {
       empty: { rules: "", guides: "", ...rest },
       kept: [plain, plain],
     });
+  });
+
+  it("keeps its first chat out of what a reply is written by, and what stands below it in", () => {
+    const text =
+      "Be kind.\n## Use when late\nSay so.\n## Good to know\n- Who buys: shops\n\n## First chat\nI write your reminders.\n- Who didn't pay yet?\n- Write a reminder\n\nNever offer a discount.";
+    const { start, notes } = playbookRead(text);
+    expect({
+      parts: playbookParts(text),
+      filled: playbookFilledIn(text),
+      shared: playbookToShare(text),
+      start,
+      notes,
+      opens: playbookFirstChat(text),
+    }).toStrictEqual({
+      parts: {
+        rules: "Be kind.\nNever offer a discount.",
+        guides: "Be kind.\n## Use when late\nSay so.\nNever offer a discount.",
+        notes: true,
+        skills: true,
+      },
+      filled:
+        "Be kind.\n## Use when late\nSay so.\n## Good to know\n- Who buys: shops\n\nNever offer a discount.",
+      shared: text.replace(" shops", ""),
+      start:
+        "I write your reminders.\n- Who didn't pay yet?\n- Write a reminder",
+      notes: "- Who buys: shops",
+      opens: {
+        says: "I write your reminders.",
+        asks: ["Who didn't pay yet?", "Write a reminder"],
+      },
+    });
+  });
+
+  it.each([
+    ["no such part", "I write.\n- Who paid?\n- Write one"],
+    ["nothing under it", "## First chat"],
+    ["no sentence", "## First chat\n- Who paid?\n- Write one"],
+    ["one ask", "## First chat\nI write.\n- Who paid?"],
+    [
+      "an ask of nine words",
+      "## First chat\nI write.\n- Who paid?\n- one two three four five six seven eight nine",
+    ],
+    ["marks in it", "## First chat\n**I write.**\n- Who paid?\n- Write one"],
+    [
+      "a heading in its notes",
+      "## Good to know\n### First chat\nI write.\n- Who paid?\n- Write one",
+    ],
+  ])("opens no first chat with %s", (_, text) => {
+    expect(playbookFirstChat(text)).toBeUndefined();
   });
 
   it("names the requests its skills are for, each once, and none where it has no skills", () => {

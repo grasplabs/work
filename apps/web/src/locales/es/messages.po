@@ -11888,6 +11888,10 @@ msgstr "Finaliza la ejecución"
 msgid "First attachment"
 msgstr "Primer archivo adjunto"
 
+#: src/teammates/soul-page.tsx
+msgid "First chat"
+msgstr "Primer chat"
+
 #: src/brain/interviews.tsx
 msgid "First day"
 msgstr "Primer día"

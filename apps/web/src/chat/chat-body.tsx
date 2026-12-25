@@ -751,11 +751,14 @@ const useSoulAsking = (
 /** What somebody can begin with who doesn't know what to say to `soul` yet: a press says it. */
 const Openers = ({
   soul,
+  asks,
   requests,
   mail,
   chat: { ask, composer },
 }: {
   soul: Soul;
+  /** What its playbook offers itself, as it stands there. */
+  asks: readonly string[] | undefined;
   /** What it knows best, from its own playbook; none where that names nothing. */
   requests: readonly string[];
   /** Whether it can show its work on the person's own mail. */
@@ -775,7 +778,8 @@ const Openers = ({
     t`Do something for me every day`,
   ];
   const offers =
-    requests.length === 0
+    asks ??
+    (requests.length === 0
       ? usual
       : [
           ...(mail === true
@@ -784,7 +788,7 @@ const Openers = ({
               ]
             : []),
           ...requests.map((each) => askAbout(each, i18n.locale)),
-        ].slice(0, 2);
+        ].slice(0, 2));
   const off = composer.busy || lacksModel(composer.model);
   return (
     <fieldset {...stylex.props(styles.openers)}>
@@ -814,6 +818,7 @@ const SoulOpening = ({ soul, chat }: { soul: Soul; chat: GlobalChat }) => {
       <Hello job={start.job} soul={soul} />
       {canBeAsked(soul) ? (
         <Openers
+          asks={start.asks}
           chat={chat}
           mail={start.mail}
           requests={start.requests}
