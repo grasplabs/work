@@ -3,6 +3,7 @@ import { toBase64 } from "@grasp-os/shared/encoding";
 import { isRoutingHeader } from "@grasp-os/shared/request-headers";
 import { z } from "zod";
 
+import { namePattern } from "../common/declaration.ts";
 import { hostPattern, hostTemplateOf } from "./hosts.ts";
 
 // How a person signs in to an app that isn't one of the suites whose
@@ -810,7 +811,7 @@ const apiKeySignInSchema = z
   );
 
 /** A login field's name, as its placeholder (`{name}`) names it too. */
-const fieldNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);
+const fieldNameSchema = z.string().regex(namePattern);
 
 /** The field `value` stands for, when it is a placeholder (`{name}`). */
 export const loginPlaceholderOf = (value: unknown): string | undefined =>

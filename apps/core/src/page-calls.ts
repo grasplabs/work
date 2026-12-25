@@ -122,9 +122,8 @@ import { routeMember } from "./staff-audit.ts";
 //   checked on a timer, frames or not, so a silent action is checked too;
 //   a refusal ends the relay with it and cancels the invocation at once.
 // - Progress reaches someone the run itself closes the App to: a guest
-//   once it gains a source, code core didn't serve once what it reads
-//   makes the App's data sensitive again. Their frames are each checked
-//   before they go (`relay`).
+//   once it gains a source. Their frames are each checked before they go
+//   (`relay`).
 // - Access narrowed since the stream started reaches what it computed:
 //   the relay refuses once the person's role or teams differ from those
 //   it started under (`function.access_changed`), and so does the
@@ -718,14 +717,11 @@ const relay = (
   };
   // Whether what the run does itself can close its output to this caller,
   // so each frame is checked before it goes: a guest's, once the App gains
-  // a source as it runs (GRA-2235, app-access.ts); code core didn't serve
-  // (no mark), once what the run reads makes the App's data sensitive
-  // again (data-policy.ts `reachWidened`). A page core marked gets the
-  // App's data whatever its classification, and what closes it to a
+  // a source as it runs (GRA-2235, app-access.ts). What closes it to a
   // member (their session, their role, a release revoked) no run does:
   // the timer and the result's own check hold it, with no reads of the
   // database for each frame of a chatty stream.
-  const checkedEachFrame = call.person.guest === true || call.run === undefined;
+  const checkedEachFrame = call.person.guest === true;
   const finish = async (): Promise<void> => {
     done = true;
     clearTimeout(timer);

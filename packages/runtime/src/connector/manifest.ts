@@ -1174,8 +1174,8 @@ const manifestShape = z
     // What the manifest can tell is refused here, whatever made it; that a
     // connector is the release's is connect's to say, which reads a sync
     // of Brain items only of the release's own connectors
-    // (declared-events.ts `declaredSyncOf`). Connector code a client
-    // writes (GRA-1378) must be refused one before any of it is loaded.
+    // (declared-events.ts `declaredSyncOf`). A client's connector may
+    // declare no events at all (client-connectors.ts `rulesBroken`).
     "Only a release's connector carries Brain items, never one made from a URL"
   )
   .refine(
@@ -1689,9 +1689,9 @@ export const recordlessConnectors = (
  * suites: a release without a suite's connector holds none of its
  * connections' provider to compare with, so this can't refuse an MCP
  * connector taking that name there. No rule without a list of vendors'
- * names closes that, so it stays a release check: connector code an
- * organization writes (GRA-1378) must be held to these checks against the
- * release it runs beside before any of it is loaded.
+ * names closes that, so it stays a release check. A client's connector is
+ * named, and provided, by its own ID alone (connect's client-connectors.ts
+ * `rulesBroken`), so it takes no other's name.
  */
 export const shadowingConnectors = (
   manifests: readonly ConnectorManifest[]
