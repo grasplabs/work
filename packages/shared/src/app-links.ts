@@ -16,7 +16,6 @@ export const linkErrors = defineErrorFamily({
   "link.asking_paused":
     "Another link is waiting for your answer, or you just turned one down. Try again in a moment.",
   "link.unavailable": "Links can't be opened here.",
-  "link.confirmation_required": "Confirm the link to open it.",
 });
 
 /** An alias of a links resource, as an App declares it. */
@@ -36,15 +35,10 @@ export const frameLinkSchema = z.strictObject({
   url: linkUrlSchema,
 });
 
-/** How the person asked for a link the page opens (`PagesApi.openLink`). */
-export const linkIntentSchema = z.enum(["activation", "confirmation"]);
-
-/** What core decided of a link: the URL to open, its origin, the dialog. */
+/** What core decided of a link: the URL to open, and its origin. */
 export interface LinkDecision {
   /** The URL as core parsed it: the one to open. */
   readonly url: string;
   /** Its origin, in ASCII: what the confirmation names. */
   readonly origin: string;
-  /** Whether the person must confirm it, whatever they clicked. */
-  readonly confirm: boolean;
 }

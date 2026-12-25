@@ -269,7 +269,6 @@ const styles = stylex.create({
     gap: space["4"],
     minWidth: 0,
   },
-  foot: { display: "flex", justifyContent: "flex-end", gap: space["2"] },
   stack: { display: "flex", flexDirection: "column", gap: space["3"] },
   section: { display: "flex", flexDirection: "column", gap: space["2"] },
   // A field's name with what adds to it at the end, as words with data have

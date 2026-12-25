@@ -12,7 +12,7 @@ import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 //   people they removed are listed with where each erasure stands, and
 //   nobody still a member;
 // - anyone but an admin reading the list or erasing: a builder. Grasp's
-//   staff are admins here, on record as staff (staff-access.test.ts).
+//   staff read it as admins do, and never erase (staff-access.test.ts).
 
 const idp = mockIdp();
 

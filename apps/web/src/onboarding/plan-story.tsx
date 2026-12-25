@@ -30,6 +30,7 @@ import {
 } from "../voice/voice.ts";
 import {
   footParts,
+  oncePerDoubleClick,
   SkipToEnd,
   Sound,
   useBackWay,
@@ -704,6 +705,7 @@ export const PlanStory = ({
       </div>
       <footer
         inert={entering}
+        onClickCapture={oncePerDoubleClick}
         {...stylex.props(styles.foot, entering && styles.leaving)}
       >
         <Back />

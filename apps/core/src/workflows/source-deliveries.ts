@@ -33,6 +33,7 @@ import {
   sourceEntry,
   sourceUnavailable,
 } from "../event-sources.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
 
 // What an event source received, for its admins to see (GRA-1997): after
 // adding a source an admin couldn't tell whether anything arrived, what it
@@ -188,8 +189,8 @@ interface Kept {
   triggers: number;
 }
 
-/** The row of `kept`, written only while its source is live. */
-const keptRow = (db: DrizzleD1Database, kept: Kept, now: number) =>
+/** The row of `kept`, written only while its source is live, and `holds`. */
+const keptRow = (db: DrizzleD1Database, kept: Kept, now: number, holds?: SQL) =>
   insertWhere(
     db,
     eventSourceDeliveries,
@@ -202,7 +203,7 @@ const keptRow = (db: DrizzleD1Database, kept: Kept, now: number) =>
       triggers: kept.triggers,
       payload: JSON.stringify(kept.data),
     },
-    liveSql(kept.source)
+    and(liveSql(kept.source), holds)
   );
 
 /** Deletes all but source `source`'s newest `perSource` deliveries. */
@@ -306,8 +307,9 @@ const viewOf = (
 });
 
 /**
- * Keeps the test event `kept` that `by` sent its source, marked a test,
- * audited in the batch that keeps it: how it is listed. Counted nowhere.
+ * Keeps the test event `kept` that `by`, still an admin as it is written,
+ * sent its source, marked a test, audited in the batch that keeps it: how
+ * it is listed. Counted nowhere.
  */
 export const recordTest = async (
   env: Env,
@@ -319,7 +321,12 @@ export const recordTest = async (
   const id = crypto.randomUUID();
   const now = Date.now();
   await auditedBatch(env, db, [
-    keptRow(db, { ...kept, id, test: true, triggers: 0 }, now),
+    keptRow(
+      db,
+      { ...kept, id, test: true, triggers: 0 },
+      now,
+      stillAdminSql(env, by)
+    ),
     outboxedIfChanged(
       db,
       sourceEntry(by, "event_source.test_sent", kept.source, {
@@ -335,8 +342,9 @@ export const recordTest = async (
     .from(eventSourceDeliveries)
     .where(eq(eventSourceDeliveries.id, id))
     .get();
-  // Its source was deleted as it was sent.
+  // Its source was deleted, or their role taken away, as it was sent.
   if (row === undefined) {
+    await requireStillAdmin(env, by);
     throw sourceUnavailable();
   }
   return viewOf(row, now);
