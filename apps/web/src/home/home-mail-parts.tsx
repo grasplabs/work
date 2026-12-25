@@ -86,6 +86,14 @@ const styles = stylex.create({
     minHeight: "4rem",
     paddingBlock: space["3"],
   },
+  // On the logo's corner: in its place, beside a customer's name, it would be taken for the customer's.
+  badge: { position: "relative", display: "flex", flexShrink: 0 },
+  writer: {
+    position: "absolute",
+    insetBlockEnd: `calc(-1 * ${space["1"]})`,
+    insetInlineEnd: `calc(-1 * ${space["2"]})`,
+    display: "flex",
+  },
   // A long name gives way to what the mail still needs, which stays within
   // its share of the line so the name stays readable and never paints over
   // the time.
@@ -226,7 +234,7 @@ export const MailLines = ({
   item: MailItem;
   /** What it still needs, beside who wrote. */
   word?: string | undefined;
-  /** The Soul that wrote its reply: its head in the logo's place, as at its own drafts (`ItemBadge`). */
+  /** The Soul that wrote its reply: its head on the logo's corner. */
   writer?: HomeWriter | undefined;
   /** What stands after the time. */
   end?: ReactNode;
@@ -240,11 +248,14 @@ export const MailLines = ({
   const said = word ?? (end !== undefined && item.urgent ? urgent : undefined);
   return (
     <>
-      {writer === undefined ? (
+      <span {...stylex.props(styles.badge)}>
         <HomeSourceBadge source={item.source} />
-      ) : (
-        <SoulHead look={writer} size="pick" />
-      )}
+        {writer === undefined ? null : (
+          <span {...stylex.props(styles.writer)}>
+            <SoulHead look={writer} size="2xs" />
+          </span>
+        )}
+      </span>
       <span {...stylex.props(layout.grow)}>
         <span {...stylex.props(styles.sender)}>
           <Text as="span" color="default" size="sm" truncate>
