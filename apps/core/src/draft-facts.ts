@@ -535,14 +535,28 @@ const term = new RegExp(
     .join("|")})(?!\p{L})`,
   "giu"
 );
+/** One that says it counts back: "10 days ahead", "10 days or more before the course". */
+const termAhead = new RegExp(
+  String.raw`${term.source}(?=['’]?(?:\s\p{L}+){0,2}?\s(?:ahead|before(?:hand)?|prior|in\sadvance|notice|vor(?:her)?|im\svoraus|voor(?:af)?|vóór|van\stevoren|antes|(?:antel|anticip)ación|avant|à\sl['’]avance)(?!\p{L}))`,
+  "giu"
+);
+/** The last day of the month, or its last working day: of any, or of the one it names. */
+const monthEnd = new RegExp(
+  String.raw`(?<!\p{L})(?:last|letzte[mnrs]?|laatste|último|dernier)\s(?:(?<working>${termUnits[0]?.[0]})|${termUnits[1]?.[0]})(?:\s\p{L}+){1,3}?\s(?:(?:month|monate?s|(?:kalender)?maand|mes|mois)(?!\p{L})|(?<month>${month}))`,
+  "giu"
+);
 /** A term as it is known: "2 years" and "24 months" are one. */
 const termKey = (count: number, unit: keyof typeof endOf) => `${count} ${unit}`;
-/** The terms `text` names, such as "5 working days", each the same in any language: the number it says, and the day one ends. */
+/** The terms `text` names, such as "5 working days", each the same in any language: the number it says, and the day one ends, or began when counted back. */
 const termsIn = (
-  text: string
-): Map<string, { said: number; ends: (from: string) => string }> =>
+  text: string,
+  pattern = term
+): Map<
+  string,
+  { said: number; ends: (from: string, way?: 1 | -1) => string }
+> =>
   new Map(
-    [...seen(text).matchAll(term)].flatMap(({ groups = {} }) => {
+    [...seen(text).matchAll(pattern)].flatMap(({ groups = {} }) => {
       const word = groups.count?.toLowerCase() ?? "";
       const said = written.get(word) ?? Number(word);
       const at = termUnits.findIndex(
@@ -556,7 +570,10 @@ const termsIn = (
       return [
         [
           termKey(count, unit),
-          { said, ends: (from: string) => endOf[unit](from, count) },
+          {
+            said,
+            ends: (from: string, way = 1) => endOf[unit](from, count * way),
+          },
         ] as const,
       ];
     })
@@ -784,8 +801,22 @@ export const unfoundedIn = (
   // "by 11 February" alone, as a short reply has it. Never from any day the
   // company has: with much evidence, nearly every day ends some term. Nor from
   // a day somebody else says, in the mail or in the reply itself, or by a term
-  // that stands in an app alone: a customer can have typed that.
+  // that stands in an app alone: a customer can have typed that. Back from such
+  // a day only by what the company says to be before one ("10 days ahead"), as
+  // by any term there would be a day for most that a model can make up.
   const ourTerms = new Map(ours.flatMap((text) => [...termsIn(text)]));
+  const ourTermsAhead = ours.flatMap((text) => [
+    ...termsIn(text, termAhead).values(),
+  ]);
+  const ourMonthEnds = ours.flatMap((text) =>
+    [...seen(text).matchAll(monthEnd)].map(
+      ({ groups = {} }) =>
+        ({
+          unit: groups.working === undefined ? "day" : "working",
+          only: monthOf(groups.month ?? ""),
+        }) as const
+    )
+  );
   const ourDays = given.flatMap(({ date }) =>
     date?.day === undefined ? [] : [date]
   );
@@ -802,15 +833,29 @@ export const unfoundedIn = (
       .slice(0, 1)
       .flatMap((day) => {
         const next = nextDaysIn(draft, facts, day);
-        const from = new Set([
-          day,
-          ...next,
-          ...ourDays.filter(isNamed).flatMap((date) => isoOf(date, day)),
-        ]);
+        const named = [
+          ...new Set(
+            ourDays.filter(isNamed).flatMap((date) => isoOf(date, day))
+          ),
+        ];
+        const from = new Set([day, ...next, ...named]);
         return [
           ...next,
           ...[...from].flatMap((start) =>
             [...ourTerms.values()].map(({ ends: endsFrom }) => endsFrom(start))
+          ),
+          ...named.flatMap((start) =>
+            ourTermsAhead.map(({ ends: endsFrom }) => endsFrom(start, -1))
+          ),
+          // "On the last working day of the month", in a month the reply has a day of.
+          ...facts.flatMap(({ date }) =>
+            date?.day === undefined
+              ? []
+              : isoOf({ ...date, day: 1 }, day).flatMap((first) =>
+                  ourMonthEnds
+                    .filter(({ only }) => only === 0 || only === date.month)
+                    .map(({ unit }) => endOf[unit](addMonths(first, 1), -1))
+                )
           ),
         ];
       })

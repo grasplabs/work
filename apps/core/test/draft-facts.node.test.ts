@@ -569,6 +569,121 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual([{ why: "nowhere", shown: "31 February" }]);
   });
 
+  // What must be known some time before a day, in the words of each language.
+  const ahead: Given = {
+    ours: [
+      "Course on Tuesday 2 February 2027. Next one: 18 February 2027. Tell us your language 10 days ahead. Moving is free until 5 working days before the course. A certificate comes within 3 weeks.",
+    ],
+    mail: ["Can Tomek take the test in Polish? He is away on 25 January."],
+    outside: [],
+    today: "Tuesday 12 January 2027",
+  };
+
+  it.each([
+    "The course is on Tuesday 2 February. Tell us which by 23 January (10 days ahead).",
+    "It's on 2 February 2027: tell us 10 days before, so by Saturday 23 January 2027.",
+    "Der Kurs ist am 2. Februar, sag es uns also bis zum 23. Januar.",
+    "De cursus is op 2 februari, dus laat het uiterlijk 23 januari weten.",
+    "El curso es el 2 de febrero; díganoslo antes del 23 de enero.",
+    "Le cours a lieu le 2 février : dites-le-nous avant le 23 janvier.",
+    // Over a weekend, by working days.
+    "The course is on 2 February, and moving it is free until 26 January.",
+  ])("takes a day counted back by the company's own term: %j", (draft) => {
+    expect(unfoundedIn(draft, ahead)).toStrictEqual([]);
+  });
+
+  it.each([
+    "Tell us 10 days or more in advance.",
+    "We need 10 days' notice.",
+    "Sag es uns mindestens zehn Tage vorher.",
+    "Bitte 10 Tage vor Kursbeginn melden.",
+    "Bitte 10 Tage im Voraus melden.",
+    "Laat het 10 dagen van tevoren weten.",
+    "Uiterlijk tien dagen vóór de cursus.",
+    "Avísenos con 10 días de antelación.",
+    "Como tarde diez días antes.",
+    "Prévenez-nous 10 jours à l'avance.",
+    "Au plus tard dix jours avant le cours.",
+  ])("counts back by %j", (rule) => {
+    const given = { ...ahead, ours: ["Course on 2 February 2027.", rule] };
+    const draft = "It's on 2 February, so tell us by 23 January.";
+    expect(unfoundedIn(draft, given)).toStrictEqual([]);
+    // Only the company's word is a rule.
+    for (const from of ["mail", "outside", "app"] as const) {
+      expect(
+        unfoundedIn(draft, {
+          ...ahead,
+          ours: ["Course on 2 February 2027."],
+          [from]: [rule],
+        })
+      ).toStrictEqual([{ why: "nowhere", shown: "23 January" }]);
+    }
+  });
+
+  it.each([
+    // Next to right.
+    ["It's on 2 February, so tell us by 22 January.", "22 January"],
+    ["It's on 2 February, so tell us by 24 January.", "24 January"],
+    ["It's on 2 February: free until 27 January.", "27 January"],
+    ["It's on 2 February, so tell us by 23 January 2026.", "23 January"],
+    // Its reader can't see what it is counted from.
+    ["Tell us by 23 January.", "23 January"],
+    ["It's on 2 February, so tell us by 8 February.", "8 February"],
+    // From today, or a day only the mail has.
+    ["You told us on 2 January.", "2 January"],
+    ["He is away on 25 January, so tell us by 15 January.", "15 January"],
+    // What comes within a term comes after.
+    ["It's on 2 February. It comes on 12 January.", "12 January"],
+    ["It's on 18 February. It came on 28 January.", "28 January"],
+  ])("finds what isn't counted back right in %j: %s", (draft, shown) => {
+    expect(
+      unfoundedIn(draft, { ...ahead, today: "Monday 11 January 2027" }).filter(
+        (note) => note.shown === shown
+      )
+    ).toStrictEqual([{ why: "nowhere", shown }]);
+  });
+
+  it.each([
+    ["Hand over the keys on the last working day of the month.", "29 January"],
+    ["Übergabe am letzten Werktag des Monats.", "am 29. Januar 2027"],
+    ["Opleveren op de laatste werkdag van de maand.", "vrijdag 29 januari"],
+    ["Entrega el último día hábil de cada mes.", "29 de enero"],
+    ["Remise des clés le dernier jour ouvré du mois.", "29 janvier 2027"],
+    ["Hand over the keys on the last day of the month.", "31 January"],
+    ["Übergabe am letzten Tag des Monats.", "am 31. Januar"],
+    ["Opleveren op de laatste dag van de maand.", "31 januari"],
+    ["Entrega el último día del mes.", "28 de febrero"],
+    ["Remise des clés le dernier jour de chaque mois.", "28 février"],
+    [
+      "Rent of January is due by the last working day of January.",
+      "29 January",
+    ],
+    ["Rechnungen zahlen wir am letzten Arbeitstag im Januar.", "am 29. Januar"],
+  ])("knows the last day of a month by %j: %s", (rule, day) => {
+    const given = { ...ahead, ours: [rule] };
+    expect(unfoundedIn(day, given)).toStrictEqual([]);
+    expect(
+      unfoundedIn(day, { ...ahead, ours: [], mail: [rule] })
+    ).toMatchObject([{ why: "nowhere" }]);
+  });
+
+  it.each([
+    // A Sunday, and a day too early.
+    ["the last working day of the month", "31 January 2027"],
+    ["the last working day of the month", "31 January"],
+    ["the last working day of the month", "28 January"],
+    // Of a leap year alone, and of another year's January.
+    ["the last day of the month", "29 February"],
+    ["the last working day of January", "26 February"],
+    ["the last working day of the month", "29 January 2026"],
+    ["the last day of the month", "29 January"],
+    ["the last working day of the course", "29 January"],
+  ])("finds what isn't %s: %s", (rule, day) => {
+    expect(
+      unfoundedIn(day, { ...ahead, ours: [`Hand it in on ${rule}.`] })
+    ).toContainEqual({ why: "nowhere", shown: day.replace(/ 20\d\d$/u, "") });
+  });
+
   it("reckons with the company's word alone, for a price, a half and a term", () => {
     const draft =
       "Pay half of the 1,240 euros now, 620 euros, and the rest within 30 days, by 11 February.";
@@ -1099,6 +1214,8 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "half ",
       "2 years 1 jan 2026 ",
       "nov 2028 ",
+      "10 days or more before ",
+      "last working day of the ",
     ].map((part) => `a.nl/${part}`.padEnd(32_000, part));
     for (const text of hostile) {
       expect(
