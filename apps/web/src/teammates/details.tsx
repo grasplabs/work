@@ -1020,7 +1020,16 @@ interface Behind {
 }
 
 /** The parts of the panel the person may use; beside a chat with it too (chat/soul-bar.tsx). */
-export const DetailParts = ({ teammate, you, admin, open }: Behind) => {
+export const DetailParts = ({
+  teammate,
+  you,
+  admin,
+  open,
+  children,
+}: Behind & {
+  /** After how it works, before what can be set. */
+  children?: ReactNode;
+}) => {
   const { ownerId, rights, management } = teammate;
   const owns = ownerId === you;
   // For choosing its owner, and for its owner its backup.
@@ -1035,12 +1044,13 @@ export const DetailParts = ({ teammate, you, admin, open }: Behind) => {
       {admin && ownerId === null ? (
         <Owner people={people} teammate={teammate} />
       ) : null}
-      {management === null ? null : (
-        <Checks owns={owns} people={people} teammate={teammate} />
-      )}
       {rights.includes("playbook") ? (
         <Works open={open} teammate={teammate} />
       ) : null}
+      {children}
+      {management === null ? null : (
+        <Checks owns={owns} people={people} teammate={teammate} />
+      )}
       {rights.includes("calendar") && ownerId !== null ? (
         <Calendars open={open} owns={owns} teammate={teammate} />
       ) : null}

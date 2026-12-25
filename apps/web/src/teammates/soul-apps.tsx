@@ -4,6 +4,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 
 import { chatNames } from "../chat/chat-details.ts";
+import type { ChatApp } from "../chat/chat-details.ts";
 import { canBeAsked } from "../chat/chat-soul.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { codeText } from "../error-words.ts";
@@ -20,10 +21,20 @@ export interface App {
   name: string;
   logo: string | null;
 }
-type AppLine = Line & { app: App };
+export type AppLine = Line & { app: App };
 
+type Suite = "google" | "microsoft";
+const isSuite = (provider: string): provider is Suite =>
+  provider === "google" || provider === "microsoft";
 const mailOf = { google: "gmail", microsoft: "outlook" } as const;
 const calendarOf = { google: "google-calendar", microsoft: "outlook" } as const;
+
+/** The line of the mail in a suite, under the name people know it by. */
+const inMail = (suite: Suite, page: string | undefined) => {
+  const id = mailOf[suite];
+  const name = id === "gmail" ? "Gmail" : "Outlook";
+  return { id: "mail", name, leads: page, app: { id, name, logo: null } };
+};
 
 /** The way to connect what isn't yet. */
 const Connect = ({ label }: { label: string }) => (
@@ -34,6 +45,55 @@ const Connect = ({ label }: { label: string }) => (
   </Button>
 );
 
+/** The line of the person's own mail; none while it can't be read. */
+const useMail = (
+  teammate: Profile,
+  askable: boolean,
+  sources: readonly ChatApp[]
+): { suite: Suite | undefined; mail: AppLine | undefined } => {
+  const { t } = useLingui();
+  const { name, rights } = teammate;
+  const { mailboxes, without } = useMailboxes(
+    teammate,
+    askable && rights.includes("mailboxes")
+  );
+  const [mailbox] = mailboxes;
+  // Where their mail is, also while it may not send.
+  const suite =
+    mailbox?.provider ?? sources.map(({ provider }) => provider).find(isSuite);
+  const page = sources.find(({ provider }) => provider === suite)?.key;
+  if (mailbox !== undefined) {
+    const { from, provider } = mailbox;
+    const about = t`Sends a reply from ${from}, once you press Send.`;
+    return { suite, mail: { ...inMail(provider, page), about } };
+  }
+  if (without !== "none" && without !== "off") {
+    return { suite, mail: undefined };
+  }
+  const off = without === "off" ? codeText("home.sending_off", "") : undefined;
+  if (suite !== undefined) {
+    const about = `${t`${name} can look things up here in a chat with you.`} ${
+      off ?? ""
+    }`.trim();
+    return { suite, mail: { ...inMail(suite, page), about } };
+  }
+  return {
+    suite,
+    mail: {
+      id: "mail",
+      name: t`Gmail or Outlook`,
+      // Nothing to connect it for while the company sends nothing.
+      ...(off === undefined
+        ? {
+            about: t`Sends a reply from your own mailbox, once you press Send.`,
+            end: <Connect label={t`Connect your mail`} />,
+          }
+        : { about: off }),
+      app: { id: "gmail", name: t`Mail`, logo: null },
+    },
+  };
+};
+
 export const useApps = (
   teammate: Profile,
   /** Opens where its calendars are chosen. */
@@ -43,41 +103,15 @@ export const useApps = (
   const { name, rights, starter, calendar } = teammate;
   const askable = canBeAsked(teammate);
   const { value: names } = useFrameRead(chatNames);
-  const { mailboxes, without } = useMailboxes(
-    teammate,
-    askable && rights.includes("mailboxes")
-  );
+  const sources =
+    rights.includes("assign") && names?.state === "ready"
+      ? names.data.chatApps
+      : [];
+  const { suite, mail } = useMail(teammate, askable, sources);
   if (!askable) {
     return [];
   }
-  const lines: AppLine[] = [];
-  const [mailbox] = mailboxes;
-  const suite = mailbox?.provider;
-  if (mailbox !== undefined) {
-    const id = mailOf[mailbox.provider];
-    const { from } = mailbox;
-    lines.push({
-      id: "mail",
-      name: id === "gmail" ? "Gmail" : "Outlook",
-      about: t`Sends a reply from ${from}, once you press Send.`,
-      app: { id, name: t`Mail`, logo: null },
-    });
-  } else if (without === "none") {
-    lines.push({
-      id: "mail",
-      name: t`Your mail`,
-      about: t`Sends a reply from your own mailbox, once you press Send.`,
-      end: <Connect label={t`Connect your mail`} />,
-      app: { id: "mail", name: t`Mail`, logo: null },
-    });
-  } else if (without === "off") {
-    lines.push({
-      id: "mail",
-      name: t`Your mail`,
-      about: codeText("home.sending_off", ""),
-      app: { id: "mail", name: t`Mail`, logo: null },
-    });
-  }
+  const lines: AppLine[] = mail === undefined ? [] : [mail];
   if (starter === "demos" && calendar !== null) {
     const id = suite === undefined ? ("calendar" as const) : calendarOf[suite];
     lines.push({
@@ -96,18 +130,15 @@ export const useApps = (
       app: { id, name: t`Calendar`, logo: null },
     });
   }
-  const sources =
-    rights.includes("assign") && names?.state === "ready"
-      ? names.data.chatApps
-      : [];
-  for (const { name: called, provider, logo } of sources) {
+  for (const { name: called, provider, logo, key } of sources) {
     // Their mail stands there already.
-    if (provider === suite) {
+    if (provider === suite && mail !== undefined) {
       continue;
     }
     lines.push({
       id: provider,
       name: called,
+      leads: key,
       about: t`${name} can look things up here in a chat with you.`,
       app: { id: provider, name: called, logo },
     });

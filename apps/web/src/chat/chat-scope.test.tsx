@@ -279,7 +279,7 @@ const DoorPage = () => {
       </button>
       <button
         onClick={() => {
-          void chatWith(ada, true);
+          void chatWith(ada, { fresh: true });
         }}
         type="button"
       >
@@ -766,7 +766,7 @@ describe("what Grasp's chat is about", () => {
       reads,
       before,
       says: pill === undefined ? undefined : wordsOf(pill),
-      back: control("Back to Ada")?.getAttribute("href"),
+      back: control("Back to Souls")?.getAttribute("href"),
       labels: labels(),
       look: drawn?.dataset.soul,
       placeholder: box.getAttribute("aria-placeholder"),
@@ -776,7 +776,7 @@ describe("what Grasp's chat is about", () => {
       reads: [ada.teammateId],
       before: false,
       says: "Ada",
-      back: `/teammates?item=${ada.teammateId}`,
+      back: "/teammates",
       labels: [],
       look: "oval-leaf",
       placeholder: "Message Ada…",
@@ -1722,6 +1722,22 @@ describe("what Grasp's chat is about", () => {
       slot: seen.chat?.slot,
       box: document.querySelector('[role="textbox"]')?.textContent,
     }).toStrictEqual({ nothing: false, slot: "chat", box: "A letter to" });
+  });
+
+  it("opens no chat with a Soul over the page the person went to while core looked for it", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatSummary[]>();
+    const { at, go } = await opened("/door", {
+      forSubject: async () => await promise,
+    });
+    await press("Chat");
+    await go("/apps/invoices");
+    const there = at();
+    resolve([summaryOf(own)]);
+    await settled();
+    expect({ there, after: at() }).toStrictEqual({
+      there: "/apps/invoices",
+      after: "/apps/invoices",
+    });
   });
 
   it("leads back to a new chat of their own that holds only a file", async () => {
