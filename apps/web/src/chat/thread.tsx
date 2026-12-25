@@ -3203,7 +3203,7 @@ export const ChatThread = ({
       ...pureThought(doing, liveThinking !== undefined),
       workingLabel,
       checking: turn.live && checking,
-      ranAfter,
+      ranAfter: turn.live ? ranAfter : undefined,
       modelWaits: turn.live && modelWait !== null,
       onRetry:
         answersLastHere && (lastFailed || onContinue === undefined)
