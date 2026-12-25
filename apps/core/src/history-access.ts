@@ -93,13 +93,13 @@ const pinSchema = z
     z.strictObject({ kind: z.literal("person"), userId: z.string().min(1) }),
     // What a teammate's reviewer read of one of its drafts
     // (chat-teammate-tools.ts), with whom it is about: people by ID, an
-    // outside address by its keyed hash alone. And the workflow that asked
-    // for it, if one did, whose data its reader may read.
+    // outside address by its keyed hash alone. And the workflow whose data
+    // is in it, if one's is, which its reader may read.
     z.strictObject({
       kind: z.literal("draft"),
       teammateId: teammateIdSchema,
       draftId: z.string().min(1).max(64),
-      people: z.array(z.string().min(1)).max(4),
+      people: z.array(z.string().min(1)),
       address: z.string().nullable(),
       workflow: z.string().min(1).optional(),
     }),
@@ -218,7 +218,7 @@ interface BrainPins {
 
 type DraftPin = Extract<Pin, { kind: "draft" }> & { source: string };
 
-/** What decides who may still be told of a draft a chat read: whom it is about, and the workflow that asked for it. */
+/** What decides who may still be told of a draft a chat read: whom it is about, and the workflow whose data is in it. */
 export type DraftAbout = Pick<DraftPin, "address" | "people" | "workflow">;
 
 const brainPinsOf = (sources: readonly string[]): BrainPins => {
@@ -323,8 +323,8 @@ const erasedDrafts = async (
 
 /**
  * Of `pins`, the drafts whose teammate `personId` checks now, and that
- * nobody erased: of those a workflow asked for, the ones whose workflow's
- * data they may read.
+ * nobody erased: of those with a workflow's data in them, the ones where
+ * they may read it.
  */
 const readableDrafts = async (
   env: Env,
@@ -716,8 +716,8 @@ const emptyVerdicts = (): HistoryVerdicts => ({
  * Brain, while the person (or, as the company read it, the company) may
  * read it and its writer has not retired it, replaced or expired or not;
  * a teammate's draft, while the person checks that teammate's drafts,
- * nobody it is about is erased, and they may read what the workflow that
- * asked for it, if one did, may have read;
+ * nobody it is about is erased, and they may read what the workflow whose
+ * data is in it, if one's is, may have read;
  * a person a run was told of, while they are an active member, and
  * a public web read, always.
  * Anything else, an unknown source or a bare connection included, is

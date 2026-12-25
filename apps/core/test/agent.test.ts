@@ -848,6 +848,7 @@ describe("chat agent after a restart", () => {
     );
     // A connection decided meanwhile: its note wakes the chat's object.
     await woken.connectionDecided(chat.id, personId, {
+      id: crypto.randomUUID(),
       binding: "MAIL",
       decision: "denied",
     });

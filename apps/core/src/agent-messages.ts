@@ -37,6 +37,8 @@ export const readAloneName = "readAlone" satisfies DedicatedToolName;
 /** The tools of a Soul's chat for its person's routines with it (chat-routines.ts). */
 export const listRoutinesName = "listRoutines" satisfies DedicatedToolName;
 export const proposeRoutineName = "proposeRoutine" satisfies DedicatedToolName;
+/** And the tool of a routine's own turn, for what it answered the time before. */
+export const answerBeforeName = "answerBefore" satisfies DedicatedToolName;
 
 /** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts). */
 export const askSoulName = "askSoul" satisfies DedicatedToolName;
