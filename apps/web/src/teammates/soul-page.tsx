@@ -51,13 +51,12 @@ import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { Fact, Facts, OwnWords, Part, wordsButton } from "./plain-parts.tsx";
 import type { Line } from "./plain-parts.tsx";
-import { openingOf } from "./playbook-words.tsx";
 import { nextText, whenText } from "./routine-when.ts";
 import { RoutineSwitch, useRoutines } from "./routines.tsx";
 import { Running } from "./running.tsx";
 import { either, useApps } from "./soul-apps.tsx";
 import type { AppLine } from "./soul-apps.tsx";
-import { useDoes, useJobOf } from "./soul-does.ts";
+import { openingOf, useDoes, useJobOf } from "./soul-does.ts";
 import { SoulStage } from "./soul-night.tsx";
 
 // A Soul's own page: an overview of who it is, what it knows and can do, its

@@ -139,13 +139,19 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await last.fill("When a date is asked for");
   await last.press("Enter");
   await expect(
-    main.getByText("Hi, I’m Ada. What can I help you with?").first()
+    main.getByText("Hi, I’m Ada. My job: I answer customer questions.").first()
   ).toBeVisible({ timeout: 30_000 });
   await page.emulateMedia({ reducedMotion: null });
   // It goes on in Ada's own chat, and what was said to make it is gone.
   await expect(page).toHaveURL(/chats\//u, { timeout: 30_000 });
   await expect(field("Message Ada…")).toBeVisible();
   await expect(main.getByText("Short and friendly")).toBeHidden();
+  // What to begin with is what its own playbook is for.
+  await expect(
+    main.getByRole("button", {
+      name: "What do you do when somebody wants to change their subscription?",
+    })
+  ).toBeVisible();
   // Behind its name: what it does, how it works, and the way to its own page.
   await press("About Ada");
   await expect(page.getByText("When a date is asked for").last()).toBeVisible();

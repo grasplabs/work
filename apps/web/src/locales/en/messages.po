@@ -13616,8 +13616,11 @@ msgstr "Hi {name}, got a few minutes\n"
 msgid "Hi everyone,"
 msgstr "Hi everyone,"
 
-#: src/chat/chat-body.tsx
-#: src/teammates/creator.tsx
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. My job: {does}"
+msgstr "Hi, I’m {name}. My job: {does}"
+
+#: src/chat/soul-start.ts
 msgid "Hi, I’m {name}. What can I help you with?"
 msgstr "Hi, I’m {name}. What can I help you with?"
 

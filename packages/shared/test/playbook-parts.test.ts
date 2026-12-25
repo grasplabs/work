@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   playbookFilledIn,
   playbookParts,
+  playbookRequests,
   playbookToShare,
 } from "../src/playbook-parts.ts";
 
@@ -89,6 +90,18 @@ describe("A playbook in parts", () => {
       parts: { rules: plain, guides: plain, ...rest },
       empty: { rules: "", guides: "", ...rest },
       kept: [plain, plain],
+    });
+  });
+
+  it("names the requests its skills are for, each once, and none where it has no skills", () => {
+    expect({
+      skills: playbookRequests(
+        "Be short.\n## Use when een klant boos is:\n- Zeg sorry.\n### **Use when** an order is late.\n## Use when een klant boos is\n## Good to know\n- Who buys: shops"
+      ),
+      plain: playbookRequests("Answer customers.\n- Be short."),
+    }).toStrictEqual({
+      skills: ["een klant boos is", "an order is late"],
+      plain: [],
     });
   });
 

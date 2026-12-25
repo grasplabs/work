@@ -135,6 +135,19 @@ export const playbookParts = (playbook: string) => {
   };
 };
 
+/** The requests the skills of `playbook` are for, each as it stands behind "Use when". */
+export const playbookRequests = (playbook: string): string[] => {
+  const requests = partsIn(playbook).flatMap(
+    ({ kind, heading: [heading = ""] }) => {
+      const request = (headingOf(heading)?.says ?? "")
+        .replace(/^[\s*_]*use\s+when[\s:*_]+/iu, "")
+        .replace(/[\s#:.*_]+$/u, "");
+      return kind === "skill" && request !== "" ? [request] : [];
+    }
+  );
+  return [...new Set(requests)];
+};
+
 /** Transforms lines of a notes part, keeping fenced code blocks intact for the owner and stripping them when shared. */
 const mapNotes = (
   lines: readonly string[],

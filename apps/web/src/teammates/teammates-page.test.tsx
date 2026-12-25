@@ -3126,6 +3126,16 @@ describe("teammates", () => {
       made.push(teammateInputs.create.parse(input));
       return await Promise.resolve({ ...profile, name: input.name });
     };
+    core.teammates.playbook = async () =>
+      await Promise.resolve(
+        listOf([
+          {
+            version: 1,
+            body: "Price each request.\n## Use when somebody wants a price",
+            createdAt: at,
+          },
+        ])
+      );
     const { go } = await open(core, "?view=new");
     await say(asksName, "Mila");
     await go("");
@@ -3134,7 +3144,7 @@ describe("teammates", () => {
     });
     await press("Bram");
     await until(() => {
-      expect(pageText()).toContain("Hi, I’m Bram. What can I help you with?");
+      expect(pageText()).toContain("Hi, I’m Bram. My job: Price each request.");
     });
     expect(made).toMatchObject([
       {

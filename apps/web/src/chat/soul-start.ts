@@ -1,0 +1,136 @@
+import { playbookRequests } from "@grasp-os/shared/playbook-parts";
+import type { Public as Soul } from "@grasp-os/shared/teammates";
+import { useLingui } from "@lingui/react/macro";
+
+import { useFrameRead } from "../frame/frame-read.ts";
+import type { FrameRead } from "../frame/frame-read.ts";
+import { isLocale } from "../i18n.ts";
+import type { Locale } from "../i18n.ts";
+import { loadFromCore } from "../load-from-core.tsx";
+import type { Loaded } from "../load-from-core.tsx";
+import { openingOf } from "../teammates/soul-does.ts";
+
+// What a Soul's chat opens with: what this one is for, and what to begin
+// with, both as its own playbook has them. Only who may read the playbook is
+// told anything of it; anybody else reads the role, which all may see.
+
+/** What it says of its work, and the requests it knows best; no `job` where nothing is known to say. */
+interface SoulStart {
+  job: string | null;
+  requests: readonly string[];
+}
+
+const unknown: SoulStart = { job: null, requests: [] };
+
+/** What `playbook` says of its Soul's job, in one sentence, which it opens with; its `role` where it doesn't. A playbook that names no requests can open with any rule. */
+const startFrom = (playbook: string, role: string): SoulStart => {
+  const requests = playbookRequests(playbook);
+  if (requests.length === 0) {
+    return unknown;
+  }
+  const [first] = new Intl.Segmenter(undefined, {
+    granularity: "sentence",
+  }).segment(openingOf(playbook) ?? role);
+  return { job: first?.segment.trim() ?? role, requests };
+};
+
+const reads = new Map<string, FrameRead<Loaded<SoulStart>>>();
+
+/** How Soul `teammateId` starts, kept, so that a chat opened again shows it at once. One read a Soul, as `useFrameRead` follows the one it is given. */
+export const soulStart = (
+  teammateId: Soul["teammateId"]
+): FrameRead<Loaded<SoulStart>> => {
+  let read = reads.get(teammateId);
+  if (read === undefined) {
+    read = {
+      name: `soul-start ${teammateId}`,
+      read: async (core) =>
+        await loadFromCore(core, async ({ teammates }) => {
+          const { generation, rights, role } = await teammates.get({
+            teammateId,
+          });
+          if (!rights.includes("playbook")) {
+            return { job: role, requests: [] };
+          }
+          const { items } = await teammates.playbook({
+            teammateId,
+            generation,
+            limit: 1,
+          });
+          return startFrom(items[0]?.body ?? "", role);
+        }),
+    };
+    reads.set(teammateId, read);
+  }
+  return read;
+};
+
+/** What `read` says, with nothing known where core couldn't say; undefined until it answered. */
+export const startIn = (
+  read: Loaded<SoulStart> | undefined
+): SoulStart | undefined =>
+  read === undefined || read.state === "ready" ? read?.data : unknown;
+
+export const useSoulStart = ({
+  teammateId,
+}: Pick<Soul, "teammateId">): SoulStart | undefined => {
+  const { value, failed } = useFrameRead(soulStart(teammateId));
+  return startIn(value) ?? (failed ? unknown : undefined);
+};
+
+/**
+ * How somebody asks about a request, in each language a playbook is written
+ * in: `clause` tells one by the word it opens with, and `ask` goes before it.
+ * What follows "Use when" is a clause, whose verb comes last in Dutch and
+ * German, so that it can't stand alone.
+ */
+const asking: Record<Locale, { clause: RegExp; ask: string; end: string }> = {
+  en: {
+    clause: /^(?:an?|the|some(?:body|one|thing)|there|customers?)\s/iu,
+    ask: "What do you do when",
+    end: "?",
+  },
+  nl: {
+    clause: /^(?:een|de|het|er|iemand|iets|klanten)\s/iu,
+    ask: "Wat doe je als",
+    end: "?",
+  },
+  de: {
+    clause: /^(?:eine?|der|die|das|es|jemand|etwas|Kunden)\s/iu,
+    ask: "Was machst du, wenn",
+    end: "?",
+  },
+  fr: {
+    clause: /^(?:une?|des|les?|la|il|on|quelqu[’']un|quelque)\s/iu,
+    ask: "Que faites-vous quand",
+    end: " ?",
+  },
+  es: {
+    clause: /^(?:una?|unos|el|l[ao]s?|hay|alguien|algo)\s/iu,
+    ask: "¿Qué haces cuando",
+    end: "?",
+  },
+};
+
+/** `request` as a question to its Soul, in the words' own language, the reader's (`locale`) before others; one that opens as none stands as it is. */
+export const askAbout = (request: string, locale: string): string => {
+  const spoken = [
+    ...(isLocale(locale) ? [asking[locale]] : []),
+    ...Object.values(asking),
+  ].find(({ clause }) => clause.test(request));
+  return spoken === undefined
+    ? request.replace(/^./u, (first) => first.toUpperCase())
+    : `${spoken.ask} ${request}${spoken.end}`;
+};
+
+/** Its first words: who it is, and its `job` where that is known. */
+export const useGreeting = () => {
+  const { t } = useLingui();
+  return (name: string, job: string | null = null): string => {
+    if (job === null) {
+      return t`Hi, I’m ${name}. What can I help you with?`;
+    }
+    const does = /[.!?…。]$/u.test(job) ? job : `${job}.`;
+    return t`Hi, I’m ${name}. My job: ${does}`;
+  };
+};

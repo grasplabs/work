@@ -7,6 +7,7 @@ import type {
   ChatSummary,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import { internalErrors } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatSubject } from "@grasp-os/shared/subject";
@@ -337,6 +338,8 @@ interface Answers {
   following?: (chatId: string) => Promise<ChatUpdate>;
   /** Who a teammate is. */
   teammate?: (input: { teammateId: string }) => Promise<unknown>;
+  /** What its playbook says. */
+  playbook?: () => Promise<string>;
   /** What core's list has of a chat. */
   summary?: (chatId: string) => Promise<ChatSummary>;
   /** What waits on the person, as Home last read it. */
@@ -351,6 +354,7 @@ const opened = async (
     taking,
     following,
     teammate,
+    playbook = async () => await Promise.resolve("Be kind."),
     summary = async (id) => await Promise.resolve(summaryOf(id)),
     waits,
   }: Answers = {}
@@ -407,7 +411,14 @@ const opened = async (
           await Promise.resolve([appNamed("invoices", "Invoices")]),
       },
       workflowResources: { list: async () => await Promise.resolve([]) },
-      ...(teammate === undefined ? {} : { teammates: { get: teammate } }),
+      ...(teammate === undefined
+        ? {}
+        : {
+            teammates: {
+              get: teammate,
+              playbook: async () => ({ items: [{ body: await playbook() }] }),
+            },
+          }),
       connections: {
         agent: async (id: string) =>
           await Promise.resolve({ id, name: "Scout" }),
@@ -812,7 +823,8 @@ describe("what Grasp's chat is about", () => {
       typed: wordsOf(box),
       typing: document.activeElement === box,
     }).toStrictEqual({
-      reads: [ada.teammateId],
+      // Once for who it is, and once for how it starts.
+      reads: [ada.teammateId, ada.teammateId],
       before: false,
       says: "Ada",
       back: "/teammates",
@@ -1010,6 +1022,99 @@ describe("what Grasp's chat is about", () => {
       leads: `/teammates?item=${ada.teammateId}&draft=${draftId(3)}`,
     });
   });
+
+  it.each([
+    {
+      who: "its own job and requests to who may read its playbook",
+      rights: ["playbook"],
+      playbook:
+        "Answer customers in one mail. Refunds are mine.\n## Use when an order is late\n## Use when something broke\n## Use when somebody is angry",
+      says: "Hi, I’m Ada. My job: Answer customers in one mail.",
+      offers: [
+        "What do you do when an order is late?",
+        "What do you do when something broke?",
+      ],
+    },
+    {
+      who: "requests asked in the words' own language, as a clause can't stand alone",
+      rights: ["playbook"],
+      playbook:
+        "Beantwoord vragen van klanten.\n## Use when iemand iets wil terugsturen of ruilen\n## Use when klacht over de levering",
+      says: "Hi, I’m Ada. My job: Beantwoord vragen van klanten.",
+      offers: [
+        "Wat doe je als iemand iets wil terugsturen of ruilen?",
+        "Klacht over de levering",
+      ],
+    },
+    {
+      who: "its role alone to anybody else",
+      rights: [],
+      playbook: "Never to be read.\n## Use when it is secret",
+      says: "Hi, I’m Ada. My job: Customer questions.",
+      offers: ["What can you do for me?", "Do something for me every day"],
+    },
+    {
+      who: "nothing more where its playbook names no requests",
+      rights: ["playbook"],
+      playbook: "Ask for what is missing.",
+      says: "Hi, I’m Ada. What can I help you with?",
+      offers: ["What can you do for me?", "Do something for me every day"],
+    },
+    {
+      who: "nothing more where core can't say, asked once",
+      rights: ["playbook"],
+      playbook: undefined,
+      says: "Hi, I’m Ada. What can I help you with?",
+      offers: ["What can you do for me?", "Do something for me every day"],
+    },
+  ])(
+    "opens a new chat with a Soul with $who",
+    async ({ rights, playbook, says, offers }) => {
+      let read = 0;
+      const door = await opened("/door", {
+        forSubject: async () => await Promise.resolve([]),
+        following: async () => {
+          await Promise.resolve();
+          throw agentErrors.create("agent.chat_not_found");
+        },
+        taking: async () => {
+          await Promise.withResolvers<never>().promise;
+        },
+        teammate: async () =>
+          await Promise.resolve({ ...ada, generation: 1, rights }),
+        playbook: async () => {
+          read += 1;
+          await Promise.resolve();
+          if (playbook === undefined) {
+            throw internalErrors.create("internal.unexpected");
+          }
+          return playbook;
+        },
+      });
+      await press("New chat with Ada");
+      await settled();
+      const offered = [...document.querySelectorAll<HTMLElement>("fieldset")]
+        .filter((each) => wordsOf(each).startsWith("Start with"))
+        .flatMap((each) => [...each.querySelectorAll("button")].map(wordsOf));
+      const said = document.body.textContent.includes(says);
+      const asks = read;
+      const [first = ""] = offers;
+      await press(first);
+      await settled();
+
+      expect({
+        said,
+        offered,
+        read: asks,
+        asked: door.sent.map(({ question }) => question?.text),
+      }).toStrictEqual({
+        said: true,
+        offered: offers,
+        read: rights.length,
+        asked: [first],
+      });
+    }
+  );
 
   it("shows the model selector in a Soul's chat when its model could not be called", async () => {
     const at = "2026-10-27T09:00:05.000Z";
