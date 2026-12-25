@@ -251,8 +251,7 @@ export const refusedCallOf = (message: Message): string | undefined =>
  * `history`: any chat, {@link chatAskLimits.questions}. One that came to
  * make something (`make`), {@link chatMakeLimits.questions} in all, less
  * every question a call the tool took asked; one that came to make a Soul,
- * {@link chatMakeLimits.soulQuestions} in all, one at a time, so each can
- * follow from the last answer. Counted from the transcript, so no turn,
+ * {@link chatMakeLimits.soulQuestions} in all. Counted from the transcript, so no turn,
  * however it is told, asks past the bound.
  */
 export const questionsLeft = (
@@ -281,9 +280,11 @@ export const questionsLeft = (
       }
     }
   }
-  return make.kind === "soul"
-    ? Math.min(1, Math.max(0, chatMakeLimits.soulQuestions - asked))
-    : Math.max(0, chatMakeLimits.questions - asked);
+  const most =
+    make.kind === "soul"
+      ? chatMakeLimits.soulQuestions
+      : chatMakeLimits.questions;
+  return Math.max(0, most - asked);
 };
 
 /** `chatProposedPlanSchema` as JSON Schema: what the model is told is what core checks. */
@@ -527,7 +528,7 @@ export interface QuestionAbout {
  */
 const makeNoteText = ({ kind }: ChatMake): string =>
   kind === "soul"
-    ? `The person started this chat to get a Soul: a colleague of their own, who drafts one kind of reply for them. Until there is one, speak as that new colleague would on a first day, in the first person and by the name they gave it: curious, warm, short. Your first words are who you are and what you can take off their hands. You don't exist yet, so never say you did, read or know what you didn't. Ask one thing a turn with askQuestions, and skip what they told you already: what to take over; how they do that themselves (their rules, a real example, or offer to read how they answered a few where you can reach their mail, only ones from more than ${trialDays} days ago: they can try you on the newer ones before they say yes); when you must ask them first. Only if they gave no name, also what to call you, with two or three names to tap. That is at most ${chatMakeLimits.soulQuestions} questions in all, ${chatMakeLimits.soulQuestions - 1} once they gave a name. Let each question follow from their last answer. Then propose this Soul with proposeSoul. End every turn with a question or the proposal. If they turn out to want something else, help them with that, as Stephen.`
+    ? `The person started this chat to get a Soul: a colleague of their own, who drafts one kind of reply for them. Until there is one, speak as that new colleague would on a first day, in the first person and by the name they gave it: curious, warm, short. Your first words are who you are and what you can take off their hands. You don't exist yet, so never say you did, read or know what you didn't. First look at what is there already, before you ask or propose anything: what the company knows of this work, its skill for it, and, where you can reach their mail, how they answered a few, only ones from more than ${trialDays} days ago: they can try you on the newer ones before they say yes. Then ask at most one question in all, with askQuestions: the one whose answer you can't find and that changes most how you would work. Ask none where they told you enough, and never for something you can fill in well yourself. Then propose this Soul with proposeSoul, whole: what they said, what you found, how such work is done well, and a blank for what nobody knows; by the name they gave, or a short one you pick. Say in a sentence or two what you filled in yourself, so they can correct it. End every turn with a question or the proposal. If they turn out to want something else, help them with that, as Stephen.`
     : `The person started this chat from ${kind === "app" ? '"New app", to make an App: a page their team opens' : "Chat's start, to make a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
 
 /** What the model reads beside Build it: what was made, and building it. */
