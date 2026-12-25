@@ -1809,6 +1809,29 @@ describe("Interviews", () => {
     expect(page.main()).toContain("Ask about timing instead.");
   });
 
+  it("offers no review of a revoked interview, as none runs", async () => {
+    const page = await openResearch(
+      `/research/interviews?interview=${row.id}`,
+      {
+        manageInterview: () => ({
+          type: "detail",
+          interview: {
+            ...interview,
+            status: "revoked",
+            review: null,
+            findings: [],
+            reviewStatus: "unavailable",
+          },
+        }),
+      }
+    );
+
+    expect(page.main()).toContain(
+      "No AI review is available for this interview."
+    );
+    expect(page.main()).not.toContain("Run review again");
+  });
+
   it("ignores a late check when staff select another agent, including after switching back", async () => {
     const first = Promise.withResolvers<LabResult>();
     let reads = 0;
