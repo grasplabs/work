@@ -89,7 +89,11 @@ import {
   unaddressed,
 } from "./teammate-input.ts";
 import type { Target } from "./teammate-input.ts";
-import type { Corrected, Taught } from "./teammate-lessons.ts";
+import type {
+  Corrected,
+  Taught,
+  withTakenOut as WithTakenOut,
+} from "./teammate-lessons.ts";
 import { became, ofWorkflows, openOf, tallyOf } from "./teammate-tally.ts";
 import {
   failureCodeOf,
@@ -216,6 +220,8 @@ interface Around {
   proof: Proof | null;
   /** What it was written from still holds. */
   fresh: boolean;
+  /** How the teammate works is still what it was written by. */
+  sameWays: boolean;
   /** What the teammate waits for before it writes on (`Hold`). */
   waitsFor: string | null;
   people: People;
@@ -451,6 +457,9 @@ const notedOf = (own: string, task: string, checks: boolean) => {
     ? { note: own, asked: task }
     : { note: null, asked: `${own}\n\n${task}` };
 };
+/** All that was asked for with `draft`: the mail, below what stood over it. */
+const askedIn = ({ note, task }: Draft) =>
+  note === null ? task : `${note}\n\n${task}`;
 const isClosed = ({ state }: Draft) =>
   state === "done" || state === "dismissed";
 const actor = (row: Row) =>
@@ -528,6 +537,8 @@ export class Teammate extends CoreObject {
   readonly #writers = new Map<string, AbortController>();
   /** What each of them writes from, once it is known. A restart forgets it, as it does the writer. */
   readonly #reading = new WeakMap<AbortSignal, readonly Evidence[]>();
+  /** The replies it looks at now for what they teach (`#learn`); a restart ends the look and forgets it here. */
+  readonly #looks = new Set<{ draftId: string }>();
   /**
    * The revision of a draft whose text someone was last shown, its evidence
    * checked for them. An answer to what they do with it repeats that text to
@@ -830,17 +841,19 @@ export class Teammate extends CoreObject {
     ) {
       return undefined;
     }
-    const { id, contact, subject, task } = draft;
+    const { id, contact, subject } = draft;
     return {
       id,
       contact,
       subject,
-      task,
+      // What stood over a pasted mail may be the customer's too.
+      task: askedIn(draft),
       files: this.#files(draft),
       found: proof.found,
       pins: proof.pins,
       typed,
       textless: asked.flatMap(({ text, textGone }) => (textGone ? [text] : [])),
+      out: asked.flatMap((each) => each.out ?? []),
       written: messageOf({ ...draft, block: proof.block }).text,
       sent: out.text,
     };
@@ -944,6 +957,8 @@ export class Teammate extends CoreObject {
     if (by === null) {
       return;
     }
+    const look = { draftId: id };
+    this.#looks.add(look);
     this.ctx.waitUntil(
       (async () => {
         try {
@@ -953,6 +968,8 @@ export class Teammate extends CoreObject {
             draftId: id,
             ...errorFields(error),
           });
+        } finally {
+          this.#looks.delete(look);
         }
       })()
     );
@@ -1861,19 +1878,25 @@ export class Teammate extends CoreObject {
         (await this.#asked(user, key))),
     };
   }
-  /** What stands beside the work: the line the teammate asks its owner about. */
+  /** What stands beside the work: the line the teammate asks its owner about, or that it is looking for one. */
   async #asked(user: string, key: Pick<Key, "teammateId">) {
+    // Before the line: a look that ends meanwhile has kept what it found.
+    const looks = [...this.#looks];
     const asked = this.#asks();
     if (
-      asked === undefined ||
+      asked !== undefined &&
       // It can hold a line of the playbook, which is its owner's alone.
-      (await this.#shows(key, asked.from, user)) !== true ||
-      this.#asks()?.draftId !== asked.draftId
+      (await this.#shows(key, asked.from, user)) === true &&
+      this.#asks()?.draftId === asked.draftId
     ) {
-      return {};
+      const { from: _, ...lesson } = asked;
+      return { lesson };
     }
-    const { from: _, ...lesson } = asked;
-    return { lesson };
+    // Told to whom the line would be shown, and to nobody else.
+    const shown = await Promise.all(
+      looks.map(async ({ draftId }) => await this.#shows(key, [draftId], user))
+    );
+    return shown.includes(true) ? { learning: true as const } : {};
   }
   /**
    * `threads` for a chat of `user`'s, each with whom it is about, what became
@@ -2198,10 +2221,13 @@ export class Teammate extends CoreObject {
     const writing = await import("./teammate-writing.ts");
     const proof = proofOf(draft);
     const covered = closed ? proof : await this.#covered(proof, key, row);
+    const sameWays =
+      this.#stands(proof?.bookVersion) && proof?.role === row.role;
     return {
       previews: writing.previews,
       proof: covered ?? proof,
-      fresh: this.#stands(covered?.bookVersion) && covered?.role === row.role,
+      fresh: covered !== null && sameWays,
+      sameWays,
       waitsFor: this.#waitsFor(),
       people: await this.#people([
         draft.author,
@@ -2338,7 +2364,7 @@ export class Teammate extends CoreObject {
       around.fresh && draft.body !== null && proof?.noReplyReason === null;
     const reasons = stored<Reason[]>(draft.reasons, "array");
     if (proof && !around.fresh && !isClosed(draft)) {
-      reasons.unshift("changed");
+      reasons.unshift(around.sameWays ? "changed" : "playbook");
     }
     return {
       teammateId: row.id,
@@ -2350,7 +2376,7 @@ export class Teammate extends CoreObject {
       to: draft.contact,
       outside,
       subject: draft.subject,
-      task: draft.note === null ? draft.task : `${draft.note}\n\n${draft.task}`,
+      task: askedIn(draft),
       body: draft.body,
       ...editOf(draft),
       ...deliveryOf(draft, people),
@@ -2552,9 +2578,15 @@ export class Teammate extends CoreObject {
    */
   #keepAsked(
     id: string,
-    { by, text }: { by: string; text: string },
+    { by, text, now }: { by: string; text: string; now?: string },
     rewritten: string | undefined,
-    linesOf: (found: NonNullable<Proof["found"]>) => string
+    {
+      linesOf,
+      withTakenOut,
+    }: {
+      linesOf: (found: NonNullable<Proof["found"]>) => string;
+      withTakenOut: typeof WithTakenOut;
+    }
   ) {
     const draft = this.#draft(id);
     const proof = proofOf(draft);
@@ -2590,7 +2622,11 @@ export class Teammate extends CoreObject {
               ],
               [rewritten]
             );
-      const asked = [...(proof.asked ?? []), { by, text, added }];
+      const asked = withTakenOut(
+        [...(proof.asked ?? []), { by, text, added }],
+        body,
+        now ?? body
+      );
       this.#sql.exec(
         "update drafts set proof=? where id=?",
         JSON.stringify({
@@ -2632,6 +2668,7 @@ export class Teammate extends CoreObject {
     };
     const { keptWith, linesOf, references, validateReferences } =
       await import("./teammate-writing.ts");
+    const { withTakenOut } = await import("./teammate-lessons.ts");
     const added = await references(
       this.env,
       redraft ? (key.files ?? []) : [],
@@ -2722,9 +2759,13 @@ export class Teammate extends CoreObject {
             // Before a file goes, and what was written with it.
             this.#keepAsked(
               draft.id,
-              { by: by.userId, text: key.instruction ?? "" },
+              {
+                by: by.userId,
+                text: key.instruction ?? "",
+                now: key.body,
+              },
               rewritten,
-              linesOf
+              { linesOf, withTakenOut }
             );
           } else if (draft.state === "writing") {
             // Brought back, it is one that wasn't written.

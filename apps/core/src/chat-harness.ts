@@ -120,6 +120,7 @@ import {
   withhold,
 } from "./chat-agent.ts";
 import { askSoul, SoulAnswered, waitsForAsk } from "./chat-ask-soul.ts";
+import type { Hears } from "./chat-ask-soul.ts";
 import type { Audience } from "./chat-audiences.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { ChatCodeRuns, CodeRunOpening } from "./chat-code-runs.ts";
@@ -1610,6 +1611,8 @@ export class ChatHarness {
    * waits for them, and for the runs they start, before it settles.
    */
   readonly #joining = new Set<Promise<unknown>>();
+  /** Where the calls that asked a Soul hear that it may be done, by the ask's ID: lost with a restart, after which those asleep are found (`#soulWaits`). */
+  readonly #hears = new Map<string, Hears>();
   /** The questions pi holds queued now (`pi.inbox`), oldest first. */
   #inbox: InboxQuestion[] = [];
   /** What this object saw of the turn under way, for its record. */
@@ -3282,9 +3285,11 @@ export class ChatHarness {
     );
   }
 
-  /** Has the call that waits for ask `id` look at how it stands, if one sleeps. */
+  /** Has the call that waits for ask `id` look at how it stands, at once or as soon as it sleeps. */
   async soulAnswered(id: string): Promise<void> {
-    const wait = this.#soulWaits().find(({ key }) => waitsForAsk(key, id));
+    const wait =
+      this.#hears.get(id) ??
+      this.#soulWaits().find(({ key }) => waitsForAsk(key, id));
     if (wait !== undefined) {
       await this.#harness.signal(
         wait.taskId,
@@ -4719,7 +4724,8 @@ export class ChatHarness {
                     ? {}
                     : { credential: request.modelKey.credential }),
                 },
-                request.turnId
+                request.turnId,
+                this.#hears
               ),
             }),
         // Only where the answer reaches the person alone, in a turn they
