@@ -2819,6 +2819,8 @@ describe("teammates", () => {
   });
 
   it("makes a Soul from a name and three answers, once however often it is asked", async () => {
+    // Its birth takes half a second otherwise: too close to all a slow machine is given.
+    wantStillness();
     const core = fakeCore();
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
