@@ -51,6 +51,7 @@ import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
 import { allEvents } from "./audit-events.ts";
 import { interleaving } from "./d1-interleaving.ts";
 import { endLiveResourceRuns, objectSchema } from "./json-workflow-apps.ts";
+import { fullScan, planOf, recordedQueries } from "./query-plans.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus, runObject } from "./runs.ts";
 import {
@@ -1090,6 +1091,22 @@ describe(
         status: 202,
         full: keptPerSource,
       });
+    });
+
+    it("sweeps the waits, takes and refusals past their time by index: never a whole table", async () => {
+      const recorded = await recordedQueries(async () => {
+        await sweepEventWaits(env);
+      });
+      const deletes = recorded.filter(({ query }) =>
+        /^DELETE FROM "(?:event_waits|kept_event_takes|event_wait_refusals)" WHERE rowid IN/u.test(
+          query
+        )
+      );
+      const plans = await Promise.all(deletes.map(planOf));
+      expect({
+        deletes: deletes.length,
+        scans: plans.flat().filter((step) => fullScan.test(step)),
+      }).toStrictEqual({ deletes: 3, scans: [] });
     });
 
     it("hands a wait one of two events it can't keep that come at once", async () => {
