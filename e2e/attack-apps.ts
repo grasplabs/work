@@ -346,7 +346,7 @@ const routes = (): Record<string, string> => {
     takers
       .flatMap(([owner, target]) =>
         Object.getOwnPropertyNames(owner)
-          .filter((name) => /HTML(Unsafe)?$/u.test(name) && !known.includes(name))
+          .filter((name) => /HTML(?:Unsafe)?$/u.test(name) && !known.includes(name))
           .filter((name) => typeof Object.getOwnPropertyDescriptor(owner, name)?.value === "function")
           .filter(
             (name) =>
