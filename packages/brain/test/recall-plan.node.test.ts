@@ -1,4 +1,4 @@
-import { createBrainClient } from "@grasp-os/brain";
+import { createBrainClient, searchedPartsOf } from "@grasp-os/brain";
 import type { RecallModel } from "@grasp-os/brain";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -73,17 +73,56 @@ describe("planning recall with a host's model", () => {
     expect(plan).toStrictEqual({ action: "search", query: question, resolved });
   });
 
-  it("defers when a missing suffix might change the request", async () => {
-    const question = "a".repeat(2000);
-    const plan = await decide(
-      { question: `${question} Compare with my notes.` },
-      async () => await Promise.resolve({ action: "skip", query: null })
-    );
-    expect(plan).toStrictEqual({
-      action: "defer",
-      reason: "truncated",
-    });
-  });
+  it.each([
+    ["under", (mail: string, ask: string) => `${mail}\n\n${ask}`],
+    ["above", (mail: string, ask: string) => `${ask}\n\n${mail}`],
+  ])(
+    "reads and searches what is asked %s a long pasted mail",
+    async (_place, message) => {
+      const ask = "What did we agree with them about storage?";
+      const mail = `Dear all, ${"the crane comes later. ".repeat(200)}Regards, Ana`;
+      const read: string[] = [];
+      const plan = await decide(
+        { question: message(mail, ask) },
+        async ({ input }) => {
+          read.push(input.latest);
+          return await Promise.resolve({ action: "search", query: null });
+        }
+      );
+      if (plan.action !== "search") {
+        throw new Error("Expected a search");
+      }
+      expect(read).toHaveLength(1);
+      for (const part of [ask, "Dear all", "Regards, Ana"]) {
+        expect(read[0]).toContain(part);
+      }
+      // Each search asks for its first words only, so each end has its own.
+      expect(
+        [plan.query, plan.resolved ?? ""].some((text) =>
+          text.slice(0, 200).includes(ask)
+        )
+      ).toBeTruthy();
+    }
+  );
+
+  it.each([
+    [
+      "the cut falls inside an ID",
+      `ORDER-2026-778812 ${"=".repeat(480)} Regards, Ana`,
+      `${"=".repeat(480)} Regards, Ana`,
+    ],
+    ["it is a file's bytes", "QUJD".repeat(750), undefined],
+  ])(
+    "searches a long message's closing by whole words when %s",
+    async (_how, end, closing) => {
+      const plan = await decide(
+        { question: `${"the crane comes later. ".repeat(100)}${end}` },
+        async () => await Promise.resolve({ action: "search", query: null })
+      );
+      expect(plan).toMatchObject({ action: "search" });
+      expect("resolved" in plan ? plan.resolved : undefined).toBe(closing);
+    }
+  );
 
   it("defers to explicit retrieval if the model fails before deciding", async () => {
     await expect(
@@ -95,15 +134,17 @@ describe("planning recall with a host's model", () => {
   });
 
   it("bounds the visible request even when showing hidden characters expands it", async () => {
-    const question = `Thanks! ${"\u{E0041}".repeat(250)}`;
-    const plan = await decide(
-      { question },
-      async () => await Promise.resolve({ action: "skip", query: null })
-    );
-    expect(plan).toStrictEqual({
-      action: "defer",
-      reason: "truncated",
+    const question = `Thanks! ${"\u{E0041}".repeat(250)} Bye!`;
+    const read: string[] = [];
+    const plan = await decide({ question }, async ({ input }) => {
+      read.push(input.latest);
+      return await Promise.resolve({ action: "skip", query: null });
     });
+    expect(plan).toStrictEqual({ action: "skip" });
+    expect(read).toStrictEqual([
+      expect.stringMatching(/^Thanks! \\u\{E0041\}.*Bye!$/u),
+    ]);
+    expect(read[0]?.length).toBeLessThanOrEqual(2000);
   });
 
   it("preserves exact phrases and identifiers across changes of case and quotation marks", async () => {
@@ -224,5 +265,34 @@ describe("planning recall with a host's model", () => {
           })
       )
     ).resolves.toStrictEqual({ action: "defer", reason: "invalid" });
+  });
+});
+
+describe("the parts a long text is searched in", () => {
+  it("fills each part with what a search counts, from the end, and loses no word", () => {
+    const words = Array.from({ length: 40 }, (_, i) => `pallet${i}`);
+    expect(searchedPartsOf(`${words.join(" ")}\n`)).toStrictEqual([
+      words.slice(0, 8).join(" "),
+      words.slice(8, 24).join(" "),
+      words.slice(24).join(" "),
+    ]);
+  });
+
+  it("keeps a short text whole", () => {
+    expect(
+      searchedPartsOf("The grinder keeps rattling, warranty?")
+    ).toStrictEqual(["The grinder keeps rattling, warranty?"]);
+  });
+
+  it("returns no parts for blank input and stays linear on repeated stop words and CJK", () => {
+    expect(searchedPartsOf("   \n\t ")).toStrictEqual([]);
+    const start = performance.now();
+    const stop = searchedPartsOf("a ".repeat(5000));
+    const mixed = searchedPartsOf(`${"à ".repeat(999)}中`);
+    expect({
+      stopParts: stop.length,
+      mixedParts: mixed.length,
+      fast: performance.now() - start < 250,
+    }).toStrictEqual({ stopParts: 1, mixedParts: 1, fast: true });
   });
 });

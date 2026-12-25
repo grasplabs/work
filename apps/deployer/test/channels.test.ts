@@ -21,6 +21,7 @@ import {
   rollouts,
 } from "../src/db/schema.ts";
 import { PlacementError, placeAndProvision } from "../src/hosting/placement.ts";
+import { recordApiUsage } from "../src/rollout/api-budget.ts";
 import {
   deployOutsideWindow,
   resumeRollout,
@@ -1783,17 +1784,17 @@ describe("release channels", () => {
     await releaseToEdge(env, [release]);
     const now = Date.now();
     const until = new Date(now + 5 * 60_000);
-    const budget = {
-      token: "DEPLOYER_API_TOKEN",
-      remaining: 1000,
-      resetAt: until,
-      blockedUntil: until,
-      updatedAt: new Date(now),
-    };
-    await db
-      .insert(apiBudget)
-      .values(budget)
-      .onConflictDoUpdate({ target: apiBudget.token, set: budget });
+    await recordApiUsage(
+      db,
+      { clientId: "c-other", step: "upload" },
+      {
+        calls: 1,
+        rated: 1,
+        header: null,
+        limit: { remaining: 1000, resetAt: until, at: new Date(now) },
+        blockedUntil: until,
+      }
+    );
 
     await rolloutPass(env);
     await rolloutPass(env);
