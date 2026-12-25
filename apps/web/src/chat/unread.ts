@@ -33,7 +33,9 @@ export const useMarkRead = (
   const core = useCore();
   const looking = useTabShown() && seen;
   const current = view.loaded && view.stale !== true && view.resuming !== true;
-  const upTo = view.messages.at(-1)?.id;
+  const last = view.messages.at(-1);
+  const upTo = last?.id;
+  const asks = last?.role === "assistant" && last.asked !== undefined;
   const answer = view.running
     ? undefined
     : (view.messages.findLast(({ role }) => role === "assistant")?.id ?? 0);
@@ -67,7 +69,7 @@ export const useMarkRead = (
     });
   }
   const marked = useRef<
-    { chatId: string; answer: number; upTo: number } | undefined
+    { chatId: string; answer: number; upTo: number; asks: boolean } | undefined
   >(undefined);
 
   useEffect(() => {
@@ -87,9 +89,10 @@ export const useMarkRead = (
       return;
     }
     const opened = marked.current === undefined;
+    const answered = marked.current?.asks === true;
     // A stored reply can still be part of a running turn. Mark it again
     // when the turn ends and core updates the sidebar.
-    marked.current = { chatId, answer: answer ?? noAnswer, upTo };
+    marked.current = { chatId, answer: answer ?? noAnswer, upTo, asks };
     void (async () => {
       try {
         const previous = await core.withSession(
@@ -98,14 +101,15 @@ export const useMarkRead = (
           { repeatable: true }
         );
         markedRead(core, chatId, Math.max(upTo, previous ?? 0));
-        if (opened && previous !== null && previous < upTo) {
-          // Home may have counted what the person now sees here.
+        if (answered || (opened && previous !== null && previous < upTo)) {
+          // Home may have counted what the person now sees here, or the
+          // question they answered, which it counts until then.
           frameChanged();
         }
       } catch {
         // Still unread on core. Try again on the next answer or opening.
       }
     })();
-  }, [answer, chatId, core, current, looking, upTo]);
+  }, [answer, asks, chatId, core, current, looking, upTo]);
   return { unread: opening.unread, unreadOpen: opening.unreadOpen };
 };

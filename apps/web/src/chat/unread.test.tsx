@@ -171,6 +171,30 @@ describe("where the person has read a chat to", () => {
     expect(homeCount.read).toHaveBeenCalledTimes(2);
   });
 
+  it("has Home counted again once a question the person had seen is answered", async () => {
+    const asking: ChatMessage = {
+      id: 2,
+      role: "assistant",
+      text: "",
+      code: [],
+      tools: [],
+      asked: {
+        callId: "call-1",
+        questions: [{ kind: "boolean", id: "vat", label: "With VAT?" }],
+      },
+      end: "done",
+      at: "2026-11-25T09:01:00.000Z",
+    };
+    const asks = { ...view, messages: [question(1), asking] };
+    const chat = await opened(asks, true, 2);
+    expect(homeCount.read).toHaveBeenCalledOnce();
+    const messages = [...asks.messages, question(3)];
+    await chat.show({ view: { ...asks, messages, running: true } });
+    await chat.show({ view: { ...asks, messages: [...messages, answer(4)] } });
+    expect(chat.markRead).toHaveBeenCalledTimes(2);
+    expect(homeCount.read).toHaveBeenCalledTimes(2);
+  });
+
   it("leaves Home's count as it is on opening a chat that was read", async () => {
     const chat = await opened(view, true, 2);
     expect(chat.markRead).toHaveBeenCalledOnce();
