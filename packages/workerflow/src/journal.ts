@@ -83,7 +83,11 @@ const createSettledOrder = (sql: SqlStorage): void => {
       AND new.nested = 0
     BEGIN
       UPDATE steps
-        SET settled = (SELECT COALESCE(MAX(settled), 0) + 1 FROM steps)
+        SET settled = (
+          -- Says what the index holds, or SQLite reads every step instead.
+          SELECT COALESCE(MAX(settled), 0) + 1 FROM steps
+            WHERE settled IS NOT NULL
+        )
         WHERE ordinal = new.ordinal;
     END;
   `);
