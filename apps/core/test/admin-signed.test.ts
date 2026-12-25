@@ -42,7 +42,7 @@ import {
   provisionProbePurpose,
 } from "@grasp-os/shared/provision-probe";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { signerFor } from "./admin-signing.ts";
 import { auditedDuring, routed } from "./sign-in.ts";
@@ -56,30 +56,28 @@ import { adminCallSecret } from "./test-env.ts";
 // signature that checks out is answered otherwise than a forged one: read,
 // or refused only for its body's shape.
 
-/**
- * Every path the admin signs for, with its purpose and what it answers a
- * request the admin didn't sign for it.
- */
+/** Every path the admin signs for, with its purpose. */
 const adminCalls = [
-  [adminCommandPath, adminCommandPurpose, 401],
-  [adminKickoffPath, adminKickoffPurpose, 401],
-  [adminSnapshotPath, adminSnapshotPurpose, 401],
-  [adminSummaryPath, adminSummaryPurpose, 403],
-  [aiStatusReportPath, aiStatusReportPurpose, 403],
-  [brainReportPath, brainReportPurpose, 401],
-  [brainActionPath, brainActionPurpose, 401],
-  [brainErasurePath, brainErasurePurpose, 401],
-  [onboardingSummaryPath, onboardingSummaryPurpose, 403],
-  [adminDeckPath, adminDeckPurpose, 401],
+  [adminCommandPath, adminCommandPurpose],
+  [adminKickoffPath, adminKickoffPurpose],
+  [adminSnapshotPath, adminSnapshotPurpose],
+  [adminSummaryPath, adminSummaryPurpose],
+  [aiStatusReportPath, aiStatusReportPurpose],
+  [brainReportPath, brainReportPurpose],
+  [brainActionPath, brainActionPurpose],
+  [brainErasurePath, brainErasurePurpose],
+  [onboardingSummaryPath, onboardingSummaryPurpose],
+  [adminDeckPath, adminDeckPurpose],
 ] as const;
 
 const body = JSON.stringify({ sentAt: new Date().toISOString() });
 
-/** `body`, posted to `path` with `signature`. */
+/** `sent`, posted to `path` with `signature`. */
 const post = async (
   path: string,
   signature: string | null,
-  coreEnv: Env
+  coreEnv: Env,
+  sent = body
 ): Promise<Response> => {
   const headers = new Headers({ "content-type": "application/json" });
   if (signature !== null) {
@@ -87,7 +85,7 @@ const post = async (
   }
   const response = await routed(
     path,
-    { method: "POST", headers, body },
+    { method: "POST", headers, body: sent },
     coreEnv
   );
   await response.text();
@@ -115,7 +113,7 @@ const takes = async (
 describe("the admin's calls to core", () => {
   it.each(adminCalls)(
     "refuses %s unsigned, forged, signed for another call or for another company, and records nothing",
-    async (path, purpose, refused) => {
+    async (path, purpose) => {
       const signatures = [
         null,
         "not hex",
@@ -136,7 +134,7 @@ describe("the admin's calls to core", () => {
       });
 
       expect({ statuses, events }).toStrictEqual({
-        statuses: signatures.map(() => refused),
+        statuses: signatures.map(() => 401),
         events: [],
       });
     }
@@ -221,4 +219,44 @@ describe("the secrets core checks signed requests against", () => {
       )
     ).resolves.toBeFalsy();
   });
+});
+
+describe("the company's staff access switch", () => {
+  const sentAt = new Date().toISOString();
+  const staff = { email: "sam@grasp.example" };
+
+  it.each([
+    [aiStatusReportPath, aiStatusReportPurpose, { sentAt }],
+    [onboardingSummaryPath, onboardingSummaryPurpose, { sentAt }],
+    [brainReportPath, brainReportPurpose, { sentAt, staff }],
+    [
+      brainActionPath,
+      brainActionPurpose,
+      { sentAt, staff, action: { type: "rebuild_words" } },
+    ],
+    [
+      brainErasurePath,
+      brainErasurePurpose,
+      { sentAt, staff, lookup: { kind: "person", id: crypto.randomUUID() } },
+    ],
+  ])(
+    "leaves %s answering while it is off: how Grasp runs the service, naming nobody",
+    async (path, purpose, asks) => {
+      onTestFinished(async () => {
+        await env.DB.prepare(
+          "DELETE FROM org_settings WHERE kind = 'staff_access'"
+        ).run();
+      });
+      await env.DB.prepare(
+        "INSERT INTO org_settings (kind, value, updated_at) VALUES ('staff_access', '{\"on\":false}', 0)"
+      ).run();
+      const sent = JSON.stringify(asks);
+      const signature = await signerFor(purpose)(sent);
+
+      await expect(post(path, signature, env, sent)).resolves.toHaveProperty(
+        "status",
+        200
+      );
+    }
+  );
 });

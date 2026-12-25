@@ -106,7 +106,7 @@ describe("the onboarding summary", () => {
       ask(fresh, freshSignature, "GET"),
     ]);
     expect(statuses.map(({ status }) => status)).toStrictEqual([
-      403, 403, 403, 404,
+      401, 403, 403, 404,
     ]);
   });
 });

@@ -1,6 +1,4 @@
 import { dayOf } from "@grasp-os/shared/admin/org-record";
-import { requestErrors } from "@grasp-os/shared/errors";
-import { log } from "@grasp-os/shared/log";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import type { GateView } from "@grasp-os/shared/onboarding-gate";
 import {
@@ -11,8 +9,7 @@ import {
 } from "@grasp-os/shared/onboarding-summary";
 import type { OnboardingSummary } from "@grasp-os/shared/onboarding-summary";
 
-import { adminSigned } from "../console-signed.ts";
-import { errorResponse } from "../errors.ts";
+import { adminAsked } from "../console-signed.ts";
 import { gateView } from "./gate.ts";
 import { closesOn } from "./rules.ts";
 import { onboardingStore } from "./store-stub.ts";
@@ -77,33 +74,23 @@ export const summaryOf = (
 
 /**
  * The admin's request for the summary: 200 with it, once the request is
- * signed, fresh and well formed; 403 for anything else, logged with why.
+ * signed, fresh and well formed, or its refusal (`adminAsked`).
  */
 export const onboardingSummaryResponse = async (
   request: Request,
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: onboardingSummaryPurpose,
     schema: onboardingSummaryRequestSchema,
     maxBytes: onboardingSummaryMaxBytes,
     maxSkewMs: onboardingSummaryMaxSkewMs,
+    needsStaffAccess: false,
+    refusedAs: "onboarding.summary.refused",
   });
-  if (typeof asked === "string") {
-    log.info("onboarding.summary.refused", { reason: asked });
-    return errorResponse(
-      403,
-      requestErrors.create("request.forbidden"),
-      requestId
-    );
+  if (asked instanceof Response) {
+    return asked;
   }
   const now = new Date().toISOString();
   const view = await onboardingStore(env).view(now);
