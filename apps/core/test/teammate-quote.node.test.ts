@@ -178,6 +178,7 @@ describe(quote, () => {
       ],
       [`Product;Verkoopprijs EUR excl. btw\n${plain}`, plain, "Stoel"],
       [`Product;Prijs EUR p/st\n${plain}`, plain, "Stoel"],
+      [`Product;Prijs in EUR\n${plain}`, plain, "Stoel"],
       // However short: a pack, so many of them, a unit.
       ...["VE EUR", "Prijs (EUR) x 100", "Preis (EUR) ab 10 Stk."].map(
         (over): [string, string, string] => [
@@ -623,11 +624,12 @@ describe(quote, () => {
       both.map(() => ["", [["bureaus", "several"]]])
     );
     const hidden = { ...of("Bureau", true), row: "Voorbeeld;Bureau;300,00" };
-    const column = (request: string) =>
-      made(request, [hidden], [file(`Klant;Product;EUR\n${hidden.row}`)]);
-    expect(why(column("Graag 3 bureaus."))).toStrictEqual([
-      ["3 bureaus", "missing"],
-    ]);
+    const column = (request: string, price = "EUR") =>
+      made(request, [hidden], [file(`Klant;Product;${price}\n${hidden.row}`)]);
+    // Also where the heading over its price has a year.
+    expect(
+      ["EUR", "2026 EUR"].map((price) => why(column("Graag 3 bureaus.", price)))
+    ).toStrictEqual([[["3 bureaus", "missing"]], [["3 bureaus", "missing"]]]);
     const own = column("Graag 3 bureaus. Groet, Voorbeeld");
     expect(own.block).toContain("Totaal € 900,00");
     // Anybody can write that name, so whoever checks it hears whose price it is.
@@ -820,6 +822,9 @@ describe(quote, () => {
         "1995 incl. btw",
         "EUR 2000 per doos",
         "EUR 1950 inkoop",
+        // One without a price says that of itself.
+        "incl. btw",
+        "per pallet",
       ].map((other): [string, string] => [
         `Product;EUR\nTafel;${other}\n${row}`,
         total,
@@ -833,6 +838,8 @@ describe(quote, () => {
       [`Product;EUR / 100\n${row}`, ""],
       [`Product;EUR / 1.000\n${row}`, ""],
       [`Product;EUR / m\n${row}`, ""],
+      [`Product;Price EUR / in\n${row}`, ""],
+      [`Product;EUR per in\n${row}`, ""],
       // A heading can have a number of its own.
       [`Product;Price per 100 EUR\n${row}`, ""],
       [`Product;Inkoop 2026 EUR\n${row}`, ""],
@@ -913,18 +920,41 @@ describe(quote, () => {
     // Without a rule, by the headings of the next: after an empty line, a title or at once.
     const next = [
       "\nOmschrijving;Verkoopprijs",
+      "\nOmschrijving;2026 Prijs",
       "Stoelen;\nOmschrijving;VK EUR",
       "Product;Prijs EUR",
     ];
     expect(
       next.map((each) => earlier.map((heading) => below(heading, each)))
     ).toStrictEqual(next.map(() => earlier.map(() => block)));
-    // What has no price is no heading for that.
-    expect(
-      ["\nMontage;prijs op aanvraag", "Montage;op aanvraag", "\nStoelen;"].map(
-        (each) => below("Inkoop EUR", each)
-      )
-    ).toStrictEqual(["", "", ""]);
+    // What says a price of itself, or has none, is no heading for that.
+    const rows = [
+      "\nMontage;prijs op aanvraag",
+      "Montage;op aanvraag",
+      "\nStoelen;",
+      "\nBank;vanaf 1995 EUR",
+    ];
+    expect(rows.map((each) => below("Inkoop EUR", each))).toStrictEqual(
+      rows.map(() => "")
+    );
+    // A sheet has its rule under its first row: a title, or what stands over some columns.
+    const sheet = (first: string, heading: string) =>
+      made(
+        "10 stoelen",
+        [line({ row, price: "8,00" })],
+        [
+          file(
+            `| ${first} |\n| --- | --- |\n| Product | ${heading} |\n${row}`,
+            "list.xlsx"
+          ),
+        ]
+      ).block;
+    expect([
+      sheet("Prijslijst 2026 |", "Prijs EUR"),
+      sheet("Prijslijst 2026 |", "Inkoop EUR"),
+      sheet(" | Verkoop EUR", "per stuk"),
+      sheet(" | Inkoop EUR", "per stuk"),
+    ]).toStrictEqual([block, "", block, ""]);
   });
 
   it("reads a line of a stranger's file only once, however long it is", () => {

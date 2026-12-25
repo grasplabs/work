@@ -135,10 +135,16 @@ const subjectWords = new Set([
     ","
   ),
 ]);
+/** How a heading says whether VAT is in its prices. */
+const taxSaid =
+  "btw,vat,mwst,ust,tva,iva,ht,ttc,ex,excl,incl,exkl,inkl,zzgl,excluding,including,included,exclusive,inclusive,exclusief,inclusief,inbegrepen,enthalten,incluido,compris,no,not,niet,geen,nicht,non,without,zonder,ohne,sin,hors".split(
+    ","
+  );
 /** What a heading can say and mean no more than that what a piece is sold for stands below it, with VAT or without. */
 const plainHeading = new Set([
   ...priceWords,
-  ..."stukprijs,eenheidsprijs,verkoopprijs,verkoop,stuckpreis,einzelpreis,verkaufspreis,unitaire,unitario,vente,venta,selling,sales,rate,tarief,tarif,tarifa,amount,bedrag,betrag,montant,importe,btw,vat,mwst,ust,tva,iva,ht,ttc,ex,excl,incl,exkl,inkl,zzgl,excluding,including,included,exclusive,inclusive,exclusief,inclusief,inbegrepen,enthalten,incluido,compris,no,not,niet,geen,nicht,non,without,zonder,ohne,sin,hors,in,de".split(
+  ...taxSaid,
+  ..."stukprijs,eenheidsprijs,verkoopprijs,verkoop,stuckpreis,einzelpreis,verkaufspreis,unitaire,unitario,vente,venta,selling,sales,rate,tarief,tarif,tarifa,amount,bedrag,betrag,montant,importe,de".split(
     ","
   ),
 ]);
@@ -385,13 +391,16 @@ const cellsOf = (type: string, row: string): string[] => {
   }
   return [plain(row)];
 };
-/** The words and numbers of `text`, without a rate of VAT and the "p/" of "p/pc". */
+/** What says nothing by itself: a rate of VAT, the "p/" of "p/pc" and the "in" of "in EUR". */
+const joining = new RegExp(
+  String.raw`\d+(?:[.,]\d+)?\s?%|(?<!\p{L})(?:p(?=\s?\/)|in(?=\s\(?(?:\p{Sc}|euros?|${common.join("|")})))`,
+  "giu"
+);
+/** The words and numbers of `text`. */
 const allOf = (text: string) =>
-  (
-    text
-      .replaceAll(/\d+(?:[.,]\d+)?\s?%|(?<!\p{L})p(?=\s?\/)/giu, " ")
-      .match(/\p{L}[\p{L}\p{M}]*|\d+/gu) ?? []
-  ).map(folded);
+  (text.replaceAll(joining, " ").match(/\p{L}[\p{L}\p{M}]*|\d+/gu) ?? []).map(
+    folded
+  );
 /** Whether `text` says more than `item` and what any price has about it. A number or a short word counts: it can be a pack, a unit or what the shop pays itself. */
 const saysMore = (text: string, item = "") => {
   const own = new Set(allOf(item));
@@ -411,21 +420,17 @@ const saysMore = (text: string, item = "") => {
 const ofHeading =
   /(?:(?<!\p{L})(?:per|pro|par|por|je)\s+|\/\s?)\d+(?:[., ]\d{3})*(?!\d)|(?<!\d)\d+(?:[.,]\d+)?\s?%/giu;
 const isAboutPrice = (text: string) => anyPrice.test(text) || buying.test(text);
-/** `cell` without a year: "Price 2026 EUR", "Price (EUR) 2026" and "2026 Purchase", but "EUR 1995" and "1995 incl. VAT" are prices. */
+const aYear = /(?<![\d.,])(?:19|20)\d\d(?![\d.,])/gu;
+/** `cell` without a year: "Price 2026 EUR" and "2026 Purchase", but "from 1995 EUR" and "1995 incl. VAT" are prices. */
 const withoutYear = (cell: string) =>
-  cell.replaceAll(
-    /(?<![\d.,])(?:19|20)\d\d(?![\d.,])/gu,
-    (year, at: number) => {
-      // Only what stands near it is read: a text can name thousands.
-      const before = cell.slice(Math.max(0, at - 40), at);
-      const beside = before.match(/\p{L}+|\p{Sc}/gu)?.at(-1);
-      const isYear =
-        beside === undefined
-          ? isAboutPrice(cell.slice(at, at + 40))
-          : marksIn(beside).length === 0 || isAboutPrice(before);
-      return isYear ? " " : year;
-    }
-  );
+  cell.replaceAll(aYear, (year, at: number) => {
+    // Only what stands near it is read: a text can name thousands.
+    const before = cell.slice(Math.max(0, at - 40), at);
+    const beside = /[\p{L}\p{Sc}]/u.test(before)
+      ? before
+      : cell.slice(at, at + 40);
+    return isAboutPrice(beside) ? " " : year;
+  });
 /** Whether a cell has a number of its own, or a price: "4101", "EUR 12.50 each", not "Price 2026 per 100 EUR". */
 const isValue = (cell: string) => {
   const own = withoutYear(cell.replaceAll(ofHeading, " "));
@@ -440,52 +445,78 @@ const isRule = (line: string) =>
   line.includes("|") && line.includes("---") && /^[\s|:-]+$/u.test(line);
 const isTable = ({ cells }: Pick<Row, "cells">) =>
   cells.filter(Boolean).length > 1;
+/** Whether a line has headings, but no number: what stands in the first column alone is a title. */
 const isHeading = (cells: string[]) =>
-  isTable({ cells }) && !cells.some(isValue);
+  cells.slice(1).some(Boolean) && !cells.some(isValue);
+/** The same where nothing else says so: any year in it is one, as in "Customer; Dealer 2026 EUR". */
+const mayBeHeading = (cells: string[]) =>
+  isHeading(cells.map((cell) => plain(cell.replaceAll(aYear, " "))));
 /** Whether headings have a price among them: "Article; Price EUR", not "Assembly; price on request". */
 const isOverPrices = (cells: string[]) =>
   isHeading(cells) &&
   cells.some(
     (cell) =>
       marksIn(cell.replaceAll(/\s+/gu, ",")).length > 0 ||
-      (isAboutPrice(cell) && (buying.test(cell) || !saysMore(cell)))
+      buying.test(cell) ||
+      (anyPrice.test(cell) && !saysMore(withoutYear(cell)))
   );
-const sharesOne = (cells: string[], others: string[]) =>
-  cells.some((cell, column) => cell !== "" && cell === others[column]);
-/**
- * The lines of a file, each once in its table. One begins at the headings
- * above a rule, and at those over prices below the rows of another: after
- * an empty line or a title, or where a column is called the same again.
- */
+interface Line extends Pick<Row, "at" | "from" | "cells"> {
+  line: string;
+  /** Whether it stands over what is below it: a row without a price, such as "Assembly; incl. VAT", says that of itself. */
+  isHead: boolean;
+}
+interface Table {
+  from: number;
+  /** Its headings, once there are any. */
+  first: string[];
+  hasRows: boolean;
+}
+/** Whether `cells` are the headings of another table, below the rows of this one: a column is called the same again, or a price after an empty line or a title. */
+const isNext = (cells: string[], { first, hasRows }: Table, before: string[]) =>
+  hasRows &&
+  ((mayBeHeading(cells) &&
+    cells.some((cell, column) => cell !== "" && cell === first[column])) ||
+    (isOverPrices(cells) && !isTable({ cells: before })));
+/** Whether they are headings of this one: its first line, one that goes on with it in an empty column, or any over prices. */
+const isHeadIn = (
+  cells: string[],
+  { first, hasRows }: Table,
+  before: string[]
+) => {
+  if (hasRows || first.length === 0) {
+    return hasRows ? isOverPrices(cells) : mayBeHeading(cells);
+  }
+  return (
+    isOverPrices(cells) ||
+    (isHeading(cells) && (cells[0] === "" || before[0] === ""))
+  );
+};
+/** The lines of a file, each once in its table. A table begins at the headings above a rule too. */
 const linesOf = (type: string, text: string) => {
   const all = text.replace(/^\uFEFF/u, "").split("\n");
   const told = new Set<string>();
-  const lines: (Pick<Row, "at" | "from" | "cells"> & { line: string })[] = [];
-  let table: { from: number; first: string[]; hasRows: boolean } = {
-    from: 0,
-    first: [],
-    hasRows: false,
-  };
+  const lines: Line[] = [];
+  let table: Table = { from: 0, first: [], hasRows: false };
   let before: string[] = [];
   for (const [at, line] of all.entries()) {
+    if (isRule(line)) {
+      continue;
+    }
     const cells = cellsOf(type, line);
-    const isNext =
-      table.hasRows &&
-      isOverPrices(cells) &&
-      (!isTable({ cells: before }) || sharesOne(cells, table.first));
-    if (isNext || isRule(all[at + 1] ?? "")) {
+    if (isNext(cells, table, before) || isRule(all[at + 1] ?? "")) {
       table = { from: at, first: [], hasRows: false };
     }
-    if (table.first.length === 0 && isHeading(cells)) {
+    const isHead = isHeadIn(cells, table, before);
+    if (isHead && table.first.length === 0) {
       table.first = cells;
     }
-    table.hasRows ||= cells.some(isValue);
+    table.hasRows ||= !isHead && cells.some(isValue);
     before = cells;
     const { from } = table;
     const one = `${from} ${line}`;
     if (!told.has(one)) {
       told.add(one);
-      lines.push({ at, from, line, cells });
+      lines.push({ at, from, line, cells, isHead });
     }
   }
   return lines;
@@ -506,9 +537,7 @@ const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
       ? []
       : notedIn(plain(each.line))
   );
-  const headings = lines.filter(
-    ({ line, cells }) => isHeading(cells) && !isRule(line)
-  );
+  const headings = lines.filter(({ isHead }) => isHead);
   return lines
     .filter(
       ({ line }) =>
@@ -746,7 +775,7 @@ const unitsOf = (
     .flatMap(wordsOf)
     .filter(
       (word) =>
-        !alsoPieces.has(word) && !plainHeading.has(word) && !isCurrency(word)
+        !alsoPieces.has(word) && !taxSaid.includes(word) && !isCurrency(word)
     );
 };
 /** The months in our languages: a price list is "per 15 januari". */
