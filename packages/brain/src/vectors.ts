@@ -689,9 +689,13 @@ export const dropVectorsStep = (
     model.id,
     blocks
   );
+  // Once its blocks are gone, every code left is an unpacked one: before,
+  // finding those would read past the packed ones, step after step.
   sql.exec(
     `DELETE FROM memory_vector_codes WHERE rowid IN (
-    SELECT rowid FROM memory_vector_codes WHERE model=? AND block IS NULL LIMIT ?)`,
+      SELECT rowid FROM memory_vector_codes WHERE model = ?1 AND block IS NULL
+        AND NOT EXISTS (SELECT 1 FROM memory_vector_blocks WHERE model = ?1)
+      LIMIT ?2)`,
     model.id,
     blockSize
   );

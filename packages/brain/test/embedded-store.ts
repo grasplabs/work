@@ -72,11 +72,11 @@ export const addPassages = async (
   }
 };
 
-/** Ticks `store` until its `table` holds a row for each of `passages`. */
+/** Ticks `store` until its `table` holds `rows` rows. */
 export const tickUntilIn = async (
   store: DurableObjectStub<BrainStore>,
-  table: "unembeddable" | "vector_codes",
-  passages: number,
+  table: "unembeddable" | "vector_codes" | "memory_vector_codes",
+  rows: number,
   embedders: Embedders
 ): Promise<void> => {
   const kept = async () =>
@@ -89,7 +89,7 @@ export const tickUntilIn = async (
     );
   for (let tick = 0; ; tick += 1) {
     // oxlint-disable-next-line no-await-in-loop -- read after each tick
-    if ((await kept()) >= passages) {
+    if ((await kept()) >= rows) {
       return;
     }
     if (tick >= ticksMax) {
