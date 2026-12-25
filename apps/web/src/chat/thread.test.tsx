@@ -2426,6 +2426,170 @@ describe(ChatThread, () => {
     });
   });
 
+  it("hides the work summary in a Soul's chat, while still showing what waits or failed", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    const soul: ThreadSoul = {
+      name: "Ada",
+      hue: "coral",
+      shape: "pill",
+    };
+    const question: ChatMessage = {
+      id: 1,
+      role: "user",
+      text: "Check my mail",
+      at: "2026-10-27T09:00:00.000Z",
+    };
+
+    // Completed work in a Soul's chat has no "Worked for ..." summary.
+    await thread(
+      [
+        question,
+        {
+          id: 2,
+          role: "assistant",
+          text: "All clear.",
+          code: [],
+          tools: [
+            {
+              callId: "search",
+              tool: "searchBrain",
+              codeBefore: 0,
+              input: { question: "mail" },
+            },
+          ],
+          end: "done",
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "search",
+          text: '{"returned":[]}',
+          failed: false,
+          at,
+        },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      soul
+    );
+    const doneSteps = document.querySelectorAll(
+      '[aria-label="What Grasp did"]'
+    ).length;
+
+    // Waiting work in a Soul's chat still shows "Waiting for you".
+    await act(async () => {
+      root?.unmount();
+      document.body.innerHTML = "";
+      await Promise.resolve();
+    });
+    await thread(
+      [
+        question,
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [
+            {
+              callId: "send",
+              code: "await tools.mailSend();",
+              description: "",
+            },
+          ],
+          tools: [],
+          end: "done",
+          at,
+        },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      new Map([["send", "waiting"]]),
+      undefined,
+      undefined,
+      soul
+    );
+    const waitingLine = firstStep().line;
+
+    // A failed step in a Soul's chat still shows its summary so the person can inspect it.
+    await act(async () => {
+      root?.unmount();
+      document.body.innerHTML = "";
+      await Promise.resolve();
+    });
+    await thread(
+      [
+        question,
+        {
+          id: 2,
+          role: "assistant",
+          text: "Could not read that file.",
+          code: [],
+          tools: [
+            {
+              callId: "read",
+              tool: "readFile",
+              codeBefore: 0,
+              input: { app: "app_1", path: "notes.md" },
+            },
+          ],
+          end: "done",
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "read",
+          text: "The file could not be read.",
+          failed: true,
+          at,
+        },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      soul
+    );
+    const failedSteps = document.querySelectorAll(
+      '[aria-label="What Grasp did"]'
+    ).length;
+
+    expect({ doneSteps, waitingLine, failedSteps }).toStrictEqual({
+      doneSteps: 0,
+      waitingLine: "Waiting for you",
+      failedSteps: 1,
+    });
+  });
+
   it("opens a step that didn't work to one plain sentence of why, and only where there is one", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     const failed = (

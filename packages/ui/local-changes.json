@@ -226,7 +226,7 @@
   },
   {
     "path": "src/components/message-scroller.tsx",
-    "reason": "MessageScrollerContent takes `hangs`: a conversation whose few rows stand at its foot, where a sent turn joins them, rather than at the top with room kept under it.",
+    "reason": "MessageScrollerContent takes `flows`: a conversation whose rows only follow each other from the top down, where a sent turn stands under the last one, with no room kept under it.",
     "since": "2026-12-24"
   },
   {
@@ -492,6 +492,11 @@
   {
     "path": "src/components/tooltip.tsx",
     "reason": "ControlTooltip takes the `side` its control asks for (Button's `tooltipSide`).",
+    "since": "2026-12-24"
+  },
+  {
+    "path": "src/lib/styles.ts",
+    "reason": "A modifier held on its own, or a shortcut with the Command or Windows key, isn't the keyboard moving focus: taking a screenshot with one no longer draws the focus ring round whatever was pressed last.",
     "since": "2026-12-24"
   },
   {

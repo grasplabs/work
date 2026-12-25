@@ -133,7 +133,7 @@ import type { WorkState } from "./sign.ts";
 import { SoulSays } from "./soul-asks.tsx";
 import type { SoulAsking } from "./soul-asks.tsx";
 import { pendingSoul, SoulCard, soulOf } from "./soul-card.tsx";
-import { SoulLine, SoulLineRoom } from "./soul-line.tsx";
+import { SoulLine } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
 import { Speaker } from "./speaker.tsx";
@@ -2238,6 +2238,22 @@ const hasAnswerContent = (
   checking ||
   stepsByReply.some((steps) => steps.length > 0);
 
+/** Whether `AnswerSteps` shows its summary: always in Grasp's own chat, and in a Soul's when something waits or failed. */
+const showsWorkSummary = (
+  showSummary: boolean,
+  talks: boolean,
+  work: readonly AnswerWork[]
+): boolean =>
+  showSummary &&
+  (!talks ||
+    workWaits(work) ||
+    work.some(
+      (each) =>
+        each.kind === "step" &&
+        (each.step.status === "failed" ||
+          each.step.calls.some((call) => call.status === "failed"))
+    ));
+
 /** One answer of Grasp's: what it thought, its steps, its words, and what came of them, as one Message. */
 const AnswerRow = ({
   turn,
@@ -2302,7 +2318,9 @@ const AnswerRow = ({
         <TaskSteps live={turn.live} results={turn.results} />
         <AnswerSteps
           elsewhere={elsewhere}
-          showSummary={showSummary}
+          // A Soul says what it did in its own words, as anyone in a chat;
+          // what waits for the person or failed still shows.
+          showSummary={showsWorkSummary(showSummary, talks, work)}
           live={turn.live}
           line={line}
           working={working}
@@ -2460,7 +2478,7 @@ const afterRow = (children: ReactNode): Row | undefined =>
 const footOf = (
   rows: readonly Row[],
   loaded: boolean,
-  soul: ThreadSoul | undefined
+  line: ReactNode
 ): ReactNode => (
   <>
     {rows.map((row) =>
@@ -2470,7 +2488,7 @@ const footOf = (
         </MessageScrollerItem>
       ) : null
     )}
-    {soul === undefined ? null : <SoulLineRoom />}
+    {line}
   </>
 );
 
@@ -3240,8 +3258,12 @@ export const ChatThread = ({
               <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
                 <MessageScrollerContent
                   aria-busy={running}
-                  foot={footOf(items.slice(last), loaded, soul)}
-                  hangs={talk !== undefined}
+                  foot={footOf(
+                    items.slice(last),
+                    loaded,
+                    <SoulLine soul={soul} words={works} />
+                  )}
+                  flows={talk !== undefined}
                   style={
                     (!compact && readingStyles.column) satisfies LayoutStyle
                   }
@@ -3296,7 +3318,6 @@ export const ChatThread = ({
               </MessageScrollerViewport>
               <MessageScrollerButton />
             </MessageScroller>
-            <SoulLine compact={compact} soul={soul} words={works} />
           </MessageScrollerProvider>
         </TalkContext>
       </AnswerLinks>

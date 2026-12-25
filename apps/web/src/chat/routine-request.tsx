@@ -145,6 +145,8 @@ export const RoutineLine = ({
     delete: t`Routine deleted: ${title}`,
   }[act];
   return (
-    <ChatNote icon={ClockIcon}>{yes ? done : t`Request declined`}</ChatNote>
+    <ChatNote icon={ClockIcon} quiet>
+      {yes ? done : t`Request declined`}
+    </ChatNote>
   );
 };
