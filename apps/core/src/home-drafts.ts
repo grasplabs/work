@@ -284,13 +284,13 @@ const lookupsOf = async (
 const phraseWords = 6;
 
 /** What tells `text` apart: its longer figures, its addresses and its phrases. */
-const tellsOf = (text: string): Set<string> => {
+export const tellsOf = (text: string): Set<string> => {
   const plain = text.toLowerCase();
   const words = plain.match(/[\p{L}\p{N}]+/gu) ?? [];
   return new Set([
     ...plain
       .split(/[\s<>()[\]",;:]+/u)
-      .filter((word) => /^[^@]+@[^@]+\.[^@]+$/u.test(word)),
+      .filter((word) => /^[^@]+@[^@.]+\.[^@]+$/u.test(word)),
     ...(plain.match(/\d[\d.,]*/gu) ?? [])
       .map((figure) => figure.replaceAll(/\D/gu, ""))
       .filter((figure) => figure.length >= 4),
