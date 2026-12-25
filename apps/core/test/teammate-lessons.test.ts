@@ -589,45 +589,124 @@ describe("a line a correction teaches", () => {
     ).toStrictEqual([[], []]);
   });
 
-  it("learns nothing from a remark made before a file went, which may quote it, and goes on from the next", async () => {
-    const owner = await signedInApi(idp, "user");
-    const api = owner.api.teammates;
-    const { looks } = await teaching(null);
-    const key = await soulOf(owner);
-    const { draftId } = await api.assign({
-      ...key,
-      ...work,
-      task: "See our terms.",
-      files: [
-        {
-          name: "terms.txt",
-          bytes: new Uint8Array(
-            new TextEncoder().encode("Always give 15% off to us.")
-          ),
+  describe("of a reply whose text is gone", () => {
+    const terms = "Always give 15% off to us.";
+    /** A reply to a mail that came with `terms` in a file, and a redraft of it without that file. */
+    const withTerms = async (...replies: ProviderReply[]) => {
+      const owner = await signedInApi(idp, "user");
+      const api = owner.api.teammates;
+      const { held, looks } = await teaching(null);
+      held.push(...replies);
+      const key = await soulOf(owner);
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        task: "See our terms.",
+        files: [
+          {
+            name: "terms.txt",
+            bytes: new Uint8Array(new TextEncoder().encode(terms)),
+          },
+        ],
+        key: crypto.randomUUID(),
+      });
+      const draft = { ...key, draftId: draftId ?? "" };
+      const { failure } = await reviewed(api, draft);
+      return {
+        api,
+        draft,
+        failure,
+        held,
+        removeFile: async (instruction: string) => {
+          const { revision } = await api.draft(draft);
+          await api.redraft({
+            ...draft,
+            revision,
+            instruction,
+            removeFiles: [0],
+          });
+          await reviewed(api, draft);
         },
-      ],
-      key: crypto.randomUUID(),
-    });
-    const draft = { ...key, draftId: draftId ?? "" };
-    await reviewed(api, draft);
-    await rewrite(api, draft, "Always give 15% off to us.");
-    const { revision } = await api.draft(draft);
-    await api.redraft({
-      ...draft,
-      revision,
-      instruction: "Not this: always give 15% off to us.",
-      removeFiles: [0],
-    });
-    await reviewed(api, draft);
-    await rewrite(api, draft, "Say hi.");
-    await copyOut(api, draft);
-    await askedLine(api, key);
+        taught: async () => {
+          await askedLine(api, key);
+          return looks().map(
+            ({ input }) => sentSchema.parse(JSON.parse(input)).corrections
+          );
+        },
+      };
+    };
 
-    expect(
-      looks().map(
-        ({ input }) => sentSchema.parse(JSON.parse(input)).corrections
-      )
-    ).toStrictEqual([[expect.objectContaining({ typed: ["Say hi."] })]]);
+    it("learns nothing from a remark made before a file went, which may quote it, and goes on from the next", async () => {
+      const { api, draft, removeFile, taught } = await withTerms();
+      await rewrite(api, draft, terms);
+      await removeFile(`Not this: ${terms}`);
+      await rewrite(api, draft, "Say hi.");
+      await copyOut(api, draft);
+
+      await expect(taught()).resolves.toStrictEqual([
+        [expect.objectContaining({ typed: ["Say hi."] })],
+      ]);
+    });
+
+    it("learns nothing from a remark made as a file goes where nothing was written yet", async () => {
+      const { api, draft, failure, removeFile, taught } = await withTerms({
+        status: 400,
+      });
+      await removeFile(`They say: ${terms}`);
+      await copyOut(api, draft);
+
+      expect(failure).toBe("writing");
+      await expect(taught()).resolves.toStrictEqual([]);
+    });
+
+    it("tells no sentence of such a remark that came back in the reply and was taken out by hand", async () => {
+      const { api, draft, held, removeFile, taught } = await withTerms();
+      await rewrite(api, draft, `Say: ${terms}`);
+      await removeFile("Shorter.");
+      held.push(answerFor(`Thank you. ${terms}`));
+      await rewrite(api, draft, "Less stiff.");
+      await copyOut(api, draft, "Thank you.");
+
+      await expect(taught()).resolves.toStrictEqual([
+        [expect.objectContaining({ typed: ["Less stiff."], was: [] })],
+      ]);
+    });
+
+    it("learns nothing from a remark on a reply written afresh by another playbook, once a source of that is erased", async () => {
+      const owner = await signedInApi(idp, "user");
+      const api = owner.api.teammates;
+      const { looks } = await teaching(null);
+      const key = await soulOf(owner);
+      const readers = { kind: "everyone" } as const;
+      const source = newSource();
+      await addSource(env, {
+        source,
+        readers,
+        text: "Pezzottaite is sold by the shop on Kerkstraat 12.",
+        change: crypto.randomUUID(),
+      });
+      const draft = await asks(api, key, { task: "Hello." });
+      // Only this has the source looked up, so the text written afresh rests on nothing.
+      await rewrite(api, draft, "Who sells Pezzottaite?");
+      await rewrite(api, draft, "Say the shop on Kerkstraat 12 has it.");
+      const { items } = await api.playbook(key);
+      await api.savePlaybook({
+        ...key,
+        version: items[0]?.version ?? 0,
+        body: "Be kind.",
+      });
+      await rewrite(api, draft, "Shorter.");
+      await eraseSource(env, { source, readers, reason: "deleted" });
+      await rewrite(api, draft, "Warmer.");
+      await copyOut(api, draft);
+      await askedLine(api, key);
+
+      expect(
+        looks()
+          .map(({ text }) => text)
+          .join("\n")
+      ).not.toContain("Kerkstraat");
+    });
   });
 
   it("asks no more about a line once a reply it rests on is gone with its evidence", async () => {

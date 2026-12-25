@@ -3928,6 +3928,95 @@ describe("Desk review", () => {
   );
 
   it.each([
+    ["after a file went", false],
+    ["while it is written again, before the clean-up", true],
+  ])(
+    "tells nobody what a later owner said of an earlier owner's reply once that one is erased: %s",
+    async (_when, meanwhile) => {
+      const admin = await signedInApi(idp, "admin");
+      const asker = await signedInApi(idp, "user");
+      const first = await signedInApi(idp, "user");
+      const next = await signedInApi(idp, "user");
+      const api = next.api.teammates;
+      const { teammateId } = await first.api.teammates.create({
+        ...setup,
+        key: crypto.randomUUID(),
+      });
+      const held = pausedReply(answerFor("Never kept."), 3);
+      const provider = await fakeProvider(
+        answerFor("Your crate leaves by barge."),
+        answerFor("It leaves by barge."),
+        ...(meanwhile ? [held.reply] : []),
+        answerFor("Written anew."),
+        answerFor("Written once more.")
+      );
+      await asker.api.teammates.assign({
+        teammateId,
+        generation: 1,
+        ...work,
+        files: [
+          {
+            name: "list.txt",
+            bytes: new Uint8Array(new TextEncoder().encode("One crate.")),
+          },
+        ],
+        key: crypto.randomUUID(),
+      });
+      const { items } = await first.api.teammates.threads({
+        teammateId,
+        generation: 1,
+      });
+      const draft = { teammateId, draftId: items[0]?.draftId ?? "" };
+      await reviewed(first.api.teammates, { ...draft, generation: 1 });
+      const given = await admin.api.teammates.update({
+        teammateId,
+        generation: 1,
+        ownerId: next.userId,
+      });
+      const { generation } = await api.update({
+        teammateId,
+        generation: given.generation,
+        state: "active",
+      });
+      const key = { ...draft, generation };
+      await rewrite(api, key, "Say the barge is slow.");
+      const { revision } = await api.draft(key);
+      const erase = async () => {
+        await admin.api.members.remove(first.userId);
+        await admin.api.members.erase(first.userId, String(first.person.name));
+      };
+      try {
+        await api.redraft({
+          ...key,
+          revision,
+          instruction: "Shorter.",
+          ...(!meanwhile && { removeFiles: [0] }),
+        });
+        if (meanwhile) {
+          await held.reached;
+          await erase();
+        }
+      } finally {
+        held.release();
+      }
+      await reviewed(api, key);
+      if (!meanwhile) {
+        await erase();
+        await cleanupTeammates(env, new Date());
+      }
+      const asked = provider.requests.length;
+      await rewrite(api, key, "Warmer.");
+
+      const told = provider.requests
+        .slice(asked)
+        .map(({ body }) => JSON.stringify(body));
+      expect(told).toHaveLength(1);
+      expect(told.join("")).toContain("Warmer.");
+      expect(told.join("")).not.toContain("barge");
+    }
+  );
+
+  it.each([
     ["the first is erased, before the clean-up", 0, true, false],
     ["the first is erased", 0, true, true],
     ["the second is erased", 1, true, true],

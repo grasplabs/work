@@ -123,7 +123,7 @@ const jobSchema = z.strictObject({
   redraft: z
     .strictObject({
       instruction: z.string().nullable(),
-      /** What was written before still held, so it may be written on. */
+      /** What was written before still held, all its files too, so it may be written on. */
       keeps: z.boolean(),
     })
     .nullable(),
@@ -295,21 +295,16 @@ const withoutText = ({
   role,
   reader,
   readers,
-  asked: asked?.map((each) => ({ ...each, fileless: true })),
+  asked,
   stood,
 });
 /**
- * What `user` made of `draft` themselves, where they did. Not once a file it
- * was written from goes. Nor once a colleague edited any version of it: their
- * words may be in it, and have to go when they do.
+ * What `user` made of `draft` themselves, where they did. Not once a colleague
+ * edited any version of it: their words may be in it, and have to go when they
+ * do.
  */
-const rewritingOf = (
-  draft: Draft,
-  user: string,
-  { body, removeFiles = [] }: Input<"redraft">
-) =>
+const rewritingOf = (draft: Draft, user: string, { body }: Input<"redraft">) =>
   editorsOf(draft).some((editor) => editor !== user) ||
-  removeFiles.length > 0 ||
   draft.body === null ||
   body === draft.body
     ? undefined
@@ -323,17 +318,22 @@ const writtenOn = (
   draft: Draft,
   redraft: Job["redraft"],
   gone: Gone
-): Pick<Writing, "added" | "earlier" | "previous" | "rewritten"> => {
+): Pick<
+  Writing,
+  "added" | "earlier" | "previous" | "readers" | "rewritten"
+> => {
   const proof = proofOf(draft);
   if (proof === null || redraft === null || ownerGone(draft, gone)) {
     return {};
   }
-  const { asked = [], rewritten } = proof;
+  const { asked = [], reader, readers = [], rewritten } = proof;
   // The last is what this one is written for.
   const earlier = asked
     .slice(0, -1)
     .flatMap(({ by, text }) => (text === "" || gone.has(by) ? [] : [text]));
   return {
+    // Also where its text went: the remarks were made of it.
+    readers: [...new Set([reader, ...readers])],
     ...(earlier.length > 0 && { earlier }),
     added: asked.flatMap(({ added = [] }) => added),
     ...(redraft.keeps &&
@@ -731,8 +731,9 @@ export class Teammate extends CoreObject {
   #corrected(draft: Draft): Corrected | undefined {
     const proof = proofOf(draft);
     const out = wentOut(draft, proof?.block ?? "");
-    const typed = (proof?.asked ?? []).flatMap(({ text, fileless }) =>
-      fileless ? [] : text || []
+    const asked = (proof?.asked ?? []).filter(({ text }) => text !== "");
+    const typed = asked.flatMap(({ text, textGone }) =>
+      textGone ? [] : [text]
     );
     if (
       proof === null ||
@@ -752,6 +753,7 @@ export class Teammate extends CoreObject {
       found: proof.found,
       pins: proof.pins,
       typed,
+      textless: asked.flatMap(({ text, textGone }) => (textGone ? [text] : [])),
       written: messageOf({ ...draft, block: proof.block }).text,
       sent: out.text,
     };
@@ -1535,11 +1537,14 @@ export class Teammate extends CoreObject {
           const { by, redraft } = jobOf(current);
           const { proof, reasons } = written;
           // Read now: who asked for a change may have been erased while it
-          // was made. It is there already, unless nothing was that it could stand beside.
-          const before = proofOf(current);
+          // was made. It is there already, unless nothing was that it could
+          // stand beside, or that goes with an owner erased meanwhile.
+          const was = proofOf(current);
+          const before = proof.readers ? was : null;
           const asked =
             before?.asked ??
             (redraft ? [{ by, text: redraft.instruction ?? "" }] : []);
+          const textGone = redraft?.keeps === false || before !== was;
           failure =
             proof.unmatched.length > 0 || proof.unreadableFiles.length > 0
               ? "prices"
@@ -1547,7 +1552,13 @@ export class Teammate extends CoreObject {
           this.#sql.exec(
             "update drafts set body=?,proof=?,reasons=? where id=?",
             proof.body || null,
-            JSON.stringify({ ...proof, asked, stood: before?.stood }),
+            JSON.stringify({
+              ...proof,
+              asked: textGone
+                ? asked.map((each) => ({ ...each, textGone }))
+                : asked,
+              stood: before?.stood,
+            }),
             JSON.stringify(reasons),
             id
           );
@@ -2512,7 +2523,10 @@ export class Teammate extends CoreObject {
       ) {
         return refuse("conflict");
       }
-      const keeps = redraft && requireRedraft(previous, look.found);
+      const removed = redraft ? (key.removeFiles ?? []) : [];
+      const holds = redraft && requireRedraft(previous, look.found);
+      // Where nothing was written, nothing of it is gone but a file.
+      const keeps = (holds || draft.proof === null) && removed.length === 0;
       const now = Date.now();
       const state = {
         redraft: "writing",
@@ -2536,7 +2550,6 @@ export class Teammate extends CoreObject {
           keeps,
         },
       };
-      const removed = redraft ? (key.removeFiles ?? []) : [];
       const nextJob = redraft ? JSON.stringify(job) : null;
       const decider = settled ? by.userId : null;
       const settledAt = settled ? now : null;

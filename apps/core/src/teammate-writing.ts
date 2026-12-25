@@ -160,7 +160,7 @@ export type Proof = {
     role: string;
     /** The owner whose access found what it rests on: it goes when they do. */
     reader: string;
-    /** Whose access found the text it goes on from, an owner before this one perhaps: it goes with them too. */
+    /** Whose access found the text it goes on from, or that the remarks were made of, an owner before this one perhaps: it goes with them too. */
     readers?: string[];
     /** The company's skill it was given, whether it follows it or not. */
     skill?: SkillPin;
@@ -168,15 +168,15 @@ export type Proof = {
      * What reviewers asked to have changed, a redraft each, in order: empty
      * where they said nothing, or were erased since. `added` is there where
      * they had rewritten the reply themselves, so what is written since has
-     * their words: the figures they put in. `fileless` is there where a file
-     * went since: it may quote that, and nobody can tell any more, so it
-     * teaches nothing.
+     * their words: the figures they put in. `textGone` is there where the
+     * text it was made of is not gone on from: it may quote that, or what
+     * that rested on, and nobody can tell any more, so it teaches nothing.
      */
     asked?: {
       by: string | null;
       text: string;
       added?: string[];
-      fileless?: true;
+      textGone?: true;
     }[];
     /** The figures, links and accounts of the versions before it, and of what was looked up for them. */
     stood?: string[];
@@ -360,6 +360,8 @@ export interface Writing {
   previous?: Proof;
   /** A reviewer rewrote the body of `previous`. */
   rewritten?: true;
+  /** Whose access found the text that all of these are of. */
+  readers?: string[];
   /** The figures reviewers put in a reply themselves. */
   added?: string[];
   trigger: AuditActor;
@@ -958,9 +960,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     bookVersion: work.bookVersion,
     role: setup.role,
     reader,
-    ...(previous && {
-      readers: [...new Set([previous.reader, ...(previous.readers ?? [])])],
-    }),
+    ...(work.readers && { readers: work.readers }),
     ...given,
   };
   return { proof, reasons, sources: previews(from, cited) };
