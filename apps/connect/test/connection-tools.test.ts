@@ -17,6 +17,32 @@ const toolsOf = async (connectionId: string, actions?: string[]) =>
     ...(actions === undefined ? {} : { actions }),
   });
 
+/**
+ * A mail connection's lists of messages: which field each says is only how
+ * a message begins, and whether the tool it names to open one is there.
+ */
+const mailListsOf = async (provider: string, server: string) => {
+  const tools = await toolsOf(
+    await addConnection({ provider, serverKind: "native", server })
+  );
+  return (
+    tools
+      // Not a chat's messages, which come whole.
+      .filter(({ name }) => /(?<!chats)\.messages\.list$/u.test(name))
+      .map(({ name, description }) => {
+        const { field, opens } =
+          /\((?<field>\w+) is only how a message begins: open the message with (?<opens>[\w.]+) /u.exec(
+            description
+          )?.groups ?? {};
+        return {
+          name,
+          field,
+          opens: tools.some((each) => each.name === opens),
+        };
+      })
+  );
+};
+
 describe("a connection's tools, as the chat's tool search reads them", () => {
   it("are a native connection's as its manifest says: their types and limits alone for a search, in full where named", async () => {
     const native = await addConnection({
@@ -117,5 +143,30 @@ describe("a connection's tools, as the chat's tool search reads them", () => {
       unknown: await toolsOf(unknown),
       gone: await toolsOf(gone),
     }).toStrictEqual({ unknown: [], gone: [] });
+  });
+
+  it("say of each list of mail that it gives only how a message begins, and which tool opens one", async () => {
+    expect({
+      gmail: await mailListsOf("google", "google-workspace"),
+      outlook: await mailListsOf("microsoft", "microsoft-365"),
+    }).toStrictEqual({
+      gmail: [
+        { name: "gmail.users.messages.list", field: "snippet", opens: true },
+        { name: "gmail.users.me.messages.list", field: "snippet", opens: true },
+      ],
+      outlook: [
+        { name: "users.messages.list", field: "bodyPreview", opens: true },
+        {
+          name: "users.mailFolders.messages.list",
+          field: "bodyPreview",
+          opens: true,
+        },
+        {
+          name: "me.mailFolders.messages.list",
+          field: "bodyPreview",
+          opens: true,
+        },
+      ],
+    });
   });
 });

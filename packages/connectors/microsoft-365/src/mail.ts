@@ -84,6 +84,13 @@ const messageFields = {
   webLink: v.string().nullable().optional(),
 };
 
+/**
+ * What each list of messages says of `bodyPreview`: read as the whole
+ * message, it hides what stands further down.
+ */
+const previewNamed =
+  "no bodies (bodyPreview is only how a message begins: open the message with users.messages.get for what it says)";
+
 /** A message (Graph's message), narrowed to these fields. */
 const Message = v.object(messageFields);
 
@@ -441,7 +448,7 @@ export const findByEffect = async (
  */
 export const mailTools = {
   "users.messages.list": tool({
-    description: `Lists the messages of a mailbox in every folder, Sent Items included, newest first, a page at a time: filtered by isRead, flag, receivedDateTime (received at or after) or conversationId, or searched, but not both. ${searchNamed} With conversationId it reads one conversation, each message with its own text (uniqueBody, as text without the earlier messages quoted below it, cut at 8,000 characters). ${mailboxNamed}`,
+    description: `Lists the messages of a mailbox in every folder, Sent Items included, newest first, a page at a time and with ${previewNamed}: filtered by isRead, flag, receivedDateTime (received at or after) or conversationId, or searched, but not both. ${searchNamed} With conversationId it reads one conversation, each message with its own text (uniqueBody, as text without the earlier messages quoted below it, cut at 8,000 characters). ${mailboxNamed}`,
     readOnly: true,
     reach: "company",
     scopes: ["Mail.Read", "Mail.ReadWrite.Shared"],
@@ -457,7 +464,7 @@ export const mailTools = {
       await listMessages(api, messagesRoute, { mailbox: mailboxId }, filters),
   }),
   "users.mailFolders.messages.list": tool({
-    description: `Lists a mailbox folder's messages: those in one folder of a mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. ${searchNamed} ${mailboxNamed}`,
+    description: `Lists a mailbox folder's messages, with ${previewNamed}: those in one folder of a mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. ${searchNamed} ${mailboxNamed}`,
     readOnly: true,
     reach: "company",
     scopes: ["Mail.Read", "Mail.ReadWrite.Shared"],
@@ -485,7 +492,7 @@ export const mailTools = {
   // whose mailbox it is, as every route a sync sends of its own must name
   // the folder; the list itself never sends it.
   "me.mailFolders.messages.list": tool({
-    description: `Lists messages in the connected mailbox, one folder at a time: those in one folder of the signed-in account's own mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. ${searchNamed} It reads no other mailbox.`,
+    description: `Lists messages in the connected mailbox, one folder at a time and with ${previewNamed}: those in one folder of the signed-in account's own mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. ${searchNamed} It reads no other mailbox.`,
     readOnly: true,
     reach: "own",
     scopes: ["Mail.Read"],
