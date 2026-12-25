@@ -194,11 +194,33 @@ const usePriceNotes = (card: DraftCard, name: string): string[] => {
   return notes;
 };
 
-/** What stands in the text that the company never gave the Soul. */
-const useFactNotes = (card: DraftCard, name: string): string[] => {
+/** Whether `shown` stands in `text` by itself: "14 days" isn't in "114 days", nor "€85" in "€85.50". */
+const standsIn = (text: string, shown: string): boolean =>
+  // As core read it: a hard space is a space.
+  text
+    .normalize("NFKC")
+    .split(shown)
+    .some(
+      (after, at, pieces) =>
+        at > 0 &&
+        !/(?:[\p{L}\p{N}]|\d[.,:])$/u.test(pieces[at - 1] ?? "") &&
+        !/^(?:[\p{L}\p{N}]|[.,:]\d)/u.test(after)
+    );
+
+/** What stands in the text that the company never gave the Soul: no more of what the person took out. */
+const useFactNotes = (
+  card: DraftCard,
+  name: string,
+  text: string
+): string[] => {
   const { t } = useLingui();
+  // Only what stood in it as it was written can be seen to be gone.
+  const isGone = (shown: string) =>
+    standsIn(card.body ?? "", shown) && !standsIn(text, shown);
   const shownFor = (why: DraftCard["notes"][number]["why"]) =>
-    card.notes.flatMap((note) => (note.why === why ? [note.shown] : []));
+    card.notes.flatMap((note) =>
+      note.why === why && !isGone(note.shown) ? [note.shown] : []
+    );
   const nowhere = shownFor("nowhere");
   const outsider = shownFor("outsider");
   const notes: string[] = [];
@@ -260,12 +282,12 @@ const useLacks = (card: DraftCard, name: string): string[] => {
 };
 
 /** What the person has to know of it before they use it, a line each. */
-const useNotes = (card: DraftCard, name: string): string[] => {
+const useNotes = (card: DraftCard, name: string, text: string): string[] => {
   const { t } = useLingui();
   const { noReplyReason, reasons, failure, failureCode, lines } = card;
   const { timesUntil, slots } = card;
   const lacks = useLacks(card, name);
-  const factNotes = useFactNotes(card, name);
+  const factNotes = useFactNotes(card, name, text);
   const priceNotes = usePriceNotes(card, name);
   const noText = useNoText(card);
   const notes: string[] = [];
@@ -760,7 +782,7 @@ const Notes = ({
   card,
   name,
   you,
-  doing: { wasCopied, onClipboard, isBehind },
+  doing: { wasCopied, onClipboard, isBehind, text },
 }: {
   card: DraftCard;
   name: string;
@@ -770,7 +792,7 @@ const Notes = ({
   const { t } = useLingui();
   const now = useMinute();
   const copiedBy = useCopied();
-  const notes = useNotes(card, name);
+  const notes = useNotes(card, name, text);
   const refused = useRefused(card);
   // What someone else copied is always said: the customer may have it.
   let who = copiedBy(card, you, now);

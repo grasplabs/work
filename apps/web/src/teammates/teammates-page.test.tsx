@@ -1769,6 +1769,36 @@ describe("teammates", () => {
     });
   });
 
+  it("stops warning about what the person took out of the reply, and warns again when it is back", async () => {
+    const core = fakeCore();
+    const body =
+      "You have 14 days, and 114 days for the €\u00A085 desk. I refunded you today.";
+    core.change(idOf(1), {
+      body,
+      notes: [
+        { why: "nowhere", shown: "14 days" },
+        { why: "nowhere", shown: "€ 85" },
+        { why: "done", shown: "I refunded you today" },
+      ],
+    });
+    await open(core, at1);
+    const both =
+      "Not in anything Ada was given: 14 days and € 85. Check it before you use it.";
+    await until(() => {
+      expect(pageText()).toContain(both);
+    });
+    await write(body.replace("have 14", "have 30"));
+    expect(pageText()).toContain(
+      "Not in anything Ada was given: € 85. Check it before you use it."
+    );
+    expect(pageText()).toContain("It says “I refunded you today”.");
+    await write("You have 30 days, and 114 days for the €85.50 desk.");
+    expect(pageText()).not.toContain("Not in anything Ada was given");
+    expect(pageText()).not.toContain("It says “I refunded you today”.");
+    await write(body);
+    expect(pageText()).toContain(both);
+  });
+
   it("asks on top what a Soul couldn’t know, and has it written again with the answers given", async () => {
     const core = fakeCore();
     const redrafts: Input<"redraft">[] = [];
