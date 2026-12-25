@@ -98,10 +98,15 @@ describe("the first playbook of a Soul made from a few answers", () => {
       souls: new Set(ids).size,
       books: await playbookOf(api.teammates, again),
       asked: provider.requests.length,
+      guide:
+        /where this work goes wrong.*without taking or giving blame/u.exec(
+          sent
+        ) !== null,
     }).toStrictEqual({
       souls: 1,
       books: [{ version: 1, body: book }],
       asked: 1,
+      guide: true,
     });
     expect(sent).toContain("always ask for a photo");
     expect(sent).toContain("a guarantee on parts");
