@@ -3,10 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { revokePermission } from "../src/permissions.ts";
 import { triggerArrivals } from "../src/trigger-resources.ts";
+import { sweepConnectorTriggerHolds } from "../src/workflows/connector-triggers.ts";
+import { emailKeyPrefix } from "../src/workflows/email-addresses.ts";
 import { deliver, emailTriggerFor, invoiceMail } from "./email-triggers.ts";
 import { mockIdp } from "./idp.ts";
 import { testInbox } from "./sign-in-config.ts";
-import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // What became of an email trigger's latest messages
 // (trigger-resources.ts `triggerArrivals`), from the ways it can fail:
@@ -109,6 +111,43 @@ describe("an email trigger's latest messages", () => {
       keys: ["at", "outcome", "reason"],
       ordered: true,
       others: [],
+    });
+  });
+
+  it("say a message held for a day was dropped, its sender having stopped, and leave a started one as it is", async () => {
+    const owner = await signedInApi(idp, "builder");
+    const { trigger, address } = await emailTriggerFor(owner);
+    await deliver(address, invoiceMail({ messageId: `${unique()}@acme.test` }));
+    await held(trigger.id, 25 * 60 * 60 * 1000, null, "workflow.run_limit");
+    await held(trigger.id, 60 * 60 * 1000, null);
+    // A hold of the message that started, left behind by a race.
+    await env.DB.prepare(
+      `INSERT INTO connector_trigger_holds (trigger_id, event_key, held_since)
+       SELECT invoker_id, replace(idempotency_key, ?, ''), ? FROM workflow_start_receipts
+       WHERE invoker_type = 'trigger' AND invoker_id = ?`
+    )
+      .bind(emailKeyPrefix(trigger.id), Date.now() - 2 * dayMs, trigger.id)
+      .run();
+    const audited = await auditedDuring(async () => {
+      await sweepConnectorTriggerHolds(env, new Date());
+      await sweepConnectorTriggerHolds(env, new Date());
+    });
+    const arrivals = await owner.api.workflowResources.triggers.arrivals(
+      trigger.id
+    );
+
+    expect({
+      arrivals: arrivals.map(({ outcome: became, reason }) => [became, reason]),
+      audited: audited
+        .filter(({ target }) => target?.id === trigger.id)
+        .map(({ action, detail }) => [action, detail?.reason]),
+    }).toStrictEqual({
+      arrivals: [
+        ["started", null],
+        ["waiting", null],
+        ["dropped", "cannot_start"],
+      ],
+      audited: [["workflow.email.dropped", "workflow.run_limit"]],
     });
   });
 

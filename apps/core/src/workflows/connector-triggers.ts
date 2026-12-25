@@ -422,14 +422,20 @@ const turnOf = async (
   };
 };
 
-/** No start receipt for this connector trigger and event, as SQL. */
-const unstartedConnectorEvent = (key: SQL): SQL =>
+/**
+ * No start receipt for this trigger and event, as SQL: a connector
+ * trigger's event or an email trigger's message, whose start is keyed by
+ * the trigger's kind and ID, then the event's key (`connectorKeyPrefix`,
+ * email-addresses.ts `emailKeyPrefix`).
+ */
+const unstartedEvent = (key: SQL): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
     WHERE ${workflowStartReceipts.invokerType} = 'trigger'
       AND ${workflowStartReceipts.invokerId} = ${triggerResources.id}
       AND ${workflowStartReceipts.principalId} = ${triggerResources.principalBinding}
       AND ${workflowStartReceipts.idempotencyKey} =
-        ${connectorKeyPrefix} || ${triggerResources.id} || ':' || ${key})`;
+        ${coreStartKeyPrefix} || ${triggerResources.kind} || ':'
+          || ${triggerResources.id} || ':' || ${key})`;
 
 /** Part `path` of the event `connectorTakers` reads, as SQL. */
 const part = (path: string): SQL => sql`json_extract(asked.value, ${path})`;
@@ -511,7 +517,7 @@ export const connectorTakers = async (
             AND ${permissions.chatId} IS NULL
             AND EXISTS (SELECT 1 FROM json_each(${permissions.actions})
               WHERE value = ${part("$[5]")}))
-        AND ${unstartedConnectorEvent(part("$[4]"))}
+        AND ${unstartedEvent(part("$[4]"))}
       ORDER BY asked.key, ${triggerResources.id}`
   );
   const takers: Taker[][] = heard.map(() => []);
@@ -930,7 +936,8 @@ const sweepBudgetMs = 5000;
 
 /**
  * A declared source loses its queued events when its last listener stops
- * (including while a published version awaits review). No delivery may
+ * (including while a published version awaits review), and a mail server
+ * may stop sending a held message again. No delivery may then
  * come back to `startOnce` to drop an expired hold. Settle those holds
  * from their keys alone, without keeping the source listening or storing
  * payloads here. Recheck the hold and receipt in each write so a start
@@ -940,15 +947,16 @@ const dropExpiredHolds = async (env: Env, now: Date): Promise<number> => {
   const db = drizzle(env.DB);
   const holds = connectorTriggerHolds;
   const pending = sql`${triggerResources.id} = ${holds.triggerId}
-    AND ${triggerResources.kind} = 'connector'
+    AND ${triggerResources.kind} IN ('connector', 'email')
     AND ${triggerResources.enabled} = 1 AND ${triggerResources.deletedAt} IS NULL
-    AND ${unstartedConnectorEvent(sql`${holds.eventKey}`)}`;
+    AND ${unstartedEvent(sql`${holds.eventKey}`)}`;
   const expired = await db
     .select({
       trigger: holds.triggerId,
       key: holds.eventKey,
       since: holds.heldSince,
       heldFor: holds.heldFor,
+      kind: triggerResources.kind,
       event: triggerResources.eventType,
     })
     .from(holds)
@@ -957,7 +965,7 @@ const dropExpiredHolds = async (env: Env, now: Date): Promise<number> => {
       AND coalesce(${holds.settledAt}, ${holds.heldSince}) <= ${now.getTime() - maxHeldMs}`)
     .limit(rowsPerAlarm);
   const [first, ...rest] = expired.flatMap(
-    ({ trigger, key, since, heldFor, event }) => [
+    ({ trigger, key, since, heldFor, kind, event }) => [
       db
         .update(holds)
         .set({ settled: "dropped", settledAt: now })
@@ -972,9 +980,16 @@ const dropExpiredHolds = async (env: Env, now: Date): Promise<number> => {
         ),
       outboxedIfChanged(db, {
         actor: { type: "system" },
-        action: "workflow.event.dropped",
+        action:
+          kind === "email"
+            ? "workflow.email.dropped"
+            : "workflow.event.dropped",
         target: { type: "trigger", id: trigger },
-        detail: { event, ...dropOf(since, heldFor) },
+        // A message's own ID isn't kept with its hold, only its key.
+        detail: {
+          ...(kind === "email" ? {} : { event }),
+          ...dropOf(since, heldFor),
+        },
       }),
     ]
   );
@@ -985,7 +1000,7 @@ const dropExpiredHolds = async (env: Env, now: Date): Promise<number> => {
 };
 
 /**
- * Drops expired connector holds, a page per run. Then removes holds and
+ * Drops expired holds, a page per run. Then removes holds and
  * tombstones older than {@link holdsKeptMs} and places past their hour,
  * {@link sweptPerStatement} rows of each at a time until none are left
  * or `budgetMs` has passed. The next clock run resumes where this left off.
