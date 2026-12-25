@@ -1042,6 +1042,20 @@ const headsIn = (lines: readonly string[]): Head[] => {
       each += 1;
       continue;
     }
+    if (isShown(lines, current.at)) {
+      const senderEnd = current.line.indexOf(">");
+      heads.push({
+        at: current.at,
+        from: whoIn(current.line.slice(0, senderEnd + 1)),
+        replyTo: undefined,
+        to: [],
+        cc: [],
+        subject: "",
+        screen: true,
+      });
+      each += 1;
+      continue;
+    }
     const { lines: block, consumed } = headBlockIn(rest, lines);
     const head = headOf(block, current.at);
     if (head !== undefined) {

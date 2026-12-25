@@ -747,6 +747,14 @@ describe("another mail beside the one to answer", () => {
       `${outlook("Tom <tom@telenet.be>", sales, "RE: New prices", "Can I pay later?")}\n\n${outlook("Noa <noa@telenet.be>", sales, "RE: New prices", "Please cancel mine.")}`,
     ],
     [
+      "two screen-opened customer mails with timestamps and no recipient lines",
+      `Alice <alice@a.example> 10:15\nCan I get a quote for 50 chairs?\n\nBob <bob@b.example> 11:20\nPlease cancel my order 999.`,
+    ],
+    [
+      "a headed customer mail followed by a timestamped screen-opened second customer mail",
+      `${broken}\n\nBob <bob@b.example> 11:20\nPlease cancel my order 999.`,
+    ],
+    [
       "a renamed subject (was: ...) pasted over a different customer's mail",
       `${outlook(noa, sales, "New address (was: Broken chair)", "Ship here.")}\n\n${outlook(tom, sales, "RE: Broken chair", "Pay later?")}`,
     ],
@@ -908,6 +916,9 @@ describe("another mail beside the one to answer", () => {
 
   it("recognizes a Gmail screen mail in holdsMail, and rejects prose with angle brackets", () => {
     expect(holdsMail(gmailScreen(noa, "to me", "It broke."))).toBeTruthy();
+    expect(
+      holdsMail("Alice <alice@a.example> 10:15\nCan I get a quote?")
+    ).toBeTruthy();
     expect(
       holdsMail("Call Bob <bob@buyer.example> tomorrow\nan update is needed")
     ).toBeFalsy();
