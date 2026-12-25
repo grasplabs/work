@@ -1251,6 +1251,13 @@ describe("a routine", slow, () => {
         });
         await ann.api.teammates.routines.switch({ id, on: false });
         await ann.api.teammates.routines.switch({ id, on: true });
+        // Due by the real clock again, which may be within the minutes below.
+        await runInDurableObject(own(ann), (_instance, { storage }) => {
+          drizzle(storage)
+            .update(routines)
+            .set({ nextAt: new Date(Date.now() + day) })
+            .run();
+        });
         await vi.waitFor(
           async () => {
             const passes = await runInDurableObject(
