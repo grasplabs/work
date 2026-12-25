@@ -120,70 +120,12 @@ describe("applying OneDrive pages", setUpTime, () => {
     }));
     const { db, bound } = countingBinds();
     const given = { ...box.given, DB: db };
-    const first = offer(files, [], { listing: true });
+    const first = offer(files, [], true);
     await runSync(given, { left: 5000 });
-    const second = offer(files, [], { listing: true });
+    const second = offer(files, [], true);
     await runSync(given, { left: 5000 });
     expect(box.acks.done).toStrictEqual([first.id, second.id]);
     expect(Math.max(...bound)).toBeLessThanOrEqual(100);
-  });
-
-  it("reads on to a source's last page in one run", async () => {
-    const owner = await signedInApi(idp, "user");
-    const { box, offer } = await oneDrivePages(owner);
-    const texts = [markerOf(), markerOf(), markerOf()];
-    // Connect reads the next page when core asks again, the one before settled.
-    const offersFrom = (at: number): void => {
-      box.afterNextAnswer(async () => {
-        const text = texts[at];
-        if (text !== undefined) {
-          const more = at + 1 < texts.length;
-          offer([{ id: `f-${at}`, text }], [], { more });
-          offersFrom(at + 1);
-        }
-        await Promise.resolve();
-      });
-    };
-    offersFrom(0);
-    await run(box);
-    expect({
-      asked: box.named.length,
-      settled: box.acks.done.length,
-      found: await Promise.all(
-        texts.map(async (text) => await finds(owner.userId, text))
-      ),
-    }).toStrictEqual({ asked: 3, settled: 3, found: [true, true, true] });
-  });
-
-  it("starts no other round once the clock's next minute has come", async () => {
-    const owner = await signedInApi(idp, "user");
-    const { box, offer } = await oneDrivePages(owner);
-    // A source with no end, each of whose pages takes 25 s to read.
-    const offersOn = (): void => {
-      box.afterNextAnswer(async () => {
-        vi.setSystemTime(Date.now() + 25_000);
-        offer([{ id: crypto.randomUUID(), text: markerOf() }], [], {
-          more: true,
-        });
-        offersOn();
-        await Promise.resolve();
-      });
-    };
-    offersOn();
-    await run(box);
-    expect(box.acks.done).toHaveLength(3);
-  });
-
-  it("applies the pages of a run that began with a minute of other work", async () => {
-    const owner = await signedInApi(idp, "user");
-    const { box, offer } = await oneDrivePages(owner);
-    offer([{ id: "memo", text: markerOf() }]);
-    box.afterNextListing(async () => {
-      vi.setSystemTime(Date.now() + pollMs + 1);
-      await Promise.resolve();
-    });
-    await run(box);
-    expect(box.acks.done).toHaveLength(1);
   });
 
   it("leaves the pages it has no time for to the next run", async () => {

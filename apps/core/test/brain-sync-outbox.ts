@@ -21,8 +21,6 @@ export interface PageOf {
   source: string;
   stream?: "listing" | "changes" | "deletions";
   complete?: boolean;
-  /** Whether its source has another page, read once this one is settled. */
-  more?: boolean;
 }
 
 /** A part of a page of connect's source of a calendar, as an event of its outbox. */
@@ -48,7 +46,7 @@ export const pageEvent = (
       records,
       deleted,
       stream: of.stream ?? "changes",
-      more: of.more ?? false,
+      more: false,
       complete: of.complete ?? false,
       source: of.source,
     },
@@ -231,7 +229,7 @@ export const oneDrivePages = async (owner: Person, box = outbox({})) => {
       readers?: unknown;
     }[],
     deleted: string[] = [],
-    { listing = false, more = false } = {}
+    listing = false
   ) => {
     sequence += 1;
     const records = files.map(({ id, text, version, readers }) => {
@@ -258,7 +256,6 @@ export const oneDrivePages = async (owner: Person, box = outbox({})) => {
         },
         stream: listing ? "listing" : "changes",
         complete: listing,
-        more,
       },
       { owner: owner.userId },
       records,
