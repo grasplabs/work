@@ -243,7 +243,7 @@ const OpenWork = ({
       )}
       {card?.remarks?.map(({ by, text }, index) => (
         <Asked
-          key={index}
+          key={`${by?.userId ?? "left"}-${index}-${text}`}
           own={by?.userId === you}
           text={text}
           who={whoAsked({ requester: by }, you)}

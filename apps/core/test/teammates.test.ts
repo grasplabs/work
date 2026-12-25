@@ -2140,7 +2140,7 @@ describe("Desk review", () => {
       backupId: backup.userId,
       key: crypto.randomUUID(),
     });
-    await answeringProvider(() => answerFor("Hello."));
+    const provider = await answeringProvider(() => answerFor("Hello."));
     const { draftId } = await owner.api.teammates.assign({
       teammateId,
       generation,
@@ -2163,18 +2163,24 @@ describe("Desk review", () => {
     };
     await redraft(backup, { instruction: "Say the chair is 89,50." });
     const before = await remarks(owner);
+    const beforeRemoval = provider.requests.length;
     const atOnce = await redraft(owner, {
       instruction: "Without the list.",
       removeFiles: [0],
     });
     const after = [await remarks(owner), await remarks(backup)];
     await redraft(backup, { instruction: "Shorter." });
+    await reviewed(backup.api.teammates, key);
+    const earlierAfterRemoval = provider.requests
+      .slice(beforeRemoval)
+      .map(({ body }) => firstInputOf(body).context.earlier);
 
     expect({
       before,
       atOnce,
       after,
       next: [await remarks(owner), await remarks(backup)],
+      earlierAfterRemoval,
     }).toStrictEqual({
       before: ["Say the chair is 89,50."],
       atOnce: ["Without the list."],
@@ -2183,6 +2189,7 @@ describe("Desk review", () => {
         ["Without the list.", "Shorter."],
         ["Say the chair is 89,50.", "Shorter."],
       ],
+      earlierAfterRemoval: [undefined, undefined],
     });
   });
 

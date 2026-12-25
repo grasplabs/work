@@ -839,6 +839,36 @@ const guided = async (
     previous: lookupGone(previous?.found, found) ? undefined : previous,
   };
 };
+/**
+ * What `writeDraft` hands to the model and grounding check. A remark made on a
+ * lookup that is now gone may quote it; when another reviewer reads the reply,
+ * keep that remark out of the prompt and grounding, and drop earlier reviewer
+ * additions once a reviewer can no longer read that lookup.
+ */
+const effectiveWork = async (
+  env: Env,
+  work: Writing,
+  previous: Writing["previous"],
+  found: Found | null
+): Promise<Writing> => {
+  const previousFound = work.previous?.found;
+  if (!(lookupGone(previousFound, found) && work.reviewers.length > 1)) {
+    return { ...work, previous, rewritten: previous && work.rewritten };
+  }
+  const readable =
+    previousFound !== undefined &&
+    (await mayAllRead(env, work.reviewers, previousFound.workflow)) ===
+      "current";
+  return {
+    ...work,
+    previous: undefined,
+    rewritten: undefined,
+    earlier: undefined,
+    instruction: undefined,
+    ...(readable ? {} : { added: undefined }),
+  };
+};
+
 export const writeDraft = async (env: Env, work: Writing) => {
   const { reader, setup, task, files, check } = work;
   const question = questionOf(work);
@@ -917,13 +947,8 @@ export const writeDraft = async (env: Env, work: Writing) => {
   }
   const from = { evidence, files, found, skill };
   const sources = sourcesOf(from);
-  const input = draftInput(
-    { ...work, previous, rewritten: previous && work.rewritten },
-    sources,
-    zone,
-    availability,
-    offered
-  );
+  const effective = await effectiveWork(env, work, previous, found);
+  const input = draftInput(effective, sources, zone, availability, offered);
   const { models } = await import("./models.ts");
   const request = {
     system: systemFor(setup),
@@ -944,7 +969,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
   });
   const { output, notes } = await grounded({
     first,
-    given: givenIn(work, evidence, found, input.context),
+    given: givenIn(effective, evidence, found, input.context),
     ask: async (wrong) =>
       await models(env).call({
         ...request,

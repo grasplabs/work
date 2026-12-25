@@ -1008,8 +1008,9 @@ describe("a skill that looks things up", () => {
     await approved(builder, admin, shopped, "kunzites");
     await shopped.app.answers({ FIND_ORDERS: finds(order("Shipped")) });
     const { key, ask } = await soulOf(builder, backup, "kunzites");
-    await fakeProvider(
+    const provider = await fakeProvider(
       answerFor("It has shipped.", "en", { cited: [1] }),
+      answerFor("Which order do you mean?"),
       answerFor("Which order do you mean?")
     );
     const { draftId, revision } = await ask();
@@ -1029,16 +1030,29 @@ describe("a skill that looks things up", () => {
       revision,
       instruction: "Say that 10234 has shipped.",
     });
-    await reviewed(owned, { ...key, draftId });
+    const afterRedraft = await reviewed(owned, { ...key, draftId });
+    const after = await seenBy(backup);
+    const own = await seenBy(builder);
+    await backup.api.teammates.redraft({
+      ...key,
+      draftId,
+      revision: afterRedraft.revision,
+      instruction: "Repeat earlier remarks.",
+    });
+    await reviewed(backup.api.teammates, { ...key, draftId });
 
     expect({
       before,
-      after: await seenBy(backup),
-      own: await seenBy(builder),
+      after,
+      own,
+      leakedToModel: JSON.stringify(provider.requests.slice(1)).includes(
+        "10234"
+      ),
     }).toStrictEqual({
       before: [null, undefined],
       after: ["Which order do you mean?", undefined],
       own: ["Which order do you mean?", ["Say that 10234 has shipped."]],
+      leakedToModel: false,
     });
   });
 

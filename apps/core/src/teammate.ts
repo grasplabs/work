@@ -349,12 +349,14 @@ const rewritingOf = (draft: Draft, user: string, { body }: Input<"redraft">) =>
 /**
  * What of `draft` the next version is written on. What was written with the
  * access of someone erased is no text to go on with, and no word of theirs is
- * said again.
+ * said again. Where another reviewer reads the reply, remarks whose text went
+ * away are kept out of the prompt too so they never return through the body.
  */
 const writtenOn = (
   draft: Draft,
   redraft: Job["redraft"],
-  gone: Gone
+  gone: Gone,
+  reviewers: readonly string[]
 ): Pick<
   Writing,
   "added" | "earlier" | "previous" | "readers" | "rewritten"
@@ -364,15 +366,18 @@ const writtenOn = (
     return {};
   }
   const { asked = [], reader, readers = [], rewritten } = proof;
+  const shared = reviewers.length > 1;
+  const hidden = (each: (typeof asked)[number]) =>
+    gone.has(each.by) || (shared && (each.textGone === true || !redraft.keeps));
   // The last is what this one is written for.
   const earlier = asked
     .slice(0, -1)
-    .flatMap(({ by, text }) => (text === "" || gone.has(by) ? [] : [text]));
+    .flatMap((each) => (each.text === "" || hidden(each) ? [] : [each.text]));
   return {
     // Also where its text went: the remarks were made of it.
     readers: [...new Set([reader, ...readers])],
     ...(earlier.length > 0 && { earlier }),
-    added: asked.flatMap(({ added = [] }) => added),
+    added: asked.flatMap((each) => (hidden(each) ? [] : (each.added ?? []))),
     ...(redraft.keeps &&
       draft.body !== null && {
         previous: { ...proof, body: rewritten ?? draft.body },
@@ -1515,13 +1520,14 @@ export class Teammate extends CoreObject {
       };
       const writer = actor(row);
       trigger = writer;
+      const reviewers = reviewersOf(row);
       const { writeDraft } = await import("./teammate-writing.ts");
       const written = await writeDraft(this.env, {
         reader,
         initiator: by,
         note: draft.note ?? undefined,
         instruction: redraft?.instruction ?? undefined,
-        ...writtenOn(draft, redraft, row.gone),
+        ...writtenOn(draft, redraft, row.gone, reviewers),
         trigger: writer,
         provenance: [teammateId, id],
         setup: {
@@ -1546,7 +1552,7 @@ export class Teammate extends CoreObject {
             ? async (lookup) => await this.#lookUp(row, address, lookup, signal)
             : null,
         sample: false,
-        reviewers: reviewersOf(row),
+        reviewers,
         check,
         signal,
         bookVersion: book.version,
@@ -1944,6 +1950,7 @@ export class Teammate extends CoreObject {
           workflow: shown.workflow ?? proof?.found?.workflow ?? null,
         },
         ...writtenBy(shown),
+        ...(card.remarks === undefined ? [] : askersOf(shown)),
         ...(card.edit === undefined ? [] : editorsOf(shown))
       ),
       pins: proof?.pins ?? [],
