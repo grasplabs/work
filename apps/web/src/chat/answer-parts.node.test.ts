@@ -125,7 +125,7 @@ describe("a turn's narration", () => {
     const parts = answerParts(
       [
         reply("Hello."),
-        reply("Saved.", tool("remember")),
+        { ...reply("Saved.", tool("remember")), calls: true },
         reply("Checking.", tool("remember"), tool("readFile")),
         final,
       ],
@@ -135,6 +135,77 @@ describe("a turn's narration", () => {
     );
     expect(parts.body).toBe("Hello.\n\nSaved.\n\nFound it.");
     expect(parts.notes).toStrictEqual(new Set([2]));
+  });
+
+  it("folds progress lines written beside showSteps or writeDocument, while keeping card and other tool text", () => {
+    const showingSteps = {
+      ...reply("Comparing the three offers."),
+      calls: true as const,
+      taskCall: true as const,
+    };
+    const showingWithRemember = {
+      ...reply("Noting that and comparing.", tool("remember")),
+      calls: true as const,
+      taskCall: true as const,
+    };
+    const streamingSteps: ChatPartial = {
+      text: "Starting the comparison.",
+      reasoning: "",
+      tools: [],
+      code: [],
+      taskCall: true,
+    };
+    const thinkingOnly = {
+      ...reply("Here is what I see so far."),
+      calls: true as const,
+    };
+    const writingDoc = {
+      ...reply("Writing up the comparison."),
+      calls: true as const,
+      taskCall: true as const,
+      documents: [
+        { callId: "doc-1", title: "Comparison", markdown: "C is cheapest." },
+      ],
+    };
+    const asking = {
+      ...reply("Which matters more?"),
+      calls: true as const,
+      taskCall: true as const,
+      asked: {
+        callId: "ask-1",
+        questions: [
+          {
+            kind: "choice" as const,
+            question: "Which?",
+            options: [{ label: "Price" }, { label: "Speed" }],
+          },
+        ],
+      },
+    };
+    expect(answerParts([streamingSteps], true, [], results)).toStrictEqual({
+      notes: new Set([0]),
+      body: "",
+      copyText: "",
+    });
+    expect(
+      answerParts(
+        [showingSteps, showingWithRemember, thinkingOnly, writingDoc, final],
+        false,
+        [],
+        results
+      )
+    ).toStrictEqual({
+      notes: new Set([0, 1, 3]),
+      body: "Here is what I see so far.\n\nFound it.",
+      copyText: "Here is what I see so far.\n\nFound it.",
+    });
+    expect(
+      answerParts([showingSteps, asking, final], false, [], results)
+    ).toStrictEqual({
+      notes: new Set([0]),
+      body: "Which matters more?\n\nFound it.",
+      copyText: "Which matters more?\n\nFound it.",
+    });
   });
 
   it("preserves paragraph breaks around tool calls without gluing visible replies", () => {

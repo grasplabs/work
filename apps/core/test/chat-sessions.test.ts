@@ -10,7 +10,8 @@ import { z } from "zod";
 
 import { AgentConversation } from "../src/agent-conversation.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
-import { ChatHarness, questionDataOf } from "../src/chat-harness.ts";
+import { ChatHarness } from "../src/chat-harness.ts";
+import { questionDataOf } from "../src/chat-shown.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { personOf } from "../src/connections.ts";
 import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
@@ -104,8 +105,9 @@ const decidingWhile = async (
     decided.push(
       stub
         .connectionDecided(chatId, personId, {
+          id: crypto.randomUUID(),
           binding: "MAIL",
-          decision: "granted",
+          decision: "denied",
         })
         .catch(() => "refused")
     );
@@ -187,7 +189,8 @@ const platformError = (message: string, marks: Record<string, boolean>) =>
 
 describe("a chat's ChatSession", () => {
   it("keeps its own tables beside pi's, and none once erased", async () => {
-    const { id, chat } = await chatOf(`own-tables-${crypto.randomUUID()}`);
+    const userId = `own-tables-${crypto.randomUUID()}`;
+    const { id, chat } = await chatOf(userId);
     const chatId = chat.id;
     const object = chatSession(env, {
       workspaceId: id,
@@ -196,10 +199,46 @@ describe("a chat's ChatSession", () => {
     // Made as the object first serves its chat.
     await object.holdsChat();
     const before = await tablesOf(id, chatId);
-    await object.erase();
+    // A `keepBuilt` whose work finishes just as the chat is erased leaves
+    // no `stopped` entry in the erased key-value store.
+    const gate = { reached: false, released: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with its object below
+    const keeping = ChatHarness.prototype.keepBuilt;
+    const keepBuilt = vi
+      .spyOn(ChatHarness.prototype, "keepBuilt")
+      .mockImplementation(async function keepBuilt(this: ChatHarness, ...args) {
+        await keeping.apply(this, args);
+        gate.reached = true;
+        while (!gate.released) {
+          // oxlint-disable-next-line no-await-in-loop -- until erased
+          await scheduler.wait(10);
+        }
+      });
+    try {
+      const building = object.keepBuilt(userId, {
+        text: "Build it",
+        built: { plan: "call_1" },
+        stopped: { code: "agent.turn_lost", message: "Stopped." },
+      });
+      await vi.waitFor(
+        () => {
+          expect(gate.reached).toBeTruthy();
+        },
+        { timeout: 10_000 }
+      );
+      await object.erase();
+      gate.released = true;
+      await building;
+    } finally {
+      keepBuilt.mockRestore();
+    }
+    const keysAfter = await runInDurableObject(object, (_instance, state) =>
+      [...state.storage.kv.list()].map(([key]) => key)
+    );
     expect({
       before: before.toSorted(),
       after: await tablesOf(id, chatId),
+      keysAfter,
     }).toStrictEqual({
       before: [
         "answers",
@@ -217,6 +256,7 @@ describe("a chat's ChatSession", () => {
         "work",
       ],
       after: [],
+      keysAfter: ["erased"],
     });
   });
 
@@ -633,8 +673,9 @@ describe("a chat's ChatSession", () => {
     const { id, stub, chat, ask } = await chatOf(userId, says("Hi."));
     await ask("Hello?");
     await stub.connectionDecided(chat.id, userId, {
+      id: crypto.randomUUID(),
       binding: "MAIL",
-      decision: "granted",
+      decision: "denied",
     });
     const session = chatSession(env, {
       workspaceId: id,
@@ -685,6 +726,7 @@ describe("a chat's ChatSession", () => {
       });
       const decide = async (chatId: string) => {
         await stub.connectionDecided(chatId, userId, {
+          id: crypto.randomUUID(),
           binding: "MAIL",
           decision: "denied",
         });
@@ -1458,6 +1500,9 @@ describe("a chat's ChatSession", () => {
           session(),
           async (_instance, state) => await state.storage.getAlarm()
         ),
+        stopped: await runInDurableObject(session(), (_instance, state) =>
+          state.storage.kv.get("stopped")
+        ),
         requests: provider.requests.length,
         running,
       };
@@ -1468,12 +1513,38 @@ describe("a chat's ChatSession", () => {
         text: "Again?",
         model,
       });
-      expect({ ...afterAlarm, active, next: next.answer }).toStrictEqual({
+      // Six failed opens after the answer finished must not mark it lost.
+      await runInDurableObject(session(), async (_instance, state) => {
+        state.storage.kv.put("failedOpens", 6);
+        await state.storage.setAlarm(Date.now());
+      });
+      await restartObject(session());
+      const idleRan = await runDurableObjectAlarm(session());
+      await activeTurnIn(session());
+      const follow = await followedChat(session(), userId);
+      const idleStopped = await vi.waitFor(
+        () => {
+          const frame = follow.frames.at(-1);
+          expect(frame).toBeDefined();
+          return frame?.stopped;
+        },
+        { timeout: 10_000 }
+      );
+      expect({
+        ...afterAlarm,
+        active,
+        next: next.answer,
+        idleRan,
+        idleStopped,
+      }).toMatchObject({
         alarm: null,
+        stopped: { code: "agent.turn_lost" },
         requests: 1,
         running: false,
         active: undefined,
         next: "Answered after all.",
+        idleRan: true,
+        idleStopped: null,
       });
     } finally {
       never.resolve(true);
@@ -1559,6 +1630,36 @@ describe("a chat's ChatSession", () => {
       never.resolve(true);
       await restore();
     }
+    // Asking the settled turn again by its ID keeps why it stopped.
+    await session().run(request("turn-a", "Forever?"));
+    const afterReplay = await runInDurableObject(
+      session(),
+      (_instance, state) => state.storage.kv.get("stopped")
+    );
+    // A next question refused before pi has it leaves the prior stop reason.
+    await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+      .bind(userId)
+      .run();
+    const refused = await codeOf(session().run(request("turn-b", "Again?")));
+    await restartObject(session());
+    const follow = await followedChat(session(), userId);
+    const afterRefusal = await vi.waitFor(
+      () => {
+        const frame = follow.frames.at(-1);
+        expect(frame).toBeDefined();
+        return frame?.stopped;
+      },
+      { timeout: 10_000 }
+    );
+    expect({
+      afterReplay,
+      refused,
+      afterRefusal,
+    }).toMatchObject({
+      afterReplay: { code: "agent.turn_overdue" },
+      refused: "permission.person_inactive",
+      afterRefusal: { code: "agent.turn_overdue" },
+    });
   });
 
   it("is erased with its chat, a decision told meanwhile included, and takes nothing after", async () => {

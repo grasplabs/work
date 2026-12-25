@@ -35,6 +35,7 @@ import type { HomeStarter, HomeStarterLink } from "./home-starters.ts";
 import { unavailableText } from "./models-unavailable.tsx";
 import { useOwnBackdrop } from "./own-backdrop.ts";
 import { StarterTip } from "./starter-tip.tsx";
+import { useBoxDraft } from "./use-ask.ts";
 import { useNewChat } from "./use-new-chat.ts";
 
 // Chat's start, over the backdrop chosen in Appearance. A typed question
@@ -315,6 +316,7 @@ const WaysToBegin = ({ builds, start }: { builds: boolean; start: Start }) => {
 export const ChatStart = () => {
   const { t } = useLingui();
   const { composer, modelsUnavailable, retry, start } = useNewChat("start");
+  const draft = useBoxDraft(composer);
   const { identity } = useRouteContext({ from: "/_shell" });
   const backdrop = useOwnBackdrop();
   useOwnSidebarTrigger();
@@ -349,7 +351,7 @@ export const ChatStart = () => {
         personalUnavailable={modelsUnavailable?.why === "personal"}
         {...(unavailable === undefined ? {} : { unavailable })}
         onRetry={retry}
-        {...composer}
+        {...draft}
       />
     </div>
   );

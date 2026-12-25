@@ -746,7 +746,6 @@ const HistoryTools = ({
   );
 };
 
-/** What each step says of itself, on the draft's own drawing: first what it still needs, if anything. None on an earlier one. */
 const summariesOf = (
   { source, diagram, problems }: WorkflowDraft,
   called: Called,
@@ -761,6 +760,30 @@ const summariesOf = (
     summaries.set(id, words._(msg`Fill in its details`));
   }
   return { summaries, covered };
+};
+
+/**
+ * What each step says of itself, on the draft's own drawing: first what it
+ * still needs, if anything. None on an earlier one, nor for who can't change
+ * it. The same while the draft is, so a step opened draws no other again:
+ * asked of the compiler in words, which passes over a hook that calls no
+ * other than Lingui's.
+ */
+const useSummaries = (
+  draft: WorkflowDraft,
+  called: Called,
+  edits: boolean
+): StepSummaries | undefined => {
+  "use memo";
+  const { i18n } = useLingui();
+  return edits ? summariesOf(draft, called, i18n) : undefined;
+};
+
+/** Who decides each step of `source`, in the reader's language: the same while both are, as `useSummaries` is. */
+const useDeciders = (source: string): ReadonlyMap<string, string> => {
+  "use memo";
+  const { i18n } = useLingui();
+  return stepDeciders(source, i18n);
 };
 
 /** The test's trace while the draft is still the one it tested. */
@@ -936,10 +959,8 @@ const useUnsaved = (
   return {
     unsaved,
     /** What a closed panel is of that holds what can't be, or wasn't, saved. */
-    unsavedIds: new Set(
-      held.flatMap(({ place, state }) =>
-        place !== open && state === "stuck" ? [idAt(place)] : []
-      )
+    unsavedIds: held.flatMap(({ place, state }) =>
+      place !== open && state === "stuck" ? [idAt(place)] : []
     ),
     closing: held.flatMap(({ place, state }) =>
       place !== open && (state === "waiting" || state === "typing")
@@ -1418,7 +1439,10 @@ export const WorkflowFlow = ({
       },
       { what: "/args", inPanel: true }
     );
-  const says = edits ? summariesOf(draft, called, i18n) : undefined;
+  const says = useSummaries(draft, called, edits);
+  const deciders = useDeciders(draft.source);
+  const members = callableMembers(draft.source);
+  const lackOf = (choice: ActionChoice) => lackFor(draft.source, choice);
   /** The panel of what `id` names: a step, what starts it or its End. */
   const panelOf = (id: string | null, onClose: () => void): ReactNode => {
     const task = tasks.find((each) => id !== null && each.id === stepIdIn(id));
@@ -1628,8 +1652,8 @@ export const WorkflowFlow = ({
                 current && edits
                   ? {
                       locked,
-                      members: callableMembers(draft.source),
-                      lackOf: (choice) => lackFor(draft.source, choice),
+                      members,
+                      lackOf,
                       // While its own change saves too: a move waits its turn.
                       ...(stopped
                         ? {}
@@ -1670,7 +1694,7 @@ export const WorkflowFlow = ({
                 content === undefined ? undefined : { content, onClose: close }
               }
               run={run?.("words")}
-              deciders={stepDeciders(draft.source)}
+              deciders={deciders}
               {...says}
               unsaved={unsavedIds}
               tools={

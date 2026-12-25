@@ -129,17 +129,6 @@ export const isManifestRefusal = (
 export const isRetiredFormat = (error: unknown): boolean =>
   error instanceof DeployError && error.code === "release_format_retired";
 
-/** Whether release `id` is imported: its record alone, no manifest read. */
-export const isImported = async (
-  db: AdminDatabase,
-  id: string
-): Promise<boolean> =>
-  (await db
-    .select({ id: releases.id })
-    .from(releases)
-    .where(eq(releases.id, id))
-    .get()) !== undefined;
-
 /** Release `id`'s manifest, as imported; null when it isn't imported. */
 export const importedManifest = async (
   db: AdminDatabase,

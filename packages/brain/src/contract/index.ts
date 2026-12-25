@@ -424,15 +424,15 @@ export interface Brain {
    */
   retireEventTeams: (teams: string[], next?: string | null) => Promise<void>;
   /**
-   * The routines seen in each team's events now (routines-observed.ts):
+   * The routines seen in each team's events (routines-observed.ts):
    * sequences completed in a single task by at least `minPeople`
    * distinct people (five by default). A gap over four hours between rounded-down hour
    * buckets starts a new task, as does a change of known item. Consecutive
    * repeats collapse into one step. The search limits length, loops and
-   * branches and omits teams exceeding its working memory budget. Worked
-   * out at each call from the events there are, never kept: one resting
-   * on fewer people since (an erasure, an expiry) is gone at the next.
-   * The shared store's alone.
+   * branches and omits teams exceeding its working memory budget. An
+   * answer stands for up to an hour of new events, but not once any event
+   * is deleted: a routine resting on fewer people since (an erasure, an
+   * expiry) is gone at the next call. The shared store's alone.
    */
   observedRoutines: (
     request?: ObservedRoutinesRequest
@@ -656,9 +656,10 @@ export interface Brain {
    * source's older version stays readable once a newer one is added.
    * With `about`, one about another entity now is left out too, and one
    * retired is answered only as history of that entity. Each with
-   * what it rests on and the entities it is about and
-   * relates to now (`ReadableMemory`). A pinned placement is returned
-   * in the requested ids only while both resolve to those cards.
+   * what it rests on, the entities it is about and
+   * relates to now, and the name it gave its subject (`ReadableMemory`).
+   * A pinned placement is returned in the requested ids only while both
+   * resolve to those cards.
    */
   readableMemories: (
     request: ReadableMemoriesRequest
