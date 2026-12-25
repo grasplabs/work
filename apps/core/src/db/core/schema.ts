@@ -2454,11 +2454,7 @@ export const workflowDecisions = sqliteTable(
       ),
     step: text().notNull(),
     deciders: text().notNull(),
-    /**
-     * Whether the run's starter never answers it, even when it names
-     * exactly them (`person:<their id>`): set when the step takes its
-     * reviewer only at run time, so the starter may have chosen it (R8).
-     */
+    /** Nothing reads it: a run's starter never answers. A later migration drops it. */
     starterExcluded: integer("starter_excluded", { mode: "boolean" })
       .notNull()
       .default(false),
