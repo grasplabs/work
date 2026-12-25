@@ -42,6 +42,7 @@ import {
 } from "./company-evidence.ts";
 import type { Check, Evidence, Pin } from "./company-evidence.ts";
 import {
+  addedIn,
   currencyCode,
   currencyWord,
   percentWord,
@@ -615,10 +616,11 @@ const givenIn = (
   }
 ): Given => ({
   // Not its earlier reply: what it made up then is no fact now, and what a
-  // customer said is still theirs. Of one a reviewer rewrote, what they added.
+  // customer said is still theirs. Of one a reviewer rewrote, what they added,
+  // without what only an outsider says: they may have put back an old text.
   ours: [
     ...earlier,
-    ...added,
+    ...added.filter((each) => addedIn(toldBy(evidence, true), each).length > 0),
     instruction,
     setup.role,
     playbookFilledIn(cleanTeammateText(setup.playbook)),

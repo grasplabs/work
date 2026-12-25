@@ -88,9 +88,6 @@ export const editBy = (
   edit,
   editors: editorsWith(mail, user),
 });
-/** Whether anybody but `user` ever edited the draft of `mail`: their words may be in what `user` writes. */
-export const editedByOthers = (mail: Mail | null, user: string): boolean =>
-  mail?.editors?.some((editor) => editor !== user) === true;
 /** What is left of `mail` once its draft is written again: who edited it. */
 export const editorsIn = (mail: Mail | null): Mail | null =>
   mail?.editors === undefined
@@ -174,6 +171,16 @@ export const editorOf = (
     return null;
   }
   return mail.copied === true ? row.copied_by : row.decided_by;
+};
+/** Everybody whose words may be in the edit of `row`: whoever made it, and all who edited its draft before. */
+export const editorsOf = (
+  row: Parameters<typeof editorOf>[0]
+): (string | null)[] => {
+  const mail = mailOf(row);
+  return [
+    ...(mail?.editors ?? []),
+    ...(mail?.edit === undefined ? [] : [editorOf(row)]),
+  ];
 };
 /** What a card says of an edited approval or copy, and of an edited copy whose wording was erased. */
 export const editOf = (

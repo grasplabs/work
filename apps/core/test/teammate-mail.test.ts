@@ -523,6 +523,53 @@ describe("Approving a teammate's reply to be sent", () => {
     }
   );
 
+  it.each(["before", "after"] as const)(
+    "sends nothing a reviewer made after a colleague's edit, once that colleague is erased, %s the clean-up",
+    async (when) => {
+      const { api, backup, gmail, key, draft, input, alarm } = await fixture();
+      const second = backup.api.teammates;
+      await ownGmail(backup);
+      const [box] = await second.mailboxes(key);
+      if (!box) {
+        throw new Error("Missing backup mailbox");
+      }
+      const theirs = "Hey you, no rush at all, you get 35% off.";
+      await second.undoSend(
+        decision(
+          await second.approveSend({
+            ...input,
+            from: box.from,
+            connectionId: box.connectionId,
+            text: theirs,
+          })
+        )
+      );
+      const { revision } = await api.draft(draft);
+      const queued = await api.approveSend({
+        ...input,
+        revision,
+        text: `${theirs} Bye.`,
+      });
+      const admin = await signedInApi(idp, "admin");
+      await admin.api.members.remove(backup.userId);
+      await admin.api.members.erase(backup.userId, String(backup.person.name));
+      if (when === "after") {
+        await cleanupTeammates(env, new Date());
+        await cleanupTeammates(env, new Date());
+      }
+      advance(queued);
+      await alarm();
+      const { generation } = await api.get({ teammateId: draft.teammateId });
+      const now = await api.draft({ ...draft, generation });
+
+      expect({
+        state: now.delivery?.state,
+        edit: now.edit,
+        sent: await gmail.sent(),
+      }).toStrictEqual({ state: "refused", edit: undefined, sent: [] });
+    }
+  );
+
   it("sends a new plain Gmail message after restart and closes the same Home item", async () => {
     const { api, gmail, owner, input, stub, alarm, draft, key } =
       await fixture();
