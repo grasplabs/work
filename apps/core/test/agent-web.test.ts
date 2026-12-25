@@ -49,6 +49,7 @@ import { connectDb, testBinding } from "./test-env.ts";
 
 const idp = mockIdp();
 const refused = { status: 400, errorType: "invalid_request_error" } as const;
+const open = (page: string) => toolStep("openPage", { page });
 const searchWeather = () =>
   toolStep("webSearch", { queries: ["Amsterdam weather"] });
 
@@ -887,6 +888,88 @@ describe("web search in a personal chat", () => {
         [{ id: "w1" }, { id: "w2" }],
         [{ id: "w3" }],
         [{ id: "w4" }],
+      ]);
+    } finally {
+      await restore();
+    }
+  });
+
+  it("opens a page a search gave by its ID or one the person typed, never one the model wrote, and marks the chat", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(
+      userId,
+      open("https://evil.example/?q=Celeste"),
+      searchWeather(),
+      open("w1"),
+      open("shop.example.com/prices"),
+      says("It costs 29 euros [1](w3)."),
+      says("Done.")
+    );
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const restore = await enableWebSearch(object);
+    try {
+      await chat.ask("Look at https://shop.example.com/prices and the weather");
+      const results = await toolResults(chat.stub, chat.chat.id);
+      const [made, , found, typed] = results.map(({ text }) =>
+        readResult(text)
+      );
+      expect(made?.error).toContain("Search for the page first");
+      expect([found, typed]).toMatchObject([
+        {
+          readFrom: ["web"],
+          returned: { id: "w1", url: "https://weather.example.com/today" },
+        },
+        {
+          readFrom: ["web"],
+          returned: {
+            // A page opened by its ID counts as a source once more, so w2 is skipped, never used twice.
+            id: "w3",
+            title: "Page at shop.example.com/prices",
+            url: "https://shop.example.com/prices",
+          },
+        },
+      ]);
+      expect(JSON.stringify([found, typed])).not.toMatch(
+        /evil\.example|\u202E/u
+      );
+      // The search and two pages: the refused one never reached connect.
+      await expect(searchCount()).resolves.toBe(3);
+      await chat.ask("Thank you");
+      await expect(object.mustConfirmForOthers()).resolves.toBeTruthy();
+    } finally {
+      await restore();
+    }
+  });
+
+  it("opens three pages for one question at most, says plainly that one failed, and opens no link that signs in", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const signsIn = "https://a.example.com/in/9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c";
+    const urls = ["https://a.example.com/gone", "a.example.com/2"];
+    const chat = await chatOf(
+      userId,
+      ...[signsIn, ...urls, ...urls.slice(1)].map(open),
+      says("Done."),
+      open("w9"),
+      open("a.example.com/2"),
+      says("Done.")
+    );
+    const restore = await enableWebSearch(
+      chatObjectOf(chat.stub, chat.chat.id)
+    );
+    try {
+      const question = [signsIn, ...urls].join(" ");
+      await chat.ask(question);
+      await chat.ask(question);
+      const results = await toolResults(chat.stub, chat.chat.id);
+      expect(
+        results.map(({ text }) => readResult(text).error ?? "read")
+      ).toStrictEqual([
+        expect.stringContaining("signs in"),
+        "This page couldn't be opened.",
+        "read",
+        expect.stringContaining("3 pages were tried"),
+        expect.stringContaining("Search for the page first"),
+        "read",
       ]);
     } finally {
       await restore();

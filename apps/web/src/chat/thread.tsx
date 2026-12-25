@@ -465,6 +465,9 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "skillsRead": {
         return done ? t`Read a skill` : t`Reading a skill`;
       }
+      case "openPage": {
+        return done ? t`Read a web page` : t`Reading a web page`;
+      }
       default: {
         return deskLineOf(call, done);
       }
@@ -599,6 +602,7 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   searchFiles: "search",
   searchBrain: "search",
   webSearch: "search",
+  openPage: "read",
   searchDocs: "search",
 };
 

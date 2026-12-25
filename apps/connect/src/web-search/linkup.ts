@@ -144,24 +144,82 @@ const page = (raw: unknown): WebSearchHit[] => {
 const bodyOf = (response: Response): ReadableStream<Uint8Array> | null =>
   response.body;
 
+/** Most of one page a chat is given: some 5,000 tokens, within a tool result's 64 KB in any script. */
+const pageMaxLength = 20_000;
+/** Most of Linkup's answer read for one page: past it the page counts as one that can't be opened. */
+const pageMaxBytes = 1024 * 1024;
+
+const pageSchema = z.object({ markdown: z.string() });
+
+/**
+ * `markdown` without its pictures and addresses, a link as its words: an
+ * address its author chose never reaches an answer or a mail.
+ */
+const withoutAddresses = (markdown: string): string =>
+  markdown
+    .replaceAll(/!\[[^[\]]*\]\((?:[^()]|\([^()]*\))*\)/gu, "")
+    .replaceAll(/\[(?<words>[^[\]]*)\]\((?:[^()]|\([^()]*\))*\)/gu, "$<words>")
+    .replaceAll(/(?:https?:\/\/|www\.)[^\s<>()[\]]+/giu, "");
+
+/** The first heading of `markdown`, for the page's name; its host where it has none. */
+const titleOf = (markdown: string, host: string): string => {
+  const heading = /^#{1,2}\s+(?<words>\S.*)$/mu.exec(markdown)?.groups?.words;
+  return clipped((heading ?? host).trim(), 200);
+};
+
+/** Linkup's answer to `body` at `path` as JSON, or that it refused and so charged nothing. Throws when the charge is uncertain. */
+const ask = async (
+  key: string,
+  path: "search" | "fetch",
+  body: object,
+  deadline: number,
+  maxBytes: number
+): Promise<{ json: unknown } | "unbilled"> => {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) {
+    return "unbilled";
+  }
+  const response = await fetch(`https://api.linkup.so/v1/${path}`, {
+    method: "POST",
+    // workerd rejects redirect: "error". Manual never follows a redirect,
+    // and the non-2xx check below rejects it before reading its body.
+    redirect: "manual",
+    signal: AbortSignal.timeout(remaining),
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  const stream = bodyOf(response);
+  const left = deadline - Date.now();
+  if (left <= 0 || !response.ok || response.redirected || !stream) {
+    await stream?.cancel();
+    // Only explicit request, authentication, credit and rate refusals.
+    // A timeout, transport failure or server error may follow a billed call.
+    if (
+      left > 0 &&
+      !response.redirected &&
+      [400, 401, 402, 403, 429].includes(response.status)
+    ) {
+      return "unbilled";
+    }
+    throw new Error("Linkup failed.");
+  }
+  const bytes = await readAtMost(stream, maxBytes, left);
+  if (!bytes || Date.now() >= deadline) {
+    throw new Error("Linkup's answer is incomplete.");
+  }
+  return { json: JSON.parse(new TextDecoder().decode(bytes)) };
+};
+
 export const linkup = (key: string): WebSearchAdapter => ({
   millidollars: 5,
   search: async (query, deadline, maxResults, fromDate) => {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-      return "unbilled";
-    }
-    const response = await fetch("https://api.linkup.so/v1/search", {
-      method: "POST",
-      // workerd rejects redirect: "error". Manual never follows a redirect,
-      // and the non-2xx check below rejects it before reading its body.
-      redirect: "manual",
-      signal: AbortSignal.timeout(remaining),
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
+    const answer = await ask(
+      key,
+      "search",
+      {
         q: query,
         depth: "fast",
         outputType: "searchResults",
@@ -169,30 +227,42 @@ export const linkup = (key: string): WebSearchAdapter => ({
         maxResults,
         maxTokensPerSnippet,
         ...(fromDate === undefined ? {} : { fromDate }),
-      }),
-    });
-    const body = bodyOf(response);
-    const left = deadline - Date.now();
-    if (left <= 0 || !response.ok || response.redirected || !body) {
-      await body?.cancel();
-      // Only explicit request, authentication, credit and rate refusals.
-      // A timeout, transport failure or server error may follow a billed search.
-      if (
-        left > 0 &&
-        !response.redirected &&
-        [400, 401, 402, 403, 429].includes(response.status)
-      ) {
-        return "unbilled";
-      }
-      throw new Error("Search failed.");
+      },
+      deadline,
+      64 * 1024
+    );
+    return answer === "unbilled"
+      ? answer
+      : responseSchema
+          .parse(answer.json)
+          .results.flatMap(page)
+          .slice(0, maxResults);
+  },
+  open: async (url, deadline) => {
+    // Many price and news pages are empty until their own code ran, and
+    // nothing says so beforehand. With it, a page costs what a query does.
+    const answer = await ask(
+      key,
+      "fetch",
+      { url: url.href, renderJs: true },
+      deadline,
+      pageMaxBytes
+    );
+    if (answer === "unbilled") {
+      return answer;
     }
-    const bytes = await readAtMost(body, 64 * 1024, left);
-    if (!bytes || Date.now() >= deadline) {
-      throw new Error("Search incomplete.");
+    const text = withoutAddresses(
+      pageSchema.parse(answer.json).markdown
+    ).trim();
+    if (text === "") {
+      throw new Error("The page has no text.");
     }
-    return responseSchema
-      .parse(JSON.parse(new TextDecoder().decode(bytes)))
-      .results.flatMap(page)
-      .slice(0, maxResults);
+    return {
+      url: url.href,
+      host: url.hostname,
+      title: titleOf(text, url.hostname),
+      text: safeSlice(text, pageMaxLength),
+      length: text.length,
+    };
   },
 });

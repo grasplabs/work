@@ -1638,7 +1638,7 @@ export const webSourceExcerptMaxLength = 320;
 const webSourcePublishedAt =
   /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/u;
 
-/** One public web page returned by a `webSearch` tool call, for sources and hover cards. */
+/** One public web page returned by a `webSearch` or `openPage` tool call, for sources and hover cards. */
 export const webSourceSchema = z.object({
   title: z.string(),
   url: z.string(),

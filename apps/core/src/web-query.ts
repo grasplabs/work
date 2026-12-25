@@ -81,6 +81,9 @@ const opaque = (value: string) => {
   );
 };
 
+/** Whether `address` holds a token, as a link that signs in or confirms something does: opening one acts. */
+export const opaqueAddress = (address: string) => words(address).some(opaque);
+
 // Match UUIDs and ticket/account IDs, while letting 4-digit years like AI-2027 pass.
 const identifier =
   /\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|\b[A-Z]{2}-(?!(?:19|20)\d{2}\b)\d{4,}\b/giu;
