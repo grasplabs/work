@@ -2,6 +2,8 @@ import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import {
   mailFromHeader,
   mailIngressPath,
+  inboundMailMaxBytes,
+  mailRejectedStatus,
   mailSentAtHeader,
   mailSha256Header,
   mailSignatureHeader,
@@ -109,6 +111,17 @@ const minutes = (n: number): string =>
 const inboxName = testInbox.slice(0, testInbox.indexOf("@"));
 
 describe("mail posted to core's raw-mail ingress", () => {
+  it("bounces a message larger than core takes, with the reason", async () => {
+    const response = await post(testInbox, invoiceMail(), {
+      signed: { size: inboundMailMaxBytes + 1 },
+    });
+
+    expect(response.status).toBe(mailRejectedStatus);
+    await expect(response.json()).resolves.toStrictEqual({
+      reason: "The message is too large.",
+    });
+  });
+
   it("starts a run as mail from Email Routing does", async () => {
     const { name, id } = await triggerAt("posted");
 

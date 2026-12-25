@@ -42,8 +42,9 @@ import {
 // they alone, keep them out with one switch (core's staff-access.ts). The
 // ways it can fail, tried here:
 //
-// - Staff reaching less than an admin, over `/rpc`, a route of core's own
-//   or a write that checks who acts as it lands.
+// - Staff erasing a person, which only the company's own admins do.
+// - Staff otherwise reaching less than an admin, over `/rpc`, a route of
+//   core's own or a write that checks who acts as it lands.
 // - Staff acting without a trace, or as someone else.
 // - A deployment that never set the switch keeping staff out.
 // - Staff flipping the switch themselves.
@@ -439,36 +440,58 @@ describe("Grasp's staff as admins", () => {
     });
   });
 
-  it("erase a removed person and let an erased address in again as an admin does, each on record as staff", async () => {
+  it("see a removed person and let an erased address in again as an admin does, but never erase anyone", async () => {
     const { api: admin } = await signedInApi(idp, "admin");
     const { api: removedOne, userId } = await signedInApi(idp, "user");
     const { name } = await removedOne.whoami();
     await admin.members.remove(userId);
     const { api: staff } = await staffOn();
-    const { userId: staffId } = await staff.whoami();
     const events = await auditedDuring(async () => {
-      await staff.members.erase(userId, name);
-      // Its areas, as the clock finishes them.
-      await retryErasures(env);
+      await expect(outcome(staff.members.erase(userId, name))).resolves.toBe(
+        "role.forbidden"
+      );
     });
-    const actorOfAction = (action: string) =>
-      events
-        .filter((event) => event.action === action)
-        .map(({ actor }) => actor);
+    const { removed, erasure } = await staff.members.erasure(userId);
 
     expect({
-      requested: actorOfAction("member.erasure.requested"),
-      erased: actorOfAction("member.erased"),
+      removed,
+      erasure,
+      recorded: events.filter(({ actor }) => actor.type === "staff"),
       released: await outcome(staff.members.releaseAddress("gone@acme.test")),
     }).toStrictEqual({
-      requested: [{ type: "staff", userId: staffId }],
-      erased: [{ type: "staff", userId: staffId }],
+      removed: true,
+      erasure: null,
+      recorded: [],
       released: "ok",
     });
   });
 
-  it('are found by the audit log\'s "Only Grasp staff", with what an agent did for them', async () => {
+  it("stay named as staff once an erasure they asked for, when they still could, is done", async () => {
     const { api: admin } = await signedInApi(idp, "admin");
+    const { userId } = await signedInApi(idp, "user");
+    await admin.members.remove(userId);
+    const { api: staff } = await staffOn();
+    const { userId: staffId } = await staff.whoami();
+    await env.DB.prepare(
+      "INSERT INTO person_erasures (user_id, name, email_key_version, requested_by, requested_at) VALUES (?, 'Gone', 1, ?, ?)"
+    )
+      .bind(userId, staffId, Date.now())
+      .run();
+    const events = await auditedDuring(async () => {
+      await retryErasures(env);
+    });
+    expect(
+      events
+        .filter(({ action }) => action === "member.erased")
+        .map(({ actor }) => actor)
+    ).toStrictEqual([{ type: "staff", userId: staffId }]);
+  });
+
+  it('are found by the audit log\'s "Only Grasp staff", with what an agent did for them', async () => {
+    const { api: admin, session: adminSession } = await signedInApi(
+      idp,
+      "admin"
+    );
     const { api: staff } = await staffOn();
     const { userId } = await staff.whoami();
     const { id: app } = await staff.apps.create({ name: "Staff's own" });
@@ -496,12 +519,12 @@ describe("Grasp's staff as admins", () => {
     );
     // The export to the company's own tools carries the same rows, each
     // staff member's own as staff, never as a person of the company's.
+    const exportResponse = await routed(
+      `${auditExportPath}?format=json&actorType=staff`,
+      { headers: { cookie: adminSession } }
+    );
     const { records: exported } = exportSchema.parse(
-      JSON.parse(
-        await new Response(
-          await admin.audit.export({ actorType: "staff" }, "json")
-        ).text()
-      )
+      JSON.parse(await exportResponse.text())
     );
     const inExport = exported.map(({ eventJson }) => {
       const { action, actor } = auditEventSchema.parse(JSON.parse(eventJson));

@@ -19,7 +19,11 @@ export {
   sharedMemoryOfRef,
   standingMemoriesOf,
 } from "./links.ts";
-export { asQuestion, recallHistoryLimit } from "./recall-plan.ts";
+export {
+  asQuestion,
+  recallHistoryLimit,
+  searchedPartsOf,
+} from "./recall-plan.ts";
 export type {
   RecallConversation,
   RecallMessage,
