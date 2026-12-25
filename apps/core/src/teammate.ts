@@ -292,7 +292,7 @@ const withoutText = ({
   bookVersion,
   role,
   reader,
-  asked,
+  asked: asked?.map((each) => ({ ...each, fileless: true })),
   stood,
 });
 /**
@@ -728,7 +728,9 @@ export class Teammate extends CoreObject {
   #corrected(draft: Draft): Corrected | undefined {
     const proof = proofOf(draft);
     const out = wentOut(draft, proof?.block ?? "");
-    const typed = (proof?.asked ?? []).flatMap(({ text }) => text || []);
+    const typed = (proof?.asked ?? []).flatMap(({ text, fileless }) =>
+      fileless ? [] : text || []
+    );
     if (
       proof === null ||
       out === undefined ||

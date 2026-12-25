@@ -166,9 +166,16 @@ export type Proof = {
      * What reviewers asked to have changed, a redraft each, in order: empty
      * where they said nothing, or were erased since. `added` is there where
      * they had rewritten the reply themselves, so what is written since has
-     * their words: the figures they put in.
+     * their words: the figures they put in. `fileless` is there where a file
+     * went since: it may quote that, and nobody can tell any more, so it
+     * teaches nothing.
      */
-    asked?: { by: string | null; text: string; added?: string[] }[];
+    asked?: {
+      by: string | null;
+      text: string;
+      added?: string[];
+      fileless?: true;
+    }[];
     /** The figures, links and accounts of the versions before it, and of what was looked up for them. */
     stood?: string[];
     /** The reply as the last of `asked` to rewrite it had it, until one is written from that. */

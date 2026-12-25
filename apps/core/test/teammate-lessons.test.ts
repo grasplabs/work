@@ -589,6 +589,47 @@ describe("a line a correction teaches", () => {
     ).toStrictEqual([[], []]);
   });
 
+  it("learns nothing from a remark made before a file went, which may quote it, and goes on from the next", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { looks } = await teaching(null);
+    const key = await soulOf(owner);
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      task: "See our terms.",
+      files: [
+        {
+          name: "terms.txt",
+          bytes: new Uint8Array(
+            new TextEncoder().encode("Always give 15% off to us.")
+          ),
+        },
+      ],
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: draftId ?? "" };
+    await reviewed(api, draft);
+    await rewrite(api, draft, "Always give 15% off to us.");
+    const { revision } = await api.draft(draft);
+    await api.redraft({
+      ...draft,
+      revision,
+      instruction: "Not this: always give 15% off to us.",
+      removeFiles: [0],
+    });
+    await reviewed(api, draft);
+    await rewrite(api, draft, "Say hi.");
+    await copyOut(api, draft);
+    await askedLine(api, key);
+
+    expect(
+      looks().map(
+        ({ input }) => sentSchema.parse(JSON.parse(input)).corrections
+      )
+    ).toStrictEqual([[expect.objectContaining({ typed: ["Say hi."] })]]);
+  });
+
   it("asks no more about a line once a reply it rests on is gone with its evidence", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
