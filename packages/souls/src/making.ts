@@ -1,5 +1,5 @@
 // Where a Soul is made: it is dark, and Stephen has a small light on his hand.
-// Every answer goes into the light, and the light grows, until somebody is
+// The light grows with every answer, until somebody is
 // born out of it and it is day (engine/film/making.js).
 import { mountMaking as mount } from "#engine/making.js";
 import type { Making as Film } from "#engine/making.js";
@@ -11,7 +11,7 @@ import type { SoulDesign } from "./design.ts";
 export type { Place } from "#engine/making.js";
 
 export interface Making extends Omit<Film, "born" | "grow"> {
-  /** After the first, second and third answer: it gets a skin, it lies on the floor, it has hands. */
+  /** After the first, second and third answer: it gets a skin, it lies on the floor, it is nearly as large as it gets. */
   grow: (answers: 1 | 2 | 3, design: SoulDesign) => Promise<boolean>;
   born: (design: SoulDesign, dark: boolean) => Promise<boolean>;
 }
@@ -93,8 +93,6 @@ export const mountMaking = (
     get soul() {
       return film.soul;
     },
-    take: async (box, text) =>
-      await wait(async () => await film.take(box, text)),
     name: async (text) => await wait(async () => await film.name(text)),
     grow: async (answers, design) =>
       await wait(
@@ -108,6 +106,7 @@ export const mountMaking = (
             theme: darkNow ? "dark" : "light",
           })
       ),
+    home: async () => await wait(async () => await film.home()),
     stop: () => {
       if (stopped) {
         return;
