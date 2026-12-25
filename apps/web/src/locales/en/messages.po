@@ -19365,6 +19365,10 @@ msgstr "Only an admin can erase an upload shared with a team or everyone."
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 
+#: src/teammates/checking.tsx
+msgid "Only an earlier mail says this: {items}. Check that it still holds."
+msgstr "Only an earlier mail says this: {items}. Check that it still holds."
+
 #: src/connections/suite-access.tsx
 msgid "Only chats and meetings the person was in."
 msgstr "Only chats and meetings the person was in."

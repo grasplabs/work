@@ -859,6 +859,20 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual([{ why: "done", shown: "We have cancelled order 10234" }]);
   });
 
+  it("takes nothing for done, nor for the company's word, that only an earlier mail has", () => {
+    expect(
+      unfoundedIn("We have cancelled order 10234. You pay €20 a month.", {
+        ours: ["Order 10234 is open."],
+        mail: ["Please cancel my last order, as I asked."],
+        outside: [],
+        older: ["Please cancel order 10234. I can pay €20 a month."],
+      })
+    ).toStrictEqual([
+      { why: "older", shown: "€20" },
+      { why: "done", shown: "We have cancelled order 10234" },
+    ]);
+  });
+
   it("takes no count in what an app says for a day", () => {
     const given: Given = {
       ours: [],

@@ -1704,6 +1704,7 @@ describe("teammates", () => {
         { why: "done", shown: "I refunded you today" },
         { why: "outsider", shown: "40%" },
         { why: "nowhere", shown: "5 working" },
+        { why: "older", shown: "€900" },
         { why: "customer", shown: "Example Office Ltd" },
       ],
     });
@@ -1715,6 +1716,9 @@ describe("teammates", () => {
     });
     expect(pageText()).toContain(
       "Only someone outside your company says this: 40%. Check it before you use it."
+    );
+    expect(pageText()).toContain(
+      "Only an earlier mail says this: €900. Check that it still holds."
     );
     expect(pageText()).toContain(
       "It says “I refunded you today”. Ada only writes, so make sure that really happened."

@@ -709,17 +709,10 @@ const givenIn = (
     ...saidIn(files.filter(({ added }) => added)),
   ].filter((text) => typeof text === "string"),
   remarks: instruction === undefined ? [] : [instruction],
-  mail: [
-    subject,
-    task,
-    ...before.told.flatMap((mail) => [mail.subject, mail.request]),
-  ],
+  mail: [subject, task, ...before.asked],
   files: [...saidIn(files.filter(({ added }) => !added)), ...before.claims],
-  outside: [
-    ...toldBy(evidence, true),
-    ...(note === undefined ? [] : [note]),
-    ...before.sent,
-  ],
+  outside: [...toldBy(evidence, true), ...(note === undefined ? [] : [note])],
+  older: before.older,
   app: found === null ? [] : [linesOf(found)],
   around: [
     ...(to === null ? [] : [to]),
@@ -841,8 +834,8 @@ const earlierFor = async (env: Env, work: Writing, zone: string) => {
         : previous?.mailbox,
     unanswered: looked?.answered === false,
     stands: async () => (await looked?.stands()) ?? true,
-    // A figure that only these have may have changed since: its reviewer looks.
-    sent: mails.flatMap(({ yours, text }) => (yours ? [shortly(text)] : [])),
+    asked: known.flatMap(({ subject, request }) => [subject, shortly(request)]),
+    older: mails.flatMap(({ subject, text }) => [subject ?? "", shortly(text)]),
     // Less what they had said themselves by then, the newest being first.
     replies: known.flatMap(({ reply }, i) =>
       reply === null

@@ -213,6 +213,13 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
       t`Only someone outside your company says this: ${items}. Check it before you use it.`
     );
   }
+  const older = shownFor("older");
+  if (older.length > 0) {
+    const items = formatList(older);
+    notes.push(
+      t`Only an earlier mail says this: ${items}. Check that it still holds.`
+    );
+  }
   const told = shownFor("price");
   if (told.length > 0) {
     const items = formatList(told);

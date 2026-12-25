@@ -19365,6 +19365,10 @@ msgstr "Seul un administrateur peut effacer un fichier importé partagé avec un
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Seul un administrateur réinitialise les données d'une App : tous les enregistrements disparaissent définitivement et sa version actuelle repart sans enregistrements."
 
+#: src/teammates/checking.tsx
+msgid "Only an earlier mail says this: {items}. Check that it still holds."
+msgstr "Seul un e-mail précédent le dit : {items}. Vérifiez que c’est toujours valable."
+
 #: src/connections/suite-access.tsx
 msgid "Only chats and meetings the person was in."
 msgstr "Uniquement les chats et réunions auxquels la personne a participé."

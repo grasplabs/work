@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { lastMailsWith } from "../src/teammate-mails.ts";
-import { steeredObjects } from "./agent-chat.ts";
+import { pausedReply, steeredObjects } from "./agent-chat.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import type { Mail } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
@@ -11,9 +11,13 @@ import { fakeProvider } from "./model-provider.ts";
 import { signedInApi } from "./sign-in.ts";
 import {
   answerFor,
+  askedLine,
   copyOut,
+  isLook,
   reviewed,
+  rewrite,
   setup,
+  watched,
   work,
 } from "./teammate-review.ts";
 
@@ -24,6 +28,7 @@ import {
 // - The writer is told what was only said inside, or of somebody else's mail.
 // - A figure that only an old mail has goes out with nobody looking at it.
 // - A mailbox that is off is read, or one that doesn't answer holds the reply up.
+// - What one draft read stays behind in the next: written again, learned, or as an earlier reply.
 
 const idp = mockIdp();
 const slow = { timeout: 60_000 };
@@ -68,7 +73,13 @@ const fixture = async (mails: Mail[], hasBackup = false) => {
     const card: Card = await reviewed(api, { ...key, draftId: draftId ?? "" });
     return { card, told: JSON.stringify(provider.requests[0]?.body) };
   };
-  return { owner, backup, api, key, answers };
+  const switchOff = async () => {
+    await owner.api.home.setPreferences(
+      { enabledConnectionIds: [], focusRules: [], muteRules: [] },
+      0
+    );
+  };
+  return { owner, backup, api, key, answers, switchOff };
 };
 
 describe("the last mails with who a teammate's reply goes to", slow, () => {
@@ -114,7 +125,16 @@ describe("the last mails with who a teammate's reply goes to", slow, () => {
     ).toStrictEqual([true, true, true, false, false, false, false, false]);
     expect(card.mailsRead).toHaveLength(3);
     // What it cost then is no word of today's: its reviewer looks at it.
-    expect(card.notes).toMatchObject([{ why: "outsider" }]);
+    expect(card.notes).toMatchObject([{ why: "older" }]);
+  });
+
+  it("marks an amount that only an older mail of theirs has, as somebody else may use that address now", async () => {
+    const { answers } = await fixture([
+      theirs("I can't pay more than 1,250 euros a month.", day),
+    ]);
+    const { card, told } = await answers("We keep to your 1,250 euros.");
+    expect(told).toContain("1,250 euros");
+    expect(card.notes).toMatchObject([{ why: "older", shown: "1,250 euros" }]);
   });
 
   it("looks in nobody's mailbox where a backup checks the reply too, and shows what was read to no backup that comes later", async () => {
@@ -147,7 +167,9 @@ describe("the last mails with who a teammate's reply goes to", slow, () => {
   });
 
   it("reads no mailbox that is off, and goes on without one that doesn't answer", async () => {
-    const { owner, answers } = await fixture([theirs("In time?", day)]);
+    const { owner, answers, switchOff } = await fixture([
+      theirs("In time?", day),
+    ]);
     const silent = {
       ...env,
       // SAFETY: the real store, whose listing never answers.
@@ -163,14 +185,74 @@ describe("the last mails with who a teammate's reply goes to", slow, () => {
     expect(look).toMatchObject({ mails: [], answered: false });
     expect(Date.now() - started).toBeLessThan(5000);
 
-    await owner.api.home.setPreferences(
-      { enabledConnectionIds: [], focusRules: [], muteRules: [] },
-      0
-    );
+    await switchOff();
     const { card, told } = await answers("Yes.");
     expect([told.includes("In time?"), card.mailsRead]).toStrictEqual([
       false,
       [],
     ]);
+  });
+
+  it("keeps what it read to that one draft, also written again: no line is learned from it, and no later reply is told of it", async () => {
+    const { api, key, answers, switchOff } = await fixture([
+      theirs("My code word is Heliodor.", day),
+    ]);
+    const { card } = await answers("As you wrote: Heliodor.");
+    // From here on, only the draft itself still has it.
+    await switchOff();
+    const draft = { ...key, draftId: card.draftId };
+    const provider = await fakeProvider(
+      answerFor("Heliodor it is."),
+      answerFor("Heliodor it is.")
+    );
+    await rewrite(api, draft, "Leave out how they wrote it.");
+    const again = await api.draft(draft);
+    await watched(key);
+    await copyOut(api, draft, "It is Heliodor.");
+    const lesson = await askedLine(api, key);
+    const { copied, revision } = await api.draft(draft);
+    await api.finishDraft({ ...draft, revision, seenCopy: copied?.at ?? null });
+    const next = await answers("Fine.", "And now?");
+    expect({
+      again: [again.body, again.mailsRead],
+      lesson,
+      looks: provider.requests.filter(({ body }) => isLook(body)),
+      next: [next.told.includes(work.task), next.told.includes("Heliodor")],
+    }).toStrictEqual({
+      again: ["Heliodor it is.", card.mailsRead],
+      lesson: undefined,
+      looks: [],
+      next: [true, false],
+    });
+  });
+
+  it("writes again without a mailbox that was switched off as it wrote", async () => {
+    const { api, key, switchOff } = await fixture([
+      theirs("My code word is Heliodor.", day),
+    ]);
+    const paused = pausedReply(answerFor("As you wrote: Heliodor."), 3);
+    const provider = await fakeProvider(
+      paused.reply,
+      answerFor("Fine."),
+      answerFor("Fine.")
+    );
+    const { draftId } = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    try {
+      await paused.reached;
+      await switchOff();
+    } finally {
+      paused.release();
+    }
+    const card = await reviewed(api, { ...key, draftId: draftId ?? "" });
+    expect(JSON.stringify(provider.requests[0]?.body)).toContain("Heliodor");
+    // It is written once more, without that mailbox.
+    expect(JSON.stringify(provider.requests[1]?.body)).not.toContain(
+      "Heliodor"
+    );
+    expect(card).toMatchObject({ body: "Fine.", mailsRead: [] });
   });
 });
