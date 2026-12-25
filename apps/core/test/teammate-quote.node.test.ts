@@ -387,6 +387,31 @@ describe(quote, () => {
     }
   });
 
+  it("takes a short number for an article's own where its heading says so, never for how many there are", () => {
+    const total = "Stoel × 10 × € 8,00 = € 80,00";
+    const cases = [
+      ...["Art.nr.", "Artikel", "Nr", "Item no.", "N° article", "SKU"].map(
+        (heading) => [heading, "12", total]
+      ),
+      ["Artikel", "12-34", total],
+      ["Artikel", "12 stuks", ""],
+      ...["", "Aantal", "Items", "Omschrijving", "Type", "Doos"].map(
+        (heading) => [heading, "12", ""]
+      ),
+    ];
+    for (const [heading = "", code = "", block = ""] of cases) {
+      const list = `${heading};Product;Prijs EUR\n;Kast;9,00\n${code};Stoel;8,00`;
+      expect([heading, code, lastOf(list).split("\n")[0]]).toStrictEqual([
+        heading,
+        code,
+        block,
+      ]);
+    }
+    // Nor is it the price of a product that has none.
+    const unpriced = "Art.nr.;Product;Prijs EUR\n1041;Kast;9,00\n1042;Stoel;";
+    expect(lastOf(unpriced, "1042")).toBe("");
+  });
+
   it("finds every other row that fits, whatever the model says of them", () => {
     const cases: [string, string, string][] = [
       ["5 chairs", "Chair basic;EUR;45", "Chair deluxe;EUR;450"],
@@ -497,6 +522,115 @@ describe(quote, () => {
         block: "",
       });
       expect(result.questions).toHaveLength(1);
+    }
+  });
+
+  it("goes by the currency a list names, not by a size, a type or a name in it that looks like one", () => {
+    // Beside a row that names none: one odd product stops no other.
+    const names =
+      "T-shirt L,Verf 5 L,Band 205/55 R16,PIR plaat R 4.5,L-profiel 40x40,Schuurpapier K 80,Vervoer per KM,Zwarte lei,PEN BLAUW,COFFEE CUP,Tafel in USD".split(
+        ","
+      );
+    const headings: [string, string, string][] = [
+      ["Prijs EUR/stuk", "EUR", "€ 80,00"],
+      ["Prijs in EUR.", "EUR", "€ 80,00"],
+      ["Prijs [eur]", "EUR", "€ 80,00"],
+      ["Prijs EUR excl. 21% btw", "EUR", "€ 80,00 excl. btw"],
+      ["P.U. HT EUR", "EUR", "€ 80,00 excl. btw"],
+      ["Pris kr/st", "SEK", "kr 80,00"],
+      ["Price ($)", "CAD", "$ 80,00"],
+      ["Price", "EUR", ""],
+    ];
+    const cases = [
+      ...names.map((name) => [
+        `Product;Prijs EUR\n${name};80,00`,
+        "EUR",
+        "€ 80,00",
+      ]),
+      ...headings.map(([heading, ...rest]) => [`Product;${heading}`, ...rest]),
+    ];
+    for (const [list = "", currency = "", total = ""] of cases) {
+      const { block } = made(
+        "10 stoelen",
+        [line({ row: "Stoel;8,00", price: "8,00", currency })],
+        [file(`${list}\nStoel;8,00`)]
+      );
+      expect([list, block.split("\nTotaal ")[1] ?? ""]).toStrictEqual([
+        list,
+        total,
+      ]);
+    }
+  });
+
+  it("reads the price of a product whose own name looks like a currency, and none that is in another", () => {
+    const list =
+      "Nr;Product;Prijs EUR\n1;T-shirt L;12,50\n2;PEN BLAUW;1,20\n3;COFFEE CUP;2,00\n4;Tafel;900 kr\n5;Bank;R$ 45";
+    const cases: [string, string, string, string, string][] = [
+      ["5 T-shirts L", "T-shirt L", "12,50", "EUR", "€ 62,50"],
+      ["5 pennen blauw", "PEN BLAUW", "1,20", "EUR", "€ 6,00"],
+      ["5 coffee cups", "COFFEE CUP", "2,00", "EUR", "€ 10,00"],
+      ["5 tafels", "Tafel", "900", "EUR", ""],
+      ["5 tafels", "Tafel", "900", "SEK", "kr 4.500,00"],
+      ["5 banken", "Bank", "45", "USD", ""],
+      ["5 banken", "Bank", "45", "BRL", "R$ 225,00"],
+    ];
+    for (const [asked, name, price, currency, total] of cases) {
+      const row = list.split("\n").find((each) => each.includes(name)) ?? "";
+      const { block } = made(
+        asked,
+        [
+          line({
+            asked,
+            written: "5",
+            quantity: 5,
+            row,
+            name,
+            price,
+            currency,
+          }),
+        ],
+        [file(list)]
+      );
+      expect([
+        asked,
+        currency,
+        block.split("\nTotaal ")[1] ?? "",
+      ]).toStrictEqual([asked, currency, total]);
+    }
+  });
+
+  it("takes the size that is asked for, and asks which where the request doesn't say", () => {
+    const list =
+      "Product;Prijs EUR\nPolo S;10,00\nPolo M;11,00\nPolo L;12,00\nPolo XL;13,00\nPolo 2XL;14,00\nMuts;5,00\nMuts L;6,00\nCamera S;80,00\nCamera M;90,00";
+    const cases: [string, string, string][] = [
+      ["5 polo's L", "Polo L;12,00", "€ 60,00"],
+      ["5 polo's XL", "Polo XL;13,00", "€ 65,00"],
+      ["5 polo's 2XL", "Polo 2XL;14,00", "€ 70,00"],
+      // Not the one that is asked for.
+      ["5 polo's L", "Polo XL;13,00", ""],
+      ["5 polo's M/L", "Polo L;12,00", ""],
+      // The "'s" is no size.
+      ["5 camera's", "Camera S;80,00", ""],
+      ["5 mutsen L", "Muts L;6,00", ""],
+    ];
+    for (const [asked, row, total] of cases) {
+      const [name = "", price = ""] = row.split(";");
+      const result = made(
+        asked,
+        [line({ asked, written: "5", quantity: 5, row, name, price })],
+        [file(list)]
+      );
+      expect([
+        asked,
+        row,
+        result.block.split("\nTotaal ")[1] ?? "",
+        why(result),
+      ]).toStrictEqual([
+        asked,
+        row,
+        total,
+        total === "" ? [[asked, "several"]] : [],
+      ]);
     }
   });
 
@@ -1034,6 +1168,7 @@ describe(quote, () => {
       "\nStoelen;Verkoop",
       "\nKrukken;Nettoprijs EUR",
       "\nMeubles;Prix de vente",
+      "Article;P.U.",
       "\nMuebles;Precio de venta",
       "\nMeubels;Stuksprijs EUR",
       "\nMöbel;Verkaufspreise EUR",
