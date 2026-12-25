@@ -388,8 +388,9 @@ export interface BrainSourcesApi {
    * run read through their own connection (a `capture` source): erases
    * that one source for good, every version of it, and keeps out every
    * later read of the same item by the same tool, through the same
-   * connection, for them. Final: only connecting the account again, which
-   * makes a new connection, keeps the item again. Answers once it is
+   * connection, for them. Final: only disconnecting the account and
+   * connecting it again, which makes a new connection, keeps the item
+   * again. Answers once it is
    * erased; one that fails after it was recorded serves nothing of the
    * source meanwhile and is finished without being asked again. What
    * another tool or another connection read of the item, and what Brain

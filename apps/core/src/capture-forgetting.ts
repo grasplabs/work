@@ -27,8 +27,8 @@ import { erasureBegan } from "./source-readers.ts";
 // for the same person, lands on the same key. That key is all a forget
 // covers, and a forget is final: the key stays closed in the Brain, so
 // every later read of the item is refused there (`erased`). The way back
-// is connecting the account again, which makes a new connection, and so
-// new keys.
+// is disconnecting the account and connecting it again, which makes a new
+// connection, and so new keys.
 //
 // - Recorded first, then erased. The record is core's row of the key
 //   (`forgotten_captures`, its erasure owed), with its audit event in the
