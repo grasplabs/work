@@ -44,6 +44,34 @@ export const placing: Embedders = {
 /** How many sources an add call waits on at once. */
 const addingAtOnce = 50;
 
+/** Adds `count` memories, twenty an add, on the first of `addPassages`. */
+export const addMemories = async (
+  store: DurableObjectStub<BrainStore>,
+  count: number,
+  access: Access
+): Promise<void> => {
+  for (let at = 0; at < count; at += 20) {
+    // oxlint-disable-next-line no-await-in-loop -- one add at a time
+    await store.addMemories({
+      change: crypto.randomUUID(),
+      access,
+      entities: [{ key: "b", kind: "customer", names: ["Bilby"] }],
+      memories: Array.from({ length: 20 }, (_, index) => ({
+        about: "b",
+        type: "fact",
+        statement: `Bilby fact ${at + index}`,
+        speaker: { kind: "system" },
+        basis: {
+          kind: "source",
+          source: "test:passages/0",
+          version: 1,
+          quote: "Numbat note 0",
+        },
+      })),
+    });
+  }
+};
+
 /** Most ticks a store is given to embed what it was given. */
 const ticksMax = 200;
 

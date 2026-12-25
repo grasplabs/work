@@ -3,8 +3,12 @@ import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { BrainStore } from "../src/store.ts";
-import { addPassages, placing, tickUntilIn } from "./embedded-store.ts";
+import {
+  addMemories,
+  addPassages,
+  placing,
+  tickUntilIn,
+} from "./embedded-store.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 // What erasing a group costs the store (GRA-1812; the threat model and
@@ -145,33 +149,6 @@ describe("a version letting go of its texts", () => {
 // foreign keys' own check read the codes by set (schema.ts), never walk
 // the codes of everyone else.
 
-/** Adds `count` memories the others read, twenty an add. */
-const addMemories = async (
-  store: DurableObjectStub<BrainStore>,
-  count: number
-): Promise<void> => {
-  for (let at = 0; at < count; at += 20) {
-    // oxlint-disable-next-line no-await-in-loop -- one add at a time
-    await store.addMemories({
-      change: crypto.randomUUID(),
-      access: { kind: "audience", group: "others" },
-      entities: [{ key: "b", kind: "customer", names: ["Bilby"] }],
-      memories: Array.from({ length: 20 }, (_, index) => ({
-        about: "b",
-        type: "fact",
-        statement: `Bilby fact ${at + index}`,
-        speaker: { kind: "system" },
-        basis: {
-          kind: "source",
-          source: "test:passages/0",
-          version: 1,
-          quote: "Numbat note 0",
-        },
-      })),
-    });
-  }
-};
-
 /**
  * The rows read by erasing the only source of a set of readers, in a store
  * that holds the codes of `others` passages others read, and of as many
@@ -188,7 +165,7 @@ const rowsDroppingReaders = async (others: number): Promise<number> => {
     text: "Quoll alone",
     access: { kind: "audience", group: "alone" },
   });
-  await addMemories(store, others);
+  await addMemories(store, others, { kind: "audience", group: "others" });
   await tickUntilIn(store, "vector_codes", others + 1, placing);
   await tickUntilIn(store, "memory_vector_codes", others, placing);
   const rowsReadBy = await countRowsRead(store);
