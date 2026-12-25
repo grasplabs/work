@@ -56,7 +56,11 @@ export const searchesOf = (
   if (whole.length <= questionMaxLength) {
     return { query };
   }
-  const last = whole.slice(-questionMaxLength / 4).split(/\s+/u);
+  // The stretch can start inside a word.
+  const last = whole
+    .slice(-questionMaxLength / 4)
+    .split(/\s+/u)
+    .slice(1);
   const closing = last
     .filter((_, at) => !hasTellingWords(last.slice(at).join(" "), maxTerms + 1))
     .join(" ")
