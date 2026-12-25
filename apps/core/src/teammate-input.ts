@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { signInConfig } from "./auth/config.ts";
 import {
   emailHashOf,
   isErasedEmail,
@@ -37,8 +38,13 @@ export const targetOf = async (
   const [user] = results;
   if (user) {
     // An account from outside is a colleague's only once its address is
-    // proven. At the company's own domains mail stays in the company.
-    if (!user.email_verified && !companyAddresses(env, [])(address)) {
+    // proven. At one of the company's exact sign-in domains (no subdomains,
+    // auth/claims.ts) mail stays in the company.
+    if (
+      !user.email_verified &&
+      (domain === undefined ||
+        signInConfig(env)?.domains.includes(domain) !== true)
+    ) {
       return refuse("address_refused");
     }
     const may = await drizzle(env.DB).get<{ may: number }>(

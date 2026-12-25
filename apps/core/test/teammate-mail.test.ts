@@ -352,7 +352,15 @@ describe("Approving a teammate's reply to be sent", () => {
     await expect(answered(microsoft.email)).resolves.toBe("ok");
     await expect(answered(google.email)).resolves.toBe("ok");
 
-    // Put there by hand: the company's people sign in at its own domain.
+    // Put there by hand: the company's people sign in at its own domain,
+    // exact (no subdomains).
+    const [, signInDomain = "acme.test"] = microsoft.email.split("@");
+    const subdomain = `guest-${crypto.randomUUID()}@sub.${signInDomain}`;
+    await env.DB.prepare("update users set email=? where id=?")
+      .bind(subdomain, backup.userId)
+      .run();
+    await expect(answered(subdomain)).resolves.toBe("teammate.address_refused");
+
     const elsewhere = `guest-${crypto.randomUUID()}@elsewhere.example`;
     await env.DB.prepare("update users set email=? where id=?")
       .bind(elsewhere, backup.userId)
