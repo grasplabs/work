@@ -43,7 +43,8 @@ import type { Proposer } from "./onboarding/proposals.ts";
 import { drawingText } from "./onboarding/routine.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { StandingDrawing } from "./onboarding/store.ts";
-import { companyAdmin, workflowFeedback } from "./opportunity-feedback.ts";
+import { workflowFeedback } from "./opportunity-feedback.ts";
+import { companyAdmin } from "./organization-admin.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
 import { withClassesOff } from "./tool-classes.ts";
 

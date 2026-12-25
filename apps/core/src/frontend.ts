@@ -115,6 +115,25 @@ const isAmbiguousPath = (pathname: string): boolean =>
  */
 const hashedAsset = /^\/assets\/[^/]+-[\w-]{8,}\.[a-z\d]+$/iu;
 
+/** The build's entry module, which its page alone loads (Vite's `index-<hash>.js`). */
+const entryModule = /^\/assets\/index-[\w-]{8,}\.js$/u;
+
+/**
+ * What a page gets for its entry module where this release has no such file:
+ * the page came from the release before, as a new one was put in place, and
+ * would stay empty. It loads again, each second for 20 at most, and by then
+ * has the page of the files that are here.
+ */
+const loadAgain = `const key = "grasp.entry-gone";
+const now = Date.now();
+const first = Number(sessionStorage.getItem(key));
+const since = now - first < 60000 ? first : now;
+sessionStorage.setItem(key, String(since));
+if (now - since < 20000) {
+  setTimeout(() => location.reload(), 1000);
+}
+`;
+
 /** Seconds a hashed file may be kept: a year, as long as caches keep anything. */
 const hashedAssetMaxAge = 31_536_000;
 
@@ -148,6 +167,15 @@ const pageResponse = async (
   const page = await env.ASSETS.fetch(request);
   if (!isInterviewPagePath(pathname)) {
     const cacheControl = cacheControlOf(pathname, page);
+    if (cacheControl === "no-cache" && entryModule.test(pathname)) {
+      await page.body?.cancel();
+      return new Response(loadAgain, {
+        headers: {
+          "cache-control": "no-store",
+          "content-type": "text/javascript",
+        },
+      });
+    }
     if (cacheControl === null) {
       return page;
     }

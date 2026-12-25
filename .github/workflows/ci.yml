@@ -265,8 +265,18 @@ jobs:
       # it.
       fail-fast: false
       matrix:
+        # Core's page tests first (vite.pages.config.ts, shards 28 to 33 of
+        # today's split): the slowest shards, and GitHub hands out runners
+        # roughly in this order. Beside another run they started late and
+        # ended the run (December 2026). Only the order: every shard runs.
         shard:
           [
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
             1,
             2,
             3,
@@ -294,12 +304,6 @@ jobs:
             25,
             26,
             27,
-            28,
-            29,
-            30,
-            31,
-            32,
-            33,
             34,
             35,
             36,
@@ -1245,6 +1249,9 @@ jobs:
   deploy-platform:
     name: deploy-platform
     if: github.event_name == 'push'
+    permissions:
+      contents: read
+      deployments: read
     uses: ./.github/workflows/deploy-platform.yml
     # A called workflow sees only the secrets its caller hands it, the
     # staging environment's OP_SERVICE_ACCOUNT_TOKEN included.
@@ -1358,9 +1365,9 @@ jobs:
   publish-release:
     name: publish-release
     needs: [release, deploy-platform, release-as-tested]
-    # Only for main's head, together with its platform deploy: a push main
-    # has moved past publishes nothing, and the newer push's release carries
-    # its changes (Deploy platform's `current`).
+    # Only together with its platform deploy: a push older than what staging
+    # was given publishes nothing, and the newer one's release carries its
+    # changes (Deploy platform's `current`).
     if: github.event_name == 'push' && needs.deploy-platform.outputs.current == 'true'
     # It holds the staging 1Password token: GitHub-hosted runners only, so
     # no secret leaves GitHub's machines.
@@ -1369,6 +1376,7 @@ jobs:
     environment: staging
     permissions:
       contents: read
+      deployments: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1396,14 +1404,14 @@ jobs:
           required: R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
       # Published under the month's next id (`YY.MM.N`, from the bucket;
       # @grasp-os/shared/release-id): only the manifest's id changes from
-      # the release job's bundle, never a blob. Only while the commit is
-      # still main's head, asked here, not taken from Deploy platform's
+      # the release job's bundle, never a blob. Only while staging was given
+      # no newer commit, asked here, not taken from Deploy platform's
       # `current`: "Re-run failed jobs" keeps the outputs of the jobs it
-      # doesn't re-run, so a re-run of a push main has moved past would
-      # publish an older commit under a newer id.
+      # doesn't re-run, so a re-run of an older push would publish an older
+      # commit under a newer id.
       - run: |
           set -euo pipefail
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          head=$(bash scripts/newest-on-staging.sh)
           node scripts/release/upload-release.ts --release release-out --assign-id --head "$head"
         env:
           GH_TOKEN: ${{ github.token }}
