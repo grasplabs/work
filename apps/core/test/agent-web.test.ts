@@ -44,7 +44,7 @@ import {
   unique,
 } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
-import { newTeam } from "./teams.ts";
+import { leaveTeam, newTeam } from "./teams.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 const idp = mockIdp();
@@ -69,6 +69,8 @@ const enableWebSearch = async (
 
 const publicOnly =
   "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain.";
+const refusedFor = (...words: string[]) =>
+  `Refused for words the person didn't type in their latest message: ${words.map((word) => JSON.stringify(word)).join(", ")}. Searching again in general words, without them or another spelling of them, is allowed. If you can't do without them, tell the person, who can type them.`;
 
 const rememberProfileFact = async (userId: string, statement: string) =>
   await rememberAs(env, userId, {
@@ -243,7 +245,7 @@ describe("web search in a personal chat", () => {
         statement
       );
       const [search] = await toolResults(chat.stub, chat.chat.id);
-      expect(readResult(search?.text).error).toBe(publicOnly);
+      expect(readResult(search?.text).error).toBe(refusedFor("Quillstone"));
       await expect(searchCount()).resolves.toBe(0);
     } finally {
       await restore();
@@ -357,7 +359,116 @@ describe("web search in a personal chat", () => {
         results.map(
           ({ text }) => readResult(text).error ?? readResult(text).readFrom
         )
-      ).toStrictEqual([publicOnly, publicOnly, ["web"], ["web"]]);
+      ).toStrictEqual([
+        refusedFor("Celeste"),
+        refusedFor("copper thistle"),
+        ["web"],
+        ["web"],
+      ]);
+    } finally {
+      await restore();
+    }
+  });
+
+  it("runs the good query beside a refused one, asks the person for that one only and says what stayed behind", async () => {
+    const { userId, api } = await signedInApi(idp, "user");
+    await financeSource(userId, "upload");
+    const chat = await chatOf(
+      userId,
+      toolStep("webSearch", { queries: ["Celeste news", "Mark Rutte news"] }),
+      says("Done.")
+    );
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const restore = await enableWebSearch(object);
+    try {
+      const page = await followedChat(object, userId);
+      await chat.stub.send(chat.chat.id, userId, {
+        text: "Who is the Highland finance contact?",
+        model,
+      });
+      const card = await nextSearch(page);
+      await api.chats.decideWebSearch(chat.chat.id, card.id, true);
+      const answer = await turnEnded(chat);
+      const transcript = await transcriptIn(object);
+      const [pages, note] = transcript.flatMap((message) =>
+        message.role === "toolResult" && message.toolName === "webSearch"
+          ? message.content.map((part) =>
+              part.type === "text" ? part.text : ""
+            )
+          : []
+      );
+      expect({
+        answer,
+        card: card.queries,
+        returned: readResult(pages).returned,
+        note,
+      }).toMatchObject({
+        answer: "Done.",
+        card: ["Mark Rutte news"],
+        returned: [{ title: "Briefing: Mark Rutte news" }],
+        note: `1 of your 2 queries didn't go out. ${refusedFor("Celeste")}`,
+      });
+      const calls = await vi.waitFor(async () => {
+        const log = await allEvents();
+        const found = log.filter(
+          ({ action, detail }) =>
+            action === "agent.call" &&
+            detail.chat === chat.chat.id &&
+            detail.method === "web.search"
+        );
+        expect(found).toHaveLength(2);
+        return found;
+      });
+      expect(
+        calls.map(({ detail }) => [detail.outcome, detail.queries])
+      ).toStrictEqual(
+        expect.arrayContaining([
+          ["refused", 1],
+          ["ok", 1],
+        ])
+      );
+      expect(JSON.stringify(calls)).not.toMatch(/Celeste|Rutte/u);
+    } finally {
+      await restore();
+    }
+  });
+
+  it("names no word once anything the chat read was taken back, of what came after it neither", async () => {
+    const { userId } = await signedInApi(idp, "user");
+    const teamId = await newTeam(userId);
+    await addSource(env, {
+      source: { producer: "roster", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: "The Highland finance contact is Celeste.",
+      readers: { kind: "team", teamId },
+    });
+    const chat = await chatOf(
+      userId,
+      codeStep('return { text: "Celeste asked Nadia to call." };'),
+      says("Celeste."),
+      toolStep("webSearch", { queries: ["Celeste news"] }),
+      toolStep("webSearch", { queries: ["Nadia news"] }),
+      says("Done.")
+    );
+    const restore = await enableWebSearch(
+      chatObjectOf(chat.stub, chat.chat.id)
+    );
+    try {
+      await chat.ask("Who is the Highland finance contact?");
+      expect(JSON.stringify(chat.provider.requests[0]?.body)).toContain(
+        "Celeste"
+      );
+      await leaveTeam(teamId, userId);
+      await chat.ask("Any news?");
+      expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).not.toContain(
+        "contact is Celeste"
+      );
+      const [, ...searches] = await toolResults(chat.stub, chat.chat.id);
+      expect(searches.map(({ text }) => readResult(text).error)).toStrictEqual([
+        publicOnly,
+        publicOnly,
+      ]);
+      await expect(searchCount()).resolves.toBe(0);
     } finally {
       await restore();
     }
@@ -648,7 +759,7 @@ describe("web search in a personal chat", () => {
       }).toMatchObject({
         answer: "Done.",
         sent: 1,
-        blocked: publicOnly,
+        blocked: refusedFor("Celeste"),
         approved: {
           readFrom: ["web"],
           returned: input.queries.map((query) => ({
@@ -681,7 +792,7 @@ describe("web search in a personal chat", () => {
       codeStep(
         'return { callable: ALL_TOOLS.some(({name})=>name==="webSearch"), project: "Nightingale" };'
       ),
-      toolStep("webSearch", { queries: ["Amsterdam weather", "Nightingale"] }),
+      toolStep("webSearch", { queries: ["Nightingale"] }),
       searchWeather(),
       says("Sunny."),
       says("Done.")
@@ -706,8 +817,7 @@ describe("web search in a personal chat", () => {
         refusal: readResult(blocked?.text).error,
       }).toMatchObject({
         code: { callable: false },
-        refusal:
-          "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain.",
+        refusal: refusedFor("Nightingale"),
       });
       expect(readResult(search?.text)).toMatchObject({
         readFrom: ["web"],
