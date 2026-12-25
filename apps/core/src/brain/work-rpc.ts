@@ -264,7 +264,7 @@ const knownNow = async (
 
 /**
  * What Grasp knows about piece of work `id`, for `person` (`brain.work`),
- * from the brain as `read` gives it to them (rpc.ts `knowledgeGround`).
+ * from the brain as `read` gives it to them (workspace.ts `knowledgeGround`).
  */
 export const workKnowledge = async (
   env: Env,

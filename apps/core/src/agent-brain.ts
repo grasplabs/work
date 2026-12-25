@@ -45,12 +45,12 @@ import type {
   RecallCaller,
   WhoKnows,
 } from "./brain/code-recall.ts";
-import { brainGaps } from "./brain/rpc.ts";
 import {
   recordBrainReads,
   searchAnswer,
   searchBrainFor,
 } from "./brain/search.ts";
+import { brainGaps } from "./brain/workspace.ts";
 import { brainVersionRead, encodeBrainPin } from "./history-access.ts";
 
 // The company brain for a chat's code: `await tools.brainRecall({ question,

@@ -31,12 +31,12 @@ import type {
 import { log } from "@grasp-os/shared/log";
 import type { z } from "zod";
 
+import { organizationName } from "../company-name.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { eraseOwedOfPersonQuietly } from "./brain-bridge.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { LinkActed, LinkAnswer, LinkCaller } from "./store.ts";
-import { companyName } from "./team-map.ts";
 import { closeVoice, openVoice } from "./voice.ts";
 
 // Everyone's own interview (`@grasp-os/shared/interview-links`): the
@@ -193,7 +193,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
     );
     // The company's name, which the start screen names: only for the
     // interview's own account, as everything else the session holds.
-    return { ...session, company: await companyName(this.#env) };
+    return { ...session, company: await organizationName(this.#env) };
   }
 
   async save(save: InterviewSave): Promise<InterviewSaved> {

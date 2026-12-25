@@ -105,7 +105,7 @@ const withWaitingTeam = (): Workspace => {
 };
 
 /**
- * The test company as a member reads it (apps/core/src/brain/rpc.ts): the teams as the admin
+ * The test company as a member reads it (apps/core/src/brain/workspace.ts): the teams as the admin
  * confirmed them, with no lead and no one invited; the groups naming only the reader's team; and
  * not the drawn workflow of email triage, which isn't shared with them.
  */
