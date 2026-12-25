@@ -708,7 +708,7 @@ describe("a skill that looks things up", () => {
     await expect(gmail.sent()).resolves.toStrictEqual([]);
   });
 
-  it("sends a reply written on Home only while the app says the same, and shows none once its owner may not read that", async () => {
+  it("sends a reply written on Home only while the app says the same, and shows none once its owner may not read that or its Soul forgot the customer", async () => {
     const { builder, admin, backup } = await people();
     const teamId = await newTeam(admin, [builder]);
     await storeHomeSkills();
@@ -738,15 +738,18 @@ describe("a skill that looks things up", () => {
       }),
     });
     const gmail = await ownGmail(builder, new Date());
-    await gmail.receive({
-      thread: "t-euclases",
-      from: `Customer <${work.to}>`,
-      subject: "My euclases",
-      body: "Where are the euclases I ordered, and when do my euclases arrive?",
-      ago: 5,
-    });
-    await builder.api.home.makeBrief();
     const { home } = builder.api;
+    const asks = async (ago: number) => {
+      await gmail.receive({
+        thread: `t-euclases-${ago}`,
+        from: `Customer <${work.to}>`,
+        subject: "My euclases",
+        body: "Where are the euclases I ordered, and when do my euclases arrive?",
+        ago,
+      });
+      await home.makeBrief();
+    };
+    await asks(5);
     const shown = async () => {
       const [card] = await cardsOf(builder);
       return { itemId: card?.id ?? "", prepared: card?.prepared ?? null };
@@ -757,8 +760,8 @@ describe("a skill that looks things up", () => {
       const { itemId } = await shown();
       await home.prepareCards({ itemIds: [itemId], ahead: false });
     };
-    const send = async () => {
-      const { itemId, prepared } = await shown();
+    const send = async (known?: Awaited<ReturnType<typeof shown>>) => {
+      const { itemId, prepared } = known ?? (await shown());
       return await outcome(
         home.sendReply({
           itemId,
@@ -791,6 +794,12 @@ describe("a skill that looks things up", () => {
     const silent = [await send(), await stands()];
     const before = await gmail.sent();
     const same = await send();
+    // A page still open shows it as it was.
+    await asks(1);
+    await written(shipped, shipped);
+    const open = await shown();
+    await builder.api.teammates.eraseContact({ ...key, address: work.to });
+    const forgotten = [await send(open), await stands()];
     const sent = await gmail.sent();
 
     expect({
@@ -801,15 +810,19 @@ describe("a skill that looks things up", () => {
       silent,
       before: before.length,
       same,
+      again: open.prepared?.writer?.name,
+      forgotten,
       sent: sent.length,
     }).toStrictEqual({
-      told: [true, true, true],
+      told: [true, true, true, true],
       mine: "Ada",
       notMine: null,
       moved: ["home.thread_moved", null],
       silent: ["home.send_failed", "Ada"],
       before: 0,
       same: "ok",
+      again: "Ada",
+      forgotten: ["home.thread_moved", null],
       sent: 1,
     });
   });

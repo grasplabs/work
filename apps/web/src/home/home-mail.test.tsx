@@ -1252,30 +1252,46 @@ describe("Home's mail", () => {
       expect(toggle(draftRows()[0])?.textContent).not.toContain("To check");
     });
 
-    it("keeps what to check in sight however its spaces are written, in another language, and what it says was done in any words", async () => {
+    it("keeps what to check in sight however it is written, in another language, and what it says was done in any words", async () => {
       const spaced: HomeWriter["notes"] = [
         { shown: "1.200 €", why: "nowhere" },
         { shown: "9 March", why: "nowhere" },
         { shown: "We have called the bank.", why: "done" },
+        { shown: "NL91 ABNA 0417 1643 00", why: "outsider" },
+        { shown: "https://pay.example/now", why: "outsider" },
       ];
       await openHome({
         items: [
           briefReply("1", "Reply today", {
             prepared: preparedReply({
               writer: { ...writer, notes: spaced },
-              reply: "Hallo Lena,\n\n1.200\u00A0€, am 9.\u00A0März.",
+              reply:
+                "Hallo Lena,\n\n1.200\u00A0€, am 9.\u00A0März. NL91 ABNA 0417 1643 00, https://pay.example/now",
             }),
           }),
         ],
         brief: canMake,
       });
 
-      expect(staged().textContent).toContain(
-        "Not in anything Ada was given: 1.200 € and 9 March."
+      const checks = [
+        "Not in anything Ada was given: 1.200 € and 9 March.",
+        "It says “We have called the bank.”",
+        "Only someone outside your company says this: NL91 ABNA 0417 1643 00 and https://pay.example/now.",
+      ];
+      const shown = () =>
+        checks.filter((check) => staged().textContent.includes(check));
+
+      expect(shown()).toStrictEqual(checks);
+
+      await write(
+        "Hallo Lena, 1200 € am 9. März. NL91ABNA0417164300, HTTPS://Pay.example/now"
       );
-      expect(staged().textContent).toContain(
-        "It says “We have called the bank.”"
-      );
+
+      expect(shown()).toStrictEqual(checks);
+
+      await write("Hallo Lena, 1300 € am 8. März. NL91ABNA0417164399");
+
+      expect(shown()).toStrictEqual([checks[1]]);
     });
 
     it("says it can't rewrite any more once it is gone, and keeps the words", async () => {

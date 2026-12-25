@@ -1105,13 +1105,14 @@ const aloneWith = (
  * The reply one of the person's own Souls writes to the card of `material`,
  * or null where none is for it: it answers what one person outside asks.
  * A decision, a time, a reminder and a colleague's mail stay Home's.
+ * `waits` where it only writes once the person asks (`soulReplyTo`).
  */
 const soulsDraftOf = async (
   { env, person, reach, souls }: Run,
   material: Material,
   { now, timeZone }: FreeTime,
   ahead: boolean
-): Promise<Written | null> => {
+): Promise<Written | "waits" | null> => {
   const { latest, external, text, related, earlier } = material;
   const { entry } = material.card;
   // The one the triage named first for it.
@@ -1149,8 +1150,8 @@ const soulsDraftOf = async (
     },
     { day: companyDayOf(now, timeZone), ahead }
   );
-  if (reply === null) {
-    return null;
+  if (reply === null || reply === "waits") {
+    return reply;
   }
   const { notes, reasons, cited, looked } = reply;
   // It signs nothing: who sends it does, as Home's own draft.
@@ -1252,7 +1253,7 @@ const draftCards = async (
   const unreachable = unreachableAmong(cards, all);
   const answers = await Promise.allSettled(
     materials.map(
-      async (material): Promise<Written> =>
+      async (material): Promise<Written | "waits"> =>
         (await soulsDraftOf(run, material, free, ahead)) ?? {
           material,
           draft: draftOf(
@@ -1275,8 +1276,12 @@ const draftCards = async (
     const answer = answers[at];
     const { key } = material.card.entry;
     if (answer?.status === "fulfilled") {
-      // oxlint-disable-next-line no-await-in-loop -- hashes alone, three at most
-      const prepared = await preparedOf(answer.value, run);
+      // One that waits is as good as not tried: its card offers to prepare it, and the others go on.
+      const prepared =
+        answer.value === "waits"
+          ? null
+          : // oxlint-disable-next-line no-await-in-loop -- hashes alone, three at most
+            await preparedOf(answer.value, run);
       if (prepared !== null) {
         made[key] = prepared;
       }
