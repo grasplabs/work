@@ -1,3 +1,4 @@
+import { stripIgnorables } from "./chat.ts";
 import { recipientEmailSchema } from "./held-edits.ts";
 
 // What a pasted message says of itself: who wrote it, where exactly one
@@ -23,6 +24,16 @@ const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
 /** Whom a message is from, or who it was sent to, on a line of a head. */
 const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
 const recipientLine = /^\s*[*_]{0,2}(?:to|aan|an|para|à|cc|bcc|cco|cci)\s*:/iu;
+
+/**
+ * The lines of `text` as somebody reads them: a zero-width space or a
+ * direction mark before "Hi Ada," would hide that a mail begins there, and
+ * a customer's words pass for a colleague's.
+ */
+const linesOf = (text: string): string[] =>
+  stripIgnorables(text, "emoji")
+    .replaceAll(/[^\S\r\n]/gu, " ")
+    .split(/\r?\n/u);
 
 const isQuoted = (line: string): boolean => line.trimStart().startsWith(">");
 
@@ -163,7 +174,7 @@ const isOwnNote = (own: string, headed: boolean): boolean => {
  */
 export const pastedIn = (text: string): { own: string; mail: string } => {
   const whole = { own: "", mail: text };
-  const lines = text.split(/\r?\n/u);
+  const lines = linesOf(text);
   const first = lines.findIndex((line) => line.trim() !== "");
   const at = lines.findIndex(
     (line, each) =>
@@ -187,7 +198,7 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
     .map((line) => line.trim())
     .filter((line) => line !== "");
   return more.length === 0 && isOwnNote(own, hasMailHead(lines, at))
-    ? { own, mail: lines.slice(at).join("\n") }
+    ? { own, mail: text.split(/\r?\n/u).slice(at).join("\n") }
     : whole;
 };
 
@@ -199,7 +210,7 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
  */
 export const ownIn = (text: string): string => {
   const { own } = pastedIn(text);
-  const lines = text.split(/\r?\n/u).filter((line) => line.trim() !== "");
+  const lines = linesOf(text).filter((line) => line.trim() !== "");
   // Of more than one line above a mail, some may be its writer's.
   if (
     (own === "" || own.includes("\n")) &&
@@ -237,7 +248,7 @@ const introducesMail = (lines: readonly string[], at: number): boolean => {
 
 /** Whether `text` clearly holds a mail: a mail head block, or a quote introduction naming an address in angle brackets. */
 export const holdsMail = (text: string): boolean => {
-  const lines = text.split(/\r?\n/u);
+  const lines = linesOf(text);
   return lines.some((line, at) => {
     if ((headLine.test(line) || divider.test(line)) && hasMailHead(lines, at)) {
       return true;
@@ -254,8 +265,7 @@ export const holdsMail = (text: string): boolean => {
  * mail they pasted (`pastedIn`) are none of its own.
  */
 const newestIn = (text: string): string => {
-  const { mail } = pastedIn(text);
-  const lines = mail.split(/\r?\n/u);
+  const lines = linesOf(pastedIn(text).mail);
   // Its own head, or whatever introduces it, is the first thing there.
   let begun = false;
   const end = lines.findIndex((line, at) => {
@@ -272,7 +282,7 @@ const newestIn = (text: string): string => {
     begun ||= line.trim() !== "" && !headLine.test(line) && !older;
     return false;
   });
-  return end === -1 ? mail : lines.slice(0, end).join("\n");
+  return (end === -1 ? lines : lines.slice(0, end)).join("\n");
 };
 
 /** The one address the head of `mail` says it is from: a name beside it may look like another. */
