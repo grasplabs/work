@@ -30479,6 +30479,7 @@ msgstr "To {name}"
 msgid "To add something by voice, first agree to US processing."
 msgstr "To add something by voice, first agree to US processing."
 
+#: src/home/home-card.tsx
 #: src/teammates/draft-words.ts
 msgid "To check"
 msgstr "To check"
@@ -33977,6 +33978,7 @@ msgstr "Written"
 msgid "Written as a formula. Grasp can change it for you in the chat."
 msgstr "Written as a formula. Grasp can change it for you in the chat."
 
+#: src/home/home-mail-parts.tsx
 #: src/home/home-writer.tsx
 msgid "Written by {name}"
 msgstr "Written by {name}"

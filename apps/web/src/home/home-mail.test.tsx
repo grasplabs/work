@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
-import type { HomeApi, HomeWriter } from "@grasp-os/shared/home-preferences";
+import type {
+  HomeApi,
+  HomePrepared,
+  HomeWriter,
+} from "@grasp-os/shared/home-preferences";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -56,6 +60,9 @@ const toggle = (row: HTMLElement | undefined) =>
   undefined;
 const unfolded = () =>
   draftRows().map((row) => toggle(row)?.getAttribute("aria-expanded"));
+/** A mail that comes after the first, with its reply prepared. */
+const another = (id: string, prepared: Partial<HomePrepared>) =>
+  briefReply(id, `Reply today ${id}`, { prepared: preparedReply(prepared) });
 /** How the card of all mail says it stands. */
 const progress = () =>
   document
@@ -1189,6 +1196,60 @@ describe("Home's mail", () => {
       await write("Hi Lena, we come on 19 March.");
 
       expect(staged().textContent).not.toContain("9 March. Check it");
+    });
+
+    it("says on a folded mail that a Soul wrote its reply, and whether something in it is to be checked", async () => {
+      const sure = { ...writer, notes: [], reasons: [] };
+      await openHome({
+        items: [
+          mail,
+          another("2", { writer: sure }),
+          another("3", { writer: sure, ask: "the price" }),
+          another("4", { ask: "When can you start?" }),
+        ],
+        brief: canMake,
+      });
+      const folded = () =>
+        draftRows().map((row) => {
+          const lines = toggle(row)?.textContent;
+          return [
+            lines?.includes("Written by Ada"),
+            lines?.includes("To check"),
+            row.querySelector("h3 [data-slot='soul-head']") !== null,
+          ];
+        });
+
+      // The first is open: its body says both.
+      expect(folded()).toStrictEqual([
+        [false, false, false],
+        [true, false, true],
+        [true, true, true],
+        [false, false, false],
+      ]);
+
+      await press(toggle(draftRows()[0]));
+
+      expect(folded()[0]).toStrictEqual([true, true, true]);
+    });
+
+    it("no longer asks to check a folded reply once the person took out what was in doubt", async () => {
+      await openHome({
+        items: [
+          briefReply("1", "Reply today", {
+            prepared: preparedReply({
+              writer: { ...writer, reasons: [] },
+              reply: "Hi Lena,\n\nWe come on 9 March.",
+            }),
+          }),
+          another("2", {}),
+        ],
+        brief: canMake,
+      });
+      await write("Hi Lena, we come on 19 March.");
+      await press(toggle(draftRows()[0]));
+
+      expect(toggle(draftRows()[0])?.textContent).toContain("Written by Ada");
+      expect(toggle(draftRows()[0])?.textContent).not.toContain("To check");
     });
 
     it("keeps what to check in sight however its spaces are written, and in another language", async () => {

@@ -1,5 +1,8 @@
 import { stripIgnorables } from "@grasp-os/shared/chat";
-import type { HomeWriter } from "@grasp-os/shared/home-preferences";
+import type {
+  HomePrepared,
+  HomeWriter,
+} from "@grasp-os/shared/home-preferences";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -51,17 +54,29 @@ const stands = (text: string, shown: string): boolean => {
 };
 
 /** What to check in `text`, the reply as it stands: words the person took out are not asked about. */
+const notesIn = ({ notes }: HomeWriter, text: string): HomeWriter["notes"] =>
+  notes.filter(({ shown }) => stands(text, shown));
+
+/** Whether a reply a Soul wrote, as it stands now, has something open or to check: what its folded lines say. */
+export const isToCheck = (
+  { ask, writer }: HomePrepared,
+  text: string
+): boolean =>
+  writer !== undefined &&
+  (ask !== null ||
+    writer.reasons.length > 0 ||
+    notesIn(writer, text).length > 0);
+
+/** What there is to check, a line for each. */
 export const WriterNotes = ({
-  writer: { name, notes, reasons },
+  writer,
   text,
 }: {
   writer: HomeWriter;
   text: string;
 }) => {
-  const facts = useFactNotes(
-    notes.filter(({ shown }) => stands(text, shown)),
-    name
-  );
+  const { name, reasons } = writer;
+  const facts = useFactNotes(notesIn(writer, text), name);
   const doubts = useDoubts();
   const lines = [...facts, ...reasons.map((reason) => doubts[reason])];
   return lines.length === 0 ? null : (
