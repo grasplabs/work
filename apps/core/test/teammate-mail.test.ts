@@ -1717,6 +1717,41 @@ describe("Approving a teammate's reply to be sent", () => {
     ]);
   });
 
+  it("drops an amplified signature, preserves link spacing and normalizes lone surrogates", async () => {
+    const { backup, key, card } = await fixture();
+    const other = await ownGmail(backup);
+    const second = backup.api.teammates;
+    const readWith = async (html: string) => {
+      await other.setSignature(html);
+      await evictDurableObject(
+        workspace(env, personalWorkspaceId(backup.userId))
+      );
+      const [box] = await second.mailboxes(key);
+      if (!box) {
+        throw new Error("Missing mailbox");
+      }
+      return box;
+    };
+    const amplified = await readWith(
+      `<p><a href="https://x.test/${"a".repeat(9600)}">x${"<p>x".repeat(2400)}`
+    );
+    const links = await readWith(
+      '<div>Hi<a href="https://acme.example/book"> book now </a>thanks <a href="tel:+31 20 123 4567">Call us</a> <a href="mailto:?subject=hi">Share</a> <a href="https://">Bad</a></div>'
+    );
+    const surrogate = await readWith("Sam\uD800Smith");
+    expect(
+      [amplified, links, surrogate].map(({ signature }) => signature)
+    ).toStrictEqual([
+      undefined,
+      "Hi book now: https://acme.example/book thanks Call us: +31 20 123 4567 Share Bad",
+      "Sam\uFFFDSmith",
+    ]);
+    // A normalized surrogate signature is accepted by approveSend.
+    await expect(
+      second.approveSend(press(card, surrogate))
+    ).resolves.toMatchObject({ delivery: { state: "queued" } });
+  });
+
   it("refuses a stale copy receipt and checks permission again when the alarm fires", async () => {
     const { api, gmail, input, alarm, card, draft } = await fixture();
     const copy = await api.copyDraft({

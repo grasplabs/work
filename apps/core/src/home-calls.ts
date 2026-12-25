@@ -358,6 +358,7 @@ export const gmailSignature = async (
   }
   const { htmlToPlainText } = await import("./home-brief.ts");
   const text = htmlToPlainText(html, true)
+    .toWellFormed()
     .split("\n")
     .map((line) =>
       line

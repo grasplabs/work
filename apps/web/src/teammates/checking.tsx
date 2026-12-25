@@ -1281,7 +1281,9 @@ export const Checking = (checked: Checked) => {
                 doing.write({ subject, text: next });
               }}
               readOnly={readOnly}
-              signature={boxes.mailbox?.signature}
+              signature={
+                mailing === undefined ? undefined : boxes.mailbox?.signature
+              }
               text={text}
             />
           </div>
