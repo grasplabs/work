@@ -1729,6 +1729,8 @@ describe("teammates", () => {
         { why: "done", shown: "I refunded you today" },
         { why: "outsider", shown: "40%" },
         { why: "nowhere", shown: "5 working" },
+        { why: "customer", shown: "Example Office Ltd" },
+        { why: "price", shown: "9 euros" },
       ],
     });
     await open(core, at1);
@@ -1742,6 +1744,12 @@ describe("teammates", () => {
     );
     expect(pageText()).toContain(
       "It says “I refunded you today”. Ada only writes, so make sure that really happened."
+    );
+    expect(pageText()).toContain(
+      "A price in this quote is meant for Example Office Ltd. Check that this mail is really from them."
+    );
+    expect(pageText()).toContain(
+      "No price list says this: 9 euros. Check that it is the price for this customer."
     );
   });
 

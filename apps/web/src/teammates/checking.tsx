@@ -271,8 +271,8 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   }
   for (const { asked, item, quantity } of lines) {
     // Never broken apart at the end of a line.
-    const times = `×\u00A0${quantity}`;
-    notes.push(t`Read “${asked}” as ${item} ${times}`);
+    const times = quantity === null ? "" : `×\u00A0${quantity}`;
+    notes.push(t`Read “${asked}” as ${item} ${times}`.trim());
   }
   return [...new Set(notes)];
 };
