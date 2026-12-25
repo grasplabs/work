@@ -53,8 +53,8 @@ const firstName = (name: string): string =>
 /** How many of a list a line has room for. */
 const itemsShown = 3;
 
-/** A list in one line: "€1,150, 10% and 5 working", or "€1,150, 10%, 5 working and 4 more". */
-export const firstFew = (items: readonly string[]): string => {
+/** A list in one line, cut after the first few: "Sophie, Daan, Willem and 7 more". */
+const firstFew = (items: readonly string[]): string => {
   const more = items.length - itemsShown;
   return formatList(
     more > 0

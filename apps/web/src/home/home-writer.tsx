@@ -12,6 +12,8 @@ import { Link } from "@tanstack/react-router";
 
 import { SoulHead } from "../souls/soul-head.tsx";
 import { useDoubts, useFactNotes } from "../teammates/fact-notes.ts";
+import { pickedOf } from "./home-mail-stack.ts";
+import type { MailWork } from "./home-mail-stack.ts";
 import { layout } from "./home-mail-styles.ts";
 
 // A reply on Home that one of the person's own Souls wrote: who, over it,
@@ -59,34 +61,67 @@ const stands = (text: string, shown: string): boolean => {
     : said.toLowerCase().includes(words.toLowerCase());
 };
 
+/** The words of `text`, without what divides them. */
+const wordsOf = (text: string): string[] =>
+  seen(text)
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Whether a sentence of `text` still says `claim`, by more than half of its words: a letter or a word changed takes nothing back. */
+const says = (text: string, claim: string): boolean => {
+  const words = wordsOf(claim);
+  return text.split(/(?<=[.!?])\s|\n/u).some((sentence) => {
+    const said = new Set(wordsOf(sentence));
+    return words.filter((word) => said.has(word)).length * 2 > words.length;
+  });
+};
+
 /**
- * What to check in `text`, the reply as it stands: words the person took out
- * are not asked about. That it says something was done stays, as at the
- * Soul's desk: other words can say the same.
+ * What to check in the reply as it stands: words the person took out are not
+ * asked about. That something was done stays once a rewrite had it to
+ * change, for other words can say the same.
  */
-const notesIn = ({ notes }: HomeWriter, text: string): HomeWriter["notes"] =>
-  notes.filter(({ shown, why }) => why === "done" || stands(text, shown));
+const notesIn = (
+  prepared: HomePrepared,
+  { notes }: HomeWriter,
+  work: MailWork
+): HomeWriter["notes"] => {
+  const { choice, text } = pickedOf(prepared, work);
+  const rewritten = (work.texts[choice]?.steps ?? []).filter(
+    ({ kind }) => kind === "rewritten"
+  );
+  return notes.filter(({ shown, why }) =>
+    why === "done"
+      ? [text, ...rewritten.map(({ before }) => before)].some((each) =>
+          says(each, shown)
+        )
+      : stands(text, shown)
+  );
+};
 
 /** Whether a reply a Soul wrote, as it stands now, has something open or to check: what its folded lines say. */
-export const isToCheck = (
-  { ask, writer }: HomePrepared,
-  text: string
-): boolean =>
-  writer !== undefined &&
-  (ask !== null ||
-    writer.reasons.length > 0 ||
-    notesIn(writer, text).length > 0);
+export const isToCheck = (prepared: HomePrepared, work: MailWork): boolean => {
+  const { ask, writer } = prepared;
+  return (
+    writer !== undefined &&
+    (ask !== null ||
+      writer.reasons.length > 0 ||
+      notesIn(prepared, writer, work).length > 0)
+  );
+};
 
 /** What there is to check, a line for each. */
 export const WriterNotes = ({
+  prepared,
   writer,
-  text,
+  work,
 }: {
+  prepared: HomePrepared;
   writer: HomeWriter;
-  text: string;
+  work: MailWork;
 }) => {
   const { name, reasons } = writer;
-  const facts = useFactNotes(notesIn(writer, text), name);
+  const facts = useFactNotes(notesIn(prepared, writer, work), name);
   const doubts = useDoubts();
   const lines = [...facts, ...reasons.map((reason) => doubts[reason])];
   return lines.length === 0 ? null : (

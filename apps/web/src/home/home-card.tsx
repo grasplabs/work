@@ -27,7 +27,7 @@ import type { HomeItem } from "./home-items.ts";
 import { HomeMailBody } from "./home-mail-body.tsx";
 import { CardTray, MailRow } from "./home-mail-card.tsx";
 import type { Disclosure } from "./home-mail-card.tsx";
-import { isMail, pickedOf } from "./home-mail-stack.ts";
+import { isMail } from "./home-mail-stack.ts";
 import type { MailReply } from "./home-mail-stack.ts";
 import { HomeMeetingBody } from "./home-meeting-body.tsx";
 import { HomeNoticeBody } from "./home-notice-body.tsx";
@@ -271,9 +271,7 @@ const useNeeds = (reply: MailReply | undefined): string | undefined => {
       context: "a mail that needs a decision",
     });
   }
-  return isToCheck(prepared, pickedOf(prepared, work).text)
-    ? t`To check`
-    : undefined;
+  return isToCheck(prepared, work) ? t`To check` : undefined;
 };
 
 /** Whether `outcome` can be undone: never a verdict, which acted already, nor a reply core has or a Soul's that was sent. */

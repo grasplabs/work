@@ -1,13 +1,13 @@
 import type { Card } from "@grasp-os/shared/teammates";
 import { useLingui } from "@lingui/react/macro";
 
-import { firstFew } from "../home/home-mail-words.ts";
+import { formatList } from "../format.ts";
 
 // What to look at before a Soul's words are used, said the same wherever
 // they stand: on its desk (checking.tsx) and on a mail's card on Home
 // (home/home-writer.tsx).
 
-/** What stands in the text that the company never gave the Soul, a line for each kind. */
+/** What stands in the text that the company never gave the Soul, a line for each kind. All of it is named: nobody can check "and 1 more". */
 export const useFactNotes = (
   found: Readonly<Card["notes"]>,
   name: string
@@ -19,13 +19,13 @@ export const useFactNotes = (
   const outsider = shownFor("outsider");
   const notes: string[] = [];
   if (nowhere.length > 0) {
-    const items = firstFew(nowhere);
+    const items = formatList(nowhere);
     notes.push(
       t`Not in anything ${name} was given: ${items}. Check it before you use it.`
     );
   }
   if (outsider.length > 0) {
-    const items = firstFew(outsider);
+    const items = formatList(outsider);
     notes.push(
       t`Only someone outside your company says this: ${items}. Check it before you use it.`
     );

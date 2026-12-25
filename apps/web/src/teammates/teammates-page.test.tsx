@@ -1745,7 +1745,7 @@ describe("teammates", () => {
     );
   });
 
-  it("names three of what the company never gave the Soul, and how many more there are", async () => {
+  it("names all that the company never gave the Soul", async () => {
     const core = fakeCore();
     core.change(idOf(1), {
       notes: ["14 January", "10%", "€1,150", "€85", "5 working"].map(
@@ -1755,7 +1755,7 @@ describe("teammates", () => {
     await open(core, at1);
     await until(() => {
       expect(pageText()).toContain(
-        "Not in anything Ada was given: 14 January, 10%, €1,150, and 2 more. Check it before you use it."
+        "Not in anything Ada was given: 14 January, 10%, €1,150, €85, and 5 working. Check it before you use it."
       );
     });
   });

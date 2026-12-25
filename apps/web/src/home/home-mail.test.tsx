@@ -1252,7 +1252,7 @@ describe("Home's mail", () => {
       expect(toggle(draftRows()[0])?.textContent).not.toContain("To check");
     });
 
-    it("keeps what to check in sight however it is written, in another language, and what it says was done in any words", async () => {
+    it("keeps what to check in sight however it is written, in another language, and what it says was done with a word of it changed", async () => {
       const spaced: HomeWriter["notes"] = [
         { shown: "1.200,00 €", why: "nowhere" },
         { shown: "9 March", why: "nowhere" },
@@ -1266,7 +1266,7 @@ describe("Home's mail", () => {
             prepared: preparedReply({
               writer: { ...writer, notes: spaced },
               reply:
-                "Hallo Lena,\n\n1.200,00\u00A0€, am 9.\u00A0März. NL91 ABNA 0417 1643 00, https://pay.example/now",
+                "Hallo Lena,\n\n1.200,00\u00A0€, am 9.\u00A0März. NL91 ABNA 0417 1643 00, https://pay.example/now We have called the bank.",
             }),
           }),
         ],
@@ -1284,14 +1284,66 @@ describe("Home's mail", () => {
       expect(shown()).toStrictEqual(checks);
 
       await write(
-        "Hallo Lena, 1200 € am 9. März. NL91ABNA0417164300, HTTPS://Pay.example/now"
+        "Hallo Lena, 1200 € am 9. März. NL91ABNA0417164300, HTTPS://Pay.example/now We have called the bank."
       );
 
       expect(shown()).toStrictEqual(checks);
 
-      await write("Hallo Lena, 1300 € am 8. März. NL91ABNA0417164399");
+      await write(
+        "Hallo Lena, 1300 € am 8. März. NL91ABNA0417164399. We've called the bank"
+      );
 
       expect(shown()).toStrictEqual([checks[1]]);
+    });
+
+    it("no longer asks whether something was done once the person took that sentence out, but does once a rewrite put it in other words", async () => {
+      const claims = "It says “I have put one aside for you.”";
+      const reply = "Hi Lena,\n\nIt costs €30 for two.";
+      const rewriteDraft = vi.fn<HomeApi["rewriteDraft"]>(
+        async () =>
+          await Promise.resolve({
+            replacement: `${reply} One is waiting here.`,
+          })
+      );
+      await openHome({
+        items: [
+          briefReply("1", "Reply today", {
+            prepared: preparedReply({
+              writer: {
+                ...writer,
+                notes: [
+                  { shown: "I have put one aside for you.", why: "done" },
+                ],
+                reasons: [],
+              },
+              reply: `${reply} I have put one aside for you.`,
+            }),
+          }),
+          another("2", {}),
+        ],
+        brief: canMake,
+        rewriteDraft,
+      });
+      const isAsked = () => staged().textContent.includes(claims);
+
+      expect(isAsked()).toBeTruthy();
+
+      await press(buttonIn(strip(), "Rewrite"));
+      await press(buttonIn(strip(), "Shorter"));
+
+      expect([replyText(), isAsked()]).toStrictEqual([
+        `${reply} One is waiting here.`,
+        true,
+      ]);
+
+      await press(buttonIn(strip(), "Undo rewrite"));
+      await write(reply);
+
+      expect(isAsked()).toBeFalsy();
+
+      await press(toggle(draftRows()[0]));
+
+      expect(toggle(draftRows()[0])?.textContent).not.toContain("To check");
     });
 
     it("says it can't rewrite any more once it is gone, and keeps the words", async () => {
