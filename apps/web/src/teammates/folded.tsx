@@ -43,13 +43,20 @@ const startOf = (text: string): string | undefined => {
   return text.length - start.length > 80 ? start : undefined;
 };
 
-export const Folded = ({ text }: { text: string }) => {
+export const Folded = ({
+  text,
+  field = false,
+}: {
+  text: string;
+  /** Stood in a field, or will: in its letters, so that no line breaks anew. */
+  field?: boolean;
+}) => {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
   const start = startOf(text);
   return (
     <>
-      <p {...stylex.props(prose.text)}>
+      <p {...stylex.props(prose.text, field && prose.field)}>
         {start === undefined || all ? text : `${start}…`}
       </p>
       {start === undefined ? null : (

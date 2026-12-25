@@ -208,7 +208,7 @@ const Said = ({
           {subject}
         </p>
       )}
-      <Folded text={text} />
+      <Folded field text={text} />
     </section>
   </>
 );
