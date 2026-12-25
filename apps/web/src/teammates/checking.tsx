@@ -1,3 +1,4 @@
+import { twoAddressesIn } from "@grasp-os/shared/pasted-mail";
 import type { Card as DraftCard, Mailbox } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Input } from "@grasp-os/ui/components/input";
@@ -803,6 +804,45 @@ const Notes = ({
   );
 };
 
+/** Where a mail asks for its answer at another address than it came from: says so, and takes either with a press. Neither is chosen for the person. */
+const Whom = ({
+  card,
+  doing: { busy, to, sayTo },
+}: {
+  card: DraftCard;
+  doing: Doing;
+}) => {
+  const both = card.to === null ? twoAddressesIn(card.task) : [];
+  const [from, replyTo] = both;
+  return from === undefined ? null : (
+    <div {...stylex.props(look.stack, layout.edge, styles.notes)}>
+      <Text as="p" size="sm">
+        <Trans>
+          This mail came from {from}, but asks for the answer at {replyTo}.
+          Where should it go?
+        </Trans>
+      </Text>
+      <div {...stylex.props(styles.does)}>
+        {both.map((address) => (
+          <Button
+            aria-pressed={to === address}
+            disabled={busy}
+            key={address}
+            onClick={() => {
+              sayTo(address);
+            }}
+            size="sm"
+            truncate
+            variant="outline"
+          >
+            {address}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 /** What the text rests on: its sources, and the numbers in it that are the person's own. */
 const Rests = ({
   card: { sources, body, block, task },
@@ -1292,6 +1332,7 @@ export const Checking = (checked: Checked) => {
           teammateId={card.teammateId}
         />
       ) : null}
+      {mailing === undefined ? null : <Whom card={card} doing={doing} />}
       <Notes card={card} doing={doing} name={name} you={you} />
       {card.body === null ? null : (
         <div

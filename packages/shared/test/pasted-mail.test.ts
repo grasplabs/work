@@ -9,6 +9,7 @@ import {
   mailOfFile,
   pastedIn,
   subjectFrom,
+  twoAddressesIn,
   withoutGaps,
   withoutHead,
 } from "../src/pasted-mail.ts";
@@ -149,6 +150,19 @@ describe("the address in a pasted message", () => {
   ])("of %j is the one its newest part has", (text, address) => {
     expect(addressIn(text)).toBe(address);
   });
+
+  it.each([
+    ["Orders <orders@buyer.example>", 2],
+    ["Noa@buyer.example", 0],
+    ["a@buyer.example, b@buyer.example", 0],
+  ])(
+    "a mail with its answer to %j has %i addresses to choose from",
+    (to, count) => {
+      const text = `From: Noa <noa@buyer.example>\nReply-To: ${to}\n\nHi!`;
+
+      expect(twoAddressesIn(text)).toHaveLength(count);
+    }
+  );
 });
 
 describe("the address of whoever has it answered", () => {

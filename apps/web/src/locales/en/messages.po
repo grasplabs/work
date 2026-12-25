@@ -29574,6 +29574,10 @@ msgstr "This looks like it contains a password or key. Remove it before sharing.
 msgid "This loop"
 msgstr "This loop"
 
+#: src/teammates/checking.tsx
+msgid "This mail came from {from}, but asks for the answer at {replyTo}. Where should it go?"
+msgstr "This mail came from {from}, but asks for the answer at {replyTo}. Where should it go?"
+
 #: src/home/home-mail-body.tsx
 msgid "This mail can't be answered from Home. Answer it in your mailbox."
 msgstr "This mail can't be answered from Home. Answer it in your mailbox."

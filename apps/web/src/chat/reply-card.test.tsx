@@ -52,7 +52,7 @@ const cardTo = (to: string | null): Card => ({
   state: "review",
   to,
   subject: "Quote for desks",
-  task: "What do 20 desks cost?",
+  task: "From: Noa <noa@buyer.example>\nReply-To: orders@buyer.example\n\nWhat do 20 desks cost?",
   body: "Hello Noa, they are in stock.",
   block: "",
   lines: [],
@@ -625,10 +625,22 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
     await press();
     expect(draft()?.textContent).toContain("Enter a valid email address.");
     expect(approved).toStrictEqual([]);
-    await write(" noa@buyer.example");
+    await write(" jo@buyer.example");
+
+    // The mail asks for its answer elsewhere: either is a press away.
+    await act(async () => {
+      [...(draft()?.querySelectorAll("button") ?? [])]
+        .find(({ textContent }) => textContent === "orders@buyer.example")
+        ?.click();
+      await Promise.resolve();
+    });
+
+    expect(draft()?.textContent).toContain("came from noa@buyer.example, but");
+    expect(field?.value).toBe("orders@buyer.example");
+
     await press();
     await vi.waitFor(() => {
-      expect(approved).toMatchObject([{ to: "noa@buyer.example" }]);
+      expect(approved).toMatchObject([{ to: "orders@buyer.example" }]);
     });
   });
 

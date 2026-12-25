@@ -29574,6 +29574,10 @@ msgstr "Parece que contiene una contraseña o una clave. Quítala antes de compa
 msgid "This loop"
 msgstr "Este bucle"
 
+#: src/teammates/checking.tsx
+msgid "This mail came from {from}, but asks for the answer at {replyTo}. Where should it go?"
+msgstr "Este correo vino de {from}, pero pide la respuesta en {replyTo}. ¿A dónde debe ir?"
+
 #: src/home/home-mail-body.tsx
 msgid "This mail can't be answered from Home. Answer it in your mailbox."
 msgstr "Este correo no se puede responder desde Inicio. Respóndelo desde tu buzón."

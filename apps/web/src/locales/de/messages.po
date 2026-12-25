@@ -29574,6 +29574,10 @@ msgstr "Das sieht aus, als enthielte es ein Passwort oder einen Schlüssel. Entf
 msgid "This loop"
 msgstr "Diese Schleife"
 
+#: src/teammates/checking.tsx
+msgid "This mail came from {from}, but asks for the answer at {replyTo}. Where should it go?"
+msgstr "Diese Mail kam von {from}, bittet aber um die Antwort an {replyTo}. Wohin soll sie gehen?"
+
 #: src/home/home-mail-body.tsx
 msgid "This mail can't be answered from Home. Answer it in your mailbox."
 msgstr "Diese Mail kann nicht von Home aus beantwortet werden. Antworten Sie in Ihrem Postfach."

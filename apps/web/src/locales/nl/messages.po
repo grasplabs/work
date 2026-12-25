@@ -29574,6 +29574,10 @@ msgstr "Dit lijkt een wachtwoord of sleutel te bevatten. Haal die weg voordat je
 msgid "This loop"
 msgstr "Deze lus"
 
+#: src/teammates/checking.tsx
+msgid "This mail came from {from}, but asks for the answer at {replyTo}. Where should it go?"
+msgstr "Deze mail kwam van {from}, maar vraagt om het antwoord op {replyTo}. Waar moet het heen?"
+
 #: src/home/home-mail-body.tsx
 msgid "This mail can't be answered from Home. Answer it in your mailbox."
 msgstr "Deze mail kan niet vanuit Home worden beantwoord. Antwoord in je mailbox."

@@ -29574,6 +29574,10 @@ msgstr "Cela semble contenir un mot de passe ou une clé. Retirez-les avant de p
 msgid "This loop"
 msgstr "Cette boucle"
 
+#: src/teammates/checking.tsx
+msgid "This mail came from {from}, but asks for the answer at {replyTo}. Where should it go?"
+msgstr "Cet e-mail vient de {from}, mais demande la réponse à {replyTo}. Où faut-il l’envoyer ?"
+
 #: src/home/home-mail-body.tsx
 msgid "This mail can't be answered from Home. Answer it in your mailbox."
 msgstr "Impossible de répondre à ce mail depuis l’accueil. Répondez-y depuis votre boîte mail."

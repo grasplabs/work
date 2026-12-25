@@ -588,6 +588,17 @@ const senderIn = (mail: string): string | undefined => {
     : undefined;
 };
 
+/** Who the newest message is from and the one other address it asks for its answer at; none where there is no such choice. */
+export const twoAddressesIn = (text: string): string[] => {
+  const head = headIn(newestIn(text).split(/\r?\n/u));
+  const asked = head.filter((line) => replyToLine.test(line));
+  const from = senderIn(
+    head.filter((line) => !asked.includes(line)).join("\n")
+  );
+  const all = new Set([from ?? "", ...addressesOf(asked.join(" "))]);
+  return from !== undefined && all.size === 2 ? [...all] : [];
+};
+
 /** Somebody a head names: mail programs leave out the address, or the name. */
 interface Who {
   name: string;
