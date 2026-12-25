@@ -30,7 +30,12 @@ import type { Role } from "./roles.ts";
 import type { RoutineAnswer, RoutineAsk } from "./routines.ts";
 import { chatTeammateSchema } from "./subject.ts";
 import type { ChatAbout, ChatSubject, ChatSubjectKind } from "./subject.ts";
-import type { SoulMade, SoulProposal, SoulYes } from "./teammates.ts";
+import type {
+  NoteProposal,
+  SoulMade,
+  SoulProposal,
+  SoulYes,
+} from "./teammates.ts";
 import type { ThinkingStep } from "./thinking.ts";
 import { uploadTypes } from "./uploads.ts";
 
@@ -277,6 +282,19 @@ export const chatListOptionsSchema = z
   .strict();
 
 export type ChatListOptions = z.infer<typeof chatListOptionsSchema>;
+
+/** Which of the person's chats `ChatsApi.listForSubject` gives. */
+export const subjectChatsOptionsSchema = chatListOptionsSchema.extend({
+  /**
+   * Of their chats with a teammate, only those they asked something in
+   * themselves, or went on with (Continue, Try again): never one that only
+   * their routine or another chat of theirs asked in. Allow alone doesn't
+   * make such a chat theirs: a daily routine may ask for it every time.
+   */
+  asked: z.boolean().optional(),
+});
+
+export type SubjectChatsOptions = z.infer<typeof subjectChatsOptionsSchema>;
 
 /**
  * How a chat's questions are answered: `plan`, where its agent only reads
@@ -1461,6 +1479,14 @@ export interface ChatRating {
   value: string;
 }
 
+/** The reply a Soul put on its desk: to whom, and its draft, or null where the person doesn't check its drafts. */
+export const chatReplySchema = z.object({
+  draftId: z.string().nullable(),
+  subject: z.string(),
+  to: z.string().nullable(),
+});
+export type ChatReply = z.infer<typeof chatReplySchema>;
+
 /**
  * One stored message of a chat, oldest first by `id`. The agent's
  * instructions and the APIs it was shown aren't among them.
@@ -1612,7 +1638,13 @@ export type ChatMessage =
       connectorProposal?: ChatConnectionProposal;
       /** What the person said to a routine a Soul proposed (`proposeRoutine`); none for any other. */
       routine?: RoutineAnswer;
+      /** What a Soul proposed to keep for its replies (`proposeNote`); none for any other. */
+      note?: NoteProposal;
+      /** The reply a Soul wrote to a mail pasted in its chat (`teammateWrite`); none for any other. */
+      reply?: ChatReply;
       webSources?: WebSource[];
+      /** The queries of a web search that went out: Grasp keeps back one that names what it read. */
+      webQueries?: string[];
     };
 
 /**
@@ -1637,7 +1669,7 @@ export const webSourceExcerptMaxLength = 320;
 const webSourcePublishedAt =
   /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/u;
 
-/** One public web page returned by a `webSearch` tool call, for sources and hover cards. */
+/** One public web page returned by a `webSearch` or `openPage` tool call, for sources and hover cards. */
 export const webSourceSchema = z.object({
   title: z.string(),
   url: z.string(),
@@ -1843,20 +1875,27 @@ export type ChatWaiting = {
   [K in ChatWaitingKind]: ChatWaitingOf<K>;
 }[ChatWaitingKind];
 
-/** What waits for a chat's person (`ChatUpdate.waits`), each kind read on its own. */
+/**
+ * What waits for a chat's person (`ChatUpdate.waits`), each kind read on its
+ * own, but a step always with what connect holds of it (`action`).
+ */
 export interface ChatWaits {
-  /** The change of what waits this read began after, never going back: as `decide` answers. */
+  /** The change of what waits its step was read after, as `decide` answers: 0 before one is read. */
   at: number;
   /** What waits, each kind oldest first: whole, but the first page of a kind with no bound. */
   waiting: ChatWaiting[];
   /** How many more of a kind with no bound wait than `waiting` carries. */
   more: Partial<Record<ChatWaitingKind, number>>;
-  /** The kinds that couldn't be read, with why: nothing of theirs is in `waiting`. */
-  refused: { kind: ChatWaitingKind; stop: ChatStop }[];
+  /**
+   * The kinds that couldn't be read, with why, or none (`null`) while one is
+   * still being read, of which the page keeps what it has: nothing of theirs
+   * is in `waiting`.
+   */
+  refused: { kind: ChatWaitingKind; stop: ChatStop | null }[];
 }
 
-/** One kind of what waits: as found, or why it couldn't be read. */
-export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop };
+/** One kind of what waits: as found, or why it couldn't be read (`null`: not read yet). */
+export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop | null };
 
 /** What of `kind` waits in `waits` (`ChatWaits`), or why it couldn't be read. */
 export const waitingOf = <K extends ChatWaitingKind>(
@@ -2265,7 +2304,7 @@ export interface ChatsApi {
    */
   listForSubject: (
     subject: ChatAbout,
-    options?: ChatListOptions
+    options?: SubjectChatsOptions
   ) => Promise<ChatSummary[]>;
   /**
    * The organization's members, by name, that a question can mention
@@ -2486,7 +2525,8 @@ export interface ChatsApi {
   /**
    * Grants the chat's request `id` as it was asked for, in this chat
    * alone: only for the person's own personal connection, while it is
-   * connected and offered. Audited; the agent is told.
+   * connected and offered. Audited; the agent is told, and goes on by
+   * itself once nothing it asked for waits any more.
    */
   grantConnection: (chatId: string, id: string) => Promise<void>;
   /**

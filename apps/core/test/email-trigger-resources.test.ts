@@ -1277,7 +1277,10 @@ describe(
   () => {
     it("are hashed as kept, so one sent with its mapping's defaults left out hashes as one sent with them, and one of another kind is refused", async () => {
       const builder = await signedInApi(idp, "builder");
-      const workflow = await publishedWorkflow(builder);
+      // Not published yet, so it takes a mapping of nothing.
+      const { id: workflow } = await builder.api.workflowResources.create(
+        `named-${unique()}`
+      );
       const create = async (config: unknown) =>
         await builder.api.workflowResources.triggers.create({
           kind: "email",

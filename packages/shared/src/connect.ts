@@ -4,7 +4,11 @@ import type { AgentsApi } from "./agents.ts";
 import type { AiProviderConnectApi } from "./ai-providers.ts";
 import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
-import type { HeldBinding, WebSearchRequest } from "./capability.ts";
+import type {
+  HeldBinding,
+  WebOpenRequest,
+  WebSearchRequest,
+} from "./capability.ts";
 import { chatPlatformSchema, chatSecretInputSchema, askLine } from "./chat.ts";
 import {
   companyToolClasses,
@@ -1386,10 +1390,14 @@ export interface PersonalAccount {
   connected: boolean;
 }
 
-/** What decides read access, in a single snapshot across owner pages. */
+/**
+ * Whose a connection is, whether it takes calls and what it is to, without
+ * the classes of its tools: those take reading every tool of its connector,
+ * so ask this wherever they decide nothing.
+ */
 export type ConnectionAccess = Pick<
   ConnectionOwner,
-  "id" | "ownerUserId" | "status"
+  "id" | "ownerUserId" | "status" | "source" | "provider"
 >;
 
 /**
@@ -1454,10 +1462,11 @@ export interface ConnectionOwner {
   /**
    * For a connection to a connector: each tool's class by the rules, from
    * its server's tool list as connect last read it, by the tool's name. Core's gate reads them beside each
-   * tool's choice (tool-classes.ts). Absent for a native connection, whose
-   * classes core reads from the release.
+   * tool's choice (tool-classes.ts). Undefined for a native connection, whose
+   * classes core reads from the release: said, not left out, so a
+   * `ConnectionAccess`, which says nothing of them, is never classed by.
    */
-  toolClasses?: Record<string, Exclude<ToolClass, "never">>;
+  toolClasses: Record<string, Exclude<ToolClass, "never">> | undefined;
   /**
    * Its tools that cost the company money on each call, by name, as this
    * release's connectors declare (`ConnectionToolChoice.paid`): the
@@ -3511,6 +3520,17 @@ export interface WebSearchHit {
   icon?: string;
 }
 
+/** One public web page, as text. */
+export interface WebPageText {
+  url: string;
+  host: string;
+  title: string;
+  /** The page as Markdown, from its start: all of it, or as much as connect gives of one. */
+  text: string;
+  /** How many characters the whole page has. */
+  length: number;
+}
+
 /**
  * What core reaches in connect, over the `CONNECT` service binding: the
  * npm registry among the rest (`PackageRegistryApi`), the chat platforms
@@ -3520,6 +3540,8 @@ export interface ConnectApi
   extends PackageRegistryApi, ChannelApi, AiProviderConnectApi, WebhookApi {
   webSearchPolicy: () => Promise<string | null>;
   webSearch: (request: WebSearchRequest) => Promise<WebSearchHit[]>;
+  /** Opens the one page at `request.url`, never a link on it. */
+  webOpen: (request: WebOpenRequest) => Promise<WebPageText>;
   /**
    * The icon of a page a search found, by its address as core signed it
    * (`signWebIcon`). `null` where that isn't one connect may fetch, or what
@@ -3579,7 +3601,10 @@ export interface ConnectApi
    * snapshot: nothing in it is a token or a URL.
    */
   organizationConnections: () => Promise<OrganizationConnection[]>;
-  /** Owners and statuses for up to `connectionAccessMax` IDs in one read, omitting unknown IDs. */
+  /**
+   * As `connectionOwners`, without the accounts and the tools' classes, for
+   * up to `connectionAccessMax` IDs in one read.
+   */
   connectionAccess: (
     connectionIds: readonly string[]
   ) => Promise<ConnectionAccess[]>;

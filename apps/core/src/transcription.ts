@@ -380,11 +380,8 @@ export const platformTranscription = (
   },
 });
 
-/** The transcription model recordings are written down with, as the gateway names it. */
-export const transcriptionModel = `${platformAi.transcription.provider}/${platformAi.transcription.model}`;
-
 /** The transcription model live sockets write down with, as the gateway names it. */
-export const liveTranscriptionModel = `${platformAi.liveTranscription.provider}/${platformAi.liveTranscription.model}`;
+export const transcriptionModel = `${platformAi.transcription.provider}/${platformAi.transcription.model}`;
 
 /**
  * Whether a member's dictation is set up here, as the page asks before it
@@ -395,4 +392,4 @@ export const liveTranscriptionModel = `${platformAi.liveTranscription.provider}/
  * hidden for them would stay hidden.
  */
 export const dictationSetUp = async (env: Env): Promise<boolean> =>
-  await models(env).canListen(liveTranscriptionModel);
+  await models(env).canListen(transcriptionModel);

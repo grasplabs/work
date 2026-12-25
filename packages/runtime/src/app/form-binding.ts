@@ -3,6 +3,7 @@ import type { Json } from "@grasp-os/shared/json";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 import { descriptorOf } from "../common/sealed-descriptors.ts";
+import { valueIssueMessages } from "../common/value-descriptor.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import { validateValue } from "../common/value-interpreter.ts";
 import type { GraspClient } from "./client-core.ts";
@@ -36,7 +37,8 @@ import { settlesSubmission } from "./refusals.ts";
 //   the fields the function requires, and of its optional fields only
 //   those the person changed since the form opened or last saved, so a
 //   mutation that patches what it is sent keeps everyone else's changes
-//   to the record's other fields.
+//   to the record's other fields. One the person emptied is sent as empty,
+//   or refused where its schema has no way to say so (`#cleared`).
 // - `useForm(schema, { defaultValues, onSubmit })` is a local form: a
 //   native schema validates, `onSubmit` gets its normalized output.
 // - `useForm(decision, { defaultValues, onSubmit })` is the local form of
@@ -357,10 +359,58 @@ export class FormBinding {
         ? { value: checked.value }
         : { issues: checked.issues };
     }
-    const checked = validateValue(target.args, values);
-    return checked.issues === undefined
+    const cleared = this.#cleared(target.args, values);
+    const checked = validateValue(target.args, {
+      ...values,
+      ...cleared.values,
+    });
+    const issues = [...cleared.issues, ...(checked.issues ?? [])];
+    return checked.issues === undefined && issues.length === 0
       ? { value: checked.value }
-      : { issues: checked.issues };
+      : { issues };
+  }
+
+  /**
+   * The optional fields the person emptied, as their function is told of
+   * them: leaving one out would keep the old value and still report a
+   * save. Null where the schema allows it, or empty text; a field that
+   * takes neither can't be saved empty, so it is an issue. One a `reset`
+   * emptied isn't the person's doing: a form that creates one record after
+   * another leaves it out.
+   */
+  #cleared(
+    args: ValueDescriptor,
+    values: Record<string, unknown>
+  ): {
+    readonly values: Record<string, unknown>;
+    readonly issues: readonly StandardSchemaV1.Issue[];
+  } {
+    const cleared: Record<string, unknown> = {};
+    const issues: StandardSchemaV1.Issue[] = [];
+    const before = this.#savedValues ?? this.initialValues;
+    for (const [name, field] of Object.entries(
+      args.kind === "object" ? args.fields : {}
+    )) {
+      const held = before[name] ?? "";
+      if (
+        field.presence !== "optional" ||
+        values[name] !== undefined ||
+        held === ""
+      ) {
+        continue;
+      }
+      if (field.nullable) {
+        cleared[name] = null;
+      } else if (validateValue(field, "").issues === undefined) {
+        cleared[name] = "";
+      } else {
+        issues.push({
+          message: valueIssueMessages["value.required"],
+          path: [name],
+        });
+      }
+    }
+    return { values: cleared, issues };
   }
 
   /** TanStack's form-level validator: the same check, as field errors. */
