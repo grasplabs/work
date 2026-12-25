@@ -205,4 +205,43 @@ describe("a draft in a talk", () => {
       later: 1300,
     });
   });
+
+  it("stays at its end where what it says is changed for other words, long after", async () => {
+    tall = 1200;
+    await show();
+    await grows(1200);
+    const later = performance.now() + 5000;
+    vi.spyOn(performance, "now").mockReturnValue(later);
+    // The old part went before the new one came: the browser moved it up, and tells that first.
+    tall = 1100;
+    const talk = log();
+    if (talk !== null) {
+      talk.scrollTop = 100;
+    }
+    talk?.dispatchEvent(new Event("scroll"));
+    await grows(1100);
+    const sent = talk?.scrollTop;
+    await grows(1200);
+
+    expect({ sent, undone: talk?.scrollTop }).toStrictEqual({
+      sent: 500,
+      undone: 600,
+    });
+  });
+
+  it("leaves a person where a search in the page took them", async () => {
+    tall = 1200;
+    await show();
+    await grows(1200);
+    const later = performance.now() + 5000;
+    vi.spyOn(performance, "now").mockReturnValue(later);
+    const talk = log();
+    if (talk !== null) {
+      talk.scrollTop = 100;
+    }
+    talk?.dispatchEvent(new Event("scroll"));
+    await grows(1300);
+
+    expect(talk?.scrollTop).toBe(100);
+  });
 });

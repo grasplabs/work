@@ -303,6 +303,8 @@ export const createStickToBottom = ({
   let left = false;
   // When the log or what it holds last changed size.
   let changed = Number.NEGATIVE_INFINITY;
+  // How tall what it holds was then.
+  let tall = 0;
   let reduced: MediaQueryList | undefined;
 
   const set = (following: boolean) => {
@@ -513,6 +515,7 @@ export const createStickToBottom = ({
       // motion, before this frame is drawn); away from the end, the row in view stays put.
       const sizes = new view.ResizeObserver(() => {
         changed = performance.now();
+        tall = element.scrollHeight;
         if (!state.following) {
           left ||= endOf(element) - element.scrollTop > threshold;
           if (!hold(element)) {
@@ -542,7 +545,9 @@ export const createStickToBottom = ({
       children.observe(element, { childList: true });
       // A scroll: away from the end, the reader's place is noted; following, the next frame goes
       // back to the end while the log is changing, and once it has settled, a scroll that lands
-      // away from the end came from elsewhere and lets go.
+      // away from the end came from elsewhere and lets go. Not one that comes with a change of size,
+      // told only after it: a part that took another's place left the log short for a moment, and
+      // the browser moved it up.
       const scrolled = () => {
         // Reading back, a scroll that is not the follower's own hold (the reader's, a page's own
         // jump to a row, the browser's) puts the reader on another row: noted now, before a size
@@ -556,6 +561,7 @@ export const createStickToBottom = ({
         if (
           state.following &&
           frame === 0 &&
+          element.scrollHeight === tall &&
           performance.now() - changed > SETTLE
         ) {
           if (endOf(element) - element.scrollTop > threshold) {
