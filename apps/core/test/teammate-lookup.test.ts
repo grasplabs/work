@@ -15,6 +15,7 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { lookUp } from "../src/teammate-lookup.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
@@ -265,10 +266,16 @@ const told = ({ requests }: Provider) =>
     ).data;
   });
 /** A teammate of `owner`'s that `backup` stands in for, asked where `parcels` are. */
-const soulOf = async (owner: Person, backup: Person, parcels: string) => {
+const soulOf = async (
+  owner: Person,
+  backup: Person,
+  parcels: string,
+  playbook: string = setup.playbook
+) => {
   const api = owner.api.teammates;
   const { teammateId, generation } = await api.create({
     ...setup,
+    playbook,
     backupId: backup.userId,
     key: crypto.randomUUID(),
   });
@@ -302,6 +309,9 @@ const pressed = ({ teammateId, generation, draftId, revision }: Card) => ({
   revision,
   seenCopy: null,
 });
+
+const shown = ({ sources }: Card) =>
+  sources.map(({ kind, index, cited }) => [kind, index, cited]);
 
 const outcomeOf = async (...asked: Parameters<typeof shared>) => {
   const { came } = await shared(...asked);
@@ -1367,14 +1377,14 @@ describe("a skill that looks things up", () => {
       throw new Error("Missing Gmail");
     }
     const card = await api.draft(draft);
-    const approve = async (shown: Card) =>
+    const approve = async (seen: Card) =>
       await api.approveSend({
-        ...pressed(shown),
+        ...pressed(seen),
         from: box.from,
         connectionId: box.connectionId,
         to: work.to,
-        subject: shown.subject,
-        text: shown.body ?? "",
+        subject: seen.subject,
+        text: seen.body ?? "",
       });
     const copying = await lostAtEach(
       "ask",
@@ -1440,5 +1450,87 @@ describe("a skill that looks things up", () => {
     expect(told(provider).map(({ previous }) => previous)).toStrictEqual([
       "Your order 10234 has shipped.",
     ]);
+  });
+
+  it("stands beside what is kept about the same person and the Soul's own skill, each by its own number, and all of it goes with whoever is erased", async () => {
+    const { builder, admin, backup } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "cuprites");
+    await shopped.app.answers({ FIND_ORDERS: finds(order("Shipped")) });
+    const { key, ask } = await soulOf(
+      builder,
+      backup,
+      "cuprites",
+      "Be brief.\n\n## Good to know\n- Carrier: Canoe Post\n- Depot:\n\n## Use when someone asks where their order is\nName the carrier."
+    );
+    const { teammateId } = key;
+    const about = { teammateId, about: work.to };
+    const kept = "Wants the carrier named.";
+    const later = "Reads mail on Mondays.";
+    await backup.api.teammates.tell({ ...about, says: kept, replaces: null });
+    const api = builder.api.teammates;
+    await api.tell({ ...about, says: later, replaces: null });
+    const provider = await fakeProvider(
+      answerFor("10234 has shipped with Canoe Post.", "en", {
+        cited: [1, 3],
+      }),
+      answerFor("10234 has shipped.", "en", { cited: [3] })
+    );
+    const first = await ask();
+    const { copied } = await api.confirmCopy({
+      ...pressed(first),
+      text: first.body ?? "",
+    });
+    await api.finishDraft({ ...pressed(first), seenCopy: copied?.at ?? null });
+    const second = await ask();
+    const sent = provider.requests.map(({ body }) => JSON.stringify(body));
+    await admin.api.members.remove(backup.userId);
+    await admin.api.members.erase(backup.userId, String(backup.person.name));
+    await cleanupTeammates(env, new Date());
+    const { generation } = await api.get({ teammateId });
+    const left = await api.draft({
+      teammateId,
+      generation,
+      draftId: second.draftId,
+    });
+    const facts = await api.facts(about);
+    await api.eraseContact({ teammateId, generation, address: work.to });
+    await cleanupTeammates(env, new Date());
+
+    expect({
+      first: shown(first),
+      second: shown(second),
+      reasons: [first.reasons, second.reasons],
+      known: sent.map((body) => body.includes("Carrier: Canoe Post")),
+      blank: sent.map((body) => body.includes("Depot")),
+      left: [left.body, left.sources],
+      facts,
+      gone: [
+        await outcome(api.facts(about)),
+        await outcome(
+          api.tell({ ...about, says: "Back again.", replaces: null })
+        ),
+      ],
+    }).toStrictEqual({
+      first: [
+        ["fact", 1, true],
+        ["fact", 2, false],
+        ["found", 3, true],
+        ["skill", 4, false],
+      ],
+      second: [
+        ["fact", 1, false],
+        ["fact", 2, false],
+        ["found", 3, true],
+        ["skill", 4, false],
+      ],
+      reasons: [["outside"], ["outside"]],
+      known: [true, true],
+      blank: [false, false],
+      left: [null, []],
+      facts: [later],
+      gone: ["teammate.not_found", "teammate.excluded"],
+    });
   });
 });

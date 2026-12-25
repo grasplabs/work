@@ -331,7 +331,7 @@ const noteOf = (
           "<playbook>",
           playbook,
           "</playbook>",
-          "Lasting rules for how you write belong in that playbook, not in `remember`. You can't change it here: offer your owner the wording to save in your settings.",
+          "Lasting rules for how you write belong in that playbook, not in `remember`. You can't change it yourself: propose the line with `proposeNote` where you have it, else offer your owner the wording to save in your settings.",
         ]),
     "</teammate>",
   ].join("\n");

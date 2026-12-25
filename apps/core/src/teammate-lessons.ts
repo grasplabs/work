@@ -8,7 +8,7 @@ import {
 } from "@grasp-os/shared/playbook-parts";
 import { holdsKnownCredential } from "@grasp-os/shared/redact";
 import { cleanTeammateText, teammateText } from "@grasp-os/shared/teammates";
-import type { Lesson } from "@grasp-os/shared/teammates";
+import type { Input, Lesson } from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
 import { checkCompanyEvidence } from "./company-evidence.ts";
@@ -385,6 +385,16 @@ const withLabel = (playbook: string, says: string, old: string) => {
     replaces: whole,
   };
 };
+/** `playbook` without the item of a list that says `old` and nothing else, its mark included. Null where there is none, or not only one. */
+const withoutItem = (playbook: string, old: string) => {
+  const item = playbook
+    .split("\n")
+    .find((text) => listed(text) && text.replaceAll(marks, "") === old);
+  return item === undefined
+    ? null
+    : (inPlace(playbook, `${item}\n`, "") ??
+        inPlace(playbook, `\n${item}`, ""));
+};
 /** Whether `rule` leaves what `old` stands behind as it is. A part of such a line, or one it runs on into, never gives way, as its owner wouldn't see the label. The label goes only with all behind it, and one that guards only where somebody `spoke` of asking: "When it is about money." can't be told from a rule that says what to do. */
 const keepsLabel = (
   playbook: string,
@@ -427,11 +437,47 @@ const fitted = (
   const next = learned(playbook, { rule, replaces });
   // Without its full stop it can run into the sentence after it, and a new line can end up in a part. Within another sentence its words can't be told from it to take it back.
   return next !== null &&
-    stands(next, { rule, replaces }) &&
+    stands(next, { says: rule, replaces }) &&
     unlearned(next, { rule, replaces }) !== null
     ? next
     : null;
 };
+/**
+ * `playbook` once its owner told it `says`, in place of `replaces`; with
+ * nothing said, without that sentence. As it is where that stands already,
+ * and null where it can't be done so that it does.
+ */
+export const toldTo = (
+  playbook: string,
+  told: Pick<Input<"tell">, "replaces" | "says">
+): string | null => {
+  if (stands(playbook, told)) {
+    return playbook;
+  }
+  const { says, replaces } = told;
+  let next: string | null = null;
+  if (says !== null) {
+    // They say it themselves, and are shown the whole of what goes.
+    next = fitted(playbook, { rule: says, replaces }, true);
+  } else if (replaces !== null) {
+    const asRule = { rule: replaces, replaces: null };
+    const before = unlearned(playbook, asRule);
+    // A line as it was put in goes, whatever stands above it.
+    const asPut = before !== null && learned(before, asRule) === playbook;
+    next =
+      asPut ||
+      (givesWay(playbook, replaces) &&
+        keepsLabel(playbook, { rule: "", replaces }, true))
+        ? (before ??
+          withoutItem(playbook, replaces) ??
+          // What stands beside it in its line stays in that line.
+          inPlace(playbook, `${replaces} `, "") ??
+          inPlace(playbook, replaces, ""))
+        : null;
+  }
+  return next !== null && stands(next, told) ? next : null;
+};
+
 /** The line `answer` gives, or null where it isn't one to ask an owner about. */
 export const lineOf = (
   { rule: said, replaces: old, from }: z.infer<typeof answerSchema>,
@@ -476,7 +522,7 @@ export const lineOf = (
     foreign(rule) ||
     hasUnresolvedPlaceholders(rule) ||
     holdsKnownCredential(rule) ||
-    stands(playbook, { rule, replaces: null }) ||
+    stands(playbook, { says: rule, replaces: null }) ||
     refused.some(same)
     ? null
     : { rule, replaces };
@@ -490,6 +536,8 @@ export interface Corrected {
   task: string;
   files: Pick<Reference, "text">[];
   found: Found | undefined;
+  /** What is kept about whom it went to. */
+  noted: string[];
   pins: Pin[];
   typed: string[];
   /** What they asked of a text that is gone: it may hold words of that, or of what it was written from. */
@@ -508,6 +556,7 @@ const heard = async (
     task,
     files,
     found,
+    noted,
     pins,
     typed,
     textless,
@@ -525,6 +574,7 @@ const heard = async (
     ...textless,
     ...[...files, ...evidence].map(({ text }) => text),
     ...(found === undefined ? [] : [linesOf(found)]),
+    ...noted,
   ].join("\n");
   const foreign = foreignTo(theirs);
   const correction = correctionOf({ typed, written, sent, foreign });

@@ -114,6 +114,7 @@ import { pendingCard } from "./make-card.tsx";
 import { useMarkdownCame } from "./markdown-came.ts";
 import { MentionText } from "./mention-pills.tsx";
 import { shownMentionsOf } from "./mentions.tsx";
+import { NoteCard } from "./note-card.tsx";
 import { ChatNote } from "./note.tsx";
 import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 import { QuestionRail } from "./question-rail.tsx";
@@ -458,6 +459,9 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "remember": {
         return done ? t`Saved to memory` : t`Saving to memory`;
       }
+      case "proposeNote": {
+        return done ? t`Asked what to keep` : t`Asking what to keep`;
+      }
       case "connectionsList": {
         return done ? t`Checked connected apps` : t`Checking connected apps`;
       }
@@ -609,6 +613,7 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   listRoutines: "read",
   answerBefore: "read",
   proposeRoutine: "write",
+  proposeNote: "write",
   proposeAddMcp: "connect",
   proposeConnectApp: "connect",
   searchFiles: "search",
@@ -1617,13 +1622,18 @@ const AnswerAfter = ({
     const proposal = context.results.get(callId)?.connectorProposal;
     return proposal === undefined ? [] : [{ callId, proposal }];
   });
+  const notes = reply.tools.flatMap(({ callId }) => {
+    const note = context.results.get(callId)?.note;
+    return note === undefined ? [] : [{ callId, note }];
+  });
   const { appPlan } = reply;
   if (
     reply.secretRequest === undefined &&
     reply.planned === undefined &&
     reply.soul === undefined &&
     appPlan === undefined &&
-    proposals.length === 0
+    proposals.length === 0 &&
+    notes.length === 0
   ) {
     return null;
   }
@@ -1641,6 +1651,9 @@ const AnswerAfter = ({
       )}
       {proposals.map(({ callId, proposal }) => (
         <ConnectorProposalCard key={callId} proposal={proposal} />
+      ))}
+      {notes.map(({ callId, note }) => (
+        <NoteCard key={callId} note={note} />
       ))}
       {reply.planned === undefined ? null : (
         <ThreadPlan

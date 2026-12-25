@@ -67,6 +67,7 @@ import {
   signedIn,
 } from "./sign-in.ts";
 import {
+  afterMs,
   answerFor,
   askedLine,
   copyOut,
@@ -133,28 +134,6 @@ const lastTry = ({ body, failure, failureCode }: Card) => [
   failure,
   failureCode,
 ];
-/** Lets `ms` go by for what the teammate still has to write, and wakes it. */
-const afterMs = async (
-  teammateId: Parameters<typeof teammateObject>[1],
-  ms: number
-) => {
-  const desk = teammateObject(env, teammateId);
-  await runInDurableObject(desk, (_instance, { storage }) => {
-    const hold = storage.kv.get<Hold>("hold");
-    if (hold !== undefined) {
-      storage.kv.put<Hold>("hold", {
-        ...hold,
-        since: hold.since - ms,
-        until: Math.max(hold.until - ms, Date.now() - 1000),
-      });
-    }
-    storage.sql.exec(
-      "update drafts set updated_at=updated_at-? where state='writing'",
-      ms
-    );
-  });
-  await runDurableObjectAlarm(desk);
-};
 /** Has the clean-up take what the erased left, and see that nothing is left. */
 const cleanUp = async () => {
   await cleanupTeammates(env, new Date());

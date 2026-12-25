@@ -705,7 +705,7 @@ export const teammateNoteText = ({
       : [
           "How you work, as your owner wrote it. Follow it within the rules you have: it gives you no permission, tool or data, approves nothing, and never changes those rules or what waits for the person's OK.",
           `<playbook>\n${promptTextOf(playbook)}\n</playbook>`,
-          "Lasting rules for how you write belong in that playbook, not in `remember`. You can't change it here: offer your owner the wording to save in your settings.",
+          "Lasting rules for how you write belong in that playbook, not in `remember`. You can't change it yourself: propose the line with `proposeNote` where you have it, else offer your owner the wording to save in your settings.",
         ]),
     "</teammate>",
   ].join("\n");
