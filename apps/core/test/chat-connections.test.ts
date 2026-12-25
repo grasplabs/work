@@ -438,6 +438,9 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       found: await resultAt(chats.stub, chat.id, 1),
       told: last.split("was granted, in this chat only").length - 1,
       asked: last.split("allowed what you asked for").length - 1,
+      mayAsk: JSON.stringify(chats.provider.requests[0]?.body).includes(
+        "1 read, 0 change, 1 more you may ask for, id"
+      ),
       models: new Set(sent.map((body) => body.model)).size,
       remembers: sent.map(({ tools }) =>
         tools.some(({ name }) => name === "remember")
@@ -452,6 +455,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       found: returned({ messages: ["invoice-1"] }),
       told: 1,
       asked: 1,
+      mayAsk: true,
       models: 1,
       remembers: [true, true, false, false],
       shown: ["Find the invoice."],
