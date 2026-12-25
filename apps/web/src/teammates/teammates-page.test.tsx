@@ -1643,6 +1643,36 @@ describe("teammates", () => {
     }
   );
 
+  it.each([
+    { asks: 1, says: "Needs 1 thing" },
+    { asks: 2, says: "Needs 2 things" },
+  ])(
+    "says how much a reply still needs on the first page: $says",
+    async ({ asks, says }) => {
+      const feed = waitingOn(1, "Jess");
+      await open(fakeCore(), "", {
+        ...feed,
+        items: feed.items.map((item) =>
+          item.kind === "teammateDraft"
+            ? { ...item, draft: { ...item.draft, asks } }
+            : item
+        ),
+      });
+      await until(() => {
+        expect(pageText()).toContain(says);
+      });
+    }
+  );
+
+  it("says how much a reply still needs where it is open, by its own questions", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { missing: "the price; the date" });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("Needs 2 things");
+    });
+  });
+
   it("has Copy come first, with the way to a mailbox, for who has none to send from", async () => {
     const core = fakeCore();
     core.change(idOf(1), { actions: sendable });
@@ -1807,20 +1837,20 @@ describe("teammates", () => {
     await open(core, at1);
     await until(() => {
       expect(pageText()).toContain(
-        "Not in anything Ada was given: €1,150 and 5 working. Check it before you use it."
+        "Ada couldn’t find this anywhere: €1,150 and 5 working. Is it right?"
       );
     });
     expect(pageText()).toContain(
-      "Only someone outside your company says this: 40%. Check it before you use it."
+      "Only someone outside your company says this: 40%. Is it right?"
     );
     expect(pageText()).toContain(
-      "It says “I refunded you today”. Ada only writes, so make sure that really happened."
+      "It says “I refunded you today”. Ada only writes, so did that really happen?"
     );
     expect(pageText()).toContain(
-      "No price list says this: 9 euros. Check that it is the price for this customer."
+      "No price list says this: 9 euros. Is it the price for this customer?"
     );
     expect(pageText()).toContain(
-      "A price in this quote is meant for Example Office Ltd. Check that this mail is really from them."
+      "A price in this quote is meant for Example Office Ltd. Is this mail really from them?"
     );
   });
 
@@ -1834,7 +1864,7 @@ describe("teammates", () => {
     await open(core, at1);
     await until(() => {
       expect(pageText()).toContain(
-        "Not in anything Ada was given: 14 January, 10%, €1,150, and 2 more. Check it before you use it."
+        "Ada couldn’t find this anywhere: 14 January, 10%, €1,150, and 2 more. Is it right?"
       );
     });
   });
@@ -2220,7 +2250,7 @@ describe("teammates", () => {
       ],
     });
     const says =
-      "Your company has this about it: “Any customer may pay in two parts.”";
+      "Ada found this about it: “Any customer may pay in two parts.”";
     const { readAgain } = await open(core, at1);
     await until(() => {
       expect(inputOf("Whether we pay the taxi")).not.toBeNull();
@@ -2238,7 +2268,9 @@ describe("teammates", () => {
     core.change(idOf(1), { actions: ["dismissDraft"] });
     await readAgain();
     await until(() => {
-      expect(pageText()).toContain(`Ada still needs: ${taxi}; ${pays}`);
+      expect(pageText()).toContain(
+        `Ada doesn’t know this yet: ${taxi}; ${pays}`
+      );
     });
     expect(pageText()).toContain(says);
     expect(pageText()).not.toContain("Returns are free.");

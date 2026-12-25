@@ -325,6 +325,10 @@ msgstr "{asker} asked to share their skill {name} with the company. Approved, ev
 msgid "{asker} asked to share their skill {name} with the team {team}. Approved, its members' agents use it. Read it on the skills page before you decide."
 msgstr "{asker} asked to share their skill {name} with the team {team}. Approved, its members' agents use it. Read it on the skills page before you decide."
 
+#: src/teammates/draft-words.ts
+msgid "{asks, plural, one {Needs # thing} other {Needs # things}}"
+msgstr "{asks, plural, one {Needs # thing} other {Needs # things}}"
+
 #: src/brain/opportunity-figures.tsx
 msgid "{assessed} of {finished} finished"
 msgstr "{assessed} of {finished} finished"
@@ -1500,6 +1504,10 @@ msgstr "{name} copied this, {when}"
 msgid "{name} couldn't be deleted. Try again."
 msgstr "{name} couldn't be deleted. Try again."
 
+#: src/teammates/fact-notes.ts
+msgid "{name} couldn’t find this anywhere: {items}. Is it right?"
+msgstr "{name} couldn’t find this anywhere: {items}. Is it right?"
+
 #: src/teammates/open-questions.tsx
 msgid "{name} couldn’t find this. Do you know?"
 msgstr "{name} couldn’t find this. Do you know?"
@@ -1528,13 +1536,22 @@ msgstr "{name} does this from now on."
 msgid "{name} doesn't contain {against}"
 msgstr "{name} doesn't contain {against}"
 
+#: src/teammates/checking.tsx
+msgid "{name} doesn’t know this yet: {missing}"
+msgstr "{name} doesn’t know this yet: {missing}"
+
 #: src/drafts/draft-history.tsx
 msgid "{name} edited it"
 msgstr "{name} edited it"
 
 #: src/teammates/checking.tsx
-msgid "{name} found nothing in your company about this. Check the facts."
-msgstr "{name} found nothing in your company about this. Check the facts."
+msgid "{name} found nothing about this in your company. Are the facts right?"
+msgstr "{name} found nothing about this in your company. Are the facts right?"
+
+#: src/teammates/checking.tsx
+#: src/teammates/open-questions.tsx
+msgid "{name} found this about it: “{words}”"
+msgstr "{name} found this about it: “{words}”"
 
 #: src/brain/interview-teams.tsx
 msgid "{name} got no reminder. {why}"
@@ -1757,10 +1774,6 @@ msgstr "{name} restored an earlier state"
 #: src/teammates/checking.tsx
 msgid "{name} sends it"
 msgstr "{name} sends it"
-
-#: src/teammates/checking.tsx
-msgid "{name} still needs: {missing}"
-msgstr "{name} still needs: {missing}"
 
 #: src/home/home-item-text.ts
 msgid "{name} stopped before it was done"
@@ -2892,8 +2905,8 @@ msgid "A person or team, optional"
 msgstr "A person or team, optional"
 
 #: src/teammates/fact-notes.ts
-msgid "A price in this quote is meant for {items}. Check that this mail is really from them."
-msgstr "A price in this quote is meant for {items}. Check that this mail is really from them."
+msgid "A price in this quote is meant for {items}. Is this mail really from them?"
+msgstr "A price in this quote is meant for {items}. Is this mail really from them?"
 
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
@@ -14842,8 +14855,8 @@ msgid "It runs once the rest is decided."
 msgstr "It runs once the rest is decided."
 
 #: src/teammates/fact-notes.ts
-msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
-msgstr "It says “{sentence}”. {name} only writes, so make sure that really happened."
+msgid "It says “{sentence}”. {name} only writes, so did that really happen?"
+msgstr "It says “{sentence}”. {name} only writes, so did that really happen?"
 
 #: src/apps/app-workspace.tsx
 msgid "It shows here as soon as there is something to see."
@@ -17953,8 +17966,8 @@ msgid "No price found for: {items}"
 msgstr "No price found for: {items}"
 
 #: src/teammates/fact-notes.ts
-msgid "No price list says this: {items}. Check that it is the price for this customer."
-msgstr "No price list says this: {items}. Check that it is the price for this customer."
+msgid "No price list says this: {items}. Is it the price for this customer?"
+msgstr "No price list says this: {items}. Is it the price for this customer?"
 
 #: src/teammates/checking.tsx
 msgid "No prices could be read from {files}."
@@ -18311,10 +18324,6 @@ msgstr "Nobody in this team is waiting for a reminder: nobody was asked yet, or 
 msgid "Nobody in this team was still waiting."
 msgstr "Nobody in this team was still waiting."
 
-#: src/teammates/checking.tsx
-msgid "Nobody is waiting for an answer. {noReplyReason}"
-msgstr "Nobody is waiting for an answer. {noReplyReason}"
-
 #: src/brain/skills-page.tsx
 msgid "Nobody is waiting for you to decide a share."
 msgstr "Nobody is waiting for you to decide a share."
@@ -18525,10 +18534,6 @@ msgstr "Not great"
 #: src/settings/directory-placement.tsx
 msgid "Not in a team"
 msgstr "Not in a team"
-
-#: src/teammates/fact-notes.ts
-msgid "Not in anything {name} was given: {items}. Check it before you use it."
-msgstr "Not in anything {name} was given: {items}. Check it before you use it."
 
 #: src/settings/directory-placement.tsx
 msgid "Not in the directory."
@@ -19489,8 +19494,8 @@ msgid "Only people with access to its connections can start it."
 msgstr "Only people with access to its connections can start it."
 
 #: src/teammates/fact-notes.ts
-msgid "Only someone outside your company says this: {items}. Check it before you use it."
-msgstr "Only someone outside your company says this: {items}. Check it before you use it."
+msgid "Only someone outside your company says this: {items}. Is it right?"
+msgstr "Only someone outside your company says this: {items}. Is it right?"
 
 #: src/error-words.ts
 msgid "Only someone who builds this App can decide on this."
@@ -29277,8 +29282,8 @@ msgid "This couldn't be exported. Try again."
 msgstr "This couldn't be exported. Try again."
 
 #: src/teammates/fact-notes.ts
-msgid "This couldn’t be looked up in your apps. Check the facts yourself."
-msgstr "This couldn’t be looked up in your apps. Check the facts yourself."
+msgid "This couldn’t be looked up in your apps. Are the facts right?"
+msgstr "This couldn’t be looked up in your apps. Are the facts right?"
 
 #: src/teammates/pages.tsx
 msgid "This couldn’t be read just now."
@@ -29666,6 +29671,10 @@ msgstr "This mail can't be answered from Home. Answer it in your mailbox."
 #: src/teammates/going.tsx
 msgid "This may have been sent."
 msgstr "This may have been sent."
+
+#: src/teammates/checking.tsx
+msgid "This may not need an answer. {noReplyReason}"
+msgstr "This may not need an answer. {noReplyReason}"
 
 #: src/connections/connector-form.tsx
 #: src/error-words.ts
@@ -31147,8 +31156,8 @@ msgid "Two or more dotted lower-case words, like invoice.rejected."
 msgstr "Two or more dotted lower-case words, like invoice.rejected."
 
 #: src/teammates/fact-notes.ts
-msgid "Two sources disagree. Check which one is right."
-msgstr "Two sources disagree. Check which one is right."
+msgid "Two sources disagree. Which one is right?"
+msgstr "Two sources disagree. Which one is right?"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
@@ -34835,11 +34844,6 @@ msgstr "Your company doesn't offer this connection. An admin can offer it."
 #: src/apps/apps-overview.tsx
 msgid "Your company has no apps here yet."
 msgstr "Your company has no apps here yet."
-
-#: src/teammates/checking.tsx
-#: src/teammates/open-questions.tsx
-msgid "Your company has this about it: “{words}”"
-msgstr "Your company has this about it: “{words}”"
 
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."

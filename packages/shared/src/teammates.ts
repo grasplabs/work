@@ -717,6 +717,8 @@ export interface TeammatesApi {
       state: Card["state"];
       /** Held back until a problem passes or its Soul wakes. */
       waiting?: true;
+      /** To check, and how many things its Soul still needs (`Card.missing`); absent where that is none. */
+      asks?: number;
       failure: Card["failure"];
       requester: Card["requester"];
       copied: Card["copied"];

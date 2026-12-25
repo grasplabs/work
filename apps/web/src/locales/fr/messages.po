@@ -325,6 +325,10 @@ msgstr "{asker} a demandé à partager son skill {name} avec l'entreprise. Une f
 msgid "{asker} asked to share their skill {name} with the team {team}. Approved, its members' agents use it. Read it on the skills page before you decide."
 msgstr "{asker} a demandé à partager son skill {name} avec l'équipe {team}. Une fois approuvé, les agents de ses membres l'utilisent. Lisez-le sur la page des skills avant de décider."
 
+#: src/teammates/draft-words.ts
+msgid "{asks, plural, one {Needs # thing} other {Needs # things}}"
+msgstr "{asks, plural, one {Il manque # élément} other {Il manque # éléments}}"
+
 #: src/brain/opportunity-figures.tsx
 msgid "{assessed} of {finished} finished"
 msgstr "{assessed} sur {finished} terminées"
@@ -1500,6 +1504,10 @@ msgstr "{name} a copié ceci, {when}"
 msgid "{name} couldn't be deleted. Try again."
 msgstr "Impossible de supprimer {name}. Réessayez."
 
+#: src/teammates/fact-notes.ts
+msgid "{name} couldn’t find this anywhere: {items}. Is it right?"
+msgstr "{name} n’a trouvé ceci nulle part : {items}. Est-ce exact ?"
+
 #: src/teammates/open-questions.tsx
 msgid "{name} couldn’t find this. Do you know?"
 msgstr "{name} n’a pas trouvé ceci. Le savez-vous ?"
@@ -1528,13 +1536,22 @@ msgstr "{name} fera ainsi désormais."
 msgid "{name} doesn't contain {against}"
 msgstr "{name} ne contient pas {against}"
 
+#: src/teammates/checking.tsx
+msgid "{name} doesn’t know this yet: {missing}"
+msgstr "{name} ne sait pas encore ceci : {missing}"
+
 #: src/drafts/draft-history.tsx
 msgid "{name} edited it"
 msgstr "{name} l’a modifié"
 
 #: src/teammates/checking.tsx
-msgid "{name} found nothing in your company about this. Check the facts."
-msgstr "{name} n’a rien trouvé à ce sujet dans votre entreprise. Vérifiez les faits."
+msgid "{name} found nothing about this in your company. Are the facts right?"
+msgstr "{name} n’a rien trouvé à ce sujet dans votre entreprise. Les faits sont-ils exacts ?"
+
+#: src/teammates/checking.tsx
+#: src/teammates/open-questions.tsx
+msgid "{name} found this about it: “{words}”"
+msgstr "{name} a trouvé ceci à ce sujet : « {words} »"
 
 #: src/brain/interview-teams.tsx
 msgid "{name} got no reminder. {why}"
@@ -1757,10 +1774,6 @@ msgstr "{name} a restauré un état antérieur"
 #: src/teammates/checking.tsx
 msgid "{name} sends it"
 msgstr "{name} l’envoie"
-
-#: src/teammates/checking.tsx
-msgid "{name} still needs: {missing}"
-msgstr "Il manque encore à {name} : {missing}"
 
 #: src/home/home-item-text.ts
 msgid "{name} stopped before it was done"
@@ -2892,8 +2905,8 @@ msgid "A person or team, optional"
 msgstr "Une personne ou une équipe, facultatif"
 
 #: src/teammates/fact-notes.ts
-msgid "A price in this quote is meant for {items}. Check that this mail is really from them."
-msgstr "Un prix de ce devis est prévu pour {items}. Vérifiez que cet e-mail vient bien de ce client."
+msgid "A price in this quote is meant for {items}. Is this mail really from them?"
+msgstr "Un prix de ce devis est prévu pour {items}. Cet e-mail vient-il vraiment de ce client ?"
 
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
@@ -14842,8 +14855,8 @@ msgid "It runs once the rest is decided."
 msgstr "Il s'exécute dès que le reste est décidé."
 
 #: src/teammates/fact-notes.ts
-msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
-msgstr "Il est écrit « {sentence} ». {name} ne fait qu’écrire : vérifiez que c’est bien fait."
+msgid "It says “{sentence}”. {name} only writes, so did that really happen?"
+msgstr "Il est écrit « {sentence} ». {name} ne fait qu’écrire : est-ce vraiment fait ?"
 
 #: src/apps/app-workspace.tsx
 msgid "It shows here as soon as there is something to see."
@@ -17953,8 +17966,8 @@ msgid "No price found for: {items}"
 msgstr "Aucun prix trouvé pour : {items}"
 
 #: src/teammates/fact-notes.ts
-msgid "No price list says this: {items}. Check that it is the price for this customer."
-msgstr "Aucune liste de prix ne le dit : {items}. Vérifiez que c’est bien le prix pour ce client."
+msgid "No price list says this: {items}. Is it the price for this customer?"
+msgstr "Aucune liste de prix ne le dit : {items}. Est-ce le prix pour ce client ?"
 
 #: src/teammates/checking.tsx
 msgid "No prices could be read from {files}."
@@ -18311,10 +18324,6 @@ msgstr "Personne dans cette équipe n’attend de rappel : personne n’a encore
 msgid "Nobody in this team was still waiting."
 msgstr "Plus personne n’attendait dans cette équipe."
 
-#: src/teammates/checking.tsx
-msgid "Nobody is waiting for an answer. {noReplyReason}"
-msgstr "Personne n’attend de réponse. {noReplyReason}"
-
 #: src/brain/skills-page.tsx
 msgid "Nobody is waiting for you to decide a share."
 msgstr "Personne n'attend que vous décidiez d'un partage."
@@ -18525,10 +18534,6 @@ msgstr "Pas terrible"
 #: src/settings/directory-placement.tsx
 msgid "Not in a team"
 msgstr "Dans aucune équipe"
-
-#: src/teammates/fact-notes.ts
-msgid "Not in anything {name} was given: {items}. Check it before you use it."
-msgstr "Ne figure dans rien de ce que {name} a reçu : {items}. Vérifiez avant de l’utiliser."
 
 #: src/settings/directory-placement.tsx
 msgid "Not in the directory."
@@ -19489,8 +19494,8 @@ msgid "Only people with access to its connections can start it."
 msgstr "Seules les personnes ayant accès à ses connexions peuvent le lancer."
 
 #: src/teammates/fact-notes.ts
-msgid "Only someone outside your company says this: {items}. Check it before you use it."
-msgstr "Seule une personne extérieure à votre entreprise le dit : {items}. Vérifiez avant de l’utiliser."
+msgid "Only someone outside your company says this: {items}. Is it right?"
+msgstr "Seule une personne extérieure à votre entreprise le dit : {items}. Est-ce exact ?"
 
 #: src/error-words.ts
 msgid "Only someone who builds this App can decide on this."
@@ -29277,8 +29282,8 @@ msgid "This couldn't be exported. Try again."
 msgstr "Cela n’a pas pu être exporté. Réessayez."
 
 #: src/teammates/fact-notes.ts
-msgid "This couldn’t be looked up in your apps. Check the facts yourself."
-msgstr "Cela n’a pas pu être consulté dans vos applications. Vérifiez les faits vous-même."
+msgid "This couldn’t be looked up in your apps. Are the facts right?"
+msgstr "Cela n’a pas pu être consulté dans vos applications. Les faits sont-ils exacts ?"
 
 #: src/teammates/pages.tsx
 msgid "This couldn’t be read just now."
@@ -29666,6 +29671,10 @@ msgstr "Impossible de répondre à ce mail depuis l’accueil. Répondez-y depui
 #: src/teammates/going.tsx
 msgid "This may have been sent."
 msgstr "Ceci a peut-être été envoyé."
+
+#: src/teammates/checking.tsx
+msgid "This may not need an answer. {noReplyReason}"
+msgstr "Ceci n’a peut-être pas besoin de réponse. {noReplyReason}"
 
 #: src/connections/connector-form.tsx
 #: src/error-words.ts
@@ -31147,8 +31156,8 @@ msgid "Two or more dotted lower-case words, like invoice.rejected."
 msgstr "Deux mots ou plus en minuscules séparés par des points, comme invoice.rejected."
 
 #: src/teammates/fact-notes.ts
-msgid "Two sources disagree. Check which one is right."
-msgstr "Deux sources se contredisent. Vérifiez laquelle est juste."
+msgid "Two sources disagree. Which one is right?"
+msgstr "Deux sources se contredisent. Laquelle est juste ?"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
@@ -34835,11 +34844,6 @@ msgstr "Votre entreprise ne propose pas cette connexion. Un administrateur peut 
 #: src/apps/apps-overview.tsx
 msgid "Your company has no apps here yet."
 msgstr "Votre entreprise n’a pas encore d’apps ici."
-
-#: src/teammates/checking.tsx
-#: src/teammates/open-questions.tsx
-msgid "Your company has this about it: “{words}”"
-msgstr "Voici ce que votre entreprise sait à ce sujet : « {words} »"
 
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."

@@ -516,7 +516,7 @@ const bodyRules: [(body: string) => boolean, string][] = [
 ];
 const isPlain = (text: string, max: number) =>
   teammateText(max, true).safeParse(text).success;
-/** Between what is still needed, in one line: the page reads it apart again (its open-questions.tsx). */
+/** Between what is still needed, in one line: the page reads it apart again (its open-questions.tsx), and lists count by it. */
 const between = "; ";
 /** What is still needed for the reply, as the card shows it, each with what says something about it; empty where nothing is. */
 const openIn = ({ asks, noReplyReason }: Answer) =>
@@ -525,7 +525,7 @@ const openIn = ({ asks, noReplyReason }: Answer) =>
         open
           ? [
               {
-                ask: cleanTeammateText(asked).replaceAll(between, ", "),
+                ask: cleanTeammateText(asked).replaceAll(";", ","),
                 sources,
               },
             ]
@@ -533,9 +533,7 @@ const openIn = ({ asks, noReplyReason }: Answer) =>
       )
     : [];
 const missingIn = (output: Answer) =>
-  openIn(output)
-    .map((item) => item.ask)
-    .join(between);
+  [...new Set(openIn(output).map((item) => item.ask))].join(between);
 const replyOrReason =
   "Write either a plain-text reply, or noReplyReason and no body";
 /** What the text of each field has to be, whatever the reply is about. */
