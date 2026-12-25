@@ -140,6 +140,7 @@ import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
 import { Speaker } from "./speaker.tsx";
 import { StarterTip } from "./starter-tip.tsx";
+import { soulAskedOf } from "./step-result.ts";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
 import { TaskSteps } from "./task-steps.tsx";
@@ -179,6 +180,18 @@ type Asked = Extract<ChatMessage, { role: "user" }>;
 type Unanswered = Extract<ChatMessage, { role: "unanswered" }>;
 
 const styles = stylex.create({
+  // Where the thread is narrow, at its end: in the middle it stood on the
+  // buttons of a card, which begin at the start.
+  toEnd: {
+    justifySelf: {
+      default: "stretch",
+      "@container (width < 36rem)": "end",
+    },
+    marginInlineEnd: {
+      default: 0,
+      "@container (width < 36rem)": space["4"],
+    },
+  },
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
     // Its rows run up to the message box, whose edge alone ends them.
@@ -790,6 +803,7 @@ const useAnswerSteps = (): ((
               result: step.call.tool.startsWith("connections")
                 ? undefined
                 : result?.text,
+              asked: soulAskedOf(step.call.tool, result),
               calls: [],
             };
           }
@@ -3355,7 +3369,7 @@ export const ChatThread = ({
                       ))}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
-              <MessageScrollerButton />
+              <MessageScrollerButton style={styles.toEnd} />
             </MessageScroller>
           </MessageScrollerProvider>
         </TalkContext>

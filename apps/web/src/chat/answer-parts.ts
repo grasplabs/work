@@ -4,6 +4,7 @@ import type {
   ChatToolCall,
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
+import type { ChatId } from "@grasp-os/shared/ids";
 
 import type { StepStatus } from "./chat-states.ts";
 
@@ -32,6 +33,8 @@ export interface AnswerStep {
   from: "code" | "tool";
   /** What it gave back, as core gave it to the model (step-result.ts). */
   result: string | undefined;
+  /** The Soul that was asked, and the chat of its own it worked in. */
+  asked?: { soul: string; chat: ChatId } | undefined;
   /** The calls a code step's code made, in order, each a step of its own. */
   calls: readonly AnswerStep[];
   connection?: string;
