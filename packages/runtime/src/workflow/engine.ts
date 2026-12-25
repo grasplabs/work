@@ -50,8 +50,6 @@ interface EngineStepOptions {
   retries?: EngineRetries;
   /** How long one attempt may take, in milliseconds; a minute when missing. */
   timeout?: number;
-  /** What the step works on, for run history. */
-  input?: Json;
 }
 
 /**

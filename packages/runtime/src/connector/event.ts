@@ -1,5 +1,9 @@
 import { isRecord } from "@grasp-os/shared/json";
-import { syncItemLimits } from "@grasp-os/shared/sync-limits";
+import {
+  isSyncCursor,
+  isSyncPlace,
+  syncItemLimits,
+} from "@grasp-os/shared/sync-limits";
 
 import { builtOnce } from "#connector-manifest";
 
@@ -29,8 +33,6 @@ import {
   eventActionMetaKey,
   eventErrorCodes,
   isEventTimestamp,
-  isPlacesCursor,
-  isSyncPlace,
   freeRouteIssue,
   itemIdPartNames,
   itemIdTemplatesIssue,
@@ -917,7 +919,7 @@ export interface ListedPlaces {
    * it is.
    */
   places: string[];
-  /** Where the listing goes on from (`isPlacesCursor`); null once it is whole. */
+  /** Where the listing goes on from (`isSyncCursor`); null once it is whole. */
   cursor: string | null;
 }
 
@@ -934,7 +936,7 @@ export interface PlaceChoice {
 /** One read of the places an admin may pick. */
 export interface PlaceChoices {
   choices: PlaceChoice[];
-  /** Where the listing goes on from (`isPlacesCursor`); null once it is whole. */
+  /** Where the listing goes on from (`isSyncCursor`); null once it is whole. */
   cursor: string | null;
 }
 
@@ -1163,7 +1165,7 @@ const isNextCursor = (
   cursor: unknown,
   from: string | null
 ): cursor is string | null =>
-  cursor === null || (isPlacesCursor(cursor) && cursor !== from);
+  cursor === null || (isSyncCursor(cursor) && cursor !== from);
 
 /** Every item of `each` read with `read`, or undefined if one isn't. */
 const allOf = <Item>(
@@ -1316,7 +1318,7 @@ const listingOf = <
   return {
     manifest,
     read: async ({ cursor = null }, transport) => {
-      if (cursor !== null && !isPlacesCursor(cursor)) {
+      if (cursor !== null && !isSyncCursor(cursor)) {
         return refused(
           invalidParams,
           "Not a cursor: a position of at most 2,048 characters of letters, digits and _ . ~ = + ! * -, or null from the start"
