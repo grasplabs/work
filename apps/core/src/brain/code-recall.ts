@@ -362,7 +362,7 @@ export interface PersonWhoKnows {
 
 /**
  * Who knows about a topic, as code reads it: the people, by name; the
- * parts of the question nothing the asker may read holds; and whether the
+ * parts of the question no passage it read holds; and whether the
  * budget left a passage out, as recall's pack says: someone whose only
  * passage didn't fit is not named.
  */
