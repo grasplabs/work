@@ -553,6 +553,11 @@ const buttonsNamed = (name: string): HTMLButtonElement[] =>
   [...document.querySelectorAll("button")].filter(
     (button) => button.textContent.trim() === name
   );
+/** What a card with a question on it has stand out. */
+const standsOut = (): string[] =>
+  ["Write it with this", "Send", "Copy"].filter(
+    (name) => buttonsNamed(name)[0]?.dataset.variant === "default"
+  );
 /** Whether Send is there and can be pressed. */
 const canSend = (): boolean =>
   buttonsNamed("Send").some(
@@ -1747,6 +1752,22 @@ describe("teammates", () => {
       expect(redrafts).toMatchObject([
         { instruction: "whether we pay the taxi: Yes, with the receipt" },
       ]);
+    });
+  });
+
+  it("has answering what a Soul couldn’t know come before Send, until the reply itself was put right", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      actions: sendable,
+      missing: "whether we pay the taxi",
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(standsOut()).toStrictEqual(["Write it with this"]);
+    });
+    await writeIn(field(), "Yes, we pay the taxi.");
+    await until(() => {
+      expect(standsOut()).toStrictEqual(["Send"]);
     });
   });
 
