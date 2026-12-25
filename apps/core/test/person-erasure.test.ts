@@ -1421,7 +1421,7 @@ describe("erasing a person", () => {
     });
   });
 
-  it("counts and logs a teammate that still holds what it knows of them past that bound, once, and nothing before", async () => {
+  it("counts and logs a teammate that still holds what it knows of them past that bound, once, and nothing before, and fails the clock's run until it is done", async () => {
     const { admin, person } = await removedPerson();
     const teammate = `stuck-${crypto.randomUUID()}`;
     // A hand-over no pass takes up again: its next try is years away.
@@ -1463,15 +1463,20 @@ describe("erasing a person", () => {
         "UPDATE person_erasure_areas SET updated_at = ? WHERE user_id = ? AND area = 'teammates'"
       ).bind(askedAt, person.userId),
     ]);
-    await runMinuteTasks();
-    await runMinuteTasks();
+    for (const _run of [1, 2]) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      await expect(runClockTask("members.erasures")).rejects.toThrow(
+        "of what it owed failed"
+      );
+    }
     const stuck = await now();
     await env.DB.prepare(
       "UPDATE teammate_erasures SET phase = 'done', next_at = NULL, completed_at = 1 WHERE teammate_id = ?"
     )
       .bind(teammate)
       .run();
-    await runMinuteTasks();
+    // Done late is done: this run fails nothing.
+    await runClockTask("members.erasures");
 
     expect({ waiting, stuck, done: await now() }).toStrictEqual({
       waiting: { area: { attempts: 0, state: "pending" }, failedLogged: 0 },

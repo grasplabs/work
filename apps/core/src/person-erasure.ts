@@ -557,7 +557,8 @@ const failIfStuck = async (
       personErasureAreas,
       and(
         eq(personErasureAreas.userId, personErasures.userId),
-        eq(personErasureAreas.area, area)
+        eq(personErasureAreas.area, area),
+        eq(personErasureAreas.state, "pending")
       )
     )
     .where(eq(personErasures.userId, userId));
@@ -984,7 +985,7 @@ const brainSources: ErasureStep = {
  * scrubbing it (`teammate_erasures`, teammate-cleanup.ts), so one that
  * doesn't answer holds up neither the other areas nor another teammate.
  * Complete once each one is done, a page of hand-overs at a time; pending
- * until then, with nothing counted as failed before `pastItsBound`.
+ * until then, with nothing counted as failed before `failIfStuck`.
  */
 const teammatesArea: ErasureStep = {
   area: "teammates",
@@ -1028,11 +1029,12 @@ const teammatesArea: ErasureStep = {
           .where(and(theirs, ne(teammateErasures.phase, "done")))
       )
     );
-    if (await pastItsBound(db, userId, "teammates")) {
-      throw new Error(
-        "A teammate still holds what it knows of them, past the time it may take"
-      );
-    }
+    await failIfStuck(
+      db,
+      userId,
+      "teammates",
+      "A teammate still holds what it knows of them, past the time it may take"
+    );
   },
 };
 
