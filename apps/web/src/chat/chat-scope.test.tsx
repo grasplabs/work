@@ -43,7 +43,7 @@ import { validateWorkspaceSearch } from "../apps/workspace-search.ts";
 import { keepRead } from "../frame/frame-read.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
-import { tellDesks } from "../teammates/sync.ts";
+import { writingMs, tellDesks } from "../teammates/sync.ts";
 import { withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
@@ -503,6 +503,13 @@ const opened = async (
   return {
     sent,
     attached,
+    /** Core says something new of a chat that is followed. */
+    hears: async (chatId: string, update: ChatUpdate) => {
+      act(() => {
+        follows.get(chatId)?.(update);
+      });
+      await settled();
+    },
     at: () => router.state.location.href,
     go: async (to: string) => {
       await act(async () => {
@@ -531,6 +538,10 @@ const press = async (name: string): Promise<void> => {
   });
   await settled();
 };
+
+/** How many replies wait to be checked, as the line over the box says it. */
+const readyLine = () =>
+  /\d repl(?:y is|ies are) ready/u.exec(document.body.textContent)?.[0];
 
 /** The labels over the box, and whether each can be taken away. */
 const labels = () =>
@@ -1015,6 +1026,44 @@ describe("what Grasp's chat is about", () => {
       says: "2 replies are ready for you to check",
       leads: `/teammates?item=${ada.teammateId}&draft=${draftId(3)}`,
     });
+  });
+
+  it("counts a reply the Soul was asked for in the chat once the answer ends, and again when it is written", async () => {
+    const chat = await opened(`/chats/${own}`, {
+      following: async () => await Promise.resolve(withAda()),
+      teammate: async () => await Promise.resolve(ada),
+      waits: waitingOf([written(1)]),
+    });
+    const read = vi
+      .spyOn(waitingFor(identity.role), "read")
+      .mockResolvedValueOnce(
+        waitingOf([written(1), written(2, { state: "writing" })])
+      )
+      .mockResolvedValue(waitingOf([written(1), written(2)]));
+    await chat.hears(own, { ...withAda(), running: true });
+
+    expect([readyLine(), read.mock.calls.length]).toStrictEqual([
+      "1 reply is ready",
+      0,
+    ]);
+
+    await chat.hears(own, { ...withAda(), running: false });
+
+    expect([readyLine(), read.mock.calls.length]).toStrictEqual([
+      "1 reply is ready",
+      1,
+    ]);
+
+    await act(async () => {
+      await vi.waitFor(
+        () => {
+          expect(read).toHaveBeenCalledTimes(2);
+        },
+        { timeout: 2 * writingMs }
+      );
+    });
+
+    expect(readyLine()).toBe("2 replies are ready");
   });
 
   it("shows the model selector in a Soul's chat when its model could not be called", async () => {
