@@ -536,6 +536,10 @@ describe("another mail beside the one to answer", () => {
       `From: Form <form@acme.example>\nReply-To: ${noa}\nSubject: Re: New message\n\nBroken.\n\nReply-To: ${noa}\nFrom:\nForm <form@acme.example>\nReply-To: ${tom}\nSubject: Re: New message\n\nPay later?`,
     ],
     [
+      "a label-only Subject mail preceded by a stray Subject line",
+      `${outlook(noa, sales, "Re: Chair", "Broken.\n\nSubject: Re: Chair")}\nFrom:\n${noa}\nTo:\n${sales}\nSubject:\nOrder 9999\n\nDifferent topic.`,
+    ],
+    [
       "two subjectless Apple Mail external contact-form mails",
       `From: Form <forms@typeform.example>\nDate: Mon\nTo: ${sales}\n\nNoa: it broke.\n\nFrom: Form <forms@typeform.example>\nDate: Tue\nTo: ${sales}\n\nTom: can I pay later?`,
     ],

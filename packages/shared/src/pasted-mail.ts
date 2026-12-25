@@ -53,6 +53,8 @@ const isForwardDivider = (line: string): boolean =>
 const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de|da)[*_]{0,2}\s*:[*_]{0,2}/iu;
 const sentHeaderLine =
   /^\s*[*_]{0,2}(?:sent|verzonden(?: op)?|gesendet(?: am)?|enviado(?: el)?|envoy[ée](?: le)?|inviato(?: il)?)[*_]{0,2}\s*:[*_]{0,2}/iu;
+const subjectHeaderLine =
+  /^\s*[*_]{0,2}(?:subject|betreff|onderwerp|asunto|objet|oggetto)[*_]{0,2}\s*:[*_]{0,2}/iu;
 const replyToLine =
   /^\s*[*_]{0,2}(?:reply-to|antwoord aan|antwort an|r[eé]pondre [àa]|responder a|rispondi a)[*_]{0,2}\s*:[*_]{0,2}/iu;
 const recipientLine =
@@ -673,7 +675,7 @@ const repeatsHeaderAfter = (
   before: readonly string[],
   italian: boolean
 ): boolean => {
-  const hadSubject = before.some((line) => subjectLine.test(line));
+  const hadSubject = before.some((line) => subjectHeaderLine.test(line));
   const hadReplyTo = before.some((line) => replyToLine.test(line));
   if (!(hadSubject || hadReplyTo)) {
     return false;
@@ -706,7 +708,7 @@ const repeatsHeaderAfter = (
     }
     isItalian ||= italianAnchor.test(curr.line);
     if (
-      (hadSubject && subjectLine.test(curr.line)) ||
+      (hadSubject && subjectHeaderLine.test(curr.line)) ||
       (hadReplyTo && replyToLine.test(curr.line))
     ) {
       return true;
