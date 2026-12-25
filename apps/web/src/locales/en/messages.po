@@ -13040,7 +13040,7 @@ msgstr "Grasp couldn't read this connection's events just now."
 msgid "Grasp couldn't read this file just now. Try again in a moment."
 msgstr "Grasp couldn't read this file just now. Try again in a moment."
 
-#: src/workflows/trigger-add.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Grasp couldn't read what this workflow needs to start."
 msgstr "Grasp couldn't read what this workflow needs to start."
 
@@ -30958,6 +30958,7 @@ msgstr "Try a smaller PDF with selectable text, or use a text, CSV, Markdown or 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/publish-facts.tsx
 #: src/workflows/run-detail.tsx
+#: src/workflows/start-run.tsx
 #: src/workflows/trigger-add.tsx
 #: src/workflows/trigger-arrivals.tsx
 #: src/workflows/waiting-access.tsx
