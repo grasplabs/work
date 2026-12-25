@@ -316,17 +316,14 @@ const Behind = ({
   const admin = useAdmin();
   const you = useYou();
   const kept = useRoutines(soul);
-  const routines = <Routines canAdd={canBeAsked(soul)} routines={kept} />;
   return (
     <>
       <WorksOn soul={soul} unread={unread} work={work} />
-      {profile === undefined || you === undefined ? (
-        routines
-      ) : (
-        <Suspense fallback={routines}>
-          <DetailParts admin={admin} open teammate={profile} you={you}>
-            {routines}
-          </DetailParts>
+      {/* Before all that is read later, which would push it down under the pointer. */}
+      <Routines canAdd={canBeAsked(soul)} routines={kept} />
+      {profile === undefined || you === undefined ? null : (
+        <Suspense>
+          <DetailParts admin={admin} open teammate={profile} you={you} />
         </Suspense>
       )}
       <Sources ids={sources} names={sourceNames} />

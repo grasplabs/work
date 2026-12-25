@@ -30,6 +30,8 @@ import { NoMailbox, Send, useMailing } from "./mailing.tsx";
 import type { Mailing } from "./mailing.tsx";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import type { Message } from "./message.ts";
+import { answersIn, OpenQuestions, questionsIn } from "./open-questions.tsx";
+import type { Answered } from "./open-questions.tsx";
 import { Failed, PriceColumns } from "./parts.tsx";
 import {
   filesNamed,
@@ -214,19 +216,31 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
   return notes;
 };
 
+/** Whether what it still needs is asked, each with a place to answer: it can be written again with that. */
+const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
+  missing !== null && body !== null && actions.includes("redraft");
+
+/** What it was written without, unless that is asked (`canAnswer`). */
+const useLacks = (card: DraftCard, name: string): string[] => {
+  const { t } = useLingui();
+  const { missing, reasons, noReplyReason, failure, unmatched } = card;
+  if (missing !== null) {
+    return canAnswer(card) ? [] : [t`${name} still needs: ${missing}`];
+  }
+  return reasons.includes("missing") &&
+    noReplyReason === null &&
+    failure === null &&
+    unmatched.length === 0
+    ? [t`${name} found nothing in your company about this. Check the facts.`]
+    : [];
+};
+
 /** What the person has to know of it before they use it, a line each. */
 const useNotes = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
-  const {
-    missing,
-    noReplyReason,
-    reasons,
-    failure,
-    failureCode,
-    unmatched,
-    lines,
-  } = card;
+  const { noReplyReason, reasons, failure, failureCode, lines } = card;
   const { timesUntil, slots } = card;
+  const lacks = useLacks(card, name);
   const factNotes = useFactNotes(card, name);
   const priceNotes = usePriceNotes(card, name);
   const noText = useNoText(card);
@@ -234,19 +248,7 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   if (noReplyReason !== null) {
     notes.push(t`Nobody is waiting for an answer. ${noReplyReason}`);
   }
-  if (missing !== null) {
-    notes.push(t`${name} still needs: ${missing}`);
-  } else if (
-    reasons.includes("missing") &&
-    noReplyReason === null &&
-    failure === null &&
-    unmatched.length === 0
-  ) {
-    notes.push(
-      t`${name} found nothing in your company about this. Check the facts.`
-    );
-  }
-  notes.push(...factNotes);
+  notes.push(...lacks, ...factNotes);
   if (failure === "writing") {
     notes.push(t`${name} couldn’t write this one.`);
     const why = codeText(failureCode, "");
@@ -406,6 +408,12 @@ const useChecking = ({
   const [asks, setAsks] = useKept<string>(
     ofTeammate(teammateId, `redraft ${draftId}`)
   );
+  const [answers, setAnswers] = useKept<Answered>(answersIn(card));
+  /** Once it is settled nothing needs what they began to have it written anew with: an undo finds it, and leaving asks nothing. */
+  const setAsideAsks = () => {
+    setAsks(asks, true);
+    setAnswers(answers, true);
+  };
   const key = { teammateId, generation, draftId, revision };
   const { subject, text } = kept?.revision === revision ? kept : written;
   /** What the person made of it: written here just now, or approved before and not sent. */
@@ -532,6 +540,7 @@ const useChecking = ({
     if (settled !== undefined) {
       setKept(undefined);
       setAside(own, true);
+      setAsideAsks();
       put(settled);
       onSettled(settled);
       void tellDesks();
@@ -573,6 +582,7 @@ const useChecking = ({
     if (queued !== undefined && queued !== null) {
       // Core has the words now, and gives them back with an undo.
       setKept(undefined);
+      setAsideAsks();
       onPressed("sent");
       put(queued);
     }
@@ -623,6 +633,8 @@ const useChecking = ({
     }
     setCopied(undefined);
     setAsks(undefined);
+    // Written again another way: what they answered is there if it asks again, and leaving asks nothing.
+    setAnswers(answers, true);
     put(next);
     void tellDesks();
     return true;
@@ -1243,6 +1255,16 @@ export const Checking = (checked: Checked) => {
   const readOnly = busy || !card.actions.includes("copyDraft");
   return (
     <>
+      {canAnswer(card) ? (
+        <OpenQuestions
+          busy={busy}
+          draftId={card.draftId}
+          name={name}
+          onAnswer={async (instruction) => await doing.redraft({ instruction })}
+          questions={questionsIn(card.missing)}
+          teammateId={card.teammateId}
+        />
+      ) : null}
       <Notes card={card} doing={doing} name={name} you={you} />
       {card.body === null ? null : (
         <div
