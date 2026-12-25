@@ -206,6 +206,12 @@ const dialled: Read = (shown) => [
   },
 ];
 
+/** What a mail numbers for itself. */
+const ownPart =
+  "(?:points?|punkt|punt|punto|steps?|stap|schritt|paso|étape|options?|optie|opción)";
+/** That, or a place known by its number. */
+const numbered = `(?:${ownPart}|rooms?|kamer|zimmer|raum|sala|salle)`;
+
 /**
  * What a text can state, in the order it is looked for: each is taken out
  * before the next looks, so the figures of a date aren't also a price.
@@ -223,6 +229,11 @@ const patterns: [RegExp, Read][] = [
   // "1." and "2)" before the items of a list state nothing: after a colon it
   // begins at 1, as "In stock: 14. Delivery within a week" is no list.
   [/(?:(?<=^|[.;!?]\s|\n\s*)\d{1,2}|(?<=:\s)1)[.)](?=\s+\p{L})/gmu, () => []],
+  // Nor does "Point 1:" at the head of a line.
+  [
+    new RegExp(String.raw`^\s*${ownPart}\s\d{1,2}[:.)](?=\s)`, "gimu"),
+    () => [],
+  ],
   // French, in pairs: "01.55.50.14.32" begins as a date does.
   [/(?<![\d.-])0\d(?:[.-]\d{2}){4}(?![.-]?\d)/gu, dialled],
   // A day and a year, as a date with its month in words has them too.
@@ -313,6 +324,16 @@ const patterns: [RegExp, Read][] = [
     ),
     (_, { month: name = "", year = "" }) => [
       { kind: "other", key: year, date: { month: monthOf(name), year } },
+    ],
+  ],
+  // By its name, not by the word after it: "room 1 comes" is no "1 comes".
+  [
+    new RegExp(
+      String.raw`(?<!\p{L})${numbered}\s(?<number>\d{1,4})(?![\p{L}\d]|[.,:]\d)`,
+      "giu"
+    ),
+    (_, { number = "" }) => [
+      { kind: "other", key: numberKey(number), value: Number(number) },
     ],
   ],
   // Shown with what it counts or numbers: "5 working", "R-17".

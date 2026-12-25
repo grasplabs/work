@@ -269,6 +269,26 @@ describe("what in a draft stands in nothing its writer was given", () => {
   });
 
   it.each([
+    [
+      "Hi Noa,\n\nPoint 1: the desks for room 12 come in two parts.\nPoint 2: they cost €1,150 each, less 10%.\nPoint 3: we deliver on 16 January, within 5 working days.",
+      ["16 January", "10%", "€1,150", "room 12", "5 working"],
+    ],
+    [
+      "Beste Noa,\n\nStap 1: u kiest een kleur.\nStap 2: wij leveren op 16 januari in kamer 12.\n1. Het bureau kost € 1.150.",
+      ["16 januari", "€ 1.150", "kamer 12"],
+    ],
+    // A room is a place, also at the head of a line.
+    ["Room 12: free from 4 pm.", ["4 pm", "Room 12"]],
+  ])(
+    "reads the facts of a numbered mail, not its numbering: %j",
+    (draft, shown) => {
+      expect(
+        unfoundedIn(draft, { ours: [], mail: [], outside: [] })
+      ).toStrictEqual(shown.map((each) => ({ why: "nowhere", shown: each })));
+    }
+  );
+
+  it.each([
     "NL 02 ABNA 0123 4567 89",
     "NL02abna0123456789",
     "NL02 ABNA 012 345 6789",
