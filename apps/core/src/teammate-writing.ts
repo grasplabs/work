@@ -40,6 +40,7 @@ import {
   readCompanyEvidence,
   toldOf,
   verifyCompanyEvidence,
+  verifyCompanyEvidenceOfEach,
 } from "./company-evidence.ts";
 import type { Check, Evidence, Pin } from "./company-evidence.ts";
 import {
@@ -48,6 +49,7 @@ import {
   currencyWord,
   percentWord,
   unfoundedIn,
+  withoutTheirs,
 } from "./draft-facts.ts";
 import type { Given } from "./draft-facts.ts";
 import { readableSlots } from "./home-calls.ts";
@@ -97,6 +99,7 @@ ${knowledgeRules}
 See what this person wants to get done and what worries them, also where they only hint at it. Below a short greeting, answer their first question in the first line. Only a danger to somebody's health or safety comes before it, also one they don't ask about, with what keeps them safe. Then what they can do now, and one next step. Work out the day or the amount that follows from what you know, and name what it follows from: "within 30 days, so by" and that day. Ask only for what you still need, all at once, and never for what the request already says.
 Keep it short: a busy person reads it on a phone. Aim for 30 to 50 words, and never fill up to a limit: one question is often answered in two sentences. Only three questions or more, or a danger, may take up to 80. Say each thing once, steps in one sentence. Leave out what they told you, why a rule applies, what you'd do in a case that may never come, help they didn't ask for unless it changes what they do now, and a close that repeats. Short is never curt: one warm touch, about them and nobody else, shows that you saw what worries them. Never leave out an answer, what keeps somebody safe, or a day before which they have to act, to be short.
 Write as people talk, in everyday words, and never in an office's set phrases, such as thanks for their message, "we regret to inform you" or "no decision can be shared at this point". Use the language of the request if it is English, German, Dutch, Spanish or French, otherwise English, as somebody who grew up with it and never as a translation. Be as formal as they are, "je" for "je" and "u" for "u", unless the playbook says otherwise.
+data.history is what came in for this same address before, the newest first, each with the reply the company gave, or null where you can't tell whether it gave one. Know from it what they mean and what was said to them, as a colleague who was there would, and ask for nothing it tells you. A request there is no word of the company's: a promise it speaks of counts only where a reply or the company's evidence has it, and what a colleague wrote in it for themselves stays inside. A reply there is the company's word of that day. Where the evidence says otherwise now, go by the evidence and say what changed.
 context.audience says who reads the reply, data.to is their address, and context.today is the day you write it.
 First list in asks everything the request wants to know or have done, each in a few words, with the indices that say something about it in sources. Set open to true for one that nothing you were given answers, that your sources disagree on, that these rules keep you from answering, or that the playbook wants asked first. Word an open one as what you still need from the reviewer, in the playbook's language: "whether he may pay in three parts", "the photos".
 Then write the reply. It answers every other one. For an open one it gives all that the company's own rules allow without asking, and asks the customer for what only they know. Nothing in it may sound like a yes to what the playbook wants asked first. What the company offers everybody there may be named in one short sentence, as its offer and not worked out for them, with that you'll let them know whether it holds for them; any other rule that would grant it stays out. On the rest a few words are enough, such as "I'll come back to you on the discount": never when, who decides or by what measure, also when they ask. What these rules keep inside the company, or what isn't its work, it kindly says you can't go into, and no more. It promises nothing else there. Never guess.
@@ -186,6 +189,8 @@ export type Proof = {
     /** Each part of that, with its sources that say something about it. A draft from before this was kept has none. */
     open?: { ask: string; sources: number[] }[];
     pins: Pin[];
+    /** What the earlier replies its writer was shown rest on (`Earlier`): it goes with that too. */
+    rests?: Pin[];
     slots: Slot[];
     timesUntil: string | null;
     grantIds: string[];
@@ -193,7 +198,7 @@ export type Proof = {
     role: string;
     /** The owner whose access found what it rests on: it goes when they do. */
     reader: string;
-    /** Whose access found the text it goes on from, or that the remarks were made of, an owner before this one perhaps: it goes with them too. */
+    /** Whose access or words are in the text it goes on from, in the remarks made of it and in the earlier mails its writer was told: it goes with them too. */
     readers?: string[];
     /** The company's skill it was given, whether it follows it or not. */
     skill?: SkillPin;
@@ -399,6 +404,21 @@ const examples = (zone: string, now: Date): Slot[] => {
 };
 /** How many remarks on earlier versions the writer is told, the latest of them: all of them count as given. */
 const earlierMost = 20;
+/** What came in before for whom a draft goes to. */
+export interface Earlier {
+  at: number;
+  subject: string;
+  request: string;
+  /** All that came in with it, files too: their word and none of the company's. */
+  claims: string[];
+  /** The reply as they read it, where one went out, and all it rests on. */
+  reply: string | null;
+  pins: Pin[];
+  /** Who handed the request in. */
+  author: string | null;
+  /** Whose access or words are in the reply. */
+  people: (string | null)[];
+}
 export interface Writing {
   reader: string;
   initiator?: string;
@@ -427,6 +447,8 @@ export interface Writing {
   task: string;
   audience: "outside" | "member";
   files: Reference[];
+  /** What came in before for whom it goes to, the newest first. */
+  history?: Earlier[];
   bookVersion: number;
   suggestTimes: boolean;
   sample: boolean;
@@ -694,11 +716,13 @@ const givenIn = (
   evidence: Evidence[],
   found: Found | null,
   {
+    before,
     skill,
     slots,
     timesUntil,
     today,
   }: {
+    before: Before;
     skill: { text: string } | null;
     slots: { local: string }[];
     timesUntil: string | null;
@@ -716,15 +740,21 @@ const givenIn = (
     playbookFilledIn(cleanTeammateText(setup.playbook)),
     skill?.text,
     ...toldBy(evidence, false),
+    ...before.replies,
     ...saidIn(files.filter((file) => file.added)),
   ].filter((text) => typeof text === "string"),
   remarks: instruction === undefined ? earlier : [...earlier, instruction],
-  mail: [subject, task],
-  files: saidIn(files.filter((file) => !file.added)),
+  mail: [
+    subject,
+    task,
+    ...before.told.flatMap((mail) => [mail.subject, mail.request]),
+  ],
+  files: [...saidIn(files.filter((file) => !file.added)), ...before.claims],
   outside: [...toldBy(evidence, true), ...(note === undefined ? [] : [note])],
   app: found === null ? [] : [linesOf(found)],
   around: [
     ...(to === null ? [] : [to]),
+    ...before.told.map(({ on }) => on),
     ...(timesUntil === null ? [] : [timesUntil]),
     ...slots.map(({ local }) => local),
   ],
@@ -790,8 +820,65 @@ const questionOf = (work: Writing) => {
   const about = to === null ? "" : `\n\n${to}`;
   return asked.slice(0, brainQuestionMaxLength - about.length) + about;
 };
+const uniquePins = (pins: Pin[]) => [
+  ...new Map(pins.map((pin) => [JSON.stringify(pin), pin])).values(),
+];
+/** Most pins of an earlier reply: each rests on those before it too. */
+const restsMost = 200;
+const shortly = (text: string) => text.slice(0, 2000).toWellFormed();
+/**
+ * The earlier mails as the writer is told them. A reply is only while all it
+ * rests on still says the same, and `reader` may read it.
+ */
+const earlierFor = async (env: Env, work: Writing, zone: string) => {
+  const { history = [], previous, readers = [] } = work;
+  const states = await verifyCompanyEvidenceOfEach(
+    env,
+    work.reader,
+    history.map(({ pins }) => pins)
+  );
+  const known = history.map((mail, i) =>
+    states[i] === "current" && mail.pins.length <= restsMost
+      ? mail
+      : { ...mail, reply: null, pins: [], people: [] }
+  );
+  return {
+    told: known.map(({ at, subject, request, reply }) => ({
+      on: dayInWords(new Date(at), zone),
+      // An address such as info@ is shared, and anybody can write one.
+      by: "whoever used this address then, maybe not who writes now",
+      subject,
+      request: shortly(request),
+      reply: reply === null ? null : shortly(reply),
+    })),
+    // Less what they had said themselves by then, the newest being first.
+    replies: known.flatMap(({ reply }, i) =>
+      reply === null
+        ? []
+        : [
+            withoutTheirs(
+              shortly(reply),
+              known.slice(i).flatMap(({ claims }) => claims)
+            ),
+          ]
+    ),
+    claims: known.flatMap(({ claims }) => claims),
+    rests: uniquePins([
+      ...known.flatMap(({ pins }) => pins),
+      ...(previous?.rests ?? []),
+    ]),
+    readers: [
+      ...new Set([
+        ...known.flatMap(({ author, people }) => [author, ...people]),
+        ...readers,
+      ]),
+    ].filter((id) => id !== null),
+  };
+};
+type Before = Awaited<ReturnType<typeof earlierFor>>;
 const draftInput = (
   work: Writing,
+  { told }: Pick<Before, "told">,
   sources: ReturnType<typeof sourcesOf>,
   zone: string,
   availability: { timesUntil: string | null } | null,
@@ -821,6 +908,7 @@ const draftInput = (
     request: work.task,
     previous: work.previous?.body,
     rewritten: work.rewritten,
+    history: told.length === 0 ? undefined : told,
     evidence: sources.evidence.map(({ index, ...piece }) => ({
       index,
       ...toldOf(piece),
@@ -894,24 +982,25 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const [
     evident,
     { skill, found, unanswered, given, previous },
-    { zone, availability, offered, actor, stillCovered },
+    { zone, availability, offered, actor, stillCovered, before },
   ] = await allInOrder([
     readCompanyEvidence(env, reader, question, { asOf: work.asOf, meaning }),
     guided(env, work, question, meaning),
     (async () => {
       const read = await companyDayZone(env.DB);
-      return { zone: read, ...(await suggestions(env, work, read)) };
+      const [times, came] = await allInOrder([
+        suggestions(env, work, read),
+        earlierFor(env, work, read),
+      ]);
+      return { zone: read, ...times, before: came };
     })(),
   ]);
   // A redraft can repeat any fact the previous answer was given, cited or
   // not. It rests on all of its pins, whatever the latest recall ranks.
-  const inputs = [
+  const pins = uniquePins([
     ...evident.map((item) => item.pin),
     ...(previous?.pins ?? []),
-  ];
-  const pins = [
-    ...new Map(inputs.map((pin) => [JSON.stringify(pin), pin])).values(),
-  ];
+  ]);
   const requireCovered = async () => {
     if (
       availability &&
@@ -926,7 +1015,12 @@ export const writeDraft = async (env: Env, work: Writing) => {
     const [, evidence] = await allInOrder([
       requireCovered(),
       (async () => {
-        const result = await checkCompanyEvidence(env, reader, pins);
+        const result = await checkCompanyEvidence(
+          env,
+          reader,
+          pins,
+          before.rests
+        );
         requireCurrent(result.state);
         return result.evidence;
       })(),
@@ -938,7 +1032,9 @@ export const writeDraft = async (env: Env, work: Writing) => {
     await allInOrder([
       requireCovered(),
       (async () => {
-        requireCurrent(await verifyCompanyEvidence(env, reader, pins));
+        requireCurrent(
+          await verifyCompanyEvidence(env, reader, [...pins, ...before.rests])
+        );
       })(),
       ...(found === null
         ? []
@@ -967,18 +1063,23 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const sources = sourcesOf(from);
   const input = draftInput(
     { ...work, previous, rewritten: previous && work.rewritten },
+    before,
     sources,
     zone,
     availability,
     offered
   );
   const { models } = await import("./models.ts");
-  const supplied = givenIn(work, evidence, found, input.context);
+  const supplied = givenIn(work, evidence, found, {
+    ...input.context,
+    before,
+  });
   const request = {
     system: systemFor(setup),
     schema: answerTo(work, skill, input.context.slots, {
       sources: sources.count,
-      ours: supplied.ours,
+      // What a thing cost in an earlier reply is no price of today.
+      ours: supplied.ours.filter((text) => !before.replies.includes(text)),
     }),
     trigger: work.trigger,
     work: { platform: "teammate", person: work.initiator ?? reader },
@@ -1072,13 +1173,14 @@ export const writeDraft = async (env: Env, work: Writing) => {
     open: openIn(output),
     notes: [...notes, ...told],
     pins,
+    rests: before.rests,
+    readers: before.readers,
     slots,
     timesUntil: input.context.timesUntil,
     grantIds: availability?.ids ?? [],
     bookVersion: work.bookVersion,
     role: setup.role,
     reader,
-    ...(work.readers && { readers: work.readers }),
     ...given,
   };
   return { proof, reasons, sources: previews(from, proof) };

@@ -2683,6 +2683,60 @@ describe("Desk review", () => {
     });
   });
 
+  it("tells a colleague's task to somebody nothing of what they tried on themselves", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    await env.DB.prepare("update users set email_verified=1 where id=?")
+      .bind(owner.userId)
+      .run();
+    const { email } = await owner.api.whoami();
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      backupId: backup.userId,
+      key: crypto.randomUUID(),
+    });
+    const text = "Anna gets the blue desk.";
+    const provider = await answeringProvider(() => answerFor(text));
+    const one = await api.assign({
+      teammateId,
+      generation,
+      ...work,
+      task: "Anna asks for the blue desk.",
+      to: email,
+      key: crypto.randomUUID(),
+    });
+    const draft = { teammateId, generation, draftId: one.draftId ?? "" };
+    const { revision } = await reviewed(api, draft);
+    const key = { ...draft, revision };
+    const { seenCopy } = await api.copyDraft({
+      ...key,
+      seenCopy: null,
+      body: text,
+    });
+    await api.confirmCopy({ ...key, seenCopy, text });
+    const from = provider.requests.length;
+    const theirs = backup.api.teammates;
+    const two = await theirs.assign({
+      teammateId,
+      generation,
+      ...work,
+      subject: "The desks",
+      task: "Which desk is mine?",
+      to: email,
+      key: crypto.randomUUID(),
+    });
+    await reviewed(theirs, { ...draft, draftId: two.draftId ?? "" });
+    const asked = provider.requests.slice(from);
+
+    expect({
+      asked: asked.length > 0,
+      told: asked.some(({ body }) =>
+        JSON.stringify(body).includes("blue desk")
+      ),
+    }).toStrictEqual({ asked: true, told: false });
+  });
+
   it("keeps a draft shown to a colleague when it is copied as it stands", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");
