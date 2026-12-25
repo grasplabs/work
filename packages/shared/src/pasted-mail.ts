@@ -49,6 +49,10 @@ const forwardWord =
 const isForwardDivider = (line: string): boolean =>
   dashDivider.test(line) && forwardWord.test(line);
 
+/** Strict standalone forward marker with no prose or addresses, safe to ignore directly above a forwarded head. */
+const standaloneForwardMarker =
+  /^\s*(?:-{2,}\s*)?(?:begin (?:forwarded message|doorgestuurd bericht)|forwarded message|doorgestuurd bericht|weitergeleitete nachricht|mensaje reenviado|message transf[ée]r[ée]|original message|oorspronkelijk bericht)(?:\s*-{2,}|:)?\s*$/iu;
+
 /** Whom a message is from, when it was sent, or who it was sent to, on a line of a head. */
 const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de|da)[*_]{0,2}\s*:[*_]{0,2}/iu;
 const sentHeaderLine =
@@ -922,16 +926,23 @@ const aboutSubject = (subject: string): string =>
     .toLowerCase();
 
 const subjectRenamed =
-  /^\(\s*(?:was|war|era|[ée]tait|anciennement)\s*:\s*(?<was>[^()]+)\)\s*$/iu;
+  /^\(\s*(?:was|war|era|[ée]tait|anciennement)\s*:\s*(?<was>[^()\s][^()]*)\)\s*$/iu;
 
-/** The prior subject named in `"New subject (was: Old subject)"`, if present. */
+/** The prior subject named in `"New subject (was: Old subject)"`, if present and non-empty. */
 const previousSubjectOf = (subject: string): string | undefined => {
+  if (!subject.trimEnd().endsWith(")")) {
+    return undefined;
+  }
   const open = subject.lastIndexOf("(");
   if (open === -1) {
     return undefined;
   }
   const was = subjectRenamed.exec(subject.slice(open))?.groups?.was;
-  return was === undefined ? undefined : aboutSubject(was);
+  if (was === undefined) {
+    return undefined;
+  }
+  const normalized = aboutSubject(was);
+  return normalized === "" ? undefined : normalized;
 };
 
 const domainOf = (address: string | undefined): string =>
@@ -943,16 +954,25 @@ const publicDomains = new Set([
   "fastmail.com",
   "free.fr",
   "gmail.com",
+  "gmx.at",
+  "gmx.ch",
   "gmx.de",
   "gmx.net",
   "googlemail.com",
   "hey.com",
+  "hotmail.co.uk",
   "hotmail.com",
+  "hotmail.de",
+  "hotmail.es",
+  "hotmail.fr",
   "hotmail.nl",
   "icloud.com",
   "kpnmail.nl",
   "laposte.net",
+  "live.co.uk",
   "live.com",
+  "live.de",
+  "live.fr",
   "live.nl",
   "mac.com",
   "mail.com",
@@ -960,13 +980,24 @@ const publicDomains = new Set([
   "msn.com",
   "orange.fr",
   "outlook.com",
+  "outlook.de",
+  "outlook.es",
+  "outlook.fr",
+  "outlook.nl",
+  "pm.me",
   "proton.me",
   "protonmail.com",
+  "sfr.fr",
+  "t-online.de",
   "telefonica.net",
   "wanadoo.fr",
   "web.de",
   "xs4all.nl",
+  "yahoo.co.uk",
   "yahoo.com",
+  "yahoo.de",
+  "yahoo.es",
+  "yahoo.fr",
   "yandex.com",
   "ziggo.nl",
   "zoho.com",
@@ -1101,7 +1132,7 @@ const isPureGreetingAsk = (line: string): boolean =>
   !formalGerman.test(line) &&
   pureGreetingAsk.test(line);
 
-/** Strips a single trailing forward marker (`---------- Forwarded message ---------`, `Begin forwarded message:`) directly above `end`. */
+/** Strips a single standalone forward marker (`---------- Forwarded message ---------`, `Begin forwarded message:`) directly above `end`. */
 const beforeTrailingForwardMarker = (
   lines: readonly string[],
   end: number
@@ -1111,10 +1142,13 @@ const beforeTrailingForwardMarker = (
     cursor -= 1;
   }
   const line = lines[cursor] ?? "";
-  return cursor >= 0 && (forwardIntro.test(line) || isForwardDivider(line))
-    ? cursor
-    : end;
+  return cursor >= 0 && standaloneForwardMarker.test(line) ? cursor : end;
 };
+
+const aboveEndOf = (lines: readonly string[], first: Head): number =>
+  first.screen === true
+    ? beforeTrailingGmailPrelude(lines, first.at)
+    : beforeTrailingForwardMarker(lines, first.at);
 
 /** Whether unheaded body text above `first` looks like a separate customer's mail. */
 const hasOtherAbove = (
@@ -1122,10 +1156,7 @@ const hasOtherAbove = (
   first: Head,
   { isInternalAddress, isOurs }: OwnReach
 ): boolean => {
-  const stop =
-    first.screen === true
-      ? beforeTrailingGmailPrelude(lines, first.at)
-      : beforeTrailingForwardMarker(lines, first.at);
+  const stop = aboveEndOf(lines, first);
   const aboveLines: string[] = [];
   for (let i = 0; i < stop; i += 1) {
     const trimmed = (lines[i] ?? "").trim();
@@ -1220,11 +1251,13 @@ const matchesCompanyReply = (
   participants: readonly Who[],
   customers: readonly Who[],
   head: Head,
-  { first, isReply, isInternalAddress }: ThreadCheck
+  { first, isReply, isInternalAddress, isOurs }: ThreadCheck
 ): boolean =>
   isReply &&
   first.subject !== "" &&
   head.subject !== "" &&
+  (isOurs(first.from) || first.to.some(isOurs)) &&
+  (head.quoted === true || participants.some(isOurs)) &&
   participants.some((each) =>
     customers.some((customer) =>
       sameExternalCompany(customer, each, isInternalAddress)
@@ -1356,9 +1389,9 @@ const initialCustomersOf = (
   ) {
     return customers;
   }
-  const aboveExternal = addressesOf(lines.slice(0, first.at).join("\n")).filter(
-    (addr) => !isInternalAddress(addr)
-  );
+  const aboveExternal = addressesOf(
+    lines.slice(0, aboveEndOf(lines, first)).join("\n")
+  ).filter((addr) => !isInternalAddress(addr));
   return aboveExternal.length === 1 && aboveExternal[0] !== undefined
     ? [{ name: "", address: aboveExternal[0] }]
     : customers;

@@ -568,6 +568,22 @@ describe("another mail beside the one to answer", () => {
       `${outlook(noa, sales, "New address (was: Broken chair)", "Ship here.")}\n\n${outlook(tom, sales, "RE: Broken chair", "Pay later?")}`,
     ],
     [
+      "a customer sentence starting with Original message and an address directly above another customer's mail",
+      `Original message from ${tom}: Please refund invoice 2231.\n${broken}`,
+    ],
+    [
+      "a dashed line containing Forwarded and an external address above another customer's mail",
+      `My invoice 2231 is wrong.\n-- Forwarded from tom@other.example, please refund --\n${broken}`,
+    ],
+    [
+      "two different senders on an unrecognized secondary company domain writing to two customers",
+      `${outlook("Sales <sales@acme-group.example>", noa, "RE: Invoice", "Hi Noa, invoice 100 is paid.")}\n\n${outlook("Billing <billing@acme-group.example>", tom, "RE: Invoice", "Hi Tom, invoice 200 is overdue.")}`,
+    ],
+    [
+      "an empty normalized (was: [Tag]) subject over another tag-only subject",
+      `${outlook(noa, sales, "New subject (was: [Tag])", "Ship here.")}\n\n${outlook(noa, sales, "[Other]", "Earlier.")}`,
+    ],
+    [
       "two subjectless Apple Mail external contact-form mails",
       `From: Form <forms@typeform.example>\nDate: Mon\nTo: ${sales}\n\nNoa: it broke.\n\nFrom: Form <forms@typeform.example>\nDate: Tue\nTo: ${sales}\n\nTom: can I pay later?`,
     ],
@@ -807,6 +823,7 @@ describe("another mail beside the one to answer", () => {
   it("handles huge repetitive line inputs in linear time", () => {
     const fakeForward = `From: ${noa}\nTo: ${sales}\nSubject: Fwd: Invoice\n\n--${"forwarded ".repeat(8000)}x\n\nFrom: ${tom}\nTo: Billing <billing@other.example>\nSubject: Invoice\n\nHi`;
     const dotTail = `${noa} via ${"a.".repeat(20_000)} x\nto me\n\nHi`;
+    const unclosedWas = `${outlook(noa, sales, `Re: Chair (was:${" ".repeat(20_000)}x`, "Hi")}\n\n${outlook(noa, sales, "Chair", "Earlier")}`;
     expect({
       angles: pastedIn("a <a@b.c>\n".repeat(10_000)).own,
       colons: holdsMail("foo <a@b>:\n".repeat(10_000)),
@@ -816,6 +833,7 @@ describe("another mail beside the one to answer", () => {
       blanks: holdsOtherMail(`${"a:\n".repeat(5000)}${"\n".repeat(5000)}`),
       forwardDivider: holdsOtherMail(fakeForward, ["ann@acme.example"]),
       relayTail: holdsOtherMail(dotTail, ["ann@acme.example"]),
+      unclosedWas: holdsOtherMail(unclosedWas, ["ann@acme.example"]),
     }).toStrictEqual({
       angles: "",
       colons: false,
@@ -825,6 +843,7 @@ describe("another mail beside the one to answer", () => {
       blanks: false,
       forwardDivider: true,
       relayTail: false,
+      unclosedWas: true,
     });
   });
 });
