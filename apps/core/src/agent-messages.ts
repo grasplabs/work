@@ -87,6 +87,7 @@ export const dedicatedToolNames = [
   readAloneName,
   "teammateDesk",
   "teammateDraft",
+  "teammateWrite",
   listRoutinesName,
   proposeRoutineName,
   answerBeforeName,

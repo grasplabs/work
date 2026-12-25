@@ -1,4 +1,5 @@
 import type { BlueprintId } from "@grasp-os/shared/ids";
+import { playbookFilledIn } from "@grasp-os/shared/playbook-parts";
 import { nextRoutineTime } from "@grasp-os/shared/routines";
 import type { ChatSkill } from "@grasp-os/shared/skills";
 import { skillTitleOf } from "@grasp-os/shared/skills";
@@ -56,7 +57,7 @@ import { RoutineSwitch, useRoutines } from "./routines.tsx";
 import { Running } from "./running.tsx";
 import { either, useApps } from "./soul-apps.tsx";
 import type { AppLine } from "./soul-apps.tsx";
-import { openingOf, useDoes, useJobOf } from "./soul-does.ts";
+import { useDoes, useJobOf } from "./soul-does.ts";
 import { SoulStage } from "./soul-night.tsx";
 
 // A Soul's own page: an overview of who it is, what it knows and can do, its
@@ -141,13 +142,34 @@ const skillsInChat: FrameRead<Loaded<ChatSkill[]>> = {
     await loadFromCore(core, async (session) => await session.skills.forChat()),
 };
 
+/** Asks for what nobody told it yet: each reply is written without the lines left empty. */
+const StillEmpty = () => {
+  const { show } = usePagePanelShown();
+  return (
+    <span {...stylex.props(look.small, look.muted)}>
+      <Trans>
+        Some lines are still empty.{" "}
+        <button
+          onClick={() => {
+            show(true);
+          }}
+          type="button"
+          {...stylex.props(wordsButton)}
+        >
+          Fill in what you know.
+        </button>
+      </Trans>
+    </span>
+  );
+};
+
 const useKnows = (
   teammate: OpenTeammate,
   playbook: string | undefined,
   playbookUnread: boolean
 ) => {
   const { t } = useLingui();
-  const { starter } = teammate;
+  const { starter, rights } = teammate;
   const lines: Line[] = [];
   if (playbookUnread) {
     lines.push({
@@ -160,6 +182,11 @@ const useKnows = (
       id: "how",
       name: t`How to work`,
       about: <OwnWords>{playbook}</OwnWords>,
+      foot:
+        rights.includes("savePlaybook") &&
+        playbookFilledIn(playbook) !== playbook ? (
+          <StillEmpty />
+        ) : undefined,
     });
   }
   lines.push({
@@ -354,7 +381,10 @@ const Working = ({
     ...requests.map((request) => ({
       id: request.id,
       name: request.subject,
-      about: `${request.to} · ${requestStands(request)}`,
+      about:
+        request.to === null
+          ? requestStands(request)
+          : `${request.to} · ${requestStands(request)}`,
     })),
   ];
   const moreThreads = seesWork && threads !== null && threads.next !== null;
@@ -528,12 +558,6 @@ export const SoulPage = ({
   const { name, role, rights, ownerId, ownerName, shared, management } =
     teammate;
   const does = useDoes(teammate);
-  // One in somebody's own words says itself what it does.
-  const opening =
-    useJobOf(teammate) === "own" && playbook !== undefined
-      ? openingOf(playbook)
-      : undefined;
-  const lead = opening === undefined ? does : `${sentence(opening)} ${does}`;
   const knows = useKnows(teammate, playbook, playbookUnread);
   const abilities = useAbilities(teammate, earlier);
   const routines = useRoutines(teammate);
@@ -571,7 +595,7 @@ export const SoulPage = ({
         soul={teammate}
       >
         <p {...stylex.props(styles.lead)}>
-          {sentence(about)} <span {...stylex.props(styles.back)}>{lead}</span>
+          {sentence(about)} <span {...stylex.props(styles.back)}>{does}</span>
         </p>
         {talks || blueprint !== undefined || details !== null ? (
           <div {...stylex.props(styles.actions)}>

@@ -15,6 +15,7 @@ import type { Session } from "../core.ts";
 import { codeOf, codeText } from "../error-words.ts";
 import { formatDay, formatList, formatPrice } from "../format.ts";
 import { layout, surface } from "../home/home-mail-styles.ts";
+import { firstFew } from "../home/home-mail-words.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
@@ -30,7 +31,12 @@ import { NoMailbox, Send, useMailing } from "./mailing.tsx";
 import type { Mailing } from "./mailing.tsx";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import type { Message } from "./message.ts";
-import { answersIn, OpenQuestions, questionsIn } from "./open-questions.tsx";
+import {
+  answersIn,
+  OpenQuestions,
+  questionsIn,
+  rulesOn,
+} from "./open-questions.tsx";
 import type { Answered } from "./open-questions.tsx";
 import { Failed, PriceColumns } from "./parts.tsx";
 import {
@@ -197,13 +203,13 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
   const outsider = shownFor("outsider");
   const notes: string[] = [];
   if (nowhere.length > 0) {
-    const items = formatList(nowhere);
+    const items = firstFew(nowhere);
     notes.push(
       t`Not in anything ${name} was given: ${items}. Check it before you use it.`
     );
   }
   if (outsider.length > 0) {
-    const items = formatList(outsider);
+    const items = firstFew(outsider);
     notes.push(
       t`Only someone outside your company says this: ${items}. Check it before you use it.`
     );
@@ -223,9 +229,16 @@ const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
 /** What it was written without, unless that is asked (`canAnswer`). */
 const useLacks = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
-  const { missing, reasons, noReplyReason, failure, unmatched } = card;
+  const { missing, reasons, noReplyReason, failure, unmatched, sources } = card;
   if (missing !== null) {
-    return canAnswer(card) ? [] : [t`${name} still needs: ${missing}`];
+    return canAnswer(card)
+      ? []
+      : [
+          t`${name} still needs: ${missing}`,
+          ...rulesOn(sources).map(
+            (words) => t`Your company has this about it: “${words}”`
+          ),
+        ];
   }
   return reasons.includes("missing") &&
     noReplyReason === null &&
@@ -1263,6 +1276,7 @@ export const Checking = (checked: Checked) => {
           name={name}
           onAnswer={async (instruction) => await doing.redraft({ instruction })}
           questions={questionsIn(card.missing)}
+          sources={card.sources}
           teammateId={card.teammateId}
         />
       ) : null}

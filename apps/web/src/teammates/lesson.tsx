@@ -3,8 +3,11 @@ import type {
   Profile as OpenTeammate,
 } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
+import { compare } from "@grasp-os/ui/components/diff-viewer-diff";
 import { Heading } from "@grasp-os/ui/components/heading";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { useI18n } from "@grasp-os/ui/lib/i18n";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { colors, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -17,13 +20,66 @@ import { useChange } from "./use-change.ts";
 
 const styles = stylex.create({
   root: { gap: space["2"], padding: space["4"] },
-  rule: { margin: 0, overflowWrap: "anywhere" },
+  rule: { margin: 0, overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
+  // As DiffViewer marks prose: a line under or through it too, never the colour alone.
+  marked: {
+    borderRadius: radius.sm,
+    cornerShape: radius.shape,
+    color: colors.foreground,
+  },
+  added: {
+    backgroundColor: colors.diffViewerAddedWord,
+    textDecoration: "underline",
+    textDecorationColor: colors.success,
+    textUnderlineOffset: space["1"],
+  },
+  removed: {
+    backgroundColor: colors.diffViewerRemovedWord,
+    textDecoration: "line-through",
+    textDecorationColor: colors.destructive,
+  },
   said: { flexWrap: "wrap" },
   // Always there, so what came of the answer is said; before that it takes no gap.
   answer: {
     marginInlineEnd: { default: null, ":empty": `calc(-1 * ${space["2"]})` },
   },
 });
+
+/** One of the two sentences, exactly as it is saved, with what only it has marked; plain where they are too little alike, or where a mark would cut a word, as only Latin script is compared by the word. */
+const Marked = ({
+  before,
+  after,
+  only,
+}: {
+  before: string;
+  after: string;
+  only: "added" | "removed";
+}) => {
+  const { diffViewer: words } = useI18n();
+  const Tag = only === "added" ? "ins" : "del";
+  const whole = only === "added" ? after : before;
+  const { lines } = compare(before, after);
+  const cut = lines.some(({ pieces = [] }) =>
+    /[\p{L}\p{M}\p{N}\p{Join_C}]\n[\p{L}\p{M}\p{N}\p{Join_C}]/u.test(
+      pieces.map(({ text }) => text).join("\n")
+    )
+  );
+  const pieces = lines.find(({ text }) => text === whole)?.pieces;
+  if (cut || pieces === undefined) {
+    return whole;
+  }
+  return pieces.map(({ text, changed }, index) =>
+    changed ? (
+      // A piece has no id; its place in the sentence is its key, and pieces never reorder.
+      <Tag key={index} {...stylex.props(styles.marked, styles[only])}>
+        <span {...stylex.props(visuallyHidden)}>{words[only]}: </span>
+        {text}
+      </Tag>
+    ) : (
+      text
+    )
+  );
+};
 
 /** A line of the playbook that a correction taught, asked about under the work it was made to. */
 export type Asked = Lesson & { draftId: string };
@@ -47,7 +103,9 @@ export const useLesson = (
   if (lesson === undefined) {
     return null;
   }
-  const { draftId, rule, replaces: replaced } = lesson;
+  const { draftId, rule, replaces } = lesson;
+  const before = replaces ?? rule;
+  const replaced = <Marked after={rule} before={before} only="removed" />;
   const say = async (keep: boolean) => {
     await change(async ({ teammates }) => {
       await teammates.learn({
@@ -55,10 +113,10 @@ export const useLesson = (
         generation,
         draftId,
         rule,
-        replaces: replaced,
+        replaces,
         keep,
       });
-      setAnswer({ draftId, rule, replaces: replaced, keep });
+      setAnswer({ draftId, rule, replaces, keep });
     });
   };
   const button = (keep: boolean, words: ReactNode, first = false) => (
@@ -81,8 +139,10 @@ export const useLesson = (
       <Heading level={2} size="2xs">
         <Trans>Should {name} always do this?</Trans>
       </Heading>
-      <p {...stylex.props(look.small, styles.rule)}>{rule}</p>
-      {replaced === null ? null : (
+      <p {...stylex.props(look.small, styles.rule)}>
+        <Marked after={rule} before={before} only="added" />
+      </p>
+      {replaces === null ? null : (
         <p {...stylex.props(look.small, look.muted, styles.rule)}>
           <Trans>In place of: {replaced}</Trans>
         </p>

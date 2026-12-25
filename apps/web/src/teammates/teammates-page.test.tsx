@@ -646,6 +646,9 @@ const inputOf = (words: string): HTMLInputElement | null => {
   const found = labelled(words);
   return found instanceof HTMLInputElement ? found : null;
 };
+/** All that is said in the field with `words` on it. */
+const fieldOf = (words: string): string | null | undefined =>
+  inputOf(words)?.closest('[data-slot="field"]')?.textContent;
 const areaOf = (words: string): HTMLTextAreaElement | null => {
   const found = labelled(words);
   return found instanceof HTMLTextAreaElement ? found : null;
@@ -765,6 +768,18 @@ const at1 = `?item=${teammateId}&draft=${idOf(1)}`;
 /** Where the work of one is. */
 const workOf = (id: Public["teammateId"]): string => `?view=work&item=${id}`;
 const at2 = `?item=${teammateId}&draft=${idOf(2)}`;
+
+/** The words marked as put in or taken out, as a screen reader says them. */
+const markedWords = () =>
+  [...document.querySelectorAll("ins, del")].map(
+    ({ localName, textContent }) => [localName, textContent]
+  );
+
+/** What the card quotes, the new sentence and the old, without what only a screen reader hears. */
+const quoted = () =>
+  [...document.querySelectorAll("h2 + p, h2 + p + p")].map(({ textContent }) =>
+    textContent.replaceAll(/(?:Added|Removed): /gu, "")
+  );
 
 /** How often the desk says that some of it couldn't be read, its ways to what came before, and whether its work is there. */
 const deskShown = () => ({
@@ -1704,6 +1719,21 @@ describe("teammates", () => {
     );
   });
 
+  it("names three of what the company never gave the Soul, and how many more there are", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      notes: ["14 January", "10%", "€1,150", "€85", "5 working"].map(
+        (shown) => ({ why: "nowhere" as const, shown })
+      ),
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Not in anything Ada was given: 14 January, 10%, €1,150, and 2 more. Check it before you use it."
+      );
+    });
+  });
+
   it("asks on top what a Soul couldn’t know, and has it written again with the answers given", async () => {
     const core = fakeCore();
     const redrafts: Input<"redraft">[] = [];
@@ -2000,6 +2030,58 @@ describe("teammates", () => {
     ]);
     await writeIn(inputOf("Name"), "Ada");
     expect(asksToLeave()).toBeFalsy();
+  });
+
+  it("puts what the company says about an open question under that question, whole or not at all", async () => {
+    const core = fakeCore();
+    const pays = "whether he may pay in parts";
+    const taxi = "whether we pay the taxi";
+    const source = { kind: "memory", cited: true } as const;
+    core.change(idOf(1), {
+      missing: `${taxi}; ${pays}`,
+      sources: [
+        { ...source, index: 1, name: "Rattle", excerpt: "Brush it clean." },
+        {
+          ...source,
+          index: 2,
+          name: "Paying",
+          excerpt: "Any customer may pay\nin two parts.",
+          open: [pays],
+        },
+        // A long piece of a document can open with something else.
+        {
+          ...source,
+          kind: "passage",
+          index: 3,
+          name: "Terms",
+          excerpt: `Returns are free. ${"More of it. ".repeat(30)}`,
+          open: [taxi, pays],
+        },
+      ],
+    });
+    const says =
+      "Your company has this about it: “Any customer may pay in two parts.”";
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(inputOf("Whether we pay the taxi")).not.toBeNull();
+    });
+
+    expect({
+      pays: fieldOf("Whether he may pay in parts"),
+      taxi: fieldOf("Whether we pay the taxi"),
+    }).toStrictEqual({
+      pays: `Whether he may pay in parts${says}`,
+      taxi: "Whether we pay the taxi",
+    });
+
+    // Where nothing can be written anew, it stands with what is still needed.
+    core.change(idOf(1), { actions: ["dismissDraft"] });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain(`Ada still needs: ${taxi}; ${pays}`);
+    });
+    expect(pageText()).toContain(says);
+    expect(pageText()).not.toContain("Returns are free.");
   });
 
   it("says what a price list looks like once one is asked for, or was no good", async () => {
@@ -2438,6 +2520,93 @@ describe("teammates", () => {
     ]);
   });
 
+  it.each<[replaces: string, rule: string, marked: string[][]]>([
+    [
+      "Ask me first when they ask for extra time or dispute it.",
+      "Ask me first when they dispute it.",
+      [["del", "Removed: ask for extra time or "]],
+    ],
+    // Hardly alike: marks all over would say less than none.
+    [
+      "Ask me first when they ask for extra time or dispute it.",
+      "Everyone who asks gets 14 days more.",
+      [],
+    ],
+    [
+      "Всегда отвечай клиентам вежливо и кратко.",
+      "Никогда не предлагай скидку без моего согласия.",
+      [],
+    ],
+    [
+      "Απάντησε πάντα ευγενικά στους πελάτες.",
+      "Μην δίνεις ποτέ έκπτωση χωρίς άδεια.",
+      [],
+    ],
+    ["أجب العملاء دائما بلطف", "لا تقدم خصما بدون موافقتي", []],
+    // Alike, but in a script that is compared by the letter.
+    ["Дай клиенту три дня на ответ.", "Дай клиенту пять дней на ответ.", []],
+    ["回复要简短。", "回复要简短而友好。", []],
+    ["کتاب‌ها را بفرست.", "کتاب را بفرست.", []],
+    [
+      "Не звони клиентам, пиши.",
+      "Не звони клиентам.",
+      [["del", "Removed: , пиши"]],
+    ],
+    ["Reply short.", "Reply short and kind.", [["ins", "Added:  and kind"]]],
+    [
+      "Ask me first: when they pay late.",
+      "Ask me first",
+      [["del", "Removed: : when they pay late."]],
+    ],
+    [
+      "ask Me before a refund.",
+      "Ask me before a refund.",
+      [
+        ["ins", "Added: Ask"],
+        ["ins", "Added: me"],
+        ["del", "Removed: ask"],
+        ["del", "Removed: Me"],
+      ],
+    ],
+    [
+      "Write <b>Hi</b> and *thanks* at the <0>end</0>.",
+      "Write <b>Hi</b> and **thanks** at the <0>end</0>.",
+      [
+        ["ins", "Added: *"],
+        ["ins", "Added: *"],
+      ],
+    ],
+    ["Close with <b>thanks</b>.", "Never call before nine o’clock.", []],
+    [
+      "Two  spaces after a full stop.",
+      "Two spaces after a full stop.",
+      [
+        ["ins", "Added:  "],
+        ["del", "Removed:   "],
+      ],
+    ],
+  ])(
+    "marks what changes in a line of its playbook, and quotes both exactly as they are saved: %s → %s",
+    async (replaces, rule, marked) => {
+      const core = fakeCore();
+      const { threads: work } = core.teammates;
+      const teammates = {
+        ...core.teammates,
+        threads: async (input: Input<"threads">) => ({
+          ...((await work?.(input)) ?? { items: [], next: null }),
+          ...(input.state !== "closed" && {
+            lesson: { draftId: idOf(1), rule, replaces },
+          }),
+        }),
+      };
+      await open({ teammates }, at1);
+      await until(() => {
+        expect(quoted()).toStrictEqual([rule, `In place of: ${replaces}`]);
+      });
+      expect(markedWords()).toStrictEqual(marked);
+    }
+  );
+
   it("reads for a page only what that page shows", async () => {
     const core = fakeCore();
     const { go } = await open(core, "?view=company");
@@ -2800,7 +2969,7 @@ describe("teammates", () => {
     });
   });
 
-  it("says what a Soul does in the person's own words where those are its job, and in the job's words where not", async () => {
+  it("says what a Soul does in its job's words, and where it has a job of its own only how that is written down", async () => {
     const core = fakeCore();
     const answers = "customer’s question";
     core.teammates.playbook = async () =>
@@ -2816,9 +2985,11 @@ describe("teammates", () => {
     await open(core, `?item=${teammateId}`);
     await until(() => {
       expect(pageText()).toContain(
-        "Customer questions. I answer what customers ask. Nothing goes out before you have checked it."
+        "Customer questions. Nothing goes out before you have checked it."
       );
     });
+    // Its own words are for the Soul: under how it works, and nowhere else.
+    expect(pageText().split("I answer what customers ask")).toHaveLength(2);
     // Its headings and lists are drawn, never their marks.
     expect(pageText()).toContain("Good to know");
     expect(pageText()).not.toMatch(/##|- Write/u);
@@ -2833,6 +3004,47 @@ describe("teammates", () => {
       expect(pageText()).toContain(answers);
     });
     expect(pageText()).toContain("Answer customer questions");
+  });
+
+  it("asks its owner to fill in the lines still empty, and nobody once none is", async () => {
+    const core = fakeCore();
+    const empty = "Some lines are still empty.";
+    const works = (body: string) => {
+      core.teammates.playbook = async () =>
+        await Promise.resolve(listOf([{ version: 1, body, createdAt: at }]));
+    };
+    const reopened = async () => {
+      act(() => {
+        root?.unmount();
+      });
+      await open(core, `?item=${teammateId}`);
+      await until(() => {
+        expect(pageText()).toContain("How long a repair takes");
+      });
+    };
+    works("I answer\n## Good to know\n- How long a repair takes:");
+    await reopened();
+    expect(pageText()).not.toContain(empty);
+
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        rights: [...profile.rights, "savePlaybook"],
+      });
+    await reopened();
+    expect(pageText()).toContain(empty);
+    await press("Fill in what you know.");
+    await until(() => {
+      expect(
+        document.querySelector(
+          `[aria-label="Change how ${profile.name} works"]`
+        )
+      ).not.toBeNull();
+    });
+
+    works("I answer\n## Good to know\n- How long a repair takes: a week");
+    await reopened();
+    expect(pageText()).not.toContain(empty);
   });
 
   it("keeps the field while something is looked for as the window gets narrow", async () => {
@@ -3103,18 +3315,27 @@ describe("teammates", () => {
     await until(() => {
       expect(buttonsNamed("As short as we can")).toHaveLength(1);
     });
+    // A press fills the box, and sends nothing: they go on where it ends.
     await press("As short as we can");
+    expect(boxFor(asksWay)?.textContent).toBe("As short as we can");
+    expect(document.activeElement).toBe(boxFor(asksWay));
+    await say(asksWay, ", with a drawing");
     await until(() => {
       expect(buttonsNamed("Above ten desks")).toHaveLength(1);
     });
     expect(buttonsNamed("As short as we can")).toHaveLength(0);
     await press("Above ten desks");
+    await say("One last thing. When should Mila ask you first?", "");
     await until(() => {
       expect(made).toHaveLength(1);
     });
     expect(asked).toStrictEqual([
       { name: "Mila", what: "Quotes for desks" },
-      { name: "Mila", what: "Quotes for desks", way: "As short as we can" },
+      {
+        name: "Mila",
+        what: "Quotes for desks",
+        way: "As short as we can, with a drawing",
+      },
     ]);
   });
 
@@ -3384,15 +3605,15 @@ describe("teammates", () => {
       expect(boxFor(asksWay)?.textContent).toBe("Short and");
     });
     await say(asksWay, "\u0000 warm");
-    // Begun in their own words, and then answered with a suggestion.
-    await typeFor(
-      "One last thing. When should Mila van Dijk ask you first?",
-      "Always, and"
-    );
+    // Begun in their own words, which stay as a suggestion is added.
+    const asksLast = "One last thing. When should Mila van Dijk ask you first?";
+    await typeFor(asksLast, "Always for a discount");
     await until(() => {
       expect(buttonsNamed("When it is about money")).toHaveLength(1);
     });
     await press("When it is about money");
+    expect(buttonsNamed("When it is about money")[0]?.disabled).toBeTruthy();
+    await say(asksLast, "");
     await until(() => {
       expect(buttonsNamed("Start over")).toHaveLength(1);
     });
@@ -3400,7 +3621,7 @@ describe("teammates", () => {
       {
         name: "Mila van Dijk",
         role: `${"a".repeat(119)}😀`,
-        playbook: `${"a".repeat(119)}😀😀\nHow we do it: Short and warm\nAsk me first: When it is about money`,
+        playbook: `${"a".repeat(119)}😀😀\nHow we do it: Short and warm\nAsk me first: Always for a discount\nWhen it is about money`,
       },
     ]);
     expect(document.activeElement?.getAttribute("role")).toBe("textbox");
@@ -3602,6 +3823,34 @@ describe("teammates", () => {
     expect(pageText()).not.toContain("null ·");
     expect(pageText()).toContain("1 reply is ready for you to check");
     expect(playbookLimits).toStrictEqual([1]);
+  });
+
+  it("omits the address on unaddressed colleague requests in overview and work", async () => {
+    const core = fakeCore();
+    core.teammates.requests = async () =>
+      await Promise.resolve(
+        listOf([{ ...requestOf(finn, 1), to: null, subject: "No address yet" }])
+      );
+    const { go } = await open(core, "");
+    await until(() => {
+      expect(pageText()).toContain("No address yet");
+    });
+    expect(pageText()).not.toContain("to null");
+    expect(pageText()).not.toContain("Finn, to");
+
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    await go(`?item=${finn.teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("No address yet");
+    });
+    expect(pageText()).not.toContain("to null");
+    expect(pageText()).not.toContain("Finn, to");
   });
 
   it("lists under Apps only active, offered connections reachable by this person", async () => {
