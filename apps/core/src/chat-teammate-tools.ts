@@ -369,10 +369,10 @@ const mailIn = (
   }
   const { own, mail } = pastedIn(found.text);
   return {
-    // Nor does what anyone else says since steer it: that may be meant for their chat alone.
+    // What anyone else says or attaches since may be meant for their chat alone.
     own: checks ? [own, text].filter(Boolean).join("\n") : own,
     mail,
-    questions: [found.question, question],
+    questions: checks ? [found.question, question] : [found.question],
   };
 };
 
@@ -504,7 +504,7 @@ export const teammateWriteApi = (
         }
         if (!(await cameWith(env, scope, fileIds, found.questions))) {
           throw new Error(
-            "A file came with neither the mail nor the person's last message. Leave it out, or ask them to attach it again and say it goes along."
+            "A file came with neither the mail nor the person's last message. Leave it out, or ask them to paste the mail again with the file."
           );
         }
         return await asPerson(env, scope, {

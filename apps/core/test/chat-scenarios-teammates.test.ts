@@ -471,12 +471,15 @@ const hasAnswered = async (
     input = {},
     meanwhile,
     file,
+    late,
     reply = "Dear Noa, here is your answer.",
   }: {
     reply?: string;
     input?: Record<string, unknown>;
     meanwhile?: () => Promise<void>;
     file?: { name: string; bytes: Uint8Array<ArrayBuffer> };
+    /** A file that comes with the last message, not the first. */
+    late?: { name: string; bytes: Uint8Array<ArrayBuffer> };
   } = {}
 ) => {
   const last = messages.at(-1) ?? "";
@@ -521,8 +524,21 @@ const hasAnswered = async (
   const tab = await openTab(chats, chatId);
   await answered(tab, first);
   for (const message of rest) {
-    // oxlint-disable-next-line no-await-in-loop -- one after another, as a person says them
-    await ask(chats, chatId, message);
+    if (late === undefined || message !== last) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, as a person says them
+      await ask(chats, chatId, message);
+    } else {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const { id } = await chats.attachFile(chatId, late);
+      files.push(id);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await chats.send(chatId, {
+        key: crypto.randomUUID(),
+        text: message,
+        model,
+        files,
+      });
+    }
     // oxlint-disable-next-line no-await-in-loop -- each is answered first
     await answered(tab, message);
   }
@@ -829,6 +845,20 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
         { data: { files: [{ name: "prices.csv" }] } },
       ]);
     }, 20_000);
+  });
+
+  it("takes along a file given since the mail only from who checks the drafts", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const finn = await finnOf(ann, {});
+    const since = async (person: Person) =>
+      await hasAnswered(person, finn, [pasted, "And what of this?"], {
+        late: prices(),
+        input: { earlier: true },
+      });
+
+    const [bens, anns] = [await since(ben), await since(ann)];
+    expect([bens.isError, anns.isError]).toStrictEqual([true, false]);
+    expect(bens.text).toContain("A file came with neither the mail nor");
   });
 
   it("makes one draft however often it is asked for in the same words", async () => {
