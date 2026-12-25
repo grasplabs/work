@@ -184,6 +184,7 @@ const boxes: Mailbox[] = ["anna@acme.test", "sales@acme.test"].map(
     ),
     provider: "google",
     from,
+    ...(n === 0 ? { signature: "Anna Berg\nAcme" } : {}),
   })
 );
 
@@ -1139,6 +1140,8 @@ describe("teammates", () => {
       expect(pageText()).toContain(
         "To jess@client.example · Outside the company"
       );
+      // What its mailbox puts under it is read before it is sent.
+      expect(pageText()).toContain(`${block}Anna Berg\nAcme`);
     });
     // There is more than one to send it from.
     expect(namesOf('[role="combobox"]')).toContain("From");
@@ -1174,6 +1177,7 @@ describe("teammates", () => {
       to: "jess@client.example",
       subject: "Your desks",
       text: `Dear Jess\n\n${block}`,
+      signature: "Anna Berg\nAcme",
     };
     expect(core.sends).toStrictEqual([sent]);
     expect({
@@ -1435,10 +1439,36 @@ describe("teammates", () => {
     core.move(
       idOf(1),
       { state: "sent" },
-      { ...theirs, state: "done", settled: { by: olga, at } }
+      {
+        ...theirs,
+        signature: "Olga of Acme",
+        state: "done",
+        settled: { by: olga, at },
+      }
     );
     await readAgain();
     await expect(shows("Olga Park, ")).resolves.toStrictEqual(both);
+    // All of the mail as it went out.
+    expect(pageText()).toContain("Hi from Olga\n\nOlga of Acme");
+  });
+
+  it("hides the mailbox signature once sending is no longer offered on an open card", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { actions: sendable, outside: true });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(canSend()).toBeTruthy();
+      expect(pageText()).toContain("Anna Berg\nAcme");
+    });
+    core.change(idOf(1), {
+      revision: 4,
+      actions: ["copyDraft", "dismissDraft"],
+    });
+    await readAgain();
+    await until(() => {
+      expect(canSend()).toBeFalsy();
+    });
+    expect(pageText()).not.toContain("Anna Berg\nAcme");
   });
 
   it("has Send anyway wait, and says why, once the reply can't go out as it stands", async () => {

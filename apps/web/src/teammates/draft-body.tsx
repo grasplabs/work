@@ -268,8 +268,10 @@ const Was = ({
   const mine = wordsSettled(card, [kept, settled]);
   // What they copied stands here as the reply already.
   const own = mine?.text === said.text ? undefined : mine;
-  const { body, copied, copiedEdited, delivery, edit } = card;
-  const text = body === null ? "" : wholeOf(said);
+  const { body, copied, copiedEdited, delivery, edit, signature = "" } = card;
+  // With what its mailbox put under it.
+  const text =
+    body === null ? "" : wholeOf({ text: wholeOf(said), fixed: signature });
   // Of what went out from here, only words that were erased aren't what stands here.
   const isTheirs =
     edit === undefined &&
