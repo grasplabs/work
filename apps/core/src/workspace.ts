@@ -2699,6 +2699,16 @@ export class Workspace extends CoreObject {
     await this.#routines.switch(id, on, by, now);
   }
 
+  /** Asks `personId`'s own routine now (routines.ts `run`): the chat it asked in. */
+  async runRoutine(
+    personId: string,
+    id: string,
+    by: AuditActor
+  ): Promise<ChatId | null> {
+    this.#ownPersonal(personId);
+    return await this.#routines.run(id, by);
+  }
+
   removeRoutine(personId: string, id: string, by: AuditActor): void {
     this.#ownPersonal(personId);
     this.#routines.remove(id, by);

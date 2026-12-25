@@ -427,6 +427,73 @@ describe("a routine", slow, () => {
     expect(JSON.stringify(events)).not.toMatch(/Morning|overnight/u);
   });
 
+  it("asks at once when its person runs it, also while off, and still asks at its own time", async () => {
+    const ann = await member(idp);
+    const ben = await member(idp);
+    await fakeProvider(
+      says("Two new orders."),
+      says("None since."),
+      says("One more.")
+    );
+    const { chats, id, list } = await routineOf(ann);
+    const { routines: anns } = ann.api.teammates;
+    const nextAt = async () =>
+      await runInDurableObject(own(ann), (_instance, state) =>
+        drizzle(state.storage).select().from(routines).get()?.nextAt?.getTime()
+      );
+    const before = await nextAt();
+
+    const [first, again] = await Promise.all([
+      anns.run({ id }),
+      anns.run({ id }),
+    ]);
+    const ran = first ?? again;
+    const tab = await openTab(ann.api.chats, ran ?? "");
+    await settled(tab);
+    const after = await nextAt();
+    const kept = await list();
+    const once = await chats();
+    await anns.switch({ id, on: false });
+    const whileOff = await anns.run({ id });
+    const off = await list();
+    await anns.switch({ id, on: true });
+    await own(ann).askRoutines(Date.now() + 2 * day);
+
+    const bens = await outcome(ben.api.teammates.routines.run({ id }));
+    const all = await chats();
+
+    expect({
+      bens,
+      after,
+      kept,
+      off,
+      once: once.map((chat) => chat.id),
+      ran: [first, again].filter((chat) => chat !== null),
+      shown: tab.shown().map(({ text }) => text),
+      total: all.length,
+    }).toMatchObject({
+      bens: "teammate.not_found",
+      after: before,
+      kept: [{ on: true, lastChatId: ran }],
+      off: [{ on: false, lastChatId: whileOff }],
+      once: [ran],
+      ran: [ran],
+      shown: [said.task, "Two new orders."],
+      total: 3,
+    });
+    await vi.waitFor(async () => {
+      const events = await allEvents();
+      const asked = events.filter(
+        ({ action, target }) => action === "routine.asked" && target?.id === id
+      );
+      expect(asked.map(({ actor }) => actor.type)).toStrictEqual([
+        "person",
+        "person",
+        "system",
+      ]);
+    });
+  });
+
   it("asks once when its person's object lost that the chat took the question", async () => {
     const ann = await member(idp);
     const provider = await fakeProvider(says("Two new orders."));
