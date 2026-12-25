@@ -84,8 +84,8 @@ const breathes = stylex.keyframes({
 /** So long it takes to get dark, in ms. */
 const DUSK = 900;
 
-/** So long after they begin to go the chat takes their place, in ms. */
-const GOES = 700;
+/** So long its words take up to the top, once nobody plays there any more, in ms. */
+const RISES = 700;
 
 /** A phone with its keyboard open: what is asked keeps its place there. */
 const low = "@container chat-page (height < 36rem)";
@@ -144,14 +144,11 @@ const styles = stylex.create({
     marginBlockStart: "35cqh",
     maskImage: `linear-gradient(transparent, black ${space["12"]})`,
     transitionProperty: "margin-block-start",
-    transitionDuration: { default: "700ms", [media.reducedMotion]: "0s" },
+    transitionDuration: { default: `${RISES}ms`, [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
   },
   // Once nobody plays there any more, what was said before is there again.
-  whole: {
-    marginBlockStart: 0,
-    transitionDelay: { default: `${GOES}ms`, [media.reducedMotion]: "0s" },
-  },
+  whole: { marginBlockStart: 0 },
   said: {
     transitionProperty: "opacity",
     transitionDuration: { default: "450ms", [media.reducedMotion]: "0s" },
@@ -275,18 +272,13 @@ const after = async (ms: number) => {
     setTimeout(resolve, ms);
   });
 };
-/** Done once whoever was born has landed and looked round, or as `over` says so; `comes`, as it leaps up. */
-const stands = async (
-  scene: Making,
-  over: () => boolean,
-  comes: () => void
-) => {
+/** Done once whoever was born has landed and looked round, or as `over` says so. */
+const stands = async (scene: Making, over: () => boolean) => {
   while (!over() && scene.places()?.soul === undefined) {
     // oxlint-disable-next-line no-await-in-loop -- it looks again after a while
     await after(100);
   }
   if (!over()) {
-    comes();
     await after(1700);
   }
 };
@@ -513,13 +505,7 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
         await scene.name(soul.name);
         await Promise.race([
           scene.born(design, resolvedTheme(you) === "dark"),
-          stands(
-            scene,
-            () => over,
-            () => {
-              setDay(true);
-            }
-          ),
+          stands(scene, () => over),
         ]);
         return true;
       };
@@ -530,11 +516,12 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
         ends();
       }
     }
-    setDay(true);
     if (!reduced) {
       setPhase("fades");
       await after(FADES);
     }
+    // Only now is the light of its birth down where they talk: before, it was still night there.
+    setDay(true);
     setPhase("lives");
   };
   const make = async (all: Told, creating = create(all)) => {
@@ -1052,7 +1039,7 @@ const useLeaving = (
     let gone = false;
     const left = () => gone;
     const leave = async () => {
-      await after(450);
+      await after(RISES);
       // Asked only now, with what they wrote until now.
       if (!gone) {
         await go();
@@ -1248,7 +1235,7 @@ const Talk = ({
           {...stylex.props(
             readingStyles.underPill,
             styles.talk,
-            (phase === "up" || phase === "here") && styles.whole
+            phase === "here" && styles.whole
           )}
         >
           <Standing>

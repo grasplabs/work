@@ -53,6 +53,11 @@ const styles = stylex.create({
     animationTimingFunction: duration.ease,
     animationFillMode: "backwards",
   },
+  // What is said to them may take two lines or more: all the rest goes up slowly for it.
+  slowly: {
+    animationDuration: "500ms",
+    animationTimingFunction: duration.easeInOut,
+  },
 });
 
 /** Whether it is still being said, `ms` long from when it first stands there. */
@@ -99,6 +104,7 @@ export const MadeBubble = ({
         !own && speakerRoom,
         (own || name !== undefined) && styles.turn,
         fresh && styles.comes,
+        fresh && !own && styles.slowly,
         by === "soul" ? soulTint(soul) : tintOf(stephen)
       )}
     >
