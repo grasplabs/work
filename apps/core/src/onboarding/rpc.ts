@@ -7,14 +7,6 @@ import type {
   OnboardingDirectoryAccount,
 } from "@grasp-os/shared/directory";
 import type {
-  DocumentPlace,
-  OnboardingPlaces,
-  PlaceItem,
-  PlaceItemsInput,
-  PlacesSuite,
-  SharePlaceFileInput,
-} from "@grasp-os/shared/document-places";
-import type {
   HrCredentials,
   HrPeople,
   HrPlatform,
@@ -89,9 +81,8 @@ import { onboardingStore } from "./store-stub.ts";
 // each read at once (documents.ts). Everything that comes in is checked
 // against the shared schemas before the store sees it. Who works where
 // can also come from the organization's directory, read in the admin's
-// browser to make the roster (directory.ts); documents from where
-// they live, picked in the admin's browser (document-places.ts); and who
-// leads which team from its HR platform, the same way (hr.ts).
+// browser to make the roster (directory.ts); and who leads which team
+// from its HR platform, the same way (hr.ts).
 
 /** Why a team takes no nudge, as the admin is told. */
 const nudgeRefusals = {
@@ -278,53 +269,6 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
       requireAdmin(person);
       const { readOnboardingDirectory } = await import("./directory.ts");
       return await readOnboardingDirectory(this.#env, person);
-    });
-  }
-
-  async documentPlaces(): Promise<OnboardingPlaces | null> {
-    return await withPerson(this.#check, async (person) => {
-      requireAdmin(person);
-      const { onboardingPlaces } = await import("./document-places.ts");
-      return await onboardingPlaces(this.#env, person);
-    });
-  }
-
-  async connectDocumentPlaces(
-    suite: PlacesSuite,
-    returnTo: string
-  ): Promise<{ url: string }> {
-    return await withPerson(this.#check, async (person) => {
-      requireAdmin(person);
-      const { connectPlaces } = await import("./document-places.ts");
-      return await connectPlaces(this.#env, person, suite, returnTo);
-    });
-  }
-
-  async listDocumentPlaces(): Promise<DocumentPlace[]> {
-    return await withPerson(this.#check, async (person) => {
-      requireAdmin(person);
-      const { listPlaces } = await import("./document-places.ts");
-      return await listPlaces(this.#env, person);
-    });
-  }
-
-  async placeItems(
-    input: PlaceItemsInput
-  ): Promise<{ items: PlaceItem[]; next: string | null }> {
-    return await withPerson(this.#check, async (person) => {
-      requireAdmin(person);
-      const { placeItems } = await import("./document-places.ts");
-      return await placeItems(this.#env, person, input);
-    });
-  }
-
-  async sharePlaceFile(
-    input: SharePlaceFileInput
-  ): Promise<OnboardingDocument> {
-    return await withPerson(this.#check, async (person) => {
-      requireAdmin(person);
-      const { sharePlaceFile } = await import("./document-places.ts");
-      return await sharePlaceFile(this.#env, person, input);
     });
   }
 

@@ -40,7 +40,7 @@ import { ErrorText } from "../error-text.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { StephenEmpty } from "../souls/stephen-empty.tsx";
+import { EmptySoul } from "../souls/empty-soul.tsx";
 import { useCore } from "../use-core.ts";
 import { callSkills, composedText, emptyComposer } from "./compose-skill.ts";
 import type { Skills } from "./compose-skill.ts";
@@ -551,7 +551,7 @@ const Library = ({
     return (
       <Empty size="lg">
         <EmptyHeader>
-          <StephenEmpty />
+          <EmptySoul mood="nothing" size="lg" />
           <EmptyTitle>{t`No skills yet`}</EmptyTitle>
           <EmptyDescription>
             <Trans>
@@ -586,7 +586,7 @@ const Library = ({
     empty = (
       <Empty>
         <EmptyHeader>
-          <StephenEmpty />
+          <EmptySoul mood="search" />
           <EmptyDescription>
             <Trans>No skill is called or described as “{searched}”.</Trans>
           </EmptyDescription>
@@ -597,7 +597,7 @@ const Library = ({
     empty = (
       <Empty>
         <EmptyHeader>
-          <StephenEmpty />
+          <EmptySoul mood="nothing" />
           <EmptyDescription>{none[shown]}</EmptyDescription>
         </EmptyHeader>
       </Empty>

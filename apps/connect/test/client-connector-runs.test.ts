@@ -1142,37 +1142,18 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     );
   });
 
-  it("keeps running a version approved with a mail tool, whose reads start allowed whatever classes are on", async () => {
+  it("refuses an approved version whose kept manifest declares a mail tool, sending nothing, and audits why", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
-    // As one approved before a proposal declaring `mail` was refused.
+    const { connection } = await connectTo(id);
     await changeKeptTools(version, (actions) => ({
       ...actions,
       "items.list": { ...actions["items.list"], reach: "company", mail: true },
     }));
-    const { connection } = await connectTo(id, hosted, []);
-    const started = await chosenOn(connection.id);
-    const mailbox = "invoices@acme.test";
-    // An agent's call of a mail tool reaches only the connection's own
-    // mailbox or one pointed at.
-    const listed = await outcome(
-      callAs(
-        agentFor(connection.person.userId),
-        {
-          connectionId: connection.id,
-          action: "items.list",
-          input: { mailbox },
-        },
-        { mailboxes: [mailbox] },
-        hosted
-      )
-    );
 
-    expect({
-      started: started.includes("items.list"),
-      changes: started.filter((tool) => writes.has(tool)),
-      listed,
-    }).toStrictEqual({ started: true, changes: [], listed: "ok" });
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
   });
 
   it("starts with every read of a connector with more tools than one statement takes parameters, and takes none back for a class that changed meanwhile", async () => {
