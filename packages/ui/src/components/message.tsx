@@ -654,6 +654,8 @@ export const MessageResponse = ({
         <Suspense fallback={<p {...stylex.props(styles.plain)}>{shown}</p>}>
           <Markdown
             size="message"
+            // A mail in an answer keeps its lines: its sign-off, and the name under it.
+            softBreaks
             streaming={writing}
             truncated={status === "stopped"}
           >
