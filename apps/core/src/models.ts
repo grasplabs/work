@@ -96,6 +96,7 @@ import {
   parseModelRef,
 } from "./model-catalog.ts";
 import type { ModelRef } from "./model-catalog.ts";
+import { passes } from "./model-failures.ts";
 import {
   answerCapOf,
   canStart,
@@ -141,6 +142,7 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import {
+  withQuestionCached,
   withQuestionUncached,
   withSharedPrefixCached,
 } from "./prompt-cache.ts";
@@ -684,6 +686,11 @@ type CallFields<Output> = z.input<typeof callSchema> & {
    * run's call whose approval or grant went meanwhile, resource-calls.ts).
    */
   reauthorize?: () => Promise<void>;
+  /**
+   * Told what each request used as it ends, also one whose answer the call
+   * can't use: a call that fails answers nothing to read it from.
+   */
+  onUsed?: (used: Used) => void;
   /** Cancels the call when its caller goes away: a request under way is cut off. */
   signal?: AbortSignal;
   /**
@@ -762,7 +769,7 @@ export const usableAnswerTokens = (model: string): number | undefined => {
   return ref === undefined ? undefined : promisedAnswer(ref.catalog);
 };
 
-const noUsage: Usage = {
+export const noUsage: Usage = {
   input: 0,
   output: 0,
   cacheRead: 0,
@@ -945,6 +952,8 @@ interface Request extends Route {
   waitsUntil: number;
   system: string | undefined;
   messages: Message[];
+  /** Told what each request used (`ModelCall.onUsed`). */
+  onUsed: ((used: Used) => void) | undefined;
   /** Whether the call asks one thing once (`input`), so its question isn't cached. */
   asksOnce: boolean;
 }
@@ -1496,7 +1505,9 @@ const open = async (
   const countedBy = usageCounter(route.ref);
   let basePayload: ((payload: unknown) => unknown) | undefined;
   if (model.api === "anthropic-messages") {
-    basePayload = asksOnce ? withQuestionUncached : withSharedPrefixCached;
+    basePayload = asksOnce
+      ? withQuestionUncached
+      : (payload) => withQuestionCached(withSharedPrefixCached(payload));
   } else if (cap === "none") {
     basePayload = withoutAnswerCap;
   }
@@ -1600,6 +1611,17 @@ export const modelFailureOf = (
   modelErrors.codeOf({
     code: namedFailure.exec(errorMessage ?? "")?.groups?.code,
   }) ?? "model.failed";
+
+/** What a request failed with that its provider (a 4xx) or a permission refused. */
+const refusedFailure = /\((?:4\d\d\b|permission\.)/u;
+
+/**
+ * Whether what failed an answer with `errorMessage` passes by itself: its
+ * provider down, limiting or slow, never a request that was refused.
+ */
+export const failurePasses = (errorMessage: string | undefined): boolean =>
+  passes(modelFailureOf(errorMessage)) &&
+  !refusedFailure.test(errorMessage ?? "");
 
 /**
  * The provider's own stop reasons (pi's `rawStopReason`) that say the
@@ -2922,6 +2944,7 @@ const answerCall = async <Output>(
     usage.cacheRead += used.cacheReadTokens;
     usage.cacheWrite += used.cacheWriteTokens;
     cost += used.cost;
+    request.onUsed?.(used);
     const text = answerText(answer);
     const truncated = answer.stopReason === "length";
 
@@ -3037,6 +3060,7 @@ const callModel = async <Output>(
     askAgain,
     beforeSend,
     reauthorize,
+    onUsed,
     signal,
     providerRetries = true,
     ...fields
@@ -3065,6 +3089,7 @@ const callModel = async <Output>(
             ? call.system
             : structuredSystem(call.system, schema),
         messages: toMessages(call, route.endpoint.model),
+        onUsed,
         asksOnce: call.input !== undefined,
       },
       schema,

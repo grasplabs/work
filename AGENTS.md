@@ -29,7 +29,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/embed` | `@grasp-os/embed`: a Durable Object that runs an embedding model compiled to WebAssembly |
 | `packages/chat` | `@grasp-os/chat`: Vercel's Chat SDK on workerd, its state in Durable Objects |
 | `packages/ui` | `@grasp-os/ui`: Damsko, Grasp's design system, installed as source from its registry (StyleX); draws `apps/web` and `apps/admin` |
-| `packages/souls` | `@grasp-os/souls`: how a Soul is drawn, its head and its whole figure, live on one WebGL2 sheet (partly from Visi, MIT); which one a stored look is |
+| `packages/souls` | `@grasp-os/souls`: how a Soul is drawn, its head and its whole figure, live on one WebGL2 context, by an engine copied as it is (`src/engine`); which one a stored look is |
 | `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages (the registry's default components, Tailwind v4) and its SDK-bound parts |
 | `packages/connectors/*` | One folder per built-in SDK connector. Vendor MCP entries export `defineConnector` from `index.ts` and ship only a manifest. Packages with their own tools export their entry through `package.json`. |
 | `packages/mail` | `@grasp-os/mail`: the one mail sender (what an organization's mail may be) and its transport, Cloudflare's Email Sending |
@@ -92,7 +92,7 @@ CI fails when generated files (Worker types, route trees, migrations, catalogs) 
 ### Chat, agents, models and connectors
 
 - The chat runs on the agent harness pi (`@earendil-works/pi-durable`, `apps/core/src/chat-harness.ts`). pi owns the transcript, compaction and resuming a cut-off turn; use its defaults and its own entries for context edits. Add no own caps beyond stopping a turn that stands still, never ends, or costs `unattendedMostUsd` unattended, and never rewrite its history.
-- Every chat acts as the platform assistant (its permissions, approvals and audit). A chat with a teammate (`ChatBinding.about`) answers as that teammate: core tells the model its name and role, and for its owner its playbook, read again for each request and kept nowhere in the chat (`apps/core/src/chat-teammate.ts`). Agents are records and settings; they do not take part in chats (`packages/shared/src/agents.ts`).
+- Every chat acts as the platform assistant (its permissions, approvals and audit). It answers as Stephen; a chat with a teammate (`ChatBinding.about`) answers as that teammate: core tells the model its name and role, and for its owner its playbook, read again for each request and kept nowhere in the chat (`apps/core/src/chat-teammate.ts`). Agents are records and settings; they do not take part in chats (`packages/shared/src/agents.ts`).
 - A conversation in a chat app (Teams, Slack) is not a chat: no list, search or address in the web app shows it (`shownInGrasp` in `apps/core/src/workspace.ts`).
 - Chat titles and recall decisions use the turn's own model for Personal AI and the organization's small model otherwise (`smallInTurn` in `apps/core/src/models.ts`). Home and other background tasks use the organization's small model. For Grasp AI this is `graspAi.small` or, where Grasp has no key for it, the cheapest model of the main provider (`smallModelOf` in `apps/core/src/ai-model-choice.ts`).
 - Connectors: every tool the catalogue serves and the admin allows works, with no hand-kept lists of tools. The only refusal is by name, for what Grasp never does (payments, sharing, permission changes: `isNeverTool` in `packages/runtime/src/connector/tool-rules.ts`).
