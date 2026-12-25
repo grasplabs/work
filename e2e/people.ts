@@ -858,26 +858,6 @@ export const revokeNewestRelease = async (app: string): Promise<void> => {
 };
 
 /**
- * Classifies the App's data as `ordinary`, as the configured admin: its
- * pages' links then open on a click, without the person confirming each.
- */
-export const ordinaryData = async (app: string): Promise<void> => {
-  const cookie = process.env[adminVariable];
-  if (cookie === undefined) {
-    throw new Error(
-      `${adminVariable} is unset: the global setup in playwright.config.ts signs the admin in`
-    );
-  }
-  const { core, api } = apiOf({ cookie });
-  try {
-    const { generation } = await api.dataPolicy.read(app);
-    await api.dataPolicy.classify(app, "ordinary", generation);
-  } finally {
-    core[Symbol.dispose]();
-  }
-};
-
-/**
  * The App lint's rules test Apps break, for brevity or on purpose (an
  * attack's page), which a publish checks: named in a disable comment, as
  * the lint takes one only with its rules, and a builder's own code may.

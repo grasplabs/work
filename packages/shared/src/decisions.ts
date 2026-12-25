@@ -4,11 +4,11 @@ import { defineErrorFamily } from "./errors.ts";
 import type { RunId, WorkflowId, WorkflowResourceId } from "./ids.ts";
 import type { Json } from "./json.ts";
 
-// A decision is a person's answer a workflow run waits for
-// (`step.decision`). Only the people the decision is `from` answer it,
-// signed in, each time checked against who they are then, and never the
-// run's starter, unless `from` is exactly `person:<them>`; a decision link
-// (`/decisions/<id>`) only leads them to it (threat model R8, decision Q5).
+// A decision is a person's answer a workflow run waits for (`step.decision`).
+// Only the people the decision is `from` answer it, signed in, each time
+// checked against who they are then, and never the run's starter; a decision
+// link (`/decisions/<id>`) only leads them to it (threat model R8, decision
+// Q5).
 
 /** Who answers a decision, as `decidersSchema` holds it: its pattern. */
 export const decidersPattern =
@@ -72,8 +72,7 @@ export const decisionErrors = defineErrorFamily({
 
 /**
  * The most people one decision asks, so asking stays one email each. It
- * counts only the people who may answer: the run's starter counts only
- * when `from` is exactly `person:<them>`, never as part of a role or team.
+ * counts only the people who may answer: never the run's starter.
  */
 export const maxDeciders = 50;
 
@@ -170,9 +169,9 @@ export interface DecisionConfirmation {
 }
 
 /**
- * A signed-in person's decisions. Every call checks the session, and that
- * the person is one the decision is from, as they are now: never the run's
- * starter, unless `from` is exactly `person:<them>`.
+ * A signed-in person's decisions. Every call checks the session, and that the
+ * person is one the decision is from, as they are now: never the run's
+ * starter.
  */
 export interface DecisionsApi {
   /**

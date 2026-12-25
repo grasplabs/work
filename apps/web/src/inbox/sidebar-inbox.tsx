@@ -14,9 +14,9 @@ import { readWaitingFeed } from "./read-waiting.ts";
 // What waits on the person, as the frame reads it beside every page
 // (frame/frame-read.ts) for the sidebar's Home row: core's feed, as the
 // person's role shows it, read without marking anything read (only Home,
-// which shows them whole, does that). Home's own read keeps it
-// (`keepRead`), so the row's count and Home's never disagree: both count
-// the feed's open items (`countOpenHomeItems`).
+// which shows them whole, does that). Home's own read stands in for it
+// (routes/_shell.inbox.tsx), so the row's count and Home's never disagree:
+// both count the feed's open items (`countOpenHomeItems`).
 
 /**
  * Core's feed of what waits on whoever is signed in on `core`, as someone

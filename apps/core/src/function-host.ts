@@ -28,6 +28,7 @@ import { fileErrors } from "@grasp-os/shared/app-files";
 import { appErrors } from "@grasp-os/shared/apps";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
+import { connectErrors } from "@grasp-os/shared/connect";
 import { deadline as timeLimit, whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { ErrorCategory } from "@grasp-os/shared/error-categories";
@@ -2324,7 +2325,8 @@ const workflowStart = (
 /**
  * What a start's refusal becomes for App code, from an allow-list: the
  * workflow or its binding unavailable to the App, however (no binding,
- * no grant, a person who can't use the App now, a version gone) as
+ * no grant, a person who can't use the App now, a version gone, an app of
+ * its own that can't be reached) as
  * `permission.unavailable`, never saying which; input the bound version
  * doesn't take, or a file in it the start can't hand its run, as
  * `permission.invalid_args`; the person's live runs at
@@ -2360,7 +2362,10 @@ const startFailure = (error: unknown, requestId: string): Error => {
   ) {
     return hostError(functionErrors.create("permission.invalid_args"));
   }
-  if (code !== undefined) {
+  if (
+    code !== undefined ||
+    connectErrors.codeOf(error) === "connect.server_unavailable"
+  ) {
     return hostError(functionErrors.create("permission.unavailable"));
   }
   log.error("function.workflow_start_failed", {
@@ -2814,8 +2819,8 @@ const trackedCalls = (
  * the sandbox limits CPU, not time, so a handler awaiting a long timer
  * would otherwise hold its call and channel open. Nested calls share their
  * caller's invocation, so they run to the same deadline. It stops waiting,
- * not the isolate: a busy loop runs on until the runtime's CPU limit ends
- * it, which plain workerd (on-prem) doesn't enforce (sandbox.ts, GRA-449).
+ * not the isolate: a busy loop runs on until the CPU limit ends it
+ * (sandbox.ts).
  */
 const untilDeadline = async <Answer>(
   work: Promise<Answer>,
