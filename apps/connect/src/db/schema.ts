@@ -893,9 +893,10 @@ export const brainListedPlaces = sqliteTable(
  * still valid because it was asked to connect again (`needs_reauth`). The
  * row holds its own sealed copy of the tokens to revoke with (sealed for
  * the connection, as `connection_tokens` are), so the connection's tokens
- * go as ever and nothing calls with these: only the cron trigger opens
- * them, to revoke (`retryRevocations`, src/revocations.ts). A connection
- * can owe more than one: the grant asked again for, then the one that
+ * go as ever and nothing calls with these: they are opened to revoke with,
+ * by the clock or an erasure (src/revocations.ts), to see whether a
+ * connection holds the same token again, and to be sealed under a new key.
+ * A connection can owe more than one: the grant asked again for, then the one that
  * replaced it. `attempts` counts the failed tries, each waiting longer,
  * until `retry_at`.
  */
