@@ -1474,6 +1474,14 @@ export interface ChatRating {
   value: string;
 }
 
+/** The reply a Soul put on its desk: to whom, and its draft, or null where the person doesn't check its drafts. */
+export const chatReplySchema = z.object({
+  draftId: z.string().nullable(),
+  subject: z.string(),
+  to: z.string().nullable(),
+});
+export type ChatReply = z.infer<typeof chatReplySchema>;
+
 /**
  * One stored message of a chat, oldest first by `id`. The agent's
  * instructions and the APIs it was shown aren't among them.
@@ -1625,6 +1633,8 @@ export type ChatMessage =
       connectorProposal?: ChatConnectionProposal;
       /** What the person said to a routine a Soul proposed (`proposeRoutine`); none for any other. */
       routine?: RoutineAnswer;
+      /** The reply a Soul wrote to a mail pasted in its chat (`teammateWrite`); none for any other. */
+      reply?: ChatReply;
       webSources?: WebSource[];
       /** The queries of a web search that went out: Grasp keeps back one that names what it read. */
       webQueries?: string[];

@@ -445,6 +445,8 @@ export interface Writing {
   /** Looks up what an app says now of whom the reply goes to; null where nothing may be. */
   lookUp: ((lookup: SkillLookup) => Promise<LookedUp>) | null;
   check: () => Promise<void>;
+  /** Told what it is about to write from, right before the model is asked. */
+  onReading?: (evidence: readonly Evidence[]) => void;
   /** Stops the call to the model once nobody wants its answer. */
   signal: AbortSignal;
 }
@@ -1018,6 +1020,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     signal: work.signal,
   } as const;
   const asked = JSON.stringify(input);
+  work.onReading?.(evidence);
   const { output: first, cost } = await models(env).call({
     ...request,
     input: asked,

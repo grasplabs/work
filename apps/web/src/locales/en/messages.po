@@ -1374,6 +1374,10 @@ msgstr "{more, plural, one {# more} other {# more}}"
 msgid "{more, plural, one {and # more} other {and # more}}"
 msgstr "{more, plural, one {and # more} other {and # more}}"
 
+#: src/chat/reply-card.tsx
+msgid "{more, plural, one {Reading {names} and # more} other {Reading {names} and # more}}"
+msgstr "{more, plural, one {Reading {names} and # more} other {Reading {names} and # more}}"
+
 #: src/workflows/run-result.tsx
 msgid "{more, plural, one {Show # more item} other {Show # more items}}"
 msgstr "{more, plural, one {Show # more item} other {Show # more items}}"
@@ -1945,6 +1949,7 @@ msgstr "{owner} can answer"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} adds the times"
 
+#: src/chat/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
 msgstr "{ownerName} will check it."
@@ -3631,6 +3636,7 @@ msgid "Add someone"
 msgstr "Add someone"
 
 #: src/home/home-mail-body.tsx
+#: src/teammates/mailing.tsx
 msgid "Add someone to send it to first."
 msgstr "Add someone to send it to first."
 
@@ -10660,6 +10666,7 @@ msgstr "Enter a name of up to 100 characters on one line, with at least one lett
 
 #: src/chat/draft-people.tsx
 #: src/error-words.ts
+#: src/teammates/mailing.tsx
 msgid "Enter a valid email address."
 msgstr "Enter a valid email address."
 
@@ -13628,10 +13635,17 @@ msgstr "Hi {name}, got a few minutes\n"
 msgid "Hi everyone,"
 msgstr "Hi everyone,"
 
-#: src/chat/chat-body.tsx
-#: src/teammates/creator.tsx
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. {does}"
+msgstr "Hi, I’m {name}. {does}"
+
+#: src/chat/soul-start.ts
 msgid "Hi, I’m {name}. What can I help you with?"
 msgstr "Hi, I’m {name}. What can I help you with?"
+
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. What I do: {does}"
+msgstr "Hi, I’m {name}. What I do: {does}"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
@@ -21659,6 +21673,10 @@ msgstr "Reading {file}"
 msgid "Reading {name}"
 msgstr "Reading {name}"
 
+#: src/chat/reply-card.tsx
+msgid "Reading {names}"
+msgstr "Reading {names}"
+
 #: src/chat/thread.tsx
 msgid "Reading {path}"
 msgstr "Reading {path}"
@@ -22504,6 +22522,7 @@ msgctxt "a sample answer in a test"
 msgid "Reply received"
 msgstr "Reply received"
 
+#: src/chat/reply-draft.tsx
 #: src/teammates/on-its-way.tsx
 #: src/teammates/work.tsx
 msgid "Reply to {whom}"
@@ -24989,6 +25008,10 @@ msgstr "Show less"
 #: src/home/home-preferences-dialog.tsx
 msgid "Show me"
 msgstr "Show me"
+
+#: src/chat/chat-body.tsx
+msgid "Show me what you’d write to my last three mails that are for you"
+msgstr "Show me what you’d write to my last three mails that are for you"
 
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
@@ -30465,6 +30488,7 @@ msgstr "To"
 #: src/home/home-held-write-body.tsx
 #: src/home/home-mail-envelope.tsx
 #: src/teammates/composer.tsx
+#: src/teammates/send-lines.tsx
 #: src/workflows/step-inspector.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -31962,6 +31986,11 @@ msgstr "Wait for email replies"
 #: src/workflows/binding-purposes.ts
 msgid "Wait for something to happen"
 msgstr "Wait for something to happen"
+
+#: src/teammates/checking.tsx
+#: src/teammates/mailing.tsx
+msgid "Wait for the answer to your last message. It may change this reply."
+msgstr "Wait for the answer to your last message. It may change this reply."
 
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
@@ -33985,6 +34014,11 @@ msgstr "Writing a code step"
 msgid "Writing it down"
 msgstr "Writing it down"
 
+#: src/chat/reply-card.tsx
+#: src/chat/thread.tsx
+msgid "Writing the reply"
+msgstr "Writing the reply"
+
 #: src/teammates/draft-words.ts
 #: src/teammates/overview.tsx
 msgid "Writing…"
@@ -34015,6 +34049,10 @@ msgstr "Written in a document"
 #: src/chat/thread.tsx
 msgid "Wrote {file}"
 msgstr "Wrote {file}"
+
+#: src/chat/thread.tsx
+msgid "Wrote the reply"
+msgstr "Wrote the reply"
 
 #: src/activity/audit-words.ts
 msgid "Wrote what a workflow keeps between its runs"
