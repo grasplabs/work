@@ -1645,6 +1645,63 @@ describe("a line behind what it is about", () => {
     }
   });
 
+  it.each([
+    // A label that guards nothing goes with its line, as its owner sees.
+    ["Tone: formal.\nBe kind.", "Tone: formal.", "Tone: formal."],
+    [
+      "- Polite, factual and brief: one clear request.\n- Be kind.",
+      "Polite, factual and brief: one clear request.",
+      "Polite, factual and brief: one clear request.",
+    ],
+    // Below any label, or a whole sentence of what is asked first, a new line begins.
+    ["Tone: warm.\nUse long words.", "Use long words.", "Use long words."],
+    [
+      "Discounts: ask me first.\nUse long words.",
+      "Use long words.",
+      "Use long words.",
+    ],
+    [
+      "Ask me first about a discount.\nMeanwhile answer the rest.\nUse long words.",
+      "Use long words.",
+      "Use long words.",
+    ],
+  ])("from %j lets %j give way as any line", async (playbook, named, whole) => {
+    const rule = "Write as you speak.";
+    await expect(
+      taughtBy(
+        { rule, replaces: named },
+        { said: "From now on, write as you speak.", playbook }
+      )
+    ).resolves.toStrictEqual({ rule, replaces: whole });
+  });
+
+  it("keeps a label the model left out, and shows it on both sides", async () => {
+    const playbook = "Tone: formal.\nBe kind.";
+    const said = "From now on, write as you speak.";
+    const lesson = {
+      rule: "Tone: Write as you speak.",
+      replaces: "Tone: formal.",
+    };
+    for (const rule of ["Write as you speak.", "tone: Write as you speak."]) {
+      // oxlint-disable-next-line no-await-in-loop -- each has the model answer once
+      const taught = await taughtBy(
+        { rule, replaces: "formal." },
+        { said, playbook }
+      );
+      expect(taught).toStrictEqual(lesson);
+    }
+  });
+
+  it("lets go of a whole sentence of what is asked first, also with what to do meanwhile below it", async () => {
+    const rule = "Give 14 days extra when they ask.";
+    const replaces = "Ask me first about extra time.";
+    const playbook = `${replaces}\nMeanwhile answer the rest.`;
+    const said = "No need to ask me: everyone gets 14 days extra.";
+    await expect(
+      taughtBy({ rule, replaces }, { said, playbook })
+    ).resolves.toStrictEqual({ rule, replaces });
+  });
+
   it("asks about more or less to be asked first only with the words that say so", async () => {
     const label = "Ask me first: ";
     const when = "When it is about money";
@@ -1722,8 +1779,8 @@ describe("a line behind what it is about", () => {
     // It runs on over the next line.
     ["Ask me first: About money.\nAbout time.", "About time."],
     ["Ask me first: About money.\nAbout time.", "Ask me first: About money."],
-    ["- Check with me: About money,\n  or time.", "or time."],
-    ["Ask me first about these.\nMoney and time.", "Money and time."],
+    ["- Ask me first: About money,\n  or time.", "or time."],
+    ["Leave out: Prices\nDelivery dates", "Delivery dates"],
     ["Ask me first:\n- About money\n- About time", "About time"],
     ["## Vraag het mij eerst\nAls het om geld gaat", "Als het om geld gaat"],
     // Nobody can tell which.
