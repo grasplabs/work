@@ -391,6 +391,8 @@ export interface Preview {
   kind: "passage" | "memory" | "reference" | "found" | "skill";
   excerpt: string;
   cited: boolean;
+  /** What is still open (`missing`) that it says something about, where it is the company's own word. */
+  open?: string[];
 }
 /**
  * Why a reviewer has to look at a draft.

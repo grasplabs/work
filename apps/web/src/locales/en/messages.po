@@ -34683,6 +34683,11 @@ msgstr "Your company doesn't offer this connection. An admin can offer it."
 msgid "Your company has no apps here yet."
 msgstr "Your company has no apps here yet."
 
+#: src/teammates/checking.tsx
+#: src/teammates/open-questions.tsx
+msgid "Your company has this about it: “{words}”"
+msgstr "Your company has this about it: “{words}”"
+
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."
 msgstr "Your company hasn't turned on sending mail from Grasp."

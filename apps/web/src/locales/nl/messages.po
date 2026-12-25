@@ -34683,6 +34683,11 @@ msgstr "Je bedrijf biedt deze koppeling niet aan. Een beheerder kan hem aanbiede
 msgid "Your company has no apps here yet."
 msgstr "Je bedrijf heeft hier nog geen apps."
 
+#: src/teammates/checking.tsx
+#: src/teammates/open-questions.tsx
+msgid "Your company has this about it: “{words}”"
+msgstr "Dit weet je bedrijf hierover: “{words}”"
+
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."
 msgstr "Je bedrijf heeft mail versturen vanuit Grasp niet aangezet."

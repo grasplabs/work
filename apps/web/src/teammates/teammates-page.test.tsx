@@ -646,6 +646,9 @@ const inputOf = (words: string): HTMLInputElement | null => {
   const found = labelled(words);
   return found instanceof HTMLInputElement ? found : null;
 };
+/** All that is said in the field with `words` on it. */
+const fieldOf = (words: string): string | null | undefined =>
+  inputOf(words)?.closest('[data-slot="field"]')?.textContent;
 const areaOf = (words: string): HTMLTextAreaElement | null => {
   const found = labelled(words);
   return found instanceof HTMLTextAreaElement ? found : null;
@@ -2012,6 +2015,58 @@ describe("teammates", () => {
     ]);
     await writeIn(inputOf("Name"), "Ada");
     expect(asksToLeave()).toBeFalsy();
+  });
+
+  it("puts what the company says about an open question under that question, whole or not at all", async () => {
+    const core = fakeCore();
+    const pays = "whether he may pay in parts";
+    const taxi = "whether we pay the taxi";
+    const source = { kind: "memory", cited: true } as const;
+    core.change(idOf(1), {
+      missing: `${taxi}; ${pays}`,
+      sources: [
+        { ...source, index: 1, name: "Rattle", excerpt: "Brush it clean." },
+        {
+          ...source,
+          index: 2,
+          name: "Paying",
+          excerpt: "Any customer may pay\nin two parts.",
+          open: [pays],
+        },
+        // A long piece of a document can open with something else.
+        {
+          ...source,
+          kind: "passage",
+          index: 3,
+          name: "Terms",
+          excerpt: `Returns are free. ${"More of it. ".repeat(30)}`,
+          open: [taxi, pays],
+        },
+      ],
+    });
+    const says =
+      "Your company has this about it: “Any customer may pay in two parts.”";
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(inputOf("Whether we pay the taxi")).not.toBeNull();
+    });
+
+    expect({
+      pays: fieldOf("Whether he may pay in parts"),
+      taxi: fieldOf("Whether we pay the taxi"),
+    }).toStrictEqual({
+      pays: `Whether he may pay in parts${says}`,
+      taxi: "Whether we pay the taxi",
+    });
+
+    // Where nothing can be written anew, it stands with what is still needed.
+    core.change(idOf(1), { actions: ["dismissDraft"] });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain(`Ada still needs: ${taxi}; ${pays}`);
+    });
+    expect(pageText()).toContain(says);
+    expect(pageText()).not.toContain("Returns are free.");
   });
 
   it("says what a price list looks like once one is asked for, or was no good", async () => {

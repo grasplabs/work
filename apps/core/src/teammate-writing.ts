@@ -35,6 +35,7 @@ import { z } from "zod";
 import { companyDayZone, dayInWords } from "./company-day.ts";
 import {
   checkCompanyEvidence,
+  fromOutside,
   meaningFor,
   readCompanyEvidence,
   toldOf,
@@ -152,6 +153,8 @@ export type Proof = {
   Omit<Quote, "ambiguous"> & {
     /** What the request asks that nothing the writer was given answers. */
     missing: string | null;
+    /** Each part of that, with its sources that say something about it. A draft from before this was kept has none. */
+    open?: { ask: string; sources: number[] }[];
     pins: Pin[];
     slots: Slot[];
     timesUntil: string | null;
@@ -273,20 +276,35 @@ export const linesOf = ({ records }: Pick<Found, "records">) =>
         .replaceAll(/\s+/gu, " ")
     )
     .join("\n");
+/** The text of `evidence`, without the name of the file it opens with: an upload's first line (brain/uploads.ts), which stands beside it as its name. */
+const excerptOf = ({ pin, text, title }: Evidence): string =>
+  title !== undefined &&
+  pin.source?.source.producer === "upload" &&
+  text.startsWith(`${title} `)
+    ? text.slice(title.length + 1)
+    : text;
 /** What a card shows of what `sourcesOf` numbers. */
 export const previews = (
   from: WrittenFrom,
-  cited: number[],
+  { cited, open = [] }: Pick<Proof, "cited" | "open">,
   pins?: number
 ): Preview[] => {
   const sources = sourcesOf(from, pins);
   return [
-    ...sources.evidence.map(({ index, pin, text, title, about }) => ({
-      name: title ?? about ?? null,
-      kind: pin.kind,
-      excerpt: text,
-      index,
-    })),
+    ...sources.evidence.map((evidence) => {
+      const { index, pin, title, about } = evidence;
+      // An outsider's claim is never put to who decides as what the company says.
+      const says = fromOutside(pin)
+        ? []
+        : open.filter((item) => item.sources.includes(index));
+      return {
+        name: title ?? about ?? null,
+        kind: pin.kind,
+        excerpt: excerptOf(evidence),
+        index,
+        ...(says.length > 0 ? { open: says.map((item) => item.ask) } : {}),
+      };
+    }),
     ...sources.files.map(({ index, name, text }) => ({
       name,
       kind: "reference" as const,
@@ -402,17 +420,32 @@ const bodyRules: [(body: string) => boolean, string][] = [
 ];
 const isPlain = (text: string, max: number) =>
   teammateText(max, true).safeParse(text).success;
-/** What is still needed for the reply, as the card shows it; empty where nothing is. */
+/** Between what is still needed, in one line: the page reads it apart again (its open-questions.tsx). */
+const between = "; ";
+/** What is still needed for the reply, as the card shows it, each with what says something about it; empty where nothing is. */
 const openIn = ({ asks, noReplyReason }: Answer) =>
   noReplyReason === null
-    ? asks.filter(({ open }) => open).map((item) => cleanTeammateText(item.ask))
+    ? asks.flatMap(({ ask: asked, sources, open }) =>
+        open
+          ? [
+              {
+                ask: cleanTeammateText(asked).replaceAll(between, ", "),
+                sources,
+              },
+            ]
+          : []
+      )
     : [];
+const missingIn = (output: Answer) =>
+  openIn(output)
+    .map((item) => item.ask)
+    .join(between);
 const replyOrReason =
   "Write either a plain-text reply, or noReplyReason and no body";
 /** What the text of each field has to be, whatever the reply is about. */
 const textIssues = (output: Answer) => {
   const { body, noReplyReason } = output;
-  const open = openIn(output);
+  const missing = missingIn(output);
   return [
     ...(noReplyReason === null
       ? [
@@ -433,8 +466,8 @@ const textIssues = (output: Answer) => {
     {
       path: "asks",
       wrong:
-        open.includes("") ||
-        (open.length > 0 && !isPlain(open.join("; "), 4000)),
+        openIn(output).some((item) => item.ask === "") ||
+        (missing !== "" && !isPlain(missing, 4000)),
       message: "Say each open ask in a few plain words",
     },
   ].filter(({ wrong }) => wrong);
@@ -500,7 +533,7 @@ const answerTo = (
       const texts = {
         asks: [
           output.asks.map((item) => item.ask).join(" "),
-          openIn(output).join("; "),
+          missingIn(output),
         ],
         body: [body],
         noReplyReason: [output.noReplyReason ?? ""],
@@ -868,7 +901,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
       ? null
       : cleanTeammateText(output.noReplyReason);
   const replies = noReplyReason === null;
-  const missing = openIn(output).join("; ") || null;
+  const missing = missingIn(output) || null;
   const body = replies ? teammateText(20_000, true).parse(output.body) : "";
   const slots = replies
     ? usedSlots.flatMap((index) => offered.slice(index - 1, index))
@@ -915,6 +948,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     cited,
     noReplyReason,
     missing,
+    open: openIn(output),
     notes,
     pins,
     slots,
@@ -928,5 +962,5 @@ export const writeDraft = async (env: Env, work: Writing) => {
     }),
     ...given,
   };
-  return { proof, reasons, sources: previews(from, cited) };
+  return { proof, reasons, sources: previews(from, proof) };
 };
