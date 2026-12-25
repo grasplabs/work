@@ -15,13 +15,13 @@ import type { Session } from "../core.ts";
 import { codeOf, codeText } from "../error-words.ts";
 import { formatDay, formatList, formatPrice } from "../format.ts";
 import { layout, surface } from "../home/home-mail-styles.ts";
-import { firstFew } from "../home/home-mail-words.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { addedNumbers } from "./added-numbers.ts";
 import { askedFor, beforeOf, useAnew } from "./begun.ts";
 import { useCopied, useNoText } from "./draft-words.ts";
+import { useDoubts, useFactNotes } from "./fact-notes.ts";
 import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
 import { Going } from "./going.tsx";
 import { ofTeammate, useKept } from "./kept.ts";
@@ -207,42 +207,12 @@ const standsIn = (text: string, shown: string): boolean =>
         !/^(?:[\p{L}\p{N}]|[.,:]\d)/u.test(after)
     );
 
-/** What stands in the text that the company never gave the Soul: no more of what the person took out. */
-const useFactNotes = (
-  card: DraftCard,
-  name: string,
-  text: string
-): string[] => {
-  const { t } = useLingui();
+/** What to check in `text`: no more of what the person took out of the draft. */
+const notesIn = ({ notes, body }: DraftCard, text: string) =>
   // Only what stood in it as it was written can be seen to be gone.
-  const isGone = (shown: string) =>
-    standsIn(card.body ?? "", shown) && !standsIn(text, shown);
-  const shownFor = (why: DraftCard["notes"][number]["why"]) =>
-    card.notes.flatMap((note) =>
-      note.why === why && !isGone(note.shown) ? [note.shown] : []
-    );
-  const nowhere = shownFor("nowhere");
-  const outsider = shownFor("outsider");
-  const notes: string[] = [];
-  if (nowhere.length > 0) {
-    const items = firstFew(nowhere);
-    notes.push(
-      t`Not in anything ${name} was given: ${items}. Check it before you use it.`
-    );
-  }
-  if (outsider.length > 0) {
-    const items = firstFew(outsider);
-    notes.push(
-      t`Only someone outside your company says this: ${items}. Check it before you use it.`
-    );
-  }
-  for (const sentence of shownFor("done")) {
-    notes.push(
-      t`It says “${sentence}”. ${name} only writes, so make sure that really happened.`
-    );
-  }
-  return notes;
-};
+  notes.filter(
+    ({ shown }) => !standsIn(body ?? "", shown) || standsIn(text, shown)
+  );
 
 /** Whether what it still needs is asked, each with a place to answer: it can be written again with that. */
 const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
@@ -287,7 +257,8 @@ const useNotes = (card: DraftCard, name: string, text: string): string[] => {
   const { noReplyReason, reasons, failure, failureCode, lines } = card;
   const { timesUntil, slots } = card;
   const lacks = useLacks(card, name);
-  const factNotes = useFactNotes(card, name, text);
+  const factNotes = useFactNotes(notesIn(card, text), name);
+  const doubts = useDoubts();
   const priceNotes = usePriceNotes(card, name);
   const noText = useNoText(card);
   const notes: string[] = [];
@@ -314,7 +285,7 @@ const useNotes = (card: DraftCard, name: string, text: string): string[] => {
   }
   // Of a quote's prices, what is in doubt is said above.
   if (reasons.includes("conflict") && failure !== "prices") {
-    notes.push(t`Two sources disagree. Check which one is right.`);
+    notes.push(doubts.conflict);
   }
   if (reasons.includes("availability")) {
     notes.push(
@@ -322,9 +293,7 @@ const useNotes = (card: DraftCard, name: string, text: string): string[] => {
     );
   }
   if (reasons.includes("lookup")) {
-    notes.push(
-      t`This couldn’t be looked up in your apps. Check the facts yourself.`
-    );
+    notes.push(doubts.lookup);
   }
   // Asked for a day after that, there are no times in it.
   if (timesUntil !== null && slots.length === 0) {
