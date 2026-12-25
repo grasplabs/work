@@ -21,6 +21,7 @@ import {
   chatMessageOf,
   planNameOf,
   proposedOf,
+  replyOf,
   savedOf,
 } from "./chat-messages.ts";
 import type { CardStates, ShownBody, ShownBuilt } from "./chat-messages.ts";
@@ -338,6 +339,8 @@ export const answeredAtIn = async (
 export interface Typed {
   question: number;
   text: string;
+  /** The draft its answer made or changed, of a mail pasted in the chat; none where the person checks none. */
+  draftId?: string;
 }
 
 /**
@@ -461,6 +464,11 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
         folded.latest !== undefined && folded.latest !== ""
           ? `${folded.latest}\n${task}`
           : task;
+    }
+    const draftId = replyOf(message, true).reply?.draftId;
+    const question = folded.typed.at(-1);
+    if (question !== undefined && typeof draftId === "string") {
+      question.draftId = draftId;
     }
   }
   const run = runOf(message);

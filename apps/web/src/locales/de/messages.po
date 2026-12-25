@@ -1374,6 +1374,10 @@ msgstr "{more, plural, one {# weitere} other {# weitere}}"
 msgid "{more, plural, one {and # more} other {and # more}}"
 msgstr "{more, plural, one {und # weiteres} other {und # weitere}}"
 
+#: src/chat/reply-card.tsx
+msgid "{more, plural, one {Reading {names} and # more} other {Reading {names} and # more}}"
+msgstr "{more, plural, one {Liest {names} und # weiteres} other {Liest {names} und # weitere}}"
+
 #: src/workflows/run-result.tsx
 msgid "{more, plural, one {Show # more item} other {Show # more items}}"
 msgstr "{more, plural, one {# weiteres Element anzeigen} other {# weitere Elemente anzeigen}}"
@@ -1953,6 +1957,7 @@ msgstr "{owner} kann antworten"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} ergänzt die Zeiten"
 
+#: src/chat/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
 msgstr "{ownerName} prüft es danach."
@@ -3635,6 +3640,7 @@ msgid "Add someone"
 msgstr "Person hinzufügen"
 
 #: src/home/home-mail-body.tsx
+#: src/teammates/mailing.tsx
 msgid "Add someone to send it to first."
 msgstr "Fügen Sie zuerst jemanden hinzu, an den die Antwort geht."
 
@@ -10676,6 +10682,7 @@ msgstr "Geben Sie einen Namen mit höchstens 100 Zeichen in einer Zeile ein, mit
 
 #: src/chat/draft-people.tsx
 #: src/error-words.ts
+#: src/teammates/mailing.tsx
 msgid "Enter a valid email address."
 msgstr "Geben Sie eine gültige E-Mail-Adresse ein."
 
@@ -13649,10 +13656,17 @@ msgstr "Hallo {name}, hast du ein paar Minuten\n"
 msgid "Hi everyone,"
 msgstr "Hallo zusammen,"
 
-#: src/chat/chat-body.tsx
-#: src/teammates/creator.tsx
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. {does}"
+msgstr "Hallo, ich bin {name}. {does}"
+
+#: src/chat/soul-start.ts
 msgid "Hi, I’m {name}. What can I help you with?"
 msgstr "Hallo, ich bin {name}. Wobei kann ich dir helfen?"
+
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. What I do: {does}"
+msgstr "Hallo, ich bin {name}. Was ich mache: {does}"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
@@ -21693,6 +21707,10 @@ msgstr "{file} wird gelesen"
 msgid "Reading {name}"
 msgstr "Lese {name}"
 
+#: src/chat/reply-card.tsx
+msgid "Reading {names}"
+msgstr "Liest {names}"
+
 #: src/chat/thread.tsx
 msgid "Reading {path}"
 msgstr "{path} wird gelesen"
@@ -22538,6 +22556,7 @@ msgctxt "a sample answer in a test"
 msgid "Reply received"
 msgstr "Antwort eingegangen"
 
+#: src/chat/reply-draft.tsx
 #: src/teammates/on-its-way.tsx
 #: src/teammates/work.tsx
 msgid "Reply to {whom}"
@@ -25023,6 +25042,10 @@ msgstr "Weniger anzeigen"
 #: src/home/home-preferences-dialog.tsx
 msgid "Show me"
 msgstr "Anzeigen"
+
+#: src/chat/chat-body.tsx
+msgid "Show me what you’d write to my last three mails that are for you"
+msgstr "Zeig mir, was du auf meine letzten drei Mails schreiben würdest, die für dich sind"
 
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
@@ -30503,6 +30526,7 @@ msgstr "Bis"
 #: src/home/home-held-write-body.tsx
 #: src/home/home-mail-envelope.tsx
 #: src/teammates/composer.tsx
+#: src/teammates/send-lines.tsx
 #: src/workflows/step-inspector.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -32002,6 +32026,11 @@ msgstr "Auf E-Mail-Antworten warten"
 #: src/workflows/binding-purposes.ts
 msgid "Wait for something to happen"
 msgstr "Warten, bis etwas passiert"
+
+#: src/teammates/checking.tsx
+#: src/teammates/mailing.tsx
+msgid "Wait for the answer to your last message. It may change this reply."
+msgstr "Warten Sie auf die Antwort auf Ihre letzte Nachricht. Dieser Entwurf kann sich noch ändern."
 
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
@@ -34033,6 +34062,11 @@ msgstr "Schreibt einen Codeschritt"
 msgid "Writing it down"
 msgstr "Wird aufgeschrieben"
 
+#: src/chat/reply-card.tsx
+#: src/chat/thread.tsx
+msgid "Writing the reply"
+msgstr "Die Antwort wird geschrieben"
+
 #: src/teammates/draft-words.ts
 #: src/teammates/overview.tsx
 msgid "Writing…"
@@ -34063,6 +34097,10 @@ msgstr "In einem Dokument geschrieben"
 #: src/chat/thread.tsx
 msgid "Wrote {file}"
 msgstr "{file} geschrieben"
+
+#: src/chat/thread.tsx
+msgid "Wrote the reply"
+msgstr "Die Antwort geschrieben"
 
 #: src/activity/audit-words.ts
 msgid "Wrote what a workflow keeps between its runs"

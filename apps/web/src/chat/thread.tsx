@@ -126,6 +126,7 @@ import { OwnReaction, ReactionPicker, useReaction } from "./reactions.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
 import { readingStyles, speaking } from "./reading.stylex.ts";
 import { recoveredSteps } from "./recovered.ts";
+import { ReplyCard } from "./reply-card.tsx";
 import { RoutineLine } from "./routine-request.tsx";
 import { SavedMemoryLine } from "./saved-memory.tsx";
 import { SecretRequestCard } from "./secret-request-card.tsx";
@@ -465,6 +466,9 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
   /** What a call of a tool that names nothing of its own did. */
   const plainLineOf = (call: ChatToolCall, done: boolean): string => {
     switch (call.tool) {
+      case "teammateWrite": {
+        return done ? t`Wrote the reply` : t`Writing the reply`;
+      }
       case "editWorkflow": {
         return done ? t`Edited a workflow` : t`Editing a workflow`;
       }
@@ -622,6 +626,7 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   skillsRead: "read",
   teammateDesk: "read",
   teammateDraft: "read",
+  teammateWrite: "write",
   listRoutines: "read",
   answerBefore: "read",
   proposeRoutine: "write",
@@ -926,6 +931,8 @@ interface AnswerTurn {
    * its own: it is where the thread goes, as a question's row is.
    */
   again?: true;
+  /** It has a reply further up written again: that one's card stands here now, and nowhere else. */
+  rewrites?: true;
   /**
    * What waits for the person (`ChatThread`'s `forYou`), when this answer
    * is the thread's last: in the answer, a block of it like its words, at
@@ -1196,12 +1203,28 @@ const rowsOf = (
   // its first reply, so no result joins the answer before it.
   let answering: AnswerTurn | undefined;
   const keys = new Set<string>();
+  // A reply changed since stands under the answer that changed it, once.
+  const replied = new Map(
+    messages.flatMap((message) =>
+      message.role === "result" && typeof message.reply?.draftId === "string"
+        ? [[message.reply.draftId, message.id] as const]
+        : []
+    )
+  );
+  const moved = new Set<number>();
   for (const message of messages) {
     if (message.role === "user") {
       answering = undefined;
     }
     if (message.role === "result") {
-      answering?.results.push(message);
+      const { reply, ...result } = message;
+      const at = replied.get(reply?.draftId ?? "") ?? message.id;
+      answering?.results.push(at === message.id ? message : result);
+      if (at !== message.id) {
+        moved.add(at);
+      } else if (answering !== undefined && moved.has(at)) {
+        answering.rewrites = true;
+      }
     } else if (message.role === "unanswered") {
       addWithdrawn(rows, message);
     } else if (message.role === "user" && asksAgain(rows, message)) {
@@ -1223,6 +1246,25 @@ const rowsOf = (
   }
   return { rows, again };
 };
+
+/**
+ * The draft of the last reply a Soul wrote here, while something the person
+ * asked isn't answered yet: only that one can be changed from the chat, and
+ * until then nobody knows whether it will be.
+ */
+const askedOver = (
+  messages: readonly ChatMessage[],
+  running: boolean,
+  pending: PendingQuestion | undefined,
+  queued: readonly ChatQueued[]
+): string | undefined =>
+  running || pending !== undefined || queued.length > 0
+    ? messages
+        .flatMap((message) =>
+          message.role === "result" ? [message.reply?.draftId] : []
+        )
+        .findLast((draftId) => typeof draftId === "string")
+    : undefined;
 
 /**
  * `said`, the thread's rows, while Grasp works on the last question: its
@@ -1573,7 +1615,9 @@ interface AnswerContext extends StepContext {
   /** Whether the chat is with a Soul, known from its ID before the Soul is read. */
   withSoul: boolean;
   /** Hears what the Soul does now, for its own line (soul-line.tsx). */
-  onWorks: (words?: string) => void;
+  onWorks: (words?: string | null) => void;
+  /** Nothing was asked since: its Soul's line is free for the reply it has written. */
+  isNewest: boolean;
   /** Only pure thought rotates through placeholder words. */
   thinkingOnly: boolean;
   /** Nothing of the answer has come yet: what was asked is all there is to say. */
@@ -1609,6 +1653,8 @@ interface AnswerContext extends StepContext {
   waiting: string | undefined;
   /** The Soul waiting for the person's yes, by the message that proposed it. */
   soulWaiting: number | undefined;
+  /** The draft that what the person just asked may change (`askedOver`). */
+  replyAsked: string | undefined;
   /** What Build it made of each plan, by the call that proposed it. */
   built: ReadonlyMap<string, ChatBuilt>;
   /** What an App's plan cards do, in its chat; none elsewhere. */
@@ -1778,6 +1824,8 @@ const AnswerBody = ({
     <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
   );
   const { asking } = context;
+  // oxlint-disable-next-line react/hook-use-state -- as it was when it came: whether the person saw it begin
+  const [sawIt] = useState(turn.live);
   const asked = turn.live ? undefined : replies.at(-1)?.asked;
   let says = text === "" ? null : words;
   if (actions !== undefined && (says !== null || asked !== undefined)) {
@@ -1840,6 +1888,30 @@ const AnswerBody = ({
             : [
                 <MessageAfter key={callId}>
                   <RoutineLine answer={answer} />
+                </MessageAfter>,
+              ];
+        })
+      )}
+      {/* The reply it wrote to a mail pasted here, under its words: not before the last, or they push it down.
+          One written again left its place further up, so it is here at once: gone meanwhile, the page
+          jumped, and the draft and Send in sight were another mail's. */}
+      {stepped.flatMap((step) =>
+        step.tools.flatMap(({ callId }) => {
+          const reply = context.results.get(callId)?.reply;
+          return reply === undefined || (turn.live && turn.rewrites !== true)
+            ? []
+            : [
+                <MessageAfter key={callId}>
+                  <ReplyCard
+                    asked={reply.draftId === context.replyAsked}
+                    onWorks={
+                      sawIt && context.isNewest && turn.rewrites !== true
+                        ? context.onWorks
+                        : undefined
+                    }
+                    reply={reply}
+                    soul={context.soul}
+                  />
                 </MessageAfter>,
               ];
         })
@@ -3013,6 +3085,10 @@ const isWithSoul = (
   soul: ThreadSoul | undefined
 ): boolean => soulId !== undefined || soul !== undefined;
 
+/** What is said of `doing`. A mail pasted to a Soul is written on at once: nothing is read before. */
+const saidOf = (doing: WorkState | undefined, withSoul: boolean): WorkState =>
+  doing === undefined || (doing === "reading" && withSoul) ? "thinking" : doing;
+
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
   chatId,
@@ -3152,7 +3228,7 @@ export const ChatThread = ({
 }) => {
   const { t } = useLingui();
   /** What the Soul does now. */
-  const [works, setWorks] = useState<string>();
+  const [works, setWorks] = useState<string | null>();
   const workingLabelOf = useWorkingLabel();
   const said = useSaid(messages, running);
   const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
@@ -3174,7 +3250,7 @@ export const ChatThread = ({
       : answerThinking.byReply.get(replies[0].id);
   const liveThinking = liveRow && thinkingOf(liveRow);
   const fallback = workingLabelOf(
-    doing ?? "thinking",
+    saidOf(doing, isWithSoul(soulId, soul)),
     file,
     checking,
     modelWait
@@ -3193,6 +3269,7 @@ export const ChatThread = ({
   const waiting = pendingCard(messages, running)?.callId;
   const withSoul = isWithSoul(soulId, soul);
   const soulWaiting = pendingSoul(messages, running, readOnly);
+  const replyAsked = askedOver(messages, running, pending, queued);
   // What every answer is drawn from, and all that one at rest is. It goes to
   // the rows as it is: spread in `ownOf`, the React Compiler would make it
   // anew for each word, and with it every row.
@@ -3201,6 +3278,7 @@ export const ChatThread = ({
     soul,
     withSoul,
     onWorks: setWorks,
+    isNewest: false,
     sourceNames,
     recovered,
     held,
@@ -3212,6 +3290,7 @@ export const ChatThread = ({
     built,
     waiting,
     soulWaiting,
+    replyAsked,
     thinkingOnly: false,
     opening: false,
     workingLabel: "",
@@ -3225,6 +3304,7 @@ export const ChatThread = ({
     sources: undefined,
     asking: undefined,
   };
+  const isSettled = !running && pending === undefined;
   const ownOf = (turn: AnswerTurn): Partial<RowContext> | undefined => {
     const isLast = turn.id === lastAnswerRow?.id;
     if (!turn.live && !isLast && !holdsPlan(turn, appPlan)) {
@@ -3253,6 +3333,7 @@ export const ChatThread = ({
       appPlan,
       sources: isLast && !turn.live ? sources : undefined,
       asking: isLast ? asking : undefined,
+      isNewest: isLast && isSettled,
     };
   };
   const logId = useId();

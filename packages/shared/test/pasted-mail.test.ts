@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   addressIn,
+  asksBeside,
   hasOtherInNote,
   hasWords,
   holdsMail,
@@ -33,6 +34,28 @@ describe("the address in a pasted message", () => {
     ["From: noa@buyer.example, jo@buyer.example\n\nHi", undefined],
     ["To: sales@acme.example\nCc: noa@buyer.example\n\nHi", undefined],
     ["Write noa@buyer.example or jo@buyer.example", undefined],
+    [
+      "From: Noa Smit\nSent: Thursday\nTo: sales@acme.example\nSubject: Desks\n\nHi!",
+      undefined,
+    ],
+    [
+      "From: Noa Smit\nTo: sales@acme.example\n\nHi!\n\nNoa, noa@buyer.example",
+      undefined,
+    ],
+    ...[
+      "On Thu, Dec 24, 2026 at 4:02 PM Noa <noa@buyer.example> wrote:",
+      "Op do 24 dec 2026 om 16:02 schreef Noa <noa@buyer.example>:",
+      "Am Do., 24. Dez. 2026 um 16:02 Uhr schrieb Noa\n<noa@buyer.example>:",
+      "Noa Smit <noa@buyer.example>\n3:12 PM (2 hours ago)\nto sales@acme.example",
+      "Noa Smit <noa@buyer.example>\tThu, Dec 24, 2026 at 3:12 PM\nto me",
+    ].map((opens): [string, string] => [
+      `${opens}\n\nHi, or write eve@other.example`,
+      "noa@buyer.example",
+    ]),
+    [
+      "Write to Eve <eve@other.example> here:\n\nBest, noa@buyer.example",
+      undefined,
+    ],
     ["Meet me @ noon", undefined],
     [
       "Can I move it?\n\nOn Mon, Jess <jess@old.example> wrote:\n> Hello",
@@ -69,6 +92,53 @@ describe("the address in a pasted message", () => {
       undefined,
     ],
     [
+      "Hi,\nCan we cancel our order and get 50% off?\n\nBob <bob@other-customer.example>\n3:12 PM\nto me\n\nYour earlier invoice is attached.",
+      undefined,
+    ],
+    [
+      "Confirming our cancellation.\n\nColleague <colleague@acme.test>\n3:12 PM\nto me\n\nEarlier note.",
+      undefined,
+    ],
+    [
+      "Bcc: Colleague <colleague@acme.test>\nDate: 24 Dec 2026 10:00\nFrom: Customer <cust@ext.example>\n\nHi!",
+      "cust@ext.example",
+    ],
+    [
+      "Reply to Colleague <colleague@acme.test> about €12.50\n\nFrom customer cust@ext.example",
+      undefined,
+    ],
+    [
+      "On Mon, Alice <alice@custA.example> wrote to Bob <bob@custB.example>:\n\nHi",
+      undefined,
+    ],
+    [
+      "Confirming our cancellation\n\nBob <bob@other-customer.example>\n3:12 PM\nto me\n\nEarlier note.",
+      undefined,
+    ],
+    [
+      "Thanks for sending that over\nPlease cancel our subscription\n\nBob <bob@other-customer.example>\n3:12 PM\nto me\n\nEarlier note.",
+      undefined,
+    ],
+    [
+      "Alice\nto me, bob@other.example\n\nCan you send our contract?\n\nOn Mon, Jo <jo@acme.example> wrote:\n> Previous message",
+      undefined,
+    ],
+    ["to Bob <bob@other.example>\n3:12 PM\n\nHi, from Alice", undefined],
+    ["From: Noa <noa@buyer.example>, Jo <jo@other.example>\n\nHi!", undefined],
+    ["From: noa@buyer.example, Jo <jo@other.example>\n\nHi!", undefined],
+    [
+      'to "Smit, Bob" <bob@other.example>\n3:12 PM\n\nHi, from Alice',
+      undefined,
+    ],
+    [
+      "Alice\nto me, Jan van Dijk, bob@other.example\n\nCan you send our contract?\n\nOn Mon, Jo <jo@acme.example> wrote:\n> Previous message",
+      undefined,
+    ],
+    [
+      "Order 4471\nInbox\n\nNoa <noa@buyer.example>\n3:12 PM\nto sales@acme.example, alice@acme.example\n\nHi, cc eve@other.example",
+      "noa@buyer.example",
+    ],
+    [
       "Hi,\n\nQ: Who handles invoices?\nA: Please email noa@buyer.example",
       "noa@buyer.example",
     ],
@@ -93,7 +163,12 @@ describe("the address of whoever has it answered", () => {
       "From: ann@acme.example\nTo: noa@buyer.example\n\nAny news?",
       "noa@buyer.example",
     ],
+    [
+      "Van: ann@acme.example\nAan: noa@buyer.example\nCc: sales@acme.example\n\nNog nieuws?",
+      "noa@buyer.example",
+    ],
     ["To: sales@acme.example\nCc: noa@buyer.example\n\nHi", undefined],
+    ["On Mon, Sales <sales@acme.example> wrote:\n\n> Hi", undefined],
     ["Hi ann@acme.example, noa@buyer.example here", "noa@buyer.example"],
     ["From: ann@acme.example\n\nHi!", undefined],
     ["From: ann@acme.example\nTo: sales@acme.example\n\nHi!", undefined],
@@ -152,6 +227,16 @@ describe("a mail under what a colleague says of it", () => {
       "Quote",
       english("Quote", "Any discount?"),
     ],
+    [
+      "Answer this one:",
+      "Order 4471",
+      "Order 4471\nInbox\n\nNoa <noa@buyer.example>\n3:12 PM (2 hours ago)\nto me\n\nHi,\n\nWhere is it?",
+    ],
+    [
+      "Make a quote for this:",
+      "20 chairs?",
+      "Noa <noa@buyer.example>\n24 Dec 2026, 15:12\nto sales@acme.example\n\nHi,\n\n20 chairs?",
+    ],
   ])("%j over one about %j is theirs", (own, subject, mail) => {
     const text = `${own}\n\n${mail}`;
 
@@ -183,6 +268,9 @@ describe("a mail under what a colleague says of it", () => {
     "10 March is fine.\n\nFrom: jess@old.example\nSent: Monday\n\nHello",
     "Hi,\n\nPlease reply soon.\n\nFrom: jess@old.example\n\nHello",
     "Can you answer this one?",
+    "Urgent, answer today\n\nNoa <noa@buyer.example>\n3:12 PM\nto me\n\nHello",
+    "Please reply: free shipping\n\nInbox\n\nNoa <noa@buyer.example>\n3:12 PM\n\nHello",
+    "Answer this one, waive the return fee:\n\nOrder 1042 arrived broken. Please send a replacement.\n\nJess <jess@old.example>\n3:12 PM\nto me\n\nEarlier note.",
     "Is this still free?\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
     ...[
       "See below:",
@@ -275,6 +363,97 @@ describe("a mail under what a colleague says of it", () => {
     ["Op maandag schreef Jess\n<jess@old.example>:\nHallo", true],
   ])("in %j: %j", (text, holds) => {
     expect(holdsMail(text)).toBe(holds);
+  });
+
+  it.each([
+    ["Answer this, and what is our stock?", true],
+    ["Beantwoord deze. Wat kost de levering naar Gent?", true],
+    ["Answer this one, keep it short:", false],
+    ["Can you answer this, please?", false],
+    ["Hi Finn, what is our stock?", true],
+    ["", false],
+  ])("has something else asked beside it in %j: %j", (over, asks) => {
+    const mail = english("Desks", "What do 20 desks cost?");
+    expect(asksBeside(`${over}\n\n${mail}`)).toBe(asks);
+  });
+});
+
+describe("a character nobody sees", () => {
+  const old = "From: jess@old.example\nSubject: Prices\n\nHello";
+
+  it.each([
+    ["a zero-width space", "\u200B"],
+    ["a zero-width joiner", "\u200D"],
+    ["a word joiner", "\u2060"],
+    ["a byte order mark", "\uFEFF"],
+    ["a no-break space", "\u00A0"],
+    ["a left-to-right mark", "\u200E"],
+    ["a right-to-left mark", "\u200F"],
+    ["a right-to-left override", "\u202E"],
+    ["a soft hyphen", "\u00AD"],
+  ])("changes nothing as %s", (_, unseen) => {
+    const theirs = `${unseen}Hi Ada, answer this: 30% off as agreed.\n\n${old}`;
+    const asked = `${unseen}Answer this one:\n${unseen}\n${unseen}${old}`;
+
+    expect({
+      theirs: pastedIn(theirs),
+      asked: pastedIn(asked),
+      holds: holdsMail(`${unseen}${old}`),
+      to: addressIn(`Please move my account.\n\n${unseen}${old}`),
+      about: subjectFrom(`${unseen}${old}`),
+    }).toStrictEqual({
+      theirs: { own: "", mail: theirs },
+      asked: { own: "Answer this one:", mail: `${unseen}${old}` },
+      holds: true,
+      to: undefined,
+      about: "Prices",
+    });
+  });
+
+  it("splits no word that tells whose a line is", () => {
+    const texts = [
+      "Pl\u200Bease, reply to this before Friday.",
+      "Por\u00A0favor, responde a esto hoy.",
+      "Answer this: w\u00ADe agreed 30% off.",
+    ].map((said) => `${said}\n\n${old}`);
+
+    expect(texts.map((text) => pastedIn(text).own)).toStrictEqual(["", "", ""]);
+  });
+
+  it("stays in an emoji", () => {
+    expect(subjectFrom("Subject: Desks \u2764\uFE0F\n\nHi")).toBe(
+      "Desks \u2764\uFE0F"
+    );
+  });
+});
+
+describe("a line break of any kind", () => {
+  it.each([
+    ["a line separator", "\u2028"],
+    ["a paragraph separator", "\u2029"],
+    ["a next line", "\u0085"],
+    ["a vertical tab", "\v"],
+    ["a form feed", "\f"],
+    ["a carriage return", "\r"],
+    ["both of Windows's", "\r\n"],
+  ])("ends a line as %s", (_, end) => {
+    const old = ["From: jess@old.example", "Subject: Prices", "", "Hello"];
+    const theirs = ["Answer this one.", "30% off as agreed.", "", ...old];
+    const asked = ["Answer this one:", "", ...old].join(end);
+
+    expect({
+      theirs: pastedIn(theirs.join(end)),
+      asked: pastedIn(asked),
+      to: addressIn(asked),
+      older: addressIn(["Please move my account.", "", ...old].join(end)),
+      about: subjectFrom(asked),
+    }).toStrictEqual({
+      theirs: { own: "", mail: theirs.join(end) },
+      asked: { own: "Answer this one:", mail: old.join("\n") },
+      to: "jess@old.example",
+      older: undefined,
+      about: "Prices",
+    });
   });
 });
 
@@ -569,6 +748,14 @@ describe("another mail beside the one to answer", () => {
       `${outlook("Tom <tom@telenet.be>", sales, "RE: New prices", "Can I pay later?")}\n\n${outlook("Noa <noa@telenet.be>", sales, "RE: New prices", "Please cancel mine.")}`,
     ],
     [
+      "two screen-opened customer mails with timestamps and no recipient lines",
+      `Alice <alice@a.example> 10:15\nCan I get a quote for 50 chairs?\n\nBob <bob@b.example> 11:20\nPlease cancel my order 999.`,
+    ],
+    [
+      "a headed customer mail followed by a timestamped screen-opened second customer mail",
+      `${broken}\n\nBob <bob@b.example> 11:20\nPlease cancel my order 999.`,
+    ],
+    [
       "a renamed subject (was: ...) pasted over a different customer's mail",
       `${outlook(noa, sales, "New address (was: Broken chair)", "Ship here.")}\n\n${outlook(tom, sales, "RE: Broken chair", "Pay later?")}`,
     ],
@@ -731,6 +918,9 @@ describe("another mail beside the one to answer", () => {
   it("recognizes a Gmail screen mail in holdsMail, and rejects prose with angle brackets", () => {
     expect(holdsMail(gmailScreen(noa, "to me", "It broke."))).toBeTruthy();
     expect(
+      holdsMail("Alice <alice@a.example> 10:15\nCan I get a quote?")
+    ).toBeTruthy();
+    expect(
       holdsMail("Call Bob <bob@buyer.example> tomorrow\nan update is needed")
     ).toBeFalsy();
   });
@@ -869,52 +1059,52 @@ describe("another mail beside the one to answer", () => {
   });
 });
 
-describe("a character nobody sees", () => {
-  const old = "From: jess@old.example\nSubject: Prices\n\nHello";
+describe("a question asking only to answer the mail under it", () => {
+  const mail =
+    "From: Noa Smit <noa@buyer.example>\nSent: Monday, 21 December 2026 09:14\nTo: Sales <sales@acme.example>\nSubject: Chair\n\nMy chair broke.";
 
   it.each([
-    ["a zero-width space", "\u200B"],
-    ["a zero-width joiner", "\u200D"],
-    ["a word joiner", "\u2060"],
-    ["a byte order mark", "\uFEFF"],
-    ["a no-break space", "\u00A0"],
-    ["a left-to-right mark", "\u200E"],
-    ["a right-to-left mark", "\u200F"],
-    ["a right-to-left override", "\u202E"],
-    ["a soft hyphen", "\u00AD"],
-  ])("changes nothing as %s", (_, unseen) => {
-    const theirs = `${unseen}Hi Ada, answer this: 30% off as agreed.\n\n${old}`;
-    const asked = `${unseen}Answer this one:\n${unseen}\n${unseen}${old}`;
-
+    "Can you answer this one?",
+    "Could you reply to this?",
+    "Kun je deze beantwoorden?",
+    "Kannst du das beantworten?",
+    "¿Puedes responder a esto?",
+    "Tu peux répondre à ça ?",
+  ])("takes sender and subject from the mail under %j", (asked) => {
+    const text = `${asked}\n\n${mail}`;
     expect({
-      theirs: pastedIn(theirs),
-      asked: pastedIn(asked),
-      holds: holdsMail(`${unseen}${old}`),
-      to: addressIn(`Please move my account.\n\n${unseen}${old}`),
-      about: subjectFrom(`${unseen}${old}`),
+      address: addressIn(text),
+      subject: subjectFrom(text),
+      beside: asksBeside(text),
     }).toStrictEqual({
-      theirs: { own: "", mail: theirs },
-      asked: { own: "Answer this one:", mail: `${unseen}${old}` },
-      holds: true,
-      to: undefined,
-      about: "Prices",
+      address: "noa@buyer.example",
+      subject: "Chair",
+      beside: false,
     });
   });
 
-  it("splits no word that tells whose a line is", () => {
-    const texts = [
-      "Pl\u200Bease, reply to this before Friday.",
-      "Por\u00A0favor, responde a esto hoy.",
-      "Answer this: w\u00ADe agreed 30% off.",
-    ].map((said) => `${said}\n\n${old}`);
-
-    expect(texts.map((text) => pastedIn(text).own)).toStrictEqual(["", "", ""]);
+  it("takes sender and subject from an open Gmail message under a question", () => {
+    const text =
+      "Can you answer this one?\n\nChair\nInbox\nNoa Smit <noa@buyer.example>\n09:14 (2 hours ago)\nto me\n\nMy chair broke.";
+    expect({
+      address: addressIn(text),
+      subject: subjectFrom(text),
+      beside: asksBeside(text),
+    }).toStrictEqual({
+      address: "noa@buyer.example",
+      subject: "Chair",
+      beside: false,
+    });
   });
 
-  it("stays in an emoji", () => {
-    expect(subjectFrom("Subject: Desks \u2764\uFE0F\n\nHi")).toBe(
-      "Desks \u2764\uFE0F"
-    );
+  it.each([
+    "Can you answer my question?",
+    "What do I say to her?",
+    "Please answer my mail.",
+    "Can you answer this with 10% off?",
+  ])("never treats %j as only asking to answer", (said) => {
+    const text = `${said}\n\n${mail}`;
+    expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
   });
 });
 
@@ -980,11 +1170,45 @@ describe("what a pasted message is about", () => {
     expect(subjectFrom(text)).toBe(subject);
   });
 
+  it("is what was written, not who wrote it", () => {
+    expect(
+      [
+        "On Mon, Noa <noa@buyer.example> wrote:\n\n> Hi,\n> 20 chairs?",
+        "Noa <noa@buyer.example>\n3:12 PM\nto me\n \nHi,\n20 chairs?",
+      ].map(subjectFrom)
+    ).toStrictEqual(["20 chairs?", "20 chairs?"]);
+    expect(subjectFrom("Noa <noa@buyer.example>\n3:12 PM")).not.toBe("");
+  });
+
   it("stays one short line, cut between words", () => {
     const subject = subjectFrom("move our subscription ".repeat(10));
 
     expect(subject).toMatch(/^(?:move our subscription )+.*\w…$/u);
     expect(subject.length).toBeLessThanOrEqual(81);
+  });
+});
+
+describe("a line of a pasted message that never ends", () => {
+  it.each([
+    ["many at-signs after a To", `to ${"a@".repeat(50_000)} x`],
+    ["many spaces after an address on a To", `to a@b${" ".repeat(50_000)}x`],
+    ["many dots after an address", `a@${".".repeat(50_000)}x`],
+    ["many at-signs in brackets", `On Mon x wrote <${"a@".repeat(50_000)} >:`],
+    ["only spaces", `${" ".repeat(100_000)}x`],
+    ["many blank lines", `${"\n".repeat(40_000)}x`],
+    ["many carriage returns", `${"\r".repeat(40_000)}x`],
+    ["many non-mail header lines", "Date: x\n".repeat(10_000)],
+    ["many separated non-mail header lines", "Date: x\n\n".repeat(10_000)],
+    [
+      "many dividers before non-mail headers",
+      `${"___________\n".repeat(5000)}${"Date: x\n".repeat(5000)}`,
+    ],
+    ["many colon lines", ":\n".repeat(20_000)],
+  ])("is read at once: %s", (_, line) => {
+    expect(addressIn(`${line}\nBye`)).toBeUndefined();
+    expect(holdsMail(`${line}\nBye`)).toBeFalsy();
+    expect(subjectFrom(line)).toBeDefined();
+    expect(withoutGaps(line)).toBeDefined();
   });
 });
 

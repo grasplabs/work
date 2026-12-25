@@ -16,6 +16,7 @@ import {
   shownVisibly,
   chatPlanSchema,
   chatProposedPlanSchema,
+  chatReplySchema,
   chatToolPreviewChars,
   scriptDescription,
   webSourceSchema,
@@ -29,6 +30,7 @@ import type {
   ChatPartial,
   ChatPlanned,
   ChatReasoning,
+  ChatReply,
   ChatReplyEnd,
   ChatReplyUsage,
   ChatSoul,
@@ -58,6 +60,7 @@ import {
   rememberName,
   showStepsName,
   showThinkingName,
+  teammateWriteName,
   writeAppPlanName,
   writeDocumentName,
 } from "./agent-messages.ts";
@@ -192,6 +195,30 @@ const textOf = (
     }
   }
   return text;
+};
+
+const returnedReplySchema = z
+  .string()
+  .transform((text, context): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      context.addIssue({ code: "custom", message: "Not JSON" });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.object({ returned: chatReplySchema }));
+
+/** The reply a Soul wrote to a mail pasted in its chat (chat-teammate-tools.ts), for the draft's own card there. */
+export const replyOf = (
+  message: ToolResultMessage,
+  asking: boolean
+): { reply?: ChatReply } => {
+  if (!asking || message.toolName !== teammateWriteName || message.isError) {
+    return {};
+  }
+  const written = returnedReplySchema.safeParse(textOf(message.content));
+  return written.success ? { reply: written.data.returned } : {};
 };
 
 /**
@@ -597,6 +624,7 @@ export const chatMessageOf = (
       ...(connectorProposal === undefined ? {} : { connectorProposal }),
       ...routineOf(message),
       ...noteOf(message, asking),
+      ...replyOf(message, asking),
       ...stepsOf(message),
       ...webPagesOf(message),
     };

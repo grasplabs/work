@@ -67,21 +67,22 @@ export const targetOf = async (
 };
 /**
  * Whom a draft in `thread` goes to where its mail doesn't say: nobody yet, so
- * as anyone outside. `hash` is the thread's alone, so no two such drafts
- * count as one person's, nor one as erased.
+ * as anyone outside. The thread's own ID stands for the address's hash, so no
+ * two such drafts count as one person's, nor one as erased.
  */
-export const unaddressed = async (
-  env: Env,
-  thread: string,
-  policy: "off" | "review"
-) =>
+export const unaddressed = (thread: string, policy: "off" | "review") =>
   policy === "off"
     ? refuse("outside_off")
-    : { address: null, hash: await emailHashOf(env, thread), person: null };
+    : {
+        address: null,
+        hash: thread,
+        person: null,
+        audience: "former" as const,
+      };
 /** Whom a reply goes to, or a fact is about. */
 export type Target =
   | Awaited<ReturnType<typeof targetOf>>
-  | Awaited<ReturnType<typeof unaddressed>>;
+  | ReturnType<typeof unaddressed>;
 /** What an erasure of whom `target` is finds what goes to them by. */
 export const edgesTo = async (
   env: Env,

@@ -110,6 +110,7 @@ export const answerParts = (
           result?.connectorProposal !== undefined ||
           result?.routine !== undefined ||
           result?.note !== undefined ||
+          result?.reply !== undefined ||
           result?.thinking !== undefined
         );
       });
