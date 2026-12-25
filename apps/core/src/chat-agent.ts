@@ -1491,7 +1491,7 @@ const soulApis = ({ asked, reviews, routines }: TurnContext): AgentApi[] => [
   ...(reviews === undefined ? [] : [teammateApi(reviews)]),
   ...(routines === undefined || routines === "theirs" || asked === true
     ? []
-    : [teammateWriteApi(routines)]),
+    : [teammateWriteApi(routines, reviews !== undefined)]),
   ...(routines === undefined ? [] : [routinesApi(routines)]),
 ];
 

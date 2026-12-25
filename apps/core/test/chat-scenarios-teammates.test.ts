@@ -698,7 +698,7 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     ]);
   });
 
-  it("follows what stands over a mail without a head, but has its reviewer look at each figure there, as its writer may have said it", async () => {
+  it("follows what stands over a mail, but has its reviewer look at each figure there, as its writer may have said it", async () => {
     const ann = await member(idp);
     const finn = await finnOf(ann, {});
     const own = "Answer this one, 10% off is agreed:";
@@ -711,16 +711,11 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       return { told: asked.given()[0]?.context.instruction, notes };
     };
 
+    const looked = { told: own, notes: [{ why: "outsider", shown: "10%" }] };
     await expect(
       notesOver("Hi team,\n\nWhat do 20 desks cost?\n\nnoa@buyer.example")
-    ).resolves.toStrictEqual({
-      told: own,
-      notes: [{ why: "outsider", shown: "10%" }],
-    });
-    await expect(notesOver(pasted)).resolves.toStrictEqual({
-      told: own,
-      notes: [],
-    });
+    ).resolves.toStrictEqual(looked);
+    await expect(notesOver(pasted)).resolves.toStrictEqual(looked);
   });
 
   it("is its owner's to check when a colleague pastes it, whose own line is no order to it", async () => {
@@ -749,6 +744,34 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       given: [{ context: {}, data: { request: text } }],
     });
     expect(given()[0]?.context.instruction).toBeUndefined();
+  });
+
+  it("leaves what a colleague only says in their chat there, however the model takes it, and answers the mail they paste", async () => {
+    const [ann, ben] = [await member(idp), await member(idp)];
+    const finn = await finnOf(ann, {});
+    const said =
+      "Between us, I am thinking of leaving the company because of Ann";
+    const now = await hasAnswered(ben, finn, [said]);
+    const before = await hasAnswered(ben, finn, [said, "What do you think?"], {
+      input: { earlier: true },
+    });
+    const teammateId = teammateIdSchema.parse(finn.about.id);
+    const { generation } = await ann.api.teammates.get({ teammateId });
+    const waits = async () => {
+      const { items } = await ann.api.teammates.threads({
+        teammateId,
+        generation,
+      });
+      return items.length;
+    };
+
+    expect([now.isError, before.isError, await waits()]).toStrictEqual([
+      true,
+      true,
+      0,
+    ]);
+    const mail = await hasAnswered(ben, finn, [pasted]);
+    expect([mail.isError, await waits()]).toStrictEqual([false, 1]);
   });
 
   it("makes one draft however often it is asked for in the same words", async () => {

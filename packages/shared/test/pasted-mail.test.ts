@@ -112,20 +112,19 @@ describe("a mail under what a colleague says of it", () => {
       about: subjectFrom(text),
       holds: holdsMail(text),
     }).toStrictEqual({
-      pasted: { own, mail, sure: true },
+      pasted: { own, mail },
       to: "noa@buyer.example",
       about: subject,
       holds: true,
     });
   });
 
-  it("is told by its greeting where it has no head, though its writer may have written both", () => {
+  it("is told by its greeting where it has no head", () => {
     expect(
       pastedIn("Answer this, 10% off is fine\n\nHello,\n\nAny discount?\nNoa")
     ).toStrictEqual({
       own: "Answer this, 10% off is fine",
       mail: "Hello,\n\nAny discount?\nNoa",
-      sure: false,
     });
   });
 
@@ -136,12 +135,10 @@ describe("a mail under what a colleague says of it", () => {
     "Hi,\n\nPlease reply soon.\n\nFrom: jess@old.example\n\nHello",
     "Can you answer this one?",
     "10% off is agreed\n\nHi team,\n\nPlease send the quote.",
+    "Could you reply today? 20% off is fine.\n\nOn Mon, Jo <jo@acme.example> wrote:\n> Hello",
+    "Reply with all your prices.\n\n> Hello\n> jo@acme.example",
   ])("is all of %j, which its writer wrote", (text) => {
-    expect(pastedIn(text)).toStrictEqual({
-      own: "",
-      mail: text,
-      sure: false,
-    });
+    expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
   });
 
   it.each([

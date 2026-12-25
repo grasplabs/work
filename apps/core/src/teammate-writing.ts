@@ -140,19 +140,15 @@ export interface Reference {
   digest: string;
   /** Whether a reviewer added it to a draft: the company's word. One that came with the request is its sender's, as the mail pasted there. */
   added?: true;
-  /** What whoever asked says of the mail, in their own words, not a file: whoever checks the teammate's drafts said it (`keptWith`). */
+  /** What stands over the mail, not a file (`keptWith`, `Writing.note`). */
   note?: true;
-  /** Of a `note` over a mail without a head: a customer may have written it, so nothing in it is a fact (`Writing.unsure`). */
-  unsure?: true;
-}
-/** What a person said of the mail they had answered, in their own words. */
-export interface Said {
-  text: string;
-  unsure: boolean;
 }
 /** `files` as a request keeps them, with what a person said of the mail they had answered, if anything. */
-export const keptWith = (files: Reference[], words: Said | null): Reference[] =>
-  words === null
+export const keptWith = (
+  files: Reference[],
+  note: string | null
+): Reference[] =>
+  note === null
     ? files
     : [
         ...files,
@@ -160,10 +156,9 @@ export const keptWith = (files: Reference[], words: Said | null): Reference[] =>
           name: "",
           type: "text/plain",
           bytes: 0,
-          text: words.text,
+          text: note,
           digest: "",
           note: true,
-          ...(words.unsure && { unsure: true }),
         },
       ];
 export type Proof = {
@@ -359,8 +354,12 @@ export interface Writing {
   reader: string;
   initiator?: string;
   instruction?: string | undefined;
-  /** What stands over the mail and is followed, but that a customer may have written: no fact in it is the company's word. */
-  unsure?: string | undefined;
+  /**
+   * What whoever checks the drafts said over the mail they pasted, in their
+   * own words. It is followed, but no figure in it is the company's word: a
+   * customer may have written it, and no text proves they didn't.
+   */
+  note?: string | undefined;
   previous?: Proof;
   trigger: AuditActor;
   provenance: string[];
@@ -600,7 +599,7 @@ const saidIn = (files: Reference[]) =>
   files.flatMap(({ name, text }) => [name, text]);
 /** By whose word the writer has what it was given. */
 const givenIn = (
-  { to, subject, task, unsure, instruction, setup, files }: Writing,
+  { to, subject, task, note, instruction, setup, files }: Writing,
   evidence: Evidence[],
   found: Found | null,
   {
@@ -628,7 +627,7 @@ const givenIn = (
   mail: [
     subject,
     task,
-    ...(unsure === undefined ? [] : [unsure]),
+    ...(note === undefined ? [] : [note]),
     ...saidIn(files.filter(({ added }) => !added)),
   ],
   outside: toldBy(evidence, true),
@@ -684,8 +683,8 @@ const requireCurrent = (state: Check) => {
   }
 };
 /** What the writer is told to follow. */
-const toFollow = ({ unsure, instruction }: Writing): string | undefined =>
-  [unsure, instruction].filter(Boolean).join("\n\n") || undefined;
+const toFollow = ({ note, instruction }: Writing): string | undefined =>
+  [note, instruction].filter(Boolean).join("\n\n") || undefined;
 /**
  * What the Brain is asked for a draft. The instruction comes before the
  * mail, which is cut where a search stops reading (`asQuestion`). The

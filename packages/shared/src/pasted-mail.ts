@@ -84,20 +84,22 @@ const headIn = (lines: readonly string[]): string[] => {
   return end === -1 ? under : under.slice(0, end);
 };
 
+/** Whether what stands under `lines[at]` is what the words above it answer: nobody pastes a mail to answer as a quote. */
+const answered = (lines: readonly string[], at: number): boolean =>
+  isQuoted(lines[at] ?? "") || introduces(lines, at);
+
 /**
  * A mail as a colleague pasted it, `mail`, and `own`, what they say to
  * whoever answers it in a line or so above. Only where the mail clearly
- * begins, with a head, a line that introduces it or a greeting after an empty
- * line, and the words above ask for an answer to it: what a customer wrote
- * over an older mail is theirs, and taken for a colleague's it would be
- * followed, and the reply go to whoever wrote before. Else all of it is the
- * mail. `sure` where the mail has its own head: without one a customer may
- * have written the words above too, so nothing in them is a fact.
+ * begins, with a head or a greeting after an empty line, and the words above
+ * ask for an answer to it: what a customer wrote over an older mail
+ * ("Could you reply? 20% off is fine." over "Jo wrote:") is theirs, and taken
+ * for a colleague's it would be followed, and the reply go to whoever wrote
+ * before. Else all of it is the mail. Nothing in `own` is a fact, though: over
+ * a head, too, a customer may have written it.
  */
-export const pastedIn = (
-  text: string
-): { own: string; mail: string; sure: boolean } => {
-  const whole = { own: "", mail: text, sure: false };
+export const pastedIn = (text: string): { own: string; mail: string } => {
+  const whole = { own: "", mail: text };
   const lines = text.split(/\r?\n/u);
   const first = lines.findIndex((line) => line.trim() !== "");
   const at = lines.findIndex(
@@ -106,7 +108,12 @@ export const pastedIn = (
       (begins(lines, each) ||
         (lines[each - 1]?.trim() === "" && greeting.test(line)))
   );
-  if (at === -1 || begins(lines, first) || greeting.test(lines[first] ?? "")) {
+  if (
+    at === -1 ||
+    answered(lines, at) ||
+    begins(lines, first) ||
+    greeting.test(lines[first] ?? "")
+  ) {
     return whole;
   }
   const said = lines.slice(first, at).filter((line) => line.trim() !== "");
@@ -115,11 +122,7 @@ export const pastedIn = (
     !own.includes("@") &&
     !ofTheirOwn.test(own) &&
     asksAnswer.test(own)
-    ? {
-        own,
-        mail: lines.slice(at).join("\n"),
-        sure: headIn(lines.slice(at)).length > 0,
-      }
+    ? { own, mail: lines.slice(at).join("\n") }
     : whole;
 };
 

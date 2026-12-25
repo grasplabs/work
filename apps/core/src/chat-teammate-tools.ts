@@ -309,8 +309,9 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
 //   address. Core reads the one the mail gives of itself, and leaves it open
 //   where it can't tell. Nothing is sent from here: a person checks it.
 // - A customer's words pass for a colleague's: only what stands clearly over
-//   the mail and asks for an answer to it is theirs (`pastedIn`), and counts
-//   as an instruction only from who checks the teammate's drafts.
+//   the mail and asks for an answer to it is theirs (`pastedIn`). It steers
+//   the reply only where its person checks the teammate's drafts, and no
+//   figure in it is the company's word (`Writing.note`).
 // - Somebody has work done they may not: the teammate's own object asks the
 //   rights of its page again (`Teammate.assign`).
 
@@ -323,28 +324,31 @@ const isLong = (text: string): boolean =>
  * The mail to answer, of what the person `typed` in the chat, and what they
  * say of it: the last message, or, `earlier`, the last before it that holds
  * one, of which the last then speaks. None where there is no such message.
+ * Words that hold no mail are a request only from who `checks` the drafts:
+ * anyone else's would leave their own chat for its owner's desk because a
+ * model took them for one.
  */
 const mailIn = (
   typed: readonly string[],
-  earlier: boolean
+  earlier: boolean,
+  checks: boolean
 ): ReturnType<typeof pastedIn> | null => {
   const last = typed.at(-1) ?? "";
   if (!earlier) {
-    return holdsMail(last) || isLong(last) || addressIn(last) !== undefined
+    return holdsMail(last) ||
+      (checks && (isLong(last) || addressIn(last) !== undefined))
       ? pastedIn(last)
       : null;
   }
   const before = typed.slice(0, -1);
-  const found = before.findLast(holdsMail) ?? before.findLast(isLong);
+  const found =
+    before.findLast(holdsMail) ??
+    (checks ? before.findLast(isLong) : undefined);
   if (found === undefined) {
     return null;
   }
-  const { own, mail, sure } = pastedIn(found);
-  return {
-    own: [own, last].filter(Boolean).join("\n"),
-    mail,
-    sure: sure || own === "",
-  };
+  const { own, mail } = pastedIn(found);
+  return { own: [own, last].filter(Boolean).join("\n"), mail };
 };
 
 /** Every address of `person`: a reply goes to one only where its mail names nobody else. */
@@ -396,8 +400,11 @@ interface Written {
   existing: boolean;
 }
 
-/** The tool that has teammate `teammateId`, the one the chat is with, answer a mail. */
-export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
+/** The tool that has teammate `teammateId`, the one the chat is with, answer a mail; whether its person `checks` what it writes. */
+export const teammateWriteApi = (
+  teammateId: Key["teammateId"],
+  checks: boolean
+): AgentApi => ({
   name: "teammateWork",
   summary: "Has you answer a mail the person pasted, as a draft to check.",
   capabilities: [
@@ -445,7 +452,7 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
         { earlier = false, fileIds = [], times = false }
       ) => {
         const typed = await chatSession(env, scope).typed(scope.personId);
-        const found = mailIn(typed, earlier);
+        const found = mailIn(typed, earlier, checks);
         if (found === null || !hasWords(found.mail)) {
           throw new Error(
             "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it."
@@ -485,11 +492,7 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
                 key: crypto.randomUUID(),
               },
               undefined,
-              {
-                own,
-                sure: found.sure,
-                files: await filesOf(env, scope, fileIds),
-              }
+              { own, files: await filesOf(env, scope, fileIds) }
             );
             return { draftId, subject, to, existing };
           },
