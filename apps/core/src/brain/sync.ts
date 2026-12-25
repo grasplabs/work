@@ -1954,12 +1954,12 @@ const placeOf = (row: {
 
 /**
  * Where each connection's declared syncs stand at connect, by
- * `${connection}\n${feed}`: each place core keeps (`declared`), and each place connect reads that core keeps no row of
- * yet, as before a first page applied (a library deleted before it was
- * ever read), with its connection's provider. A place core dropped counts
- * no more, whatever connect still reads there. A place core keeps that
- * connect doesn't read is `not_read`; every place core keeps is
- * `unreachable` when connect didn't answer (`states` undefined).
+ * `${connection}\n${feed}`: each place core keeps (`declared`), and each place
+ * connect reads that core keeps no row of yet, as before a first page applied
+ * (a library deleted before it was ever read), with its connection's provider.
+ * A place core dropped counts no more, whatever connect still reads there. A
+ * place core keeps that connect doesn't read is `not_read`; every place core
+ * keeps is `unreachable` when connect didn't answer (`states` undefined).
  */
 const declaredAtConnect = (
   declared: readonly {
@@ -3192,22 +3192,20 @@ const placeNamed = (page: BrainPage): SQL =>
     WHERE ${brainSyncPicks.connectionId} = ${page.connectionId} AND ${brainSyncPicks.feed} = ${page.feed} AND ${brainSyncPicks.personId} IS ${page.owner} AND picked.value = ${page.place})`;
 
 /**
- * Adds the row of `page`'s source, as whose
- * connect says its connection is (`connectionAccess`), never as the page
- * says: refused where the page names another owner than the connection's,
- * or one on a shared connection. On a shared connection, only at a place
- * (a page of the whole connection is refused), where that place is among
- * the picks core hid by last (`placeNamed`), never for a sync of `listed`
- * places, no
- * disconnect closed it and it has an audience: a page read before an
- * un-pick never brings the place back. On a person's own, as theirs,
- * where no disconnect closed it and their erasure hasn't begun: for the
- * whole connection (place `''`), or, for a sync of `listed` places, only
- * at a place connect's last whole listing named (`placeNamed`), which a
- * page can never add; a page of either at the other is refused, and with
- * the tenant and own account connect listed it with this run, if it did
- * as theirs (`refreshPersonal`, which keeps them since). One there
- * already, a dropped one too, stays as it is.
+ * Adds the row of `page`'s source, as whose connect says its connection is
+ * (`connectionAccess`), never as the page says: refused where the page names
+ * another owner than the connection's, or one on a shared connection. On a
+ * shared connection, only at a place (a page of the whole connection is
+ * refused), where that place is among the picks core hid by last
+ * (`placeNamed`), never for a sync of `listed` places, no disconnect closed
+ * it and it has an audience: a page read before an un-pick never brings the
+ * place back. On a person's own, as theirs, where no disconnect closed it and
+ * their erasure hasn't begun: for the whole connection (place `''`), or, for
+ * a sync of `listed` places, only at a place connect's last whole listing
+ * named (`placeNamed`), which a page can never add; a page of either at the
+ * other is refused, and with the tenant and own account connect listed it
+ * with this run, if it did as theirs (`refreshPersonal`, which keeps them
+ * since). One there already, a dropped one too, stays as it is.
  */
 const addBrainSource = async (
   env: Env,

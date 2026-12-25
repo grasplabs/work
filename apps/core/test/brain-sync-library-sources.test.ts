@@ -143,7 +143,10 @@ const feedNow = async (
   await sharePointHolds(library.subject, world);
 };
 
-/** `library` read, then read again by connect from nothing, its feed `pages` from now on. */
+/**
+ * `library` read, then read again by connect from nothing, its feed `pages`
+ * from now on.
+ */
 const readAgain = async (
   library: PickedLibrary,
   pages: Record<string, LibraryFeedPage>
