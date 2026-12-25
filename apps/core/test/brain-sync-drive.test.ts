@@ -38,7 +38,7 @@ import { mockIdpWith } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { googlePerson, signedIn, signedInApi } from "./sign-in.ts";
-import { connectDb, testBinding } from "./test-env.ts";
+import { connectDb } from "./test-env.ts";
 
 mockIdpWith(idp);
 
@@ -204,18 +204,6 @@ const confirmedAs = async (
     )
     .bind(address, Date.now(), connectionId)
     .run();
-};
-
-/** Runs core's migration that moves a person's own Google Drive onto connect's sync, as the tests applied it. */
-const cutOver = async (): Promise<void> => {
-  const migrations = z
-    .array(z.object({ name: z.string(), queries: z.array(z.string()) }))
-    .parse(testBinding("CORE_MIGRATIONS"));
-  const moving =
-    migrations.find(({ name }) => name.endsWith("_google_drive_cut_over.sql"))
-      ?.queries ?? [];
-  expect(moving.length).toBeGreaterThan(0);
-  await env.DB.batch(moving.map((query) => env.DB.prepare(query)));
 };
 
 describe("a person's own Google Drive in the Brain", () => {
@@ -1793,7 +1781,7 @@ describe("a person's own Google Drive in the Brain", () => {
   );
 
   it(
-    "moves the native sync's rows of a person's own Drive onto connect's under their keys and stores, holds each at the version the native sync read and reads again only one changed since, and its first complete listing takes out what the Drive lost meanwhile, leaving OneDrive's native rows as they were",
+    "keeps a person's own Drive under its keys and stores when connect reads it again from nothing, reads again only a file changed since, and that listing takes out what the Drive lost meanwhile",
     setUpTime,
     async () => {
       const [owner, colleague] = await Promise.all([
@@ -1824,85 +1812,18 @@ describe("a person's own Google Drive in the Brain", () => {
       await syncDrives();
       const kept = await itemsOf(connectionId);
 
-      // As the native sync kept them before the cut-over: the account's own
-      // place, a kind, a cursor, a relist's catch-up and counters, each
-      // file at Drive's own version; no page of connect's applied, and
-      // connect holding no source of the declared sync. Beside them a
-      // OneDrive's native row and item, at the same feed and place.
-      const oneDrive = `onedrive-${connectionId}`;
-      const { results: columns } = await env.DB.prepare(
-        "SELECT name FROM pragma_table_info('brain_sync_sources')"
-      ).all();
-      const names = columns.map((row) => String(row.name));
-      const asOneDrive: Record<string, string> = {
-        connection_id: "?1",
-        provider: "'microsoft'",
-      };
-      await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE brain_sync_sources SET place = 'own', kind = 'file', cursor = 'drive-cursor-1', provider = 'google', listing_open = 0, due_at = 0, relist_at = 0, added = 3, changed = 0, removed = 0, throttled = 1 WHERE connection_id = ? AND feed = 'drive'"
-        ).bind(connectionId),
-        env.DB.prepare(
-          "UPDATE brain_sync_items SET place = 'own', marker = ? WHERE connection_id = ? AND feed = 'drive'"
-        ).bind(await sha256Hex("1"), connectionId),
-        env.DB.prepare(
-          "DELETE FROM brain_sync_sequences WHERE connection_id = ? AND feed = 'drive'"
-        ).bind(connectionId),
-        env.DB.prepare(
-          "INSERT INTO brain_sync_catch_ups (connection_id, feed, place, item_id) VALUES (?, 'drive', 'own', 'old')"
-        ).bind(connectionId),
-        env.DB.prepare(
-          `INSERT INTO brain_sync_sources (${names.join(", ")}) SELECT ${names.map((name) => asOneDrive[name] ?? name).join(", ")} FROM brain_sync_sources WHERE connection_id = ?2 AND feed = 'drive'`
-        ).bind(oneDrive, connectionId),
-        env.DB.prepare(
-          "INSERT INTO brain_sync_items (connection_id, feed, item_id, place, key, generation, store, listing) VALUES (?, 'drive', 'report', 'own', ?, 1, 'own', 1)"
-        ).bind(oneDrive, `${oneDrive}/1/report`),
-      ]);
-      const oneDriveOf = async () => {
-        const [sources, items] = await env.DB.batch([
-          env.DB.prepare(
-            "SELECT place, kind, cursor, provider, added, throttled FROM brain_sync_sources WHERE connection_id = ?"
-          ).bind(oneDrive),
-          env.DB.prepare(
-            "SELECT item_id AS itemId, place, key FROM brain_sync_items WHERE connection_id = ?"
-          ).bind(oneDrive),
-        ]);
-        return { sources: sources?.results, items: items?.results };
-      };
-      const oneDriveBefore = await oneDriveOf();
       await env.CONNECT.syncBrainSources({
         connections: [],
         syncs: [],
         dropped: [],
       });
-      // The old file deleted from the Drive after the native sync last
-      // read it, and the owner's own one edited.
+      // The old file deleted from the Drive after it was last read, and the owner's own one edited.
       await driveHolds(subject, {
         start: "61",
         owned: [files.kept, { ...files.mine, version: "2" }],
         changes: { "61": { changes: [], newStartPageToken: "61" } },
         contents,
       });
-      await cutOver();
-      const [moved, catchUps] = await env.DB.batch([
-        env.DB.prepare(
-          "SELECT place, kind, cursor, due_at AS dueAt, relist_at AS relistAt, added, changed, removed, throttled, listing_open AS listingOpen FROM brain_sync_sources WHERE connection_id = ? AND feed = 'drive'"
-        ).bind(connectionId),
-        env.DB.prepare(
-          "SELECT count(*) AS count FROM brain_sync_catch_ups WHERE connection_id = ?"
-        ).bind(connectionId),
-      ]);
-      const movedItems = await itemsOf(connectionId);
-      const oneDriveAfter = await oneDriveOf();
-      // Out of the way of every other test's runs.
-      await env.DB.batch([
-        env.DB.prepare(
-          "DELETE FROM brain_sync_sources WHERE connection_id = ?"
-        ).bind(oneDrive),
-        env.DB.prepare(
-          "DELETE FROM brain_sync_items WHERE connection_id = ?"
-        ).bind(oneDrive),
-      ]);
       const readsBefore = await driveContentReads(subject);
       // The old file's next key, under which it is never added again.
       const oldKey = `${connectionId}/2/${await sha256Hex(JSON.stringify(["drive", "old"]))}`;
@@ -1920,33 +1841,12 @@ describe("a person's own Google Drive in the Brain", () => {
       });
 
       expect({
-        moved: moved?.results,
-        catchUps: catchUps?.results,
-        movedItems,
-        oneDrive: oneDriveAfter,
         items: await itemsOf(connectionId),
         contentReads: (await driveContentReads(subject)) - readsBefore,
         markers: markersAfter,
         owner: await seen(owner.userId),
         colleague: await seen(colleague.userId),
       }).toStrictEqual({
-        moved: [
-          {
-            place: "",
-            kind: null,
-            cursor: null,
-            dueAt: 8_640_000_000_000_000,
-            relistAt: 8_640_000_000_000_000,
-            added: 0,
-            changed: 0,
-            removed: 0,
-            throttled: 0,
-            listingOpen: 0,
-          },
-        ],
-        catchUps: [{ count: 0 }],
-        movedItems: kept,
-        oneDrive: oneDriveBefore,
         // The kept files under their keys, in their stores; the old one
         // out of the Brain.
         items: kept.map((row) =>
@@ -1959,7 +1859,7 @@ describe("a person's own Google Drive in the Brain", () => {
               }
             : row
         ),
-        // Only the file edited since the native sync read it.
+        // Only the file edited since it was last read.
         contentReads: 1,
         markers: [
           { itemId: "kept", marker: await sha256Hex("1") },

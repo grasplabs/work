@@ -1726,9 +1726,8 @@ export const sdkResourceBindings = sqliteTable(
 
 /**
  * The store each sealed App release reads and writes, which only the host
- * chose as it sealed the release (app-releases.ts), by the definition it
- * binds (`store_version`, `business_store_versions.version`; null for a
- * release sealed before definitions were numbered). Routing, not a grant:
+ * chose as it sealed the release (app-releases.ts), with the hash of the
+ * schema it binds. Routing, not a grant:
  * whoever calls is authorized on every call. Also how a store finds the
  * releases that still rely on it: it can't be deleted while one does
  * (data-stores.ts), and retention deletes a release's row here with it.
@@ -1739,7 +1738,6 @@ export const appReleaseStores = sqliteTable(
     appId: text("app_id").notNull(),
     version: integer().notNull(),
     storeId: text("store_id").notNull(),
-    storeVersion: integer("store_version"),
     schemaHash: text("schema_hash").notNull(),
     manifestHash: text("manifest_hash").notNull(),
   },
@@ -2600,14 +2598,6 @@ export const dependencyRequests = sqliteTable(
     }).notNull(),
     requestedBy: text("requested_by").notNull(),
     /**
-     * Written as null and read by nothing: the chats that asked are
-     * `requested_in`'s. A migration of its own drops it once #3973's
-     * migration of this database has merged.
-     */
-    requestedVia: text("requested_via", {
-      mode: "json",
-    }).$type<AgentProposer>(),
-    /**
      * Every chat whose agent asked for it, the first included: each shows
      * its card and is told the decision. Null while no agent has asked.
      */
@@ -2686,17 +2676,6 @@ export const onboardingGate = sqliteTable("onboarding_gate", {
   threshold: integer().notNull(),
   /** When Grasp's go last opened it. */
   openedAt: timestamp("opened_at"),
-  // `staff_ended_at`, when an admin ended the staff window that is gone
-  // (staff-access.ts), is still in the table but no longer declared here,
-  // so no statement of this release names it (Drizzle's select and insert
-  // name every declared column): the release before reads it during the
-  // rollout. Follow-up: drop onboarding_gate.staff_ended_at and
-  // clients.staff_window once every organisation runs the
-  // staff-access-switch release, in a hand-written migration: the
-  // snapshots already lack both, so `db:generate` won't produce the drop.
-  // Until then, no migration may rebuild this table (or `clients`): a
-  // generated rebuild copies only the declared columns and would drop the
-  // column silently, under the release that still reads it.
 });
 
 /**
@@ -2740,21 +2719,6 @@ export const hiddenConnectors = sqliteTable(
  */
 export const toolClassSettings = sqliteTable("tool_class_settings", {
   toolClass: text("tool_class").primaryKey(),
-  who: text({ enum: ["nobody", "everyone", "teams"] }).notNull(),
-  teams: text().notNull().default("[]"),
-  changedBy: text("changed_by").notNull(),
-  changedAt: timestamp("changed_at").notNull(),
-});
-
-/**
- * The company apps an admin pointed Stephen at (app-pointers.ts), by their
- * connection in connect: the resources his reads there may name, as a
- * JSON array (none is the whole app), and for whom it is on now (`who`,
- * then the team IDs in `teams` as a JSON array).
- */
-export const appPointers = sqliteTable("app_pointers", {
-  connectionId: text("connection_id").primaryKey(),
-  resources: text().notNull().default("[]"),
   who: text({ enum: ["nobody", "everyone", "teams"] }).notNull(),
   teams: text().notNull().default("[]"),
   changedBy: text("changed_by").notNull(),
@@ -2926,9 +2890,6 @@ export const connectionBrainErasures = sqliteTable(
  * listing closes it and sweeps older items. The sequence and source ID
  * live in brainSyncSequences. Core tracks the last delivered listing
  * for staff health (relistAt, relisting and relistSince).
- *
- * The older cursor, scheduling and catch-up fields are still part of
- * the stored schema. SDK sources have no kind and are never polled by Core.
  */
 export const brainSyncSources = sqliteTable(
   "brain_sync_sources",
@@ -2940,10 +2901,8 @@ export const brainSyncSources = sqliteTable(
     provider: text().notNull(),
     tenant: text(),
     account: text(),
-    cursor: text(),
     listing: integer().notNull(),
     listingOpen: integer("listing_open", { mode: "boolean" }).notNull(),
-    dueAt: timestamp("due_at").notNull(),
     leaseId: text("lease_id"),
     leaseUntil: timestamp("lease_until"),
     lastSuccessAt: timestamp("last_success_at"),
@@ -2951,22 +2910,16 @@ export const brainSyncSources = sqliteTable(
     added: integer().notNull(),
     changed: integer().notNull(),
     removed: integer().notNull(),
-    relistCursor: text("relist_cursor"),
     relisting: integer({ mode: "boolean" }).notNull(),
     relistAt: timestamp("relist_at").notNull(),
     relistSince: timestamp("relist_since"),
     leavesOwed: integer("leaves_owed", { mode: "boolean" }).notNull(),
-    kind: text({ enum: ["mail", "file", "event"] }),
     dropped: integer({ mode: "boolean" }).notNull(),
-    relistCatchUp: integer("relist_catch_up", { mode: "boolean" }).notNull(),
-    seenIn: integer("seen_in"),
     lastErrorAt: timestamp("last_error_at"),
-    picksVersion: integer("picks_version"),
     throttled: integer().notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),
-    index("brain_sync_sources_due_idx").on(table.dueAt),
     // The live places of shared connections, read with every read of the
     // Brain (connection-audiences.ts `sharedPlacesRead`).
     index("brain_sync_sources_person_idx").on(table.personId, table.dropped),
@@ -3028,27 +2981,6 @@ export const brainSyncItems = sqliteTable(
       table.feed,
       table.partOf
     ),
-  ]
-);
-
-/**
- * What a source's names-only relist (brain-sync.ts) found unknown, held
- * without content, or at another version than held, by the provider's ID:
- * fetched once in full after that listing, then forgotten. Emptied when a
- * relist starts, so a relist catches up at most once.
- */
-export const brainSyncCatchUps = sqliteTable(
-  "brain_sync_catch_ups",
-  {
-    connectionId: text("connection_id").notNull(),
-    feed: text().notNull(),
-    place: text().notNull(),
-    itemId: text("item_id").notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.connectionId, table.feed, table.place, table.itemId],
-    }),
   ]
 );
 
@@ -3641,8 +3573,7 @@ export const homeBriefDue = sqliteTable(
  * src/data-stores.ts): an inventory, never a copy of their records. Each
  * store's records, receipts and outbox live in its own Durable Object
  * (src/data-store.ts), named by this ID, which the host mints and which no
- * App, workflow or run ID becomes. `physical_namespace_role` says which
- * namespace of objects holds it. A deleted store
+ * App, workflow or run ID becomes. A deleted store
  * keeps its row, with `deleted_at` set, and is never served again.
  */
 export const businessStores = sqliteTable("business_stores", {
@@ -3653,9 +3584,6 @@ export const businessStores = sqliteTable("business_stores", {
    * record's own `_ownerId`, never this.
    */
   ownerId: text("owner_id").notNull(),
-  physicalNamespaceRole: text("physical_namespace_role", {
-    enum: ["data_store"],
-  }).notNull(),
   createdAt: timestamp("created_at").notNull(),
   deletedAt: timestamp("deleted_at"),
   /**
@@ -5966,7 +5894,6 @@ export const opportunityRunAssessments = sqliteTable(
     manualMinutes: integer("manual_minutes"),
     actualMinutes: integer("actual_minutes"),
     revision: text().notNull(),
-    assessedAt: timestamp("assessed_at").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.linkId, table.runId] }),

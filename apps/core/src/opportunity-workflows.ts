@@ -495,7 +495,6 @@ export const assessRun = async (
     useful,
     manualMinutes: minutes?.manual ?? null,
     actualMinutes: minutes?.actual ?? null,
-    assessedAt: now,
     revision: crypto.randomUUID(),
   };
   const key = and(eq(assessments.linkId, linkId), eq(assessments.runId, runId));

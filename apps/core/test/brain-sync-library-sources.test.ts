@@ -17,9 +17,8 @@ import { audienceNow, chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import {
   appliedOf,
-  asNativeKeptIt,
   connectWith,
-  cutOver,
+  connectStartsOver,
   feed,
   fileIn,
   foundBy,
@@ -60,7 +59,7 @@ mockIdpWith(idp);
 // that remembers what it sent; connect reading a place again from nothing
 // while core keeps what it had; a save of picks core never learned of; a
 // page of a sync core doesn't take, or of a source connect replaced; a
-// page too big to read whole; the cut-over. Through core's clock and RPC,
+// page too big to read whole. Through core's clock and RPC,
 // the real connect and the Microsoft 365 connector, Graph faked at its
 // hosts (test/sharepoint-libraries-fake.ts).
 
@@ -144,27 +143,23 @@ const feedNow = async (
   await sharePointHolds(library.subject, world);
 };
 
-/**
- * `library` read, then as the native sync kept it, cut over: connect
- * reads it from nothing, its feed `pages` from now on.
- */
-const cutOverWith = async (
+/** `library` read, then read again by connect from nothing, its feed `pages` from now on. */
+const readAgain = async (
   library: PickedLibrary,
   pages: Record<string, LibraryFeedPage>
 ): Promise<void> => {
   await settle(library.connectionId);
-  await asNativeKeptIt();
   await feedNow(library, pages);
-  await cutOver();
+  await connectStartsOver();
 };
 
-/** Whether core applied a page of `connectionId`'s since the cut-over. */
-const pageApplied = async (connectionId: string): Promise<boolean> =>
-  (await env.DB.prepare(
-    "SELECT 1 FROM brain_sync_sequences WHERE connection_id = ?"
+/** Connect's source whose page of `connectionId`'s core applied last. */
+const lastSourceOf = async (connectionId: string) =>
+  await env.DB.prepare(
+    "SELECT source FROM brain_sync_sequences WHERE connection_id = ?"
   )
     .bind(connectionId)
-    .first()) !== null;
+    .first("source");
 
 /** A page of the Brain's as connect would outbox it, of `parts` parts. */
 const pageEvent = (
@@ -462,7 +457,7 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
       const notesBefore = await notesOf();
       // Connect's first listing answers nothing, as an outage can; then
       // a change, read on from where the listing began, names the notes.
-      await cutOverWith(library, {
+      await readAgain(library, {
         "": { entries: [rootOf(docs)], end: "t1" },
         latest: { entries: [], end: "t1" },
         t1: {
@@ -516,7 +511,7 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
       const [planFile] = files;
       // Connect's first listing names the plan on its first page; its
       // next page no longer answers (410).
-      await cutOverWith(library, {
+      await readAgain(library, {
         "": {
           entries: [
             rootOf(docs),
@@ -526,12 +521,13 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
         },
         latest: { entries: [], end: "t1" },
       });
+      const sourceBefore = await lastSourceOf(connectionId);
       let firstPage = false;
       for (let run = 0; run < 4 && !firstPage; run += 1) {
         // oxlint-disable-next-line no-await-in-loop -- one run after another, as the clock runs them
         await runOnce(connectionId);
         // oxlint-disable-next-line no-await-in-loop -- one run after another, as the clock runs them
-        firstPage = await pageApplied(connectionId);
+        firstPage = (await lastSourceOf(connectionId)) !== sourceBefore;
       }
       // The listing started again answers nothing, as an outage can.
       await feedNow(library, {
@@ -702,36 +698,7 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
   );
 
   it(
-    "reads every library connect holds as picked through the cut-over, also one the native sync had no row of",
-    setUpTime,
-    async () => {
-      const { connectionId, admin, a, b, found } = await twoLibraries();
-      await pick(admin, connectionId, [a, b]);
-      await settle(connectionId);
-      const before = await found();
-      await asNativeKeptIt();
-      // The native sync had no row of b: picked just before the deploy,
-      // or its row gone with an erase.
-      await env.DB.batch([
-        env.DB.prepare(
-          "DELETE FROM brain_sync_items WHERE connection_id = ? AND place = ?"
-        ).bind(connectionId, b),
-        env.DB.prepare(
-          "DELETE FROM brain_sync_sources WHERE connection_id = ? AND place = ?"
-        ).bind(connectionId, b),
-      ]);
-      await cutOver();
-      await settle(connectionId);
-
-      expect({ before, after: await found() }).toStrictEqual({
-        before: { a: true, b: true },
-        after: { a: true, b: true },
-      });
-    }
-  );
-
-  it(
-    "takes out at the cut-over what a library lost, also when connect's first listing names only files whose content can't be read",
+    "takes out what a library lost when connect reads it again from nothing, also when that listing names only files whose content can't be read",
     setUpTime,
     async () => {
       const [admin, member] = await Promise.all([
@@ -754,14 +721,13 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
       await pick(admin, connectionId, [docs]);
       await settle(connectionId);
       const before = await finds(member.userId, old);
-      // The old file deleted after the native sync last read the library,
-      // which now holds only a file no content of is read.
-      await asNativeKeptIt();
+      // The old file deleted after the library was last read, which now
+      // holds only a file no content of is read.
       await sharePointHolds(
         subject,
         worldOf({ [docs]: [fileIn(docs, `scan-${unique()}`, "")] }, {})
       );
-      await cutOver();
+      await connectStartsOver();
       await settle(connectionId);
 
       expect({

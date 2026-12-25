@@ -32,8 +32,7 @@ import { audienceNow, chooseAudience } from "./brain-audiences.ts";
 import { leave, newTeam } from "./brain-leaks-harness.ts";
 import { inStoreOf } from "./brain-out-reads.ts";
 import {
-  asNativeKeptIt,
-  cutOver,
+  connectStartsOver,
   connectWith,
   versionsOf,
 } from "./brain-sync-libraries-world.ts";
@@ -273,7 +272,7 @@ describe("a shared connection’s picked Google drives", () => {
   );
 
   it(
-    "keeps a picked drive's files and audience through the migration, then follows only complete membership listings",
+    "keeps a picked drive's files and audience when connect starts over, then follows only complete membership listings",
     setUpTime,
     async () => {
       const [admin, member] = await Promise.all([
@@ -295,8 +294,7 @@ describe("a shared connection’s picked Google drives", () => {
       await syncAll();
       const before = await versionsOf(connectionId);
       expect(before).toHaveLength(1);
-      await asNativeKeptIt(feed);
-      await cutOver("drive_sync");
+      await connectStartsOver();
       await syncAll();
       const after = await versionsOf(connectionId);
       const audience = [
@@ -1120,10 +1118,9 @@ describe("a shared connection’s picked Google drives", () => {
             "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, ?, ?)"
           ).bind(connectionId, reader.userId, now),
           env.DB.prepare(
-            "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, cursor, listing, listing_open, due_at, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relist_cursor, relisting, relist_at, relist_since, leaves_owed, kind, dropped, relist_catch_up, seen_in) SELECT ?, 'shared-drives', value, NULL, 'google', NULL, NULL, NULL, 1, 0, ?, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ?, NULL, 0, NULL, 0, 0, NULL FROM json_each(?)"
+            "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, listing, listing_open, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relisting, relist_at, relist_since, leaves_owed, dropped) SELECT ?, 'shared-drives', value, NULL, 'google', NULL, NULL, 1, 0, NULL, NULL, NULL, NULL, 0, 0, 0, 0, ?, NULL, 0, 0 FROM json_each(?)"
           ).bind(
             connectionId,
-            neverDue,
             neverDue,
             JSON.stringify(placesOf(connectionId))
           ),

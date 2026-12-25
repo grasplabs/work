@@ -2045,7 +2045,7 @@ export const sealRelease = async (
             // the whole seal with it. So of a seal binding the store and
             // its deletion's closing mark, one wins.
             // The store's definition in core's inventory, numbered as it
-            // first appears; the binding below names its version.
+            // first appears.
             db
               .insert(businessStoreVersions)
               .values({
@@ -2072,9 +2072,6 @@ export const sealRelease = async (
                 AND ${liveStoreSql(sql`${store.storeId}`, Date.now())})`,
               schemaHash: store.schemaHash,
               manifestHash: hash,
-              storeVersion: sql`(SELECT version FROM business_store_versions
-                WHERE store_id = ${store.storeId} AND schema_hash = ${store.schemaHash}
-                  AND function_manifest_hash = ${store.functionManifestHash})`,
             }),
           ]),
       ...declared.map(({ alias, kind, contractId, fingerprint }) =>

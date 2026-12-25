@@ -174,9 +174,6 @@ const leaseMs = clockLeaseMs;
  */
 const pollMs = clockPeriods.minute;
 
-/** Connect schedules all reads. Core never schedules a source itself. */
-const never = new Date(8_640_000_000_000_000);
-
 /** A page of keys erased at once after a disconnect, or at a listing's end. */
 const erasedPerPage = 100;
 
@@ -306,7 +303,7 @@ const pageWritesOf = (
 type Source = typeof brainSyncSources.$inferSelect;
 type Item = typeof brainSyncItems.$inferSelect;
 type Store = NonNullable<Item["store"]>;
-type Kind = NonNullable<Source["kind"]>;
+type Kind = "mail" | "file" | "event";
 
 /**
  * Who reads a synced item, by the Brain's groups: its owner, in their own
@@ -2181,12 +2178,8 @@ const newSourceRow = (
 ): InsertedRow<typeof brainSyncSources> => ({
   ...fields,
   listingOpen: false,
-  dueAt: never,
   // A cut first listing must not leave the source unmonitored forever.
   relistAt: new Date(Date.now() + readerProofMaxAgeMs),
-  kind: null,
-  seenIn: null,
-  cursor: null,
   listing: 1,
   leaseId: null,
   leaseUntil: null,
@@ -2195,14 +2188,11 @@ const newSourceRow = (
   added: 0,
   changed: 0,
   removed: 0,
-  relistCursor: null,
   relisting: false,
   relistSince: null,
   leavesOwed: false,
   dropped: false,
-  relistCatchUp: false,
   lastErrorAt: null,
-  picksVersion: null,
   throttled: 0,
 });
 

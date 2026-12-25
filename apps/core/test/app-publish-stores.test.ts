@@ -721,35 +721,23 @@ describe("a store's definitions", { timeout: 120_000 }, () => {
         functions: string;
         tree: string;
       }>();
-    const bound = await env.DB.prepare(
-      "SELECT version, store_version AS definition FROM app_release_stores WHERE store_id = ? ORDER BY version"
-    )
-      .bind(store)
-      .all<{ version: number; definition: number }>();
     const [first, third] = await Promise.all([
       loadRelease(env, app, 1),
       loadRelease(env, app, 3),
     ]);
-    expect([definitions.results, bound.results]).toStrictEqual([
-      [
-        {
-          version: 1,
-          schemaHash: first.store?.schemaHash,
-          functions: first.store?.functionManifestHash,
-          tree: first.manifest.sourceTreeHash,
-        },
-        {
-          version: 2,
-          schemaHash: third.store?.schemaHash,
-          functions: third.store?.functionManifestHash,
-          tree: third.manifest.sourceTreeHash,
-        },
-      ],
-      [
-        { version: 1, definition: 1 },
-        { version: 2, definition: 1 },
-        { version: 3, definition: 2 },
-      ],
+    expect(definitions.results).toStrictEqual([
+      {
+        version: 1,
+        schemaHash: first.store?.schemaHash,
+        functions: first.store?.functionManifestHash,
+        tree: first.manifest.sourceTreeHash,
+      },
+      {
+        version: 2,
+        schemaHash: third.store?.schemaHash,
+        functions: third.store?.functionManifestHash,
+        tree: third.manifest.sourceTreeHash,
+      },
     ]);
   });
 });

@@ -16,9 +16,8 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import {
   appliedOf,
-  asNativeKeptIt,
   connectWith,
-  cutOver,
+  connectStartsOver,
   feed,
   fileIn,
   foundBy,
@@ -350,7 +349,7 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
   );
 
   it(
-    "keeps a library the native sync kept as it was through the cut-over to connect's sync: nothing added again or erased, and what the library lost meanwhile taken out",
+    "keeps a library as it was when connect reads it again from nothing: nothing added again or erased, and what the library lost meanwhile taken out",
     setUpTime,
     async () => {
       const [admin, seller, outsider] = await Promise.all([
@@ -406,16 +405,15 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
       };
       const told = await syncEvents(connectionId);
 
-      // The deployment before the cut-over, the old file deleted from the
-      // library after the native sync last read it. Connect's first
-      // listing ends on a page of nothing, which it still tells.
-      await asNativeKeptIt();
-      const cutWorld = worldOf({ [docs]: files }, contents);
-      const docsFeed = cutWorld.feeds[docs] ?? {};
+      // The old file is deleted from the library after it was last read.
+      // Connect's new first listing ends on a page of nothing, which it
+      // still tells.
+      const worldNow = worldOf({ [docs]: files }, contents);
+      const docsFeed = worldNow.feeds[docs] ?? {};
       docsFeed[""] = { entries: [rootOf(docs), ...files], next: "rest" };
       docsFeed.rest = { entries: [], end: "t1" };
-      await sharePointHolds(subject, cutWorld);
-      await cutOver();
+      await sharePointHolds(subject, worldNow);
+      await connectStartsOver();
       await settle(connectionId);
       const toldAfter = await syncEvents(connectionId);
       const after = {
@@ -428,7 +426,7 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
           .bind(connectionId)
           .first("listing_open"),
       };
-      // The daily relist after the cut-over's listing: nothing changed.
+      // The daily relist after that listing: nothing changed.
       await sharePointHolds(subject, relisted(docs, files, contents));
       await settle(connectionId);
       const toldAtRelist = await syncEvents(connectionId);
