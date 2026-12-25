@@ -368,7 +368,7 @@ describe("the first playbook of a Soul made from a few answers", () => {
     });
   });
 
-  it("makes no Soul of the answers alone, and one once it is tried again", async () => {
+  it("makes no Soul of the answers alone but says why, and makes one once it is tried again", async () => {
     const { api } = await signedInApi(idp, "user");
     const input = asked();
     await fakeProvider(
@@ -376,13 +376,18 @@ describe("the first playbook of a Soul made from a few answers", () => {
       { status: 400, errorType: "invalid_request_error" },
       writes(whole())
     );
-    const refused = "This didn’t work just now. Try again.";
 
-    await expect(api.teammates.create(input)).rejects.toThrow(refused);
-    await expect(api.teammates.create(input)).rejects.toThrow(refused);
+    const refused = [
+      await outcome(api.teammates.create(input)),
+      await outcome(api.teammates.create(input)),
+    ];
     const before = await api.teammates.list({ view: "mine", limit: 100 });
     const made = await api.teammates.create(input);
 
+    expect(refused).toStrictEqual([
+      "model.invalid_output",
+      "model.request_refused",
+    ]);
     expect(before.items).toStrictEqual([]);
     await expect(playbookOf(api.teammates, made)).resolves.toStrictEqual([
       { version: 1, body: whole() },

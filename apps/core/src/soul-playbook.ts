@@ -247,8 +247,9 @@ const writing = new Map<string, SharedRun<Made>>();
 /**
  * `input` as the Soul `by` makes with it is to be, whose own playbook holds
  * only what they answered: with a whole one, and the role and kind of work
- * where they typed what it does. Refused (`teammate.unavailable`), where none
- * could be written. Asked again by the same `key` meanwhile, it is the same one.
+ * where they typed what it does. Refused where none could be written, with the
+ * model's own reason if it has one. Asked again by the same `key` meanwhile, it
+ * is the same one.
  */
 export const madeFromAnswers = async (
   env: Env,
@@ -266,7 +267,10 @@ export const madeFromAnswers = async (
     return { ...input, ...made };
   } catch (error) {
     log.warn("teammate.playbook_unwritten", errorFields(error));
-    throw teammateErrors.create("teammate.unavailable");
+    // What the model says of it tells what helps, such as a provider to set up: trying again alone wouldn't.
+    throw modelErrors.codeOf(error) === undefined
+      ? teammateErrors.create("teammate.unavailable")
+      : error;
   }
 };
 
