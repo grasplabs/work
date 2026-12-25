@@ -8,7 +8,7 @@ import type { NewMemory } from "@grasp-os/brain/contract";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   addSource,
@@ -162,6 +162,107 @@ describe("company evidence", () => {
       state: "current",
       evidence,
     });
+  });
+
+  it("finds only what was known at a moment and still stands", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const kept = await add("Rhodonite ships on Monday.");
+    const replaced = await add("Rhodonite costs €20.");
+    const added = Date.now();
+    await vi.waitUntil(() => Date.now() > added);
+    const asOf = new Date();
+    await vi.waitUntil(() => Date.now() > asOf.getTime());
+    await add("Rhodonite costs €25.", everyone, replaced.source);
+    await add("Rhodonite comes in blue.");
+    const then = await readCompanyEvidence(env, userId, "Rhodonite", {
+      asOf,
+    });
+    expect(then.map(({ text }) => text)).toStrictEqual([
+      "Rhodonite ships on Monday.",
+    ]);
+    expect(then[0]?.pin).toMatchObject({ source: kept });
+    await expect(stateOf(userId, then)).resolves.toBe("current");
+  });
+
+  it("finds what a mail asks last, after all that a search counts, however it is written", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const answer = "A rattling grinder usually has a stone between its discs.";
+    await add(answer);
+    await Promise.all(
+      Array.from(
+        { length: recallLimit },
+        async (_, i) => await add(`Harbour stairs, machines, driver ${i}`)
+      )
+    );
+    const said = [
+      "Last week your driver carried both machines up the narrow stairs of our new branch near the harbour",
+      "Everybody there loves the coffee, and Louise made cappuccinos the same afternoon",
+      "One more thing: the old grinder keeps rattling",
+    ];
+    const found = await Promise.all(
+      [". ", ", "].map(async (then) => await read(userId, said.join(then)))
+    );
+    // What the first words find stays, and nothing is given twice.
+    expect(
+      found.map((evidence) => evidence.map(({ text }) => text).toSorted())
+    ).toStrictEqual(
+      found.map(() => [
+        answer,
+        ...Array.from(
+          { length: recallLimit },
+          (_, i) => `Harbour stairs, machines, driver ${i}`
+        ),
+      ])
+    );
+  });
+
+  it("gives no part of a passage beside the whole, and asks the embedder once, however long the mail", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const guide = Array.from(
+      { length: 36 },
+      (_, i) => `The grinder keeps rattling at setting ${i}.`
+    ).join(" ");
+    await Promise.all(
+      [1, 2, 3, 4, 5, 6].map(async (i) => await add(`Guide ${i}. ${guide}`))
+    );
+    let embedded = 0;
+    let outcomes = 0;
+    const host = {
+      ...env,
+      EMBEDDER: namespaceFailing(env.EMBEDDER, "embedMany", () => {
+        embedded += 1;
+        return false;
+      }),
+      BRAIN_STORE: namespaceFailing(
+        env.BRAIN_STORE,
+        "noteRecallOutcome",
+        () => {
+          outcomes += 1;
+          return false;
+        }
+      ),
+    };
+    const found = await readCompanyEvidence(
+      host,
+      userId,
+      [
+        "The grinder keeps rattling.",
+        "Hello, thank you for the friendly visit last week, the team enjoyed the tasting and the barista explained everything clearly.",
+        "Our branch in Utrecht opens on Monday and we expect around sixty guests every morning.",
+        "The espresso machine arrived, but its steam pipe leaks a little and the drip tray was missing from the box.",
+        "Could you tell me when a mechanic can visit, and whether the warranty covers the pipe?",
+        "Besides that, Louise wants to order decaf beans in bigger bags, preferably organic, delivered before Christmas.",
+        "What would a monthly subscription cost for twenty kilos, and can invoices be sent to our bookkeeper in Amersfoort instead?",
+        "Finally, the old grinder keeps rattling whenever somebody uses the coarse setting.",
+        "Is that dangerous, and should we stop using it until your colleague has inspected it properly?",
+      ].join(" ")
+    );
+    const places = found.map(({ pin: { source, position } }) =>
+      JSON.stringify([source, position])
+    );
+    expect(places.length).toBeGreaterThanOrEqual(3);
+    expect(places).toStrictEqual([...new Set(places)]);
+    expect({ embedded, outcomes }).toStrictEqual({ embedded: 1, outcomes: 1 });
   });
 
   it("distinguishes a read failure from a newer version and permanent erasure", async () => {

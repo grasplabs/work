@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import type { OnboardingDirectoryApi } from "./directory.ts";
-import type { OnboardingPlacesApi } from "./document-places.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { OnboardingHrApi } from "./hr.ts";
 import type { Campaign, Nudged } from "./onboarding-campaign.ts";
@@ -456,7 +455,6 @@ export interface OnboardingApi
     OnboardingDocumentsApi,
     OnboardingDirectoryApi,
     OnboardingChoicesApi,
-    OnboardingPlacesApi,
     OnboardingHrApi {
   /**
    * Whether the company has its onboarding behind it (`onboardingBehind`,

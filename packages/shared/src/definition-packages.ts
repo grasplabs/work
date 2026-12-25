@@ -29,8 +29,8 @@ export const definitionPackageMaxBytes = 16 * 1024 * 1024;
 const aliasSchema = z.string().regex(resourceAliasPattern);
 
 /**
- * A workflow version's key in a package: `workspace/<name>/<version>`, the
- * contract key definitions bind it by, its contract's semantic version.
+ * A workflow version's key in a package: `workspace/<name>/<version>`, with
+ * its contract's semantic version.
  */
 const workflowKeySchema = z
   .string()

@@ -145,16 +145,14 @@ import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 // cookie's key over the host, the build and its version. The runtime
 // sends it with its socket and each request. On a published address only
 // a release's mark counts, on a draft's only a draft's. No mark is code
-// core didn't serve: on a published address it reaches only an App whose
-// data is ordinary, as any call without a build does (page-delivery.ts);
-// on a draft's address it reaches nothing. The mark is a label, not a
-// secret: the App's code can read it, it holds nothing of the person or
-// the session, so every person of the App gets the same mark for one
-// version, and code of an older or newer version at the same address can
+// core didn't serve: it reaches nothing (page-delivery.ts). The mark is a
+// label, not a secret: the App's code can read it, it holds nothing of
+// the person or the session, so every person of the App gets the same mark for
+// one version, and code of an older or newer version at the same address can
 // present another version's. It names a build; it is no defence between
-// versions. What stops a revoked version is Grasp's page, which empties
-// its frame (the frontend's page-host.ts). Each call is still the
-// cookie's person's, on the App, checked as the named build's.
+// versions. What stops a revoked version is Grasp's page, which empties its
+// frame (the frontend's page-host.ts). Each call is still the cookie's
+// person's, on the App, checked as the named build's.
 //
 // The ways in, and what closes each:
 //
