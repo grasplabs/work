@@ -43,7 +43,12 @@ type Question = Card["questions"][number];
 const languages = ["en", "de", "nl", "es", "fr"] as const;
 /** What price lists here are mostly in, which a "$" is taken for first. */
 const common = ["EUR", "USD", "GBP", "CHF", "CAD", "AUD", "JPY"];
-const currencies = new Set([...common, ...Intl.supportedValuesOf("currency")]);
+/** All but the lek and the paʻanga: over a list, "ALL PRICES" and "TOP OFFERS" are words. */
+const currencies = new Set(
+  [...common, ...Intl.supportedValuesOf("currency")].filter(
+    (code) => code !== "ALL" && code !== "TOP"
+  )
+);
 /** Signs made of letters. The others are a size, a type or a word sooner than a currency: "T-shirt L", "205/55 R16", "per KM", "lei". */
 const lettered = new Set(["kr", "zł", "Kč", "Ft"]);
 /** The currencies a sign can stand for: "$" for a good many. */
@@ -449,17 +454,21 @@ const anyMarks = (line: string) =>
       ",".repeat(length)
     )
   );
-/** Those a heading or a title names for sure: "Price SEK", "Net EUR" and "(CAD)", not "ALL PRICES 2026" or "CAD DRAWINGS". */
+/** Those a heading or a title names for sure: "Net EUR", "(CAD)" and "Prices 2026 in SEK", not "ALL PRICES", "CAD DRAWINGS" or "Price list TOP". */
 const sureMarks = (line: string) =>
   line.split(/[;,|\t]/u).flatMap((cell) => {
-    const price = cell.search(anyPrice);
     const sure = new Set(marksIn(cell).map(({ index }) => index));
-    return anyMarks(cell).filter(
-      ({ index, end }) =>
-        sure.has(index) ||
-        plainCode.test(cell.slice(index, end)) ||
-        (price !== -1 && price < index)
-    );
+    return anyMarks(cell).filter(({ index, end }) => {
+      if (sure.has(index) || plainCode.test(cell.slice(index, end))) {
+        return true;
+      }
+      // Only what stands right before it is read: a text can name thousands.
+      const { word = "" } =
+        /(?<word>\p{L}+)[^\p{L}]*(?:(?<!\p{L})(?:in|en)\s+)?$/iu.exec(
+          cell.slice(Math.max(0, index - 40), index)
+        )?.groups ?? {};
+      return anyPrice.test(word) && !/li(?:js|s)te?$/iu.test(word);
+    });
   });
 /** A year a price list can be of, also at the end of a sentence: 1995, 2050 and "2026,-" are prices. */
 const aYear = /(?<![\d.,])20[123]\d(?!\d|[.,]\S)/gu;
@@ -581,6 +590,8 @@ interface Line extends Pick<Row, "at" | "from" | "since" | "cells"> {
   line: string;
   /** Whether it stands over what is below it: a row without a price, such as "Assembly; incl. VAT", says that of itself. */
   isHead: boolean;
+  /** Whether it has a number that may be a price, and so is a row. */
+  isRow: boolean;
   /** Whether it stands above the rows of its file, or below them. */
   isOutside: boolean;
 }
@@ -733,40 +744,49 @@ const linesOf = (type: string, text: string) => {
     if (!told.has(one)) {
       told.add(one);
       const isOutside = at < firstRow || at > lastRow;
-      lines.push({ at, from, since, line, cells, isHead, isOutside });
+      const own = { isHead, isRow: !isHead && isRow[at] === true, isOutside };
+      lines.push({ at, from, since, line, cells, ...own });
     }
   }
   return lines;
 };
 /**
  * What the prices of a table are in. "Price EUR" above it goes for each of its
- * rows, whatever a product is called, unless a title or a line between them says
- * otherwise. Where its headings name none for sure, all the file says has to agree.
+ * rows, whatever a product is called, unless something else in its headings, a
+ * title or a line between its rows says otherwise. Where its headings name none
+ * for sure, all the file says has to agree.
  */
 const currenciesIn = (lines: Line[]) => {
-  const named = lines.flatMap(({ line, cells, isHead, isOutside, from }) => {
-    const isPlain = isHead || !/\d/u.test(line);
-    const sure = isPlain || isOutside ? sureMarks(line) : [];
-    const others = isPlain ? anyMarks(line) : marksIn(cells.join(" ; "));
-    const marks = sure.length > 0 ? sure : others;
-    const isTitle = isOutside && !isHead;
-    const each = { from, isHead, isPlain, isTitle, isSure: sure.length > 0 };
-    return marks.length > 0
-      ? [{ ...each, fits: new Set(currenciesOf(marks)) }]
-      : [];
-  });
+  const lastRow = new Map(
+    lines.filter(({ isRow }) => isRow).map(({ from, at }) => [from, at])
+  );
+  const named = lines.flatMap(
+    ({ line, cells, at, from, isHead, isRow, isOutside }) => {
+      const sure = isRow ? [] : sureMarks(line);
+      // "CAD drawings 2026" says nothing of a price, "EUR excl. 21% VAT, net CAD" does.
+      const isSaid = isHead || sure.length > 0 || !/\d/u.test(line);
+      const said = isSaid ? anyMarks(line) : [];
+      const marks = isRow ? marksIn(cells.join(" ; ")) : said;
+      const isOver = !(isRow || isOutside) && at < (lastRow.get(from) ?? at);
+      const each = { from, isHead, isOver: isHead || isOver, sure };
+      return marks.length > 0
+        ? [{ ...each, isOutside, fits: new Set(currenciesOf(marks)) }]
+        : [];
+    }
+  );
   const all = currenciesOf(named);
-  const titles = named.filter(({ isTitle, isSure }) => isTitle && isSure);
+  const titles = named.flatMap(({ isHead, isOutside, sure }) =>
+    isOutside && !isHead ? sure : []
+  );
   const around =
     titles.length > 0 ? [{ fits: new Set(currenciesOf(titles)) }] : [];
   const byTable = new Map(
     [...Map.groupBy(named, ({ from }) => from)].flatMap(([from, own]) => {
-      const beside = own.filter(({ isPlain, isTitle }) => isPlain && !isTitle);
-      const found = currenciesOf([...beside, ...around]);
+      const over = own.filter(({ isOver }) => isOver);
+      const found = currenciesOf([...over, ...around]);
+      const isSure = over.some(({ isHead, sure }) => isHead && sure.length > 0);
       // A "$" alone is several, and the rest of the file may say which.
-      return found.length < 2 && own.some((one) => one.isHead && one.isSure)
-        ? [[from, found] as const]
-        : [];
+      return isSure && found.length < 2 ? [[from, found] as const] : [];
     })
   );
   return (from: number) => byTable.get(from) ?? all;

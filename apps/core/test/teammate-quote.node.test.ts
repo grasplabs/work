@@ -541,26 +541,21 @@ describe(quote, () => {
       ["P.U. HT EUR", "EUR", "€ 80,00 excl. btw"],
       ["Pris kr/st", "SEK", "kr 80,00"],
       ["Pris SEK", "SEK", "kr 80,00"],
+      ["Pris 2026 i SEK", "SEK", "kr 80,00"],
       ["Net CAD", "CAD", "$ 80,00"],
       ["Price ($)", "CAD", "$ 80,00"],
       ["Price", "EUR", ""],
     ];
-    const first = "Product;Price CAD\nKast;100,00\n\n";
-    const lists: [string, string, string][] = [
+    const titles: [string, string, string][] = [
       ["ALL PRICES 2026\nProduct;Price", "ALL", ""],
       ["CAD DRAWINGS 2026\nProduct;Price", "CAD", ""],
+      ["Prijslijst CAD tekeningen 2026\nProduct;Prijs", "CAD", ""],
       ["ALL PRICES IN EUR (2026)\nProduct;Price", "EUR", "€ 80,00"],
-      ["TOP AANBIEDINGEN\nProduct;Prijs EUR", "EUR", "€ 80,00"],
-      ["TOP AANBIEDINGEN\nProduct;Netto - EUR", "EUR", "€ 80,00"],
+      ["ALL PRICES IN EUR\nProduct;Price", "EUR", "€ 80,00"],
+      ["CAD TEKENINGEN\nProduct;Prijs SEK", "SEK", "kr 80,00"],
+      ["CAD TEKENINGEN\nProduct;Netto - EUR", "EUR", "€ 80,00"],
       ["Prijzen in SEK\nProduct;Prijs EUR", "EUR", ""],
-      // A second table goes by its own heading, and is asked about where that
-      // or a line above it may say otherwise.
-      [`${first}Product;Price SEK`, "SEK", "kr 80,00"],
-      [`${first}Product;Price SEK`, "CAD", ""],
-      [`${first}Product;Price\nTafel;200 USD`, "CAD", ""],
-      [`${first}Prices in SEK\nProduct;Price`, "CAD", ""],
-      [`${first}Prices in USD\nProduct;Price ($)`, "CAD", ""],
-      [";Price CAD\nKast;100,00\n;Price SEK", "CAD", ""],
+      ["Price in EUR excl. 21% VAT, net SEK\nProduct;Price", "EUR", ""],
     ];
     const cases = [
       ...names.map((name) => [
@@ -569,7 +564,7 @@ describe(quote, () => {
         "€ 80,00",
       ]),
       ...headings.map(([heading, ...rest]) => [`Product;${heading}`, ...rest]),
-      ...lists,
+      ...titles,
     ];
     for (const [list = "", currency = "", total = ""] of cases) {
       const { block } = made(
@@ -579,6 +574,40 @@ describe(quote, () => {
       );
       expect([list, block.split("\nTotaal ")[1] ?? ""]).toStrictEqual([
         list,
+        total,
+      ]);
+    }
+  });
+
+  it("reads a table in the currency of its own heading, and asks where another stands beside it or between its rows", () => {
+    const first = "Product;Price EUR\nKast;100,00\n";
+    const both = `${first}\nPrices in SEK\nProduct;Price SEK\nStoel;8,00`;
+    const cases: [string, string, string, string][] = [
+      [both, "Kast;100,00", "EUR", "€ 1.000,00"],
+      [both, "Kast;100,00", "SEK", ""],
+      [both, "Stoel;8,00", "SEK", "kr 80,00"],
+      [both, "Stoel;8,00", "EUR", ""],
+      [`${first}\nPrices in SEK\nProduct;Price\nStoel;8,00`, "", "EUR", ""],
+      [`${first}\nPrices in USD\nProduct;Price ($)\nStoel;8,00`, "", "CAD", ""],
+      [`${first}\nProduct;Price\nTafel;200 USD\nStoel;8,00`, "", "EUR", ""],
+      [`${first}Prices in USD (2026)\nStoel;8,00`, "", "EUR", ""],
+      [";Price EUR\nKast;100,00\n;Pris 2026 SEK\nStoel;8,00", "", "EUR", ""],
+      ["Product;Price EUR;Pris SEK\nStoel;-;8,00", "Stoel;-;8,00", "EUR", ""],
+      ["Product;Net CAD;Price EUR\nStoel;8,00;-", "Stoel;8,00;-", "EUR", ""],
+    ];
+    for (const [list, given, currency, total] of cases) {
+      const row = given || "Stoel;8,00";
+      const [name = ""] = row.split(";");
+      const price = /[\d,]+/u.exec(row)?.[0] ?? "";
+      const asked = `10 ${name}`;
+      const { block } = made(
+        asked,
+        [line({ asked, row, name, price, currency })],
+        [file(list)]
+      );
+      expect([list, row, block.split("\nTotaal ")[1] ?? ""]).toStrictEqual([
+        list,
+        row,
         total,
       ]);
     }
