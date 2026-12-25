@@ -66,7 +66,9 @@ export const useMailboxes = (
     without,
     mailboxes: all,
     /** None where it is gone: another never takes its place unseen. */
-    mailbox: all.find(({ connectionId }) => connectionId === chosen),
+    mailbox: wanted
+      ? all.find(({ connectionId }) => connectionId === chosen)
+      : undefined,
     choose: setChosen,
   };
 };

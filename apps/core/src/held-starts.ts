@@ -481,8 +481,10 @@ const confirmedStart = async (
         args: inputOf(row),
         key: startKeyOf(row.chatId, row.key),
       },
-      stillConfirmed,
-      { chat: row.chatId, workspace: row.workspaceId, held: row.id }
+      {
+        requires: stillConfirmed,
+        noted: { chat: row.chatId, workspace: row.workspaceId, held: row.id },
+      }
     );
   } catch (error) {
     // Admitted before, where core stopped before noting it: that start

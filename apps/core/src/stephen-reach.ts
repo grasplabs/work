@@ -26,6 +26,8 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { stephenPlaces, stephenReach, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import {
   audienceOf,
   off,
@@ -195,24 +197,26 @@ export const setStephenReach = async (
     teams: stored?.teams ?? sql`${stephenReach.teams}`,
   };
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db
-      .insert(stephenReach)
-      .values({
+  const [written] = await auditedBatch(env, db, [
+    insertWhere(
+      db,
+      stephenReach,
+      {
         id: stephenId,
         on: parsed.data.on ?? defaultReach.on,
         ...(stored ?? storedOf(defaultReach.audience)),
         ...changed,
-      })
-      .onConflictDoUpdate({
-        target: stephenReach.id,
-        set: { ...next, ...changed },
-        setWhere: or(
-          sql`${stephenReach.on} IS NOT ${next.on}`,
-          sql`${stephenReach.who} IS NOT ${next.who}`,
-          sql`${stephenReach.teams} IS NOT ${next.teams}`
-        ),
-      }),
+      },
+      stillAdminSql(env, identity)
+    ).onConflictDoUpdate({
+      target: stephenReach.id,
+      set: { ...next, ...changed },
+      setWhere: or(
+        sql`${stephenReach.on} IS NOT ${next.on}`,
+        sql`${stephenReach.who} IS NOT ${next.who}`,
+        sql`${stephenReach.teams} IS NOT ${next.teams}`
+      ),
+    }),
     outboxedIfChanged(db, {
       actor: actorOf(identity),
       action: "stephen.reach.changed",
@@ -225,6 +229,9 @@ export const setStephenReach = async (
       },
     }),
   ]);
+  if (written.meta.changes === 0) {
+    await requireStillAdmin(env, identity);
+  }
 };
 
 /**
@@ -263,24 +270,26 @@ export const setStephenPlace = async (
     acts: parsed.data.acts ?? sql`${stephenPlaces.acts}`,
   };
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db
-      .insert(stephenPlaces)
-      .values({
+  const [written] = await auditedBatch(env, db, [
+    insertWhere(
+      db,
+      stephenPlaces,
+      {
         place: parsedPlace.data,
         ...(stored ?? { who: defaultPlace.audience.who, teams: "[]" }),
         acts: parsed.data.acts ?? defaultPlace.acts,
         ...changed,
-      })
-      .onConflictDoUpdate({
-        target: stephenPlaces.place,
-        set: { ...next, ...changed },
-        setWhere: or(
-          sql`${stephenPlaces.who} IS NOT ${next.who}`,
-          sql`${stephenPlaces.teams} IS NOT ${next.teams}`,
-          sql`${stephenPlaces.acts} IS NOT ${next.acts}`
-        ),
-      }),
+      },
+      stillAdminSql(env, identity)
+    ).onConflictDoUpdate({
+      target: stephenPlaces.place,
+      set: { ...next, ...changed },
+      setWhere: or(
+        sql`${stephenPlaces.who} IS NOT ${next.who}`,
+        sql`${stephenPlaces.teams} IS NOT ${next.teams}`,
+        sql`${stephenPlaces.acts} IS NOT ${next.acts}`
+      ),
+    }),
     outboxedIfChanged(db, {
       actor: actorOf(identity),
       action: "stephen.place.changed",
@@ -296,6 +305,9 @@ export const setStephenPlace = async (
       },
     }),
   ]);
+  if (written.meta.changes === 0) {
+    await requireStillAdmin(env, identity);
+  }
 };
 
 /**

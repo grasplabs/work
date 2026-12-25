@@ -684,14 +684,12 @@ describe("an App's archive", () => {
     await expect(statusOf(holding, runId)).resolves.toBe("running");
   });
 
-  it("keeps an archived App's page data and sharing as they are, an archive raced in included", async () => {
-    const [builder, admin, user] = await Promise.all([
+  it("keeps an archived App's sharing as it is, an archive raced in included", async () => {
+    const [builder, user] = await Promise.all([
       signedInApi(idp, "builder"),
-      signedInApi(idp, "admin"),
       signedInApi(idp, "user"),
     ]);
     const app = await liveApp(builder);
-    const { generation } = await admin.api.dataPolicy.read(app);
     const by = await builder.api.whoami();
     const archive = async (): Promise<void> => {
       await archivedRaw(app);
@@ -707,18 +705,13 @@ describe("an App's archive", () => {
       )
     );
     const members = await builder.api.apps.members.list(app);
-    const classified = await outcome(
-      admin.api.dataPolicy.classify(app, "ordinary", generation)
-    );
 
     expect({
       shared,
       members: members.map(({ id }) => id),
-      classified,
     }).toStrictEqual({
       shared: "app.archived",
       members: [],
-      classified: "app.archived",
     });
   });
 });

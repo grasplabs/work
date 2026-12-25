@@ -1130,10 +1130,6 @@ export const sealedActivation = async (
       return kind;
     },
     {
-      stepFailed: () => {
-        // A resource run keeps no failure report of its own: its end is
-        // the engine's, which the trace reads (resource-run-trace.ts).
-      },
       attemptCall: trackAttemptCalls(calls),
       leaseOf: memory.leaseOf,
       ...(memory.now === undefined ? {} : { now: memory.now }),
@@ -1753,10 +1749,11 @@ const sendTermination = async (env: Env, runId: string): Promise<void> => {
 /**
  * Stops run `row`, which hasn't ended, as `actor` asks, audited under
  * them: whoever asks has been decided already (`terminateResourceRun`, a
- * builder's; a page's cancel, page-workflows.ts, the run's person's).
+ * builder's; a page's cancel, page-workflows.ts, the run's person's; a
+ * lookup's, teammate-lookup.ts, of the run it started itself).
  * See `terminateResourceRun` for how a run still starting is ended.
  */
-const stopResourceRun = async (
+export const stopResourceRun = async (
   env: Env,
   actor: AuditActor,
   row: RunRow,

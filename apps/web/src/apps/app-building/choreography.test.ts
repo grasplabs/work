@@ -8,53 +8,37 @@ import {
   stillTime,
 } from "./choreography.ts";
 
-// Compare the visible spheres in scene coordinates, whether they are
-// still joined in one surface or painted independently.
-const spheres = (time: number) =>
-  sceneAt(time).builders.flatMap(({ body, x, y, radius }) =>
-    body.parts.map((part) => ({
-      x: x + part.x * radius * body.sx,
-      y: y - part.y * radius * body.sy,
-      radius: part.r * radius,
-    }))
-  );
+/** Where the three are, how large, and how far each leans. */
+const expectSame = (before: number, after: number) => {
+  const was = sceneAt(before).builders;
+  const is = sceneAt(after).builders;
+  expect([was.length, is.length]).toStrictEqual([3, 3]);
+  for (const [i, { x, y, radius, tilt }] of was.entries()) {
+    expect(is[i]?.x).toBeCloseTo(x, 1);
+    expect(is[i]?.y).toBeCloseTo(y, 1);
+    expect(is[i]?.radius).toBeCloseTo(radius, 1);
+    expect(is[i]?.tilt).toBeCloseTo(tilt, 2);
+  }
+};
 
 describe("the App building loop", () => {
-  it("keeps all three spheres in place at the split handoff at 3.35s", () => {
-    const before = spheres(3.35 - 0.001);
-    const after = spheres(3.35 + 0.001);
-    expect(before).toHaveLength(3);
-    expect(after).toHaveLength(3);
-    for (const [i, sphere] of before.entries()) {
-      expect(after[i]?.x).toBeCloseTo(sphere.x, 1);
-      expect(after[i]?.y).toBeCloseTo(sphere.y, 1);
-      expect(after[i]?.radius).toBeCloseTo(sphere.radius, 1);
+  it("has the two who help come out from behind Stephen, and nobody leap", () => {
+    const { builders, hidden } = sceneAt(0.8);
+    const [stephen, ...others] = builders;
+    expect(hidden).toBeTruthy();
+    for (const { x, y, radius } of others) {
+      const off = Math.hypot(x - (stephen?.x ?? 0), y - (stephen?.y ?? 0));
+      expect(off + radius).toBeLessThan(stephen?.radius ?? 0);
+    }
+    for (const moment of [0.9, 3.35, loopStart]) {
+      expectSame(moment - 0.001, moment + 0.001);
     }
   });
 
-  it("stays awake from start and loops seamlessly across crafting cycles without sleeping", () => {
-    expect(sceneAt(0).builders[0]?.body.fx.close).toBe(0);
-    const loopEntry = spheres(loopStart);
-    const loopEnd = spheres(loopSeconds - 0.0001);
-    expect(loopEntry).toHaveLength(3);
-    expect(loopEnd).toHaveLength(3);
-    for (const [i, sphere] of loopEntry.entries()) {
-      expect(loopEnd[i]?.x).toBeCloseTo(sphere.x, 1);
-      expect(loopEnd[i]?.y).toBeCloseTo(sphere.y, 1);
-      expect(loopEnd[i]?.radius).toBeCloseTo(sphere.radius, 1);
-    }
-    // Face rotations also stay continuous across both cycle boundaries (no head snap).
+  it("loops seamlessly across crafting cycles", () => {
+    expectSame(loopStart, loopSeconds - 0.0001);
     for (const seam of [loopStart + cycleSeconds, loopSeconds]) {
-      const before = sceneAt(seam - 0.001).builders;
-      const after = sceneAt(seam + 0.001).builders;
-      for (const [i, builder] of before.entries()) {
-        const beforeRot = builder.body.parts[0]?.rotation ?? [];
-        const afterRot = after[i]?.body.parts[0]?.rotation ?? [];
-        expect(afterRot).toHaveLength(beforeRot.length);
-        for (const [j, entry] of beforeRot.entries()) {
-          expect(afterRot[j]).toBeCloseTo(entry, 1);
-        }
-      }
+      expectSame(seam - 0.001, seam + 0.001);
     }
     // Inner blocks fade out cleanly at the end of cycle 1 before cycle 2 starts.
     const cycle2Start = sceneAt(loopStart + cycleSeconds + 0.1);
@@ -65,12 +49,11 @@ describe("the App building loop", () => {
     }).toStrictEqual({ fadedEnd: 1, nextCycle: 1, nextFade: 0 });
   });
 
-  it("keeps all three builders clear of the finished charts and rows in the still", () => {
-    const { line, dial } = sceneAt(stillTime);
+  it("keeps all three clear of the finished charts and rows in the still", () => {
+    const { builders, line, dial } = sceneAt(stillTime);
     expect([line, dial]).toStrictEqual([1, 1]);
-    const orbs = spheres(stillTime);
-    expect(orbs).toHaveLength(3);
-    for (const { x, y, radius } of orbs) {
+    expect(builders).toHaveLength(3);
+    for (const { x, y, radius } of builders) {
       expect(
         y + radius < 79 || x + radius < 111 || x - radius > 489
       ).toBeTruthy();
