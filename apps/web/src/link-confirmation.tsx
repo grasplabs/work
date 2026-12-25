@@ -11,11 +11,9 @@ import { Button } from "@grasp-os/ui/components/button";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
 
-import { confirmGate } from "./confirm-gate.ts";
-import type { ConfirmGate } from "./confirm-gate.ts";
 import { linkAddress } from "./link-address.ts";
+import { useConfirmGate } from "./use-confirm-gate.ts";
 
 // The page's confirmation of a link an App's page asks to open (spec
 // 10.7.7, decision 2 on GRA-259), when the person didn't just click in
@@ -78,56 +76,13 @@ export const LinkConfirmDialog = ({
   onCancel: (pending: PendingLink) => void;
 }) => {
   const { t } = useLingui();
-  const [ready, setReady] = useState<PendingLink>();
-  const gate = useRef<{ pending: PendingLink; gate: ConfirmGate } | null>(null);
-  useEffect(() => {
-    if (pending === undefined) {
-      gate.current = null;
-      // Nothing to listen for: the dialog is closed.
-      return () => {
-        gate.current = null;
-      };
-    }
-    const current = confirmGate(performance.now(), confirmDelayMs);
-    gate.current = { pending, gate: current };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const schedule = (): void => {
-      clearTimeout(timer);
-      timer = setTimeout(
-        () => {
-          setReady(pending);
-        },
-        Math.max(0, current.enabledFrom() - performance.now())
-      );
-    };
-    // Every press or key anywhere while Open is disabled starts its delay
-    // again; captured first, before the button hears its own.
-    const input = (): void => {
-      const before = current.enabledFrom();
-      current.input(performance.now());
-      if (current.enabledFrom() !== before) {
-        schedule();
-      }
-    };
-    schedule();
-    window.addEventListener("pointerdown", input, { capture: true });
-    window.addEventListener("keydown", input, { capture: true });
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("pointerdown", input, { capture: true });
-      window.removeEventListener("keydown", input, { capture: true });
-    };
-  }, [pending]);
+  const { enabled, press, accepts } = useConfirmGate(pending, confirmDelayMs);
   // Named as the chat's question names a link (link-address.ts): in ASCII,
   // whatever came, the origin of the whole URL when there is one.
   const address =
     pending === undefined
       ? undefined
       : linkAddress(pending.url ?? pending.origin);
-  /** The button's own press began now: only one begun once enabled counts. */
-  const press = (): void => {
-    gate.current?.gate.press(performance.now());
-  };
   return (
     <AlertDialog
       onOpenChange={(open) => {
@@ -160,19 +115,9 @@ export const LinkConfirmDialog = ({
           {/* A Button, not the closing action: a click the gate doesn't
               count leaves the dialog open, as it found it. */}
           <Button
-            disabled={ready !== pending}
+            disabled={!enabled}
             onClick={(event) => {
-              const opened = gate.current;
-              // A click with no pointer behind it (`detail` 0: a page
-              // reader's activate, or a key) counts as a press of its own
-              // as it lands, when no press of the button came before it.
-              const clickedAt =
-                event.detail === 0 ? performance.now() : undefined;
-              if (
-                pending !== undefined &&
-                opened?.pending === pending &&
-                opened.gate.accepts(clickedAt)
-              ) {
+              if (pending !== undefined && accepts(event.detail)) {
                 onConfirm(pending);
               }
             }}

@@ -588,7 +588,7 @@ describe("a run's page", () => {
 
   it("keeps focus on the heading of the answer it waits for while a confirmed approval is on its way, and once it is recorded", async () => {
     // The confirmation's delay, on the test's own clock.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const { promise: through, resolve } = Promise.withResolvers<boolean>();
     await opened("builder", null, {
       decision: waitingOn,

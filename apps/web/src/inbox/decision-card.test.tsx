@@ -35,6 +35,8 @@ import { DecisionCard } from "./decision-card.tsx";
 // approval is refused (`decision.withheld`), and the decision read again,
 // or reviewed, is the withheld one. The card shows what core serves now:
 // the prompt it showed is gone, the note says why, and only Decline is left.
+// And its confirmation as an App's page could try to time it: Confirm
+// waits until the person stopped pressing and typing for its delay.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -170,10 +172,57 @@ const press = async (label: string): Promise<void> => {
   await settle();
 };
 
+/**
+ * What of the clock the confirmation reads, faked: its delay's timer, and
+ * the time a press or key lands at.
+ */
+const confirmClock: ("setTimeout" | "clearTimeout" | "performance")[] = [
+  "setTimeout",
+  "clearTimeout",
+  "performance",
+];
+
+/** Lets `ms` pass on the faked clock. */
+const passed = async (ms: number): Promise<void> => {
+  await act(async () => {
+    vi.advanceTimersByTime(ms);
+    await Promise.resolve();
+  });
+  await settle();
+};
+
 /** Lets the confirmation's delay pass on the faked clock, so Confirm can be pressed. */
 const pastDelay = async (): Promise<void> => {
+  await passed(1000);
+};
+
+/** The confirmation's Confirm button. */
+const confirmButton = (): HTMLButtonElement => {
+  const button = [
+    ...document.querySelectorAll<HTMLButtonElement>("[role='dialog'] button"),
+  ].find((each) => each.textContent.trim() === "Confirm");
+  if (!button) {
+    throw new TypeError("No Confirm button");
+  }
+  return button;
+};
+
+/** Whether Confirm can be pressed. */
+const confirmOn = (): boolean => {
+  const button = confirmButton();
+  return !button.disabled && button.getAttribute("aria-disabled") !== "true";
+};
+
+/** A pointer's click, as it ends a press. */
+const pointerClick = (): MouseEvent =>
+  new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 });
+
+/** A key typed where focus is. */
+const typed = async (key: string): Promise<void> => {
   await act(async () => {
-    vi.advanceTimersByTime(1000);
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true })
+    );
     await Promise.resolve();
   });
   await settle();
@@ -345,7 +394,7 @@ describe("a decision's card, its ask withheld while it is open", () => {
 
   it("shows the decision as core serves it once a confirmed approval is refused: the prompt gone, the note, Decline alone", async () => {
     // The confirmation's delay, on the test's own clock.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: confirmClock });
     await shown({
       review: async (_id: string, answer: { approved: boolean }) =>
         await Promise.resolve({
@@ -428,7 +477,7 @@ describe("a decision's card, its ask withheld while it is open", () => {
 describe("focus on a decision's card as it is answered", () => {
   beforeEach(() => {
     // The confirmation's delay, on the test's own clock.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: confirmClock });
   });
   afterEach(() => {
     act(() => {
@@ -515,6 +564,97 @@ describe("focus on a decision's card as it is answered", () => {
     expect({ cancelled, escaped: focused() }).toStrictEqual({
       cancelled: "Approve",
       escaped: "Decline",
+    });
+  });
+});
+
+describe("a decision's confirmation", () => {
+  beforeEach(() => {
+    // The confirmation's delay, on the test's own clock.
+    vi.useFakeTimers({ toFake: confirmClock });
+  });
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    vi.useRealTimers();
+  });
+
+  it("keeps Confirm off while the person keeps typing, and turns it on once they stopped for its delay", async () => {
+    const confirmed: unknown[] = [];
+    await shown({
+      review: reviewing,
+      confirm: async (...args: unknown[]) => {
+        confirmed.push(args);
+        return await Promise.resolve({ confirmation: "confirmation-1" });
+      },
+      answer: async () =>
+        await Promise.resolve({ ...asked, status: "approved" }),
+    });
+
+    await press("Approve");
+    const typing: boolean[] = [];
+    for (const key of ["P", "a", "y", "s"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one key after another
+      await passed(600);
+      // oxlint-disable-next-line no-await-in-loop -- one key after another
+      await typed(key);
+      typing.push(confirmOn());
+    }
+    await passed(999);
+    const almost = confirmOn();
+    await passed(1);
+    const stopped = confirmOn();
+    await press("Confirm");
+
+    expect({
+      typing,
+      almost,
+      stopped,
+      confirmed: confirmed.length,
+    }).toStrictEqual({
+      typing: [false, false, false, false],
+      almost: false,
+      stopped: true,
+      confirmed: 1,
+    });
+  });
+
+  it("records nothing for a click whose press began while Confirm was disabled, as an App's page could time it", async () => {
+    const confirmed: unknown[] = [];
+    await shown({
+      review: reviewing,
+      confirm: async (...args: unknown[]) => {
+        confirmed.push(args);
+        return await Promise.resolve({ confirmation: "confirmation-1" });
+      },
+      answer: async () =>
+        await Promise.resolve({ ...asked, status: "approved" }),
+    });
+    await press("Approve");
+    const confirm = confirmButton();
+    /** A pointer's press of Confirm, or its release as a click. */
+    const pointer = async (event: Event): Promise<void> => {
+      await act(async () => {
+        confirm.dispatchEvent(event);
+        await Promise.resolve();
+      });
+      await settle();
+    };
+
+    await pointer(new PointerEvent("pointerdown", { bubbles: true }));
+    await passed(1100);
+    await pointer(pointerClick());
+    const refused = { open: confirm.isConnected, confirmed: confirmed.length };
+    // A press begun once Confirm is enabled counts.
+    await pointer(new PointerEvent("pointerdown", { bubbles: true }));
+    await pointer(pointerClick());
+
+    expect({ refused, confirmed: confirmed.length }).toStrictEqual({
+      refused: { open: true, confirmed: 0 },
+      confirmed: 1,
     });
   });
 });
