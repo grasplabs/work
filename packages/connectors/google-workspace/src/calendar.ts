@@ -33,7 +33,11 @@ import { apisHost, checkAddressed, googleScope, nextOf } from "./google.ts";
 // reference), on a route that names it literally, so it takes no calendar
 // and can reach no one else's: reach own. It is the read action of the
 // Brain's calendar sync (calendar-items.ts), which a person's own
-// connection runs whole.
+// connection runs whole. `calendar.calendars.primary.events.get` reads one
+// event of that same calendar by the same keyword, with its description and
+// attendees: what the person sees when they open it. It is a read of its
+// own, as the list is also what a Soul given the person's free and busy
+// times reads by (`calendarOnly` in shared's capability.ts).
 //
 // Writes. `calendar.calendars.events.create` puts an event in the person's
 // own calendar only, with nobody invited. `calendar.events` would let it
@@ -52,6 +56,8 @@ const event = `${events}/{eventId}`;
 
 /** The signed-in person's own primary calendar's events, by Google's keyword. */
 export const primaryEvents = `${apisHost}/calendar/v3/calendars/primary/events`;
+
+const primaryEvent = `${primaryEvents}/{eventId}`;
 
 /** The person's own entry for a calendar: whether it is their primary. */
 const calendarEntry = `${apisHost}/calendar/v3/users/me/calendarList/{calendarId}`;
@@ -192,6 +198,23 @@ const eventsInRange = async (
   return { items, next: nextOf(nextPageToken) };
 };
 
+const eventIdArg = v.string().min(1).max(1024).segment();
+
+/** The event of the calendar `route` with `path` names, whole, in UTC. */
+const eventAt = async (
+  api: Api,
+  route: string,
+  path: Readonly<Record<string, string>>
+) => {
+  const answered = await api.get(route, {
+    path,
+    query: { timeZone: "UTC" },
+    returns: fullEvent,
+  });
+  checkTimes([answered]);
+  return answered;
+};
+
 export const calendarTools = {
   "calendar.calendars.events.list": tool({
     description:
@@ -210,7 +233,7 @@ export const calendarTools = {
   }),
   "calendar.calendars.primary.events.list": tool({
     description:
-      "Lists the events of the connected calendar, the person's own primary one, that fall between timeMin and timeMax, recurring ones as their occurrences, earliest first, in UTC.",
+      "Lists the events of the connected calendar, the person's own primary one, that fall between timeMin and timeMax, recurring ones as their occurrences, earliest first, in UTC. Who is invited to one and its description are calendar.calendars.primary.events.get's.",
     args: rangeArgs,
     returns: page(listedEvent),
     readOnly: true,
@@ -220,12 +243,24 @@ export const calendarTools = {
     handler: async ({ api }, range) =>
       await eventsInRange(api, primaryEvents, {}, range),
   }),
+  "calendar.calendars.primary.events.get": tool({
+    description:
+      "Opens one event of the connected calendar, the person's own primary one, with its description and attendees, in UTC.",
+    args: { eventId: eventIdArg },
+    returns: fullEvent,
+    readOnly: true,
+    reach: "own",
+    scopes: [googleScope("calendar.events.readonly")],
+    routes: [`GET ${primaryEvent}`],
+    handler: async ({ api }, { eventId }) =>
+      await eventAt(api, primaryEvent, { eventId }),
+  }),
   "calendar.calendars.events.get": tool({
     description:
       "Gets one event of a calendar, with its description and attendees, in UTC.",
     args: {
       calendarId: calendarArg,
-      eventId: v.string().min(1).max(1024).segment(),
+      eventId: eventIdArg,
     },
     returns: fullEvent,
     readOnly: true,
@@ -235,13 +270,7 @@ export const calendarTools = {
     routes: [`GET ${event}`],
     handler: async ({ api }, { calendarId, eventId }) => {
       checkAddressed("calendarId", calendarId);
-      const answered = await api.get(event, {
-        path: { calendarId, eventId },
-        query: { timeZone: "UTC" },
-        returns: fullEvent,
-      });
-      checkTimes([answered]);
-      return answered;
+      return await eventAt(api, event, { calendarId, eventId });
     },
   }),
   "calendar.calendars.events.create": tool({

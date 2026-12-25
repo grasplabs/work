@@ -748,7 +748,10 @@ const isOutbound = (message: Message): boolean => {
 const fetched = (parts: readonly Part[]): number =>
   parts.filter(isFetched).length;
 
-/** What one item's content read gives: its content, or "later", and the requests it took. */
+/**
+ * What an item gives, its message read: its content, or "later", and the
+ * requests that took besides the message's own.
+ */
 interface Read {
   content: BrainContent["content"] | "later";
   about?: BrainContent["about"];
@@ -784,18 +787,18 @@ const bodyOf = async (
   // The message's own read, then one per download: past a whole read's
   // requests it never fits, however early in a read it comes.
   if (said > maxReadBytes || 1 + fetched(parts) > syncPageLimits.requests) {
-    return { content: null, requests: 1 };
+    return { content: null, requests: 0 };
   }
   if (
     fetched(parts) > requests ||
     fileContentBytes(said) > room ||
     now() >= deadline
   ) {
-    return { content: "later", requests: 1 };
+    return { content: "later", requests: 0 };
   }
   const bodies: { part: Part; bytes: Uint8Array }[] = [];
   let size = 0;
-  let requested = 1;
+  let requested = 0;
   for (const part of parts) {
     if (isFetched(part)) {
       if (now() >= deadline) {
@@ -853,17 +856,17 @@ const attachmentOf = async (
     ({ id }) => id === part
   );
   if (found === undefined || found.size > maxReadBytes) {
-    return { content: null, requests: 1 };
+    return { content: null, requests: 0 };
   }
   if (
     fetched([found.part]) > requests ||
     fileContentBytes(found.size) > room ||
     now() >= deadline
   ) {
-    return { content: "later", requests: 1 };
+    return { content: "later", requests: 0 };
   }
   const bytes = await partBytes(api, message.id, found.part);
-  const requested = 1 + fetched([found.part]);
+  const requested = fetched([found.part]);
   if (bytes === null || bytes.byteLength > maxReadBytes) {
     return { content: null, requests: requested };
   }
@@ -878,39 +881,79 @@ const attachmentOf = async (
 };
 
 /**
- * The content of the item `id` of the mailbox: a message's text,
- * or an attachment's file (`<message>/<part>`); null where none is
- * readable (an ID no path can carry or of no item's shape, a message Gmail
- * no longer has or that went to the bin or spam, one refused for a reason
- * not known to pass, content past `maxReadBytes`);
- * "later" where it would take the read past `room`, its requests or
- * `deadline`; and the requests it took.
+ * The message `id` for its content: null where none of it is readable
+ * (Gmail no longer has it or answers another, it went to the bin or spam,
+ * it is past what connect's egress reads, or it was refused for a reason
+ * not known to pass).
  */
-const contentOf = async (api: Api, id: string, left: Left): Promise<Read> => {
+const readableMessage = async (
+  api: Api,
+  id: string
+): Promise<Message | null> => {
+  try {
+    const message = await messageOf(api, messageFields, id);
+    return message === null || message.id !== id || isAway(message)
+      ? null
+      : message;
+  } catch (error) {
+    if (codeOf(error) === "too_large" || isLastingRefusal(error)) {
+      return null;
+    }
+    throw error;
+  }
+};
+
+/**
+ * The message a content read read last. A page names a message's
+ * attachments right after it, so all of them are read through the one
+ * read of it: Gmail counts a whole message as 60 of the 6,000 units it
+ * gives a person a minute
+ * (https://developers.google.com/workspace/gmail/api/reference/quota).
+ * Only the last is held, and only within one read.
+ */
+interface LastRead {
+  id: string;
+  message: Message | null;
+}
+
+/**
+ * The content of the item `id` of the mailbox: a message's text,
+ * or an attachment's file (`<message>/<part>`), through `last` where that
+ * is its message; null where none is readable (an ID no path can carry or
+ * of no item's shape, a message with none (`readableMessage`), content
+ * past `maxReadBytes`); "later" where it would take the read past `room`,
+ * its requests or `deadline`; the requests it took; and the message read
+ * last.
+ */
+const contentOf = async (
+  api: Api,
+  id: string,
+  last: LastRead | null,
+  left: Left
+): Promise<Read & { last: LastRead | null }> => {
   const [messageId = "", part, ...rest] = id.split("/");
   if (
     !isPathSegment(messageId) ||
     rest.length > 0 ||
     (part !== undefined && !isPathSegment(part))
   ) {
-    return { content: null, requests: 0 };
+    return { content: null, requests: 0, last };
   }
-  let message: Message | null;
-  try {
-    message = await messageOf(api, messageFields, messageId);
-  } catch (error) {
-    if (codeOf(error) === "too_large" || isLastingRefusal(error)) {
-      return { content: null, requests: 1 };
-    }
-    throw error;
+  const isHeld = last?.id === messageId;
+  const read = isHeld
+    ? last
+    : { id: messageId, message: await readableMessage(api, messageId) };
+  const asked = isHeld ? 0 : 1;
+  const { message } = read;
+  if (message === null) {
+    return { content: null, requests: asked, last: read };
   }
-  if (message === null || message.id !== messageId || isAway(message)) {
-    return { content: null, requests: 1 };
-  }
-  const remaining = { ...left, requests: left.requests - 1 };
-  return part === undefined
-    ? await bodyOf(api, message, remaining)
-    : await attachmentOf(api, { message, part }, remaining);
+  const remaining = { ...left, requests: left.requests - asked };
+  const each =
+    part === undefined
+      ? await bodyOf(api, message, remaining)
+      : await attachmentOf(api, { message, part }, remaining);
+  return { ...each, requests: asked + each.requests, last: read };
 };
 
 /**
@@ -928,6 +971,7 @@ export const gmailContentOn =
     const read: BrainContent[] = [];
     let { requests } = syncPageLimits;
     let room = syncPageLimits.contentBytes;
+    let last: LastRead | null = null;
     for (const id of ids) {
       // Out of time, of a request for the next item, or of room for even an
       // item without content: nothing more is asked.
@@ -935,7 +979,7 @@ export const gmailContentOn =
         break;
       }
       // oxlint-disable-next-line no-await-in-loop -- one item after another, within the read's room
-      const each = await contentOf(api, id, {
+      const each = await contentOf(api, id, last, {
         room,
         requests,
         deadline,
@@ -944,6 +988,7 @@ export const gmailContentOn =
       if (each.content === "later") {
         break;
       }
+      ({ last } = each);
       requests -= each.requests;
       const size = contentBytes(each.content, each.about);
       if (size > syncPageLimits.contentBytes) {
