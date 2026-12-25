@@ -238,10 +238,18 @@ describe("the profile a chat starts with", setUpTime, () => {
       'the language, length and form of address of every answer included (\\"preference\\")'
     );
 
+    // More than the profile holds, all newer than the wish.
+    for (let depot = 10; depot < 40; depot += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await aboutThemselves(personId, `Leads the depot at gate ${depot}`);
+    }
+
     const later = await chats.newChat();
     await later.ask(`What is ${word()}?`);
     const profile = profileIn(chats.provider.requests.at(-1)?.body);
     expect(profile).toContain(wish);
+    expect(profile).toContain("gate 39");
+    expect(profile).not.toContain("gate 10");
     expect(profile).not.toContain(work);
   });
 
