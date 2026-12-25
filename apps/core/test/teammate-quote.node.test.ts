@@ -85,6 +85,13 @@ const table = (heading: string, row: string) =>
     [line({ row, price: "8,00" })],
     [file(`${heading}\n| --- | --- | --- |\n${row}`, "list.docx")]
   ).block;
+/** The same by a CSV of two tables, `next` the headings of the second. */
+const below = (heading: string, next: string) =>
+  made(
+    "10 stoelen",
+    [line({ row: "Stoel;8,00", price: "8,00" })],
+    [file(`Product;${heading}\nKast;120,00\n${next}\nStoel;8,00`)]
+  ).block;
 
 describe(quote, () => {
   it("adds up what the request and one row of the list literally say", () => {
@@ -170,6 +177,16 @@ describe(quote, () => {
         "Stoel (Prix achat EUR HT)",
       ],
       [`Product;Verkoopprijs EUR excl. btw\n${plain}`, plain, "Stoel"],
+      [`Product;Prijs EUR p/st\n${plain}`, plain, "Stoel"],
+      // However short: a pack, so many of them, a unit.
+      ...["VE EUR", "Prijs (EUR) x 100", "Preis (EUR) ab 10 Stk."].map(
+        (over): [string, string, string] => [
+          `Product;${over}\n${plain}`,
+          plain,
+          `Stoel (${over})`,
+        ]
+      ),
+      ["Stoel;m;12,50 EUR", "Stoel;m;12,50 EUR", "Stoel;m;12,50 EUR"],
     ];
     for (const [list, row, told] of cases) {
       const { block, matches } = made(
@@ -798,6 +815,11 @@ describe(quote, () => {
         "EUR 80,00 per 100",
         "EUR 80,00 / doos",
         "inkoop EUR 80,00",
+        // A price, though it could be a year.
+        "EUR 1995 incl. btw",
+        "1995 incl. btw",
+        "EUR 2000 per doos",
+        "EUR 1950 inkoop",
       ].map((other): [string, string] => [
         `Product;EUR\nTafel;${other}\n${row}`,
         total,
@@ -814,6 +836,8 @@ describe(quote, () => {
       // A heading can have a number of its own.
       [`Product;Price per 100 EUR\n${row}`, ""],
       [`Product;Inkoop 2026 EUR\n${row}`, ""],
+      [`Product;2026 Inkoop (EUR)\n${row}`, ""],
+      [`Product;Inkoop (€) 2026\n${row}`, ""],
       // The list says both, or its price is for more than one.
       [`Product;EUR\n${row}\nExcl. btw\nIncl. btw`, ""],
       [`Product;EUR per 100\n${row}`, ""],
@@ -825,6 +849,11 @@ describe(quote, () => {
       // Where and when it holds is no unit.
       [`Product;Prijs 2025/2026 (EUR)\n${row}`, total],
       [`Product;Price (NL/BE) EUR\n${row}`, total],
+      // Nor is VAT.
+      [`Product;EUR / excl. btw\n${row}`, `${total} excl. btw`],
+      [`Produit;Prix EUR / HT\n${row}`, `${total} excl. btw`],
+      [`Product;Price EUR (excl. VAT/BTW)\n${row}`, `${total} excl. btw`],
+      [`Product;EUR / 21% btw\n${row}`, total],
       [`Product;Prijs per 15 januari 2026 (EUR)\n${row}`, total],
       [`Product;Prijs per 2026 (EUR)\n${row}`, total],
     ];
@@ -881,6 +910,21 @@ describe(quote, () => {
           ).block
       )
     ).toStrictEqual(earlier.map(() => block));
+    // Without a rule, by the headings of the next: after an empty line, a title or at once.
+    const next = [
+      "\nOmschrijving;Verkoopprijs",
+      "Stoelen;\nOmschrijving;VK EUR",
+      "Product;Prijs EUR",
+    ];
+    expect(
+      next.map((each) => earlier.map((heading) => below(heading, each)))
+    ).toStrictEqual(next.map(() => earlier.map(() => block)));
+    // What has no price is no heading for that.
+    expect(
+      ["\nMontage;prijs op aanvraag", "Montage;op aanvraag", "\nStoelen;"].map(
+        (each) => below("Inkoop EUR", each)
+      )
+    ).toStrictEqual(["", "", ""]);
   });
 
   it("reads a line of a stranger's file only once, however long it is", () => {
@@ -888,6 +932,7 @@ describe(quote, () => {
       "1".repeat(500_000),
       " ".repeat(500_000),
       `Kast ${"Aa ".repeat(100_000)}`,
+      `Kast;${"prijs 2026 € ".repeat(40_000)}`,
     ];
     const row = `Stoel ${"Aa ".repeat(100_000)}${"A.".repeat(100_000)};EUR;12,50`;
     const { block } = made(
