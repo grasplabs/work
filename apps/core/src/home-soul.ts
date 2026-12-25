@@ -106,6 +106,18 @@ export const soulReplyTo = async (
     return null;
   }
   const { row, playbook, noted } = may;
+  /** Refuses it once the Soul may no longer write it, or not with what it was told. */
+  const standing = async () => {
+    const now = await allowed();
+    if (
+      now.playbook !== playbook ||
+      now.row.role !== row.role ||
+      // Forgotten while it is written.
+      noted.some(({ id }) => !now.noted.some((fact) => fact.id === id))
+    ) {
+      refuse("conflict");
+    }
+  };
   const own = workspace(env, personalWorkspaceId(userId));
   const share = soulsShareOf(day);
   const limit = ahead ? homeSpendLimits.souls : null;
@@ -149,22 +161,14 @@ export const soulReplyTo = async (
       });
     },
     check: async () => {
-      const now = await allowed();
-      if (
-        now.playbook !== playbook ||
-        now.row.role !== row.role ||
-        // Forgotten while it is written.
-        noted.some(({ id }) => !now.noted.some((fact) => fact.id === id))
-      ) {
-        refuse("conflict");
-      }
+      await standing();
       asked = true;
     },
     signal,
   })
     // May they still have it, now that it is written?
     .then(async (made) => {
-      await allowed();
+      await standing();
       return made;
     })
     .catch(async (error: unknown) => {
