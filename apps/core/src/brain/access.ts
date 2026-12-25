@@ -24,7 +24,7 @@ import { z } from "zod";
 import { memberRole } from "../auth/identity.ts";
 import { owedForgetsOf } from "../capture-generations.ts";
 import { chatTurnOf } from "../chat-source-keys.ts";
-import { connectionOwnersOf } from "../connection-owners.ts";
+import { connectionAccessOf } from "../connection-owners.ts";
 import { skillDeletions } from "../db/core/schema.ts";
 import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
@@ -70,7 +70,7 @@ const readableCapturesOf = async (
   connections: string[],
   failure: "deny" | "retry"
 ): Promise<Set<string>> => {
-  const owners = await connectionOwnersOf(env, connections).catch(
+  const owners = await connectionAccessOf(env, connections).catch(
     (error: unknown) => {
       // Do not commit an incomplete export on a temporary failure. For
       // interactive reads, keep unrelated sources available.
