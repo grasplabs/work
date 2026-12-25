@@ -446,16 +446,20 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
     await written();
     await vi.waitFor(() => {
       expect(buttons()).toContain("Send");
+      expect(draft()?.textContent).toContain("olga@acme.test");
     });
+    const button = (label: string) =>
+      [...(draft()?.querySelectorAll("button") ?? [])].find(
+        ({ textContent }) => textContent === label
+      );
     const press = async () => {
       await act(async () => {
-        [...(draft()?.querySelectorAll("button") ?? [])]
-          .find(({ textContent }) => textContent === "Send")
-          ?.click();
+        button("Send")?.click();
         await Promise.resolve();
       });
     };
     const wait = "Wait for the answer to your last message.";
+    expect(button("Copy")?.getAttribute("aria-disabled")).toBe("true");
     await press();
     expect(approved).toStrictEqual([]);
     expect(draft()?.textContent).toContain(wait);
@@ -476,6 +480,7 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
       running: false,
     });
     expect(draft()?.textContent).not.toContain(wait);
+    expect(button("Copy")?.getAttribute("aria-disabled")).toBeNull();
     await press();
     await vi.waitFor(() => {
       expect(approved).toHaveLength(1);
@@ -510,6 +515,7 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
     await written();
     await vi.waitFor(() => {
       expect(buttons()).toContain("Send");
+      expect(draft()?.textContent).toContain("olga@acme.test");
     });
     const send = [...(draft()?.querySelectorAll("button") ?? [])].find(
       ({ textContent }) => textContent === "Send"
@@ -552,6 +558,7 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
     await written();
     await vi.waitFor(() => {
       expect(buttons()).toContain("Send");
+      expect(draft()?.textContent).toContain("olga@acme.test");
     });
     const block = draft() ?? document.body;
     vi.spyOn(block, "offsetHeight", "get").mockReturnValue(560);

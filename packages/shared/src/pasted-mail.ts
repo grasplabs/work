@@ -16,7 +16,7 @@ const subjectLine =
 
 /** A line of a mail's head, as mail programs print it over a message. */
 const headLine =
-  /^\s*[*_]{0,2}(?:from|van|von|de|sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha|to|aan|an|para|à|cc|subject|betreff|onderwerp|asunto|objet)\s*:[*_]{0,2}\s*\S/iu;
+  /^\s*[*_]{0,2}(?:from|van|von|de|sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha|to|aan|an|para|à|b?cc|cc[io]|subject|betreff|onderwerp|asunto|objet)\s*:[*_]{0,2}\s*\S/iu;
 
 /** When a mail was sent, on a line of its head: a whole date and a time and nothing else counted before them, as "Sent: 20 chairs by 24 December 2026, 10:00" is a customer's own. Within the line, or a text of empty lines takes seconds. */
 export const sentLine =
@@ -30,7 +30,7 @@ const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
 
 /** Whom a message went to, in a head or as Gmail shows an open one ("to sales@acme.example"): not who wrote it. */
 const recipientLine =
-  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])(?:\s*:|\s+[^@\s]+@[^@\s]+\s*$)/iu;
+  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])(?:\s*:|\s+[^@\s,]+@[^@\s,]+(?:\s*,\s*[^@\s,]+@[^@\s,]+)*\s*$)/iu;
 
 /** Where a line ends for whoever reads it: also at the breaks other programs leave, such as Word's. */
 const lineBreak = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/u;
@@ -72,24 +72,67 @@ const introduces = (lines: readonly string[], at: number): boolean => {
 
 /** "On Monday Jo <jo@example.com> wrote:", in the languages Grasp speaks: who wrote what stands under it. */
 const wroteLine =
-  /^(?=.*(?<!\p{L})(?:wrote|schreef|schrieb|escribió|a écrit)(?!\p{L})).*?<(?<address>[^<>@\s]+@[^<>@\s]+)>[^<>]*:/iu;
+  /^(?=.*(?<!\p{L})(?:wrote|schreef|schrieb|escribió|a écrit)(?!\p{L}))[^<>]*<(?<address>[^<>@\s]+@[^<>@\s]+)>[^<>]*:/iu;
 
 /** A sender as Gmail shows an open message, copied with it: "Jo <jo@example.com>", and when, after it or under it. */
-const shownLine = /^[^<>@]+<(?<address>[^<>@\s]+@[^<>@\s]+)>(?<rest>.*)$/u;
+const shownLine = /^[^<>@:]+<(?<address>[^<>@\s]+@[^<>@\s]+)>(?<rest>[^<>]*)$/u;
+const clockTime = /(?<![\d.,])(?:[01]?\d|2[0-3]):[0-5]\d(?![\d.,])/u;
 const isShown = (lines: readonly string[], at: number): boolean => {
   const line = lines[at] ?? "";
-  const rest = headLine.test(line)
-    ? undefined
-    : shownLine.exec(line)?.groups?.rest?.trim();
+  const rest =
+    headLine.test(line) || recipientLine.test(line)
+      ? undefined
+      : shownLine.exec(line)?.groups?.rest?.trim();
   return (
     rest !== undefined &&
-    /\d[:.]\d{2}/u.test(rest === "" ? (lines[at + 1] ?? "") : rest)
+    clockTime.test(rest === "" ? (lines[at + 1] ?? "") : rest)
   );
 };
 
 /** A line that greets whoever a mail is to, as most begin. */
 const greeting =
   /^\s*(?:hi|hello|hey|dear|good (?:morning|afternoon|evening)|hallo|hoi|beste|geachte|goede(?:morgen|middag|navond)|dag|liebe[rs]?|sehr geehrte[rs]?|guten (?:tag|morgen|abend)|hola|buen[oa]s|estimad[oa]s?|querid[oa]s?|bonjour|bonsoir|salut|ch(?:er|ère)s?|madame|monsieur)(?!\p{L})/iu;
+
+/** Whether `lines` opens with a Gmail subject/label block above `isShown(lines, at)`; -1 where it doesn't. */
+const shownHeaderAt = (lines: readonly string[]): number => {
+  const first = lines.findIndex((line) => line.trim() !== "");
+  if (first === -1) {
+    return -1;
+  }
+  if (isShown(lines, first)) {
+    return first;
+  }
+  const limit = Math.min(lines.length, first + 5);
+  for (let at = first + 1; at < limit; at += 1) {
+    if (!isShown(lines, at)) {
+      continue;
+    }
+    const above = lines
+      .slice(first, at)
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    if (
+      above.length <= 2 &&
+      above.every(
+        (line) =>
+          !greeting.test(line) &&
+          !line.includes("@") &&
+          !/[.!?]$/u.test(line) &&
+          !headLine.test(line) &&
+          !divider.test(line) &&
+          !isQuoted(line)
+      )
+    ) {
+      return at;
+    }
+    break;
+  }
+  return -1;
+};
+
+/** Whether `text` opens with a mail greeting ("Hi,", "Dear ...", "Beste ..."). */
+export const opensWithGreeting = (text: string): boolean =>
+  greeting.test(linesOf(text)[0] ?? "");
 
 /** What only somebody says who has a mail answered, not who wrote it. */
 const asksAnswer =
@@ -293,20 +336,23 @@ export const asksBeside = (text: string): boolean => {
  */
 const newestIn = (text: string): string => {
   const lines = linesOf(pastedIn(text).mail);
-  // Its own head, or whatever introduces it, is the first thing there.
+  // Its own head, Gmail's subject/label over its own sender, or whatever introduces it, is the first thing there.
+  const ownShown = shownHeaderAt(lines);
   let begun = false;
   const end = lines.findIndex((line, at) => {
     const older =
       isQuoted(line) ||
       divider.test(line) ||
       introduces(lines, at) ||
+      (isShown(lines, at) && at !== ownShown) ||
       (headLine.test(line) &&
         (headLine.test(lines[at + 1] ?? "") ||
           (begun && (fromLine.test(line) || line.includes("@")))));
     if (begun && older) {
       return true;
     }
-    begun ||= line.trim() !== "" && !headLine.test(line) && !older;
+    begun ||=
+      at > ownShown && line.trim() !== "" && !headLine.test(line) && !older;
     return false;
   });
   return (end === -1 ? lines : lines.slice(0, end)).join("\n");
@@ -314,11 +360,12 @@ const newestIn = (text: string): string => {
 
 /** Who the line `mail` begins with says wrote it, where it has no head. */
 const openerIn = (lines: readonly string[]): string | undefined => {
+  const shownAt = shownHeaderAt(lines);
+  if (shownAt !== -1) {
+    return shownLine.exec(lines[shownAt] ?? "")?.groups?.address;
+  }
   const first = lines.findIndex((line) => line.trim() !== "");
   const line = lines[first] ?? "";
-  if (isShown(lines, first)) {
-    return shownLine.exec(line)?.groups?.address;
-  }
   return introduces(lines, first)
     ? wroteLine.exec(`${line} ${lines[first + 1] ?? ""}`)?.groups?.address
     : undefined;

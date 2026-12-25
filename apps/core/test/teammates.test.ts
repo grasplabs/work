@@ -1649,6 +1649,73 @@ describe("Desk review", () => {
     expect(written.reading).toBeUndefined();
   });
 
+  it("refuses redrafting a writing outside draft once outside mail is off, and caps combined writing instructions", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const asked = Promise.withResolvers<true>();
+    const answer = Promise.withResolvers<true>();
+    await answeringProvider(async () => {
+      asked.resolve(true);
+      await answer.promise;
+      return answerFor("Here is your answer.");
+    });
+    const { draftId } = await api.assign({
+      teammateId,
+      generation,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const draft = { teammateId, generation, draftId: draftId ?? "" };
+    await asked.promise;
+    const writing = await api.draft(draft);
+    expect(writing.state).toBe("writing");
+    const first = await api.redraft({
+      ...draft,
+      revision: writing.revision,
+      instruction: "x".repeat(700),
+    });
+    await expect(
+      outcome(
+        api.redraft({
+          ...draft,
+          revision: first.revision,
+          instruction: "y".repeat(400),
+        })
+      )
+    ).resolves.toBe("teammate.invalid");
+
+    const updated = await api.update({
+      teammateId,
+      generation,
+      profile: {
+        name: setup.name,
+        role: setup.role,
+        hue: setup.hue,
+        shape: setup.shape,
+        variant: setup.variant,
+        outsideMail: "off",
+      },
+    });
+    const nextDraft = { ...draft, generation: updated.generation };
+    const offCard = await api.draft(nextDraft);
+    await expect(
+      outcome(
+        api.redraft({
+          ...nextDraft,
+          revision: offCard.revision,
+          instruction: "Shorter please",
+        })
+      )
+    ).resolves.toBe("teammate.changed");
+
+    answer.resolve(true);
+    await reviewed(api, nextDraft);
+  });
+
   it("finishes, brings back and dismisses a copied reply while the Brain can't answer", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;

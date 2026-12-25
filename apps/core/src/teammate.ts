@@ -11,6 +11,7 @@ import {
   cleanTeammateText,
   replyTextMax,
   teammateErrors,
+  teammateInputs,
 } from "@grasp-os/shared/teammates";
 import type {
   Became,
@@ -262,6 +263,13 @@ interface Look {
   gone: Gone;
   found: Check;
 }
+/** Whether `draft` may still be written again under `row`'s current rights and policy. */
+const canRedraft = (row: Row, draft: Draft): boolean =>
+  row.state === "active" &&
+  draft.author !== null &&
+  draft.contact_hash !== null &&
+  (draft.audience !== "outside" || row.outside_mail === "review");
+
 /**
  * What `by` asks to have changed in `draft`. Asked while it is being written,
  * it starts again with that and what they asked before it; not over what
@@ -279,11 +287,27 @@ const withAsked = (
   if (redraft && asker !== by) {
     refuse("conflict");
   }
-  return [redraft?.instruction, instruction].filter(Boolean).join("\n") || null;
+  const combined =
+    [redraft?.instruction, instruction].filter(Boolean).join("\n") || null;
+  if (
+    combined !== null &&
+    !teammateInputs.redraft.shape.instruction.safeParse(combined).success
+  ) {
+    refuse("invalid");
+  }
+  return combined;
 };
 /** Refuses to have `card` written again where it can't be, or while nobody can say who may read what was looked up (`found`), as what was written would be lost. */
-const requireRedraft = (card: Card | undefined, found: Check) => {
-  if (card?.state !== "writing" && card?.actions.includes("redraft") !== true) {
+const requireRedraft = (
+  row: Row,
+  draft: Draft,
+  card: Card | undefined,
+  found: Check
+) => {
+  if (
+    !canRedraft(row, draft) ||
+    (card?.state !== "writing" && card?.actions.includes("redraft") !== true)
+  ) {
     refuse("changed");
   }
   if (found === "unavailable") {
@@ -1790,6 +1814,7 @@ export class Teammate extends CoreObject {
     return proof.slots.length ? null : { ...proof, timesUntil: null };
   }
   async draft(user: string, key: Input<"draft">): Promise<Card> {
+    await live(this.env, user, key, "review");
     // Before the card, whose read says last whether they may see it at all.
     const reading = await this.#readingOf(user, key.draftId);
     const { card } = await this.#read(user, key, true);
@@ -2148,12 +2173,7 @@ export class Teammate extends CoreObject {
       if (copied) {
         actions.push("finishDraft");
       }
-      if (
-        row.state === "active" &&
-        draft.author !== null &&
-        draft.contact_hash !== null &&
-        (draft.audience !== "outside" || row.outside_mail === "review")
-      ) {
+      if (canRedraft(row, draft)) {
         actions.push("redraft");
         if (usable) {
           actions.push("copyDraft");
@@ -2468,7 +2488,7 @@ export class Teammate extends CoreObject {
         return refuse("conflict");
       }
       if (redraft) {
-        requireRedraft(previous?.card, look.found);
+        requireRedraft(profile, draft, previous?.card, look.found);
       }
       const now = Date.now();
       const state = {

@@ -372,9 +372,13 @@ const Change = ({
 const useHeld = (
   { actions, reasons, noReplyReason }: DraftCard,
   text: string,
-  { name, paused }: Writer
+  { name, paused }: Writer,
+  asked: boolean
 ): string | undefined => {
   const { t } = useLingui();
+  if (asked) {
+    return t`Wait for the answer to your last message. It may change this reply.`;
+  }
   if (actions.includes("copyDraft")) {
     return text.trim() === "" ? t`There is no text to copy.` : undefined;
   }
@@ -402,6 +406,7 @@ const useChecking = ({
   card,
   writer,
   you,
+  asked: waiting,
   put,
   onSettled,
   onPressed,
@@ -437,7 +442,7 @@ const useChecking = ({
     (card.edit !== undefined && card.edit.copied !== true)
       ? { subject, text, revision, to }
       : undefined;
-  const held = useHeld(card, text, writer);
+  const held = useHeld(card, text, writer, waiting === true);
   const wasCopied =
     copied?.revision === revision &&
     copied.text === text &&

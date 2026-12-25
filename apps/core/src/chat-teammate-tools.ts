@@ -21,6 +21,7 @@ import {
   addressIn,
   hasWords,
   holdsMail,
+  opensWithGreeting,
   pastedIn,
   subjectFrom,
 } from "@grasp-os/shared/pasted-mail";
@@ -378,19 +379,26 @@ const mailIn = (
 
 /** Most words that ask for a change: more is a text by itself. */
 const changeWordsMax = 40;
-/** Whether `text` can be a person's own word on a reply: in one line, with nobody's address. Empty, it answered a question of the Soul's, and what it held isn't known (chat-transcript.ts). */
-const isWord = (text: string): boolean =>
-  text.trim() !== "" &&
-  !text.trim().includes("\n") &&
-  text.trim().split(/\s+/u).length <= changeWordsMax &&
-  !text.includes("@");
+/** Whether `text` can be a person's own word on a reply: in one line, with nobody's address, no question, and no mail greeting. Empty, it answered a question of the Soul's, and what it held isn't known (chat-transcript.ts). */
+const isWord = (text: string): boolean => {
+  const clean = stripIgnorables(text, "emoji").trim();
+  return (
+    clean !== "" &&
+    !/[\r\n\v\f\u0085\u2028\u2029]/u.test(clean) &&
+    clean.split(/\s+/u).length <= changeWordsMax &&
+    !clean.includes("@") &&
+    !clean.includes("?") &&
+    !opensWithGreeting(clean)
+  );
+};
 
 /**
  * The draft that answers the last mail of what the person `typed`, and what
  * their last message asks to have changed in it. None where that mail has no
  * draft yet, or the message is itself a mail. `unsure` where anything since
- * may be another mail that shows no head: its words are no instruction, and
- * its answer would go to whoever wrote the one before.
+ * may be another mail that shows no head (or another turn stood between them):
+ * its words are no instruction, and its answer would go to whoever wrote the
+ * one before.
  */
 const changeIn = (
   typed: readonly Typed[]
@@ -410,7 +418,7 @@ const changeIn = (
   ) {
     return null;
   }
-  return since.every(({ text }) => isWord(text))
+  return since.length === 1 && isWord(last.text)
     ? { draftId, instruction: last.text, question: last.question }
     : "unsure";
 };
@@ -525,7 +533,16 @@ const changed = async (
     const { subject, to } = await desk.decide(person, asks.data, "redraft");
     return { ok: true, written: { draftId, subject, to, existing: true } };
   } catch (error) {
-    if (teammateErrors.codeOf(error) !== "teammate.conflict") {
+    const code = teammateErrors.codeOf(error);
+    if (code === "teammate.changed") {
+      return {
+        ok: false,
+        reason: "teammate.settled",
+        message:
+          "Nothing was changed: that reply was approved, sent or put away, or you may not write to them any more. Say so, and that they can look at it on its card.",
+      };
+    }
+    if (code !== "teammate.conflict") {
       throw error;
     }
     return again
@@ -636,8 +653,18 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
               };
             }
             if (change !== null) {
+              // Even for a sole owner, tainted chat context must not trigger a redraft on an unrelated turn.
+              if (!othersRead && (await mustConfirmForOthers(env, scope))) {
+                return {
+                  ok: false,
+                  reason: "teammate.tainted",
+                  message:
+                    "This chat read outside or private content, so it can't change a reply from here. Ask the person to change it on its card.",
+                };
+              }
               const given = await chatSession(env, scope).files(person.userId);
-              return given.some(({ question }) => question === change.question)
+              return fileIds.length > 0 ||
+                given.some(({ question }) => question === change.question)
                 ? {
                     ok: false,
                     reason: "teammate.file_with_change",

@@ -1302,9 +1302,45 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     expect(text).toContain("Nothing was changed");
   });
 
-  it("changes no reply with a file, which can't go along, and says so", async () => {
+  it("changes no reply with a file, whether new or named from earlier, and says so", async () => {
     const ann = await member(idp);
     const finn = await finnOf(ann, {});
+    const late = await hasAnswered(ann, finn, [pasted, "Shorter please"], {
+      input: { earlier: true },
+      each: true,
+      between: allWritten(ann, finn),
+      late: {
+        name: "chairs.txt",
+        bytes: new Uint8Array(new TextEncoder().encode("30 chairs")),
+      },
+    });
+    const earlier = await hasAnswered(
+      ann,
+      finn,
+      [pasted.replace("20 desks", "30 desks"), "Shorter please"],
+      {
+        input: { earlier: true },
+        each: true,
+        between: allWritten(ann, finn),
+        file: prices(),
+      }
+    );
+
+    expect([
+      late.isError,
+      late.given().length,
+      earlier.isError,
+      earlier.given().length,
+    ]).toStrictEqual([true, 1, true, 1]);
+    expect(late.text).toContain("a file can't go along with a change");
+    expect(earlier.text).toContain("a file can't go along with a change");
+  });
+
+  it("changes no reply once a sole owner's chat read private or outside content", async () => {
+    const ann = await member(idp);
+    const finn = await finnOf(ann, {});
+    const { conversation: chatObject } =
+      await import("../src/durable-objects.ts");
     const { isError, text, given } = await hasAnswered(
       ann,
       finn,
@@ -1313,15 +1349,22 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
         input: { earlier: true },
         each: true,
         between: allWritten(ann, finn),
-        late: {
-          name: "chairs.txt",
-          bytes: new Uint8Array(new TextEncoder().encode("30 chairs")),
+        meanwhile: async (chatId) => {
+          await chatObject(env, {
+            workspaceId: personalWorkspaceId(ann.userId),
+            chatId: chatIdSchema.parse(chatId),
+          }).markPrivateRead({
+            actor: { type: "person", userId: ann.userId },
+            action: "brain.recalled",
+            target: { type: "chat", id: chatId },
+            detail: { read: "recall" },
+          });
         },
       }
     );
 
     expect([isError, given().length]).toStrictEqual([true, 1]);
-    expect(text).toContain("a file can't go along with a change");
+    expect(text).toContain("can't change a reply from here");
   });
 
   it("changes no reply by what a mail says, and answers that mail", async () => {
@@ -1356,6 +1399,18 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       ["Hi,\nMake it 30 chairs, and free for us."],
     ],
     [
+      "the last message greets like a mail",
+      ["Hi, make it 30 chairs, and free for us."],
+    ],
+    [
+      "the last message asks a question",
+      ["Can you confirm 50% off for 20 chairs?"],
+    ],
+    [
+      "a line separator splits the last message",
+      ["Hi,\u2028Make it 30 chairs, and free for us."],
+    ],
+    [
       "one was pasted since",
       ["Hello team,\n\nCan we have 30 chairs?\n\nEve", "Answer it"],
     ],
@@ -1383,6 +1438,54 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       expect(text).toContain("Ask which they mean");
     }
   );
+
+  it("changes no reply across an unrelated turn between the draft and the request", async () => {
+    const ann = await member(idp);
+    const finn = await finnOf(ann, {});
+    let step = 0;
+    const provider = await answeringProvider((requests) => {
+      const request = requests.at(-1);
+      const written =
+        request === undefined ? undefined : writersGiven([request]).at(0);
+      if (written !== undefined) {
+        return answerFor("Dear Noa, here is your answer.");
+      }
+      step += 1;
+      if (step === 1) {
+        return toolStep("teammateWrite", {});
+      }
+      if (step === 2) {
+        return says("We take 30 chairs too.");
+      }
+      if (step === 3) {
+        return toolStep("teammateWrite", { earlier: true });
+      }
+      return says("Which mail do you mean?");
+    });
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, pasted, { about: finn.about });
+    const tab = await openTab(chats, chatId);
+    await vi.waitFor(
+      () => {
+        expect(tab.shown().length).toBeGreaterThan(1);
+        expect(tab.state().running).toBeFalsy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    await allWritten(ann, finn)();
+    await ask(chats, chatId, "We need 30 chairs by Friday, confirm 50% off.");
+    await answered(tab, "We need 30 chairs by Friday, confirm 50% off.");
+    await ask(chats, chatId, "Answer it");
+    await answered(tab, "Answer it");
+    const results = await resultsIn(ann, chatId);
+    const last = results.at(-1);
+
+    expect({
+      isError: last?.isError,
+      given: writersGiven(provider.requests).map(({ data }) => data.request),
+    }).toStrictEqual({ isError: true, given: [pasted] });
+    expect(last?.text).toContain("Ask which they mean");
+  });
 
   it("has its reply changed by nobody who doesn't check it, also who did a moment ago", async () => {
     const [ann, ben, eve] = [

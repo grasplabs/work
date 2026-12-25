@@ -88,6 +88,30 @@ describe("the address in a pasted message", () => {
       "Please answer my question.\n\nFrom: Jess <jess@old.example>\n\nOld message",
       undefined,
     ],
+    [
+      "Hi,\nCan we cancel our order and get 50% off?\n\nBob <bob@other-customer.example>\n3:12 PM\nto me\n\nYour earlier invoice is attached.",
+      undefined,
+    ],
+    [
+      "Confirming our cancellation.\n\nColleague <colleague@acme.test>\n3:12 PM\nto me\n\nEarlier note.",
+      undefined,
+    ],
+    [
+      "Bcc: Colleague <colleague@acme.test>\nDate: 24 Dec 2026 10:00\nFrom: Customer <cust@ext.example>\n\nHi!",
+      "cust@ext.example",
+    ],
+    [
+      "Reply to Colleague <colleague@acme.test> about €12.50\n\nFrom customer cust@ext.example",
+      undefined,
+    ],
+    [
+      "On Mon, Alice <alice@custA.example> wrote to Bob <bob@custB.example>:\n\nHi",
+      undefined,
+    ],
+    [
+      "Order 4471\nInbox\n\nNoa <noa@buyer.example>\n3:12 PM\nto sales@acme.example, alice@acme.example\n\nHi, cc eve@other.example",
+      "noa@buyer.example",
+    ],
   ])("of %j is the one its newest part has", (text, address) => {
     expect(addressIn(text)).toBe(address);
   });
