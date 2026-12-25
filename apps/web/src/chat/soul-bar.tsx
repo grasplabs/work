@@ -31,7 +31,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import { PillHead } from "../souls/pill-head.tsx";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { useRequestStands, useStands } from "../teammates/draft-words.ts";
-import { Routines } from "../teammates/routines.tsx";
+import { Routines, useRoutines } from "../teammates/routines.tsx";
 import { useDoes } from "../teammates/soul-does.ts";
 import { useReadAgain, writingPace } from "../teammates/sync.ts";
 import { useAdmin } from "../use-admin.ts";
@@ -315,7 +315,8 @@ const Behind = ({
   const { profile, work, unread } = useWork(soul);
   const admin = useAdmin();
   const you = useYou();
-  const routines = <Routines canAdd={canBeAsked(soul)} teammate={soul} />;
+  const kept = useRoutines(soul);
+  const routines = <Routines canAdd={canBeAsked(soul)} routines={kept} />;
   return (
     <>
       <WorksOn soul={soul} unread={unread} work={work} />
@@ -329,6 +330,8 @@ const Behind = ({
         </Suspense>
       )}
       <Sources ids={sources} names={sourceNames} />
+      {/* Out here one being made stays as the rest comes in around the list. */}
+      {kept.dialog}
     </>
   );
 };
@@ -341,8 +344,7 @@ const SoulPill = ({ soul, ...read }: ComponentProps<typeof Behind>) => {
   const { name, role } = soul;
   const mood = soul.state === "paused" ? "paused" : "watching";
   const about = t`About ${name}`;
-  const you = useYou();
-  const does = useDoes(soul, soul.ownerId === you);
+  const does = useDoes(soul);
   return (
     <>
       <button

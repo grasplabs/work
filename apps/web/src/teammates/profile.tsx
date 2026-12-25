@@ -29,10 +29,6 @@ const styles = stylex.create({
     paddingBlock: space["6"],
     paddingInline: space["4"],
   },
-  emptyScroll: {
-    display: "flex",
-    flexDirection: "column",
-  },
   head: { paddingBlock: space["3"] },
 });
 
@@ -86,7 +82,7 @@ export const Profile = ({
     <>
       <WorkTop detailed={details !== null} teammate={teammate} />
       <MessageScrollerProvider autoScroll key={teammateId}>
-        <div {...stylex.props(pageStyles.scroll, empty && styles.emptyScroll)}>
+        <div {...stylex.props(pageStyles.scroll)}>
           {empty ? <NothingYet teammate={teammate} /> : null}
           <div {...stylex.props(look.stack, pageStyles.column, styles.about)}>
             {linked ? (

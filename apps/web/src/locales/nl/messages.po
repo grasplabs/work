@@ -1919,10 +1919,6 @@ msgstr "{owner} kan antwoorden"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} voegt de tijden toe"
 
-#: src/teammates/soul-does.ts
-msgid "{ownerName} checks it before it goes out."
-msgstr "{ownerName} kijkt het na voordat het de deur uitgaat."
-
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
 msgstr "{ownerName} controleert het straks."

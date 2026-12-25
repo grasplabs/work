@@ -1724,6 +1724,22 @@ describe("what Grasp's chat is about", () => {
     }).toStrictEqual({ nothing: false, slot: "chat", box: "A letter to" });
   });
 
+  it("opens no chat with a Soul over the page the person went to while core looked for it", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatSummary[]>();
+    const { at, go } = await opened("/door", {
+      forSubject: async () => await promise,
+    });
+    await press("Chat");
+    await go("/apps/invoices");
+    const there = at();
+    resolve([summaryOf(own)]);
+    await settled();
+    expect({ there, after: at() }).toStrictEqual({
+      there: "/apps/invoices",
+      after: "/apps/invoices",
+    });
+  });
+
   it("leads back to a new chat of their own that holds only a file", async () => {
     setActiveChat(undefined, "chat");
     const { go } = await opened("/apps/invoices?env=live");

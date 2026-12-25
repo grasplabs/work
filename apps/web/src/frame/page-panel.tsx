@@ -11,7 +11,14 @@ import type {
 } from "@grasp-os/ui/components/side-panel";
 import { useI18n } from "@grasp-os/ui/lib/i18n";
 import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
-import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -85,8 +92,6 @@ const SeatContext = createContext<Seat | undefined>(undefined);
 
 // The panel's width, the reference's inspector's (#2503's `--grasp-inspector-width`).
 const PANEL_FIRST = 420;
-/** So long it takes to slide in or out beside the page, in ms. */
-const SLIDES = 480;
 /**
  * The least a page's column keeps beside the panel, in pixels, unless the
  * page asks for more. The reference (#2503) seats its panel beside the
@@ -263,8 +268,8 @@ const styles = stylex.create({
     minHeight: 0,
     overflow: "clip",
     transitionProperty: "width",
-    transitionDuration: { default: `${SLIDES}ms`, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: "cubic-bezier(0.32, 0.72, 0, 1)",
+    transitionDuration: { default: duration.open, [media.reducedMotion]: "0s" },
+    transitionTimingFunction: duration.easeDrawer,
   },
   placeOpen: { width: `${PANEL_FIRST}px` },
   // In the page's card, at its end, flush with its end and foot: a hairline
@@ -390,7 +395,7 @@ const Beside = ({ open, children }: { open: boolean; children: ReactNode }) => {
     }
     const timer = setTimeout(() => {
       setStood(false);
-    }, SLIDES);
+    }, durations.open);
     return () => {
       clearTimeout(timer);
     };
@@ -756,6 +761,24 @@ export const PagePanelClose = ({ onClose }: { onClose: () => void }) => {
 };
 
 /**
+ * What the panel shows: as it closes what it last showed, until it is gone. A
+ * page has nothing more to put in it by then: what was open in it isn't.
+ */
+const Shown = ({
+  open,
+  children,
+}: {
+  open: boolean;
+  children: ReactNode;
+}): ReactNode => {
+  const [last, setLast] = useState(children);
+  if (open && last !== children) {
+    setLast(children);
+  }
+  return open ? children : last;
+};
+
+/**
  * The page's side panel, seated by the frame. `open` is the page's own
  * state: it shows the panel beside a page with room at once, and where
  * there is none (in the card in the page's place, or a sheet on a narrow
@@ -829,7 +852,7 @@ export const PagePanel = ({
   // portal's context is the page's, not the seat's.
   return createPortal(
     <SidePanelPlacementProvider value={seat.placement}>
-      {children}
+      <Shown open={open !== false}>{children}</Shown>
     </SidePanelPlacementProvider>,
     seat.host
   );

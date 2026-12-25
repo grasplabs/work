@@ -10,13 +10,16 @@ import { isOwnJob, useJobs } from "./jobs.ts";
 export const useJobOf = (teammate: Pick<Teammate, "role" | "starter">) =>
   isOwnJob(teammate, useJobs()) ? "own" : teammate.starter;
 
-/** What it does, in a sentence or two, by its job. One in someone's own words is said by them already. */
+/**
+ * What it does, in a sentence or two, by its job. One in someone's own words is
+ * said by them already. Whoever chats with it is who checks what it writes
+ * there, a colleague's Soul too: its owner never sees that chat.
+ */
 export const useDoes = (
-  teammate: Pick<Teammate, "name" | "ownerName" | "role" | "starter">,
-  owns: boolean
+  teammate: Pick<Teammate, "name" | "role" | "starter">
 ): string => {
   const { t } = useLingui();
-  const { name, ownerName } = teammate;
+  const { name } = teammate;
   const job = useJobOf(teammate);
   const does = {
     answers: t`Give ${name} a customer’s question. It looks up the answer and writes the reply.`,
@@ -24,9 +27,6 @@ export const useDoes = (
     demos: t`Give ${name} a request for a demo. It finds free times and writes the reply.`,
     own: undefined,
   }[job];
-  const checked =
-    owns || ownerName === null
-      ? t`Nothing goes out before you have checked it.`
-      : t`${ownerName} checks it before it goes out.`;
+  const checked = t`Nothing goes out before you have checked it.`;
   return does === undefined ? checked : `${does} ${checked}`;
 };

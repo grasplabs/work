@@ -774,6 +774,12 @@ const deskShown = () => ({
   work: ["Jess", "Liv"].every((who) => pageText().includes(who)),
 });
 
+/** The ways to what a Soul did before, on its page. */
+const earlierWork = () =>
+  [...document.querySelectorAll("a")].filter(
+    ({ textContent }) => textContent === "See earlier work"
+  );
+
 /** The box in which `asked` is answered. */
 const boxFor = (asked: string) =>
   document.querySelector(`[role="textbox"][aria-label="${asked}"]`);
@@ -1926,6 +1932,25 @@ describe("teammates", () => {
     expect(saysColumns()).toBeTruthy();
   });
 
+  it("keeps a routine being made in a Soul's chat as the rest of what is behind its name comes in", async () => {
+    const core = fakeCore();
+    const { promise, resolve } = Promise.withResolvers<Profile>();
+    core.teammates.get = async () => await promise;
+    await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(buttonsNamed("New routine")).toHaveLength(1);
+    });
+    await press("New routine");
+    const task = "What should Finn do?";
+    await writeIn(areaOf(task), "Sum up my mail.");
+    resolve(profile);
+    await until(() => {
+      expect(pageText()).toContain("Who checks");
+    });
+    expect(areaOf(task)?.value).toBe("Sum up my mail.");
+  });
+
   it("lets a colleague have a teammate do something at set times: make it, change it, switch it off and delete it", async () => {
     const core = fakeCore();
     core.teammates.get = async () =>
@@ -2114,6 +2139,10 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain("Who checks");
     });
+    // Olga's, whom this chat never reaches.
+    expect(pageText()).toContain(
+      "Nothing goes out before you have checked it."
+    );
     expect(pageText()).not.toContain("New routine");
   });
 
@@ -2876,6 +2905,7 @@ describe("teammates", () => {
 
   it("shows existing routines on a paused Soul without New routine, skips mailboxes and lets closed work be reached", async () => {
     const core = fakeCore();
+    core.settle(idOf(1), anna);
     core.teammates.get = async () =>
       await Promise.resolve({
         ...profile,
@@ -2921,17 +2951,58 @@ describe("teammates", () => {
     });
 
     // Closed work is still reachable while paused.
-    const earlier = [...document.querySelectorAll("a")].find(
-      ({ textContent }) => textContent === "See earlier work"
-    );
-    expect(earlier).toBeDefined();
+    expect(earlierWork()).toHaveLength(1);
     await act(async () => {
-      earlier?.click();
+      earlierWork()[0]?.click();
       await Promise.resolve();
     });
     await until(() => {
       expect(address()).toContain("draft=tmdraft_");
     });
+  });
+
+  it("leads to what a Soul at work did before once nothing waits, and nowhere where it did nothing yet", async () => {
+    const core = fakeCore();
+    core.settle(idOf(1), anna);
+    core.settle(idOf(2), anna);
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(earlierWork()).toHaveLength(1);
+    });
+    await act(async () => {
+      earlierWork()[0]?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(deskShown().work).toBeTruthy();
+    });
+    act(() => {
+      root?.unmount();
+    });
+    core.teammates.threads = async () => await Promise.resolve(listOf([]));
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("What Ada can do");
+    });
+    expect(earlierWork()).toHaveLength(0);
+  });
+
+  it("says that the company sends no mail where none is connected, and offers to connect none", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        rights: [...profile.rights, "mailboxes"],
+      });
+    core.connect("off");
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Your company hasn't turned on sending mail from Grasp."
+      );
+    });
+    expect(namesOf("main a, a")).not.toContain("Connect your mail");
+    expect(pageText()).not.toContain("once you press Send");
   });
 
   it("says so when a Soul's routines can't be read", async () => {

@@ -4,8 +4,8 @@ import type { HeadDesign, Look } from "@grasp-os/souls/design";
 import { toast } from "@grasp-os/ui/components/toast";
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 
 import { connectionStore } from "../connection-store.ts";
 import type { CoreConnection } from "../core-connection.ts";
@@ -179,16 +179,21 @@ export const canBeAsked = ({
 /**
  * Opens a chat with `soul`: the last one, or where there is none, or `fresh`,
  * a new one, which is the one the tab is still starting, if it is. With
- * `replace` the page it is opened from isn't gone back to.
+ * `replace` the page it is opened from isn't gone back to. None opens over
+ * another page the person went to meanwhile, nor over the one they asked last.
  */
 export const useChatWith = () => {
   const navigate = useNavigate();
+  const router = useRouter();
   const { busy, run } = useCoreAction();
+  const asked = useRef<Soul>(undefined);
   const chatWith = async (
     soul: Soul,
     { fresh = false, replace = false } = {}
   ): Promise<void> => {
     const about = { kind: "teammate", id: soul.teammateId } as const;
+    const { href } = router.state.location;
+    asked.current = soul;
     const had = fresh
       ? []
       : await run(
@@ -198,7 +203,11 @@ export const useChatWith = () => {
           },
           { repeatable: true }
         );
-    if (had === undefined) {
+    if (
+      had === undefined ||
+      asked.current !== soul ||
+      router.state.location.href !== href
+    ) {
       return;
     }
     let chatId = had[0]?.id ?? startedWith(about.id);
