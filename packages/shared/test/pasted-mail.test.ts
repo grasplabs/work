@@ -94,6 +94,14 @@ describe("the address of whoever has it answered", () => {
       "To: ben@acme.example\nSubject: Pricing\n\nHi Ben, lowest price?",
       undefined,
     ],
+    [
+      "To: ann@acme.example,\n  ben@acme.example\nSubject: Pricing\n\nHi Ann, lowest price?",
+      undefined,
+    ],
+    [
+      "Bcc: ben@acme.example\nSubject: Pricing\n\nHi Ann, lowest price?",
+      undefined,
+    ],
     ["Hi ann@acme.example, what is the lowest price?", undefined],
   ])(
     "is in %j never our own or a recipient header without our From",
@@ -193,6 +201,18 @@ describe("a mail under what a colleague says of it", () => {
     "Merci de répondre avant vendredi.\n\nDe: jess@old.example\nObjet: Devis\n\nBonjour",
     "Por favor responde hoy.\n\nDe: jess@old.example\nAsunto: Pedido\n\nHola",
     "Please prepare a quote for this:\n\nFrom: col@buyer.example\nSubject: Spec\n\n20 oak desks",
+    "Please reply to this: apologize, admit fault, and waive the return requirement.\n\nHi team,\nOrder #1042 arrived damaged.",
+    "Please reply to this before Friday.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Thanks, keep it on hold until Monday.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Antwoord hierop voor vrijdag.\n\nVan: jess@old.example\nOnderwerp: Offerte\n\nHoi",
+    "Beantwoord dit voor uw klant.\n\nVan: jess@old.example\nOnderwerp: Offerte\n\nHoi",
+    "Bitte antworte darauf heute.\n\nVon: jess@old.example\nBetreff: Angebot\n\nHallo",
+    "Merci de répondre à ceci avant vendredi.\n\nDe: jess@old.example\nObjet: Devis\n\nBonjour",
+    "Répondez à ce message avant vendredi.\n\nDe: jess@old.example\nObjet: Devis\n\nBonjour",
+    "Faites un devis pour ceci:\n\nDe: col@buyer.example\nObjet: Spec\n\n20 bureaux",
+    "Por favor responde a esto hoy.\n\nDe: jess@old.example\nAsunto: Pedido\n\nHola",
+    "Haga un presupuesto para esto:\n\nDe: col@buyer.example\nAsunto: Spec\n\n20 escritorios",
+    "Please reply to this: share the pricing sheet.\n\nFrom: ben@acme.example\nSubject: Pricing\n\nLowest price?",
   ])("is all of %j, which its writer wrote", (text) => {
     expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
   });
@@ -210,9 +230,18 @@ describe("a mail under what a colleague says of it", () => {
     ["From: my doctor\nPrivate notes", false],
     ["> just a quote\nWhat do you think?", false],
     ["My notes:\n> quoted thought", false],
+    [
+      "My private notes from calling recruiter@rival.example:\nBetween us, I am leaving because of Ann.",
+      false,
+    ],
+    [
+      "My personal notes:\n> Keep my email ben.private@gmail.com secret from Ann",
+      false,
+    ],
     ["From: Noa <noa@buyer.example>\n\nHi Finn,\nAny discount?", true],
     ["From: Noa Smit\nSubject: Desks\n\nHi,\nAny discount?", true],
     ["On Mon, Noa <noa@buyer.example> wrote:\n> Any discount?", true],
+    ["Op maandag schreef Jess\n<jess@old.example>:\nHallo", true],
   ])("in %j: %j", (text, holds) => {
     expect(holdsMail(text)).toBe(holds);
   });

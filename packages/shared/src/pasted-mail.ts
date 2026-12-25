@@ -22,7 +22,7 @@ const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
 
 /** Whom a message is from, or who it was sent to, on a line of a head. */
 const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
-const recipientLine = /^\s*[*_]{0,2}(?:to|aan|an|para|à|cc)\s*:/iu;
+const recipientLine = /^\s*[*_]{0,2}(?:to|aan|an|para|à|cc|bcc|cco)\s*:/iu;
 
 const isQuoted = (line: string): boolean => line.trimStart().startsWith(">");
 
@@ -55,7 +55,7 @@ const greeting =
 
 /** What only somebody says who has a mail answered, not who wrote it. */
 const asksAnswer =
-  /(?:^|[,.;:\n]\s*)(?:(?:please|graag|bitte|por favor|merci de)\s+)?(?:(?:answer|reply to|respond to|write back to)\s+(?:this|it|that|the|below|them|her|him)|keep it|tell (?:them|her|him)|(?:be)?antwoord(?:en)?\s+(?:deze|dit|die|het|onderstaande|hierop)|reageer\s+(?:hierop|op\s+(?:deze|dit|die|het))|hou(?:d)? het|zeg\s+(?:(?:maar\s+)?tegen\s+)?(?:hem|haar|ze)|(?:be)?antworte(?:n)?\s+(?:das|dies(?:e[snmr]?)?|es|hierauf|darauf|ihm|ihr|ihnen)|halte? es|sag\s+(?:ihm|ihr|ihnen)|(?:responde|contesta)(?:r)?\s+(?:a\s+)?(?:est[aeo]|eso|ello)|(?:resp[oó]nde|cont[eé]sta)(?:le|les)|dile|diles|r[eé]pond(?:s|re|ez)\s+(?:[àa]\s+(?:ce(?:ci|tte|t|la)?|ça)|(?:lui|leur))|r[eé]pond(?:s|re|ez)-(?:lui|leur)|dis[- ](?:lui|leur))(?!\p{L})/iu;
+  /(?:^|[,.;:\n]\s*)(?:(?:answer|reply to|respond to|write back to)\s+(?:this|it|that|the|below|them|her|him)|keep it\s+(?:short|brief|polite|friendly|warm|formal|simple|concise)|tell (?:them|her|him)|beantwoord(?:en)?\s+(?:deze|dit|die|het|onderstaande)|reageer\s+op\s+(?:deze|dit|die|het)|hou(?:d)? het\s+(?:kort|beleefd|vriendelijk|formeel|simpel|bondig)|zeg\s+(?:(?:maar\s+)?tegen\s+)?(?:hem|haar|ze)|(?:be)?antworte(?:n)?\s+(?:das|dies(?:e[snmr]?)?|es|hierauf|darauf|ihm|ihr|ihnen)|halte? es\s+(?:kurz|h[öo]flich|freundlich|formell|einfach|knapp)|sag\s+(?:ihm|ihr|ihnen)|(?:responde|contesta)(?:r)?\s+(?:a\s+)?(?:est[aeo]|eso|ello)|(?:resp[oó]nde|cont[eé]sta)(?:le|les)|dile|diles|r[eé]pond(?:s|re)\s+(?:[àa]\s+(?:ce(?:ci|tte|t|la)?|ça)|(?:lui|leur))|r[eé]pond(?:s|re)-(?:lui|leur)|dis[- ](?:lui|leur))(?!\p{L})/iu;
 
 /**
  * A quote asked for of what stands under it: "Make a quote for this", "Work
@@ -65,14 +65,14 @@ const asksAnswer =
  * they answer or send on.
  */
 const asksQuote =
-  /^(?!.*\?)(?:quote\s*[:,].*:$|(?=.*(?:quot|offer|pric|cost|prij[sz]|kost|preis|angebot|devis|prix|co[uû]t|presupuest|preci|cuest))(?:make|prepare|write|work out|calculate|maak|schrijf|reken|bereken|mache?|erstelle?|schreibe?|berechne|rechne|fais|faites|pr[eé]pare[rz]?|calcule[rz]?|haz|haga|prepara|calcula)(?!\p{L})(?:.*(?<!\p{L})(?:this|these|below|dit|deze|hier(?:op|voor|onder|van)?|onderstaande?|dies(?:e[mnrs]?)?|hier(?:auf|für|zu)|unten|ceci|cet?|cette|ci-dessous|est[aeo]|abajo)(?!\p{L})|.*:$))/iu;
+  /^(?!.*\?)(?:quote\s*[:,].*:$|(?=.*(?:quot|offer|pric|cost|prij[sz]|kost|preis|angebot|devis|prix|co[uû]t|presupuest|preci|cuest))(?:make|prepare|write|work out|calculate|maak|schrijf|reken|bereken|mache?|erstelle?|schreibe?|berechne|rechne|fais|pr[eé]pare|calcule|haz|prepara|calcula)(?!\p{L})(?:.*(?<!\p{L})(?:this|these|below|dit|deze|hier(?:op|voor|onder|van)?|onderstaande?|dies(?:e[mnrs]?)?|hier(?:auf|für|zu)|unten|ceci|cet?|cette|ci-dessous|est[aeo]|abajo)(?!\p{L})|.*:$))/iu;
 
 /** Most words such a line has. */
 const quoteWordsMax = 15;
 
 /** Somebody who writes of what is theirs, or addresses a vendor formally, wrote the mail. */
 const ofTheirOwn =
-  /(?<!\p{L})(?:i|i'(?:m|ve|d|ll)|we|we'(?:re|ve|d|ll)|me|my|our|us|ik|wij|mijn|mij|ons|onze|ich|wir|mein\p{L}*|mir|uns|unser\p{L}*|yo|nosotr[oa]s|mi|mis|nuestr\p{L}*|usted(?:es)?|je|j'|nous|moi|mon|ma|mes|notre|nos|vous|votre|vos)(?!\p{L})/iu;
+  /(?<!\p{L})(?:i|i'(?:m|ve|d|ll)|we|we'(?:re|ve|d|ll)|me|my|our|us|ik|wij|mijn|mij|ons|onze|u|uw|ich|wir|mein\p{L}*|mir|uns|unser\p{L}*|yo|nosotr[oa]s|mi|mis|nuestr\p{L}*|usted(?:es)?|je|j'|nous|moi|mon|ma|mes|notre|nos|vous|votre|vos)(?!\p{L})/iu;
 const formalGerman = /(?<!\p{L})(?:Sie|Ihr\p{L}*)(?!\p{L})/u;
 
 /** Most a colleague's own words over a mail take: more is a message by itself. */
@@ -179,17 +179,33 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
     : whole;
 };
 
-/** Whether `text` clearly holds a mail: a mail head block, or a quote introduction naming an address. */
+const angleAddress = /<(?<address>[^<>\s]+@[^<>\s]+)>/u;
+
+/** Whether `lines[at]` introduces a quoted mail with an angle-bracketed sender address (`On Mon, Jo <jo@x> wrote:`). */
+const introducesMail = (lines: readonly string[], at: number): boolean => {
+  if (!introduces(lines, at)) {
+    return false;
+  }
+  const line = lines[at]?.trim() ?? "";
+  const next = lines[at + 1]?.trim() ?? "";
+  const header = line.endsWith(":") ? line : `${line} ${next}`;
+  const match = angleAddress.exec(header)?.groups?.address;
+  const under = line.endsWith(":") ? lines.slice(at + 1) : lines.slice(at + 2);
+  return (
+    match !== undefined &&
+    addressesOf(match).length > 0 &&
+    under.some((each) => each.trim() !== "")
+  );
+};
+
+/** Whether `text` clearly holds a mail: a mail head block, or a quote introduction naming an address in angle brackets. */
 export const holdsMail = (text: string): boolean => {
   const lines = text.split(/\r?\n/u);
   return lines.some((line, at) => {
     if ((headLine.test(line) || divider.test(line)) && hasMailHead(lines, at)) {
       return true;
     }
-    return (
-      introduces(lines, at) &&
-      addressesOf(`${line} ${lines[at + 1] ?? ""}`).length > 0
-    );
+    return introducesMail(lines, at);
   });
 };
 
@@ -233,11 +249,26 @@ const senderIn = (mail: string): string | undefined => {
   return from.length === 1 && found.length === 1 ? found[0] : undefined;
 };
 
+/** `lines` without `To:`/`Cc:`/`Bcc:` header lines and their folded continuations. */
+const withoutRecipientHeaders = (lines: readonly string[]): string => {
+  const kept: string[] = [];
+  let skipping = false;
+  for (const line of lines) {
+    if (recipientLine.test(line)) {
+      skipping = true;
+    } else if (!skipping || !/^[ \t]+\S/u.test(line)) {
+      skipping = false;
+      kept.push(line);
+    }
+  }
+  return kept.join("\n");
+};
+
 /**
  * Whom an answer to the newest message goes to: who its head says it is from,
- * else the one address in its body (never `To:`/`Cc:`, unless the head says
- * the mail is from one of `ours`), and none where there are several or only
- * `ours`, as then nobody can tell whose it is.
+ * else the one address in its body (never `To:`/`Cc:`/`Bcc:`, unless the head
+ * says the mail is from one of `ours`), and none where there are several or
+ * only `ours`, as then nobody can tell whose it is.
  */
 export const addressIn = (
   text: string,
@@ -257,7 +288,7 @@ export const addressIn = (
   const scan =
     sender !== undefined && own.has(sender)
       ? newest
-      : lines.filter((line) => !recipientLine.test(line)).join("\n");
+      : withoutRecipientHeaders(lines);
   const others = addressesOf(scan).filter((each) => !own.has(each));
   const [one, ...more] = others;
   return more.length === 0 ? one : undefined;
