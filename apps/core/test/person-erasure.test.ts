@@ -1410,6 +1410,8 @@ describe("erasing a person", () => {
     )
       .bind(person.userId)
       .first<{ attempts: number; state: string }>();
+    // Not left stuck: it would fail the clock's run for the tests after it.
+    await finishedByTheClock(person.userId);
     expect({
       area,
       failedLogged: logged.filter((line) =>

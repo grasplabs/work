@@ -985,7 +985,8 @@ const brainSources: ErasureStep = {
  * scrubbing it (`teammate_erasures`, teammate-cleanup.ts), so one that
  * doesn't answer holds up neither the other areas nor another teammate.
  * Complete once each one is done, a page of hand-overs at a time; pending
- * until then, with nothing counted as failed before `failIfStuck`.
+ * until then, with nothing counted as failed until it is stuck
+ * (`failIfStuck`).
  */
 const teammatesArea: ErasureStep = {
   area: "teammates",
