@@ -184,6 +184,9 @@ export const bothEnds = (
   if (text.length <= max) {
     return text;
   }
+  if (max <= 2) {
+    return text.slice(0, Math.max(0, max));
+  }
   const half = Math.floor((max - 1) / 2);
   return `${text.slice(0, half)}…${text.slice(-half)}`;
 };
