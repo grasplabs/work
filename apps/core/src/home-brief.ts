@@ -94,12 +94,13 @@ import {
 } from "./home-mail-text.ts";
 import { setAsideAmong } from "./home-set-aside.ts";
 import { resolveHomeSkillsForPerson } from "./home-skills-resolve.ts";
-import { buildHomeTriagePrompt, promptJsonOf } from "./home-skills.ts";
+import { buildHomeTriagePrompt } from "./home-skills.ts";
 import type { HomePrompt, HomeSkill, HomeSkills } from "./home-skills.ts";
 import { activeSmallModel, homeModelCall } from "./home-spend.ts";
 import type { HomeCaller } from "./home-spend.ts";
 import { fewAtATime, inTurns } from "./in-turns.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
+import { promptJsonOf } from "./prompt-text.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 
 // A person's Home brief, refreshed when they ask ("Look again", preceded by a

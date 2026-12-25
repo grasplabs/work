@@ -3,7 +3,6 @@ import { actorOf } from "@grasp-os/shared/audit";
 import {
   auditErrors,
   auditExportFormatSchema,
-  auditExportOptionsSchema,
   auditExportMaxRecords,
   auditFilterSchema,
   auditPositionSchema,
@@ -11,7 +10,6 @@ import {
 import type {
   AuditApi,
   AuditExportFormat,
-  AuditExportOptions,
   AuditFilter,
   AuditPage,
   AuditRecord,
@@ -77,7 +75,7 @@ const obligationPagesPerExport = 5;
 /** An open obligation as an export holds it: a listing, without its paging. */
 type ExportedObligation = Omit<UnknownOutcomeListing, "cursor">;
 
-/** A JSON export's `openObligations`, as `AuditApi.export` describes it. */
+/** A JSON export's `openObligations`, as `auditExportPath` describes it. */
 interface OpenObligations {
   listedAt: string;
   complete: boolean;
@@ -281,7 +279,7 @@ const jsonRecord = ({ event: _parsed, ...record }: AuditRecord): string =>
 
 /**
  * An export, oldest first, as a stream that reads the log a page at a time
- * while the client takes it in: `json` or `csv`, per `AuditApi.export`.
+ * while the client takes it in: `json` or `csv`, per `auditExportPath`.
  * It reads only when the client asks for more, and checks the session and
  * role again (`recheck`) before every read of the log. It reads the
  * positions that matched when it began, up to the head then, so it ends;
@@ -428,8 +426,7 @@ const exportStream = (
 /**
  * Starts an export for `person`, an admin: checks the filter and format,
  * records the export in the log before anything is read, and returns the
- * stream, which checks again with `recheck` before every read. Over
- * `/rpc` (`AuditRpc.export`) and as a download (`auditExportResponse`).
+ * stream, which checks again with `recheck` before every read.
  */
 const startExport = async (
   env: Env,
@@ -437,7 +434,7 @@ const startExport = async (
   filter: unknown,
   format: unknown,
   recheck: () => Promise<void>,
-  options?: unknown
+  archive: boolean
 ): Promise<{
   stream: ReadableStream<Uint8Array>;
   format: AuditExportFormat;
@@ -449,8 +446,6 @@ const startExport = async (
     auditExportFormatSchema,
     format
   );
-  const { archive = false } =
-    auditErrors.parse("audit.invalid", auditExportOptionsSchema, options) ?? {};
   await recordRead(env, person, "audit.exported", {
     ...filterDetail(parsed),
     format: parsedFormat,
@@ -487,8 +482,8 @@ const exportTypes: Record<AuditExportFormat, string> = {
 
 /**
  * `GET /api/audit/export?format=<json|csv>&<filter>`: an export as a
- * download, which the browser writes to disk as it arrives, the same
- * export `AuditApi.export` streams over `/rpc`: for admins, recorded
+ * download, which the browser writes to disk as it arrives
+ * (`auditExportPath` describes both formats): for admins, recorded
  * before anything is read, and the session and role checked again
  * before every page. The filter's fields are query parameters, as
  * `auditFilterSchema` names them; any other parameter is refused. The
@@ -556,9 +551,7 @@ export const auditExportResponse = async (
       searchParams.get("format"),
       recheck,
       // `archive=1` takes in what retention archived.
-      searchParams.has("archive")
-        ? { archive: searchParams.get("archive") === "1" }
-        : undefined
+      searchParams.get("archive") === "1"
     );
     const day = new Date().toISOString().slice(0, "yyyy-mm-dd".length);
     return new Response(stream, {
@@ -643,27 +636,6 @@ export class AuditRpc extends CoreRpcTarget implements AuditApi {
         });
       }
       return await withTeammateStatus(this.#env, page);
-    });
-  }
-
-  async export(
-    filter: AuditFilter | undefined,
-    format: AuditExportFormat,
-    options?: AuditExportOptions
-  ): Promise<ReadableStream<Uint8Array>> {
-    return await withPerson(this.#check, async (person) => {
-      const recheck = async (): Promise<void> => {
-        await withPerson(this.#check, requireAdmin);
-      };
-      const started = await startExport(
-        this.#env,
-        person,
-        filter,
-        format,
-        recheck,
-        options
-      );
-      return started.stream;
     });
   }
 

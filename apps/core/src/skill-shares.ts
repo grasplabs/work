@@ -64,6 +64,7 @@ import {
   users,
 } from "./db/core/schema.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
+import { stillAdminSql } from "./organization-admin.ts";
 import { shippedSkills } from "./shipped-skills.ts";
 
 // Writing skills, and sharing one with the company (GRA-1754) or one of
@@ -139,10 +140,6 @@ const stillHere = (
   personId: string
 ) => sql`${activeMember(env, personId)}
   AND NOT ${erasureBegan(personId)}`;
-
-/** That `by` is one of the organization's admins as the statement runs. */
-const deciding = (env: Pick<Env, "SIGN_IN">, by: Identity) =>
-  activeMember(env, by.userId, ["admin"]);
 
 /** The company, as an audience is stored (`audienceKeyOf`). */
 const companyKey = audienceKeyOf({ kind: "company" });
@@ -1024,7 +1021,7 @@ export const approveShare = async (
         .where(
           sql`${skillShares.id} = ${shareId}
           AND ${decidable()}
-          AND ${deciding(env, by)}`
+          AND ${stillAdminSql(env, by)}`
         )
     ),
     db
@@ -1078,7 +1075,9 @@ export const declineShare = async (
         decidedAt: new Date(),
         text: null,
       })
-      .where(and(eq(skillShares.id, shareId), decidable(), deciding(env, by))),
+      .where(
+        and(eq(skillShares.id, shareId), decidable(), stillAdminSql(env, by))
+      ),
     outboxedIfChanged(db, shareEntry(actorOf(by), "declined", shareId)),
   ]);
   const decided = await shareById(env, shareId);
@@ -1131,7 +1130,7 @@ export const retireSkill = async (
           AND ${skillDecisions.name} = ${named}
           AND ${skillDecisions.seq} = ${latest}
           AND ${skillDecisions.shareId} IS NOT NULL
-          AND ${deciding(env, by)}`
+          AND ${stillAdminSql(env, by)}`
         )
     ),
     outboxedIfChanged(

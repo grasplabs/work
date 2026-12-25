@@ -5,6 +5,7 @@ import type { PageLanguage } from "@grasp-os/shared/page-limits";
 
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
+import { promptJsonOf } from "./prompt-text.ts";
 
 // Home's skills, hub and spokes: `home-triage` turns what changed in a
 // person's mail and calendar into cards, `home-draft` prepares one card,
@@ -89,15 +90,6 @@ export const homeSuitePlanOf = (
   }
   return plan;
 };
-
-/**
- * `value` as JSON a prompt holds inside a tag: no "<" or ">" in it, so
- * nothing in it closes its tag or opens another.
- */
-export const promptJsonOf = (value: unknown): string =>
-  (JSON.stringify(value ?? null) ?? "null")
-    .replaceAll("<", "\\u003c")
-    .replaceAll(">", "\\u003e");
 
 /** `value` inside the tag `tag`, as JSON. */
 const tagged = (tag: string, value: unknown): string =>

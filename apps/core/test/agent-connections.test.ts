@@ -1,6 +1,7 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { connectErrors } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
+import { utf8Bytes } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -13,7 +14,7 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
 import { turnRecallMethod } from "../src/brain/search.ts";
-import { codeLimits, utf8Bytes } from "../src/code-mode.ts";
+import { codeLimits } from "../src/code-mode.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   askDeclining,

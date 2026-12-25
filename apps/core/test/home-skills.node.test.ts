@@ -15,12 +15,12 @@ import {
   homeCardReadBudget,
   homeCardReadTimeoutMs,
   homeSuitePlanOf,
-  promptJsonOf,
   routedSpokesOf,
   runBoundedSpokeReads,
 } from "../src/home-skills.ts";
 import type { HomeSkill } from "../src/home-skills.ts";
 import { knowledgeRules } from "../src/knowledge-rules.ts";
+import { promptJsonOf } from "../src/prompt-text.ts";
 
 // Home's skills from their threat model: a skill past what the Brain
 // takes, or whose frontmatter doesn't read, never installs; material in

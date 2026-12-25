@@ -9,7 +9,7 @@ import path from "node:path";
 
 import { z } from "zod";
 
-import { parseJsonc } from "../wrangler-config-rules.ts";
+import { parseJsonc } from "../jsonc.ts";
 import { collectAssets, collectModules, collectSqlFiles } from "./hash-lib.ts";
 import { parseWranglerConfig } from "./manifest-lib.ts";
 import type { ReleaseInfo, WorkerBuild } from "./manifest-lib.ts";
