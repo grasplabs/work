@@ -82,24 +82,49 @@ const opaque = (value: string) => {
 };
 
 const uuid = String.raw`\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b`;
-/** A token as an address holds one: a UUID, or whatever its name says it is ("reset_token="). */
-const tokenIn = new RegExp(
-  String.raw`${uuid}|[?&#;](?:[\w.-]*[_-])?(?:token|secret|signature|sig|password|otp|api_?key)=[^&#]`,
-  "iu"
-);
-const mixed = (word: string) => /\p{L}/u.test(word) && /\p{N}/u.test(word);
+/** What newsletters, ads and social sites add to a page's address to count who comes: as long as a token, and none. */
+const counting =
+  /[?&](?:utm_\w+|\w+clk?id|[gw]braid|mc_\w+|_hs\w+|rcm|igsh\w*)=[^&#]*/giu;
+/** A value that its own name says is a token: "reset_token=", "accessToken=". */
+const namedToken =
+  /[?&#;][\w.-]*(?:token|secret|signature|sig|password|pwd|otp|api[_-]?key)=[^&#]/iu;
+/** What stands behind a step that acts once it is opened: "/verify/…", "/login?code=…". */
+const afterStep =
+  /\/(?:verif(?:y|ication)|confirm(?:ation)?|activat(?:e|ion)|invit(?:e|ation)s?|accept|reset|log-?in|sign-?in|signing|auth|magic(?:-?link)?|unsubscribe|cancel(?:lations?)?)(?:[_-][\w-]+)?(?=[/?#])(?<behind>.*)/isu;
+const partsOf = (address: string) => address.split(/[/?&=;#]/u);
+/** How long the words of `part` are in which letters and figures take turns, as in a token: "k9mP2x", never "2026", "gen12" or "14inch". */
+const mixedLength = (part: string) =>
+  words(part)
+    .filter((word) => /\p{L}\d/u.test(word) && /\d\p{L}/u.test(word))
+    .join("").length;
+/** An address as it is read once opened: "%3Ftoken%3D" names a token, "%C3%A9" is a letter. */
+const decoded = (address: string) =>
+  address.replaceAll(/(?:%[\da-f]{2})+/giu, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return " ";
+    }
+  });
 /**
  * Whether `address` holds a token, as a link that signs in or confirms
- * something does: opening one acts. A token's own "-" and "_" split it, so
- * what mixes letters and figures in one part of an address counts together:
- * the words of an article's title seldom do.
+ * something does: opening one acts, and may show what is its owner's alone.
+ * An article has an ID in its address too: a UUID, or one behind its title.
  */
-export const opaqueAddress = (address: string) =>
-  tokenIn.test(address) ||
-  words(address).some(opaque) ||
-  address
-    .split(/[/?&=;#]/u)
-    .some((part) => words(part).filter(mixed).join("").length >= 20);
+export const opaqueAddress = (address: string) => {
+  const read = decoded(address).replaceAll(counting, "");
+  return (
+    namedToken.test(read) ||
+    partsOf(afterStep.exec(read)?.groups?.behind ?? "").some(
+      (part) => mixedLength(part) >= 8
+    ) ||
+    partsOf(read.replaceAll(new RegExp(uuid, "giu"), "")).some(
+      (part) =>
+        mixedLength(part) >= 20 &&
+        !words(part).some((word) => /^\p{L}\p{Ll}{2,}$/u.test(word))
+    )
+  );
+};
 
 // Match UUIDs and ticket/account IDs, while letting 4-digit years like AI-2027 pass.
 const identifier = new RegExp(

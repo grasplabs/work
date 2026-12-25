@@ -59,7 +59,7 @@ const isConnect = (value: unknown): value is Env["CONNECT"] =>
 
 const enableWebSearch = async (
   object: ReturnType<typeof chatObjectOf>,
-  overrides: { BRAIN_STORE?: object } = {}
+  overrides: { BRAIN_STORE?: object; CONNECT?: object } = {}
 ) => {
   await chooseOwnAi();
   return await setObjectEnv(object, {
@@ -1034,6 +1034,34 @@ describe("web search in a personal chat", () => {
       }
     }
   );
+
+  it("offers no page to open under terms that may not cover it", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("Done."));
+    const connect = testBinding("SEARCH_CONNECT");
+    if (!isConnect(connect)) {
+      throw new TypeError("Expected connect");
+    }
+    const restore = await enableWebSearch(
+      chatObjectOf(chat.stub, chat.chat.id),
+      {
+        CONNECT: new Proxy(connect, {
+          get: (target, name): unknown =>
+            name === "webSearchPolicy"
+              ? async () => await Promise.resolve("eu-zdr-approved")
+              : Reflect.get(target, name),
+        }),
+      }
+    );
+    try {
+      await chat.ask("Read shop.example.com/prices");
+      const asked = JSON.stringify(chat.provider.requests[0]?.body);
+      expect(asked).toContain("webSearch");
+      expect(asked).not.toContain("openPage");
+    } finally {
+      await restore();
+    }
+  });
 
   it("opens no address that stands only in what a model wrote into a routine", async () => {
     const { userId } = await signedInWithRole(idp, "user");

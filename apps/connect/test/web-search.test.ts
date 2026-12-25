@@ -618,12 +618,16 @@ describe("web search", () => {
     const good = await openRequest("https://docs.example.com/");
     const search = await request();
     const eu = { ...scope, url: good.url };
-    await expect(
-      connectWith(configured).webOpen({
-        ...eu,
-        grant: await signWebGrant(env.CAPABILITY_SIGNING_KEY, eu),
+    const pageGrant = await signWebGrant(env.CAPABILITY_SIGNING_KEY, eu);
+    await Promise.all(
+      [
+        connectWith(configured).webOpen({ ...eu, grant: pageGrant }),
+        // Nor does a page's grant search.
+        connectWith(configured).webSearch({ ...search, grant: pageGrant }),
+      ].map(async (asked) => {
+        await expect(asked).rejects.toThrow(Error);
       })
-    ).rejects.toThrow(Error);
+    );
     await Promise.all(
       [
         { ...good, grant: search.grant },
@@ -639,6 +643,7 @@ describe("web search", () => {
             "https://acme.joingrasp.app/",
             "https://[::1]/",
             "https://db.internal/",
+            "https://localhost./",
           ].map(openRequest)
         )),
       ].map(async (invalid) => {
