@@ -45,10 +45,10 @@ import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
-import { chatLink, useGoToChat } from "../chat/chat-link.ts";
+import { soulChatLink } from "../chat/chat-soul.ts";
 import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
@@ -85,12 +85,14 @@ const styles = stylex.create({
 
 /** Has routine `id` ask now, where it is being changed once `save` kept that, and opens the chat it asked in. */
 const TryNow = ({
+  teammate,
   id,
   save,
   lacks = false,
   action: { busy, change },
   onDone,
 }: {
+  teammate: Public;
   id: string;
   save?: (session: Session) => Promise<void>;
   /** Whether there is nothing to ask yet. */
@@ -98,7 +100,7 @@ const TryNow = ({
   action: ReturnType<typeof useChange>;
   onDone: () => void;
 }) => {
-  const goToChat = useGoToChat();
+  const navigate = useNavigate();
   const [waits, setWaits] = useState(false);
   const tryNow = async () => {
     setWaits(false);
@@ -110,7 +112,7 @@ const TryNow = ({
       setWaits(true);
     } else if (chatId !== undefined) {
       onDone();
-      goToChat(chatId);
+      await navigate(soulChatLink(chatId, teammate));
     }
   };
   return (
@@ -121,7 +123,7 @@ const TryNow = ({
           void tryNow();
         }}
         size="sm"
-        variant="ghost"
+        variant="outline"
       >
         <Trans>Try it now</Trans>
       </Button>
@@ -142,23 +144,22 @@ const TryNow = ({
 /** What a routine is to begin with. */
 const fresh = { name: "", task: "", days: "weekdays", time: "08:00" } as const;
 
-type Teammate = Pick<Public, "teammateId" | "name">;
-
 /** Makes a routine with ID `id`, or changes `routine`, which has it. */
 const RoutineForm = ({
-  teammate: { teammateId, name },
+  teammate,
   id,
   routine,
   action,
   onDone,
 }: {
-  teammate: Teammate;
+  teammate: Public;
   id: string;
   routine: Routine | undefined;
   action: ReturnType<typeof useChange>;
   onDone: () => void;
 }) => {
   const { t, i18n } = useLingui();
+  const { teammateId, name } = teammate;
   const { busy, failure, change } = action;
   const formId = useId();
   const [said, setSaid] = useState<
@@ -278,6 +279,7 @@ const RoutineForm = ({
             lacks={lacks}
             onDone={onDone}
             save={keep}
+            teammate={teammate}
           />
         </Form>
       </DialogBody>
@@ -339,11 +341,13 @@ export const RoutineSwitch = ({
 
 /** One routine as it is: whether it is on, when it runs, and all that is asked. */
 const RoutineView = ({
+  teammate,
   routine,
   action,
   onEdit,
   onDone,
 }: {
+  teammate: Public;
   routine: Routine;
   action: ReturnType<typeof useChange>;
   onEdit: () => void;
@@ -394,7 +398,7 @@ const RoutineView = ({
                       label: t`Last time`,
                       value: (
                         <Link
-                          {...chatLink(lastChatId)}
+                          {...soulChatLink(lastChatId, teammate)}
                           onClick={onDone}
                           {...stylex.props(styles.link, focusRingText)}
                         >
@@ -413,7 +417,7 @@ const RoutineView = ({
             <Folded text={task} />
           </section>
           <Failed why={action.failure} />
-          <TryNow action={action} id={id} onDone={onDone} />
+          <TryNow action={action} id={id} onDone={onDone} teammate={teammate} />
         </div>
       </DialogBody>
       <DialogFooter>
@@ -464,7 +468,7 @@ const RoutineRow = ({
 };
 
 /** The person's routines with `teammate`, and the dialog one is made and changed in. */
-export const useRoutines = (teammate: Teammate) => {
+export const useRoutines = (teammate: Public) => {
   const core = useCore();
   const action = useChange();
   const { teammateId } = teammate;
@@ -557,6 +561,7 @@ export const useRoutines = (teammate: Teammate) => {
                 show(shown, true);
               }}
               routine={shown}
+              teammate={teammate}
             />
           )}
         </DialogContent>
@@ -570,7 +575,7 @@ export const Routines = ({
   teammate,
   canAdd = true,
 }: {
-  teammate: Teammate;
+  teammate: Public;
   /** Whether a new routine can be added for this Soul right now. */
   canAdd?: boolean;
 }) => {

@@ -2225,7 +2225,7 @@ describe("teammates", () => {
       tried.push(id);
       return await Promise.resolve(chatIdSchema.parse("chat-tried"));
     };
-    const { address } = await open(core, "/chat");
+    const { address, kept: sentAlong } = await open(core, "/chat");
     await press("Finn");
     await until(() => {
       expect(pageText()).toContain("Morning inbox");
@@ -2241,6 +2241,10 @@ describe("teammates", () => {
     expect({ routines: core.routines, tried }).toStrictEqual({
       routines: [kept],
       tried: ["routine-1"],
+    });
+    // The chat is Finn's from the start, not Grasp's until core says whose it is.
+    expect(JSON.parse(sentAlong())).toMatchObject({
+      chatWith: { chatId: "chat-tried", soul: { teammateId: finn.teammateId } },
     });
   });
 
