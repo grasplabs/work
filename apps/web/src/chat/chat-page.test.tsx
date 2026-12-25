@@ -57,7 +57,7 @@ import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, startOf, starting } from "./chat-starts.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
-import { draftFor, forgetDrafts } from "./drafts.ts";
+import { draftFor, draftKeyOf, forgetDrafts } from "./drafts.ts";
 import {
   askOfferOf,
   GlobalChatProvider,
@@ -72,6 +72,7 @@ import {
   restoreQuestions,
 } from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
+import { useBoxDraft } from "./use-ask.ts";
 
 // A chat's own page, read as its route reads it, against core's chats
 // faked at the session: only the address's chat shows there and is asked
@@ -138,13 +139,19 @@ const settled = async (): Promise<void> => {
 };
 
 /** Grasp's one chat as the page last drew it. */
-const seen: { chat?: GlobalChat; ask?: ReturnType<typeof useAskInChat> } = {};
+const seen: {
+  chat?: GlobalChat;
+  box?: ReturnType<typeof useBoxDraft>;
+  ask?: ReturnType<typeof useAskInChat>;
+} = {};
 
 const Probe = () => {
   const chat = useGlobalChat();
+  const draft = useBoxDraft(chat.composer);
   const ask = useAskInChat();
   useEffect(() => {
     seen.chat = chat;
+    seen.box = draft;
     seen.ask = ask;
   });
   return null;
@@ -1351,6 +1358,38 @@ describe("a chat's own page", () => {
     });
   });
 
+  it("changes nothing the page reads of the chat with a key, the first one too, only the box's own words", async () => {
+    await opened("chat-1");
+    const { chat } = seen;
+    await typed("Who owes");
+    await typed(" us?");
+
+    expect({ same: seen.chat === chat, words: seen.box?.text }).toStrictEqual({
+      same: true,
+      words: "Who owes us?",
+    });
+  });
+
+  it("clears only the words it sent, not those another tab put in the draft as it went", async () => {
+    const { asked } = await opened("chat-1");
+    await typed("Who owes us?");
+    await act(async () => {
+      // As storage has it before the tab is told of the other's change.
+      localStorage.setItem(
+        draftKeyOf(identity.userId, "chat-1", "chat"),
+        JSON.stringify({ text: "Since when?", mentions: [] })
+      );
+      box()?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ asked, left: seen.box?.text }).toStrictEqual({
+      asked: ["send chat-1 Who owes us?"],
+      left: "Since when?",
+    });
+  });
+
   it("starts the next chat's page with an empty box, nothing typed for the last one", async () => {
     const { router } = await opened("chat-a");
     await typed("Half a thought for A");
@@ -1581,7 +1620,7 @@ describe("a chat's own page", () => {
     expect({
       hasCompare: box()?.textContent.includes("Compare"),
       hasLater: box()?.textContent.includes("Only this month"),
-      inline: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      inline: seen.box?.inlineFiles.map(({ file }) => file.name),
     }).toStrictEqual({
       hasCompare: true,
       hasLater: true,
@@ -1619,9 +1658,9 @@ describe("a chat's own page", () => {
     await settled();
     await press(buttonNamed("Edit"));
     const back = {
-      words: seen.chat?.composer.text.trimEnd(),
-      over: seen.chat?.composer.files.map(({ name }) => name),
-      inWords: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      words: seen.box?.text.trimEnd(),
+      over: seen.box?.files.map(({ name }) => name),
+      inWords: seen.box?.inlineFiles.map(({ file }) => file.name),
     };
     await sent();
 
@@ -1643,15 +1682,15 @@ describe("a chat's own page", () => {
       seen.ask?.("Summarise this", "Summary");
     });
     const offer = seen.chat === undefined ? undefined : askOfferOf(seen.chat);
-    const before = seen.chat?.composer.text.trim();
+    const before = seen.box?.text.trim();
     act(() => {
       offer?.onAdd();
     });
     expect({
       before,
       offered: offer?.text,
-      after: seen.chat?.composer.text,
-      files: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      after: seen.box?.text,
+      files: seen.box?.inlineFiles.map(({ file }) => file.name),
     }).toStrictEqual({
       before: "",
       offered: "Summarise this",
@@ -1680,8 +1719,8 @@ describe("a chat's own page", () => {
       ]);
     });
     expect({
-      tray: seen.chat?.composer.files.map(({ name }) => name),
-      inline: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      tray: seen.box?.files.map(({ name }) => name),
+      inline: seen.box?.inlineFiles.map(({ file }) => file.name),
       problem: seen.chat?.composer.failure,
     }).toStrictEqual({
       tray: [...before, "four.csv", "five.csv"],
@@ -1967,7 +2006,7 @@ describe("a chat's own page", () => {
     await settled();
 
     expect({
-      text: seen.chat?.composer.text,
+      text: seen.box?.text,
       ways: waysOn(),
       focused: document.activeElement === box(),
     }).toStrictEqual({
@@ -3068,7 +3107,7 @@ describe("a chat's own page", () => {
       asked,
       kept: kept?.textContent.endsWith("Not answered"),
       box: box()?.textContent,
-      files: seen.chat?.composer.files.map(({ name }) => name),
+      files: seen.box?.files.map(({ name }) => name),
     }).toStrictEqual({
       withPicture: { stop: false, send: true, working: false },
       stoppable: { stop: true, send: false, working: true },

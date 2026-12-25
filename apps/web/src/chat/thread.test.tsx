@@ -468,6 +468,24 @@ const sourceLinks = () =>
     link.getAttribute("href"),
   ]);
 
+/** A Soul asked for a part of the work. */
+const askOf = (callId: string, soul: string) => ({
+  callId,
+  tool: "askSoul",
+  codeBefore: 0,
+  input: { soul, task: "Count the parcels" },
+});
+/** What a call gave back. */
+const gaveOf = (id: number, callId: string, text: string, failed = false) =>
+  ({
+    id,
+    role: "result",
+    callId,
+    text,
+    failed,
+    at: asked.at,
+  }) satisfies ChatMessage;
+
 describe(ChatThread, () => {
   afterEach(() => {
     act(() => {
@@ -521,6 +539,63 @@ describe(ChatThread, () => {
       ).toContain(said);
     }
   );
+
+  it("leads from a Soul it asked to the chat that Soul worked in, and nowhere where none was asked", async () => {
+    const chat = "0b5d2bd2-7b07-402d-8000-000000000041";
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "",
+        code: [],
+        end: "done",
+        calls: true,
+        at: asked.at,
+        tools: [askOf("mia", "Mia"), askOf("finn", "Finn")],
+      },
+      gaveOf(
+        3,
+        "mia",
+        JSON.stringify({ returned: { soul: "Mia", chat, answer: "Seven." } })
+      ),
+      gaveOf(
+        4,
+        "finn",
+        JSON.stringify({
+          status: "threw",
+          error:
+            "Not asked: no Soul at work has this name.\nGive `soul` as one of these.",
+        }),
+        true
+      ),
+      answerBy(5, "Seven parcels."),
+    ]);
+    await openSteps();
+    await act(async () => {
+      for (const line of document.querySelectorAll<HTMLElement>(
+        'section[aria-label="What Grasp did"] li button[aria-expanded="false"]'
+      )) {
+        line.click();
+      }
+      await Promise.resolve();
+    });
+    expect({
+      steps: stepLines(),
+      links: [...document.querySelectorAll("a")].map((link) => [
+        link.textContent,
+        link.getAttribute("href"),
+      ]),
+    }).toStrictEqual({
+      steps: ["Asked Mia", "Asked Finn"],
+      links: [["Open Mia's chat", `/chats/${chat}`]],
+    });
+    expect(answer()?.textContent).toContain(
+      "Not asked: no Soul at work has this name."
+    );
+    // The rest is the model's.
+    expect(answer()?.textContent).not.toContain("Give");
+  });
 
   it("draws the questions queued behind the answer last, in order, each saying so, Send now on the newest", async () => {
     await thread(

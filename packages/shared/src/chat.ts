@@ -278,6 +278,19 @@ export const chatListOptionsSchema = z
 
 export type ChatListOptions = z.infer<typeof chatListOptionsSchema>;
 
+/** Which of the person's chats `ChatsApi.listForSubject` gives. */
+export const subjectChatsOptionsSchema = chatListOptionsSchema.extend({
+  /**
+   * Of their chats with a teammate, only those they asked something in
+   * themselves, or went on with (Continue, Try again): never one that only
+   * their routine or another chat of theirs asked in. Allow alone doesn't
+   * make such a chat theirs: a daily routine may ask for it every time.
+   */
+  asked: z.boolean().optional(),
+});
+
+export type SubjectChatsOptions = z.infer<typeof subjectChatsOptionsSchema>;
+
 /**
  * How a chat's questions are answered: `plan`, where its agent only reads
  * and plans until its person approves the plan or leaves Plan mode, or
@@ -2284,7 +2297,7 @@ export interface ChatsApi {
    */
   listForSubject: (
     subject: ChatAbout,
-    options?: ChatListOptions
+    options?: SubjectChatsOptions
   ) => Promise<ChatSummary[]>;
   /**
    * The organization's members, by name, that a question can mention

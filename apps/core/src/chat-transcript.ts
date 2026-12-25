@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { proposeRoutineName } from "./agent-messages.ts";
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
+import { firstPagesIn, typedKeysOf } from "./chat-addresses.ts";
 import { questionText } from "./chat-agent.ts";
 import { isCardAnswer } from "./chat-entries.ts";
 import {
@@ -350,8 +351,8 @@ export interface Typed {
 interface Folded {
   /** The last message folded; 0 for none. */
   through: number;
-  /** What the people wrote, a part each (`said`), and whether the last response asked. */
-  said: string[];
+  /** What the people wrote, a part each (`said`), typed for a routine's question or not, and whether the last response asked. */
+  said: { text: string; isRoutine: boolean }[];
   latest?: string;
   /** What the person typed of each question, in order (`typed`); empty for one whose words aren't theirs. */
   typed: Typed[];
@@ -422,6 +423,13 @@ const agreedRoutineTask = (
   return answer.data.routine.task;
 };
 
+/**
+ * How many addresses of one message count as typed. A mail its person
+ * pasted can list one for every answer: which of them the chat visits would
+ * tell its sender what the chat read. Any other waits for their yes.
+ */
+const addressesPerMessage = 3;
+
 /** `folded` with message `id`, `shown`, folded into it. */
 const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
@@ -435,7 +443,10 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
     folded.asked = asksPerson(message);
   } else if (message.role === "user") {
     if (!folded.asked) {
-      folded.said.push(shown.typed ?? questionText(message));
+      folded.said.push({
+        text: shown.typed ?? questionText(message),
+        isRoutine: shown.typed !== undefined,
+      });
     }
     // A routine's brief counts whole: its person said yes to it, or wrote it.
     // Another chat's task doesn't: a model wrote it, and nobody saw it.
@@ -879,16 +890,36 @@ export class ChatTranscript {
   /**
    * What the people of the chat wrote in it, their messages' text in order,
    * one a line, never the model's: what a chat app's write is traced to
-   * (channels/stephen-rules.ts) and the web addresses they typed
-   * (chat-addresses.ts). Of a question a routine asked, the words they typed
-   * alone (`ShownMessage.typed`). Left out: the message after the agent asked its
-   * questions (`askQuestions`), which the page writes from the model's own
-   * questions and options (asked-questions.tsx `answersText`), or the
-   * person typed while they waited; holding it out only asks more.
+   * (channels/stephen-rules.ts). Of a question a routine asked, the words
+   * they typed alone (`ShownMessage.typed`). Left out: the message after the
+   * agent asked its questions (`askQuestions`), which the page writes from
+   * the model's own questions and options (asked-questions.tsx
+   * `answersText`), or the person typed while they waited; holding it out
+   * only asks more.
    */
   async said(): Promise<string> {
     const { said } = await this.#folded();
-    return said.join("\n");
+    return said.map(({ text }) => text).join("\n");
+  }
+
+  /**
+   * The web addresses in `said` that count as typed, by their keys
+   * (chat-addresses.ts): of each message the first few
+   * (`addressesPerMessage`), of a routine's question all its person typed.
+   */
+  async typedAddresses(): Promise<Set<string>> {
+    const { said } = await this.#folded();
+    const typed = await Promise.all(
+      said.map(async ({ text, isRoutine }) => {
+        if (isRoutine) {
+          return [...typedKeysOf(text)];
+        }
+        const pages = await firstPagesIn(text, addressesPerMessage);
+        // As they wrote it too: a chat passes "müller.de" on as it stands.
+        return [...pages].flatMap(([key, page]) => [key, ...typedKeysOf(page)]);
+      })
+    );
+    return new Set(typed.flat());
   }
 
   /**
@@ -1407,6 +1438,11 @@ export class ChatTranscript {
 
   /** The IDs of the shown results of `runs`, of the whole chat, in order. */
   async resultsOf(runs: readonly string[]): Promise<number[]> {
+    // Asked of no run each time a page comes back to a chat that withholds
+    // nothing: answered without reading the whole chat.
+    if (runs.length === 0) {
+      return [];
+    }
     const { results } = await this.#folded();
     return runs
       .flatMap((run) => results.get(run) ?? [])
