@@ -1724,7 +1724,7 @@
   "scripts apps/research/test/speech.node.test.ts": 0.1,
   "scripts apps/router/test/client-address.node.test.ts": 0.1,
   "scripts apps/router/test/derived-keys.node.test.ts": 0,
-  "scripts apps/router/test/route-cache.node.test.ts": 0.1,
+  "scripts apps/router/test/expiring-cache.node.test.ts": 0.1,
   "scripts apps/web/src/chat/answer-parts.node.test.ts": 0,
   "scripts apps/web/src/chat/thinking-cue.node.test.ts": 0,
   "scripts apps/web/src/home/home-recipients.node.test.ts": 0,

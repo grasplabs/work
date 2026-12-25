@@ -7,6 +7,7 @@
   "sideEffects": false,
   "exports": {
     "./cloudflare": "./src/cloudflare.ts",
+    "./codes": "./src/codes.ts",
     "./sender": "./src/sender.ts"
   },
   "dependencies": {

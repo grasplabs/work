@@ -240,7 +240,7 @@ jobs:
             fi
           done
       # Router first: the router and the deployer bind the stage's hostname
-      # map (a KV namespace of the account), and every
+      # map (made once per account, by hand), and every
       # platform Worker the account's Secrets Store (scripts/wrangler-deploy.ts
       # and scripts/cf-deploy.ts fill in both ids). So a router deploy that
       # fails stops the others too. Besides Workers Scripts, D1 and Secrets

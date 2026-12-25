@@ -1,3 +1,4 @@
+import { mailError } from "@grasp-os/mail/sender";
 import { platformMailSender } from "@grasp-os/shared/names";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -221,7 +222,13 @@ describe("Research invitations", () => {
       .fn<(message: EmailMessageBuilder) => Promise<EmailSendResult>>()
       .mockResolvedValueOnce({ messageId: "accepted" })
       .mockRejectedValueOnce(new Error("unavailable"))
-      .mockResolvedValueOnce({ messageId: "" });
+      .mockResolvedValueOnce({ messageId: "" })
+      .mockRejectedValueOnce(
+        mailError("E_DELIVERY_FAILED", "The other server didn't answer")
+      )
+      .mockRejectedValueOnce(
+        mailError("E_RATE_LIMIT_EXCEEDED", "Too many mails")
+      );
     const sender = { STAGE: "staging", RESEARCH_MAIL: { send } };
     const mail = {
       email,
@@ -245,14 +252,25 @@ describe("Research invitations", () => {
     expect(send.mock.calls[0]?.[0].text).toMatch(
       /^Open deze link steeds in dezelfde browser: .* mail dan naar info@joingrasp\.com\./mu
     );
-    // A thrown send and an answer naming no message may both have gone out.
+    // A send that failed without a refusal, and an answer naming no message,
+    // may have gone out; a refused one never did.
     expect([
       accepted,
       await sendInvitation(sender, mail),
       await sendInvitation(sender, mail),
+      await sendInvitation(sender, mail),
+      await sendInvitation(sender, mail),
       await sendInvitation({}, mail),
       send.mock.calls.length,
-    ]).toStrictEqual(["sent", "unconfirmed", "unconfirmed", "failed", 3]);
+    ]).toStrictEqual([
+      "sent",
+      "unconfirmed",
+      "unconfirmed",
+      "unconfirmed",
+      "failed",
+      "failed",
+      5,
+    ]);
     // So may one that never answers, and staff stop waiting for it.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     send.mockReturnValueOnce(Promise.withResolvers<EmailSendResult>().promise);
