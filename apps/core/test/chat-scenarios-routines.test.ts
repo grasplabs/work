@@ -30,6 +30,7 @@ import {
   setObjectEnv,
   steeredObjects,
   toolResults,
+  toldAllowed,
   toolStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
@@ -549,7 +550,11 @@ describe("a routine", slow, () => {
       steps: offered(provider.requests[0]).includes("showSteps"),
       document: offered(provider.requests[0]).includes("writeDocument"),
     };
+    // Allowed what it asked for there, it still waits for its person's word:
+    // a turn of theirs has none of the limits its own had.
+    await toldAllowed(own(ann), chatId, ann.userId);
     const asked = provider.requests.length;
+    expect(asked).toBe(2);
     const tab = await openTab(ann.api.chats, chatId);
     await ann.api.chats.send(chatId, { text: "Add one for me.", model });
     await answered(tab, "Add one for me.");
