@@ -192,8 +192,9 @@ const readOne = async (api: TeammatesApi, item: string, you: string) => {
   const { teammate, key, works } = await readTeammate(api, item);
   const { rights, ownerId } = teammate;
   const own = ownerId === you;
-  const [threads, requests, books, all] = await Promise.all([
+  const [threads, closed, requests, books, all] = await Promise.all([
     works ? listed(api.threads(key)) : null,
+    works ? listed(api.threads({ ...key, state: "closed", limit: 1 })) : null,
     // Whoever sees its work sees what they asked among it.
     works ? null : listed(api.requests({ limit: 20 })),
     rights.includes("playbook")
@@ -211,6 +212,7 @@ const readOne = async (api: TeammatesApi, item: string, you: string) => {
     view: "one",
     teammate,
     threads,
+    earlier: closed !== null && closed.items.length > 0,
     requests,
     playbook: books?.items.at(0)?.body,
     playbookUnread: books?.unread === true,
@@ -237,10 +239,11 @@ const readView = async (
   if (item !== undefined) {
     return work ? await readWork(api, item) : await readOne(api, item, you);
   }
-  const all = async () =>
-    await listed(api.list({ view: "directory", limit: 100 }));
   if (view === "company") {
-    const [directory, teams] = await Promise.all([all(), teamsOfPeople(api)]);
+    const [directory, teams] = await Promise.all([
+      listed(api.list({ view: "directory", limit: 100 })),
+      teamsOfPeople(api),
+    ]);
     return { view, directory, teams } as const;
   }
   if (view === "new") {
@@ -249,12 +252,11 @@ const readView = async (
       admin && owner !== undefined ? await personNamed(api, owner) : undefined;
     return { view, owner: person } as const;
   }
-  const [mine, directory, requests] = await Promise.all([
+  const [mine, requests] = await Promise.all([
     listed(api.list({ view: "mine", limit: 100 })),
-    all(),
     listed(api.requests({ limit: 20 })),
   ]);
-  return { view: "overview", mine, directory, requests } as const;
+  return { view: "overview", mine, requests } as const;
 };
 
 const read = async (session: Session, asked: Asked) => {
@@ -407,6 +409,7 @@ const OpenOne = ({
   open: {
     teammate,
     threads,
+    earlier,
     requests: first,
     playbook,
     playbookUnread,
@@ -478,6 +481,7 @@ const OpenOne = ({
     <SoulPage
       blueprint={canCreate && !own ? shared?.id : undefined}
       details={details}
+      earlier={earlier}
       moreRequests={requests.button}
       others={
         others.length === 0 ? null : (
@@ -536,12 +540,10 @@ const Everyone = ({
   canCreate,
   you,
   sought,
-  field,
 }: Pick<Reader, "you"> & {
   open: Open<"company">;
   canCreate: boolean;
   sought: string;
-  field: ReactNode;
 }) => {
   const directory = useDirectory(open.directory);
   const { moodOf } = useWaiting();
@@ -549,7 +551,6 @@ const Everyone = ({
   const navigate = useNavigate();
   return (
     <Company
-      field={field}
       moodOf={moodOf}
       more={directory.button}
       canGet={canCreate}
@@ -590,7 +591,6 @@ const First = ({
     async (api, cursor) => await api.list({ view: "mine", cursor, limit: 100 })
   );
   const requests = useRequests(open.requests);
-  const directory = useDirectory(open.directory);
   const { feed, failed, items, moodOf } = useWaiting();
   const own = new Set(mine.items.map(({ teammateId }) => teammateId));
   return (
@@ -599,11 +599,7 @@ const First = ({
       mine={mine.items}
       moodOf={moodOf}
       moreMine={mine.button}
-      moreOthers={directory.unread ? directory.button : null}
       moreRequests={requests.button}
-      others={directory.items.filter(
-        ({ teammateId, ownerId }) => !own.has(teammateId) && ownerId !== you
-      )}
       requests={requests.items.filter(({ teammateId }) => !own.has(teammateId))}
       sought={sought}
       waiting={{
@@ -651,9 +647,9 @@ const Views = ({
   return (
     <CalmPage>
       <PageHeader
-        // No empty row for them on the company's page: its tabs would stand lower.
+        // No empty row where there are none: the tabs would stand lower.
         actions={
-          company ? undefined : (
+          canCreate || (seeks && !phone) ? (
             <>
               {seeks && !phone ? (
                 <span {...stylex.props(pageStyles.search)}>{field}</span>
@@ -667,7 +663,7 @@ const Views = ({
                 </Button>
               ) : null}
             </>
-          )
+          ) : undefined
         }
         style={calmPageStyles.heading}
         title={t`Souls`}
@@ -688,15 +684,10 @@ const Views = ({
       >
         <div {...stylex.props(pageStyles.view)}>
           {/* On a phone there is no room beside the title, and few are found at a glance. */}
-          {phone && !company && seeks ? field : null}
+          {phone && seeks ? field : null}
           {open.view === "company" ? (
             <Everyone
               canCreate={canCreate}
-              field={
-                seeks ? (
-                  <span {...stylex.props(pageStyles.search)}>{field}</span>
-                ) : null
-              }
               open={open}
               sought={sought}
               you={you}

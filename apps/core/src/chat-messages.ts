@@ -136,12 +136,16 @@ const routineOf = (message: ToolResultMessage): { routine?: RoutineAnswer } => {
 };
 
 const webPagesOf = (message: ToolResultMessage) => {
-  if (message.toolName !== "webSearch" || message.isError) {
+  if (
+    (message.toolName !== "webSearch" && message.toolName !== "openPage") ||
+    message.isError
+  ) {
     return {};
   }
   const pages = z
     .object({
       webSources: z.array(webSourceSchema),
+      webQueries: z.array(z.string()).exactOptional(),
     })
     .safeParse(message.details);
   return pages.success ? pages.data : {};

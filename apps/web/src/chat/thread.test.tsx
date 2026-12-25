@@ -2216,7 +2216,14 @@ describe(ChatThread, () => {
       ...searchOf(2, { query: "Amsterdam weather" }, []),
       ...searchOf(4, { queries: ["river levels"] }, []),
       ...searchOf(6, { queries: ["Rutte today", "NATO summit", "Kyiv"] }, []),
-      answerBy(8, "Done."),
+      // Of one that Grasp kept a query back of, what went out.
+      ...searchOf(8, { queries: ["Celeste news", "tides today"] }, []).map(
+        (message) =>
+          message.role === "result"
+            ? { ...message, webQueries: ["tides today"] }
+            : message
+      ),
+      answerBy(10, "Done."),
     ]);
     await openSteps();
 
@@ -2228,6 +2235,7 @@ describe(ChatThread, () => {
       "Searched the web for Amsterdam weather",
       "Searched the web for river levels",
       "Searched the web for Rutte today, NATO summit, and Kyiv",
+      "Searched the web for tides today",
     ]);
   });
 
@@ -2423,6 +2431,170 @@ describe(ChatThread, () => {
         "Reasoning",
       ],
       failedSays: "Read notes.md, Didn't work",
+    });
+  });
+
+  it("hides the work summary in a Soul's chat, while still showing what waits or failed", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    const soul: ThreadSoul = {
+      name: "Ada",
+      hue: "coral",
+      shape: "pill",
+    };
+    const question: ChatMessage = {
+      id: 1,
+      role: "user",
+      text: "Check my mail",
+      at: "2026-10-27T09:00:00.000Z",
+    };
+
+    // Completed work in a Soul's chat has no "Worked for ..." summary.
+    await thread(
+      [
+        question,
+        {
+          id: 2,
+          role: "assistant",
+          text: "All clear.",
+          code: [],
+          tools: [
+            {
+              callId: "search",
+              tool: "searchBrain",
+              codeBefore: 0,
+              input: { question: "mail" },
+            },
+          ],
+          end: "done",
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "search",
+          text: '{"returned":[]}',
+          failed: false,
+          at,
+        },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      soul
+    );
+    const doneSteps = document.querySelectorAll(
+      '[aria-label="What Grasp did"]'
+    ).length;
+
+    // Waiting work in a Soul's chat still shows "Waiting for you".
+    await act(async () => {
+      root?.unmount();
+      document.body.innerHTML = "";
+      await Promise.resolve();
+    });
+    await thread(
+      [
+        question,
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [
+            {
+              callId: "send",
+              code: "await tools.mailSend();",
+              description: "",
+            },
+          ],
+          tools: [],
+          end: "done",
+          at,
+        },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      new Map([["send", "waiting"]]),
+      undefined,
+      undefined,
+      soul
+    );
+    const waitingLine = firstStep().line;
+
+    // A failed step in a Soul's chat still shows its summary so the person can inspect it.
+    await act(async () => {
+      root?.unmount();
+      document.body.innerHTML = "";
+      await Promise.resolve();
+    });
+    await thread(
+      [
+        question,
+        {
+          id: 2,
+          role: "assistant",
+          text: "Could not read that file.",
+          code: [],
+          tools: [
+            {
+              callId: "read",
+              tool: "readFile",
+              codeBefore: 0,
+              input: { app: "app_1", path: "notes.md" },
+            },
+          ],
+          end: "done",
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "read",
+          text: "The file could not be read.",
+          failed: true,
+          at,
+        },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      soul
+    );
+    const failedSteps = document.querySelectorAll(
+      '[aria-label="What Grasp did"]'
+    ).length;
+
+    expect({ doneSteps, waitingLine, failedSteps }).toStrictEqual({
+      doneSteps: 0,
+      waitingLine: "Waiting for you",
+      failedSteps: 1,
     });
   });
 

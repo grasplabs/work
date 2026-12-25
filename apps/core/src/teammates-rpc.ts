@@ -173,6 +173,13 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       async (by, key) => await createProfile(this.#env, by, key)
     );
   }
+  async suggest(input: Input<"suggest">): ReturnType<TeammatesApi["suggest"]> {
+    return await this.#run(teammateInputs.suggest, input, async (by, key) => {
+      await requireCreator(this.#env, by.userId);
+      const { suggestedFor } = await import("./soul-playbook.ts");
+      return await suggestedFor(this.#env, by, key);
+    });
+  }
   async rehearse(input: Input<"rehearse">): Promise<RehearsalResult> {
     return await this.#run(teammateInputs.rehearse, input, async (by, key) => {
       // Whether they may, also for the address it goes to, and what is
@@ -242,7 +249,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         ...(await mail()),
       };
       const target = async () =>
-        await targetOf(this.#env, by, sample.to, setup.outsideMail);
+        await targetOf(this.#env, sample.to, setup.outsideMail);
       const { audience, hash } = await target();
       if ("teammateId" in key) {
         await checkAddresses(this.#env, key.teammateId, [
@@ -418,6 +425,11 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       input,
       async (desk, by, key) => await desk.savePlaybook(by, key)
     );
+  }
+  async learn(input: Input<"learn">): ReturnType<TeammatesApi["learn"]> {
+    await this.#ask(teammateInputs.learn, input, async (desk, by, key) => {
+      await desk.learn(by, key);
+    });
   }
   async draft(input: Input<"draft">): ReturnType<TeammatesApi["draft"]> {
     return await this.#ask(

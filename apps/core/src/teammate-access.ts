@@ -4,6 +4,7 @@ import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { blueprintIdSchema } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { isRudeName } from "@grasp-os/shared/soul-names";
 import {
   cleanTeammateText,
   soulDefinitionSchema,
@@ -52,6 +53,7 @@ export const refuse = (
     | "send_unknown"
     | "excluded"
     | "invalid"
+    | "address_refused"
     | "forbidden"
     | "not_found"
     | "copied_by_other"
@@ -377,7 +379,7 @@ export const profileOf = (row: LiveRow, user: string): Profile => {
     rights.push("playbook");
   }
   if (owner) {
-    rights.push("savePlaybook", "eraseContact", "rehearse");
+    rights.push("savePlaybook", "learn", "eraseContact", "rehearse");
   }
   if (reviewsTeammate(row, user)) {
     rights.push("draft", "threads", "mailboxes");
@@ -624,6 +626,20 @@ const setupFromBlueprint = async (env: Env, id: string): Promise<Setup> => {
   } = await readSoul(stored);
   return { ...setup, outsideMail: "off" };
 };
+/** The Soul `input` makes, `asked` as it stands: core writes its playbook where a person only answered a few questions. */
+const setupFrom = async (
+  env: Env,
+  by: Identity,
+  input: Input<"create"> | Input<"createFromBlueprint">,
+  asked: Setup,
+  key: string
+): Promise<Setup> => {
+  if ("blueprint" in input || input.fromAnswers === undefined) {
+    return asked;
+  }
+  const { madeFromAnswers } = await import("./soul-playbook.ts");
+  return await madeFromAnswers(env, by, input, key);
+};
 /**
  * Makes `by` the teammate `input` says, once by its key: asked again, the
  * same one answers. Refused (`teammate.conflict`) for a key that made
@@ -653,16 +669,16 @@ export const createProfile = async (
       return refuse("forbidden");
     }
     // A retry can still find its own desk after the edition was withdrawn.
-    const { setup, backup, available, detail } =
+    const { asked, backup, available, detail } =
       "blueprint" in input
         ? {
-            setup: await setupFromBlueprint(env, input.blueprint),
+            asked: await setupFromBlueprint(env, input.blueprint),
             backup: null,
             available: sql`exists(select 1 ${edition(input.blueprint)})`,
             detail: { blueprint: input.blueprint },
           }
         : {
-            setup: input,
+            asked: input,
             backup: input.backupId ?? null,
             available: sql`1`,
             detail: null,
@@ -670,6 +686,7 @@ export const createProfile = async (
     if (backup !== null && (backup === owner || owner !== by.userId)) {
       return refuse("forbidden");
     }
+    const setup = await setupFrom(env, by, input, asked, request);
     const id = teammateIdSchema.parse(`tm_${crypto.randomUUID()}`);
     const edges = [
       ...(await personEdges(env, owner)),
@@ -820,6 +837,10 @@ export const changeProfile = async (
     "profile" in input
       ? input.profile
       : { ...row, outsideMail: row.outside_mail };
+  // The name it has already never keeps anybody from turning its mail off.
+  if (name !== row.name && isRudeName(name)) {
+    return refuse("invalid");
+  }
   if (
     (transfer && ownerId === row.owner_id) ||
     [

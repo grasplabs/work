@@ -109,6 +109,7 @@ import { ConnectorProposalCard } from "./connector-proposal-card.tsx";
 import { CutOff } from "./cut-off.tsx";
 import { DocumentCard, documentsIn } from "./document-card.tsx";
 import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
+import { LongWords } from "./long-words.tsx";
 import { pendingCard } from "./make-card.tsx";
 import { useMarkdownCame } from "./markdown-came.ts";
 import { MentionText } from "./mention-pills.tsx";
@@ -122,7 +123,7 @@ import { quoteOf } from "./quote.ts";
 import { QuotedOver } from "./quoted.tsx";
 import { OwnReaction, ReactionPicker, useReaction } from "./reactions.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
-import { readingStyles } from "./reading.stylex.ts";
+import { readingStyles, speaking } from "./reading.stylex.ts";
 import { recoveredSteps } from "./recovered.ts";
 import { RoutineLine } from "./routine-request.tsx";
 import { SavedMemoryLine } from "./saved-memory.tsx";
@@ -133,9 +134,10 @@ import type { WorkState } from "./sign.ts";
 import { SoulSays } from "./soul-asks.tsx";
 import type { SoulAsking } from "./soul-asks.tsx";
 import { pendingSoul, SoulCard, soulOf } from "./soul-card.tsx";
-import { SoulLine, SoulLineRoom } from "./soul-line.tsx";
+import { lookOf, SoulLine } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
+import { Speaker } from "./speaker.tsx";
 import { StarterTip } from "./starter-tip.tsx";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
@@ -279,6 +281,11 @@ const styles = stylex.create({
   // In a chat with a Soul, a reaction stands half over its bubble, and a row
   // clips what sticks out of it: some of its room below goes above, and with
   // larger letters more, as the reaction grows with them.
+  // Beside the head of whoever says it.
+  said: {
+    marginInlineStart: speaking.room,
+    width: `calc(100% - ${speaking.room})`,
+  },
   talk: {
     marginBlockStart: `calc(1.5rem - ${space["4"]})`,
     marginBlockEnd: `calc(-1 * ${space["2"]})`,
@@ -429,6 +436,9 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "listRoutines": {
         return done ? t`Checked routines` : t`Checking routines`;
       }
+      case "answerBefore": {
+        return done ? t`Read the last answer` : t`Reading the last answer`;
+      }
       case "proposeRoutine": {
         return done ? t`Proposed a routine` : t`Proposing a routine`;
       }
@@ -458,6 +468,9 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       }
       case "skillsRead": {
         return done ? t`Read a skill` : t`Reading a skill`;
+      }
+      case "openPage": {
+        return done ? t`Read a web page` : t`Reading a web page`;
       }
       default: {
         return deskLineOf(call, done);
@@ -551,6 +564,12 @@ const stepsOf = (reply: Stepped): StepOf[] =>
     ...(code === undefined ? [] : [{ kind: "code" as const, code }]),
   ]);
 
+/** `call` as it went out: of a web search, not what Grasp kept back of it. */
+const sentOf = (call: ChatToolCall, result: Result | undefined): ChatToolCall =>
+  result?.webQueries === undefined
+    ? call
+    : { ...call, input: { ...call.input, queries: result.webQueries } };
+
 /** What the steps of a turn need to know of where the turn is. */
 interface StepContext {
   results: ReadonlyMap<string, Result>;
@@ -587,12 +606,14 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   teammateDesk: "read",
   teammateDraft: "read",
   listRoutines: "read",
+  answerBefore: "read",
   proposeRoutine: "write",
   proposeAddMcp: "connect",
   proposeConnectApp: "connect",
   searchFiles: "search",
   searchBrain: "search",
   webSearch: "search",
+  openPage: "read",
   searchDocs: "search",
 };
 
@@ -744,7 +765,8 @@ const useAnswerSteps = (): ((
           const finished =
             stepFinished(status) || status === "failed" || status === "waiting";
           if (step.kind === "tool") {
-            const going = goingOf(step.call, context.reading);
+            const call = sentOf(step.call, result);
+            const going = goingOf(call, context.reading);
             return {
               id: callId,
               ...((step.call.tool === "connectionsSearch" ||
@@ -753,7 +775,7 @@ const useAnswerSteps = (): ((
                 ? { connection: step.call.input.connection }
                 : {}),
               kind: toolKinds[step.call.tool] ?? "tool",
-              label: finished ? summary(step.call, true) : going,
+              label: finished ? summary(call, true) : going,
               active: going,
               ...(step.call.tool === "webSearch"
                 ? { now: searching(step.call.input) }
@@ -1453,7 +1475,7 @@ const Question = ({
         {visible === "" ? <SentAt at={message.at} /> : null}
         {visible !== "" && talks ? (
           <TalkBubble actions={{ copyText: visible }} own>
-            {said}
+            <LongWords text={visible}>{said}</LongWords>
           </TalkBubble>
         ) : null}
         {visible === "" || talks ? null : (
@@ -1541,6 +1563,8 @@ interface AnswerContext extends StepContext {
   workingLabel: string;
   /** Grasp checks the drafts it wrote, past its answer. */
   checking: boolean;
+  /** The last message before the turn that runs (`ChatView.ranAfter`). */
+  ranAfter: number | undefined;
   /**
    * The model's request waits (its provider's rate limit, another model
    * answering instead): the line says so, not what Grasp does.
@@ -1740,7 +1764,21 @@ const AnswerBody = ({
       {/* One response carries the stopped announcement, even before any words. */}
       {text === "" && status === "stopped" ? words : null}
       {says === null || actions === undefined ? null : (
-        <TalkBubble actions={actions}>{says}</TalkBubble>
+        <TalkBubble
+          actions={actions}
+          speaker={
+            context.soul === undefined ? null : (
+              <Speaker
+                look={lookOf(context.soul)}
+                name={context.soul.name}
+                outside
+                speaking={turn.live}
+              />
+            )
+          }
+        >
+          {says}
+        </TalkBubble>
       )}
       {actions === undefined ? says : null}
       {/* What comes with it, each once the last word is out. */}
@@ -1796,10 +1834,12 @@ const AnswerBody = ({
  * that would bring another (an empty `done` reply without calls was sent back
  * to go on). It is saved a moment before the turn is
  * said to be over, and a working line kept until then stood over the answer it
- * had waited for.
+ * had waited for. Never one from before the turn (`ranAfter`): once its person
+ * allowed what it asked for, Grasp goes on under its own last answer.
  */
-const isLastWord = (reply: Answer | undefined): boolean =>
+const isLastWord = (reply: Answer | undefined, ranAfter = 0): boolean =>
   reply !== undefined &&
+  reply.id > ranAfter &&
   (reply.end !== "done" || (reply.calls !== true && reply.text.trim() !== ""));
 
 /** The reply being written still thinks: its thoughts come, nothing else yet. */
@@ -2011,7 +2051,8 @@ const useWorkOf = (): ((
     const thoughtMs = thoughtMsOf(replies, partial);
     const workedMs =
       firstId === undefined ? undefined : context.worked.get(firstId);
-    const saidLast = partial === null && isLastWord(replies.at(-1));
+    const saidLast =
+      partial === null && isLastWord(replies.at(-1), context.ranAfter);
     // Grasp works with nothing else to show for it: it thinks, checks,
     // waits on its model, or is between two replies.
     const busy =
@@ -2218,6 +2259,22 @@ const hasAnswerContent = (
   checking ||
   stepsByReply.some((steps) => steps.length > 0);
 
+/** Whether `AnswerSteps` shows its summary: always in Grasp's own chat, and in a Soul's when something waits or failed. */
+const showsWorkSummary = (
+  showSummary: boolean,
+  talks: boolean,
+  work: readonly AnswerWork[]
+): boolean =>
+  showSummary &&
+  (!talks ||
+    workWaits(work) ||
+    work.some(
+      (each) =>
+        each.kind === "step" &&
+        (each.step.status === "failed" ||
+          each.step.calls.some((call) => call.status === "failed"))
+    ));
+
 /** One answer of Grasp's: what it thought, its steps, its words, and what came of them, as one Message. */
 const AnswerRow = ({
   turn,
@@ -2278,11 +2335,13 @@ const AnswerRow = ({
       status={status}
       style={talks && styles.talk}
     >
-      <MessageContent>
+      <MessageContent style={talks && styles.said}>
         <TaskSteps live={turn.live} results={turn.results} />
         <AnswerSteps
           elsewhere={elsewhere}
-          showSummary={showSummary}
+          // A Soul says what it did in its own words, as anyone in a chat;
+          // what waits for the person or failed still shows.
+          showSummary={showsWorkSummary(showSummary, talks, work)}
           live={turn.live}
           line={line}
           working={working}
@@ -2440,7 +2499,7 @@ const afterRow = (children: ReactNode): Row | undefined =>
 const footOf = (
   rows: readonly Row[],
   loaded: boolean,
-  soul: ThreadSoul | undefined
+  line: ReactNode
 ): ReactNode => (
   <>
     {rows.map((row) =>
@@ -2450,7 +2509,7 @@ const footOf = (
         </MessageScrollerItem>
       ) : null
     )}
-    {soul === undefined ? null : <SoulLineRoom />}
+    {line}
   </>
 );
 
@@ -2936,6 +2995,7 @@ export const ChatThread = ({
   messages,
   partial,
   running,
+  ranAfter,
   queued = noQueued,
   onSendNow,
   checking = false,
@@ -2977,6 +3037,8 @@ export const ChatThread = ({
   partial: ChatPartial | null;
   /** Whether the agent is working on the chat now. */
   running: boolean;
+  /** The last message there was as that work began (`ChatView.ranAfter`). */
+  ranAfter?: number | undefined;
   /** The questions sent meanwhile that it hasn't taken yet, oldest first. */
   queued?: readonly ChatQueued[];
   /** Has the agent take the queued questions at once, while it works. */
@@ -3127,6 +3189,7 @@ export const ChatThread = ({
     opening: false,
     workingLabel: "",
     checking: false,
+    ranAfter: undefined,
     modelWaits: false,
     onRetry: undefined,
     onContinue: undefined,
@@ -3152,6 +3215,7 @@ export const ChatThread = ({
       ...pureThought(doing, liveThinking !== undefined),
       workingLabel,
       checking: turn.live && checking,
+      ranAfter: turn.live ? ranAfter : undefined,
       modelWaits: turn.live && modelWait !== null,
       onRetry:
         answersLastHere && (lastFailed || onContinue === undefined)
@@ -3220,8 +3284,12 @@ export const ChatThread = ({
               <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
                 <MessageScrollerContent
                   aria-busy={running}
-                  foot={footOf(items.slice(last), loaded, soul)}
-                  hangs={talk !== undefined}
+                  foot={footOf(
+                    items.slice(last),
+                    loaded,
+                    <SoulLine soul={soul} words={works} />
+                  )}
+                  flows={talk !== undefined}
                   style={
                     (!compact && readingStyles.column) satisfies LayoutStyle
                   }
@@ -3276,7 +3344,6 @@ export const ChatThread = ({
               </MessageScrollerViewport>
               <MessageScrollerButton />
             </MessageScroller>
-            <SoulLine compact={compact} soul={soul} words={works} />
           </MessageScrollerProvider>
         </TalkContext>
       </AnswerLinks>

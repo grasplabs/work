@@ -9,7 +9,9 @@ import {
   identifierSchema,
 } from "./ids.ts";
 import type { BlueprintId } from "./ids.ts";
+import { interviewLocaleSchema } from "./onboarding.ts";
 import type { RoutinesApi } from "./routines.ts";
+import { isRudeName } from "./soul-names.ts";
 
 export const teammateErrors = defineErrorFamily({
   "teammate.credential_found":
@@ -31,6 +33,8 @@ export const teammateErrors = defineErrorFamily({
   "teammate.excluded":
     "This customer’s data was removed here. Ask another Soul.",
   "teammate.invalid": "Something in this isn’t right. Check it and try again.",
+  "teammate.address_refused":
+    "A Soul can’t write to this address. Use another one.",
   "teammate.not_found": "This isn’t here any more. Go back to Souls.",
   "teammate.forbidden": "You can’t do that with this Soul.",
   "teammate.conflict": "This changed in the meantime. Load the page again.",
@@ -59,7 +63,8 @@ export const teammateText = (max: number, body = false) =>
         !/[\p{Zl}\p{Zp}]/u.test(value) &&
         (body || !/[\p{Cc}]/u.test(value))
     )
-    .transform(cleanTeammateText)
+    // It stays text, also in the JSON Schema a model is sent.
+    .overwrite(cleanTeammateText)
     .refine(
       (value) =>
         value.length > 0 &&
@@ -149,9 +154,16 @@ const profile = soulDefinitionSchema
   .pick({ name: true, role: true, hue: true, shape: true, variant: true })
   .extend({ outsideMail });
 // Keep the field order used by the create request digest.
-const setup = profile.extend(
-  soulDefinitionSchema.pick({ starter: true, playbook: true }).shape
-);
+const setup = profile.extend({
+  // One kept from before may be anything (`changeProfile`, core's
+  // teammate-access.ts); a new one is fit to be seen. The agent of a chat
+  // that proposes a Soul reads why.
+  name: name.refine(
+    (value) => !isRudeName(value),
+    "The name is a swear word, or has one in it. Propose another."
+  ),
+  ...soulDefinitionSchema.pick({ starter: true, playbook: true }).shape,
+});
 /**
  * A Soul the agent of a chat proposes (core's agent-propose-soul.ts): all
  * of a new one but its look, which the page gives it and the yes brings
@@ -228,9 +240,21 @@ export const teammateInputs = {
   get: key.pick({ teammateId: true }),
   create: setup.extend({
     key: z.uuidv4(),
+    /**
+     * Its playbook holds only what the person answered: core writes a whole
+     * one from it (core's soul-playbook.ts), and where they `typed` what it
+     * does, rather than `picked` one of the kinds of work, also its role and kind.
+     */
+    fromAnswers: z.enum(["picked", "typed"]).optional(),
+    /**
+     * The person's language, where what they `picked` is a ready-made Soul:
+     * its answers stand in English, and its playbook is written in this.
+     */
+    locale: interviewLocaleSchema.optional(),
     ownerId: person.optional(),
     backupId: person.optional(),
   }),
+  suggest: z.strictObject({ name, what: playbook, way: playbook.optional() }),
   rehearse: z.union([
     z.strictObject({ setup, sample }),
     z.strictObject({ setup, mail: trialMail }),
@@ -254,6 +278,13 @@ export const teammateInputs = {
   eraseContact: key.extend({ address: email }),
   playbook: key.extend(page.shape),
   savePlaybook: key.extend({ version: generation, body: playbook }),
+  // The line as its owner was shown it, so that a yes is to that one.
+  learn: key.extend({
+    draftId,
+    rule: teammateText(200),
+    replaces: teammateText(20_000).nullable(),
+    keep: z.boolean(),
+  }),
   assign: key.extend({
     to: email,
     subject,
@@ -275,6 +306,8 @@ export const teammateInputs = {
     to: email,
     subject,
     text: reply,
+    // As the page showed it under the reply, so that what goes out is what was read.
+    signature: teammateText(20_000, true).optional(),
   }),
   undoSend: decision,
   resolveSend: decision.extend({ outcome: z.enum(["sent", "not_sent"]) }),
@@ -345,6 +378,8 @@ export type Profile = Public &
       outsideMail: Setup["outsideMail"];
     } | null;
   };
+/** A line a teammate would add to its playbook, from how its replies were corrected. */
+export type Lesson = Pick<Input<"learn">, "rule" | "replaces">;
 export interface Slot {
   start: string;
   end: string;
@@ -356,6 +391,8 @@ export interface Preview {
   kind: "passage" | "memory" | "reference" | "found" | "skill";
   excerpt: string;
   cited: boolean;
+  /** What is still open (`missing`) that it says something about, where it is the company's own word. */
+  open?: string[];
 }
 /**
  * Why a reviewer has to look at a draft.
@@ -406,6 +443,8 @@ export interface Mailbox {
   connectionId: z.infer<typeof connectionIdSchema>;
   provider: "google" | "microsoft";
   from: string;
+  /** What goes out under a reply sent from it; absent where it has none. */
+  signature?: string;
 }
 export type Delivery = { edited?: true } & (
   | { state: "queued"; sendAt: string }
@@ -430,6 +469,8 @@ export type Card = Decision & {
   /** The whole message as its reviewer last approved or copied it, in place of `body` and `block`, which stay as they were written. `copied`: it was copied, not approved. */
   edit?: { subject: string; text: string; copied?: true };
   delivery?: Delivery;
+  /** What its mailbox put under it as it was sent. */
+  signature?: string;
   approvedBy?: Person | null;
   requester: Person | null;
   /**
@@ -566,6 +607,13 @@ export interface TeammatesApi {
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
   /**
+   * At most three short answers that fit the next question about a Soul that
+   * is being made, from its name and what the person said it does (`what`):
+   * how they do that or, once they said so (`way`), when it asks them first.
+   * None where nothing fits, or none came in time.
+   */
+  suggest: (input: Input<"suggest">) => Promise<string[]>;
+  /**
    * What `setup` would write, with nothing made, sent or kept: to a message
    * typed for it (`sample`), or to one of the person's own mails (`mail`,
    * from `trial`), from only the facts Grasp knew when that came in, and
@@ -587,6 +635,8 @@ export interface TeammatesApi {
     input: Input<"playbook">
   ) => Promise<List<{ version: number; body: string; createdAt: string }>>;
   savePlaybook: (input: Input<"savePlaybook">) => Promise<{ version: number }>;
+  /** The owner's answer to a line the teammate asks about, or taking back the one they kept. */
+  learn: (input: Input<"learn">) => Promise<void>;
   assign: (
     input: Input<"assign">
   ) => Promise<Receipt & { draftId: string | null; existing: boolean }>;
@@ -609,6 +659,8 @@ export interface TeammatesApi {
     }> & {
       /** Some are left out: whether the person may see them couldn't be checked just now. */
       unread?: true;
+      /** What the teammate asks its owner: whether to always do so. */
+      lesson?: Lesson & { draftId: string };
     }
   >;
   draft: (input: Input<"draft">) => Promise<Card>;

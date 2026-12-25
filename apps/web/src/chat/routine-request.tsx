@@ -1,3 +1,4 @@
+import { goalOf } from "@grasp-os/shared/routines";
 import type { RoutineAnswer, RoutineAsk } from "@grasp-os/shared/routines";
 import { ClockIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -26,11 +27,11 @@ const styles = stylex.create({
  * becomes different; and with which Soul, in any chat but its own. Of a new
  * one's brief its first paragraph shows, which says what they get, and the
  * rest is one press away. A change to a brief shows whole, so that none of
- * it hides.
+ * it hides, and so does a new one that names there what the chat read.
  */
 export const RoutineRequest = ({
   chatId,
-  ask: { id, act, was, routine, soul },
+  ask: { id, act, was, routine, soul, whole },
   pause,
 }: {
   chatId: string;
@@ -51,7 +52,6 @@ export const RoutineRequest = ({
   };
   const { name } = was ?? routine;
   const when = whenText(routine, i18n);
-  const [goal = ""] = routine.task.split("\n\n");
   const { title, yes } = {
     make: { title: t`New routine`, yes: t`Create` },
     change: { title: t`Change “${name}”`, yes: t`Save` },
@@ -91,7 +91,11 @@ export const RoutineRequest = ({
                   value: (
                     <span {...stylex.props(styles.task)}>
                       <FoldedText
-                        start={act === "make" ? goal : routine.task}
+                        start={
+                          act === "make" && whole !== true
+                            ? goalOf(routine.task)
+                            : routine.task
+                        }
                         text={routine.task}
                       />
                     </span>
@@ -145,6 +149,8 @@ export const RoutineLine = ({
     delete: t`Routine deleted: ${title}`,
   }[act];
   return (
-    <ChatNote icon={ClockIcon}>{yes ? done : t`Request declined`}</ChatNote>
+    <ChatNote icon={ClockIcon} quiet>
+      {yes ? done : t`Request declined`}
+    </ChatNote>
   );
 };

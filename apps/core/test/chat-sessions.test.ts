@@ -105,8 +105,9 @@ const decidingWhile = async (
     decided.push(
       stub
         .connectionDecided(chatId, personId, {
+          id: crypto.randomUUID(),
           binding: "MAIL",
-          decision: "granted",
+          decision: "denied",
         })
         .catch(() => "refused")
     );
@@ -672,8 +673,9 @@ describe("a chat's ChatSession", () => {
     const { id, stub, chat, ask } = await chatOf(userId, says("Hi."));
     await ask("Hello?");
     await stub.connectionDecided(chat.id, userId, {
+      id: crypto.randomUUID(),
       binding: "MAIL",
-      decision: "granted",
+      decision: "denied",
     });
     const session = chatSession(env, {
       workspaceId: id,
@@ -724,6 +726,7 @@ describe("a chat's ChatSession", () => {
       });
       const decide = async (chatId: string) => {
         await stub.connectionDecided(chatId, userId, {
+          id: crypto.randomUUID(),
           binding: "MAIL",
           decision: "denied",
         });
