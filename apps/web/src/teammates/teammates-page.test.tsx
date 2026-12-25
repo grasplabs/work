@@ -3046,12 +3046,13 @@ describe("teammates", () => {
       });
       await open(core, `?item=${teammateId}`);
       await until(() => {
-        expect(pageText()).toContain("How long a repair takes");
+        expect(pageText()).toContain("I answer");
       });
     };
     works("I answer\n## Good to know\n- How long a repair takes:");
     await reopened();
     expect(pageText()).not.toContain(empty);
+    expect(pageText()).not.toContain("How long a repair takes");
 
     core.teammates.get = async () =>
       await Promise.resolve({
@@ -3060,6 +3061,7 @@ describe("teammates", () => {
       });
     await reopened();
     expect(pageText()).toContain(empty);
+    expect(pageText()).toContain("How long a repair takes");
     await press("Fill in what you know.");
     await until(() => {
       expect(
@@ -3106,8 +3108,52 @@ describe("teammates", () => {
     expect(seeks()).toBeNull();
   });
 
+  it("says a playbook's rules, notes and skills each in their place", async () => {
+    const core = fakeCore();
+    core.teammates.playbook = async () =>
+      await Promise.resolve(
+        listOf([
+          {
+            version: 1,
+            body: "Be kind.\n## Prices\n- Answer first - then say why.\n- Never guess.\n## Use when an order is late\nSay when it left us.\n## Good to know\n- Who buys from us: shops\n- Who drives for us:",
+            createdAt: at,
+          },
+        ])
+      );
+    await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(pageText()).toContain("Say when it left us.");
+    });
+    expect(namesOf("main h3, section h3")).toStrictEqual(
+      expect.arrayContaining([
+        "How to work",
+        "Good to know",
+        "When an order is late",
+      ])
+    );
+    expect(pageText()).not.toContain("##");
+    // Nobody filled it in, and who reads it here can't.
+    expect(pageText()).not.toContain("Who drives for us");
+    expect(namesOf("section h5")).toStrictEqual(["Prices"]);
+    expect(namesOf("section li li")).toStrictEqual([
+      "Answer first - then say why.",
+      "Never guess.",
+      "Who buys from us: shops",
+    ]);
+  });
+
   it("shares a Soul in the words its owner read over, and takes it back", async () => {
     const core = fakeCore();
+    core.teammates.playbook = async () =>
+      await Promise.resolve(
+        listOf([
+          {
+            version: 1,
+            body: "Be kind.\n## Good to know\n- Who buys from us: shops",
+            createdAt: at,
+          },
+        ])
+      );
     let blueprintId: BlueprintId | null = null;
     const marked: Parameters<TeammatesApi["blueprints"]["mark"]>[0][] = [];
     core.teammates.get = async () =>
@@ -3149,7 +3195,8 @@ describe("teammates", () => {
         teammateId,
         generation: 1,
         description: "Answers customers",
-        playbook: "Be kind.",
+        // Not what she noted of the company.
+        playbook: "Be kind.\n## Good to know\n- Who buys from us:",
       },
     ]);
     await press("Stop sharing");

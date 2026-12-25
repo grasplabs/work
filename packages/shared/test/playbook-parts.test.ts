@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   playbookFilledIn,
   playbookParts,
+  playbookRead,
   playbookToShare,
 } from "../src/playbook-parts.ts";
 
@@ -75,6 +76,34 @@ describe("A playbook in parts", () => {
       colon: [true, true, false],
       filled: false,
     });
+  });
+
+  it("reads as its rules, its notes and each skill by what it is for", () => {
+    expect(
+      playbookRead(
+        "Be kind.\n## **Use when:** late\nSay so.\n### Lost\nSend another.\n## Good to know\n- Who buys from us: shops\n- What we sell:\n## Prices\nIn euro.\n## Use when asked"
+      )
+    ).toStrictEqual({
+      rules: "Be kind.\n## Prices\nIn euro.",
+      notes: "- Who buys from us: shops\n- What we sell:",
+      skills: [
+        { when: "late", how: "Say so.\n### Lost\nSend another." },
+        { when: "asked", how: "" },
+      ],
+    });
+  });
+
+  it.each([
+    ["## Use when asked about C#", "asked about C#"],
+    ["## Use when an order is **late**", "an order is **late**"],
+    ["## Use when **an order** is late", "**an order** is late"],
+    ["## **Use when** **an order** is late", "**an order** is late"],
+    ["## _**Use when**_ an order is late", "an order is late"],
+    ["## **Use when an order is late**", "an order is late"],
+    ["## **Use when** an order is **late**", "an order is **late**"],
+    ["## Use when an order is late: ##  ", "an order is late"],
+  ])("reads what a skill is for from %s", (heading, when) => {
+    expect(playbookRead(heading).skills).toStrictEqual([{ when, how: "" }]);
   });
 
   it("is all rules without those headings, and stands as it was typed", () => {
