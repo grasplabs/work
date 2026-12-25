@@ -1374,6 +1374,10 @@ msgstr "{more, plural, one {nog #} other {nog #}}"
 msgid "{more, plural, one {and # more} other {and # more}}"
 msgstr "{more, plural, one {en # meer} other {en # meer}}"
 
+#: src/chat/reply-card.tsx
+msgid "{more, plural, one {Reading {names} and # more} other {Reading {names} and # more}}"
+msgstr "{more, plural, one {Leest {names} en nog #} other {Leest {names} en nog #}}"
+
 #: src/workflows/run-result.tsx
 msgid "{more, plural, one {Show # more item} other {Show # more items}}"
 msgstr "{more, plural, one {Nog # item tonen} other {Nog # items tonen}}"
@@ -1456,6 +1460,10 @@ msgstr "{name} kan niet worden gelezen. Gebruik een pdf-, Word-, tekst- of csv-b
 msgid "{name} can't name a field: choose another, of 64 characters at most."
 msgstr "{name} kan geen veldnaam zijn: kies een andere van hoogstens 64 tekens."
 
+#: src/home/use-home-rewrite.ts
+msgid "{name} can’t rewrite this any more. You can still change it yourself."
+msgstr "{name} kan dit niet meer herschrijven. Je kunt het zelf nog wel aanpassen."
+
 #: src/teammates/foot.tsx
 msgid "{name} can’t take work now."
 msgstr "{name} kan nu geen werk aannemen."
@@ -1488,6 +1496,10 @@ msgstr "{name} heeft dit gekopieerd, {when}"
 msgid "{name} couldn't be deleted. Try again."
 msgstr "{name} kon niet worden verwijderd. Probeer het opnieuw."
 
+#: src/teammates/fact-notes.ts
+msgid "{name} couldn’t find this anywhere: {items}. Is it right?"
+msgstr "Dit kon {name} nergens vinden: {items}. Klopt het?"
+
 #: src/teammates/open-questions.tsx
 msgid "{name} couldn’t find this. Do you know?"
 msgstr "{name} kon dit niet vinden. Weet jij het?"
@@ -1516,13 +1528,22 @@ msgstr "{name} doet dit vanaf nu."
 msgid "{name} doesn't contain {against}"
 msgstr "{name} bevat geen {against}"
 
+#: src/teammates/checking.tsx
+msgid "{name} doesn’t know this yet: {missing}"
+msgstr "Dit weet {name} nog niet: {missing}"
+
 #: src/drafts/draft-history.tsx
 msgid "{name} edited it"
 msgstr "{name} heeft het bewerkt"
 
 #: src/teammates/checking.tsx
-msgid "{name} found nothing in your company about this. Check the facts."
-msgstr "{name} vond hierover niets in je bedrijf. Controleer de feiten."
+msgid "{name} found nothing about this in your company. Are the facts right?"
+msgstr "{name} kon hier niets over vinden in je bedrijf. Kloppen de feiten?"
+
+#: src/teammates/checking.tsx
+#: src/teammates/open-questions.tsx
+msgid "{name} found this about it: “{words}”"
+msgstr "Dit vond {name} erover: “{words}”"
 
 #: src/brain/interview-teams.tsx
 msgid "{name} got no reminder. {why}"
@@ -1742,10 +1763,6 @@ msgstr "{name} heeft een eerdere stand hersteld"
 msgid "{name} sends it"
 msgstr "{name} verstuurt het"
 
-#: src/teammates/checking.tsx
-msgid "{name} still needs: {missing}"
-msgstr "{name} mist nog: {missing}"
-
 #: src/home/home-item-text.ts
 msgid "{name} stopped before it was done"
 msgstr "{name} stopte voordat het klaar was"
@@ -1941,6 +1958,7 @@ msgstr "{owner} kan antwoorden"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} voegt de tijden toe"
 
+#: src/chat/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
 msgstr "{ownerName} controleert het straks."
@@ -2874,6 +2892,10 @@ msgctxt "what a workflow input takes"
 msgid "A person or team, optional"
 msgstr "Een persoon of team, optioneel"
 
+#: src/teammates/fact-notes.ts
+msgid "A price in this quote is meant for {items}. Is this mail really from them?"
+msgstr "Een prijs in deze offerte is bedoeld voor {items}. Komt deze mail echt van hen?"
+
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
 msgstr "Een privélink, alleen voor jou, per e-mail."
@@ -3623,6 +3645,7 @@ msgid "Add someone"
 msgstr "Iemand toevoegen"
 
 #: src/home/home-mail-body.tsx
+#: src/teammates/mailing.tsx
 msgid "Add someone to send it to first."
 msgstr "Voeg eerst iemand toe om het naar te versturen."
 
@@ -10652,6 +10675,7 @@ msgstr "Voer een naam in van hooguit 100 tekens op één regel, met minstens é�
 
 #: src/chat/draft-people.tsx
 #: src/error-words.ts
+#: src/teammates/mailing.tsx
 msgid "Enter a valid email address."
 msgstr "Voer een geldig e-mailadres in."
 
@@ -11887,6 +11911,10 @@ msgstr "Rondt de run af"
 #: src/workflows/trigger-inputs.ts
 msgid "First attachment"
 msgstr "Eerste bijlage"
+
+#: src/teammates/soul-page.tsx
+msgid "First chat"
+msgstr "Eerste chat"
 
 #: src/brain/interviews.tsx
 msgid "First day"
@@ -13620,10 +13648,17 @@ msgstr "Hoi {name}, heb je even tijd\n"
 msgid "Hi everyone,"
 msgstr "Hoi allemaal,"
 
-#: src/chat/chat-body.tsx
-#: src/teammates/creator.tsx
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. {does}"
+msgstr "Hoi, ik ben {name}. {does}"
+
+#: src/chat/soul-start.ts
 msgid "Hi, I’m {name}. What can I help you with?"
 msgstr "Hoi, ik ben {name}. Waar kan ik je mee helpen?"
+
+#: src/chat/soul-start.ts
+msgid "Hi, I’m {name}. What I do: {does}"
+msgstr "Hoi, ik ben {name}. Wat ik doe: {does}"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
@@ -13772,6 +13807,10 @@ msgstr "Hoe {about} wordt vergeleken"
 #: src/teammates/details.tsx
 msgid "How {name} works"
 msgstr "Hoe {name} werkt"
+
+#: src/teammates/checking.tsx
+msgid "How {name} works changed since this was written. Redraft it first."
+msgstr "Hoe {name} werkt is veranderd sinds dit is geschreven. Laat het eerst opnieuw schrijven."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
@@ -14785,9 +14824,9 @@ msgstr "Hij draait namens jou, zodra hij is gepubliceerd en goedgekeurd."
 msgid "It runs once the rest is decided."
 msgstr "Het wordt uitgevoerd zodra de rest is besloten."
 
-#: src/teammates/checking.tsx
-msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
-msgstr "Er staat “{sentence}”. {name} schrijft alleen: ga na of dat echt gebeurd is."
+#: src/teammates/fact-notes.ts
+msgid "It says “{sentence}”. {name} only writes, so did that really happen?"
+msgstr "Er staat “{sentence}”. {name} schrijft alleen: is dat echt gebeurd?"
 
 #: src/apps/app-workspace.tsx
 msgid "It shows here as soon as there is something to see."
@@ -17884,6 +17923,10 @@ msgstr "Nog geen pagina's"
 msgid "No price found for: {items}"
 msgstr "Geen prijs gevonden voor: {items}"
 
+#: src/teammates/fact-notes.ts
+msgid "No price list says this: {items}. Is it the price for this customer?"
+msgstr "Dit staat in geen prijslijst: {items}. Is het de prijs voor deze klant?"
+
 #: src/teammates/checking.tsx
 msgid "No prices could be read from {files}."
 msgstr "Uit {files} konden geen prijzen worden gelezen."
@@ -18239,10 +18282,6 @@ msgstr "Niemand in dit team wacht op een herinnering: er is nog niemand gevraagd
 msgid "Nobody in this team was still waiting."
 msgstr "Niemand in dit team wachtte nog."
 
-#: src/teammates/checking.tsx
-msgid "Nobody is waiting for an answer. {noReplyReason}"
-msgstr "Niemand wacht op een antwoord. {noReplyReason}"
-
 #: src/brain/skills-page.tsx
 msgid "Nobody is waiting for you to decide a share."
 msgstr "Niemand wacht op jouw beslissing over een deelverzoek."
@@ -18453,10 +18492,6 @@ msgstr "Niet zo goed"
 #: src/settings/directory-placement.tsx
 msgid "Not in a team"
 msgstr "In geen team"
-
-#: src/teammates/checking.tsx
-msgid "Not in anything {name} was given: {items}. Check it before you use it."
-msgstr "Staat nergens in wat {name} kreeg: {items}. Controleer het voor je het gebruikt."
 
 #: src/settings/directory-placement.tsx
 msgid "Not in the directory."
@@ -19412,9 +19447,9 @@ msgstr "Alleen ik"
 msgid "Only people with access to its connections can start it."
 msgstr "Alleen mensen met toegang tot de verbindingen kunnen de workflow starten."
 
-#: src/teammates/checking.tsx
-msgid "Only someone outside your company says this: {items}. Check it before you use it."
-msgstr "Alleen iemand van buiten je bedrijf zegt dit: {items}. Controleer het voor je het gebruikt."
+#: src/teammates/fact-notes.ts
+msgid "Only someone outside your company says this: {items}. Is it right?"
+msgstr "Dit zegt alleen iemand van buiten je bedrijf: {items}. Klopt het?"
 
 #: src/error-words.ts
 msgid "Only someone who builds this App can decide on this."
@@ -21643,6 +21678,10 @@ msgstr "{file} wordt gelezen"
 msgid "Reading {name}"
 msgstr "{name} lezen"
 
+#: src/chat/reply-card.tsx
+msgid "Reading {names}"
+msgstr "Leest {names}"
+
 #: src/chat/thread.tsx
 msgid "Reading {path}"
 msgstr "{path} lezen"
@@ -22488,6 +22527,7 @@ msgctxt "a sample answer in a test"
 msgid "Reply received"
 msgstr "Antwoord ontvangen"
 
+#: src/chat/reply-draft.tsx
 #: src/teammates/on-its-way.tsx
 #: src/teammates/work.tsx
 msgid "Reply to {whom}"
@@ -24974,6 +25014,10 @@ msgstr "Minder tonen"
 msgid "Show me"
 msgstr "Tonen"
 
+#: src/chat/chat-body.tsx
+msgid "Show me what you’d write to my last three mails that are for you"
+msgstr "Laat eens zien wat je zou schrijven op mijn laatste drie mails die voor jou zijn"
+
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
 #: src/brain/sources-page.tsx
@@ -26171,6 +26215,10 @@ msgstr "Nog nodig voordat hij kan draaien: {names}."
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Still open"
 msgstr "Nog open"
+
+#: src/home/home-mail-body.tsx
+msgid "Still open: {ask}"
+msgstr "Nog open: {ask}"
 
 #: src/brain/interview-teams.tsx
 msgid "Still to talk"
@@ -29187,9 +29235,9 @@ msgstr "Dit kost je bedrijf geld."
 msgid "This couldn't be exported. Try again."
 msgstr "Dit kon niet worden geëxporteerd. Probeer het opnieuw."
 
-#: src/teammates/checking.tsx
-msgid "This couldn’t be looked up in your apps. Check the facts yourself."
-msgstr "Dit kon niet in je apps worden opgezocht. Controleer de feiten zelf."
+#: src/teammates/fact-notes.ts
+msgid "This couldn’t be looked up in your apps. Are the facts right?"
+msgstr "Dit kon niet in je apps worden opgezocht. Kloppen de feiten?"
 
 #: src/teammates/pages.tsx
 msgid "This couldn’t be read just now."
@@ -29577,6 +29625,10 @@ msgstr "Deze mail kan niet vanuit Home worden beantwoord. Antwoord in je mailbox
 #: src/teammates/going.tsx
 msgid "This may have been sent."
 msgstr "Dit is misschien verstuurd."
+
+#: src/teammates/checking.tsx
+msgid "This may not need an answer. {noReplyReason}"
+msgstr "Hier hoef je misschien niet op te antwoorden. {noReplyReason}"
 
 #: src/connections/connector-form.tsx
 #: src/error-words.ts
@@ -30445,6 +30497,7 @@ msgstr "Tot"
 #: src/home/home-held-write-body.tsx
 #: src/home/home-mail-envelope.tsx
 #: src/teammates/composer.tsx
+#: src/teammates/send-lines.tsx
 #: src/workflows/step-inspector.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -30479,6 +30532,7 @@ msgstr "Aan {name}"
 msgid "To add something by voice, first agree to US processing."
 msgstr "Om iets in te spreken, moet je eerst akkoord gaan met verwerking in de Verenigde Staten."
 
+#: src/home/home-card.tsx
 #: src/teammates/draft-words.ts
 msgid "To check"
 msgstr "Te controleren"
@@ -31050,9 +31104,9 @@ msgstr "Twee velden heten {name}: geef elk een eigen naam."
 msgid "Two or more dotted lower-case words, like invoice.rejected."
 msgstr "Twee of meer woorden in kleine letters met punten ertussen, zoals invoice.rejected."
 
-#: src/teammates/checking.tsx
-msgid "Two sources disagree. Check which one is right."
-msgstr "Twee bronnen spreken elkaar tegen. Controleer welke klopt."
+#: src/teammates/fact-notes.ts
+msgid "Two sources disagree. Which one is right?"
+msgstr "Twee bronnen spreken elkaar tegen. Welke klopt?"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
@@ -31941,6 +31995,11 @@ msgstr "Op e-mailantwoorden wachten"
 #: src/workflows/binding-purposes.ts
 msgid "Wait for something to happen"
 msgstr "Wachten tot er iets gebeurt"
+
+#: src/teammates/checking.tsx
+#: src/teammates/mailing.tsx
+msgid "Wait for the answer to your last message. It may change this reply."
+msgstr "Wacht even op het antwoord op je laatste bericht. Dit concept kan nog veranderen."
 
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
@@ -33964,6 +34023,11 @@ msgstr "Schrijft een codestap"
 msgid "Writing it down"
 msgstr "Wordt opgeschreven"
 
+#: src/chat/reply-card.tsx
+#: src/chat/thread.tsx
+msgid "Writing the reply"
+msgstr "Het antwoord schrijven"
+
 #: src/teammates/draft-words.ts
 #: src/teammates/overview.tsx
 msgid "Writing…"
@@ -33982,6 +34046,11 @@ msgstr "Geschreven"
 msgid "Written as a formula. Grasp can change it for you in the chat."
 msgstr "Geschreven als formule. Grasp kan hem in de chat voor je aanpassen."
 
+#: src/home/home-mail-parts.tsx
+#: src/home/home-writer.tsx
+msgid "Written by {name}"
+msgstr "Geschreven door {name}"
+
 #: src/brain/work-knowledge.tsx
 msgid "Written in a document"
 msgstr "Geschreven in een document"
@@ -33989,6 +34058,10 @@ msgstr "Geschreven in een document"
 #: src/chat/thread.tsx
 msgid "Wrote {file}"
 msgstr "{file} geschreven"
+
+#: src/chat/thread.tsx
+msgid "Wrote the reply"
+msgstr "Het antwoord geschreven"
 
 #: src/activity/audit-words.ts
 msgid "Wrote what a workflow keeps between its runs"
@@ -34699,11 +34772,6 @@ msgstr "Je bedrijf biedt deze koppeling niet aan. Een beheerder kan hem aanbiede
 #: src/apps/apps-overview.tsx
 msgid "Your company has no apps here yet."
 msgstr "Je bedrijf heeft hier nog geen apps."
-
-#: src/teammates/checking.tsx
-#: src/teammates/open-questions.tsx
-msgid "Your company has this about it: “{words}”"
-msgstr "Dit weet je bedrijf hierover: “{words}”"
 
 #: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."

@@ -1,5 +1,5 @@
 import { defineSignal, defineTool } from "@earendil-works/pi-durable";
-import type { ToolRegistration } from "@earendil-works/pi-durable";
+import type { TaskId, ToolRegistration } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
@@ -84,8 +84,8 @@ export const SoulAnswered = defineSignal({
 
 /**
  * How long until the chat asked is looked at again, should its word get lost:
- * longer each time, up to the most. Soon at first, as one done at once says so
- * before the call sleeps, and nobody hears it.
+ * longer each time, up to the most. Soon at first: where a restart, as of a
+ * release, stopped both, this look is what has the one asked go on.
  */
 const lookMs = { first: 2000, most: 10 * 60_000 } as const;
 /** The longest a call waits: one that waits on its person has a day too. */
@@ -111,6 +111,12 @@ const wakeKey = ({ id, woken }: Pick<Asked, "id" | "woken">): string =>
 /** Whether the call asleep on `key` waits for ask `id`. */
 export const waitsForAsk = (key: string, id: string): boolean =>
   key.startsWith(`${id}:`);
+
+/** Where a call hears that the Soul it asked may be done: the key it sleeps on next. A word that comes before it sleeps is kept for it. */
+export interface Hears {
+  taskId: TaskId;
+  key: string;
+}
 
 /** What the call says of an ask, asleep until it may be done. */
 const asleep = (asked: Asked, now: number) => ({
@@ -198,7 +204,9 @@ export const askSoul = (
   helpers: readonly SoulNamed[],
   /** The model the turn runs on, which the Soul works with too, on the same account. */
   model: Pick<Question, "credential" | "effort" | "model">,
-  turnId: string
+  turnId: string,
+  /** Where each call at work hears of its ask, by the ask's ID. */
+  hears: Map<string, Hears>
 ): ToolRegistration => {
   const { env, scope } = turn;
   const own = () => workspace(env, scope.workspaceId);
@@ -298,10 +306,15 @@ export const askSoul = (
           { id: crypto.randomUUID(), chatId: crypto.randomUUID() },
           context
         );
+        hears.set(ids.id, {
+          taskId: api.taskId,
+          key: wakeKey({ id: ids.id, woken: 0 }),
+        });
         let asked: Asked;
         try {
           asked = await ask(input, ids, api.now());
         } catch (error) {
+          hears.delete(ids.id);
           if (!(error instanceof NotAskedError)) {
             throw error;
           }
@@ -316,11 +329,14 @@ export const askSoul = (
         return asleep(asked, api.now());
       }
       const asked = checkpointSchema.parse(api.checkpoint);
+      const next = { ...asked, woken: asked.woken + 1 };
+      hears.set(asked.id, { taskId: api.taskId, key: wakeKey(next) });
       const said = await standing(asked);
       const late = api.now() - asked.since > mostMs;
       if (said === "works" && !late) {
-        return asleep({ ...asked, woken: asked.woken + 1 }, api.now());
+        return asleep(next, api.now());
       }
+      hears.delete(asked.id);
       const result = await callAs(
         turn,
         api.callId,

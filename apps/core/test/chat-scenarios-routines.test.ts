@@ -1297,6 +1297,13 @@ describe("a routine", slow, () => {
         });
         await ann.api.teammates.routines.switch({ id, on: false });
         await ann.api.teammates.routines.switch({ id, on: true });
+        // Due by the real clock again, which may be within the minutes below.
+        await runInDurableObject(own(ann), (_instance, { storage }) => {
+          drizzle(storage)
+            .update(routines)
+            .set({ nextAt: new Date(Date.now() + day) })
+            .run();
+        });
         await vi.waitFor(
           async () => {
             const passes = await runInDurableObject(
@@ -1346,9 +1353,9 @@ describe("a routine", slow, () => {
     );
   });
 
-  it("says that it asks its person something back, though they looked", async () => {
+  it("asks its person nothing while they are away and does the work, and may ask once they are there", async () => {
     const ann = await member(idp);
-    await fakeProvider(
+    const provider = await fakeProvider(
       toolStep("askQuestions", {
         questions: [
           {
@@ -1357,16 +1364,36 @@ describe("a routine", slow, () => {
             options: [{ label: "Mine" }, { label: "Ours" }],
           },
         ],
-      })
+      }),
+      says("Two new orders, in yours."),
+      says("And one in ours.")
     );
     const { chats } = await routineOf(ann);
     await own(ann).askRoutines(Date.now() + 2 * day);
-    const asked = await told(ann);
+    const news = await told(ann);
     const [chat] = await chats();
-    await ann.api.chats.markRead(chat?.id ?? "");
+    const chatId = chat?.id ?? "";
+    const [refused] = await toolResults(own(ann), chatId);
+    const asked = provider.requests.length;
+    const tab = await openTab(ann.api.chats, chatId);
+    await settled(tab);
+    const answer = tab.shown().at(-1)?.text;
+    await ask(ann.api.chats, chatId, "And ours?");
+    await answered(tab, "And ours?");
 
-    expect(asked).toMatchObject({ state: "asks" });
-    await expect(homeOf(ann)).resolves.toStrictEqual([asked]);
+    expect({
+      news,
+      answer,
+      refused: refused?.isError,
+      away: offered(provider.requests[0]).includes("askQuestions"),
+      there: offered(provider.requests[asked]).includes("askQuestions"),
+    }).toMatchObject({
+      news: { state: "done" },
+      answer: "Two new orders, in yours.",
+      refused: true,
+      away: false,
+      there: true,
+    });
   });
 
   it("counts the files a Soul it asked read: both stop at 5 dollars, and no file is read after", async () => {
