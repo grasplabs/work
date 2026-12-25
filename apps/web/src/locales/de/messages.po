@@ -1684,6 +1684,7 @@ msgstr "{name} schreibt gerade. {ownerName} prüft es danach."
 msgid "{name} is writing…"
 msgstr "{name} schreibt gerade…"
 
+#: src/chat/soul-card.tsx
 #: src/home/home-item-text.ts
 msgid "{name} is yours now"
 msgstr "{name} gehört jetzt dir"
