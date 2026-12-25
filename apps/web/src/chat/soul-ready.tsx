@@ -4,13 +4,17 @@ import { colors, font, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useMatch } from "@tanstack/react-router";
+import { useState } from "react";
 
-import { useFrameRead } from "../frame/frame-read.ts";
+import { readNow, useFrameRead } from "../frame/frame-read.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { isReady } from "../teammates/message.ts";
+import { useReadAgain, writingPace } from "../teammates/sync.ts";
+import { useCore } from "../use-core.ts";
 
 // Over the box of a chat with a Soul: that something it wrote waits to be
-// checked, as the Souls page said on the way here, and the way there.
+// checked, and the way there. A Soul writes from its chat too, so what waits
+// is read again once an answer ends, and for as long as it writes on after.
 
 const styles = stylex.create({
   line: {
@@ -26,15 +30,36 @@ const styles = stylex.create({
   },
 });
 
-const Waiting = ({ item, role }: { item: string; role: Role }) => {
-  const { value: feed } = useFrameRead(waitingFor(role));
-  const ready = (feed?.items ?? []).flatMap((each) =>
-    each.kind === "teammateDraft" &&
-    each.draft.teammateId === item &&
-    isReady(each.draft)
-      ? [each.draft.draftId]
+const Waiting = ({
+  item,
+  role,
+  running,
+}: {
+  item: string;
+  role: Role;
+  running: boolean;
+}) => {
+  const core = useCore();
+  const read = waitingFor(role);
+  const { value: feed } = useFrameRead(read);
+  // Only what was answered here is read for: the frame read the rest.
+  const [asked, setAsked] = useState(running);
+  if (running && !asked) {
+    setAsked(true);
+  }
+  const drafts = (feed?.items ?? []).flatMap((each) =>
+    each.kind === "teammateDraft" && each.draft.teammateId === item
+      ? [each.draft]
       : []
   );
+  useReadAgain(
+    async () => {
+      await readNow(core, read);
+    },
+    { everyMs: writingPace(drafts) },
+    asked && !running ? "answered" : undefined
+  );
+  const ready = drafts.filter(isReady).map(({ draftId }) => draftId);
   const [draft] = ready;
   return draft === undefined ? null : (
     <Link
@@ -50,10 +75,17 @@ const Waiting = ({ item, role }: { item: string; role: Role }) => {
   );
 };
 
-export const SoulReady = ({ soulId }: { soulId: string | undefined }) => {
+export const SoulReady = ({
+  soulId,
+  running,
+}: {
+  soulId: string | undefined;
+  /** Whether an answer is being written in the chat. */
+  running: boolean;
+}) => {
   const role = useMatch({ from: "/_shell", shouldThrow: false })?.context
     .identity.role;
   return role === undefined || soulId === undefined ? null : (
-    <Waiting item={soulId} role={role} />
+    <Waiting item={soulId} role={role} running={running} />
   );
 };

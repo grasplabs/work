@@ -1,4 +1,5 @@
 import { questionMaxLength } from "@grasp-os/shared/brain-contract";
+import { bothEnds } from "@grasp-os/shared/brain-sources";
 import { withinTime } from "@grasp-os/shared/deadline";
 import {
   shownEscape,
@@ -8,7 +9,7 @@ import {
 import { z } from "zod";
 
 import { identifiersOf, quoted } from "./references.ts";
-import { hasTellingWords, maxTerms } from "./words.ts";
+import { hasTellingWords, maxTerms, tellingWordCount } from "./words.ts";
 
 /** Visible text only, oldest first. The host excludes revoked exchanges and tool results. */
 export interface RecallMessage {
@@ -31,14 +32,37 @@ export const recallHistoryLimit = 6;
 export const asQuestion = (text: string): string =>
   text.trim().slice(0, questionMaxLength).toWellFormed();
 
-// Keep how a long text opens and how it closes: the subject and the offer a
-// short reply may accept, or a pasted mail and what is asked above or under it.
-const bothEnds = (text: string): string => {
-  if (text.length <= questionMaxLength) {
-    return text;
+/**
+ * `text` in parts of as many words as a search counts (`maxTerms`), filled
+ * from its end. All the first part holds, a search of the whole text counts.
+ */
+export const searchedPartsOf = (text: string): string[] => {
+  const trimmed = text.trim();
+  if (trimmed === "") {
+    return [];
   }
-  const half = Math.floor((questionMaxLength - 1) / 2);
-  return `${text.slice(0, half)}…${text.slice(-half)}`;
+  const words = trimmed.split(/\s+/u);
+  const parts: string[] = [];
+  let current: string[] = [];
+  let count = 0;
+  for (let at = words.length - 1; at >= 0; at -= 1) {
+    const word = words[at] ?? "";
+    const added = tellingWordCount(word, maxTerms + 1);
+    if (current.length > 0 && count + added <= maxTerms) {
+      current.push(word);
+      count += added;
+    } else {
+      if (current.length > 0) {
+        parts.push(current.toReversed().join(" "));
+      }
+      current = [word];
+      count = added;
+    }
+  }
+  if (current.length > 0) {
+    parts.push(current.toReversed().join(" "));
+  }
+  return parts.toReversed();
 };
 
 /**
@@ -57,15 +81,12 @@ export const searchesOf = (
     return { query };
   }
   // The stretch can start inside a word.
-  const last = whole
-    .slice(-questionMaxLength / 4)
-    .split(/\s+/u)
-    .slice(1);
-  const closing = last
-    .filter((_, at) => !hasTellingWords(last.slice(at).join(" "), maxTerms + 1))
-    .join(" ")
-    .toWellFormed();
-  return closing ? { query, closing } : { query };
+  const last = whole.slice(-questionMaxLength / 4).replace(/^\S+/u, "");
+  const closing = (searchedPartsOf(last).at(-1) ?? "").toWellFormed();
+  // One run of more words than a search counts is a link, not what they ask.
+  return closing && !hasTellingWords(closing, maxTerms + 1)
+    ? { query, closing }
+    : { query };
 };
 
 const analysisInstructions = `Decide whether the latest request needs stored knowledge.

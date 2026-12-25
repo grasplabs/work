@@ -8,20 +8,41 @@ import {
   opt,
   str,
 } from "@earendil-works/pi-schema";
+import { agentErrors } from "@grasp-os/shared/agent";
+import { stripIgnorables } from "@grasp-os/shared/chat";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { expectedMessageOf } from "@grasp-os/shared/errors";
+import { errorFields, log } from "@grasp-os/shared/log";
+import {
+  addressIn,
+  hasOtherInNote,
+  hasWords,
+  holdsMail,
+  holdsOtherMail,
+  pastedIn,
+  subjectFrom,
+} from "@grasp-os/shared/pasted-mail";
+import { teammateErrors, teammateInputs } from "@grasp-os/shared/teammates";
 import type { Card, Key } from "@grasp-os/shared/teammates";
+import { z } from "zod";
 
 import { defineCapability } from "./agent-capabilities.ts";
 import type { CapabilityCall } from "./agent-capabilities.ts";
+import { chatFileOf } from "./agent-chat-files.ts";
 import { asPerson } from "./agent-person.ts";
 import type { PersonRead } from "./agent-person.ts";
-import type { AgentApi } from "./agent-scope.ts";
+import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import type { Member } from "./auth/identity.ts";
 import { recordBrainReads } from "./brain/search.ts";
-import { teammateObject } from "./durable-objects.ts";
+import type { Typed } from "./chat-transcript.ts";
+import { chatSession, teammateObject } from "./durable-objects.ts";
 import { companyEvidenceRead, encodeBrainPin } from "./history-access.ts";
 import type { DraftAbout } from "./history-access.ts";
-import { live } from "./teammate-access.ts";
+import { homeReachOf } from "./home-calls.ts";
+import { mustConfirmForOthers } from "./private-reads.ts";
+import { live, reviewsTeammate } from "./teammate-access.ts";
 import { messageOf } from "./teammate-delivery.ts";
+import type { Reference } from "./teammate-writing.ts";
 
 // What a chat with a teammate reads of its desk when asked: its threads and
 // one draft, for its owner or its backup alone. The ways it can fail:
@@ -275,6 +296,306 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
           },
           () => ({ draftId })
         ),
+    }),
+  ],
+});
+
+// And the one that has it answer a mail its person pasted in the chat, for
+// anyone who may chat with it. The ways it can fail:
+//
+// - The model changes the mail, or answers one nobody gave it: it hands over
+//   no words. Core takes what the person typed, as they typed it.
+// - A mail, or a file, has the reply go to somebody else: the tool takes no
+//   address. Core reads the one the mail gives of itself, and leaves it open
+//   where it can't tell. Nothing is sent from here: a person checks it.
+// - Two customers' mails in one message make one reply, and the first reads
+//   what the second wrote: nothing is written then, and the person is asked
+//   for one mail at a time (`holdsOtherMail`).
+// - A customer's words pass for a colleague's: only what stands clearly over
+//   the mail and asks for an answer to it is theirs (`pastedIn`). It steers
+//   the reply only where its person checks the teammate's drafts, and no
+//   figure in it is the company's word (`Writing.note`).
+// - A file they gave the chat for something else lands on its owner's desk,
+//   or in the reply, because a model, or the mail, named it: only what came
+//   with the mail, or with their word to answer it, goes along.
+// - Somebody has work done they may not: the teammate's own object asks the
+//   rights of its page again (`Teammate.assign`).
+
+/** Fewer words than this, with no mail in them, are about one: "yes, answer it". */
+const wordsLeast = 8;
+const isLong = (text: string): boolean =>
+  text.split(/\s+/u).filter((word) => word !== "").length >= wordsLeast;
+
+/**
+ * The mail to answer, of what the person `typed` in the chat, and what they
+ * say of it: the last message, or, `earlier`, the last before it that holds
+ * one, of which the last then speaks. None where there is no such message.
+ * Words that hold no mail are a request only from who `checks` the drafts:
+ * anyone else's would leave their own chat for its owner's desk because a
+ * model took them for one, or for words about a mail pasted before.
+ * `questions` are the messages it was given in, whose files may go along.
+ */
+const mailIn = (
+  typed: readonly Typed[],
+  earlier: boolean,
+  checks: boolean
+):
+  | (ReturnType<typeof pastedIn> & { questions: number[]; followUp?: string })
+  | null => {
+  const last = typed.at(-1);
+  if (last === undefined) {
+    return null;
+  }
+  const { text, question } = last;
+  // A second mail is no word of the person's about the first.
+  if (!earlier || holdsMail(text)) {
+    return holdsMail(text) ||
+      (checks && (isLong(text) || addressIn(text) !== undefined))
+      ? { ...pastedIn(text), questions: [question] }
+      : null;
+  }
+  const before = typed.slice(0, -1);
+  const found =
+    before.findLast((each) => holdsMail(each.text)) ??
+    (checks
+      ? before.findLast(
+          (each) => isLong(each.text) || addressIn(each.text) !== undefined
+        )
+      : undefined);
+  if (found === undefined) {
+    return null;
+  }
+  const { own, mail } = pastedIn(found.text);
+  return {
+    // What anyone else says or attaches since may be meant for their chat alone.
+    own: checks ? [own, text].filter(Boolean).join("\n") : own,
+    mail,
+    questions: checks ? [found.question, question] : [found.question],
+    ...(checks ? { followUp: text } : {}),
+  };
+};
+
+/** Every address of `person`: a reply goes to one only where its mail names nobody else. */
+const addressesOf = async (env: Env, person: Member): Promise<string[]> => {
+  const known = await env.DB.prepare("select name,email from users where id=?")
+    .bind(person.userId)
+    .first<{ name: string; email: string }>();
+  if (known === null) {
+    return [];
+  }
+  try {
+    const { own } = await homeReachOf(env, { ...person, ...known });
+    return [...own];
+  } catch (error) {
+    // Which mailboxes they have can't be told now: the one they sign in with is known.
+    log.warn("teammate.mailboxes_unread", errorFields(error));
+    return [known.email];
+  }
+};
+
+/** What of it a request may be (teammates.ts `assign`); a person's own words as long as a mail. */
+const asked = teammateInputs.assign
+  .pick({ subject: true, task: true })
+  .extend({ own: z.union([z.literal(""), teammateInputs.assign.shape.task]) });
+
+/** Whether each of `ids` is a file that came with one of `questions`. */
+const cameWith = async (
+  env: Env,
+  scope: AgentScope,
+  ids: readonly string[],
+  questions: readonly number[]
+): Promise<boolean> => {
+  if (ids.length === 0) {
+    return true;
+  }
+  const files = await chatSession(env, scope).files(scope.personId);
+  const given = new Set(
+    files.flatMap(({ id, question }) =>
+      question !== null && questions.includes(question) ? [id] : []
+    )
+  );
+  return ids.every((id) => given.has(id));
+};
+
+/** The chat's files `ids`, with the text the chat read from them, as a request has them. */
+const filesOf = async (
+  env: Env,
+  scope: AgentScope,
+  ids: readonly string[]
+): Promise<Reference[]> =>
+  await Promise.all(
+    [...new Set(ids)].map(async (id) => {
+      const file = await chatFileOf(env, scope, id);
+      if (file === undefined || file.text === "") {
+        throw agentErrors.create("agent.file_not_found");
+      }
+      const text = stripIgnorables(file.text, "emoji");
+      const { name, type, bytes } = file;
+      return { name, type, bytes, text, digest: await sha256Hex(text) };
+    })
+  );
+
+/** What it began, as the chat is told. */
+interface Written {
+  draftId: string | null;
+  subject: string;
+  to: string | null;
+  existing: boolean;
+}
+
+/** The tool that has teammate `teammateId`, the one the chat is with, answer a mail. */
+export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
+  name: "teammateWork",
+  summary: "Has you answer a mail the person pasted, as a draft to check.",
+  capabilities: [
+    defineCapability({
+      name: "teammateWrite",
+      callers: ["model"],
+      description:
+        "Writes your reply to a mail or a request the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Always use it when they paste a mail to answer, rather than writing the reply here: it follows your playbook, checks each fact and price, and keeps the draft. It takes the person's own message as they typed it, so give it none of the text. Where that message holds more than one mail that are no answers to each other, don't call it and write neither reply here: say whose they are, and ask for each in a message of its own. It sends nothing. Say then in a line where the draft waits, and never what it says: you haven't read it.",
+      parameters: obj({
+        earlier: opt(
+          bool({
+            description:
+              "True where the mail stands in an earlier message of the person's in this chat, and their last one only says to answer it, or how.",
+          })
+        ),
+        fileIds: opt(
+          arr(str({ minLength: 1, maxLength: 64 }), {
+            description:
+              "The files the reply needs, such as a price list, of those that came with the mail or with the person's last message: no others in this chat.",
+          })
+        ),
+        times: opt(
+          bool({
+            description:
+              "Whether to offer free times for a meeting: only if your kind is demos.",
+          })
+        ),
+      }),
+      returns: obj({
+        draftId: nullable(str(), {
+          description:
+            "The draft on your desk. Null where this person doesn't check your drafts: say that your owner checks it.",
+        }),
+        subject: str(),
+        to: nullable(str(), {
+          description:
+            "Whom the reply goes to. Null where the mail doesn't say, or names several: say so, as nobody can send it then.",
+        }),
+        existing: bool({
+          description: "It was asked before in the same words: no new one.",
+        }),
+      }),
+      run: async (
+        { env, scope },
+        { earlier = false, fileIds = [], times = false }
+      ) => {
+        type Outcome =
+          | { ok: true; written: Written }
+          | { ok: false; reason: string; message: string };
+        const result = await asPerson<Outcome>(env, scope, {
+          method: "teammate.write",
+          target: { type: "teammate", id: teammateId },
+          detail: (answer) => ({
+            files: fileIds.length,
+            ...(answer.ok ? { existing: answer.written.existing } : {}),
+          }),
+          ended: (answer) =>
+            answer.ok
+              ? undefined
+              : { outcome: "refused", reason: answer.reason },
+          read: async (person) => {
+            const row = await live(
+              env,
+              person.userId,
+              { teammateId },
+              "public",
+              true
+            );
+            const checks = reviewsTeammate(row, person.userId);
+            const othersRead =
+              row.owner_id !== person.userId ||
+              (row.backup_id !== null && row.backup_id !== person.userId);
+            if (othersRead && (await mustConfirmForOthers(env, scope))) {
+              return {
+                ok: false,
+                reason: "teammate.tainted",
+                message:
+                  "This chat read outside or private content, so it can't send a request to a desk another person reads. Ask the person to paste the mail in a new chat.",
+              };
+            }
+            const typed = await chatSession(env, scope).typed(person.userId);
+            const found = mailIn(typed, earlier, checks);
+            if (found === null || !hasWords(found.mail)) {
+              return {
+                ok: false,
+                reason: "teammate.no_mail",
+                message: checks
+                  ? "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it."
+                  : "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it with its From and Subject lines.",
+              };
+            }
+            const ours = await addressesOf(env, person);
+            if (
+              holdsOtherMail(found.mail, ours) ||
+              hasOtherInNote(found.mail, found.own, ours, found.followUp)
+            ) {
+              return {
+                ok: false,
+                reason: "teammate.two_mails",
+                message:
+                  "That message holds another mail beside the first, so nothing was written: a reply may never tell one customer what another wrote. Say whose mails you see, and ask the person to paste each in a message of its own, the one to answer first now.",
+              };
+            }
+            if (!(await cameWith(env, scope, fileIds, found.questions))) {
+              return {
+                ok: false,
+                reason: "teammate.foreign_file",
+                message: checks
+                  ? "A file came with neither the mail nor the person's last message. Leave it out, or ask them to paste the mail again with the file."
+                  : "A file didn't come with the mail. Leave it out, or ask them to paste the mail again with the file.",
+              };
+            }
+            const parsed = asked.safeParse({
+              subject: subjectFrom(found.mail),
+              task: found.mail,
+              own: found.own,
+            });
+            if (!parsed.success) {
+              throw teammateErrors.create("teammate.invalid");
+            }
+            const { own, subject, task } = parsed.data;
+            const to = addressIn(found.mail, ours) ?? null;
+            const { draftId, existing } = await teammateObject(
+              env,
+              teammateId
+            ).assign(
+              person,
+              {
+                teammateId,
+                generation: row.generation,
+                to,
+                subject,
+                task,
+                files: [],
+                suggestTimes: times,
+                key: crypto.randomUUID(),
+              },
+              undefined,
+              { own, files: await filesOf(env, scope, fileIds) }
+            );
+            return {
+              ok: true,
+              written: { draftId, subject, to, existing },
+            };
+          },
+        });
+        if (!result.ok) {
+          throw new Error(result.message);
+        }
+        return result.written;
+      },
     }),
   ],
 });
