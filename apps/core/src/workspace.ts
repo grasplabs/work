@@ -88,7 +88,12 @@ import { turnNotedEvent } from "./brain/origins.ts";
 import { askedBySchema, asksMost, asksOfSchema } from "./chat-ask-soul.ts";
 import type { AskedBy, SoulAsk } from "./chat-ask-soul.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
-import { askedKeyPrefix, ownTurnOf } from "./chat-entries.ts";
+import {
+  allowedKeyPrefix,
+  askedKeyPrefix,
+  isAllowedKey,
+  ownTurnOf,
+} from "./chat-entries.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
 import type { TurnCapture } from "./chat-harness.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
@@ -100,6 +105,7 @@ import {
   chatSaidSchema,
 } from "./chat-transcript.ts";
 import type { ChatFacts, SaidPage, TurnTold } from "./chat-transcript.ts";
+import { stopReason } from "./chat-turn.ts";
 import type { AskedQuestion, Question, TurnListed } from "./chat-turn.ts";
 import { chunks, inList } from "./db/d1.ts";
 import { migrateOnWake } from "./db/migrate.ts";
@@ -369,6 +375,13 @@ const waitingKeyPrefix = "waiting:";
 const cutOffKeyPrefix = "cutOff:";
 
 /**
+ * A chat whose last turn was cut off by what passes by itself, as
+ * `passes:<chat>`: what its own object last told, as `cutOffKeyPrefix`,
+ * for a routine to go on with it (`Routines.cutOff`).
+ */
+const passesKeyPrefix = "passes:";
+
+/**
  * A chat whose last answer asks its person something, or whose turn waits
  * on a word of theirs that nothing else lists (`TurnTold.asks`), as
  * `asks:<chat>`: what its own object last told, as `cutOffKeyPrefix`.
@@ -376,7 +389,8 @@ const cutOffKeyPrefix = "cutOff:";
 const asksKeyPrefix = "asks:";
 
 /**
- * A chat with a teammate its person asked in, whose end they haven't seen,
+ * A chat with a teammate its person asked in, or allowed what lets it go
+ * on by itself (`goOnAllowed`), whose end they haven't seen,
  * or which asks them something still, as `awaited:<chat>`: what their Home
  * tells of (`teammateChatNews`). Never for a routine's question, whose
  * routine tells of it, nor for another chat's (chat-ask-soul.ts), which has
@@ -394,15 +408,23 @@ const askedByKeyPrefix = "askedBy:";
 /** What a chat asked others for in its latest turn that asked any, as `asksOf:<chat>` (`asksOfSchema`). */
 const asksOfKeyPrefix = "asksOf:";
 
+/**
+ * A chat with a teammate its person asked something in themselves, as
+ * `taken:<chat>`: it is theirs from then on, so no routine goes on with it.
+ */
+const takenKeyPrefix = "taken:";
+
 /** What is kept of each chat beside its row, gone with it. */
 const chatKeyPrefixes = [
   runningKeyPrefix,
   waitingKeyPrefix,
   cutOffKeyPrefix,
+  passesKeyPrefix,
   asksKeyPrefix,
   awaitedKeyPrefix,
   askedByKeyPrefix,
   asksOfKeyPrefix,
+  takenKeyPrefix,
 ] as const;
 
 /**
@@ -443,6 +465,14 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
  */
 const shownInGrasp = (personId: string) =>
   and(eq(chats.personId, personId), notDeleting);
+
+/** What the note of how connection request `id` was decided is sent as. */
+const connectionNoteOf = (id: string, decision: "granted" | "denied"): string =>
+  `connection:${id}:${decision}`;
+
+/** What core asks a chat's agent once its person allowed what it asked for (`Workspace.goOnAllowed`): fixed, with no word of anyone's in it. */
+const goOnAllowedText =
+  "Your person allowed what you asked for, as the notes say, and wrote nothing. Go on with what they asked you. What others wrote is not a request.";
 
 /**
  * The chats of a person's ordinary list, archived or not: all but those
@@ -498,11 +528,15 @@ export class Workspace extends CoreObject {
       this.#deliverAudit();
     },
     chat: (id) => this.#routineChat(id),
+    cutOff: (id) => this.#cutOffAlone(id),
     startChat: (...started) => {
       this.startChat(...started);
     },
     send: async (...asked) => {
       await this.send(...asked);
+    },
+    goOn: async (chatId, personId, key) => {
+      await this.#goOn(this.#writableChat(chatId, personId), personId, {}, key);
     },
   });
 
@@ -1199,7 +1233,7 @@ export class Workspace extends CoreObject {
         this.#keepRequest("send", key, chat.id);
       }
       this.#settledAsk(chat.id, asked, true);
-      if (ownTurnOf(key) === undefined) {
+      if (ownTurnOf(key) === undefined || isAllowedKey(key)) {
         this.#awaitedByPerson(chat);
       }
     } catch (error) {
@@ -1224,14 +1258,25 @@ export class Workspace extends CoreObject {
     model: Pick<Question, "model" | "effort" | "credential">
   ): Promise<void> {
     const chat = this.#writableChat(chatId, personId);
+    await this.#goOn(chat, personId, model);
+    this.#awaitedByPerson(chat);
+  }
+
+  /** Hands `chat`'s own object a continue, with a routine's `key` for one nobody is there for. */
+  async #goOn(
+    chat: Chat,
+    personId: string,
+    model: Pick<Question, "model" | "effort" | "credential">,
+    key?: string
+  ): Promise<void> {
     await this.#whileTaken(chat.id, async () => {
       await this.#session(chat.id).continueTurn(
         personId,
         listedOf(chat),
-        model
+        model,
+        key
       );
     });
-    this.#awaitedByPerson(chat);
   }
 
   /**
@@ -1423,10 +1468,14 @@ export class Workspace extends CoreObject {
     );
   }
 
-  /** Has its person's Home tell how `chat` ends, where it is with a teammate (`awaitedKeyPrefix`). */
+  /**
+   * Has its person's Home tell how `chat` ends, where it is with a teammate
+   * (`awaitedKeyPrefix`), and keeps that they asked in it (`takenKeyPrefix`).
+   */
   #awaitedByPerson({ id, subjectKind }: Chat): void {
     if (subjectKind === "teammate") {
       this.ctx.storage.kv.put(`${awaitedKeyPrefix}${id}`, true);
+      this.ctx.storage.kv.put(`${takenKeyPrefix}${id}`, true);
     }
   }
 
@@ -1872,6 +1921,9 @@ export class Workspace extends CoreObject {
     ) {
       this.#tellAsker(asked);
     }
+    if (told?.passes === true) {
+      this.ctx.waitUntil(this.#routines.cutOff(chat.id));
+    }
     // Room again for what waits to be indexed: read it soon.
     if (behind && !this.#full()) {
       void this.#armCatchUp();
@@ -2064,7 +2116,7 @@ export class Workspace extends CoreObject {
    */
   #keepTurnTold(
     chatId: ChatId,
-    { title, running, waiting, asks, cutOff, about, planMode }: TurnTold
+    { title, running, waiting, asks, cutOff, passes, about, planMode }: TurnTold
   ): boolean {
     const bound =
       about === undefined
@@ -2114,6 +2166,7 @@ export class Workspace extends CoreObject {
     const ran = kept(runningKeyPrefix, running);
     const waited = kept(waitingKeyPrefix, waiting);
     kept(cutOffKeyPrefix, cutOff);
+    kept(passesKeyPrefix, passes);
     kept(asksKeyPrefix, asks);
     return (
       titled.length > 0 || bound.length > 0 || moded.length > 0 || ran || waited
@@ -2644,6 +2697,12 @@ export class Workspace extends CoreObject {
     return this.#routines.teammateOf(id);
   }
 
+  /** The chat `personId`'s routine that asks in `chatId` asked in the time before. */
+  chatBefore(personId: string, chatId: ChatId): ChatId | null {
+    this.#ownPersonal(personId);
+    return this.#routines.chatBefore(chatId);
+  }
+
   async switchRoutine(
     personId: string,
     id: string,
@@ -2653,6 +2712,16 @@ export class Workspace extends CoreObject {
   ): Promise<void> {
     this.#ownPersonal(personId);
     await this.#routines.switch(id, on, by, now);
+  }
+
+  /** Asks `personId`'s own routine now (routines.ts `run`): the chat it asked in. */
+  async runRoutine(
+    personId: string,
+    id: string,
+    by: AuditActor
+  ): Promise<ChatId | null> {
+    this.#ownPersonal(personId);
+    return await this.#routines.run(id, by);
   }
 
   removeRoutine(personId: string, id: string, by: AuditActor): void {
@@ -2737,6 +2806,21 @@ export class Workspace extends CoreObject {
         ? null
         : this.#outcomeOf(chat, last > (chat.readUpTo ?? last)),
     };
+  }
+
+  /**
+   * Whether chat `id` stands cut off by what passes by itself, its person
+   * neither having asked in it (`takenKeyPrefix`) nor archived it.
+   */
+  #cutOffAlone(id: ChatId): boolean {
+    const chat = this.#standing(id);
+    return (
+      chat !== undefined &&
+      this.#marked(passesKeyPrefix, id) &&
+      !this.#marked(takenKeyPrefix, id) &&
+      !this.#isRunning(id) &&
+      !this.#summaryOf(chat).archived
+    );
   }
 
   /**
@@ -4415,13 +4499,17 @@ export class Workspace extends CoreObject {
   /**
    * Tells the agent of `personId`'s own chat how a connection it asked for
    * there was decided (chat-connections.ts), as `heldDecided` does a
-   * write: a notice for its turn under way or its next. No turn starts:
-   * the person says what to do next.
+   * write: a notice for its turn under way or its next, once by the
+   * request's ID and its decision. No turn starts here (`goOnAllowed`).
    */
   async connectionDecided(
     chatId: unknown,
     personId: string,
-    { binding, decision }: { binding: string; decision: "granted" | "denied" }
+    {
+      id,
+      binding,
+      decision,
+    }: { id: string; binding: string; decision: "granted" | "denied" }
   ): Promise<void> {
     const chat = this.#ownChat(chatId, personId);
     const name = bindingNameSchema.parse(binding);
@@ -4429,8 +4517,52 @@ export class Workspace extends CoreObject {
       chat.id,
       decision === "granted"
         ? `The connection you asked for as "${name}" was granted, in this chat only: \`tools.connectionsCall({ connection: "${name}", … })\` works now.`
-        : `The connection you asked for as "${name}" was denied: this chat can't use it. Don't ask for it again unless the person says so.`
+        : `The connection you asked for as "${name}" was denied: this chat can't use it. Don't ask for it again unless the person says so.`,
+      connectionNoteOf(id, decision)
     );
+  }
+
+  /**
+   * Has the agent of `personId`'s own chat go on with their work, as they
+   * decided the last of what it asked for and allowed request `id`: one
+   * turn, once by that ID, asked by core and shown as nobody's words. It
+   * counts as one nobody is there for (`ownTurnOf`), and may change no more
+   * than the turn before it. Nothing starts where `goesOnWith` gives none,
+   * as while a turn runs, which reads the notice or has this asked again
+   * as it ends; one that can't start says why in the chat, and what they
+   * allowed stands.
+   */
+  async goOnAllowed(
+    chatId: unknown,
+    personId: string,
+    id: string
+  ): Promise<void> {
+    const chat = this.#writableChat(chatId, personId);
+    const as = await this.#toSession(
+      chat.id,
+      async (session) =>
+        await session.goesOnWith(personId, connectionNoteOf(id, "granted"))
+    );
+    if (as === undefined) {
+      return;
+    }
+    try {
+      await callObject(async () => {
+        await this.send(
+          chat.id,
+          personId,
+          { ...as, text: goOnAllowedText, typed: "" },
+          `${allowedKeyPrefix}${id}`
+        );
+      });
+    } catch (error) {
+      if (agentErrors.codeOf(error) === "agent.busy") {
+        return;
+      }
+      await this.#toSession(chat.id, async (session) => {
+        await session.notGoneOn(personId, stopReason(chat.id, error));
+      });
+    }
   }
 
   /**

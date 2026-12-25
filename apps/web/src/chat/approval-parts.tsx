@@ -307,21 +307,22 @@ export const WarningLine = ({
   </p>
 );
 
-/** A text value: its start, cut visibly when long, with a press that shows it all. */
-const TextValue = ({
+/** A text of which `start` shows first, with a press that shows it all where there is more. */
+export const FoldedText = ({
   text,
+  start,
   onExpand,
 }: {
   text: string;
+  start: string;
   onExpand?: () => void;
 }) => {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
-  const { start, cut } = cutOf(text);
   return (
     <span {...stylex.props(styles.value)}>
-      {all || !cut ? text : `${start}…`}
-      {cut ? (
+      {all ? text : start}
+      {start === text ? null : (
         <Link asChild style={styles.more}>
           <button
             aria-expanded={all}
@@ -336,8 +337,26 @@ const TextValue = ({
             {all ? t`Show less` : t`Show more`}
           </button>
         </Link>
-      ) : null}
+      )}
     </span>
+  );
+};
+
+/** A text value: its start, cut visibly when long, with a press that shows it all. */
+const TextValue = ({
+  text,
+  onExpand,
+}: {
+  text: string;
+  onExpand?: () => void;
+}) => {
+  const { start, cut } = cutOf(text);
+  return (
+    <FoldedText
+      onExpand={onExpand}
+      start={cut ? `${start}…` : text}
+      text={text}
+    />
   );
 };
 
