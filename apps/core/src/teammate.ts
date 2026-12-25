@@ -286,6 +286,14 @@ const writtenBy = (draft: Draft) => {
 /** Whether one of those `draft` was written by is `gone`: what was written is, with them. */
 const ownerGone = (draft: Draft, gone: Gone) =>
   writtenBy(draft).some((person) => gone.has(person));
+/** The reply the first remark on `draft` was about, while `next` rests on all that did: it is written on from it, with the same looked up. */
+const aboutStill = (draft: Draft, next: Proof) => {
+  const last = proofOf(draft);
+  return draft.body !== null &&
+    JSON.stringify(last?.found) === JSON.stringify(next.found)
+    ? last?.about
+    : undefined;
+};
 /** What stays of `proof` once a file it rests on is taken away: what reviewers said, and the figures that stood in it. */
 const withoutText = ({
   bookVersion,
@@ -782,6 +790,7 @@ export class Teammate extends CoreObject {
       return undefined;
     }
     const { id, contact, subject } = draft;
+    const { about, block } = proof;
     return {
       id,
       contact,
@@ -794,7 +803,8 @@ export class Teammate extends CoreObject {
       typed,
       textless: asked.flatMap(({ text, textGone }) => (textGone ? [text] : [])),
       out: asked.flatMap((each) => each.out ?? []),
-      written: messageOf({ ...draft, block: proof.block }).text,
+      written: messageOf({ ...draft, block }).text,
+      about: about && messageOf({ ...draft, body: about.text, block }).text,
       sent: out.text,
     };
   }
@@ -1638,6 +1648,7 @@ export class Teammate extends CoreObject {
                 ? asked.map((each) => ({ ...each, textGone }))
                 : asked,
               stood: before?.stood,
+              about: textGone ? undefined : aboutStill(current, proof),
             }),
             JSON.stringify(reasons),
             id
@@ -2556,12 +2567,18 @@ export class Teammate extends CoreObject {
         body,
         now ?? body
       );
+      const about =
+        proof.about ??
+        ((text === "" && rewritten === undefined) || draft.body === null
+          ? undefined
+          : { by, text: draft.body });
       this.#sql.exec(
         "update drafts set proof=? where id=?",
         JSON.stringify({
           ...proof,
           asked,
           stood,
+          about,
           rewritten: rewritten ?? proof.rewritten,
         }),
         id
@@ -3554,9 +3571,9 @@ export class Teammate extends CoreObject {
                 lookup,
                 item.id
               );
-              // That a change was asked for stays, and counts; the words were theirs.
+              // That a change was asked for stays, and counts; the words were theirs, and what those were about goes with them.
               this.#sql.exec(
-                "update drafts set proof=json_set(proof,'$.asked',json((select json_group_array(json(iif(json_extract(value,'$.by')=?1,'{\"by\":null,\"text\":\"\"}',value))) from json_each(proof,'$.asked')))) where id=?2 and exists(select 1 from json_each(proof,'$.asked') where json_extract(value,'$.by')=?1)",
+                "update drafts set proof=json_set(iif(json_extract(proof,'$.about.by')=?1,json_remove(proof,'$.about'),proof),'$.asked',json((select json_group_array(json(iif(json_extract(value,'$.by')=?1,'{\"by\":null,\"text\":\"\"}',value))) from json_each(proof,'$.asked')))) where id=?2 and exists(select 1 from json_each(proof,'$.asked') where json_extract(value,'$.by')=?1)",
                 lookup,
                 item.id
               );

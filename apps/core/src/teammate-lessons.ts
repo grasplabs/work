@@ -44,7 +44,7 @@ export type Taught = Lesson & {
 export interface Correction {
   /** What they asked for as they had it written again. */
   typed: string[];
-  /** The sentences they took out, and those they put in. */
+  /** The sentences that went, by their hand or as they asked, and those they put in by hand. */
   was: string[];
   now: string[];
   words: { written: number; sent: number };
@@ -167,22 +167,26 @@ export const withTakenOut = <Asked extends { text: string; out?: string[] }>(
 export const correctionOf = ({
   typed,
   written,
+  about = written,
   sent,
   foreign,
 }: {
   typed: readonly string[];
   written: string;
+  about?: string | undefined;
   sent: string;
   foreign: (sentence: string) => boolean;
 }): Correction => {
   const own = (sentences: string[]) =>
     [...new Set(sentences)].filter((sentence) => !foreign(sentence));
+  // What the writer put in as it wrote again is its own: a customer's wish it
+  // took up there would look like the reviewer's.
   const { was, now } = changed(written, sent);
   return {
     typed: own(typed.flatMap(sentencesOf)),
-    was: own(was),
+    was: own([...changed(about, sent).was, ...was]),
     now: own(now),
-    words: { written: wordsIn(written).length, sent: wordsIn(sent).length },
+    words: { written: wordsIn(about).length, sent: wordsIn(sent).length },
   };
 };
 
@@ -511,6 +515,8 @@ export interface Corrected {
   /** The figures of `typed` they took out by hand before it was written again (`withTakenOut`). */
   out: string[];
   written: string;
+  /** The reply their first wish in words was about, where that is still known. */
+  about?: string | undefined;
   sent: string;
 }
 /** What was done to `reply`, and what no line may hold of it; null where nobody can say now what it was written from. */
@@ -529,6 +535,7 @@ const heard = async (
     textless,
     out,
     written,
+    about,
     sent,
   }: Corrected
 ) => {
@@ -544,14 +551,14 @@ const heard = async (
     ...(found === undefined ? [] : [linesOf(found)]),
   ].join("\n");
   const foreign = foreignTo(theirs);
-  const correction = correctionOf({ typed, written, sent, foreign });
+  const correction = correctionOf({ typed, written, about, sent, foreign });
   return correction.typed.length + correction.was.length === 0 &&
     correction.now.length === 0
     ? null
     : {
         id,
         correction,
-        names: namesOf(contact, [written, sent], theirs),
+        names: namesOf(contact, [about ?? "", written, sent], theirs),
         theirs,
         // One that went out after all is theirs again.
         out: [

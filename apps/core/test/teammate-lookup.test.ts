@@ -1175,6 +1175,40 @@ describe("a skill that looks things up", () => {
     ]);
   });
 
+  it("shows the model nothing of the reply a remark was about once the app says something else", async () => {
+    const { builder, admin, backup } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "spinels");
+    const late = "Held back until the invoice is paid";
+    await shopped.app.answers({ FIND_ORDERS: finds(order(late)) });
+    const { key, ask } = await soulOf(builder, backup, "spinels");
+    await watched(key);
+    const looks: string[] = [];
+    const replies = [`Hello. ${late}.`, "It has shipped."];
+    await answeringProvider((requests) => {
+      const body = requests.at(-1)?.body;
+      if (!isLook(body)) {
+        return answerFor(replies.shift() ?? "", "en", { cited: [1] });
+      }
+      looks.push(JSON.stringify(body));
+      return teachesNothing;
+    });
+    const { draftId } = await ask();
+    const api = builder.api.teammates;
+    const draft = { ...key, draftId };
+    await shopped.app.answers({ FIND_ORDERS: finds(order("Shipped")) });
+    await rewrite(api, draft, "Too stiff.");
+    await copyOut(api, draft);
+    await askedLine(api, key);
+
+    expect(looks).toStrictEqual([
+      expect.stringContaining(
+        String.raw`\"typed\":[\"Too stiff.\"],\"was\":[]`
+      ),
+    ]);
+  });
+
   it("asks its owner about no line from a reply once they may not read what was found for it, and about the next", async () => {
     const { builder, admin, backup } = await people();
     const teamId = await newTeam(admin, [builder, backup]);

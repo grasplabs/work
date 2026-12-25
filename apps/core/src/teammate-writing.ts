@@ -207,6 +207,13 @@ export type Proof = {
       out?: string[];
       textGone?: true;
     }[];
+    /**
+     * The reply that the first of `asked` with words was said of, or that they
+     * first rewrote, for what it teaches. Not a part of `asked`, which outlives
+     * a draft's text: it goes with that, with whoever said it (`by`), and once
+     * a version isn't written on from the last, or what was looked up changed.
+     */
+    about?: { by: string; text: string };
     /** The figures, links and accounts of the versions before it, and of what was looked up for them. */
     stood?: string[];
     /** The reply as the last of `asked` to rewrite it had it, until one is written from that. */
