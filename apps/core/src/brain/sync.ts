@@ -1805,7 +1805,6 @@ const settle = async (
         leaseId: null,
         leaseUntil: null,
         lastSuccessAt: new Date(now),
-        throttled: 0,
         added: 0,
         changed: 0,
         removed: 0,
@@ -1959,8 +1958,7 @@ const placeOf = (row: {
 
 /**
  * Where each connection's declared syncs stand at connect, by
- * `${connection}\n${feed}`: each place core keeps (`declared`, its rows
- * without a kind), and each place connect reads that core keeps no row of
+ * `${connection}\n${feed}`: each place core keeps (`declared`), and each place connect reads that core keeps no row of
  * yet, as before a first page applied (a library deleted before it was
  * ever read), with its connection's provider. A place core dropped counts
  * no more, whatever connect still reads there. A place core keeps that
@@ -2189,11 +2187,9 @@ const newSourceRow = (
   changed: 0,
   removed: 0,
   relisting: false,
-  relistSince: null,
   leavesOwed: false,
   dropped: false,
   lastErrorAt: null,
-  throttled: 0,
 });
 
 /**
@@ -3200,7 +3196,7 @@ const placeNamed = (page: BrainPage): SQL =>
     WHERE ${brainSyncPicks.connectionId} = ${page.connectionId} AND ${brainSyncPicks.feed} = ${page.feed} AND ${brainSyncPicks.personId} IS ${page.owner} AND picked.value = ${page.place})`;
 
 /**
- * Adds the row of `page`'s source, never due (connect reads it), as whose
+ * Adds the row of `page`'s source, as whose
  * connect says its connection is (`connectionAccess`), never as the page
  * says: refused where the page names another owner than the connection's,
  * or one on a shared connection. On a shared connection, only at a place
@@ -3738,7 +3734,6 @@ const applyBrainPage = async (
       listing: taken.listing + 1,
       listingOpen: true,
       relisting: false,
-      relistSince: null,
     };
   }
   const applying: Applying = {

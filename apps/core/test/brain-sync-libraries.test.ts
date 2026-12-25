@@ -65,10 +65,9 @@ mockIdpWith(idp);
 // connection's audience or anyone once the library deletes it; and under
 // the keys a library's files have always had (a connection, a generation
 // and a hash of the sync and the file's ID), so moving how libraries are
-// read adds nothing again and leaves nothing behind. Libraries a
-// deployment synced before connect's declared sync took them over
-// (`*_libraries_cut_over.sql`) are as they were after it: nothing added again,
-// nothing erased, and only what the library lost meanwhile taken out.
+// read adds nothing again and leaves nothing behind. A library connect
+// reads again from nothing is as it was: nothing added again, nothing
+// erased, and only what it lost meanwhile taken out.
 
 describe("a shared connection's picked SharePoint libraries in the Brain", () => {
   beforeEach(ownSourcesOnly);

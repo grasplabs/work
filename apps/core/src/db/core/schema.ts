@@ -1749,34 +1749,6 @@ export const appReleaseStores = sqliteTable(
 );
 
 /**
- * The definitions an App's store serves, in core's inventory (spec 24):
- * each distinct schema and function manifest a sealed release bound the
- * store with, numbered per store as it first appears, with the source
- * tree of the release that first bound it. Written in the seal's batch
- * (app-releases.ts), never changed. The store's object holds the schemas
- * themselves, its receipts and its outbox, and stays their authority.
- */
-export const businessStoreVersions = sqliteTable(
-  "business_store_versions",
-  {
-    storeId: text("store_id").notNull(),
-    version: integer().notNull(),
-    schemaHash: text("schema_hash").notNull(),
-    functionManifestHash: text("function_manifest_hash").notNull(),
-    sourceTreeHash: text("source_tree_hash").notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.storeId, table.version] }),
-    uniqueIndex("business_store_versions_definition").on(
-      table.storeId,
-      table.schemaHash,
-      table.functionManifestHash
-    ),
-  ]
-);
-
-/**
  * The one store of each App of spec 8's layout, keyed by the App: created
  * by the host when it first seals a version of the App that needs one
  * (data-stores.ts, `appStoreFor`), in the batch that lists it in the
@@ -2889,7 +2861,7 @@ export const connectionBrainErasures = sqliteTable(
  * A new Connect source opens a listing. Only a confirmed complete
  * listing closes it and sweeps older items. The sequence and source ID
  * live in brainSyncSequences. Core tracks the last delivered listing
- * for staff health (relistAt, relisting and relistSince).
+ * for staff health (relistAt and relisting).
  */
 export const brainSyncSources = sqliteTable(
   "brain_sync_sources",
@@ -2912,11 +2884,9 @@ export const brainSyncSources = sqliteTable(
     removed: integer().notNull(),
     relisting: integer({ mode: "boolean" }).notNull(),
     relistAt: timestamp("relist_at").notNull(),
-    relistSince: timestamp("relist_since"),
     leavesOwed: integer("leaves_owed", { mode: "boolean" }).notNull(),
     dropped: integer({ mode: "boolean" }).notNull(),
     lastErrorAt: timestamp("last_error_at"),
-    throttled: integer().notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),

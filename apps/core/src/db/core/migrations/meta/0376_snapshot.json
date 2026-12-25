@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8e119a3d-f14c-4dbf-802d-6924bc18d160",
+  "id": "e98ff9d7-dd04-4bbf-b892-fece23456aab",
   "prevId": "6ce22e88-6d6d-4be5-b566-cf4004e6805c",
   "tables": {
     "access_revocations": {
@@ -3945,13 +3945,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "relist_since": {
-          "name": "relist_since",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "leaves_owed": {
           "name": "leaves_owed",
           "type": "integer",
@@ -3972,14 +3965,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "throttled": {
-          "name": "throttled",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
         }
       },
       "indexes": {
@@ -4193,76 +4178,6 @@
           "value": "\"brain_uploads\".\"readers\" <> 'team' OR \"brain_uploads\".\"team_id\" IS NOT NULL"
         }
       }
-    },
-    "business_store_versions": {
-      "name": "business_store_versions",
-      "columns": {
-        "store_id": {
-          "name": "store_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "schema_hash": {
-          "name": "schema_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "function_manifest_hash": {
-          "name": "function_manifest_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "source_tree_hash": {
-          "name": "source_tree_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "business_store_versions_definition": {
-          "name": "business_store_versions_definition",
-          "columns": [
-            "store_id",
-            "schema_hash",
-            "function_manifest_hash"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "business_store_versions_store_id_version_pk": {
-          "columns": [
-            "store_id",
-            "version"
-          ],
-          "name": "business_store_versions_store_id_version_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
     },
     "business_stores": {
       "name": "business_stores",

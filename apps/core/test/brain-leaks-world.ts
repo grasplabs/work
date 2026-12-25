@@ -766,7 +766,7 @@ const plantWorld = async () => {
     }
     const place = `site-${unique()}`;
     await env.DB.prepare(
-      "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, listing, listing_open, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relisting, relist_at, relist_since, leaves_owed, dropped) VALUES (?, 'sites', ?, NULL, 'microsoft', NULL, NULL, 1, 0, NULL, ?, NULL, NULL, 0, 0, 0, 0, ?, NULL, 0, ?)"
+      "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, listing, listing_open, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relisting, relist_at, leaves_owed, dropped) VALUES (?, 'sites', ?, NULL, 'microsoft', NULL, NULL, 1, 0, NULL, ?, NULL, NULL, 0, 0, 0, 0, ?, 0, ?)"
     )
       .bind(connectionId, place, neverDue, neverDue, dropped ? 1 : 0)
       .run();

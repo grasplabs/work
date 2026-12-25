@@ -1118,7 +1118,7 @@ describe("a shared connection’s picked Google drives", () => {
             "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, ?, ?)"
           ).bind(connectionId, reader.userId, now),
           env.DB.prepare(
-            "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, listing, listing_open, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relisting, relist_at, relist_since, leaves_owed, dropped) SELECT ?, 'shared-drives', value, NULL, 'google', NULL, NULL, 1, 0, NULL, NULL, NULL, NULL, 0, 0, 0, 0, ?, NULL, 0, 0 FROM json_each(?)"
+            "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, listing, listing_open, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relisting, relist_at, leaves_owed, dropped) SELECT ?, 'shared-drives', value, NULL, 'google', NULL, NULL, 1, 0, NULL, NULL, NULL, NULL, 0, 0, 0, 0, ?, 0, 0 FROM json_each(?)"
           ).bind(
             connectionId,
             neverDue,
