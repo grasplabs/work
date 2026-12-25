@@ -3,6 +3,7 @@
 // product or a unit out, name another row, hide a second one, pass a pack
 // for a piece, cut a number in two, or read a price from the wrong file.
 // None of that may end in a total: it ends in a question.
+import { sentLine } from "@grasp-os/shared/pasted-mail";
 import { describe, expect, it } from "vite-plus/test";
 
 import { quote } from "../src/teammate-quote.ts";
@@ -375,6 +376,33 @@ describe(quote, () => {
       block: "Chair × 5 × € 45,00 = € 225,00\nTotaal € 225,00",
       uncounted: ["12 January", "25 people"],
     });
+  });
+
+  it("asks nothing about when a pasted mail was sent, but does about what stands beside a word for it", () => {
+    const list = [file("Chair;EUR;45")];
+    const unasked = (head: string) =>
+      made(`${head}\n\n5 chairs`, [chairs("5")], list).unmatched;
+
+    for (const head of [
+      "Sent: Thursday, December 24, 2026 11:02 AM",
+      "Date: Thu, Dec 24, 2026 at 3:12\u202FPM",
+      "Verzonden: donderdag 24 december 2026 15:12",
+      "Gesendet: 24.12.2026 15:12:08",
+      "Enviado: jueves, 24 de diciembre de 2026 15:12",
+    ]) {
+      expect({ head, asked: unasked(head) }).toStrictEqual({ head, asked: [] });
+    }
+    expect(unasked("Sent: 20 lamps at 12.50")).not.toStrictEqual([]);
+    expect(
+      unasked("Date: 20 lamps by 24 December 2026, 10:00")
+    ).not.toStrictEqual([]);
+    // A mail of empty lines doesn't keep it busy.
+    const from = performance.now();
+    expect([..."\n".repeat(50_000).matchAll(sentLine)]).toStrictEqual([]);
+    expect(performance.now() - from).toBeLessThan(1000);
+    expect(unasked("Date: Dec 24, 2026 11:02, and 3 lamps")).toStrictEqual([
+      "3 lamps",
+    ]);
   });
 
   it("names a list it can't read, also when another file has the price", () => {

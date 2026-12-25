@@ -2434,6 +2434,25 @@ describe(ChatThread, () => {
     });
   });
 
+  it.each([
+    [undefined, "Reading the workspace"],
+    [{ name: "Ada", hue: "coral", shape: "pill" } as const, "Thinking"],
+  ])(
+    "says before the first word, in a chat with %j: %s",
+    async (soul, line) => {
+      const u = undefined;
+      const mail: ChatMessage = {
+        id: 1,
+        role: "user",
+        text: "Hi, what do 20 desks cost?",
+        at: "2026-10-27T09:00:00.000Z",
+      };
+      await thread([mail], null, [], u, false, u, u, u, u, u, u, u, u, u, soul);
+
+      expect(document.body.textContent).toContain(line);
+    }
+  );
+
   it("hides the work summary in a Soul's chat, while still showing what waits or failed", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     const soul: ThreadSoul = {

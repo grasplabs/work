@@ -1568,6 +1568,87 @@ describe("Desk review", () => {
     });
   });
 
+  it("says while it writes which documents it reads, only those whoever looks may open by then", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      backupId: backup.userId,
+      key: crypto.randomUUID(),
+    });
+    const everyone = { kind: "everyone" } as const;
+    const prices = newSource();
+    const { id } = newSource();
+    const documents = [
+      [newSource(), everyone, "# Paying and delivery\nTaaffeite ships free."],
+      [prices, everyone, "Price list\nTaaffeite costs 40 euros."],
+      // A customer's words, or an address, are no name of a document.
+      [newSource(), everyone, "Taaffeite for jo@client.example\nTen, please."],
+      [newSource(), everyone, "Dear Ada,\nIs Taaffeite in stock?"],
+      [{ producer: "kickoff", id }, everyone, "Jo is cross\nNo Taaffeite."],
+    ] as const;
+    for (const [source, readers, text] of documents) {
+      // oxlint-disable-next-line no-await-in-loop -- one source at a time
+      await addSource(env, {
+        source,
+        readers,
+        text,
+        change: crypto.randomUUID(),
+      });
+    }
+    const asked = Promise.withResolvers<true>();
+    const answer = Promise.withResolvers<true>();
+    const provider = await answeringProvider(async () => {
+      asked.resolve(true);
+      await answer.promise;
+      return answerFor("It ships free.");
+    });
+    const { draftId } = await api.assign({
+      teammateId,
+      generation,
+      ...work,
+      task: "How is Taaffeite shipped, and what does it cost?",
+      key: crypto.randomUUID(),
+    });
+    const draft = { teammateId, generation, draftId: draftId ?? "" };
+    await asked.promise;
+    const own = await api.draft(draft);
+    const theirs = await backup.api.teammates.draft(draft);
+    const admin = await signedInApi(idp, "admin");
+    await addSource(env, {
+      source: prices,
+      readers: { kind: "team", teamId: await newTeam(admin, [owner]) },
+      text: "Price list\nTaaffeite costs 40 euros.",
+      change: crypto.randomUUID(),
+    });
+    const narrowed = await api.draft(draft);
+    answer.resolve(true);
+    const written = await reviewed(api, draft);
+    // Everyday words: a later test's question would find them.
+    for (const [source, readers] of documents) {
+      // oxlint-disable-next-line no-await-in-loop -- one source at a time
+      await eraseSource(env, { source, readers, reason: "deleted" });
+    }
+
+    // It was given all five.
+    const given = JSON.stringify(provider.requests[0]);
+    expect(
+      [
+        "ships free",
+        "40 euros",
+        "Ten, please",
+        "in stock",
+        "No Taaffeite",
+      ].filter((words) => !given.includes(words))
+    ).toStrictEqual([]);
+    const names = ["Paying and delivery", "Price list"];
+    expect(own.reading?.toSorted()).toStrictEqual(names);
+    expect(theirs.reading?.toSorted()).toStrictEqual(names);
+    expect(narrowed.reading).toStrictEqual(["Paying and delivery"]);
+    expect(written.reading).toBeUndefined();
+  });
+
   it("finishes, brings back and dismisses a copied reply while the Brain can't answer", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;

@@ -18,12 +18,19 @@ const subjectLine =
 const headLine =
   /^\s*[*_]{0,2}(?:from|van|von|de|sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha|to|aan|an|para|à|cc|subject|betreff|onderwerp|asunto|objet)\s*:[*_]{0,2}\s*\S/iu;
 
+/** When a mail was sent, on a line of its head: a whole date and a time and nothing else counted before them, as "Sent: 20 chairs by 24 December 2026, 10:00" is a customer's own. Within the line, or a text of empty lines takes seconds. */
+export const sentLine =
+  /^[^\S\n]*[*_]{0,2}(?:sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha)[^\S\n]*:[^\d\n]*\d{1,2}(?:[./-]\d{1,2}[./-]|,[^\S\n]?|\.?[^\S\n](?:de[^\S\n])?\p{L}{3,10}\.?,?[^\S\n](?:de[^\S\n])?)20\d{2}[^\d\n]{1,12}\d{1,2}[:.]\d{2}(?::\d{2})?(?!\d)/gimu;
+
 /** A line that only divides: what stands under it is an older message. */
 const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
 
-/** Whom a message is from, or who it was sent to, on a line of a head. */
+/** Whom a message is from, on a line of a head. */
 const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
-const recipientLine = /^\s*[*_]{0,2}(?:to|aan|an|para|à|cc|bcc|cco|cci)\s*:/iu;
+
+/** Whom a message went to, in a head or as Gmail shows an open one ("to sales@acme.example"): not who wrote it. */
+const recipientLine =
+  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])(?:\s*:|\s+[^@\s]+@[^@\s]+\s*$)/iu;
 
 /**
  * The lines of `text` as somebody reads them: a zero-width space or a
@@ -57,6 +64,23 @@ const introduces = (lines: readonly string[], at: number): boolean => {
     next.endsWith(":") &&
     !headLine.test(next) &&
     /<[^<>\s]+@/u.test(line + next)
+  );
+};
+
+/** "On Monday Jo <jo@example.com> wrote:", in the languages Grasp speaks: who wrote what stands under it. */
+const wroteLine =
+  /^(?=.*(?<!\p{L})(?:wrote|schreef|schrieb|escribió|a écrit)(?!\p{L})).*?<(?<address>[^<>@\s]+@[^<>@\s]+)>[^<>]*:/iu;
+
+/** A sender as Gmail shows an open message, copied with it: "Jo <jo@example.com>", and when, after it or under it. */
+const shownLine = /^[^<>@]+<(?<address>[^<>@\s]+@[^<>@\s]+)>(?<rest>.*)$/u;
+const isShown = (lines: readonly string[], at: number): boolean => {
+  const line = lines[at] ?? "";
+  const rest = headLine.test(line)
+    ? undefined
+    : shownLine.exec(line)?.groups?.rest?.trim();
+  return (
+    rest !== undefined &&
+    /\d[:.]\d{2}/u.test(rest === "" ? (lines[at + 1] ?? "") : rest)
   );
 };
 
@@ -98,6 +122,7 @@ const begins = (lines: readonly string[], at: number): boolean => {
     isQuoted(line) ||
     divider.test(line) ||
     introduces(lines, at) ||
+    isShown(lines, at) ||
     headLine.test(line)
   );
 };
@@ -176,15 +201,22 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
   const whole = { own: "", mail: text };
   const lines = linesOf(text);
   const first = lines.findIndex((line) => line.trim() !== "");
-  const at = lines.findIndex(
+  const start = lines.findIndex(
     (line, each) =>
       each > first &&
       (isQuoted(line) ||
         divider.test(line) ||
         introduces(lines, each) ||
+        isShown(lines, each) ||
         (headLine.test(line) && hasMailHead(lines, each)) ||
         (lines[each - 1]?.trim() === "" && greeting.test(line)))
   );
+  // Gmail copies the subject over the sender: a customer's words, so only one line apart from it is a colleague's.
+  const shown = isShown(lines, start);
+  const gap = lines.findIndex(
+    (line, each) => each > first && line.trim() === ""
+  );
+  const at = shown && gap !== -1 && gap < start ? gap + 1 : start;
   if (
     at === -1 ||
     answered(lines, at) ||
@@ -197,12 +229,16 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
     .slice(first, at)
     .map((line) => line.trim())
     .filter((line) => line !== "");
-  return more.length === 0 && isOwnNote(own, hasMailHead(lines, at))
+  // Alone over the sender, a line may be the subject: only one that leads to what follows isn't.
+  if (more.length > 0 || (shown && !own.endsWith(":"))) {
+    return whole;
+  }
+  return isOwnNote(own, shown || hasMailHead(lines, at))
     ? { own, mail: text.split(/\r?\n/u).slice(at).join("\n") }
     : whole;
 };
 
-const angleAddress = /<(?<address>[^<>\s]+@[^<>\s]+)>/u;
+const angleAddress = /<(?<address>[^<>@\s]+@[^<>@\s]+)>/u;
 
 /** Whether `lines[at]` introduces a quoted mail with an angle-bracketed sender address (`On Mon, Jo <jo@x> wrote:`). */
 const introducesMail = (lines: readonly string[], at: number): boolean => {
@@ -221,15 +257,28 @@ const introducesMail = (lines: readonly string[], at: number): boolean => {
   );
 };
 
-/** Whether `text` clearly holds a mail: a mail head block, or a quote introduction naming an address in angle brackets. */
-export const holdsMail = (text: string): boolean => {
+/** Where a mail clearly begins: a mail head block, or a quote introduction naming an address in angle brackets; -1 where none does. */
+const mailAt = (lines: readonly string[]): number =>
+  lines.findIndex(
+    (line, at) =>
+      ((headLine.test(line) || divider.test(line)) && hasMailHead(lines, at)) ||
+      isShown(lines, at) ||
+      introducesMail(lines, at)
+  );
+
+/** Whether `text` clearly holds a mail. */
+export const holdsMail = (text: string): boolean =>
+  mailAt(linesOf(text)) !== -1;
+
+/** Whether something is asked above the mail in `text` but for an answer to it: "Answer this, and what is our stock?" */
+export const asksBeside = (text: string): boolean => {
   const lines = linesOf(text);
-  return lines.some((line, at) => {
-    if ((headLine.test(line) || divider.test(line)) && hasMailHead(lines, at)) {
-      return true;
-    }
-    return introducesMail(lines, at);
-  });
+  return lines
+    .slice(0, Math.max(mailAt(lines), 0))
+    .flatMap((line) => line.split(/(?<=[.,;:!?])\s/u))
+    .some(
+      (said) => /\S\s+\S+\s+\S+\?\s*$/u.test(said) && !asksAnswer.test(said)
+    );
 };
 
 /**
@@ -260,15 +309,26 @@ const newestIn = (text: string): string => {
   return (end === -1 ? lines : lines.slice(0, end)).join("\n");
 };
 
-/** The one address the head of `mail` says it is from: a name beside it may look like another. */
+/** Who the line `mail` begins with says wrote it, where it has no head. */
+const openerIn = (lines: readonly string[]): string | undefined => {
+  const first = lines.findIndex((line) => line.trim() !== "");
+  const line = lines[first] ?? "";
+  if (isShown(lines, first)) {
+    return shownLine.exec(line)?.groups?.address;
+  }
+  return introduces(lines, first)
+    ? wroteLine.exec(`${line} ${lines[first + 1] ?? ""}`)?.groups?.address
+    : undefined;
+};
+
+/** The one address the head of `mail`, or the line it begins with, says it is from: a name beside it may look like another. */
 const senderIn = (mail: string): string | undefined => {
-  const from = headIn(mail.split(/\r?\n/u)).filter((line) =>
-    fromLine.test(line)
-  );
-  const [line = ""] = from;
+  const lines = mail.split(/\r?\n/u);
+  const from = headIn(lines).filter((line) => fromLine.test(line));
+  const [line = openerIn(lines) ?? ""] = from;
   const inBrackets = /<(?<address>[^<>]*)>\s*$/u.exec(line)?.groups?.address;
   const found = addressesOf(inBrackets ?? line);
-  return from.length === 1 && found.length === 1 ? found[0] : undefined;
+  return from.length <= 1 && found.length === 1 ? found[0] : undefined;
 };
 
 /** `lines` without `To:`/`Cc:`/`Bcc:` header lines and their folded continuations. */
@@ -320,7 +380,16 @@ export const addressIn = (
 export const subjectFrom = (text: string): string => {
   const newest = newestIn(text);
   const named = subjectLine.exec(newest)?.groups?.about;
-  const said = newest.split("\n").filter((line) => line.trim() !== "");
+  const lines = newest.split("\n").map((line) => line.replace(/^[>\s]+/u, ""));
+  // Who wrote it, when, and to whom, as Gmail shows it, is not what it is about.
+  const opened = lines.findIndex((_, at) => isShown(lines, at));
+  const under = lines.findIndex((line, at) => at > opened && line === "");
+  const said = lines.filter(
+    (line, at) =>
+      line !== "" &&
+      !introduces(lines, at) &&
+      (opened === -1 || at < opened || at > under)
+  );
   const first = (
     named ??
     said.find((line) => !greeting.test(line) || !/,\s*$/u.test(line)) ??

@@ -17,6 +17,7 @@ import {
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import { teammateObject, workspace } from "../src/durable-objects.ts";
+import { encodeBrainPin, erasedSources } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { setObjectEnv } from "./agent-chat.ts";
@@ -387,6 +388,119 @@ describe("Approving a teammate's reply to be sent", () => {
         })
       )
     ).resolves.toBe("teammate.address_refused");
+  });
+
+  it("goes to whom its reviewer says where its mail didn't, for that approval alone, and to nobody erased", async () => {
+    const { api, owner, box, gmail, key, stub, alarm } = await fixture();
+    const by = await owner.api.whoami();
+    await answeringProvider(() => answerFor(body));
+    const open = async (task: string) => {
+      const { draftId } = await stub().assign(
+        by,
+        {
+          ...key,
+          ...work,
+          task,
+          to: null,
+          files: [],
+          suggestTimes: false,
+          key: crypto.randomUUID(),
+        },
+        undefined,
+        { own: "", files: [] }
+      );
+      return await reviewed(api, { ...key, draftId: draftId ?? "" });
+    };
+    const card = await open("Where is my order?");
+    const other = await open("Where is my chair?");
+    const typo = await api.approveSend({
+      ...press(card, box),
+      to: "jes@client.example",
+    });
+    const undone = await api.undoSend(decision(typo));
+    const queued = await api.approveSend({
+      ...press(undone, box),
+      to: "jess@client.example",
+    });
+
+    expect(
+      [card, typo, undone, queued].map((each) => [
+        each.to,
+        each.actions.includes("approveSend"),
+        each.delivery?.state,
+      ])
+    ).toStrictEqual([
+      [null, true, undefined],
+      ["jes@client.example", false, "queued"],
+      [null, true, undefined],
+      ["jess@client.example", false, "queued"],
+    ]);
+
+    // What was said for it is found by an erasure as what a request says is.
+    const gone = "gone@client.example";
+    const going = await api.approveSend({ ...press(other, box), to: gone });
+    await api.eraseContact({ ...key, address: gone });
+    await expect(
+      outcome(api.draft({ ...key, draftId: other.draftId }))
+    ).resolves.toBe("teammate.not_found");
+    const third = await open("Where is my desk?");
+    await expect(
+      outcome(api.approveSend({ ...press(third, box), to: gone }))
+    ).resolves.toBe("teammate.excluded");
+
+    advance(going);
+    await alarm();
+    await expect(gmail.sent()).resolves.toMatchObject([
+      { to: "jess@client.example" },
+    ]);
+    await expect(
+      api.draft({ ...key, draftId: card.draftId })
+    ).resolves.toMatchObject({
+      to: "jess@client.example",
+      delivery: { state: "sent" },
+    });
+  });
+
+  it("is forgotten by a chat that read it before anybody said whom it goes to, once they are erased", async () => {
+    const { api, box, key, owner, stub } = await fixture();
+    const by = await owner.api.whoami();
+    await answeringProvider(() => answerFor(body));
+    const open = async (task: string) => {
+      const { draftId } = await stub().assign(
+        by,
+        {
+          ...key,
+          ...work,
+          task,
+          to: null,
+          files: [],
+          suggestTimes: false,
+          key: crypto.randomUUID(),
+        },
+        undefined,
+        { own: "", files: [] }
+      );
+      return await reviewed(api, { ...key, draftId: draftId ?? "" });
+    };
+    const card = await open("Where is my order?");
+    const other = await open("Where is my chair?");
+    const read = await Promise.all(
+      [card, other].map(async ({ teammateId, draftId }) => {
+        const { about } = await stub().draftForChat(owner.userId, {
+          ...key,
+          draftId,
+        });
+        return encodeBrainPin({ kind: "draft", teammateId, draftId, ...about });
+      })
+    );
+    const address = "gone@client.example";
+    await api.approveSend({ ...press(card, box), to: address });
+    await api.eraseContact({ ...key, address });
+    await cleanupTeammates(env, new Date());
+
+    await expect(erasedSources(env, owner.userId, read)).resolves.toStrictEqual(
+      new Set(read.slice(0, 1))
+    );
   });
 
   it("says that sending is off where there is a mailbox that may not send", async () => {

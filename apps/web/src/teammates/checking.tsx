@@ -26,7 +26,7 @@ import { Going } from "./going.tsx";
 import { ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import type { Look } from "./look.ts";
-import { NoMailbox, Send, useMailing } from "./mailing.tsx";
+import { NoMailbox, Send, useMailing, useWhom } from "./mailing.tsx";
 import type { Mailing } from "./mailing.tsx";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import type { Message } from "./message.ts";
@@ -104,6 +104,8 @@ export interface Checked {
   card: DraftCard;
   writer: Writer;
   you: string;
+  /** In its chat, the person asked something that isn't answered yet and may change it: Send waits, or the old text goes. */
+  asked?: boolean;
   put: (card: DraftCard) => void;
   /** It was finished or dismissed here, or an undo brought it back. */
   onSettled: (card: DraftCard) => void;
@@ -408,7 +410,8 @@ const useChecking = ({
   const { ask, busy, failed, say, taken } = useAsk();
   const [kept, setKept] = useKept<Words>(wordsIn(card));
   const [, setAside] = useKept<Words>(settledWords(card));
-  const { teammateId, generation, draftId, revision, body, block, to } = card;
+  const { teammateId, generation, draftId, revision, body, block } = card;
+  const { to, sayTo } = useWhom(card);
   const written = messageIn(card);
   const { fixed } = written;
   const [copied, setCopied] = useKept<Copied>(copiedOf(card));
@@ -581,7 +584,7 @@ const useChecking = ({
               seenCopy: card.copied?.at ?? null,
               connectionId,
               from,
-              to,
+              to: to.trim(),
               subject,
               text: wholeOf({ text, fixed }),
               signature,
@@ -683,6 +686,8 @@ const useChecking = ({
     unask: () => {
       setAsks(undefined);
     },
+    to,
+    sayTo,
     send,
     /** On its way to core. */
     sending,
@@ -1239,7 +1244,7 @@ export const Checking = (checked: Checked) => {
     checked;
   const { t } = useLingui();
   const doing = useChecking(checked);
-  const boxes = useMailing(card, doing);
+  const boxes = useMailing(card, doing, checked.asked === true);
   const { mailing } = boxes;
   const { busy, subject, text, fixed, asks, ask, unask } = doing;
   // Taken back, or refused: on from the line that said it was on its way.
@@ -1297,9 +1302,13 @@ export const Checking = (checked: Checked) => {
                 onSubject={(next) => {
                   doing.write({ subject: next, text });
                 }}
+                onTo={(next) => {
+                  doing.sayTo(next);
+                }}
                 readOnly={readOnly}
                 reading={mailing.reading}
                 subject={subject}
+                to={card.to === null ? (doing.to ?? "") : undefined}
               />
             )}
             <ReplyField

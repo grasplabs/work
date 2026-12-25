@@ -23,6 +23,8 @@ export type Mail = {
   edit?: EditedMessage;
   copied?: true;
   signature?: string;
+  /** Whom it goes to was said as it was approved, as its request didn't: taken back with it. */
+  addressed?: true;
 } & (
   | { state: "draft" }
   | {

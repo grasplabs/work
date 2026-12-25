@@ -537,6 +537,8 @@ export type Card = Decision & {
    * for: a code of `modelErrors` or `teammateErrors`.
    */
   failureCode: string | null;
+  /** The company's documents it is being written from now, by name: only those whoever reads this may open. */
+  reading?: string[];
   sources: Preview[];
   slots: Slot[];
   /** Last day checked for suggestions, inclusive, in the company time zone. */

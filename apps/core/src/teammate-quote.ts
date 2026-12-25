@@ -1,3 +1,4 @@
+import { sentLine } from "@grasp-os/shared/pasted-mail";
 import type { Card } from "@grasp-os/shared/teammates";
 import { teammateText } from "@grasp-os/shared/teammates";
 import { parse as parseCsv } from "csv-parse/sync";
@@ -505,7 +506,10 @@ const unanswered = (
   asked: string[][]
 ): string[] => {
   const left: string[] = [];
-  const told: Span[] = [];
+  // When a pasted mail was sent orders nothing, whether or not the model says so.
+  const told: Span[] = [...task.matchAll(sentLine)].map(
+    ({ index, 0: line }) => ({ start: index, end: index + line.length })
+  );
   for (const words of other.map(plain)) {
     const span = spanOf(task, words, [...spans, ...told]);
     if (span) {
