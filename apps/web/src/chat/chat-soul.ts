@@ -52,8 +52,9 @@ export const useSoulIn = (
 ): string | undefined => {
   const start = useStart(chatId);
   const asked = usePending(chatId);
-  const about =
-    binding === undefined ? (start?.about ?? asked?.told.about) : binding.about;
+  // Core has a chat before its first question says whom it is with, and says
+  // until then that it is about nothing.
+  const about = binding?.about ?? start?.about ?? asked?.told.about;
   return about?.kind === "teammate" ? about.id : undefined;
 };
 
@@ -150,10 +151,11 @@ export const canBeAsked = ({
   state === "active" && ownerId !== null;
 
 /**
- * Opens a chat with `soul`: the last one, or where there is none, or `fresh`,
- * a new one, which is the one the tab is still starting, if it is. With
- * `replace` the page it is opened from isn't gone back to. None opens over
- * another page the person went to meanwhile, nor over the one they asked last.
+ * Opens a chat with `soul`: the last one the person asked in, never one only
+ * their routine did; or where there is none, or `fresh`, a new one, which is
+ * the one the tab is still starting, if it is. With `replace` the page it is
+ * opened from isn't gone back to. None opens over another page the person
+ * went to meanwhile, nor over the one they asked last.
  */
 export const useChatWith = () => {
   const navigate = useNavigate();
@@ -170,7 +172,8 @@ export const useChatWith = () => {
     const had = fresh
       ? []
       : await run(
-          async (session) => await session.chats.listForSubject(about),
+          async (session) =>
+            await session.chats.listForSubject(about, { asked: true }),
           (reason) => {
             toast.error(reason);
           },

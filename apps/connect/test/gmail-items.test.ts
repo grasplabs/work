@@ -766,6 +766,10 @@ const fileOf = (contentType: string, bytes: string) => ({
 const pdfOf = (id: string, at: number) =>
   fileOf("application/pdf", `%PDF-1.7 ${id} ${at}`);
 
+/** The path below the mailbox of the `at`th PDF attached to message `id` (`message`). */
+const attachmentBelow = (id: string, at: number) =>
+  `messages/${id}/attachments/${id}-attachment-${at}`;
+
 /** Gmail's requests since `before`: each one's path below the mailbox, and its query. */
 const gmailSince = (before: number) =>
   sent.slice(before).map(({ host, path }) => {
@@ -1760,6 +1764,88 @@ describe("a person's own mailbox's content", () => {
         "messages/bulky",
         "messages/text",
         "messages/last",
+      ],
+    });
+  });
+
+  it("reads a message once for all its items asked together, whether or not any of it is readable, and again in the next read", async () => {
+    const { connectionId, place } = await connected();
+    mail.messages = {
+      // With its own read and its text, 50 items in exactly a call's 50
+      // requests, only the message counted once.
+      full: message("full", { attached: 49 }),
+      binned: message("binned", { attached: 2, labelIds: ["TRASH"] }),
+      refused: message("refused", { attached: 2 }),
+      other: message("other", { attached: 1 }),
+    };
+    mail.refusals = {
+      "messages/refused": { status: 403, reason: "forbidden" },
+    };
+    const full = [
+      "full",
+      ...Array.from({ length: 49 }, (_, at) => `full/${at + 1}`),
+    ];
+    const mixed = [
+      "binned",
+      "binned/1",
+      "binned/2",
+      "refused/1",
+      "refused/2",
+      "other",
+      "other/1",
+      "full/1",
+    ];
+    await held(connectionId, place, [...new Set([...full, ...mixed])]);
+    const askedIn = async (ids: readonly string[]) => {
+      const before = sent.length;
+      const read = await contentOf(connectionId, place, ids);
+      return {
+        read: typeof read === "string" ? read : read.contents,
+        asked: askedSince(before),
+      };
+    };
+    const whole = await askedIn(full);
+    expect({
+      ...whole,
+      read: Array.isArray(whole.read)
+        ? whole.read.map(({ id, content }) => ({ id, content }))
+        : whole.read,
+    }).toStrictEqual({
+      read: full.map((id, at) => ({
+        id,
+        content: at === 0 ? textOf("full") : pdfOf("full", at),
+      })),
+      asked: [
+        "messages/full",
+        ...Array.from({ length: 49 }, (_, at) =>
+          attachmentBelow("full", at + 1)
+        ),
+      ],
+    });
+    const rest = await askedIn(mixed);
+    expect({
+      read: Array.isArray(rest.read)
+        ? rest.read.map(({ id, content }) => [id, content])
+        : rest.read,
+      asked: rest.asked,
+    }).toStrictEqual({
+      read: [
+        ["binned", null],
+        ["binned/1", null],
+        ["binned/2", null],
+        ["refused/1", null],
+        ["refused/2", null],
+        ["other", textOf("other")],
+        ["other/1", pdfOf("other", 1)],
+        ["full/1", pdfOf("full", 1)],
+      ],
+      asked: [
+        "messages/binned",
+        "messages/refused",
+        "messages/other",
+        attachmentBelow("other", 1),
+        "messages/full",
+        attachmentBelow("full", 1),
       ],
     });
   });
