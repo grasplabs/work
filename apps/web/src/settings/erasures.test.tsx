@@ -48,7 +48,7 @@ const shown = async (kept: string): Promise<void> => {
   };
   const router = createRouter({
     routeTree: createRootRoute({
-      component: () => <RemovedActions person={bo} />,
+      component: () => <RemovedActions person={bo} staff={false} />,
     }),
     history: createMemoryHistory(),
     context: { core: { withSession: withSessionOn(session) } },
