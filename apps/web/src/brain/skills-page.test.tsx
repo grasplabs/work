@@ -91,7 +91,7 @@ const ownTexts: Record<string, string> = {
 };
 
 const asked =
-  "---\nname: close-the-month\ndescription: Close it\nextra: keep\n---\nSteps.\n<!-- hidden instruction -->\n[policy](https://example.test/target)";
+  "---\nname: close-the-month\ndescription: Close it\nextra: keep\n---\n\u00A0\u200B> We close on the 5th.\nSteps.\n<!-- hidden instruction -->\n[policy](https://example.test/target)";
 
 const request: SkillShareRequest = {
   id: "share-1",
@@ -1009,7 +1009,7 @@ describe("the skills page", () => {
     });
   });
 
-  it("shows an admin a share waiting with its exact text, what approving replaces and who asked, and approves it", async () => {
+  it("shows an admin a share waiting with its exact text, what of it may reach customers, what approving replaces and who asked, and approves it", async () => {
     const { calls } = await shown({ admin: true });
     const pill = standing("Close the month");
     await press(card("Close the month"));
@@ -1021,12 +1021,14 @@ describe("the skills page", () => {
       replaces: text.includes(
         "Approving it replaces Grasp's own skill close-the-month for everyone."
       ),
+      quotes: text.includes("the lines that start with > word for word"),
       asker: text.includes("Asked by Anna"),
       calls: changes(calls),
       gone: card("Close the month"),
     }).toStrictEqual({
       pill: "Pending",
       steps: true,
+      quotes: true,
       replaces: true,
       asker: true,
       calls: ["approve share-1"],

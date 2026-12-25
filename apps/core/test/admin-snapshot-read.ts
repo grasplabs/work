@@ -1,7 +1,9 @@
 import {
   adminSnapshotPath,
   adminSnapshotPurpose,
+  adminSnapshotSchema,
 } from "@grasp-os/shared/admin-snapshot";
+import type { AdminSoulSignals } from "@grasp-os/shared/admin-snapshot";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
@@ -67,4 +69,40 @@ export const ask = async (
 export const askAsConsole = async (coreEnv: Env = env): Promise<Response> => {
   const body = bodyAt();
   return await ask(body, { signature: await signatureOf(body), coreEnv });
+};
+
+/** How the company's Souls fare, as the admin reads it: null where core leaves it out. */
+export const soulsRead = async (): Promise<AdminSoulSignals | null> => {
+  const response = await askAsConsole();
+  return adminSnapshotSchema.parse(await response.json()).souls;
+};
+
+/** How the company's Souls fare, where core has to say so. */
+export const soulsAsConsole = async (): Promise<AdminSoulSignals> => {
+  const souls = await soulsRead();
+  if (souls === null) {
+    throw new Error("Core couldn't read how its Souls fare");
+  }
+  return souls;
+};
+
+/** What `now` counts beyond `earlier`: a test file's Souls are all one company's. */
+export const soulsSince = (
+  earlier: AdminSoulSignals,
+  now: AdminSoulSignals
+): AdminSoulSignals => {
+  const beyond = (what: "before" | "lately") => ({
+    asWritten: now[what].asWritten - earlier[what].asWritten,
+    changed: now[what].changed - earlier[what].changed,
+    unused: now[what].unused - earlier[what].unused,
+    noAnswer: now[what].noAnswer - earlier[what].noAnswer,
+    unknown: now[what].unknown - earlier[what].unknown,
+  });
+  return {
+    ...now,
+    lately: beyond("lately"),
+    before: beyond("before"),
+    waiting: now.waiting - earlier.waiting,
+    unwritten: now.unwritten - earlier.unwritten,
+  };
 };
