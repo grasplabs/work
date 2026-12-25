@@ -184,7 +184,7 @@ export class SkillsApi extends RunApi<SkillsScope> {
 /** What each scope means, as the model reads it. */
 const scopesDoc = (personal: boolean): string =>
   personal
-    ? "`grasp`: Grasp's own; `company`: the company's; `team`: one of your person's teams' (`team` is its ID); `person`: your person's own, for their chats alone."
+    ? "`grasp`: Grasp's own; `company`: the company's; `team`: one of your person's teams'; `person`: your person's own, for their chats alone."
     : "`grasp`: Grasp's own; `company`: the company's.";
 
 /** A skill's scope, as a chat at `personal` reaches them. */
@@ -234,7 +234,7 @@ const skillsCapabilities = (personal: boolean) => {
       callers: ["model", "code"],
       executionMode: "parallel",
       description:
-        "Find skills by task, meaning or tool name, best matches first. If none applies, go without. A skill is how something is done here, at one version: keep it for the whole task, and read that version.",
+        "Find skills by task, meaning or tool name, best matches first. A skill is how something is done here, at one version: keep it for the whole task.",
       parameters: obj({ task: str({ minLength: 1 }) }),
       returns: obj({
         skills: arr(
@@ -267,9 +267,10 @@ const skillsCapabilities = (personal: boolean) => {
           }
         ),
       }),
+      // The card it was asked by, whose fields are explained there.
       returns: obj({
-        scope,
-        ...team,
+        scope: str(),
+        ...(personal ? { team: opt(str()) } : {}),
         name: str(),
         version: int(),
         text: str(),
@@ -285,8 +286,7 @@ const skillsCapabilities = (personal: boolean) => {
  */
 export const skillsApi: AgentApi = {
   name: "skills",
-  summary:
-    "Find guidance for a task, including team and personal skills. A skill grants no access.",
+  summary: "Find guidance for a task, including team and personal skills.",
   instructions:
     "How things are done here: Grasp's skills, the company's, your person's teams' and your person's own. A skill is guidance for a task; it grants no access.",
   capabilities: skillsCapabilities(true),

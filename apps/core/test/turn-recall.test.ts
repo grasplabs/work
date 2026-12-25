@@ -5020,7 +5020,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       ({ body }) => JSON.stringify(body)
     );
     const [fromCode] = await codeResults(chat.stub, chat.chat.id);
-    expect(first).toContain("Passages only, never memories");
+    expect(first).toContain("This gives passages only. For memories");
     expect(returnedOf(fromCode?.text)).toMatchObject({ notFound: [question] });
     expect(afterCode).not.toContain(fact);
     expect(afterSearch).toContain(fact);

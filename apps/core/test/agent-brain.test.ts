@@ -514,7 +514,9 @@ describe("the model's search of the brain", setUpTime, () => {
       ),
       // Once in each request: the recall's, then the search's.
       told: provider.requests.map(
-        ({ body }) => JSON.stringify(body).split(brainResults).length - 1
+        ({ body }) =>
+          JSON.stringify(body).split(JSON.stringify(brainResults).slice(1, -1))
+            .length - 1
       ),
     }).toStrictEqual({
       tools: ["searchBrain", "searchBrain"],

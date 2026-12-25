@@ -287,7 +287,7 @@ const startOf = (status: Schema, extra: Record<string, Schema>) =>
 export const workflowsApi: AgentApi = {
   name: "workflows",
   summary:
-    "The workflows this chat may follow, and their runs. Offering a start starts nothing until the person presses it; starting one yourself waits for the person to confirm it in Grasp.",
+    "The workflows this chat may follow, and their runs. Starting one yourself waits for the person to confirm it in Grasp.",
   instructions: "The workflows this chat may follow, and their runs.",
   capabilities: [
     defineCapability({

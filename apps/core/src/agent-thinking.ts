@@ -47,17 +47,13 @@ const parameters = obj({
     description:
       "What you do in this step, or at the last one what you found, in one short plain sentence in the person's language.",
   }),
-  shape: oneOf(thinkingShapes, {
-    description:
-      'The shape the brain takes: "same-pain", for whether the same pain hurts more than one team; "hours", for where the hours go.',
-  }),
+  shape: oneOf(thinkingShapes),
   move: str({
-    description:
-      'Which step of the shape this is. For "same-pain": "teams", then "said", then "together". For "hours": "work", then "hours", then "most".',
+    description: 'The move of that shape, such as "teams".',
   }),
   notes: arr(str(), {
     description:
-      "What it looks at: teams by their id or name and what they said by its statement id, or workflows by their id or name.",
+      "What it looks at, each by its id or, for a team or a workflow, its name.",
   }),
 });
 

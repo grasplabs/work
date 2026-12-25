@@ -298,7 +298,7 @@ export const proposeConnectAppTool = (
     callers: ["model"],
     outputLimits: resultLimits,
     description:
-      "Looks up an app in Grasp's connector catalog (by name, product name like Gmail or Outlook, or catalog ID) and shows an inline card so the person can open and connect it directly.",
+      "When the person asks to connect an app: looks it up in Grasp's connector catalog and shows a card that opens it, so they can connect it.",
     parameters: connectAppParameters,
     execute: async ({ app }) => {
       const member = await memberOf(env, scope.personId);
