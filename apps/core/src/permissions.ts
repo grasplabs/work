@@ -349,22 +349,6 @@ export type PermissionAction =
   `permission.${"requested" | "granted" | "request_denied" | "revoked"}`;
 
 /**
- * The audit entry of a change to `permission` by `actor`, with `extra`
- * detail such as who asked for it.
- */
-export const permissionEntry = (
-  actor: AuditActor,
-  action: PermissionAction,
-  permission: Permission,
-  extra: Record<string, AuditDetailValue> = {}
-): AuditEntry => ({
-  actor,
-  action,
-  target: { type: "permission", id: permission.id },
-  detail: { ...auditDetail(permission), ...extra },
-});
-
-/**
  * The audit entry of a change to `permission` by `by`: a person, or the
  * chat's agent acting for them.
  */
@@ -373,8 +357,12 @@ export const changeEntry = (
   action: PermissionAction,
   permission: Permission,
   extra: Record<string, AuditDetailValue> = {}
-): AuditEntry =>
-  permissionEntry(by.actor ?? actorOf(by), action, permission, extra);
+): AuditEntry => ({
+  actor: by.actor ?? actorOf(by),
+  action,
+  target: { type: "permission", id: permission.id },
+  detail: { ...auditDetail(permission), ...extra },
+});
 
 /**
  * That `by` is still an active admin of the organization, as SQL: part of
@@ -779,13 +767,15 @@ const auditDetailSql = sql`json_patch(
 
 /**
  * The statements revoking, for `by`, every permission row `held` finds,
- * each audited as `permission.revoked`, from the rows the batch itself
- * finds, so none is revoked unaudited, whenever it landed.
+ * each audited as `permission.revoked` (with `why`, if given), from the
+ * rows the batch itself finds, so none is revoked unaudited, whenever it
+ * landed.
  */
-const revokedWhere = (
+export const revokedWhere = (
   db: DrizzleD1Database,
-  by: Acting,
-  held: SQL | undefined
+  by: { userId: string | null; actor: AuditActor },
+  held: SQL | undefined,
+  why?: string
 ): [BatchItem<"sqlite">, BatchItem<"sqlite">] => {
   const now = new Date();
   const eventId = eventIdSql(crypto.randomUUID());
@@ -793,14 +783,18 @@ const revokedWhere = (
     'id', ${eventId},
     'at', ${now.toISOString()},
     'source', 'core',
-    'actor', json(${JSON.stringify(by.actor ?? actorOf(by))}),
+    'actor', json(${JSON.stringify(by.actor)}),
     'action', 'permission.revoked',
     'target', json_object('type', 'permission', 'id', ${permissions.id}),
     'provenance', json('[]'),
-    'detail', json_set(
-      ${auditDetailSql},
-      '$.actions', ${joined(permissions.actions)},
-      '$.binding', CASE WHEN ${permissions.chatId} IS NULL THEN ${permissions.binding} END
+    -- json_patch leaves out a null of its second object: no chat, or no why.
+    'detail', json_patch(
+      json_set(
+        ${auditDetailSql},
+        '$.actions', ${joined(permissions.actions)},
+        '$.binding', CASE WHEN ${permissions.chatId} IS NULL THEN ${permissions.binding} END
+      ),
+      json_object('workspace', ${permissions.workspaceId}, 'chat', ${permissions.chatId}, 'why', ${why ?? null})
     )
   )`;
   return [
@@ -834,7 +828,7 @@ export const revokedWith = (
 ): [BatchItem<"sqlite">, BatchItem<"sqlite">] =>
   revokedWhere(
     db,
-    by,
+    { userId: by.userId, actor: by.actor ?? actorOf(by) },
     and(
       eq(permissions.subjectType, "trigger"),
       sql`${permissions.subjectId} IN (${triggers})`,
