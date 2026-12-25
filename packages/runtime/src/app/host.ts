@@ -9,13 +9,8 @@
 export { SchemaDefinitionError } from "../common/schema-error.ts";
 export { allowsNull, indexBase, relationOf } from "../common/schema-fields.ts";
 export type { IndexBase } from "../common/schema-fields.ts";
-export { managedFields, schemaLimits } from "../common/schema-limits.ts";
-export {
-  isDate,
-  isDateTime,
-  isPathSegment,
-  isWebUrl,
-} from "../common/value-formats.ts";
+export { managedFields } from "../common/schema-limits.ts";
+export { isDate, isDateTime, isPathSegment } from "../common/value-formats.ts";
 export type {
   AccessMode,
   RowRule,
@@ -28,7 +23,6 @@ export { descriptorVersion, valueLimits } from "../common/value-descriptor.ts";
 
 // `ctx.db` over a host's own read and write executors.
 export { databaseReader } from "./database-reader.ts";
-export { databaseWriter } from "./database-writer.ts";
 
 // An App as the host runs it: its registration as data, and its handlers.
 export { inspectApp, registerApp } from "./app.ts";
@@ -46,7 +40,6 @@ export {
   isActionBinding,
 } from "./manifest-bindings.ts";
 export { appErrorDetailsOf, appErrorProblemOf } from "../common/app-error.ts";
-export type { AppErrorProblem } from "../common/app-error.ts";
 // Whether a function still serves what a workflow bound it as.
 export { functionBreak } from "./function-change.ts";
 export { migrationPlatformMessages } from "./migration.ts";
@@ -75,7 +68,6 @@ export {
 // A descriptor's compact form, as a workflow's JSON and an App's definition
 // hold it: its one reader and writer, and its shape as a Zod schema.
 export {
-  compactDescriptor,
   CompactDescriptorError,
   compactDescriptorZod,
   descriptorFromCompact,
@@ -102,7 +94,6 @@ export type {
 } from "./connector-contracts.ts";
 export type { CatalogAction } from "./codegen-connector-catalog.ts";
 export {
-  contractFingerprint,
   contractFingerprints,
   contractsFormatVersion,
   generatedPaths,
@@ -126,7 +117,6 @@ export {
   workflowQueryNames,
 } from "./workflow-functions.ts";
 export type {
-  WorkflowFunctions,
   WorkflowMutationName,
   WorkflowQueryName,
 } from "./workflow-functions.ts";
@@ -155,7 +145,6 @@ export type { JsonSchema } from "../common/json-schema.ts";
 // `validate` checks it; with `unknownFields: "drop"`, how an answer from
 // outside is read against what it should return.
 export { validateValue } from "../common/value-interpreter.ts";
-export type { ValueCheckOptions } from "../common/value-interpreter.ts";
 
 // The session client as a host makes it: over the host's own
 // transport, one per App session, mounted for the pages it serves. App

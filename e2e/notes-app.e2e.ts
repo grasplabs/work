@@ -10,7 +10,6 @@ import { fileViewFiles, linksFiles, notesAppFiles } from "./notes-app.ts";
 import {
   apiOf,
   endSession,
-  ordinaryData,
   peopleIn,
   release,
   revokeNewestRelease,
@@ -403,12 +402,6 @@ test("a file whose page lost the App's data shows the refusal, and isn't read ag
   expect(reads).toBe(0);
 });
 
-/**
- * How long the links page's later open waits after its click (6 s),
- * with room for its check: past any activation the click left.
- */
-const laterOpenWaitMs = 9000;
-
 /** Opens the links page of `app`, its heading shown. */
 const openLinks = async (page: Page, app: string): Promise<FrameLocator> => {
   await page.goto(`/apps/${app}/full`);
@@ -419,14 +412,11 @@ const openLinks = async (page: Page, app: string): Promise<FrameLocator> => {
   return appPage;
 };
 
-test("a page opens its declared help site on a click, with no opener or referrer, and only with the person's say otherwise", async ({
+test("a page opens its declared help site only once the person confirmed it, with no opener or referrer", async ({
   pageOf,
 }) => {
   const { builder } = peopleIn("notesApp");
   const app = await notesApp(builder, undefined, linksFiles());
-  // An admin judged its data fine to go out in a link: a click opens one
-  // at once (core's page-links.ts; otherwise each link is confirmed).
-  await ordinaryData(app);
   const page = await pageOf(builder);
   // The help site, as the browser reaches it: what each visit sent.
   const visits: { url: string; referer: string | undefined }[] = [];
@@ -443,15 +433,26 @@ test("a page opens its declared help site on a click, with no opener or referrer
   const appPage = await openLinks(page, app);
   const dialog = page.getByRole("alertdialog");
 
-  // A click in the page: opened at once, in a tab of its own.
+  // The page asks, showing the whole URL; turned down, nothing opens.
+  await appPage.getByRole("button", { name: "Open help" }).click();
+  await expect(dialog).toContainText("https://help.example.com/guide");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(appPage.getByRole("status", { name: "Link" })).toHaveText(
+    "link.declined"
+  );
+
+  // Asked again (after the pause a turned-down link starts), confirmed:
+  // opened, in a tab of its own.
+  await page.waitForTimeout(5000);
+  await appPage.getByRole("button", { name: "Open help" }).click();
+  await expect(dialog).toBeVisible();
   const opening = page.context().waitForEvent("page");
-  await appPage.getByRole("button", { name: "Open help", exact: true }).click();
+  await dialog.getByRole("button", { name: "Open", exact: true }).click();
   const tab = await opening;
   await tab.waitForLoadState();
   await expect(appPage.getByRole("status", { name: "Link" })).toHaveText(
     "opened"
   );
-  await expect(dialog).toBeHidden();
   expect({
     url: tab.url(),
     opener: await tab.evaluate(() => window.opener === null),
@@ -463,34 +464,6 @@ test("a page opens its declared help site on a click, with no opener or referrer
   });
   await tab.close();
 
-  // Long after the click: the page asks, naming the origin; turned down,
-  // nothing opens. Nothing touches the page while the page waits to
-  // open: Playwright runs its checks with a user gesture, which the page
-  // would take for the person's.
-  await appPage.getByRole("button", { name: "Open help later" }).click();
-  await page.waitForTimeout(laterOpenWaitMs);
-  await expect(dialog).toBeVisible({ timeout: 15_000 });
-  await expect(dialog).toContainText("https://help.example.com");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(appPage.getByRole("status", { name: "Link" })).toHaveText(
-    "link.declined"
-  );
-
-  // Asked again (after the pause a turned-down link starts), confirmed:
-  // opened.
-  await page.waitForTimeout(5000);
-  await appPage.getByRole("button", { name: "Open help later" }).click();
-  await page.waitForTimeout(laterOpenWaitMs);
-  await expect(dialog).toBeVisible({ timeout: 15_000 });
-  const confirmed = page.context().waitForEvent("page");
-  await dialog.getByRole("button", { name: "Open", exact: true }).click();
-  const later = await confirmed;
-  await later.waitForLoadState();
-  expect(later.url()).toBe("https://help.example.com/later");
-  await expect(appPage.getByRole("status", { name: "Link" })).toHaveText(
-    "opened"
-  );
-
   // A site it didn't declare, written to pass for its own: refused.
   await appPage.getByRole("button", { name: "Open elsewhere" }).click();
   await expect(appPage.getByRole("status", { name: "Link" })).toHaveText(
@@ -498,6 +471,5 @@ test("a page opens its declared help site on a click, with no opener or referrer
   );
   expect(visits).toStrictEqual([
     { url: "https://help.example.com/guide", referer: undefined },
-    { url: "https://help.example.com/later", referer: undefined },
   ]);
 });

@@ -94,7 +94,10 @@ describe("a link's confirmation", () => {
   });
 
   it("opens for a screen reader's activate once Open is enabled", async () => {
-    const link = { origin: "https://help.example.com" };
+    const link = {
+      origin: "https://help.example.com",
+      url: "https://help.example.com/guide",
+    };
     const confirmed = await opened(link);
     await waited(pastDelayMs);
 
@@ -104,7 +107,10 @@ describe("a link's confirmation", () => {
   });
 
   it("opens nothing for a pointer's click whose press began while Open was disabled", async () => {
-    const confirmed = await opened({ origin: "https://help.example.com" });
+    const confirmed = await opened({
+      origin: "https://help.example.com",
+      url: "https://help.example.com/guide",
+    });
     // Pressed while Open was disabled, released once it was enabled: the
     // click a page could time its request for.
     await act(async () => {
