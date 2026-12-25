@@ -540,12 +540,10 @@ const Everyone = ({
   canCreate,
   you,
   sought,
-  field,
 }: Pick<Reader, "you"> & {
   open: Open<"company">;
   canCreate: boolean;
   sought: string;
-  field: ReactNode;
 }) => {
   const directory = useDirectory(open.directory);
   const { moodOf } = useWaiting();
@@ -553,7 +551,6 @@ const Everyone = ({
   const navigate = useNavigate();
   return (
     <Company
-      field={field}
       moodOf={moodOf}
       more={directory.button}
       canGet={canCreate}
@@ -650,9 +647,9 @@ const Views = ({
   return (
     <CalmPage>
       <PageHeader
-        // No empty row for them on the company's page: its tabs would stand lower.
+        // No empty row where there are none: the tabs would stand lower.
         actions={
-          company ? undefined : (
+          canCreate || (seeks && !phone) ? (
             <>
               {seeks && !phone ? (
                 <span {...stylex.props(pageStyles.search)}>{field}</span>
@@ -666,7 +663,7 @@ const Views = ({
                 </Button>
               ) : null}
             </>
-          )
+          ) : undefined
         }
         style={calmPageStyles.heading}
         title={t`Souls`}
@@ -687,15 +684,10 @@ const Views = ({
       >
         <div {...stylex.props(pageStyles.view)}>
           {/* On a phone there is no room beside the title, and few are found at a glance. */}
-          {phone && !company && seeks ? field : null}
+          {phone && seeks ? field : null}
           {open.view === "company" ? (
             <Everyone
               canCreate={canCreate}
-              field={
-                seeks ? (
-                  <span {...stylex.props(pageStyles.search)}>{field}</span>
-                ) : null
-              }
               open={open}
               sought={sought}
               you={you}

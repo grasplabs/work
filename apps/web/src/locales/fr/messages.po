@@ -4692,6 +4692,7 @@ msgid "Any value"
 msgstr "Toute valeur"
 
 #: src/activity/audit-log.tsx
+#: src/teammates/soul-page.tsx
 msgid "Anyone"
 msgstr "Tout le monde"
 
@@ -8786,10 +8787,6 @@ msgstr "Client"
 msgid "Customer questions"
 msgstr "Questions des clients"
 
-#: src/teammates/soul-page.tsx
-msgid "Customers"
-msgstr "Clients"
-
 #: src/brain/memories-page.tsx
 msgctxt "memories of a kind"
 msgid "Customers"
@@ -9741,10 +9738,6 @@ msgstr "divisé par"
 msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Agir"
-
-#: src/teammates/soul-page.tsx
-msgid "Do its job"
-msgstr "Faire son travail"
 
 #: src/chat/chat-body.tsx
 msgid "Do something for me every day"
@@ -16531,6 +16524,10 @@ msgstr "A associé un groupe de l’annuaire à une équipe"
 msgctxt "thinking effort"
 msgid "Max"
 msgstr "Maximal"
+
+#: src/teammates/soul-page.tsx
+msgid "May write to"
+msgstr "Peut écrire à"
 
 #: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
@@ -24836,6 +24833,7 @@ msgctxt "shows a hidden opportunity again for every admin, named for it"
 msgid "Show again: “{title}”"
 msgstr "Afficher à nouveau : « {title} »"
 
+#: src/chat/long-words.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
@@ -24915,6 +24913,7 @@ msgstr "Afficher la clé"
 
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
+#: src/chat/long-words.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
@@ -33884,10 +33883,6 @@ msgstr "Rédige un e-mail que quelqu’un vérifie d’abord."
 #: src/teammates/jobs.ts
 msgid "Writes quotes from your prices"
 msgstr "Rédige des devis avec vos prix"
-
-#: src/teammates/soul-page.tsx
-msgid "Writes to"
-msgstr "Écrit à"
 
 #: src/chat/thread.tsx
 msgid "Writing"

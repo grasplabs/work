@@ -108,7 +108,6 @@ export const Company = ({
   teams,
   team,
   onTeam,
-  field,
 }: {
   teammates: readonly Teammate[];
   /** They are all of them: only then are they counted, and does finding none mean there is none. */
@@ -124,8 +123,6 @@ export const Company = ({
   /** Only the Souls of this team's people are listed. */
   team: string | undefined;
   onTeam: (team: string | undefined) => void;
-  /** Where one is looked for. */
-  field: ReactNode;
 }) => {
   const { t } = useLingui();
   const words = folded(sought.trim());
@@ -235,10 +232,7 @@ export const Company = ({
     </div>
   );
   return filters.length === 0 ? (
-    <>
-      {field}
-      {parts}
-    </>
+    parts
   ) : (
     <PillTabs
       label={t`Teams`}
@@ -252,7 +246,6 @@ export const Company = ({
         },
         ...filters.map(({ name }) => ({ value: `team ${name}`, label: name })),
       ]}
-      trailing={field}
       value={chosen === undefined ? EVERY : `team ${chosen}`}
     >
       {parts}

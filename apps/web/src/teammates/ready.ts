@@ -105,12 +105,16 @@ const lookAt = (nth: number): Look => ({
 type Ready = ReadySoul & { look: Look };
 
 /** Those nobody of `mine` does the work of yet. */
-export const useReady = (mine: readonly { role: string }[]): Ready[] => {
+export const useReady = (
+  mine: readonly { name: string; role: string }[]
+): Ready[] => {
   const words = useWords();
-  const roles = new Set(mine.map(({ role }) => role));
   return readySouls
     .map((soul, nth) => ({ ...soul, ...words[soul.id], look: lookAt(nth) }))
-    .filter(({ role }) => !roles.has(role));
+    .filter(
+      ({ name, role }) =>
+        !mine.some((soul) => soul.name === name && soul.role === role)
+    );
 };
 
 /** Where the one somebody took is kept, beside one they were making themselves. */

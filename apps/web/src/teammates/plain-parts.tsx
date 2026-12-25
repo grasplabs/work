@@ -14,6 +14,7 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { look } from "./look-styles.ts";
+import { PlaybookWords } from "./playbook-words.tsx";
 
 // What a Soul's own page is made of: a row of facts, then parts that are all
 // alike, each its title at the start and a plain list beside it, or under it
@@ -131,11 +132,11 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
   },
   // Long words of somebody's own: their beginning, and all of them where they are opened.
+  own: { whiteSpace: "normal" },
   short: {
-    display: "-webkit-box",
+    maxHeight: "9rem",
     overflow: "hidden",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 6,
+    maskImage: "linear-gradient(black 60%, transparent)",
   },
   mark: { flexShrink: 0, paddingBlockStart: space["1"] },
   end: { display: "flex", alignItems: "center", flexShrink: 0 },
@@ -298,9 +299,9 @@ export const OwnWords = ({ children }: { children: string }) => {
   const long = children.length > 480 || children.split("\n").length > 6;
   return (
     <>
-      <p {...stylex.props(styles.about, long && !all && styles.short)}>
-        {children}
-      </p>
+      <div {...stylex.props(styles.own, long && !all && styles.short)}>
+        <PlaybookWords size="message">{children}</PlaybookWords>
+      </div>
       {long && !all ? (
         <button
           onClick={() => {

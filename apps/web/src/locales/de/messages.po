@@ -4692,6 +4692,7 @@ msgid "Any value"
 msgstr "Beliebiger Wert"
 
 #: src/activity/audit-log.tsx
+#: src/teammates/soul-page.tsx
 msgid "Anyone"
 msgstr "Alle"
 
@@ -8786,10 +8787,6 @@ msgstr "Kunde"
 msgid "Customer questions"
 msgstr "Kundenfragen"
 
-#: src/teammates/soul-page.tsx
-msgid "Customers"
-msgstr "Kunden"
-
 #: src/brain/memories-page.tsx
 msgctxt "memories of a kind"
 msgid "Customers"
@@ -9741,10 +9738,6 @@ msgstr "geteilt durch"
 msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Ausführen"
-
-#: src/teammates/soul-page.tsx
-msgid "Do its job"
-msgstr "Die eigene Aufgabe erledigen"
 
 #: src/chat/chat-body.tsx
 msgid "Do something for me every day"
@@ -16531,6 +16524,10 @@ msgstr "Eine Verzeichnisgruppe einem Team zugeordnet"
 msgctxt "thinking effort"
 msgid "Max"
 msgstr "Maximal"
+
+#: src/teammates/soul-page.tsx
+msgid "May write to"
+msgstr "Darf schreiben an"
 
 #: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
@@ -24836,6 +24833,7 @@ msgctxt "shows a hidden opportunity again for every admin, named for it"
 msgid "Show again: “{title}”"
 msgstr "Wieder anzeigen: „{title}“"
 
+#: src/chat/long-words.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
@@ -24915,6 +24913,7 @@ msgstr "Schlüssel anzeigen"
 
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
+#: src/chat/long-words.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
@@ -33884,10 +33883,6 @@ msgstr "Schreibt eine E-Mail, die zuerst jemand prüft."
 #: src/teammates/jobs.ts
 msgid "Writes quotes from your prices"
 msgstr "Schreibt Angebote mit deinen Preisen"
-
-#: src/teammates/soul-page.tsx
-msgid "Writes to"
-msgstr "Schreibt an"
 
 #: src/chat/thread.tsx
 msgid "Writing"

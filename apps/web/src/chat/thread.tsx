@@ -109,6 +109,7 @@ import { ConnectorProposalCard } from "./connector-proposal-card.tsx";
 import { CutOff } from "./cut-off.tsx";
 import { DocumentCard, documentsIn } from "./document-card.tsx";
 import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
+import { LongWords } from "./long-words.tsx";
 import { pendingCard } from "./make-card.tsx";
 import { useMarkdownCame } from "./markdown-came.ts";
 import { MentionText } from "./mention-pills.tsx";
@@ -1459,7 +1460,7 @@ const Question = ({
         {visible === "" ? <SentAt at={message.at} /> : null}
         {visible !== "" && talks ? (
           <TalkBubble actions={{ copyText: visible }} own>
-            {said}
+            <LongWords text={visible}>{said}</LongWords>
           </TalkBubble>
         ) : null}
         {visible === "" || talks ? null : (
