@@ -58,6 +58,7 @@ import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useFollowedChat, useOlder } from "./chat-watch.ts";
 import { boxOff, lacksModel, showsThinking } from "./composer.tsx";
+import { draftAt } from "./drafts.ts";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
@@ -83,6 +84,7 @@ import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import { BoundBadge, useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
 import { useMarkRead } from "./unread.ts";
+import { useBoxDraft } from "./use-ask.ts";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
 import { useStephenIn } from "./with-stephen.ts";
 
@@ -476,7 +478,8 @@ const quotesInto = (
   boxOff(composer.models, composer.model)
     ? undefined
     : (quote) => {
-        composer.onText(withQuote(quoteOf(composer.text).words, quote));
+        const { text } = draftAt(composer.draftKey);
+        composer.onText(withQuote(quoteOf(text).words, quote));
         // The box shows, over questions that wait too, then takes the cursor.
         asked();
         requestAnimationFrame(focusBox);
@@ -1079,17 +1082,9 @@ const ActiveFooter = ({
   scope: { bound, viewing },
 }: FooterProps & { scope: ChatScope }) => {
   const { t } = useLingui();
-  const {
-    builds,
-    chatId,
-    composer,
-    view,
-    asking,
-    ask,
-    modelsUnavailable,
-    retry,
-    box,
-  } = chat;
+  const { builds, chatId, view, asking, ask, modelsUnavailable, retry, box } =
+    chat;
+  const composer = useBoxDraft(chat.composer);
   // Only an untouched idea in this box can be replaced by another.
   const [picked, setPicked] = useState<{ box: number; text: string }>();
   const canPick =
@@ -1139,7 +1134,7 @@ const ActiveFooter = ({
       {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}
     >
       <BuildsFailure read={builds} />
-      <SoulReady soulId={chat.soulId} />
+      <SoulReady running={view.running} soulId={chat.soulId} />
       {chat.slot === newAppSlot && chatId === undefined ? (
         <AppIdeas
           loading={composer.models === undefined}
