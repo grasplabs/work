@@ -141,9 +141,9 @@ describe("what a person adds to a draft", () => {
     expect(
       addedIn(
         ["It is €1.250,00.", "Can I come at 5 pm?"],
-        "It is 1250 euros at 17:00, less 10%, see grasp.example/pay."
+        ["It is 1250 euros at 17:00, less 10%.", "10% off: grasp.example/pay."]
       )
-    ).toStrictEqual(["grasp.example/pay", "10%"]);
+    ).toStrictEqual(["10%", "grasp.example/pay"]);
   });
 });
 

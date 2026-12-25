@@ -716,13 +716,16 @@ export interface Given {
 const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 
 /** The figures, links and accounts in `after` that none of `before` has. */
-export const addedIn = (before: readonly string[], after: string): string[] => {
+export const addedIn = (
+  before: readonly string[],
+  after: readonly string[]
+): string[] => {
   const known = knownIn(before);
   return [
     ...new Set(
-      factsOf(after).flatMap((fact) =>
-        inKnown(fact, known) ? [] : [fact.shown]
-      )
+      after
+        .flatMap(factsOf)
+        .flatMap((fact) => (inKnown(fact, known) ? [] : [fact.shown]))
     ),
   ];
 };

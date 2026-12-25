@@ -2452,11 +2452,11 @@ export class Teammate extends CoreObject {
       const marked = (proof.notes ?? []).flatMap(({ why, shown }) =>
         why === "nowhere" ? [shown] : []
       );
-      const given = addedIn([...looked, ...files, ...marked], body);
+      const given = addedIn([...looked, ...files, ...marked], [body]);
       const stood = [
         ...new Set([
           ...(proof.stood ?? []),
-          ...[...looked, body].flatMap((each) => addedIn(given, each)),
+          ...addedIn(given, [...looked, body]),
         ]),
       ];
       const added =
@@ -2464,7 +2464,7 @@ export class Teammate extends CoreObject {
           ? undefined
           : addedIn(
               [body, ...looked, draft.subject, draft.task, ...files, ...stood],
-              rewritten
+              [rewritten]
             );
       const asked = [...(proof.asked ?? []), { by, text, added }];
       this.#sql.exec(

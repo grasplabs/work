@@ -633,7 +633,7 @@ const givenIn = (
   // without what only an outsider says: they may have put back an old text.
   ours: [
     ...earlier,
-    ...added.filter((each) => addedIn(toldBy(evidence, true), each).length > 0),
+    ...addedIn(toldBy(evidence, true), added),
     instruction,
     setup.role,
     playbookFilledIn(cleanTeammateText(setup.playbook)),

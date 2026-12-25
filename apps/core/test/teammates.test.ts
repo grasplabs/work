@@ -2235,7 +2235,7 @@ describe("Desk review", () => {
     });
   });
 
-  it.each(["before", "while"] as const)(
+  it.each(["before", "while", "while, before the clean-up"] as const)(
     "takes a reply made from a reviewer's own rewriting with them, erased %s it is written once more",
     async (when) => {
       const admin = await signedInApi(idp, "admin");
@@ -2252,7 +2252,7 @@ describe("Desk review", () => {
       const provider = await fakeProvider(
         answerFor("First."),
         answerFor(theirs),
-        ...(when === "while" ? [paused.reply] : []),
+        ...(when === "before" ? [] : [paused.reply]),
         answerFor("Anew.")
       );
       const { draftId } = await api.assign({
@@ -2298,10 +2298,17 @@ describe("Desk review", () => {
         try {
           await paused.reached;
           await erase();
-          await cleanupTeammates(env, new Date());
+          if (when === "while") {
+            await cleanupTeammates(env, new Date());
+          }
         } finally {
           paused.release();
         }
+      }
+      if (when === "while, before the clean-up") {
+        // What was written without them has nothing of theirs, so it stays.
+        await reviewed(api, key);
+        await cleanupTeammates(env, new Date());
       }
       const { body } = await reviewed(api, key);
       const stored = await runInDurableObject(
