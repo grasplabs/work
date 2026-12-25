@@ -28,9 +28,25 @@ const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
 /** Whom a message is from, on a line of a head. */
 const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
 
-/** Whom a message went to, in a head or as Gmail shows an open one ("to sales@acme.example"): not who wrote it. */
-const recipientLine =
-  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])(?:\s*:|\s+[^@\s,]+@[^@\s,]+(?:\s*,\s*[^@\s,]+@[^@\s,]+)*\s*$)/iu;
+/** Whom a message went to, in a head or as Gmail shows an open one ("to me, bob@other.example"): not who wrote it. */
+const recipientPrefix =
+  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])(?<sep>\s*:|\s+)(?<rest>.*)$/iu;
+const recipientEntry =
+  /^(?:[^@\s]+@[^@\s]+|[^<>@:]+<[^<>@\s]+@[^<>@\s]+>|(?:me|mij|mich|mí|moi)|\p{Lu}[^\s.,;:!?()[\]<>@]*(?:\s+\p{Lu}[^\s.,;:!?()[\]<>@]*){0,2})$/u;
+const isRecipientLine = (line: string): boolean => {
+  const match = recipientPrefix.exec(line);
+  if (match?.groups === undefined) {
+    return false;
+  }
+  if ((match.groups.sep ?? "").includes(":")) {
+    return true;
+  }
+  const rest = (match.groups.rest ?? "").trim();
+  return (
+    rest.includes("@") &&
+    rest.split(/\s*,\s*/u).every((entry) => recipientEntry.test(entry))
+  );
+};
 
 /** Where a line ends for whoever reads it: also at the breaks other programs leave, such as Word's. */
 const lineBreak = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/u;
@@ -80,7 +96,7 @@ const clockTime = /(?<![\d.,])(?:[01]?\d|2[0-3]):[0-5]\d(?![\d.,])/u;
 const isShown = (lines: readonly string[], at: number): boolean => {
   const line = lines[at] ?? "";
   const rest =
-    headLine.test(line) || recipientLine.test(line)
+    headLine.test(line) || isRecipientLine(line)
       ? undefined
       : shownLine.exec(line)?.groups?.rest?.trim();
   return (
@@ -93,7 +109,29 @@ const isShown = (lines: readonly string[], at: number): boolean => {
 const greeting =
   /^\s*(?:hi|hello|hey|dear|good (?:morning|afternoon|evening)|hallo|hoi|beste|geachte|goede(?:morgen|middag|navond)|dag|liebe[rs]?|sehr geehrte[rs]?|guten (?:tag|morgen|abend)|hola|buen[oa]s|estimad[oa]s?|querid[oa]s?|bonjour|bonsoir|salut|ch(?:er|ère)s?|madame|monsieur)(?!\p{L})/iu;
 
-/** Whether `lines` opens with a Gmail subject/label block above `isShown(lines, at)`; -1 where it doesn't. */
+/** Gmail folder/label chip shown directly below the subject line when copying an open message. */
+const gmailLabel =
+  /^(?:inbox|external|sent|important|drafts|spam|starred|all mail|postvak in|extern|verzonden|belangrijk|posteingang|gesendet|wichtig|recibidos|externo|enviados|importante|bo[îi]te de r[ée]ception|externe|messages envoy[ée]s)$/iu;
+
+/** Somebody who writes of what is theirs, or addresses a vendor formally, wrote the mail. */
+const ofTheirOwn =
+  /(?<!\p{L})(?:i|i'(?:m|ve|d|ll)|we|we'(?:re|ve|d|ll)|me|my|our|us|ik|wij|mijn|mij|ons|onze|u|uw|ich|wir|mein\p{L}*|mir|uns|unser\p{L}*|yo|nosotr[oa]s|mi|mis|nuestr\p{L}*|usted(?:es)?|je|j'|nous|moi|mon|ma|mes|notre|nos|vous|votre|vos)(?!\p{L})/iu;
+const formalGerman = /(?<!\p{L})(?:Sie|Ihr\p{L}*)(?!\p{L})/u;
+/** Customer politeness markers that should not turn a top-reply into a reviewer note, even with a comma. */
+const polite = /(?<!\p{L})(?:please|graag|bitte|por favor|merci de)(?!\p{L})/iu;
+
+const isGmailSubject = (subject: string): boolean =>
+  !greeting.test(subject) &&
+  !subject.includes("@") &&
+  !/[.!?,;:]/u.test(subject) &&
+  !ofTheirOwn.test(subject) &&
+  !formalGerman.test(subject) &&
+  !polite.test(subject) &&
+  !headLine.test(subject) &&
+  !divider.test(subject) &&
+  !isQuoted(subject);
+
+/** Whether `lines` opens with a Gmail sender or subject+label block above `isShown(lines, at)`; -1 where it doesn't. */
 const shownHeaderAt = (lines: readonly string[]): number => {
   const first = lines.findIndex((line) => line.trim() !== "");
   if (first === -1) {
@@ -102,30 +140,19 @@ const shownHeaderAt = (lines: readonly string[]): number => {
   if (isShown(lines, first)) {
     return first;
   }
+  const subject = lines[first]?.trim() ?? "";
+  const label = lines[first + 1]?.trim() ?? "";
+  if (!gmailLabel.test(label) || !isGmailSubject(subject)) {
+    return -1;
+  }
   const limit = Math.min(lines.length, first + 5);
-  for (let at = first + 1; at < limit; at += 1) {
-    if (!isShown(lines, at)) {
-      continue;
-    }
-    const above = lines
-      .slice(first, at)
-      .map((line) => line.trim())
-      .filter((line) => line !== "");
-    if (
-      above.length <= 2 &&
-      above.every(
-        (line) =>
-          !greeting.test(line) &&
-          !line.includes("@") &&
-          !/[.!?]$/u.test(line) &&
-          !headLine.test(line) &&
-          !divider.test(line) &&
-          !isQuoted(line)
-      )
-    ) {
+  for (let at = first + 2; at < limit; at += 1) {
+    if (isShown(lines, at)) {
       return at;
     }
-    break;
+    if ((lines[at] ?? "").trim() !== "") {
+      return -1;
+    }
   }
   return -1;
 };
@@ -150,13 +177,6 @@ const asksQuote =
 
 /** Most words such a line has. */
 const quoteWordsMax = 15;
-
-/** Somebody who writes of what is theirs, or addresses a vendor formally, wrote the mail. */
-const ofTheirOwn =
-  /(?<!\p{L})(?:i|i'(?:m|ve|d|ll)|we|we'(?:re|ve|d|ll)|me|my|our|us|ik|wij|mijn|mij|ons|onze|u|uw|ich|wir|mein\p{L}*|mir|uns|unser\p{L}*|yo|nosotr[oa]s|mi|mis|nuestr\p{L}*|usted(?:es)?|je|j'|nous|moi|mon|ma|mes|notre|nos|vous|votre|vos)(?!\p{L})/iu;
-const formalGerman = /(?<!\p{L})(?:Sie|Ihr\p{L}*)(?!\p{L})/u;
-/** Customer politeness markers that should not turn a top-reply into a reviewer note, even with a comma. */
-const polite = /(?<!\p{L})(?:please|graag|bitte|por favor|merci de)(?!\p{L})/iu;
 
 /** Most words a colleague says over a mail: more is a message by itself. */
 const ownWordsMax = 25;
@@ -257,12 +277,18 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
         (headLine.test(line) && hasMailHead(lines, each)) ||
         (lines[each - 1]?.trim() === "" && greeting.test(line)))
   );
-  // Gmail copies the subject over the sender: a customer's words, so only one line apart from it is a colleague's.
+  // Gmail copies the subject over the sender: a customer's words, so only one line apart from a real Gmail head is a colleague's.
   const shown = isShown(lines, start);
   const gap = lines.findIndex(
     (line, each) => each > first && line.trim() === ""
   );
-  const at = shown && gap !== -1 && gap < start ? gap + 1 : start;
+  const at =
+    shown &&
+    gap !== -1 &&
+    gap < start &&
+    shownHeaderAt(lines.slice(gap + 1)) === start - (gap + 1)
+      ? gap + 1
+      : start;
   if (
     at === -1 ||
     answered(lines, at) ||
@@ -376,7 +402,8 @@ const senderIn = (mail: string): string | undefined => {
   const lines = mail.split(/\r?\n/u);
   const from = headIn(lines).filter((line) => fromLine.test(line));
   const [line = openerIn(lines) ?? ""] = from;
-  const inBrackets = /<(?<address>[^<>]*)>\s*$/u.exec(line)?.groups?.address;
+  const inBrackets = /^[^<>]*<(?<address>[^<>]*)>\s*$/u.exec(line)?.groups
+    ?.address;
   const found = addressesOf(inBrackets ?? line);
   return from.length <= 1 && found.length === 1 ? found[0] : undefined;
 };
@@ -386,7 +413,7 @@ const withoutRecipientHeaders = (lines: readonly string[]): string => {
   const kept: string[] = [];
   let skipping = false;
   for (const line of lines) {
-    if (recipientLine.test(line)) {
+    if (isRecipientLine(line)) {
       skipping = true;
     } else if (!skipping || !/^[ \t]+\S/u.test(line)) {
       skipping = false;

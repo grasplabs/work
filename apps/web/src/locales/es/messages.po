@@ -31947,6 +31947,7 @@ msgstr "Esperar respuestas por correo"
 msgid "Wait for something to happen"
 msgstr "Esperar a que pase algo"
 
+#: src/teammates/checking.tsx
 #: src/teammates/mailing.tsx
 msgid "Wait for the answer to your last message. It may change this reply."
 msgstr "Espera la respuesta a tu último mensaje. Este borrador aún puede cambiar."

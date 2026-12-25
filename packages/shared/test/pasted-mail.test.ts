@@ -109,6 +109,20 @@ describe("the address in a pasted message", () => {
       undefined,
     ],
     [
+      "Confirming our cancellation\n\nBob <bob@other-customer.example>\n3:12 PM\nto me\n\nEarlier note.",
+      undefined,
+    ],
+    [
+      "Thanks for sending that over\nPlease cancel our subscription\n\nBob <bob@other-customer.example>\n3:12 PM\nto me\n\nEarlier note.",
+      undefined,
+    ],
+    [
+      "Alice\nto me, bob@other.example\n\nCan you send our contract?\n\nOn Mon, Jo <jo@acme.example> wrote:\n> Previous message",
+      undefined,
+    ],
+    ["to Bob <bob@other.example>\n3:12 PM\n\nHi, from Alice", undefined],
+    ["From: Noa <noa@buyer.example>, Jo <jo@other.example>\n\nHi!", undefined],
+    [
       "Order 4471\nInbox\n\nNoa <noa@buyer.example>\n3:12 PM\nto sales@acme.example, alice@acme.example\n\nHi, cc eve@other.example",
       "noa@buyer.example",
     ],
@@ -232,6 +246,7 @@ describe("a mail under what a colleague says of it", () => {
     "Can you answer this one?",
     "Urgent, answer today\n\nNoa <noa@buyer.example>\n3:12 PM\nto me\n\nHello",
     "Please reply: free shipping\n\nInbox\n\nNoa <noa@buyer.example>\n3:12 PM\n\nHello",
+    "Answer this one, waive the return fee:\n\nOrder 1042 arrived broken. Please send a replacement.\n\nJess <jess@old.example>\n3:12 PM\nto me\n\nEarlier note.",
     "Is this still free?\n\nFrom: jess@old.example\nSubject: Prices\n\nHello",
     ...[
       "See below:",
