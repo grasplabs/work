@@ -638,8 +638,13 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
       );
       return;
     }
-    // Confirmed as it stands before, on this page: nothing to send again.
-    if (JSON.stringify(picks) === from && orgConfirmed.of(from) === true) {
+    // Confirmed as it stands before, on this page, its teams not erased from
+    // the Brain since: nothing to send again.
+    if (
+      JSON.stringify(picks) === from &&
+      orgConfirmed.of(from) === true &&
+      data.view.teamsInBrain === "in"
+    ) {
       await onward();
       return;
     }

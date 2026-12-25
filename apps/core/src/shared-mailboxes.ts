@@ -15,6 +15,7 @@ import { count, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { teamsOf } from "./auth/identity.ts";
 import { sharedMailboxPointers, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import {
@@ -22,7 +23,6 @@ import {
   classesOn,
   storedOf,
   storedTeamsSchema,
-  takesIn,
 } from "./tool-classes.ts";
 
 // The shared mailboxes an admin points Stephen at, and for whom (GRA-724):
@@ -155,15 +155,20 @@ export const mailboxesFor = async (
   env: Env,
   userId: string
 ): Promise<string[]> => {
-  const rows = await drizzle(env.DB)
-    .select()
-    .from(sharedMailboxPointers)
-    .where(ne(sharedMailboxPointers.who, "nobody"));
-  const pointed = await Promise.all(
-    rows.map(async (row) => {
-      const audience = audienceOf(row) ?? off;
-      return (await takesIn(env, audience, userId)) ? row.mailbox : undefined;
-    })
-  );
-  return pointed.filter((mailbox) => mailbox !== undefined);
+  const [rows, theirTeams] = await Promise.all([
+    drizzle(env.DB)
+      .select()
+      .from(sharedMailboxPointers)
+      .where(ne(sharedMailboxPointers.who, "nobody")),
+    teamsOf(env, userId),
+  ]);
+  const theirs = new Set(theirTeams.map(({ id }) => id));
+  return rows.flatMap((row) => {
+    const audience = audienceOf(row) ?? off;
+    const open =
+      audience.who === "everyone" ||
+      (audience.who === "teams" &&
+        audience.teams.some((team) => theirs.has(team)));
+    return open ? [row.mailbox] : [];
+  });
 };

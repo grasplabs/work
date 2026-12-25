@@ -10,10 +10,10 @@
  * runner it replaces (none, for a client without one), audited in the
  * same batch. However many act at once, one claim wins and only its
  * caller goes on, so a client has one runner: the precondition of a
- * deploy's D1 migrations and router map write (src/deploy/deploy.ts). A
- * deploy releases its claim once it's done with the client; a
- * provisioning run's stays, naming the client's last run. No runner takes
- * a client from another still going.
+ * deploy's D1 migrations and router map write. A deploy releases its
+ * claim once it's done with the client; a provisioning run's stays,
+ * naming the client's last run. No runner takes a client from another
+ * still going.
  *
  * One set of rules for every runner: each is a run, and it holds the
  * client while `client_runs` names it and its run hasn't ended
@@ -192,33 +192,6 @@ export const claimRun = async (
   return won ? runId : undefined;
 };
 
-/**
- * Whether runner `runId` is client `clientId`'s current one, and, given
- * `attempt`, that attempt is the runner's latest (`takeAttempt`): what a
- * runner checks before each change it makes live.
- */
-export const holdsClient = async (
-  db: AdminDatabase,
-  clientId: string,
-  runId: string,
-  attempt?: number,
-  attemptKey?: string
-): Promise<boolean> => {
-  const [claim] = await db
-    .select({
-      runId: clientRuns.runId,
-      attempt: clientRuns.attempt,
-      attemptKey: clientRuns.attemptKey,
-    })
-    .from(clientRuns)
-    .where(eq(clientRuns.clientId, clientId));
-  return (
-    claim?.runId === runId &&
-    (attempt === undefined ||
-      (claim.attempt === attempt && claim.attemptKey === (attemptKey ?? null)))
-  );
-};
-
 /** A runner and the client it claimed. */
 export interface HeldClient {
   clientId: string;
@@ -243,6 +216,31 @@ export interface HeldClient {
    */
   step?: number;
 }
+
+/**
+ * Whether runner `held.runId` is client `held.clientId`'s current one,
+ * and, given its attempt, that attempt is the runner's latest
+ * (`takeAttempt`): what a runner checks before each change it makes live.
+ */
+export const holdsClient = async (
+  db: AdminDatabase,
+  held: HeldClient
+): Promise<boolean> => {
+  const [claim] = await db
+    .select({
+      runId: clientRuns.runId,
+      attempt: clientRuns.attempt,
+      attemptKey: clientRuns.attemptKey,
+    })
+    .from(clientRuns)
+    .where(eq(clientRuns.clientId, held.clientId));
+  return (
+    claim?.runId === held.runId &&
+    (held.attempt === undefined ||
+      (claim.attempt === held.attempt &&
+        claim.attemptKey === (held.attemptKey ?? null)))
+  );
+};
 
 /**
  * Takes client `held.clientId` for attempt `held.attempt` of step
@@ -299,27 +297,11 @@ export const stillHolds = (held: HeldClient): SQL =>
     : sql`EXISTS (SELECT 1 FROM ${clientRuns} WHERE ${clientRuns.clientId} = ${held.clientId} AND ${clientRuns.runId} = ${held.runId} AND ${clientRuns.attempt} = ${held.attempt} AND ${clientRuns.attemptKey} IS ${held.attemptKey ?? null})`;
 
 /**
- * Releases client `clientId` from runner `runId`, if it still holds it
- * (and, given `attempt`, that attempt does: `takeAttempt`), as a
- * statement to batch with what the runner records: the client then has
- * no runner, and the next claims it afresh.
+ * Releases client `held.clientId` from its runner, if that still holds it
+ * (`stillHolds`), as a statement to batch with what the runner records:
+ * the client then has no runner, and the next claims it afresh.
  */
-export const releaseRun = (
-  db: AdminDatabase,
-  clientId: string,
-  runId: string,
-  attempt?: number,
-  attemptKey?: string
-) =>
+export const releaseRun = (db: AdminDatabase, held: HeldClient) =>
   db
     .delete(clientRuns)
-    .where(
-      and(
-        eq(clientRuns.clientId, clientId),
-        eq(clientRuns.runId, runId),
-        attempt === undefined ? undefined : eq(clientRuns.attempt, attempt),
-        attempt === undefined || attemptKey === undefined
-          ? undefined
-          : eq(clientRuns.attemptKey, attemptKey)
-      )
-    );
+    .where(and(eq(clientRuns.clientId, held.clientId), stillHolds(held)));

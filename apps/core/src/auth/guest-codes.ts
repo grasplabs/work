@@ -30,12 +30,11 @@ import { guestNow } from "./membership-sql.ts";
 //   an address that is no guest's.
 // - Mail bombing, or guessing by asking again and again: at most
 //   `guestCodesPerWindow` codes go to one address in `guestCodeWindowMs`,
-//   counted and
-//   recorded in one statement in Better Auth's own `verifications` table,
-//   so the count holds across isolates and on plain workerd. Better
-//   Auth's own limiter is off (auth.ts): it counts per isolate and per
-//   client address, never per address mailed. The router limits every
-//   sign-in route per client address besides.
+//   counted and recorded in one statement in Better Auth's own
+//   `verifications` table, so the count holds across isolates and on
+//   plain workerd. Better Auth's own limiter is off (auth.ts): it counts
+//   per isolate and per client address, never per address mailed. The
+//   router limits every sign-in route per client address besides.
 // - Guessing a code: `guestCodeDigits` digits, kept hashed, for
 //   `guestCodeLifetimeS`, `guestCodeTries` tries; a new code voids the
 //   one before (Better Auth consumes the newest of an address's and drops
@@ -45,6 +44,11 @@ import { guestNow } from "./membership-sql.ts";
 //   `before` hook), and the session is made only for a guest now
 //   (`startSession`). The plugin never makes a user (`disableSignUp`,
 //   and `validateUserInfo` refuses any user not made by SSO).
+//
+// Accepted: someone who knows a guest's address can keep them out for as
+// long as they go on asking for all their codes or using up each code's
+// tries, and up to `guestCodeWindowMs` after. Nothing in a request tells
+// the guest from anyone else before they are signed in.
 
 /** Better Auth's path where a code is asked for, which core answers itself. */
 export const guestCodePath = "/email-otp/send-verification-otp";
@@ -64,8 +68,12 @@ export const guestCodeTries = 3;
  * src/mail-quota.ts), so this is what holds codes in.
  */
 export const guestCodesPerWindow = 5;
-/** How long a code sent counts towards `guestCodesPerWindow`: six hours. */
-export const guestCodeWindowMs = 6 * 60 * 60 * 1000;
+/**
+ * How long a code sent counts towards `guestCodesPerWindow`: an hour, so
+ * a guest whose codes ran out, by their own asking or someone else's, can
+ * have another within the hour once the asking stops.
+ */
+export const guestCodeWindowMs = 60 * 60 * 1000;
 
 /** The most bytes a request for a code may carry: an address, and its type. */
 const askMaxBytes = 1024;
