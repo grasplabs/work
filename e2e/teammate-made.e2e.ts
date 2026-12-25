@@ -199,8 +199,17 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await press("Undo");
   await expect(field("The reply")).toHaveValue(own);
 
-  // Written again with what should change, then not used after all.
-  await press("Redraft");
+  // Written again with what should change, then not used after all. In a low
+  // window the box below folds as it loses the focus, and the reply moves
+  // down with it: a press as long as a person's counts all the same.
+  await page.setViewportSize({ width: 390, height: 500 });
+  await box.click();
+  await expect(field("To")).toBeVisible();
+  await main
+    .getByRole("button", { name: "Redraft", exact: true })
+    .click({ delay: 100 });
+  await expect(field("What should change?")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
   await field("What should change?").fill("Shorter");
   await field("What should change?").press("Enter");
   // Taken: it may be written again before anybody could read that it is.

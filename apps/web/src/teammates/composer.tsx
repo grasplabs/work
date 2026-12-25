@@ -651,7 +651,15 @@ export const Composer = ({
           relatedTarget !== null &&
           root.current?.contains(relatedTarget) !== true
         ) {
-          setInside(false);
+          const fold = () => {
+            setInside(false);
+          };
+          // Folded under a press, it would move what is pressed away from it.
+          if (relatedTarget.matches(":active")) {
+            window.addEventListener("mouseup", fold, { once: true });
+          } else {
+            fold();
+          }
         }
       }}
       onFocus={() => {
