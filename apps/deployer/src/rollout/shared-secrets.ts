@@ -23,7 +23,7 @@
  * every secret, unread.
  *
  * Read on demand: it reads every active client's account, a few at a
- * time, each within a deadline (src/live-reads.ts).
+ * time, each within a deadline (`@grasp-os/shared/deployer/live-reads`).
  */
 import {
   defaultLiveReadLimits,

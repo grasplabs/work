@@ -7,7 +7,7 @@
  *
  * Reading what a database has applied and applying the rest aren't one
  * step, so two runs at once could apply a migration twice: a deploy
- * expects to be its client's only runner (src/deploy/deploy.ts).
+ * expects to be its client's only runner (src/runners.ts).
  */
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
 

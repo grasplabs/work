@@ -49,6 +49,7 @@ import { writeWorkflowState } from "../workflow-state.ts";
 import { AttemptHost } from "./attempt-host.ts";
 import type { AttemptCalls } from "./attempt-host.ts";
 import { writeJson } from "./bounded-json.ts";
+import { callInvalid } from "./call-receipts.ts";
 import { eventTypeKey, matchAttribute } from "./event-envelopes.ts";
 import { matchHashOf } from "./event-matches.ts";
 import type { EventMatchValue } from "./event-matches.ts";
@@ -89,7 +90,6 @@ import { makeCall } from "./resource-calls.ts";
 import type { BuiltCall, Effect } from "./resource-calls.ts";
 import {
   askDeciders,
-  callInvalid,
   candidateDecision,
   checkCandidateDecision,
   decisionRunOf,

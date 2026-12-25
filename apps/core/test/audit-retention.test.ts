@@ -232,11 +232,10 @@ describe("audit log retention", () => {
     const events = [archived, kept];
 
     const withArchive = await exportedJson(
-      await exportReader(
-        session,
-        { action: "test.retained" },
-        { archive: true }
-      )
+      await exportReader(session, {
+        action: "test.retained",
+        archive: "1",
+      })
     );
     const without = await exportedJson(
       await exportReader(session, { action: "test.retained" })
@@ -265,11 +264,10 @@ describe("audit log retention", () => {
   it("reads from the archive what it archives under an export that takes the archive in", async () => {
     const { session } = await signedInWithRole(idp, "admin");
     const event = await logged();
-    const reader = await exportReader(
-      session,
-      { action: "test.retained" },
-      { archive: true }
-    );
+    const reader = await exportReader(session, {
+      action: "test.retained",
+      archive: "1",
+    });
     const decoder = new TextDecoder();
     // The header fixes the positions the export reads: up to the head.
     const header = await reader.read();
@@ -291,11 +289,10 @@ describe("audit log retention", () => {
     await alarmAfter(receivedAt, 7 * 365 + 1);
 
     const exported = await exportedJson(
-      await exportReader(
-        session,
-        { action: "test.retained" },
-        { archive: true }
-      )
+      await exportReader(session, {
+        action: "test.retained",
+        archive: "1",
+      })
     );
     const all = await allEvents();
     const recorded = all.findLast(({ action }) => action === "audit.exported");

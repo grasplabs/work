@@ -498,8 +498,7 @@ export type BrainForgetTarget = z.infer<typeof brainForgetTargetSchema>;
 /**
  * What taking a source or statements out of the brain takes with it, as
  * it stands now (`brain.forgetPreview`): what `brain.forget` would take,
- * by id. The notes resting only on it are what the brain, built without
- * those statements, no longer has.
+ * by id.
  */
 export interface BrainForgetPreview {
   /** The source that goes, if one does; null for statements alone, or one gone already. */
@@ -567,13 +566,6 @@ export interface BrainApi {
    * staff.
    */
   answerGap: (gapId: string, answer: string) => Promise<Gap>;
-  /**
-   * The open gaps the person may answer from their inbox: every one the
-   * brain still has for the company's admins, asked of someone or
-   * not; for anyone else only those asked of them. In the order the
-   * brain added them.
-   */
-  openGaps: () => Promise<Gap[]>;
   /**
    * What taking a source or statements out of the brain takes with it,
    * nothing taken yet: for the company's admins.
