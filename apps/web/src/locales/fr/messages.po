@@ -21494,6 +21494,10 @@ msgstr "A lu les personnes de l’annuaire"
 msgid "Read the HR system for the onboarding"
 msgstr "A lu le système RH pour l’onboarding"
 
+#: src/chat/thread.tsx
+msgid "Read the last answer"
+msgstr "Dernière réponse lue"
+
 #: src/activity/audit-words.ts
 msgid "Read the onboarding kickoff"
 msgstr "A lu le lancement de l’onboarding"
@@ -21579,6 +21583,10 @@ msgstr "La lecture a échoué à répétition, vos déclencheurs n'y lancent don
 #: src/brain/skill-doc-dialog.tsx
 msgid "Reading the instructions…"
 msgstr "Lecture des instructions…"
+
+#: src/chat/thread.tsx
+msgid "Reading the last answer"
+msgstr "Lecture de la dernière réponse"
 
 #: src/connections/sync-places.tsx
 msgid "Reading the places"

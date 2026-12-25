@@ -2682,6 +2682,12 @@ export class Workspace extends CoreObject {
     return this.#routines.teammateOf(id);
   }
 
+  /** The chat `personId`'s routine that asks in `chatId` asked in the time before. */
+  chatBefore(personId: string, chatId: ChatId): ChatId | null {
+    this.#ownPersonal(personId);
+    return this.#routines.chatBefore(chatId);
+  }
+
   async switchRoutine(
     personId: string,
     id: string,

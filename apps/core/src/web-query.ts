@@ -336,16 +336,16 @@ const matchesLine = (
   return false;
 };
 
-/** Best-effort defense against copying private reads, not a proof of
- * information flow. Every successful search still permanently marks the
- * chat with web provenance. Only new terms require a read scan.
- * `typed` holds what the person actually typed (never a model-written
- * routine brief): opaque tokens and identifiers need `typed`. */
-export const queryGuard = (query: string, said: string, typed = said) => {
-  if (query.length > webQueryMaxLength) {
-    return "refuse";
-  }
-  const normalized = query.normalize("NFKC");
+/** What tells whether `text` copies what was read, beyond the words `said`:
+ * its names and, with `phrases`, two ordinary words together. `typed` holds
+ * what the person actually typed (never a model-written routine brief):
+ * opaque tokens and identifiers need `typed`. */
+export const copyGuard = (
+  text: string,
+  said: string,
+  { typed = said, phrases }: { typed?: string; phrases: boolean }
+) => {
+  const normalized = text.normalize("NFKC");
   const terms = words(normalized);
   if (!terms.length || credential.test(normalized)) {
     return "refuse";
@@ -381,6 +381,7 @@ export const queryGuard = (query: string, said: string, typed = said) => {
   for (const [index, term] of lower.entries()) {
     const next = lower[index + 1];
     if (
+      phrases &&
       next !== undefined &&
       phraseWord(term) &&
       phraseWord(next) &&
@@ -389,13 +390,21 @@ export const queryGuard = (query: string, said: string, typed = said) => {
       pairs.add(`${term} ${next}`);
     }
   }
-  return (text: string, options?: { wholeFieldIsName?: boolean }) =>
-    text
+  return (read: string, options?: { wholeFieldIsName?: boolean }) =>
+    read
       .split("\n")
       .some((line) =>
         matchesLine(line, unseen, pairs, options?.wholeFieldIsName)
       );
 };
+
+/** Best-effort defense against copying private reads, not a proof of
+ * information flow. Every successful search still permanently marks the
+ * chat with web provenance. Only new terms require a read scan. */
+export const queryGuard = (query: string, said: string, typed = said) =>
+  query.length > webQueryMaxLength
+    ? "refuse"
+    : copyGuard(query, said, { typed, phrases: true });
 
 export type QueryMatcher = (
   text: string,

@@ -21494,6 +21494,10 @@ msgstr "Leyó las personas del directorio"
 msgid "Read the HR system for the onboarding"
 msgstr "Leyó el sistema de RR. HH. para el onboarding"
 
+#: src/chat/thread.tsx
+msgid "Read the last answer"
+msgstr "Última respuesta leída"
+
 #: src/activity/audit-words.ts
 msgid "Read the onboarding kickoff"
 msgstr "Leyó el inicio del onboarding"
@@ -21579,6 +21583,10 @@ msgstr "La lectura ha fallado una y otra vez, así que tus disparadores ahí no 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Reading the instructions…"
 msgstr "Leyendo las instrucciones…"
+
+#: src/chat/thread.tsx
+msgid "Reading the last answer"
+msgstr "Leyendo la última respuesta"
 
 #: src/connections/sync-places.tsx
 msgid "Reading the places"

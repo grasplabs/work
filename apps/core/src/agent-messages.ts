@@ -35,6 +35,8 @@ export const readAloneName = "readAlone";
 /** The tools of a Soul's chat for its person's routines with it (chat-routines.ts). */
 export const listRoutinesName = "listRoutines";
 export const proposeRoutineName = "proposeRoutine";
+/** And the tool of a routine's own turn, for what it answered the time before. */
+export const answerBeforeName = "answerBefore";
 
 /** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts). */
 export const askSoulName = "askSoul";
@@ -87,6 +89,7 @@ export const dedicatedToolNames = [
   "teammateDraft",
   listRoutinesName,
   proposeRoutineName,
+  answerBeforeName,
   askSoulName,
   rememberName,
   proposeAddMcpName,

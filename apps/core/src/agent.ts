@@ -581,6 +581,7 @@ ${planSections("the real tables and connections it uses, any connection set up w
 export const routineNoteText = `<routine>
 A routine of the person's asked this at its set time. They aren't here now: they read your answer later, on their Home, between other things.
 - Do the work as it says, every step, then answer in the shape it asks for. Where it names none, give what needs them first: what it is, from whom and by when, short enough to read at a glance.
+- Of news and changes, tell what is new since the time before. Do the work first, then read your answer of then with \`answerBefore\`, and leave out what they know from it. The first time there is none: call nothing new that you can't date.
 - Nothing new is a good answer: say so in one sentence, and never fill it up.
 - What you couldn't read or reach isn't nothing: say in one line what it was, so they know what is missing.
 - Nobody answers while you work: rather than ask, take the likeliest reading and say in a few words that you did.
@@ -775,6 +776,8 @@ export interface TurnContext {
    * (chat-routines.ts).
    */
   routines?: Key["teammateId"] | "theirs";
+  /** Whether a routine asked this turn, which may read what it answered the time before (chat-routines.ts). */
+  routine?: true;
   /**
    * The person's own Souls at work a turn may ask for a part of its work
    * (chat-ask-soul.ts), by name; the one the chat is with is never among

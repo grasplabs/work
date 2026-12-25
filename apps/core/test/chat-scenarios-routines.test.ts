@@ -1875,6 +1875,106 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
     }
   });
 
+  it("reads in its own turn what it answered the time before, with what that rests on, and nothing once that may not be read", async () => {
+    const ann = await member(idp);
+    const mail = await appConnection([], mailWithSearch, {
+      owner: ann.userId,
+    });
+    const { list } = await routineOf(ann);
+    const before = toolStep("answerBefore", {});
+    const provider = await fakeProvider(
+      before,
+      codeStep(
+        `return await tools.connectionsCall({connection:"${mail.id}",action:"mail.search",input:{query:"news"}});`
+      ),
+      says("Highland raised its prices."),
+      before,
+      says("Nothing new."),
+      before,
+      says("I go by dates."),
+      says("Hello.")
+    );
+    /** What it read of the time before, on day `days` from now. */
+    const readOn = async (days: number) => {
+      const [was] = await list();
+      await own(ann).askRoutines(Date.now() + days * day);
+      const chatId = await vi.waitFor(
+        async () => {
+          const [now] = await list();
+          expect(now?.lastChatId).not.toBe(was?.lastChatId);
+          await expect(homeOf(ann)).resolves.toMatchObject([
+            { state: "done", chatId: now?.lastChatId },
+          ]);
+          return now?.lastChatId ?? "";
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const [read] = await toolResults(own(ann), chatId);
+      const { reads } = await conversation(env, {
+        workspaceId: personalWorkspaceId(ann.userId),
+        chatId: chatIdSchema.parse(chatId),
+      }).restsOn(ann.userId);
+      return { text: read?.text ?? "", reads };
+    };
+    const first = await readOn(2);
+    const second = await readOn(3);
+    await ann.api.connections.disconnect(mail.id);
+    const third = await readOn(4);
+    await startChat(ann.api.chats, "Hi there.");
+    await vi.waitFor(() => {
+      expect(provider.requests).toHaveLength(8);
+    }, slow);
+
+    expect([first, second, third].map(({ text }) => text)).toStrictEqual([
+      expect.stringContaining("this is the first time"),
+      expect.stringContaining("Highland raised its prices."),
+      expect.not.stringContaining("Highland"),
+    ]);
+    expect(second.reads).toStrictEqual(first.reads);
+    expect(first.reads).not.toHaveLength(0);
+    // Offered in a routine's turn alone.
+    expect(
+      provider.requests.map((request) =>
+        offered(request).includes("answerBefore")
+      )
+    ).toStrictEqual([...Array.from({ length: 7 }, () => true), false]);
+  });
+
+  it("has its card fold away no name or number the chat read, unless its person typed it or the card opens with it", async () => {
+    const ann = await member(idp);
+    const goal = "Each morning you get what Highland launched.";
+    const steps = (words: string) => `${goal}\n\nSteps: search for ${words}.`;
+    const tasks = [
+      steps("Highland and Zoom"),
+      steps("the invoice of Nadia"),
+      steps("customer 480012345"),
+      steps("Lakeside"),
+    ];
+    await fakeProvider(
+      codeStep(
+        'return { text: "Highland asked Nadia about Lakeside, customer 480012345." };'
+      ),
+      ...tasks.map((task) => proposes({ task })),
+      says("Done.")
+    );
+    const { asks } = await askedSoul(ann);
+    const chat = await asks("Follow our rivals and Lakeside every day.");
+    const whole: unknown[] = [];
+    let last: string | undefined;
+    for (const task of tasks) {
+      // oxlint-disable-next-line no-await-in-loop -- each card comes after the answer to the one before
+      const shown = await chat.proposal(last);
+      expect(shown.routine.task).toBe(task);
+      whole.push(shown.whole);
+      last = shown.id;
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await chat.answers(shown.id, false);
+    }
+    await chat.said("Done.");
+
+    expect(whole).toStrictEqual([undefined, true, true, undefined]);
+  });
+
   it("shows on its card all that it holds", async () => {
     const ann = await member(idp);
     await fakeProvider(
