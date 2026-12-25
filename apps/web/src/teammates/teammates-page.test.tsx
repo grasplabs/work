@@ -184,6 +184,7 @@ const boxes: Mailbox[] = ["anna@acme.test", "sales@acme.test"].map(
     ),
     provider: "google",
     from,
+    ...(n === 0 ? { signature: "Anna Berg\nAcme" } : {}),
   })
 );
 
@@ -1142,6 +1143,8 @@ describe("teammates", () => {
       expect(pageText()).toContain(
         "To jess@client.example · Outside the company"
       );
+      // What its mailbox puts under it is read before it is sent.
+      expect(pageText()).toContain(`${block}Anna Berg\nAcme`);
     });
     // There is more than one to send it from.
     expect(namesOf('[role="combobox"]')).toContain("From");
@@ -1177,6 +1180,7 @@ describe("teammates", () => {
       to: "jess@client.example",
       subject: "Your desks",
       text: `Dear Jess\n\n${block}`,
+      signature: "Anna Berg\nAcme",
     };
     expect(core.sends).toStrictEqual([sent]);
     expect({
@@ -1438,10 +1442,36 @@ describe("teammates", () => {
     core.move(
       idOf(1),
       { state: "sent" },
-      { ...theirs, state: "done", settled: { by: olga, at } }
+      {
+        ...theirs,
+        signature: "Olga of Acme",
+        state: "done",
+        settled: { by: olga, at },
+      }
     );
     await readAgain();
     await expect(shows("Olga Park, ")).resolves.toStrictEqual(both);
+    // All of the mail as it went out.
+    expect(pageText()).toContain("Hi from Olga\n\nOlga of Acme");
+  });
+
+  it("hides the mailbox signature once sending is no longer offered on an open card", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { actions: sendable, outside: true });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(canSend()).toBeTruthy();
+      expect(pageText()).toContain("Anna Berg\nAcme");
+    });
+    core.change(idOf(1), {
+      revision: 4,
+      actions: ["copyDraft", "dismissDraft"],
+    });
+    await readAgain();
+    await until(() => {
+      expect(canSend()).toBeFalsy();
+    });
+    expect(pageText()).not.toContain("Anna Berg\nAcme");
   });
 
   it("has Send anyway wait, and says why, once the reply can't go out as it stands", async () => {
@@ -2200,18 +2230,22 @@ describe("teammates", () => {
     });
     await press("New routine");
     await writeIn(inputOf("Name"), "Morning inbox");
-    await press("Try it now");
+    await press("Create and try it");
     expect({ kept: core.routines, tried }).toStrictEqual({
       kept: [],
       tried: [],
     });
 
     await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
-    await press("Try it now");
+    await press("Create and try it");
     await until(() => {
       expect(pageText()).toContain("It hasn’t started yet.");
     });
 
+    // It is made by then, so the button no longer says that it makes one.
+    await until(() => {
+      expect(buttonsNamed("Try it now")).toHaveLength(1);
+    });
     await writeIn(areaOf("What should Finn do?"), "Sum up my day.");
     await press("Try it now");
     await until(() => {
@@ -2220,6 +2254,40 @@ describe("teammates", () => {
     expect({ kept: core.routines, tried }).toMatchObject({
       kept: [{ task: "Sum up my day." }],
       tried: [{ task: "Sum up my mail." }, { task: "Sum up my day." }],
+    });
+    expect(core.routines).toHaveLength(1);
+  });
+
+  it("shows a new routine that was made though trying it failed", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ...finn,
+        rights: ["assign"],
+        management: null,
+      });
+    core.teammates.routines.run = async () =>
+      await Promise.reject(new Error("probe"));
+    await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(buttonsNamed("New routine")).toHaveLength(1);
+    });
+    await press("New routine");
+    await writeIn(inputOf("Name"), "Morning inbox");
+    await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
+    await press("Create and try it");
+
+    // Pressed again, it tries the routine that is there and makes no other.
+    await until(() => {
+      expect(buttonsNamed("Try it now")).toHaveLength(1);
+    });
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    await press("Try it now");
+    await press("Cancel");
+    await until(() => {
+      expect(pageText()).toContain("Morning inbox");
     });
     expect(core.routines).toHaveLength(1);
   });

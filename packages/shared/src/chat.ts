@@ -1613,6 +1613,8 @@ export type ChatMessage =
       /** What the person said to a routine a Soul proposed (`proposeRoutine`); none for any other. */
       routine?: RoutineAnswer;
       webSources?: WebSource[];
+      /** The queries of a web search that went out: Grasp keeps back one that names what it read. */
+      webQueries?: string[];
     };
 
 /**
