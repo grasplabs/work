@@ -496,17 +496,19 @@ export const useRoutines = (teammate: Teammate) => {
   };
 };
 
-/** The person's routines with `teammate`, and the way to another. */
+/**
+ * The person's `routines` with a Soul (`useRoutines`), and the way to another.
+ * Their dialog is drawn by whoever has them, where it stays.
+ */
 export const Routines = ({
-  teammate,
+  routines: { list, failed, action, add, look },
   canAdd = true,
 }: {
-  teammate: Teammate;
+  routines: ReturnType<typeof useRoutines>;
   /** Whether a new routine can be added for this Soul right now. */
   canAdd?: boolean;
 }) => {
   const { t } = useLingui();
-  const { list, failed, action, add, look, dialog } = useRoutines(teammate);
   if (!canAdd && list.length === 0 && failed === undefined) {
     return null;
   }
@@ -547,7 +549,6 @@ export const Routines = ({
           <Failed why={failed} />
         </div>
       )}
-      {dialog}
     </SidePanelSection>
   );
 };

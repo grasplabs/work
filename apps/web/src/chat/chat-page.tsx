@@ -1,5 +1,6 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
+import { stephen } from "@grasp-os/souls/design";
 import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -29,7 +30,7 @@ import {
 } from "./chat-body.tsx";
 import { useChatList } from "./chat-list.ts";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
-import { soulTint, useSentTo } from "./chat-soul.ts";
+import { soulTint, tintOf, useSentTo } from "./chat-soul.ts";
 import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
@@ -37,6 +38,8 @@ import type { GlobalChat } from "./global-chat.tsx";
 import { useNotSent, useQuestions } from "./pending-question.ts";
 import { chatPage, readingStyles, threadTop } from "./reading.stylex.ts";
 import { SoulBar } from "./soul-bar.tsx";
+import { StephenBar } from "./stephen-bar.tsx";
+import { useStephenIn } from "./with-stephen.ts";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
 // the bar over it (chat-bar.tsx), renamed where it stands or from the
@@ -113,6 +116,74 @@ const rests = (
   !summary.running &&
   !summary.waiting;
 
+/** The bar over a chat of Grasp's own: its title, renamed where it stands, or Stephen (`stephens`) where it was begun with him. */
+const OwnBar = ({
+  chatId,
+  chat: { sourceNames, retitle },
+  summary,
+  titled,
+  name,
+  stephens,
+}: {
+  chatId: string;
+  chat: GlobalChat;
+  summary: ChatSummary | undefined;
+  titled: ReturnType<typeof useTitleStage>;
+  name: string;
+  stephens: boolean;
+}) => {
+  const { stage } = titled;
+  const {
+    onRename: handleRename,
+    errorText,
+    maxLength,
+  } = useRenameChat(chatId, retitle);
+  // The rename where the name stands, opened by its own keys or the menu's Rename.
+  const [renaming, setRenaming] = useState(false);
+  const menu =
+    summary === undefined ? undefined : (
+      <ChatMoreMenu
+        chat={summary}
+        key={summary.id}
+        // Stephen's bar has no title to rename in.
+        onRename={
+          stephens
+            ? undefined
+            : () => {
+                // Its name still coming: the head takes its own title now,
+                // drawn before the rename opens, so the rename opens as from
+                // a press on it and its field takes the focus.
+                flushSync(() => {
+                  titled.finish();
+                });
+                setRenaming(true);
+              }
+        }
+        sourceNames={sourceNames}
+      />
+    );
+  return stephens ? (
+    <StephenBar menu={menu} />
+  ) : (
+    <ChatBar menu={menu}>
+      {stage === "named" ? (
+        <TitleEdit
+          editing={renaming}
+          errorText={errorText}
+          maxLength={maxLength}
+          onEditingChange={setRenaming}
+          onRename={handleRename}
+          value={name}
+        >
+          <span {...stylex.props(styles.titleText)}>{name}</span>
+        </TitleEdit>
+      ) : (
+        <ChatTitleComing name={name} stage={stage} />
+      )}
+    </ChatBar>
+  );
+};
+
 /** Chat `chatId`'s page; `title` as core named it when the page loaded. */
 export const ChatPage = ({
   chatId,
@@ -125,12 +196,13 @@ export const ChatPage = ({
   const navigate = useNavigate();
   const page = useRef<HTMLDivElement>(null);
   const chat = useGlobalChat();
-  const { words, sourceNames, retitle, view } = chat;
+  const { words, sourceNames, view } = chat;
   // Whether the frame's chat is this page's: anything else shows nothing.
   const ours = chat.chatId === chatId;
   // Whom it is with is known from the way here before the frame's chat is it.
   const sent = useSentTo(chatId);
   const soul = ours ? chat.soul : sent;
+  const stephens = useStephenIn(chatId) !== undefined && soul === undefined;
   // Core has none of it any more (deleted since the page loaded, here or
   // elsewhere): not found, and never selected again.
   const { gone } = useFollowedChat(chatId);
@@ -174,15 +246,7 @@ export const ChatPage = ({
   // Its names newest first: renamed since or named once a turn ended, as
   // the page loaded it, and as the person's list has it.
   const titled = useTitleStage(chatId, [summary?.title, title, listed?.title]);
-  const { stage } = titled;
   const name = soul?.name ?? titled.name ?? words.title;
-  const {
-    onRename: handleRename,
-    errorText,
-    maxLength,
-  } = useRenameChat(chatId, retitle);
-  // The rename where the name stands, opened by its own keys or the menu's Rename.
-  const [renaming, setRenaming] = useState(false);
   // What wasn't sent in it can still be taken back, into a new chat.
   if (gone === true && !unsent) {
     return <NoChat with={sent} />;
@@ -192,44 +256,20 @@ export const ChatPage = ({
       data-app-shell-self-clip=""
       data-slot="chat-page"
       ref={page}
-      {...stylex.props(styles.page, soulTint(soul))}
+      {...stylex.props(
+        styles.page,
+        stephens ? tintOf(stephen) : soulTint(soul)
+      )}
     >
       {soul === undefined ? (
-        <ChatBar
-          menu={
-            summary === undefined ? undefined : (
-              <ChatMoreMenu
-                chat={summary}
-                key={summary.id}
-                onRename={() => {
-                  // Its name still coming: the head takes its own title now,
-                  // drawn before the rename opens, so the rename opens as from
-                  // a press on it and its field takes the focus.
-                  flushSync(() => {
-                    titled.finish();
-                  });
-                  setRenaming(true);
-                }}
-                sourceNames={sourceNames}
-              />
-            )
-          }
-        >
-          {stage === "named" ? (
-            <TitleEdit
-              editing={renaming}
-              errorText={errorText}
-              maxLength={maxLength}
-              onEditingChange={setRenaming}
-              onRename={handleRename}
-              value={name}
-            >
-              <span {...stylex.props(styles.titleText)}>{name}</span>
-            </TitleEdit>
-          ) : (
-            <ChatTitleComing name={name} stage={stage} />
-          )}
-        </ChatBar>
+        <OwnBar
+          chat={chat}
+          chatId={chatId}
+          name={name}
+          stephens={stephens}
+          summary={summary}
+          titled={titled}
+        />
       ) : (
         <SoulBar
           soul={soul}

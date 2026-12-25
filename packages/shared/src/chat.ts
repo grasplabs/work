@@ -2486,7 +2486,8 @@ export interface ChatsApi {
   /**
    * Grants the chat's request `id` as it was asked for, in this chat
    * alone: only for the person's own personal connection, while it is
-   * connected and offered. Audited; the agent is told.
+   * connected and offered. Audited; the agent is told, and goes on by
+   * itself once nothing it asked for waits any more.
    */
   grantConnection: (chatId: string, id: string) => Promise<void>;
   /**

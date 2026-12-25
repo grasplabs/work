@@ -1,7 +1,15 @@
 import { focusRingText, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  font,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -84,8 +92,30 @@ const styles = stylex.create({
     borderBlockStartStyle: "solid",
     borderBlockStartColor: colors.border,
   },
+  // One that leads somewhere answers the pointer as a whole: its name's link lies over it.
+  leads: { position: "relative" },
+  ground: {
+    position: "absolute",
+    insetBlock: space["1"],
+    insetInline: `calc(-1 * ${space["3"]})`,
+    borderRadius: radius.xl,
+    backgroundColor: colors.accent,
+    opacity: { default: 0, [stylex.when.ancestor(":hover")]: 1 },
+    transitionProperty: "opacity",
+    transitionDuration: duration.ui,
+  },
+  over: { position: "relative" },
+  through: { position: "relative", pointerEvents: "none" },
+  link: {
+    position: "static",
+    color: "inherit",
+    textDecorationLine: "none",
+    // Words over the ground, and its press over the whole line.
+    "::after": { content: '""', position: "absolute", inset: 0 },
+  },
   words: { flexGrow: 1, flexBasis: 0, gap: space["1"] },
   name: {
+    zIndex: 1,
     margin: 0,
     fontSize: "1rem",
     lineHeight: "1.5rem",
@@ -148,6 +178,8 @@ export interface Line {
   name: string;
   /** Under its name, in the quiet ink. */
   about?: ReactNode;
+  /** The connector it is about: a press anywhere on it but its end leads there. */
+  leads?: string | undefined;
   /** Before its name. */
   mark?: ReactNode;
   /** At its end. */
@@ -190,23 +222,53 @@ export const Part = ({
             {...stylex.props(look.list)}
           >
             {(cut ? lines.slice(0, SHOWN) : lines).map((line) => (
-              <li key={line.id} {...stylex.props(styles.line)}>
+              <li
+                key={line.id}
+                {...stylex.props(
+                  styles.line,
+                  line.leads !== undefined && styles.leads,
+                  stylex.defaultMarker()
+                )}
+              >
+                {line.leads === undefined ? null : (
+                  <span aria-hidden="true" {...stylex.props(styles.ground)} />
+                )}
                 {line.mark === undefined ? null : (
-                  <span {...stylex.props(styles.mark)}>{line.mark}</span>
+                  <span {...stylex.props(styles.mark, styles.through)}>
+                    {line.mark}
+                  </span>
                 )}
                 <div {...stylex.props(look.stack, styles.words)}>
                   <h3 {...stylex.props(look.medium, styles.name)}>
-                    {line.name}
+                    {line.leads === undefined ? (
+                      line.name
+                    ) : (
+                      <Link
+                        params={{ integration: line.leads }}
+                        to="/connectors/$integration"
+                        {...stylex.props(styles.link, focusRingText)}
+                      >
+                        {line.name}
+                      </Link>
+                    )}
                   </h3>
                   {line.about === undefined ? null : (
-                    <div {...stylex.props(look.muted, styles.about)}>
+                    <div
+                      {...stylex.props(
+                        look.muted,
+                        styles.about,
+                        line.leads !== undefined && styles.through
+                      )}
+                    >
                       {line.about}
                     </div>
                   )}
                   {line.foot}
                 </div>
                 {line.end === undefined ? null : (
-                  <span {...stylex.props(styles.end)}>{line.end}</span>
+                  <span {...stylex.props(styles.end, styles.over)}>
+                    {line.end}
+                  </span>
                 )}
               </li>
             ))}
