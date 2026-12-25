@@ -1606,7 +1606,7 @@ A connection can have hundreds of tools, so find the ones a task needs with \`to
       name: "connectionsCall",
       callers: ["code"],
       description:
-        "Calls one of a connection's actions with its input, by the connection's name as `tools.connectionsList` gives it. What the action returned is `output`; a call that changes something waits for the person to decide it: `output` is null, `pending` names it, and your step ends there. How it went comes in a note once they decided, and you go on in the same turn. A PDF, Word or Excel file read as base64 comes as its text. You can read it here, not attach it or pass it on, though an action may list `attachments`: say so, and never write that it is attached.",
+        "Calls one of a connection's actions with its input, by the connection's name as `tools.connectionsList` gives it. What the action returned is `output`; a call that changes something waits for the person to decide it: `output` is null, `pending` names it, and your step ends there. How it went comes in a note once they decided, and you go on in the same turn. A PDF, Word or Excel file read as base64 comes as its text. You can read it here, not attach it or pass it on: say so, and never write that it is attached.",
       parameters: obj({
         connection: str({ minLength: 1, maxLength: 512 }),
         action: str({ minLength: 1, maxLength: 200 }),

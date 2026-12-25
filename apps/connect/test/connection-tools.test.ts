@@ -60,6 +60,45 @@ describe("a connection's tools, as the chat's tool search reads them", () => {
     });
   });
 
+  it("leave out where a workflow's run names its files, which no chat has", async () => {
+    const shown = await Promise.all(
+      (
+        [
+          [
+            "google",
+            "google-workspace",
+            "gmail.users.messages.send",
+            "subject",
+          ],
+          ["microsoft", "microsoft-365", "users.sendMail", "message"],
+        ] as const
+      ).map(async ([provider, server, tool, other]) => {
+        const native = await addConnection({
+          provider,
+          serverKind: "native",
+          server,
+        });
+        const searched = await toolsOf(native);
+        const [full] = await toolsOf(native, [tool]);
+        return [searched.find(({ name }) => name === tool), full].map(
+          (each) => {
+            const names = Object.keys(propertiesOf(each?.input));
+            return {
+              attachments: names.includes("attachments"),
+              other: names.includes(other),
+            };
+          }
+        );
+      })
+    );
+
+    const without = { attachments: false, other: true };
+    expect(shown).toStrictEqual([
+      [without, without],
+      [without, without],
+    ]);
+  });
+
   it("are none of a connection no manifest describes, or of one that's gone", async () => {
     // A native connection of a connector this release doesn't bundle.
     const unknown = await addConnection({
