@@ -32,6 +32,10 @@ const italianExtraLine = /^\s*[*_]{0,2}(?:a|data)[*_]{0,2}\s*:[*_]{0,2}\s*\S/iu;
 const italianExtraLabelOnly =
   /^\s*[*_]{0,2}(?:a|data)[*_]{0,2}\s*:[*_]{0,2}\s*$/iu;
 const italianRecipientLine = /^\s*[*_]{0,2}a[*_]{0,2}\s*:[*_]{0,2}/iu;
+const isBlockHeaderLine = (line: string, italian: boolean): boolean =>
+  headLine.test(line) || (italian && italianExtraLine.test(line));
+const isBlockLabelOnly = (line: string, italian: boolean): boolean =>
+  headLabelOnly.test(line) || (italian && italianExtraLabelOnly.test(line));
 
 /** A line that only divides: what stands under it is an older message. */
 const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
@@ -295,11 +299,13 @@ const headIn = (lines: readonly string[], start = 0): string[] => {
     return [];
   }
   const head: string[] = [];
+  let italian = false;
   for (let i = from; i < lines.length; i += 1) {
     const line = lines[i] ?? "";
-    if (!headLine.test(line)) {
+    if (!isBlockHeaderLine(line, italian)) {
       break;
     }
+    italian ||= italianAnchor.test(line);
     head.push(line);
   }
   return head;
@@ -457,7 +463,9 @@ const newestIn = (text: string): string => {
   const lines = linesOf(pastedIn(text).mail);
   // Its own head, or whatever introduces it, is the first thing there.
   let begun = false;
+  let italianHead = false;
   const end = lines.findIndex((line, at) => {
+    const isTopHead = !begun && isBlockHeaderLine(line, italianHead);
     const older =
       isQuoted(line) ||
       divider.test(line) ||
@@ -468,7 +476,11 @@ const newestIn = (text: string): string => {
     if (begun && older) {
       return true;
     }
-    begun ||= line.trim() !== "" && !headLine.test(line) && !older;
+    if (isTopHead) {
+      italianHead ||= italianAnchor.test(line);
+    }
+    begun ||=
+      line.trim() !== "" && !isTopHead && !headLine.test(line) && !older;
     return false;
   });
   return (end === -1 ? lines : lines.slice(0, end)).join("\n");
@@ -627,62 +639,6 @@ const isHeaderBoundary = (rawLines: readonly string[], at: number): boolean => {
   );
 };
 
-const isBlockHeaderLine = (line: string, italian: boolean): boolean =>
-  headLine.test(line) || (italian && italianExtraLine.test(line));
-
-const isBlockLabelOnly = (line: string, italian: boolean): boolean =>
-  headLabelOnly.test(line) || (italian && italianExtraLabelOnly.test(line));
-
-/** Whether a contiguous header block starting at `fromIdx` repeats any field already seen in `before`. */
-const repeatsHeaderAfter = (
-  filled: readonly Filled[],
-  fromIdx: number,
-  before: readonly string[]
-): boolean => {
-  const hadSubject = before.some((line) => subjectLine.test(line));
-  const hadReplyTo = before.some((line) => replyToLine.test(line));
-  if (!(hadSubject || hadReplyTo)) {
-    return false;
-  }
-  for (let i = fromIdx + 1; i < filled.length; i += 1) {
-    const prev = filled[i - 1];
-    const curr = filled[i];
-    if (curr === undefined || (prev !== undefined && curr.at > prev.at + 1)) {
-      break;
-    }
-    if (fromLine.test(curr.line)) {
-      break;
-    }
-    if (!(headLine.test(curr.line) || headLabelOnly.test(curr.line))) {
-      if (!/^[ \t]+\S/u.test(curr.line)) {
-        break;
-      }
-      continue;
-    }
-    if (
-      (hadSubject && subjectLine.test(curr.line)) ||
-      (hadReplyTo && replyToLine.test(curr.line))
-    ) {
-      return true;
-    }
-  }
-  return false;
-};
-
-const startsFreshHead = (
-  filled: readonly Filled[],
-  each: number,
-  lines: readonly string[],
-  sawFrom: boolean,
-  atBoundary: boolean
-): boolean =>
-  each > 0 &&
-  fromLine.test(filled[each]?.line ?? "") &&
-  (sawFrom ||
-    !atBoundary ||
-    lines.some((seen) => ccLine.test(seen)) ||
-    repeatsHeaderAfter(filled, each, lines));
-
 const labelValueOf = (
   curr: Filled,
   next: Filled | undefined,
@@ -695,6 +651,88 @@ const labelValueOf = (
   !divider.test(next.line)
     ? `${curr.line.trimEnd()} ${next.line.trim()}`
     : undefined;
+
+const nextAfterHeader = (
+  filled: readonly Filled[],
+  at: number,
+  isLabel: boolean,
+  italian: boolean
+): number => {
+  const curr = filled[at];
+  return curr !== undefined &&
+    isLabel &&
+    labelValueOf(curr, filled[at + 1], italian) !== undefined
+    ? at + 2
+    : at + 1;
+};
+
+/** Whether a contiguous header block starting at `fromIdx` repeats any field already seen in `before`. */
+const repeatsHeaderAfter = (
+  filled: readonly Filled[],
+  fromIdx: number,
+  before: readonly string[],
+  italian: boolean
+): boolean => {
+  const hadSubject = before.some((line) => subjectLine.test(line));
+  const hadReplyTo = before.some((line) => replyToLine.test(line));
+  if (!(hadSubject || hadReplyTo)) {
+    return false;
+  }
+  const fromLineText = filled[fromIdx]?.line ?? "";
+  let isItalian = italian || italianAnchor.test(fromLineText);
+  let i = nextAfterHeader(
+    filled,
+    fromIdx,
+    isBlockLabelOnly(fromLineText, isItalian),
+    isItalian
+  );
+  while (i < filled.length) {
+    const prev = filled[i - 1];
+    const curr = filled[i];
+    if (
+      curr === undefined ||
+      (prev !== undefined && curr.at > prev.at + 1) ||
+      fromLine.test(curr.line)
+    ) {
+      break;
+    }
+    const isLabel = isBlockLabelOnly(curr.line, isItalian);
+    if (!(isBlockHeaderLine(curr.line, isItalian) || isLabel)) {
+      if (!/^[ \t]+\S/u.test(curr.line)) {
+        break;
+      }
+      i += 1;
+      continue;
+    }
+    isItalian ||= italianAnchor.test(curr.line);
+    if (
+      (hadSubject && subjectLine.test(curr.line)) ||
+      (hadReplyTo && replyToLine.test(curr.line))
+    ) {
+      return true;
+    }
+    i = nextAfterHeader(filled, i, isLabel, isItalian);
+  }
+  return false;
+};
+
+const startsFreshHead = (
+  filled: readonly Filled[],
+  each: number,
+  lines: readonly string[],
+  sawFrom: boolean,
+  atBoundary: boolean,
+  italian: boolean
+): boolean =>
+  each > 0 &&
+  fromLine.test(filled[each]?.line ?? "") &&
+  (sawFrom ||
+    !atBoundary ||
+    lines.some(
+      (seen) =>
+        recipientLine.test(seen) || (italian && italianRecipientLine.test(seen))
+    ) ||
+    repeatsHeaderAfter(filled, each, lines, italian));
 
 /** The lines of one head that `filled` begins with, joining label-only lines (`From:\nNoa <...>`) and unfolding folded continuations. */
 const headBlockIn = (
@@ -713,7 +751,7 @@ const headBlockIn = (
     if (
       curr === undefined ||
       (prev !== undefined && curr.at > prev.at + 1) ||
-      startsFreshHead(filled, each, lines, sawFrom, atBoundary)
+      startsFreshHead(filled, each, lines, sawFrom, atBoundary, italian)
     ) {
       break;
     }

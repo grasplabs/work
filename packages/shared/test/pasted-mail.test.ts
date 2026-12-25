@@ -75,6 +75,10 @@ describe("the address in a pasted message", () => {
       "Hoi,\n\nKunnen we afspreken?\nData: 12 januari (mail noa@buyer.example)",
       "noa@buyer.example",
     ],
+    [
+      "Oggetto: Fattura\nData: 21 dic 2026\nDa: Noa <noa@buyer.example>\nA: Sales <sales@acme.example>\n\nCiao",
+      "noa@buyer.example",
+    ],
   ])("of %j is the one its newest part has", (text, address) => {
     expect(addressIn(text)).toBe(address);
   });
@@ -518,6 +522,18 @@ describe("another mail beside the one to answer", () => {
     [
       "a customer's under an adjacent body line ending in a copy line with no blank line",
       `${outlook(noa, sales, "Re: Reminder", "I paid.\nCc: noa@buyer.example")}\n${outlook(tom, sales, "Re: Reminder", "Can I pay later?")}`,
+    ],
+    [
+      "a customer's under a stray To line after a blank line immediately before From",
+      `${outlook(noa, sales, "Re: Reminder", "I paid.\n\nTo: noa@buyer.example")}\n${outlook(tom, sales, "Re: Reminder", "Can I pay later?")}`,
+    ],
+    [
+      "an Italian contact-form mail preceded by a stray Rispondi a line before Da and A",
+      `Da: Form <form@acme.example>\nRispondi a: ${noa}\nOggetto: Re: Messaggio\n\nRotto.\n\nRispondi a: ${noa}\nDa: Form <form@acme.example>\nA: ${sales}\nRispondi a: ${tom}\nOggetto: Re: Messaggio\n\nPagare dopo?`,
+    ],
+    [
+      "a label-only From mail preceded by a stray Reply-To line",
+      `From: Form <form@acme.example>\nReply-To: ${noa}\nSubject: Re: New message\n\nBroken.\n\nReply-To: ${noa}\nFrom:\nForm <form@acme.example>\nReply-To: ${tom}\nSubject: Re: New message\n\nPay later?`,
     ],
     [
       "two subjectless Apple Mail external contact-form mails",
