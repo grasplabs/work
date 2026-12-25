@@ -305,7 +305,7 @@ describe("web search in a personal chat", () => {
         const messages = JSON.stringify(second.messages);
         expect({
           oldFact: system.includes("Quillstone"),
-          profile: system.includes("<profile>"),
+          profile: /(?:"|\\n)<profile>\\n/u.test(system),
           earlierAnswer: messages.includes("You run the Quillstone depot."),
           replayedFact: messages.includes(statement),
         }).toStrictEqual({
