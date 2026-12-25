@@ -2163,6 +2163,51 @@ describe("teammates", () => {
     expect(buttonsNamed("Details")).toStrictEqual([]);
   });
 
+  it("asks its owner whether to always do as they corrected it, does as they say, and takes a yes back", async () => {
+    const core = fakeCore();
+    const { threads: work } = core.teammates;
+    const line = {
+      draftId: idOf(1),
+      rule: "Greet people by saying hi.",
+      replaces: "Use a formal tone.",
+    };
+    let asks = true;
+    const answers: Input<"learn">[] = [];
+    const teammates = {
+      ...core.teammates,
+      threads: async (input: Input<"threads">) => ({
+        ...((await work?.(input)) ?? { items: [], next: null }),
+        ...(asks && input.state !== "closed" && { lesson: line }),
+      }),
+      learn: async (input: Input<"learn">) => {
+        await Promise.resolve();
+        answers.push(input);
+        asks = false;
+      },
+    };
+    await open({ teammates }, at1);
+    await until(() => {
+      expect(pageText()).toContain("Should Ada always do this?");
+    });
+    const asked = pageText();
+    await press("Yes, always");
+    await until(() => {
+      expect(pageText()).toContain("Ada does this from now on.");
+    });
+    await press("Undo");
+    await until(() => {
+      expect(pageText()).toContain("Ada won’t ask this again.");
+    });
+    const answer = { teammateId, generation: 1, ...line };
+
+    expect(asked).toContain(line.rule);
+    expect(asked).toContain(`In place of: ${line.replaces}`);
+    expect(answers).toStrictEqual([
+      { ...answer, keep: true },
+      { ...answer, keep: false },
+    ]);
+  });
+
   it("reads for a page only what that page shows", async () => {
     const core = fakeCore();
     const { go } = await open(core, "?view=company");

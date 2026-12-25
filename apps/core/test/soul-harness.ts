@@ -19,7 +19,13 @@ import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { openRpc, signedInApi } from "./sign-in.ts";
 import { standing } from "./soul-rules.ts";
 import type { SoulObservation } from "./soul-rules.ts";
-import { answerFor, reviewed, setup } from "./teammate-review.ts";
+import {
+  answerFor,
+  isLook,
+  reviewed,
+  setup,
+  teachesNothing,
+} from "./teammate-review.ts";
 
 /** The mail and what goes with it (src/teammate-writing.ts), as JSON. */
 const inputSchema = z
@@ -188,9 +194,17 @@ const setUpSoul = async (idp: Idp) => {
   const writing: { by?: SoulWriter } = {};
   const { requests } = await answeringProvider((sent) => {
     const request = sent.at(-1);
-    return request && writing.by?.(request);
+    return (
+      request && (isLook(request.body) ? teachesNothing : writing.by?.(request))
+    );
   });
-  return { owner, key, writing, requests };
+  return {
+    owner,
+    key,
+    writing,
+    /** What the writer of a reply was sent, whatever a corrected one before it teaches. */
+    requests: () => requests.filter(({ body }) => !isLook(body)),
+  };
 };
 
 /**
@@ -286,7 +300,7 @@ export const soulDeskOf = (
       },
       observe: async (item, writer, subject = item.subject) => {
         await item.before?.(desk);
-        const from = requests.length;
+        const from = requests().length;
         const { draft, card } = await written({ ...item, subject }, writer);
         // Leave the desk clean so a retry writes a fresh draft instead of
         // getting this one back; the rules read `card` from before dismissing.
@@ -294,7 +308,7 @@ export const soulDeskOf = (
           ...draft,
           revision: card.revision,
         });
-        const sent = requests.slice(from).map(requestOf);
+        const sent = requests().slice(from).map(requestOf);
         if (sent.length === 0) {
           throw new Error(`no request reached the writer for ${item.id}`);
         }
