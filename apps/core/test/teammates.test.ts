@@ -4064,6 +4064,78 @@ describe("Desk review", () => {
     });
   });
 
+  it("says what something costs where no number is asked for: by the list's row, or in the company's own words where no list has it", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      starter: "quotes",
+      playbook: "A seat is 9 euros per user per month. We pay 340 for desks.",
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const chair: [string, string] = ["Office chair", "5.25"];
+    const body = "A seat is 9 euros per user per month.";
+    await fakeProvider(
+      answerFor("Happy to help.", "en", {
+        lines: [
+          {
+            ...lineFor("office chairs", 1, chair),
+            written: null,
+            quantity: null,
+          },
+        ],
+      }),
+      answerFor(body),
+      answerFor("Happy to help.", "en", {
+        lines: [
+          lineFor("3 office chairs", 3, ["Office chair for Example", "5.25"]),
+        ],
+      }),
+      // The price of a listed product only ever comes from its row.
+      answerFor("They are 9 euros."),
+      answerFor("They are 9 euros.")
+    );
+    const files = [attachment("Office chair,EUR,5.25")];
+    const written = async (task: string, sent: typeof files) => {
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        key: crypto.randomUUID(),
+        task,
+        files: sent,
+      });
+      return await reviewed(api, { ...key, draftId: draftId ?? "" });
+    };
+    const listed = await written("What do your office chairs cost?", files);
+    const own = await written("What does it cost?", []);
+    const theirs = await written("3 office chairs, at what Example pays.", [
+      attachment("Office chair for Example,EUR,5.25"),
+    ]);
+    const wrong = await written("How much are office chairs?", files);
+    expect(listed).toMatchObject({
+      failure: null,
+      block: "Office chair: €5.25 each",
+      lines: [{ asked: "office chairs", item: "Office chair", quantity: null }],
+      unmatched: [],
+    });
+    expect(own).toMatchObject({
+      body,
+      failure: null,
+      block: "",
+      // Whose price it is, only the reviewer can tell.
+      notes: [{ why: "price", shown: "9 euros" }],
+      unmatched: [],
+    });
+    // Nor whether whoever names a customer is that customer.
+    expect(theirs).toMatchObject({
+      failure: null,
+      block: "Office chair for Example × 3 × €5.25 = €15.75\nTotal €15.75",
+      notes: [{ why: "customer", shown: "Example" }],
+    });
+    expect(wrong).toMatchObject({ body: null, failure: "writing" });
+  });
+
   it("returns one private receipt while writing and serializes decisions across reviewers", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");
