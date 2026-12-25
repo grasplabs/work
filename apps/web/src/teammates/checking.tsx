@@ -828,17 +828,18 @@ const Whom = ({
 }: {
   card: DraftCard;
   doing: Doing;
-  /** The person's own mailboxes: a mail from one is no customer's. */
+  /** The person's own mailboxes, none until they are read: whose mail is no customer's is told by them, so no sender is offered before. */
   ours: readonly Mailbox[];
 }) => {
   const both = card.to === null ? twoAddressesIn(card.task) : [];
   const [from, replyTo] = both;
-  const under = card.to === null ? mayAnswer(card.task) : undefined;
   const offered =
-    under === undefined ||
-    ours.some((mailbox) => mailbox.from.toLowerCase() === under.to)
-      ? undefined
-      : under;
+    card.to === null && ours.length > 0
+      ? mayAnswer(
+          card.task,
+          ours.map((mailbox) => mailbox.from)
+        )
+      : undefined;
   const addresses = offered === undefined ? both : [offered.to];
   /** What stands over that mail: a customer's "Can you match this offer?" over a rival's, and only the person knows whose words they are. */
   const over = subjectFrom(card.task);

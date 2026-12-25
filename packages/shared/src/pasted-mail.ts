@@ -1292,14 +1292,19 @@ export const subjectFrom = (text: string): string => {
 /**
  * Whom the reply may be for, and what it is then about, where words that may
  * be anyone's stand over a mail (`underWordsIn`): for the person to press,
- * both at once, so that no subject of one goes to another. Never chosen.
+ * both at once, so that no subject of one goes to another. Never chosen, and
+ * never one of the company's own as `ours` shows them (`ownReachOf`): a
+ * customer's "Yes please" may stand over what a colleague wrote before.
  */
 export const mayAnswer = (
-  text: string
+  text: string,
+  ours: readonly string[]
 ): { to: string; subject: string } | undefined => {
   const under = underWordsIn(text);
   const to = under === undefined ? undefined : senderIn(newestIn(under));
-  return under === undefined || to === undefined
+  return under === undefined ||
+    to === undefined ||
+    ownReachOf(ours).isInternalAddress(to)
     ? undefined
     : { to, subject: subjectFrom(under) };
 };

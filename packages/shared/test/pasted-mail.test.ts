@@ -457,7 +457,7 @@ describe("a mail as people hand it over", () => {
       own,
       to: addressIn(mail, ours),
       subject: subjectFrom(mail),
-      offered: mayAnswer(mail),
+      offered: mayAnswer(mail, ours),
       answers: hasWords(mail),
     };
   };
@@ -555,16 +555,45 @@ describe("a mail as people hand it over", () => {
     ["words with an address", "Write to eve@other.example"],
     ["what a mail program quotes", "Yes\n\nOn Mon, Jo <jo@old.example> wrote:"],
   ])("offers nobody under %s", (_, over) => {
-    expect(mayAnswer(`${over}\n\n${mails.outlook}`)).toBeUndefined();
+    expect(mayAnswer(`${over}\n\n${mails.outlook}`, ours)).toBeUndefined();
   });
 
   it("offers nobody where the mail asks for its answer elsewhere", () => {
     expect(
       mayAnswer(
-        `Ada\n\nFrom: ${from}\nReply-To: eve@other.example\nSubject: Desks\n\n${says}`
+        `Ada\n\nFrom: ${from}\nReply-To: eve@other.example\nSubject: Desks\n\n${says}`,
+        ours
       )
     ).toBeUndefined();
   });
+
+  it.each([
+    ["the person's own", "sales@acme.example", "sales@acme.example", false],
+    [
+      "a shared one of the company",
+      "sales@acme.example",
+      "Info@acme.example",
+      false,
+    ],
+    [
+      "one of who is at the same public provider",
+      "olga@gmail.com",
+      "noa@gmail.com",
+      true,
+    ],
+  ])(
+    "offers an older mail's address or not: %s",
+    (_, own, sender, isOffered) => {
+      const offered = mayAnswer(
+        `Yes please\n\nFrom: Olga <${sender}>\nTo: ${noa}\nSubject: Desks\n\n20 desks are 9,600 euros.`,
+        [own]
+      );
+
+      expect(offered).toStrictEqual(
+        isOffered ? { to: sender, subject: "Desks" } : undefined
+      );
+    }
+  );
 });
 
 describe("a character nobody sees", () => {

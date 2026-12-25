@@ -657,6 +657,7 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
   it.each([
     ["offers", "noa@buyer.example", true],
     ["offers no mailbox of the person's own as", "olga@acme.test", false],
+    ["offers no shared address of the company as", "info@acme.test", false],
   ])(
     "%s the sender of a mail under words that may be anyone's",
     async (_, sender, isOffered) => {
