@@ -138,21 +138,27 @@ export const OnItsWay = ({
   const { to: whom } = request;
   return (
     <div {...stylex.props(look.stack, styles.work)}>
-      <Asked at={at} text={request.task} who={t`You asked`} />
-      <article aria-label={t`Reply to ${whom}`} {...stylex.props(surface.tray)}>
-        <div {...stylex.props(surface.block, surface.raised)}>
-          <Head contact={request.to} end={null} subject={request.subject} />
-          {status === "failed" ? (
-            <NotSent
-              onOpen={onOpen}
-              sending={sending}
-              teammate={teammate}
-              threads={threads}
-            />
-          ) : (
-            (children ?? <Writing writer={writer} />)
-          )}
-        </div>
+      <Asked at={at} own text={request.task} who={t`You asked`} />
+      <article
+        aria-label={t`Reply to ${whom}`}
+        {...stylex.props(surface.block, surface.raised)}
+      >
+        <Head
+          contact={request.to}
+          end={null}
+          soul={writer.look}
+          subject={request.subject}
+        />
+        {status === "failed" ? (
+          <NotSent
+            onOpen={onOpen}
+            sending={sending}
+            teammate={teammate}
+            threads={threads}
+          />
+        ) : (
+          (children ?? <Writing writer={writer} />)
+        )}
       </article>
     </div>
   );

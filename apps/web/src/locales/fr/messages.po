@@ -1503,6 +1503,10 @@ msgstr "{name} n’est pas arrivé à temps"
 msgid "{name} didn’t run"
 msgstr "{name} n’a pas été exécutée"
 
+#: src/teammates/lesson.tsx
+msgid "{name} does this from now on."
+msgstr "{name} fera ainsi désormais."
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "{name} doesn't contain {against}"
 msgstr "{name} ne contient pas {against}"
@@ -1747,6 +1751,10 @@ msgstr "{name} était en pause à ce moment-là."
 #: src/home/home-item-text.ts
 msgid "{name} was switched off"
 msgstr "{name} a été désactivée"
+
+#: src/teammates/lesson.tsx
+msgid "{name} won’t ask this again."
+msgstr "{name} ne le demandera plus."
 
 #: src/teammates/draft-body.tsx
 msgid "{name} writes this as soon as that is resolved."
@@ -14166,6 +14174,7 @@ msgid "In one chat only, for {requester}"
 msgstr "Dans une seule conversation, pour {requester}"
 
 #: src/chat/saved-memory.tsx
+#: src/teammates/lesson.tsx
 msgid "In place of: {replaced}"
 msgstr "À la place de : {replaced}"
 
@@ -17406,6 +17415,7 @@ msgstr "Connectons maintenant les outils où votre équipe stocke ses fichiers e
 #: src/chat/approval-parts.tsx
 #: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
+#: src/teammates/lesson.tsx
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
@@ -19168,6 +19178,7 @@ msgid "One mail folder"
 msgstr "Un dossier de messagerie"
 
 #: src/interview/route.tsx
+#: src/teammates/creator.tsx
 msgid "One moment"
 msgstr "Un instant"
 
@@ -24715,6 +24726,10 @@ msgstr "Raccourcir des liens et suivre les clics"
 #: src/home/home-rewrite-strip.tsx
 msgid "Shorter"
 msgstr "Plus court"
+
+#: src/teammates/lesson.tsx
+msgid "Should {name} always do this?"
+msgstr "Faut-il que {name} fasse toujours ainsi ?"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
@@ -30982,6 +30997,7 @@ msgstr "Votre accord initial vous permet aussi de supprimer uniquement l’audio
 #: src/settings/workspace-name.tsx
 #: src/teammates/draft-body.tsx
 #: src/teammates/going.tsx
+#: src/teammates/lesson.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Undo"
 msgstr "Annuler"
@@ -33881,6 +33897,10 @@ msgstr "Oui ou non, selon une règle"
 msgctxt "what a workflow input takes"
 msgid "Yes or no, optional"
 msgstr "Oui ou non, facultatif"
+
+#: src/teammates/lesson.tsx
+msgid "Yes, always"
+msgstr "Oui, toujours"
 
 #: src/interview/words.ts
 msgid "Yes, that’s correct."

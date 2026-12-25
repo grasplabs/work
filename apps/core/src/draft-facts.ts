@@ -450,6 +450,8 @@ export interface Given {
   app?: readonly string[];
   /** What the reply is written around, such as the day and its reader: it may name that, which is no price and proves nothing it says was done. */
   around?: readonly string[];
+  /** When true, do not allow sums/multiples of given prices (`addsUp`). */
+  exact?: boolean;
 }
 
 /** What the facts of these kinds come to, each value once. */
@@ -475,7 +477,15 @@ const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 /** What in `draft` its writer wasn't given by the company, each once, as it stands there. */
 export const unfoundedIn = (
   draft: string,
-  { ours, mail, files = [], outside, app = [], around = [] }: Given
+  {
+    ours,
+    mail,
+    files = [],
+    outside,
+    app = [],
+    around = [],
+    exact = false,
+  }: Given
 ): Note[] => {
   const facts = factsOf(draft);
   const company = knownIn(ours);
@@ -508,7 +518,10 @@ export const unfoundedIn = (
       isOwn(fact) ||
       // The day of the month is no price.
       (kind !== "money" && inKnown(fact, nameable)) ||
-      (kind === "money" && value !== undefined && addsUp(value, parts))
+      (!exact &&
+        kind === "money" &&
+        value !== undefined &&
+        addsUp(value, parts))
     ) {
       return null;
     }
