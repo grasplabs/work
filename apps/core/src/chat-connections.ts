@@ -107,7 +107,8 @@ import {
 //   never both go live (`noBindingClash`), whichever is granted later.
 // - Asking without end: at most a few requests wait in a chat, and one
 //   turned down there can't be asked for again, whatever is asked beside
-//   it (`turnedDown`), both in the insert itself.
+//   it, nor any part of it by a turn nobody is there for (`turnedDown`),
+//   both in the insert itself.
 // - An Allow that does more than allow: once the last request is decided,
 //   the agent goes on by itself, in one turn (`goOnOnceDecided`), started
 //   only by the chat's own person and as one nobody is there for. The turn
@@ -282,10 +283,22 @@ export const callableConnections = async (
   }));
 };
 
-/** The requests of `chat` turned down that hold any of `actions` (JSON) on connection `objectId`. */
-const turnedDown = (chat: ChatRef, objectId: string, actions: string): SQL =>
-  sql`${ofChat(permissions, chat)} AND ${permissions.status} = 'revoked' AND ${permissions.objectId} = ${objectId}
-    AND EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value IN (SELECT value FROM json_each(${actions})))`;
+/**
+ * The requests of `chat` turned down that stand in the way of `actions`
+ * (JSON) on connection `objectId`: in a turn its person asked, one whose
+ * every action is among them, so less than they turned down may be asked
+ * for; in one nobody is there for (`unattended`), one with any of them.
+ */
+const turnedDown = (
+  chat: ChatRef & Pick<AgentScope, "unattended">,
+  objectId: string,
+  actions: string
+): SQL => {
+  const asked = sql`(SELECT value FROM json_each(${actions}))`;
+  const each = sql`SELECT 1 FROM json_each(${permissions.actions}) WHERE value`;
+  return sql`${ofChat(permissions, chat)} AND ${permissions.status} = 'revoked' AND ${permissions.objectId} = ${objectId}
+    AND ${chat.unattended === true ? sql`EXISTS (${each} IN ${asked})` : sql`NOT EXISTS (${each} NOT IN ${asked})`}`;
+};
 
 /** Why a request wasn't stored, read once the insert took nothing. */
 const whyNotStored = async (
@@ -297,7 +310,7 @@ const whyNotStored = async (
     actions,
     binding,
   }: {
-    chat: ChatRef;
+    chat: ChatRef & Pick<AgentScope, "unattended">;
     agentId: string;
     objectId: string;
     actions: string;
