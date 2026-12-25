@@ -60,6 +60,7 @@ import {
 } from "../audit-outbox.ts";
 import { providerIds, signInConfig } from "../auth/config.ts";
 import { mayAct, memberMayAct } from "../auth/membership-sql.ts";
+import { connectionAccessOf } from "../connection-owners.ts";
 import {
   accounts,
   brainSyncDisconnects,
@@ -1576,7 +1577,9 @@ const bringBack = async (
 /**
  * Erases every item of the listing that just ended (`source.listing`)
  * that it didn't name: a relist names no "gone" for what went away while
- * the cursor was lost. A page of rows at a time, until none is left.
+ * the cursor was lost. A page of rows at a time, until none is left, in
+ * no order: ordered by item, SQLite reads the feed's every place in that
+ * order instead of this one's rows (`brain_sync_items_place_idx`).
  */
 const sweep = async (applying: Applying): Promise<void> => {
   const { db, budget, source } = applying;
@@ -1595,7 +1598,6 @@ const sweep = async (applying: Applying): Promise<void> => {
           lt(brainSyncItems.listing, source.listing)
         )
       )
-      .orderBy(asc(brainSyncItems.itemId))
       .limit(erasedPerPage);
     if (left.length === 0) {
       return;
@@ -1925,28 +1927,29 @@ const mergedAtConnect = (
 };
 
 /**
- * How long staff's read waits for connect's answer: well inside the time
- * the admin gives the whole read (its `healthTimeoutMs`, 5 s), so a slow
- * connect leaves the rest of Brain health to show.
+ * How long staff's read and a person's Home wait for connect's answer: well
+ * inside the time the admin gives the whole read (its `healthTimeoutMs`,
+ * 5 s), so a slow connect leaves the rest of Brain health to show.
  */
 export const connectStatesWithinMs = 3000;
 
 /**
- * Where every source of the Brain's stands at connect, in one call; none
- * when connect can't be reached or doesn't answer within
- * {@link connectStatesWithinMs}, which is logged: the places it reads are
- * then said to be unread, never fine.
+ * Where every source of the Brain's stands at connect, or those of
+ * `connections` alone, in one call; none when connect can't be reached or
+ * doesn't answer within {@link connectStatesWithinMs}, which is logged.
+ * Staff's view then says the places it reads are unread, never fine.
  */
-const statesAtConnect = async (
-  env: Pick<Env, "CONNECT">
+export const statesAtConnect = async (
+  env: Pick<Env, "CONNECT">,
+  connections?: readonly string[]
 ): Promise<BrainSyncState[] | undefined> => {
   try {
     return await withinTime(
-      async () => await env.CONNECT.brainSyncStates(),
+      async () => await env.CONNECT.brainSyncStates(connections),
       connectStatesWithinMs
     );
   } catch (error) {
-    log.warn("brain.sync.staff_connect_unread", errorFields(error));
+    log.warn("brain.sync.connect_unread", errorFields(error));
     return undefined;
   }
 };
@@ -2368,9 +2371,10 @@ const takeDroppedPlace = async (
 
 /**
  * `completeDroppedPlaces` for one dropped source, which this run took
- * (`write`): each page of its rows begins with its lease renewed, so an
- * erase whose place was listed again, or which another run took over,
- * stops there, and every statement after is fenced by the same token.
+ * (`write`): each page of its rows, in no order, as in `sweep`, begins
+ * with its lease renewed, so an erase whose place was listed again, or
+ * which another run took over, stops there, and every statement after is
+ * fenced by the same token.
  */
 const eraseDroppedPlace = async (
   env: Env,
@@ -2398,7 +2402,6 @@ const eraseDroppedPlace = async (
       .select()
       .from(brainSyncItems)
       .where(itemsOfPlace(source))
-      .orderBy(asc(brainSyncItems.itemId))
       .limit(erasedPerPage);
     if (rows.length === 0) {
       break;
@@ -2873,7 +2876,7 @@ const completeSyncErasures = async (
 // part. The ways it can go wrong, and what stops each:
 //
 // - A page applied for the wrong person: whose a place is comes from the
-//   connection, as connect says (`connectionOwners`), when its row is
+//   connection, as connect says (`connectionAccess`), when its row is
 //   added (`addBrainSource`), never from the page or an address its items
 //   name; a page whose owner isn't the connection's is rejected, and so is
 //   one whose parts disagree (`pagesOf`). Every page after must name the
@@ -3209,7 +3212,7 @@ const placeNamed = (page: BrainPage): SQL =>
 
 /**
  * Adds the row of `page`'s source, never due (connect reads it), as whose
- * connect says its connection is (`connectionOwners`), never as the page
+ * connect says its connection is (`connectionAccess`), never as the page
  * says: refused where the page names another owner than the connection's,
  * or one on a shared connection. On a shared connection, only at a place
  * (a page of the whole connection is refused), where that place is among
@@ -3234,7 +3237,7 @@ const addBrainSource = async (
   personal: ReadonlyMap<string, PersonalConnection>
 ): Promise<"added" | "refused"> => {
   spend(budget, 1);
-  const [owner] = await env.CONNECT.connectionOwners([page.connectionId]);
+  const [owner] = await connectionAccessOf(env, [page.connectionId]);
   if (owner === undefined) {
     return "added";
   }
@@ -4126,6 +4129,11 @@ const homeDeltaSyncTypes: readonly string[] = Object.entries(
   brainSyncsTaken
 ).flatMap(([type, { kind }]) =>
   kind === "mail" || kind === "event" ? [type] : []
+);
+
+/** The feeds of those syncs. */
+export const homeFeeds: readonly string[] = homeDeltaSyncTypes.flatMap(
+  (type) => feedOfType(type) ?? []
 );
 
 /** Tight bounds for an on-demand Home delta sync (`syncPersonalHomeDelta`). */

@@ -118,7 +118,7 @@ export const withEarlyEnds = (
   const was = documentOf(before);
   const renamed = renamedFrom(document, was);
   const resultOf = (end: Readonly<JsonRecord>): unknown => {
-    const data = stepDataAt(source, String(end.id), false, called);
+    const data = stepDataAt(document, String(end.id), false, called);
     const { result } = end;
     if (fields === undefined) {
       // One value for one value: what it was given of details fits no more.

@@ -148,7 +148,7 @@ export const useFile = <Reference extends FilesReference>(
   const internals = clientInternals(client);
   // What the view is of: the resource and the file, read by this client.
   // The resource as first given under its alias: an equal one made anew
-  // each render (\`{ ...resources.photos }\`) never reads the file again.
+  // each render (`{ ...resources.photos }`) never reads the file again.
   const [reading, setReading] = useState(resource);
   if (reading.alias !== resource.alias) {
     setReading(resource);

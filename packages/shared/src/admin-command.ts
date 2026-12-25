@@ -274,5 +274,5 @@ export const graspAiErrors = defineErrorFamily({
   "grasp_ai.hold_not_releasable":
     "Nothing was released. Only a reservation from this month, over an hour old and with no recorded usage, can be released. Check its ID.",
   "grasp_ai.hold_not_settleable":
-    "Nothing was settled. Only a reservation from this month, over an hour old, with estimated usage and this provider request ID can be settled, at counts that cost no more than it holds. Check both IDs and the counts.",
+    "Nothing was settled. Only a reservation from this month, over an hour old, with estimated usage and this provider request ID can be settled, at counts that cost no more than was reserved for it. Check both IDs and the counts.",
 });

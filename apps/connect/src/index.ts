@@ -12,6 +12,7 @@ import {
 } from "@grasp-os/shared/capability";
 import type {
   CapabilityClaims,
+  WebOpenRequest,
   WebSearchRequest,
 } from "@grasp-os/shared/capability";
 import type { ChannelSigningKeys } from "@grasp-os/shared/channel-keys";
@@ -268,7 +269,7 @@ import {
   withdrawStartedReads,
 } from "./tool-choices.ts";
 import { webIcon } from "./web-search/icon.ts";
-import { searchWeb, webSearchPolicy } from "./web-search/index.ts";
+import { openWebPage, searchWeb, webSearchPolicy } from "./web-search/index.ts";
 import { webhookPost } from "./webhooks.ts";
 
 // The egress handler of native connectors' isolates (src/connectors.ts).
@@ -381,18 +382,26 @@ const unknownOutcome = (details?: ErrorPayload["details"]): Error =>
 const codeOf = (error: unknown): string | undefined =>
   connectErrors.codeOf(error) ?? capabilityErrors.codeOf(error);
 
+export { Clock } from "./clock.ts";
+export { SyncIndex } from "./sync-index.ts";
+
 /**
  * The connector layer. Every external call from agents, Apps and the
  * knowledge indexer passes through here: scoped, approved, logged.
  *
  * Only core reaches it, over its service binding; it has no route and no
- * public address. Even so it trusts no call on its own: each one carries a
- * capability core made for exactly that call, and connect checks it first.
- * Every call goes into the audit log, refused ones too.
+ * public address. Even so a call of a connector's tool (reading how a held
+ * one ended and resolving one of unknown outcome too), a model or a web
+ * search isn't trusted for that: it carries a capability or grant core
+ * signed for exactly that, checked first; a web source's icon is served
+ * only by an address core signed. The rest (connecting,
+ * disconnecting, keys, admins' settings, and what core itself reads or
+ * sends: the directory, HR, documents, syncs, chat platforms, webhooks)
+ * takes core's word that it may, for who asks where someone does, and for
+ * their role where connect checks it; who may change the organization's AI keys
+ * is core's check alone. Every tool call goes into the audit log, a refused
+ * one too.
  */
-export { Clock } from "./clock.ts";
-export { SyncIndex } from "./sync-index.ts";
-
 export default class Connect
   extends WorkerEntrypoint<Env>
   implements ConnectApi
@@ -487,8 +496,8 @@ export default class Connect
     return await syncBrainDelta(this.env, request);
   }
 
-  async brainSyncStates(): Promise<BrainSyncState[]> {
-    return await brainSyncStates(this.env);
+  async brainSyncStates(connections?: unknown): Promise<BrainSyncState[]> {
+    return await brainSyncStates(this.env, connections);
   }
 
   async takeBrainPages(): Promise<OutboxedConnectorEvent[]> {
@@ -841,6 +850,10 @@ export default class Connect
 
   async webSearch(request: WebSearchRequest) {
     return await searchWeb(this.env, signingKeys(this.env), request);
+  }
+
+  async webOpen(request: WebOpenRequest) {
+    return await openWebPage(this.env, signingKeys(this.env), request);
   }
 
   async webIcon(token: unknown): Promise<CatalogLogo | null> {

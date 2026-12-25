@@ -8,7 +8,7 @@ import {
   brainRecordSchema,
 } from "@grasp-os/shared/brain-records";
 import { issuesOf } from "@grasp-os/shared/errors";
-import { isAdmin, requireAdmin } from "@grasp-os/shared/roles";
+import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -26,9 +26,11 @@ import {
   notifications,
   users,
 } from "../db/core/schema.ts";
+import { holds } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { notificationWhere } from "../notifications.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
 import type { GapRecord } from "./records.ts";
 
 // What became of the brain's gaps (`brain.askAboutGap`, `answerGap`,
@@ -180,38 +182,6 @@ const readGap = async (env: Env, gap: GapRecord): Promise<Gap> => {
   return read ?? gapWith(gap, undefined, new Map());
 };
 
-/**
- * Of `gaps`, the brain's gaps as every member reads them (`brainGaps`),
- * the open ones `person` may answer from their inbox (`brain.openGaps`):
- * every one for the company's own admins, asked of someone or not; for
- * anyone else only those asked of them (a `gap_asked` notification of
- * theirs), so nobody reads from here what was asked of someone else.
- * Taken from what `brain.read` serves, not read again from the records,
- * so a gap says here exactly what it says there: nothing an admin took
- * out of the brain, and a kickoff's team by the team that followed it.
- */
-export const openGaps = async (
-  env: Env,
-  person: Identity,
-  gaps: readonly Gap[]
-): Promise<Gap[]> => {
-  const open = gaps.filter(({ closedAt }) => closedAt === undefined);
-  if (isAdmin(person.role) || open.length === 0) {
-    return open;
-  }
-  const asked = await drizzle(env.DB)
-    .select({ gap: notifications.gapId })
-    .from(notifications)
-    .where(
-      and(
-        eq(notifications.personId, person.userId),
-        eq(notifications.type, "gap_asked")
-      )
-    );
-  const ofThem = new Set(asked.map(({ gap }) => gap));
-  return open.filter(({ id }) => ofThem.has(id));
-};
-
 /** Most people one ask reaches: those holding the role, by name. */
 const maxAsked = 20;
 
@@ -332,7 +302,7 @@ export const askAboutGap = async (
         answer: null,
         answeredBy: null,
       },
-      sql`(${anyOwner})`
+      sql`(${anyOwner}) AND ${stillAdminSql(env, person)}`
     ).onConflictDoUpdate({
       target: brainGapStates.gapId,
       set: { askedAt: sql`excluded.asked_at` },
@@ -345,8 +315,10 @@ export const askAboutGap = async (
   const after = await readGap(env, gap);
   // Asked by this call only if its guarded write changed the row: an
   // answer or close that landed first leaves it closed, and none of the
-  // owners a member any more leaves it as it was.
+  // owners a member any more, or `person` no longer an admin, leaves it
+  // as it was.
   if (asked.meta.changes === 0) {
+    await requireStillAdmin(env, person);
     throw brainGapErrors.create(
       after.closedAt === undefined ? "brain.gap_no_owner" : "brain.gap_closed"
     );
@@ -355,8 +327,9 @@ export const askAboutGap = async (
 };
 
 /**
- * Closes `gap` as `person`, with `answer` in their words, or
- * none; refuses a gap closed already, whoever closed it first.
+ * Closes `gap` as `person`, with `answer` in their words, for any member,
+ * or none, for admins: held by the write. Refuses a gap closed already,
+ * whoever closed it first.
  */
 const close = async (
   env: Env,
@@ -366,19 +339,31 @@ const close = async (
 ): Promise<Gap> => {
   const db = drizzle(env.DB);
   const answeredBy = answer === null ? null : person.userId;
+  const allowed =
+    answer === null
+      ? stillAdminSql(env, person)
+      : activeMember(env, person.userId);
   const [closed] = await auditedBatch(env, db, [
-    db
-      .insert(brainGapStates)
-      .values({ gapId: gap.id, closedAt: new Date(), answer, answeredBy })
-      .onConflictDoUpdate({
-        target: brainGapStates.gapId,
-        set: {
-          closedAt: sql`excluded.closed_at`,
-          answer: sql`excluded.answer`,
-          answeredBy: sql`excluded.answered_by`,
-        },
-        setWhere: sql`${brainGapStates.closedAt} IS NULL`,
-      }),
+    insertWhere(
+      db,
+      brainGapStates,
+      {
+        gapId: gap.id,
+        askedAt: null,
+        closedAt: new Date(),
+        answer,
+        answeredBy,
+      },
+      allowed
+    ).onConflictDoUpdate({
+      target: brainGapStates.gapId,
+      set: {
+        closedAt: sql`excluded.closed_at`,
+        answer: sql`excluded.answer`,
+        answeredBy: sql`excluded.answered_by`,
+      },
+      setWhere: sql`${brainGapStates.closedAt} IS NULL`,
+    }),
     outboxedIfChanged(db, {
       actor: actorOf(person),
       action: answer === null ? "brain.gap.closed" : "brain.gap.answered",
@@ -388,6 +373,9 @@ const close = async (
   // Closed by this call only if its guarded write changed the row: of two
   // racing closes, the second changes nothing.
   if (closed.meta.changes === 0) {
+    if (!(await holds(env, allowed))) {
+      throw roleErrors.create("role.forbidden");
+    }
     throw brainGapErrors.create("brain.gap_closed");
   }
   return await readGap(env, gap);
@@ -444,12 +432,16 @@ export const redactGapAnswer = async (
   requireAdmin(person);
   const gap = await gapOf(env, gapId);
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const [redacted] = await auditedBatch(env, db, [
     db
       .update(brainGapStates)
       .set({ answer: null, answeredBy: null })
       .where(
-        and(eq(brainGapStates.gapId, gap.id), isNotNull(brainGapStates.answer))
+        and(
+          eq(brainGapStates.gapId, gap.id),
+          isNotNull(brainGapStates.answer),
+          stillAdminSql(env, person)
+        )
       ),
     outboxedIfChanged(db, {
       actor: actorOf(person),
@@ -457,6 +449,9 @@ export const redactGapAnswer = async (
       target: { type: "brain_gap", id: gap.id },
     }),
   ]);
+  if (redacted.meta.changes === 0) {
+    await requireStillAdmin(env, person);
+  }
   return await readGap(env, gap);
 };
 

@@ -183,17 +183,7 @@ try {
   process.stderr.write(`${output.split("\n").slice(-60).join("\n")}\n`);
   fail(error instanceof Error ? error.message : String(error));
 }
-const {
-  info,
-  end: printedEnd,
-  results,
-  unread,
-} = read ?? {
-  info: undefined,
-  end: undefined,
-  results: [],
-  unread: 0,
-};
+const { info, end: printedEnd, results, unread } = read;
 const tail = `${output.split("\n").slice(-60).join("\n")}\n`;
 if (info === undefined || (printedEnd === undefined && results.length === 0)) {
   process.stderr.write(tail);

@@ -52,7 +52,7 @@ import { directoryProviderId, signInConfig } from "./config.ts";
  * The domain of the address a member made from the directory has until
  * they sign in (after their lower-case ID): none, no mail reaches it.
  */
-const placeholderDomain = "@directory.invalid";
+export const placeholderDomain = "@directory.invalid";
 
 /** Whether `email` is such a placeholder: an address no mail reaches. */
 export const isPlaceholderEmail = (email: string): boolean =>

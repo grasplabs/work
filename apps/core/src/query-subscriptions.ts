@@ -90,15 +90,13 @@ import { followObject } from "./upstream.ts";
 //   pushed goes out after the refusal.
 // - A snapshot stays on screen after access is lost, because nothing
 //   commits to what it read (spec 11.4): every write that can take a role
-//   in an App away, or its data from code (its data sensitive again, its
-//   release revoked), tells the App's host once
-//   it committed (access-revocations.ts), and the host tells every
-//   connection of those people that follows the App (`#follow`), on every
-//   tab and isolate.
-//   The connection reads the session again now (`forget`), then passes
-//   each of the App's queries through the gate: a refusal ends it as
-//   above, clearing the page; roles that changed read it again. No
-//   periodic recheck. How each way this can fail is closed:
+//   in an App away, or its data from code (its release revoked), tells
+//   the App's host once it committed (access-revocations.ts), and the
+//   host tells every connection of those people that follows the App
+//   (`#follow`), on every tab and isolate. The connection reads the session
+//   again now (`forget`), then passes each of the App's queries through the
+//   gate: a refusal ends it as above, clearing the page; roles that changed
+//   read it again. No periodic recheck. How each way this can fail is closed:
 //   - An event that names someone else, arrives twice or late, or that
 //     anyone forged closes nothing: it only makes the connection look,
 //     and its own session and the database decide. Only core reaches an
@@ -795,10 +793,17 @@ const pushOf = (
 
 /**
  * What a result is compared by with the one pushed last: equal results
- * have equal canonical JSON, so equal digests.
+ * have equal canonical JSON, so equal digests. An error's `requestId` is
+ * left out: each read has one of its own, so with it no two were equal.
  */
 const digestOf = async (result: Result): Promise<string> =>
-  await sha256Hex(canonicalText(result));
+  await sha256Hex(
+    canonicalText(
+      result.ok
+        ? result
+        : { ok: false, error: { ...result.error, requestId: "" } }
+    )
+  );
 
 /** Whether every subscription of `evaluation` has its latest result. */
 const allHaveLatest = (evaluation: Evaluation): boolean =>
