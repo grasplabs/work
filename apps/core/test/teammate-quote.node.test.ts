@@ -395,6 +395,8 @@ describe(quote, () => {
       ),
       ["Artikel", "12-34", total],
       ["Artikel", "12 stuks", ""],
+      ["Artikel", "60×40", ""],
+      ["Artikel", "12,5", ""],
       ...["", "Aantal", "Items", "Omschrijving", "Type", "Doos"].map(
         (heading) => [heading, "12", ""]
       ),
@@ -541,6 +543,16 @@ describe(quote, () => {
       ["Price ($)", "CAD", "$ 80,00"],
       ["Price", "EUR", ""],
     ];
+    const titles: [string, string, string][] = [
+      ["ALL PRICES 2026\nProduct;Price", "ALL", ""],
+      ["CAD DRAWINGS 2026\nProduct;Price", "CAD", ""],
+      ["ALL PRICES IN EUR (2026)\nProduct;Price", "EUR", "€ 80,00"],
+      [
+        "Product;Prijs EUR\nKast;100,00\n\nProduct;Prijs\nTafel;200 USD",
+        "EUR",
+        "",
+      ],
+    ];
     const cases = [
       ...names.map((name) => [
         `Product;Prijs EUR\n${name};80,00`,
@@ -548,6 +560,7 @@ describe(quote, () => {
         "€ 80,00",
       ]),
       ...headings.map(([heading, ...rest]) => [`Product;${heading}`, ...rest]),
+      ...titles,
     ];
     for (const [list = "", currency = "", total = ""] of cases) {
       const { block } = made(
@@ -630,6 +643,52 @@ describe(quote, () => {
         row,
         total,
         total === "" ? [[asked, "several"]] : [],
+      ]);
+    }
+    // Units, abbreviations, hyphenated codes and multi-size asks are not one unambiguous size.
+    const asks: [string, string, string, string][] = [
+      [
+        "5 polo's M/L",
+        "Product;Prijs EUR\nPolo S;10,00\nPolo L;12,00",
+        "Polo L;12,00",
+        "5 polo's M/L",
+      ],
+      [
+        "5 m kabel",
+        "Product;Prijs EUR\nKabel M;10,00\nKabel L;25,00",
+        "Kabel M;10,00",
+        "5 m kabel",
+      ],
+      [
+        "5 tafels per m",
+        "Product;Prijs EUR\nTafel M;10,00\nTafel L;25,00",
+        "Tafel M;10,00",
+        "5 tafels per m",
+      ],
+      [
+        "5 stoelen m.b.t. offerte",
+        "Product;Prijs EUR\nStoel M;10,00\nStoel L;25,00",
+        "Stoel M;10,00",
+        "5 stoelen m.b.t.",
+      ],
+      [
+        "5 T-shirts L",
+        "Product;Prijs EUR\nT-shirt S-100;10,00\nT-shirt L-200;25,00",
+        "T-shirt L-200;25,00",
+        "5 T-shirts L",
+      ],
+    ];
+    for (const [task, rows, row, asked] of asks) {
+      const [name = "", price = ""] = row.split(";");
+      const result = made(
+        task,
+        [line({ asked, written: "5", quantity: 5, row, name, price })],
+        [file(rows)]
+      );
+      expect([task, result.block, why(result)]).toStrictEqual([
+        task,
+        "",
+        [[asked, "several"]],
       ]);
     }
   });

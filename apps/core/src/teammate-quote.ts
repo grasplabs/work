@@ -245,9 +245,6 @@ const marksIn = (text: string): Mark[] =>
       ? [{ index, end, fits: new Set([code]) }]
       : [];
   });
-/** The same of a heading, where a code counts wherever it stands: "Price EUR/piece", "in EUR.". */
-const marksOver = (heading: string) =>
-  marksIn(heading.replaceAll(/[^\p{L}\p{N}\p{Sc}]+/gu, ","));
 /** The currencies all of `marks` can stand for, the likeliest first. */
 const currenciesOf = ([first, ...more]: Mark[]): string[] =>
   first === undefined
@@ -444,6 +441,35 @@ const saysMore = (text: string, item = "") => {
 const ofHeading =
   /(?:(?<!\p{L})(?:per|pro|par|por|je)\s+|\/\s?)\d+(?:[., ]\d{3})*(?!\d)|(?<!\d)\d+(?:[.,]\d+)?\s?%/giu;
 const isAboutPrice = (text: string) => anyPrice.test(text) || buying.test(text);
+/** The same of a heading or title, where a plain code counts anywhere and other codes count in a currency slot: "Price EUR/piece", "Price (CAD)", "Price SEK", not "ALL PRICES 2026" or "CAD DRAWINGS 2026". */
+const marksOver = (heading: string): Mark[] =>
+  heading.split(/[;,|\t]/u).flatMap((cell) => {
+    const direct = marksIn(cell);
+    const found = new Set(direct.map(({ index }) => index));
+    const extra = [...cell.matchAll(/\p{L}+/gu)].flatMap(
+      ({ 0: word, index }) => {
+        if (found.has(index)) {
+          return [];
+        }
+        const code = plainCode.test(word) ? word.toUpperCase() : word;
+        if (!currencies.has(code)) {
+          return [];
+        }
+        const end = index + word.length;
+        const before = cell.slice(0, index);
+        const after = cell.slice(end);
+        const inSlot =
+          plainCode.test(word) ||
+          (/[[(]\s*$/u.test(before) && /^\s*[\])]/u.test(after)) ||
+          /\/\s*$/u.test(before) ||
+          /^\s*\//u.test(after) ||
+          /(?<!\p{L})(?:in|en)\s+$/iu.test(before) ||
+          isAboutPrice(before);
+        return inSlot ? [{ index, end, fits: new Set([code]) }] : [];
+      }
+    );
+    return [...direct, ...extra];
+  });
 /** A year a price list can be of, also at the end of a sentence: 1995, 2050 and "2026,-" are prices. */
 const aYear = /(?<![\d.,])20[123]\d(?!\d|[.,]\S)/gu;
 /** `cell` without a year: "Price 2026 EUR" and "2026 Purchase", but "from 2025 EUR" and "2025 incl. VAT" are prices. */
@@ -724,17 +750,48 @@ const linesOf = (type: string, text: string) => {
 /** The rows of a file that may hold a price: any with a number in a table, elsewhere those that say so. */
 const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
   const lines = linesOf(type, text);
-  // "Price EUR" above a column says it for every row, whatever one of them has in its name.
-  const above = lines.flatMap(({ line, isHead, isOutside }) =>
-    isHead || isOutside ? marksOver(line) : []
-  );
-  const said = currenciesOf(
-    above.length > 0
-      ? above
-      : lines.flatMap(({ line, cells }) =>
-          /\d/u.test(line) ? marksIn(cells.join(" ; ")) : marksOver(line)
-        )
-  );
+  // "Price EUR" above a table's column says it for every row of that table,
+  // whatever one of them has in its name. Where a table's own headings name no
+  // currency, any currency in its rows still counts so a foreign table isn't misread.
+  const outside: Mark[] = [];
+  const allHeads: Mark[] = [];
+  const headsByTable = new Map<number, Mark[]>();
+  const rowsByTable = new Map<number, Mark[]>();
+  for (const { line, cells, isHead, isOutside, from } of lines) {
+    if (isOutside) {
+      outside.push(...marksOver(line));
+    }
+    if (isHead) {
+      const marks = marksOver(line);
+      allHeads.push(...marks);
+      const list = headsByTable.get(from) ?? [];
+      list.push(...marks);
+      headsByTable.set(from, list);
+    } else if (!isOutside) {
+      const marks = /\d/u.test(line)
+        ? marksIn(cells.join(" ; "))
+        : marksOver(line);
+      if (marks.length > 0) {
+        const list = rowsByTable.get(from) ?? [];
+        list.push(...marks);
+        rowsByTable.set(from, list);
+      }
+    }
+  }
+  const byTable = new Map<number, string[]>();
+  const currenciesAt = (from: number) => {
+    let found = byTable.get(from);
+    if (found === undefined) {
+      const tableHeads = headsByTable.get(from) ?? [];
+      found = currenciesOf(
+        tableHeads.length > 0
+          ? [...outside, ...tableHeads]
+          : [...outside, ...allHeads, ...(rowsByTable.get(from) ?? [])]
+      );
+      byTable.set(from, found);
+    }
+    return found;
+  };
   // "All prices excl. 21% VAT" goes for each row too, and "per 100" for its
   // column. "Incl. VAT" among the rows may go for the one above it alone.
   const notes = lines.flatMap((each) => {
@@ -768,7 +825,7 @@ const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
       since,
       cells,
       words: wordsOf(cells.join(" ")),
-      currencies: said,
+      currencies: currenciesAt(from),
       notes,
       headings,
       unsure,
@@ -791,9 +848,11 @@ const amountsOf = ({ cells }: Pick<Row, "cells">) =>
     numbersOf(cell).map((number) => ({ ...number, cell, at }))
   );
 type Amount = ReturnType<typeof amountsOf>[number];
-/** Whether a number is the article's own: it stands below "Art. nr.", without a word or cents. */
+/** Whether a number is the article's own: it stands below "Art. nr.", as a bare code without letters, units or decimals. */
 const isArticle = ({ cell, at }: Amount, row: Row) =>
-  !/\p{L}|[.,]\d\d$/u.test(cell) && over(row, at).some(isCodeName);
+  /^\d+(?:[-./]\d+)*$/u.test(cell) &&
+  !/^\d+\.\d+$/u.test(cell) &&
+  over(row, at).some(isCodeName);
 
 /** A row read as far as it reads in one way: what a question names it by, never what a quote is made from. */
 const priced = (row: Row) => {
@@ -932,13 +991,24 @@ interface Doubt {
   /** Nothing in any file is like it: the others can be priced without it. */
   absent?: true;
 }
-/** The sizes `text` names: of "T-shirt L" and "Polo 2XL", not the "'s" of "foto's". */
+/** The sizes `text` names: of "T-shirt L" and "Polo 2XL", not the "'s" of "foto's", units ("5 m", "per m"), abbreviations ("m.b.t.") or hyphenated codes ("L-200"). */
 const sizesIn = (text: string) =>
-  (
-    text.match(
-      /(?<![\p{L}\p{N}'’])(?:(?:\dx|x{0,3})[sl]|m)(?![\p{L}\p{N}'’])/giu
-    ) ?? []
-  ).map(folded);
+  [
+    ...text.matchAll(
+      /(?<![\p{L}\p{N}'’\-/.])(?:(?:\dx|x{0,3})[sl]|m)(?![\p{L}\p{N}'’\-/]|\.\p{L})/giu
+    ),
+  ].flatMap(({ 0: word, index }) => {
+    const before = text.slice(Math.max(0, index - 12), index);
+    const single = word.length === 1;
+    if (
+      single &&
+      (/(?:\d|(?<!\p{L})(?:per|pro|par|por))\s+$/iu.test(before) ||
+        /^\.\s+\p{L}/u.test(text.slice(index + 1, index + 5)))
+    ) {
+      return [];
+    }
+    return [folded(word)];
+  });
 /** The one row that answers `words`, and its product's name, or why it isn't one. */
 const rowFor = (
   line: QuoteLine,
@@ -948,11 +1018,13 @@ const rowFor = (
   const row = rows.find(({ text }) => text === plain(line.row ?? ""));
   const alike = !row || holds(row.words, words, same) ? same : near;
   const named = new Set(line.others.map(plain));
-  const sizes = sizesIn(line.asked);
+  const sizes = [...new Set(sizesIn(line.asked))];
+  const [size] = sizes;
   const hasSize = ({ text }: Row) =>
-    sizesIn(text).some((size) => sizes.includes(size));
+    size !== undefined && sizesIn(text).includes(size);
   /** Of a "T-shirt L" that is asked for, "T-shirt M" is no reading. */
   const isOtherSize = (other: Row) =>
+    sizes.length === 1 &&
     row !== undefined &&
     hasSize(row) &&
     !hasSize(other) &&
