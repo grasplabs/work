@@ -1482,30 +1482,42 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
   );
 };
 
+/** The teammate that may answer a mail pasted in this turn's chat; none elsewhere. */
+export const mailAnswererOf = ({
+  asked,
+  routines,
+}: Pick<TurnContext, "asked" | "routines">) =>
+  routines === "theirs" || asked === true ? undefined : routines;
+
 /**
  * The APIs of the teammate the chat is with: its desk, for who checks its
  * drafts, the one that has it answer a mail, for everyone, where they are
  * there and alone with it, as for a routine, and the person's routines.
  */
-const soulApis = ({
-  asked,
-  reviews,
-  routines,
-  routine,
-}: TurnContext): AgentApi[] => [
-  ...(reviews === undefined ? [] : [teammateApi(reviews)]),
-  ...(routines === undefined || routines === "theirs" || asked === true
-    ? []
-    : [teammateWriteApi(routines)]),
-  ...(routines === undefined ? [] : [routinesApi(routines)]),
-  ...(routine === true ? [answerBeforeApi] : []),
-];
+const soulApis = (turn: TurnContext): AgentApi[] => {
+  const { reviews, routines, routine } = turn;
+  const answerer = mailAnswererOf(turn);
+  return [
+    ...(reviews === undefined ? [] : [teammateApi(reviews)]),
+    ...(answerer === undefined ? [] : [teammateWriteApi(answerer)]),
+    ...(routines === undefined ? [] : [routinesApi(routines)]),
+    ...(routine === true ? [answerBeforeApi] : []),
+  ];
+};
 
 /** Whether `agent` offers `showSteps` and holds a turn to open steps. */
 const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
   agent.context.channel === undefined &&
   !planning &&
   agent.scope.unattended !== true;
+
+/**
+ * Whether a person is there, in Grasp's own chat, to answer what the turn
+ * asks. Nobody is where another chat or a routine asked it: a question
+ * would end that turn with its work undone.
+ */
+const hasWhoToAsk = ({ asked, channel, routine }: TurnContext): boolean =>
+  channel === undefined && asked !== true && routine !== true;
 
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
@@ -1575,8 +1587,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
-    // One another chat asked has nobody to ask.
-    ...(agent.context.channel === undefined && agent.context.asked !== true
+    ...(hasWhoToAsk(agent.context)
       ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
       : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),

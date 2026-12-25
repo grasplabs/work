@@ -1,3 +1,4 @@
+import type { Suggested } from "@grasp-os/shared/teammates";
 // @vitest-environment happy-dom
 import {
   closePage,
@@ -43,12 +44,14 @@ let root: Root | undefined;
 const letsGo = vi.fn<() => void>();
 const keepAlive = vi.fn<() => () => void>(() => letsGo);
 
+const suggest = vi.fn<() => Promise<Suggested | null>>();
+
 /** New Soul, in which `rights` are what who makes it may do with it; where the page is. */
 const opens = async (rights: readonly string[] = []) => {
   const soul = { teammateId: "tm_1", name: "Mila", rights };
   const teammates = {
     create: async () => await Promise.resolve(soul),
-    suggest: async () => await Promise.resolve([]),
+    suggest,
   };
   const router = createRouter({
     routeTree: createRootRoute({
@@ -119,6 +122,7 @@ const saysAll = async () => {
 describe("making a Soul", () => {
   beforeEach(() => {
     openPage();
+    suggest.mockReset().mockResolvedValue(null);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
   });
@@ -127,6 +131,31 @@ describe("making a Soul", () => {
       root?.unmount();
     });
     closePage();
+  });
+
+  it("asks one question at a time: the one that fits what was said, or the one everybody gets where that takes too long", async () => {
+    const which = "Which mails: from customers, or your own inbox?";
+    const fits = Promise.withResolvers<Suggested>();
+    const late = Promise.withResolvers<Suggested>();
+    suggest.mockReturnValueOnce(fits.promise).mockReturnValueOnce(late.promise);
+    await opensDark();
+    await says("Mila");
+    await says("mail");
+    await goes(60);
+    const waiting = page();
+    fits.resolve({ question: which, suggestions: ["My own"] });
+    await goes(60);
+    const asked = page();
+    await says("My own");
+    await goes(5 * 60);
+    late.resolve({ question: "Who decides on a refund?", suggestions: [] });
+    await goes(90);
+
+    expect(waiting).not.toContain("How do you do that today?");
+    expect(asked).toContain(which);
+    expect(page()).not.toContain("How do you do that today?");
+    expect(page()).toContain("When should Mila ask you first?");
+    expect(page()).not.toContain("Who decides on a refund?");
   });
 
   it("goes on within seconds of its last answer, though no frame of the film comes any more", async () => {

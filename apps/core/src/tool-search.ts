@@ -172,16 +172,18 @@ interface TypeStyle {
    * shared by the whole type: past either, a schema reads `unknown` and
    * a member `…`. A vendor's schema is untrusted: a small one can nest a
    * type list in a type list, or hold long names and values, so the work
-   * and the text stay bounded by these, whatever it holds.
+   * and the text stay bounded by these, whatever it holds. The limits
+   * beside an input's types have characters of their own: past those, one
+   * goes untold, and no name makes way for it.
    */
-  left: { schemas: number; chars: number };
+  left: { schemas: number; chars: number; limits: number };
 }
 
 /** How much of a schema a match's one-line input type writes. */
-const compact = { schemas: 40, chars: 400 };
+const compact = { schemas: 40, chars: 400, limits: 200 };
 
 /** How much of a schema a declaration writes, its input and output each. */
-const declared = { schemas: 400, chars: 4000 };
+const declared = { schemas: 400, chars: 4000, limits: 1000 };
 
 /** Most characters of a tool's description a declaration writes. */
 const maxDescriptionChars = 4000;
@@ -207,9 +209,79 @@ const commentText = (text: string, max = Number.POSITIVE_INFINITY): string => {
   return cut.replaceAll("*/", "*\\/");
 };
 
-/** A member of a union or an array, bracketed where it must be. */
+/** A member of an array, bracketed where it must be. */
 const bracketed = (type: string): string =>
-  type.includes(" | ") ? `(${type})` : type;
+  type.includes(" | ") || type.endsWith("*/") ? `(${type})` : type;
+
+/**
+ * Longest text a string's limit is told of: one of this many characters or
+ * more is what a page token or a whole body is held to, which a call hardly nears.
+ */
+const maxToldLength = 4096;
+
+/**
+ * A format a string's limit names, such as `date-time`. Not `segment`,
+ * Grasp's own word for an ID, which a call copies.
+ */
+const formatPattern = /^(?!segment$)[a-z][a-z-]{1,19}$/u;
+
+/** `value`, if it is a bound: Zod writes the safe integers' for none. */
+const boundOf = (value: unknown): number | undefined =>
+  typeof value === "number" && Math.abs(value) < Number.MAX_SAFE_INTEGER
+    ? value
+    : undefined;
+
+/** `value`, if it is a non-negative integer count (`minItems`, `maxLength`). */
+const countOf = (value: unknown): number | undefined => {
+  const bound = boundOf(value);
+  return bound !== undefined && Number.isInteger(bound) && bound >= 0
+    ? bound
+    : undefined;
+};
+
+/** The bounds `least` and `most` in words, or none. */
+const rangeOf = (least?: number, most?: number): string => {
+  if (most === undefined) {
+    return least === undefined ? "" : `at least ${least}`;
+  }
+  if (least === undefined) {
+    return `up to ${most}`;
+  }
+  return least > most ? "" : `${least} to ${most}`;
+};
+
+/** What `schema` holds a value of `type` to, which its type can't say. */
+const limitOf = (schema: Record<string, unknown>, type: unknown): string => {
+  if (type === "number" || type === "integer") {
+    const above = boundOf(schema.exclusiveMinimum);
+    const below = boundOf(schema.exclusiveMaximum);
+    return [
+      rangeOf(boundOf(schema.minimum), boundOf(schema.maximum)),
+      above === undefined ? "" : `over ${above}`,
+      below === undefined ? "" : `under ${below}`,
+    ]
+      .filter((part) => part !== "")
+      .join(", ");
+  }
+  if (type === "array") {
+    const min = countOf(schema.minItems);
+    const items = rangeOf(
+      min === 0 ? undefined : min,
+      countOf(schema.maxItems)
+    );
+    return items === "" ? "" : `${items} items`;
+  }
+  if (type !== "string") {
+    return "";
+  }
+  const { format } = schema;
+  if (typeof format === "string") {
+    return formatPattern.test(format) ? format : "";
+  }
+  // Never the shortest: Grasp's own schemas write half of it (json-schema.ts).
+  const most = countOf(schema.maxLength) ?? maxToldLength;
+  return most < maxToldLength ? `up to ${most} characters` : "";
+};
 
 /** A `const` or `enum` value as a literal type, or the type it is of. */
 const literalOf = (value: unknown): string => {
@@ -312,11 +384,14 @@ const typeOf = (schema: unknown, style: TypeStyle, indent = ""): string => {
       ...new Set(union.map((member) => typeOf(member, style, indent))),
     ].join(" | ");
   }
-  // Each type once: a list that repeats one writes it once.
+  // Each type once: a list that repeats one (or names both number and integer) writes it once.
+  const rawTypes: unknown[] = Array.isArray(schema.type)
+    ? schema.type
+    : [schema.type];
   const types = new Set<unknown>(
-    Array.isArray(schema.type) ? schema.type : [schema.type]
+    rawTypes.map((type) => (type === "integer" ? "number" : type))
   );
-  const written = [...types].map((type) => {
+  const plain = (type: unknown): string => {
     switch (type) {
       case "string":
       case "boolean":
@@ -340,26 +415,41 @@ const typeOf = (schema: unknown, style: TypeStyle, indent = ""): string => {
         return "unknown";
       }
     }
+  };
+  const written = [...types].map((type) => {
+    const limit = limitOf(schema, type);
+    if (limit === "" || limit.length > left.limits) {
+      return plain(type);
+    }
+    left.limits -= limit.length;
+    return `${plain(type)} /* ${limit} */`;
   });
   return written.length === 0 ? "unknown" : [...new Set(written)].join(" | ");
 };
 
 /** A schema's type on one line, its top level alone: a match's input. */
 const compactTypeOf = (schema: unknown): string =>
-  typeOf(schema, { depth: 1, multiline: false, left: { ...compact } });
+  typeOf(schema, {
+    depth: 1,
+    multiline: false,
+    left: { ...compact },
+  });
 
-/** A schema's whole type, on lines of their own: a declaration's. */
-const declaredTypeOf = (schema: unknown): string =>
+/**
+ * A schema's whole type, on lines of their own: a declaration's. An input
+ * says its limits, which a call past one is refused for; an answer has none.
+ */
+const declaredTypeOf = (schema: unknown, limits = declared.limits): string =>
   typeOf(schema, {
     depth: maxTypeDepth,
     multiline: true,
-    left: { ...declared },
+    left: { ...declared, limits },
   });
 
 /**
  * A tool's full declaration, as pi's `describeTool` hands over a tool's:
  * what it does, its class, and the exact call with its input's and
- * output's types.
+ * output's types, the input's limits beside them.
  */
 export const declarationOf = (tool: SearchableTool): string => {
   const said = (tool.description ?? "").trim();
@@ -379,7 +469,7 @@ export const declarationOf = (tool: SearchableTool): string => {
     "/**",
     ...lines.map((line) => (line === "" ? " *" : ` * ${line}`)),
     " */",
-    `connectionsCall(args: { connection: ${name}; action: ${JSON.stringify(tool.action)}; input: ${declaredTypeOf(parsed(tool.input))} }): Promise<{ output: ${declaredTypeOf(parsed(tool.output))} | null; pending: { id: string } | null }>;`,
+    `connectionsCall(args: { connection: ${name}; action: ${JSON.stringify(tool.action)}; input: ${declaredTypeOf(parsed(tool.input))} }): Promise<{ output: ${declaredTypeOf(parsed(tool.output), 0)} | null; pending: { id: string } | null }>;`,
   ].join("\n");
 };
 
