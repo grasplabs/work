@@ -121,7 +121,7 @@ import { PagePanel } from "../frame/page-panel.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
-import { StephenEmpty } from "../souls/stephen-empty.tsx";
+import { EmptySoul } from "../souls/empty-soul.tsx";
 import { useCore } from "../use-core.ts";
 import { brainStyles } from "./brain-styles.ts";
 import { given } from "./brain.ts";
@@ -2182,7 +2182,7 @@ const ShelfEmpty = ({ shelf }: { shelf: Shelf }) => {
   return (
     <Empty>
       <EmptyHeader>
-        <StephenEmpty />
+        <EmptySoul mood="nothing" />
         <EmptyTitle level={2}>{words.title}</EmptyTitle>
         <EmptyDescription>{words.description}</EmptyDescription>
       </EmptyHeader>

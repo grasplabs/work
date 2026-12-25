@@ -558,27 +558,31 @@ describe("core's extractor", { timeout: 60_000 }, () => {
     });
   });
 
-  it("reads a Word file of countless unclosed tags in one pass", async () => {
+  it("refuses a Word file of countless unclosed tags in one pass", async () => {
     // Read by patterns that scan on from every unclosed tag, this takes
-    // minutes; read in one pass, a moment.
+    // minutes; parsed strictly as XML, it is refused in a moment.
     const unclosed = 200_000;
-    const markdown = await extracted(
-      "unclosed.docx",
-      wordFile(
-        `<w:document><w:body>${"<w:p>".repeat(unclosed)}<w:p><w:r><w:t>Still read</w:t></w:r></w:p></w:body></w:document>`,
-        `<w:styles>${'<w:style w:styleId="x">'.repeat(unclosed)}</w:styles>`
+    const namespace =
+      "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    await expect(
+      extracted(
+        "unclosed.docx",
+        wordFile(
+          `<w:document xmlns:w="${namespace}"><w:body>${"<w:p>".repeat(unclosed)}<w:p><w:r><w:t>Still read</w:t></w:r></w:p></w:body></w:document>`,
+          `<w:styles xmlns:w="${namespace}">${'<w:style w:styleId="x">'.repeat(unclosed)}</w:styles>`
+        )
       )
-    );
-
-    expect(markdown).toContain("Still read");
+    ).rejects.toThrow("couldn't read");
   });
 
   it("reads a Word file that is only a heading", async () => {
+    const namespace =
+      "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     const markdown = await extracted(
       "title.docx",
       wordFile(
-        '<w:document><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Only a title</w:t></w:r></w:p></w:body></w:document>',
-        '<w:styles><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>'
+        `<w:document xmlns:w="${namespace}"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Only a title</w:t></w:r></w:p></w:body></w:document>`,
+        `<w:styles xmlns:w="${namespace}"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>`
       )
     );
 

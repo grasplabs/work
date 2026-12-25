@@ -103,7 +103,7 @@ import {
   OAuthResponseError,
 } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
-import { giveUpOwed, oweRevoke } from "./owed-revokes.ts";
+import { giveUpOwed, giveUpUnreadable, oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
 import { holdsClassRights, rightsFor } from "./provider-rights.ts";
 import { atHosts, grantedAsAsked, renewedAsGranted } from "./providers.ts";
@@ -118,7 +118,7 @@ import type {
   ProviderConfig,
 } from "./providers.ts";
 import { revokeAtProvider } from "./revocations.ts";
-import type { RevocationServer } from "./revocations.ts";
+import type { RevocationServer, RevokeOutcome } from "./revocations.ts";
 import {
   accessTokenFor,
   apiKeyExpiresAt,
@@ -1277,12 +1277,24 @@ const keepTokens = async (
   );
 };
 
+/** What a disconnect's event says of a revoke that didn't go: owed, or given up. */
+const unmadeRevoke = (
+  outcome: RevokeOutcome
+): Record<string, AuditDetailValue> => {
+  if (outcome === "failed") {
+    return { revokePending: true };
+  }
+  return outcome === "unreadable" ? { revokeGivenUp: "unreadable" } : {};
+};
+
 /**
  * Stops `connection`: revokes the grant where the provider can, then
  * marks it disconnected and deletes the tokens, in one write with its
  * event, then drops the actions held for it, which can no longer run. A
  * revoke the provider wouldn't take is owed: a sealed copy of the tokens
- * stays with it, for the clock to revoke with (src/revocations.ts).
+ * stays with it, for the clock to revoke with (src/revocations.ts). So is
+ * one of tokens a renewal stored while the old ones were revoked, and one
+ * of tokens that don't open is given up, for admins to make by hand.
  * One that can never be made, as its connector's row is off the sign-in its
  * manifest pins, is given up in that same write, with no copy kept.
  * Returns whether the provider revoked the grant, and whether this call
@@ -1302,11 +1314,17 @@ export const stop = async (
   server?: RevocationServer
 ): Promise<{ revoked: boolean; stopped: boolean }> => {
   const db = drizzle(env.DB);
+  const [read] = await db
+    .select({ generation: connectionTokens.generation })
+    .from(connectionTokens)
+    .where(eq(connectionTokens.connectionId, connection.id));
   const revokeOutcome = await revokeAtProvider(env, connection, server);
   const revokedGrant = revokeOutcome === "revoked";
   const offPin =
     typeof revokeOutcome === "object" ? revokeOutcome.offPin : undefined;
   const owed = revokeOutcome === "failed";
+  // The tokens stored now aren't the ones read before the revoke.
+  const renewed = sql`EXISTS (SELECT 1 FROM ${connectionTokens} WHERE ${connectionTokens.connectionId} = ${connection.id} AND ${connectionTokens.generation} <> ${read?.generation ?? 0})`;
   // Recorded only by the disconnect that stops it, if two run at once.
   const waiting = connection.status === "needs_reauth";
   const stillConnected = waiting
@@ -1336,6 +1354,7 @@ export const stop = async (
     where: sql`${stillConnected} AND ${when}`,
     writes: [],
   });
+  const isStopped = sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`;
   const writes: GuardedChange["writes"] = [
     db
       .update(connections)
@@ -1352,15 +1371,18 @@ export const stop = async (
       .where(stillConnected),
     // After the status, by the call that stopped it: the revoke it owes,
     // with a copy of the tokens to revoke with, before they go.
-    ...(owed || givenUp !== undefined
+    ...(owed || revokedGrant || givenUp !== undefined
       ? [
           oweRevoke(
             db,
             connection.id,
             "disconnected",
-            sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+            revokedGrant ? sql`${isStopped} AND ${renewed}` : isStopped
           ),
         ]
+      : []),
+    ...(revokeOutcome === "unreadable"
+      ? [giveUpUnreadable(db, connection.id, "disconnected", isStopped)]
       : []),
     ...(givenUp === undefined
       ? []
@@ -1401,31 +1423,36 @@ export const stop = async (
         sql`${brainListings.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
       ),
   ];
-  // All recorded before any write, and one at most: while the row read off
-  // the pin stands, its revokes are given up; once it moved, the tokens of
-  // a sign-in made since are owed theirs, and with none nothing is.
-  const recorded = await recordEventsIf(
-    env,
-    offPin === undefined
-      ? [
-          {
-            ...disconnectIf(sql`1`, owed ? { revokePending: true } : {}),
-            writes,
-          },
-        ]
-      : [
-          disconnectIf(serverStands(offPin), { revokeGivenUp: "moved" }),
-          disconnectIf(sql`NOT ${serverStands(offPin)} AND ${holdsTokens}`, {
-            revokePending: true,
-          }),
-          {
-            ...disconnectIf(
-              sql`NOT ${serverStands(offPin)} AND NOT ${holdsTokens}`
-            ),
-            writes,
-          },
-        ]
-  );
+  // All recorded before any write, and one at most: tokens renewed since
+  // the revoke are owed theirs. While the row read off the pin stands, its
+  // revokes are given up; once it moved, the tokens of a sign-in made since
+  // are owed theirs, and with none nothing is.
+  let changes: Parameters<typeof recordEventsIf>[1] = [
+    {
+      ...disconnectIf(sql`1`, unmadeRevoke(revokeOutcome)),
+      writes,
+    },
+  ];
+  if (revokedGrant) {
+    changes = [
+      disconnectIf(renewed, { revoked: false, revokePending: true }),
+      { ...disconnectIf(sql`NOT ${renewed}`), writes },
+    ];
+  } else if (offPin !== undefined) {
+    changes = [
+      disconnectIf(serverStands(offPin), { revokeGivenUp: "moved" }),
+      disconnectIf(sql`NOT ${serverStands(offPin)} AND ${holdsTokens}`, {
+        revokePending: true,
+      }),
+      {
+        ...disconnectIf(
+          sql`NOT ${serverStands(offPin)} AND NOT ${holdsTokens}`
+        ),
+        writes,
+      },
+    ];
+  }
+  const recorded = await recordEventsIf(env, changes);
   const stopped = recorded.includes(true);
   const reconnected =
     waiting && !stopped
@@ -1449,7 +1476,10 @@ export const stop = async (
     "connection.disconnected",
     person
   );
-  return { revoked: revokedGrant, stopped };
+  return {
+    revoked: revokedGrant && recorded[0] !== true,
+    stopped,
+  };
 };
 
 /** Why a new directory connection's first read failed: `undefined` when it read. */
@@ -2695,14 +2725,23 @@ export const disconnectPersonal = async (
       )
     );
   let disconnected = 0;
-  // One at a time: each revokes at its provider, and the first failure
-  // stops the rest, for a later try to pick up.
+  const failures: unknown[] = [];
+  // One at a time: each revokes at its provider. One that fails leaves the
+  // rest to be stopped, and fails the call after them, for a later try.
   for (const connection of owned) {
-    // oxlint-disable-next-line no-await-in-loop -- one connection at a time
-    const { stopped } = await stop(env, person, connection, {
-      ownerUserId: connection.ownerUserId,
-    });
-    disconnected += stopped ? 1 : 0;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one connection at a time
+      const { stopped } = await stop(env, person, connection, {
+        ownerUserId: connection.ownerUserId,
+      });
+      disconnected += stopped ? 1 : 0;
+    } catch (error) {
+      log.error("connection.disconnect_failed", {
+        connection: connection.id,
+        ...errorFields(error),
+      });
+      failures.push(error);
+    }
   }
   // Nobody can confirm what waits for them any more, on any connection.
   // After their connections, so this never keeps one of those live; core
@@ -2713,6 +2752,9 @@ export const disconnectPersonal = async (
     "person.removed",
     person
   );
+  if (failures.length > 0) {
+    throw failures[0];
+  }
   return { disconnected };
 };
 

@@ -304,9 +304,6 @@ export const derivedWorkerSecrets = async (
   return values;
 };
 
-/** The apps each client has derived secrets for. */
-export const derivedSecretApps: readonly string[] = Object.keys(derivedSecrets);
-
 /**
  * Every secret the Worker `app` runs with: its derived ones for the client
  * (`derivedWorkerSecrets`), the client's sealed ones for it, opened

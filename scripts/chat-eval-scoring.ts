@@ -32,12 +32,13 @@ export interface Observation {
   error?: string;
 }
 
-const languages: Record<Language, RegExp> = {
-  en: /\b(?:the|is|it|a|an|you|to|of|for|and|in|your|on|with|at|was|she|which|do|from|renewal|replied|review|first|today|friday|tuesday|tomorrow|please|no|revenue|clients|quote|next)\b/iu,
-  nl: /\b(?:het|een|van|met|voor|dat|om|ook|als|de|zijn|kun|dan|kunt|je|jij|jou|jouw|jullie|betaaldatum|factuur)\b/iu,
-  es: /\b(?:para|de|en|que|el|la|los|puedes|tienes|debes|envía|lunes|formulario)\b/iu,
-  fr: /\b(?:une|des|pour|est|avec|les|vous|permet|dans|qui|du)\b/iu,
-  de: /\b(?:der|die|das|mit|für|ist|und|den|eine|kannst|Sie|du)\b/iu,
+/** Each language's common words, and those of the cases' own answers. */
+const commonWords: Record<Language, string> = {
+  en: "the is it a an i you to of or for and in your on with at was were she he they this that there are have has not no do be will by from which found renewal replied review first today friday tuesday tomorrow please revenue clients quote next",
+  nl: "de het een en van met voor dat die is in was om ook op te als zijn of niet naar aan bij je jij jou jouw jullie kun kunt dan wordt betaaldatum factuur",
+  es: "el la los las de del en que un una y a para por con es no se su puedes tienes debes envía lunes formulario",
+  fr: "le la les de des du un une et en est à pour avec vous permet dans qui que sur au ne pas",
+  de: "der die das den dem ein eine einen einem und ist in im am zu mit für von nicht auf an du sie kannst musst",
 };
 
 const leaks =
@@ -53,8 +54,29 @@ const formal: Partial<Record<Language, RegExp>> = {
   es: /\b(?:usted|ustedes)\b/iu,
 };
 
-const speaks = (answer: string, language: Language) =>
-  languages[language].test(answer) && formal[language]?.test(answer) !== true;
+/** How many of `answer`'s words are among `words`. */
+const countOf = (answer: string, words: string): number => {
+  const common = new Set(words.split(" "));
+  return (answer.toLowerCase().match(/\p{L}+/gu) ?? []).filter((word) =>
+    common.has(word)
+  ).length;
+};
+
+/**
+ * Whether `answer` is in `language`, in its informal form. Languages share
+ * words ("in" and "is" are Dutch too), so no other may have more of its
+ * own in it.
+ */
+const speaks = (answer: string, language: Language) => {
+  const own = countOf(answer, commonWords[language]);
+  return (
+    own > 0 &&
+    Object.values(commonWords).every(
+      (words) => countOf(answer, words) <= own
+    ) &&
+    formal[language]?.test(answer) !== true
+  );
+};
 
 const abbreviations = /\b(?:e\.g|i\.e|vs)\.(?=\s)/giu;
 const offer =

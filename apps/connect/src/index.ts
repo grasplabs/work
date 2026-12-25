@@ -12,6 +12,7 @@ import {
 } from "@grasp-os/shared/capability";
 import type {
   CapabilityClaims,
+  WebOpenRequest,
   WebSearchRequest,
 } from "@grasp-os/shared/capability";
 import type { ChannelSigningKeys } from "@grasp-os/shared/channel-keys";
@@ -268,7 +269,7 @@ import {
   withdrawStartedReads,
 } from "./tool-choices.ts";
 import { webIcon } from "./web-search/icon.ts";
-import { searchWeb, webSearchPolicy } from "./web-search/index.ts";
+import { openWebPage, searchWeb, webSearchPolicy } from "./web-search/index.ts";
 import { webhookPost } from "./webhooks.ts";
 
 // The egress handler of native connectors' isolates (src/connectors.ts).
@@ -495,8 +496,8 @@ export default class Connect
     return await syncBrainDelta(this.env, request);
   }
 
-  async brainSyncStates(): Promise<BrainSyncState[]> {
-    return await brainSyncStates(this.env);
+  async brainSyncStates(connections?: unknown): Promise<BrainSyncState[]> {
+    return await brainSyncStates(this.env, connections);
   }
 
   async takeBrainPages(): Promise<OutboxedConnectorEvent[]> {
@@ -849,6 +850,10 @@ export default class Connect
 
   async webSearch(request: WebSearchRequest) {
     return await searchWeb(this.env, signingKeys(this.env), request);
+  }
+
+  async webOpen(request: WebOpenRequest) {
+    return await openWebPage(this.env, signingKeys(this.env), request);
   }
 
   async webIcon(token: unknown): Promise<CatalogLogo | null> {

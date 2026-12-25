@@ -14,6 +14,10 @@ export const skillErrors = defineErrorFamily({
   "skills.not_in_team": "You can share a skill only with a team you're in.",
   "skills.name_taken":
     "You already have a skill with this name. Choose another name.",
+  "skills.lookup_unfit":
+    "This skill can't look things up with this workflow. It has to be live in the version the skill names, only read from your apps, take an address and answer with records.",
+  "skills.lookup_loose":
+    "This skill's workflow found something for an address that nobody has. It may only answer with what belongs to exactly the address it is given.",
 });
 
 /**
@@ -25,6 +29,16 @@ export const skillTitleOf = (name: string): string => {
   const words = name.replaceAll(/[-_]+/gu, " ").trim();
   return `${words.charAt(0).toLocaleUpperCase()}${words.slice(1)}`;
 };
+
+/**
+ * A skill's text without its quotes, the lines that start with `>`. A quote
+ * in the company's skill is written for a customer to read, so a reply may
+ * repeat it word for word; the rest says how the company works, and may not
+ * leave it that way. Core and the page that warns of a quote both give it
+ * the text cleaned (`cleanTeammateText`), so they count the same lines.
+ */
+export const unquoted = (text: string): string =>
+  text.replaceAll(/^[ \t]*>.*$/gmu, "");
 
 /** Show a connector once, through its mark beside the title. */
 export const chatSkillTitle = (name: string, provider?: string): string =>
