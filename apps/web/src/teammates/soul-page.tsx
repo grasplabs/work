@@ -1,5 +1,8 @@
 import type { BlueprintId } from "@grasp-os/shared/ids";
-import { playbookFilledIn } from "@grasp-os/shared/playbook-parts";
+import {
+  playbookFilledIn,
+  playbookRead,
+} from "@grasp-os/shared/playbook-parts";
 import { nextRoutineTime } from "@grasp-os/shared/routines";
 import type { ChatSkill } from "@grasp-os/shared/skills";
 import { skillTitleOf } from "@grasp-os/shared/skills";
@@ -177,17 +180,26 @@ const useKnows = (
       name: t`How to work`,
       about: <Unread />,
     });
-  } else if (playbook !== undefined && playbook.trim() !== "") {
-    lines.push({
-      id: "how",
-      name: t`How to work`,
-      about: <OwnWords>{playbook}</OwnWords>,
-      foot:
-        rights.includes("savePlaybook") &&
-        playbookFilledIn(playbook) !== playbook ? (
-          <StillEmpty />
-        ) : undefined,
-    });
+  } else if (playbook !== undefined) {
+    // Its notes still empty are only for who can fill them in: it works without them.
+    const filledIn = playbookFilledIn(playbook);
+    const canFill = rights.includes("savePlaybook");
+    const { rules, notes } = playbookRead(canFill ? playbook : filledIn);
+    if (rules !== "") {
+      lines.push({
+        id: "how",
+        name: t`How to work`,
+        about: <OwnWords>{rules}</OwnWords>,
+      });
+    }
+    if (notes !== "") {
+      lines.push({
+        id: "notes",
+        name: t`Good to know`,
+        about: <OwnWords>{notes}</OwnWords>,
+        foot: canFill && filledIn !== playbook ? <StillEmpty /> : undefined,
+      });
+    }
   }
   lines.push({
     id: "company",
@@ -209,7 +221,11 @@ const useKnows = (
   return lines;
 };
 
-const useAbilities = (teammate: OpenTeammate, earlier: boolean) => {
+const useAbilities = (
+  teammate: OpenTeammate,
+  earlier: boolean,
+  playbook: string | undefined
+) => {
   const { t } = useLingui();
   const { teammateId } = teammate;
   const { role } = teammate;
@@ -258,6 +274,18 @@ const useAbilities = (teammate: OpenTeammate, earlier: boolean) => {
       about: t`Ask a question, talk something through, or have it take on a job for every day or week.`,
     },
   ];
+  const own = playbook === undefined ? [] : playbookRead(playbook).skills;
+  lines.push(
+    ...own.map(({ when, how }, n) => ({
+      id: `own-${n}`,
+      name: t({
+        message: `When ${when}`,
+        comment:
+          "A skill of a Soul's own, by the request it is for, in its owner's words: When an order is late.",
+      }),
+      ...(how === "" ? {} : { about: <OwnWords>{how}</OwnWords> }),
+    }))
+  );
   const ready = skills?.state === "ready" ? skills.data : [];
   for (const { id, scope, name: skill, description } of ready) {
     // Grasp's own are for the AI, under names nobody here gave them: the
@@ -559,7 +587,7 @@ export const SoulPage = ({
     teammate;
   const does = useDoes(teammate);
   const knows = useKnows(teammate, playbook, playbookUnread);
-  const abilities = useAbilities(teammate, earlier);
+  const abilities = useAbilities(teammate, earlier, playbook);
   const routines = useRoutines(teammate);
   const apps = useApps(teammate, () => {
     show(true);

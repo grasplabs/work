@@ -226,6 +226,17 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
 const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
   missing !== null && body !== null && actions.includes("redraft");
 
+/**
+ * What a Soul asks comes before sending what it wrote without it, until
+ * someone copied that or put it right in the reply. What a quote's total
+ * waits for comes before both.
+ */
+const asksFirst = (card: DraftCard, text: string): boolean =>
+  canAnswer(card) &&
+  card.copied === null &&
+  text === card.body &&
+  priceTrouble(card) === undefined;
+
 /** What it was written without, unless that is asked (`canAnswer`). */
 const useLacks = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
@@ -1102,7 +1113,7 @@ const Answers = ({
   mailing: Mailing | undefined;
 }) => {
   const { actions, body, copied } = card;
-  const { busy, held, wasCopied, copy, restore, ask } = doing;
+  const { busy, held, wasCopied, copy, restore, ask, text } = doing;
   const finishes = copied !== null && actions.includes("finishDraft");
   const used = isUsed(card, you, doing);
   const redrafts = actions.includes("redraft");
@@ -1110,12 +1121,13 @@ const Answers = ({
   // Written again as it was asked, it would be no clearer.
   const pricesFirst = trouble !== undefined;
   const usedFirst = finishes && used;
+  const waits = usedFirst || asksFirst(card, text);
   return (
     <div {...stylex.props(layout.foot, styles.foot)}>
       <div {...stylex.props(styles.does)}>
         {usedFirst ? <Finish doing={doing} /> : null}
         {mailing === undefined ? null : (
-          <Send doing={doing} mailing={mailing} quiet={usedFirst} />
+          <Send doing={doing} mailing={mailing} quiet={waits} />
         )}
         {trouble === undefined ? null : (
           <ForTotal
@@ -1135,7 +1147,7 @@ const Answers = ({
               }}
               size="sm"
               variant={
-                usedFirst || pricesFirst || mailing !== undefined
+                waits || pricesFirst || mailing !== undefined
                   ? "outline"
                   : "default"
               }
@@ -1275,6 +1287,7 @@ export const Checking = (checked: Checked) => {
         <OpenQuestions
           busy={busy}
           draftId={card.draftId}
+          first={asks === undefined && asksFirst(card, text)}
           name={name}
           onAnswer={async (instruction) => await doing.redraft({ instruction })}
           questions={questionsIn(card.missing)}

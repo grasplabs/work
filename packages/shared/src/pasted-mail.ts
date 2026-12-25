@@ -68,7 +68,11 @@ const ccLine = /^\s*[*_]{0,2}(?:b?cc|cc[ino])[*_]{0,2}\s*:[*_]{0,2}/iu;
 /** Where a line ends for whoever reads it: also at the breaks other programs leave, such as Word's. */
 const lineBreak = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/u;
 
-/** The lines of `text` as somebody reads them, without invisible characters or unusual whitespace. */
+/**
+ * The lines of `text` as somebody reads them: a zero-width space or a
+ * direction mark before "Hi Ada," would hide that a mail begins there, and
+ * a customer's words pass for a colleague's.
+ */
 const linesOf = (text: string): string[] =>
   stripIgnorables(text, "emoji")
     .split(lineBreak)

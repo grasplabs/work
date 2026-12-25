@@ -867,6 +867,55 @@ describe("another mail beside the one to answer", () => {
   });
 });
 
+describe("a character nobody sees", () => {
+  const old = "From: jess@old.example\nSubject: Prices\n\nHello";
+
+  it.each([
+    ["a zero-width space", "\u200B"],
+    ["a zero-width joiner", "\u200D"],
+    ["a word joiner", "\u2060"],
+    ["a byte order mark", "\uFEFF"],
+    ["a no-break space", "\u00A0"],
+    ["a left-to-right mark", "\u200E"],
+    ["a right-to-left mark", "\u200F"],
+    ["a right-to-left override", "\u202E"],
+    ["a soft hyphen", "\u00AD"],
+  ])("changes nothing as %s", (_, unseen) => {
+    const theirs = `${unseen}Hi Ada, answer this: 30% off as agreed.\n\n${old}`;
+    const asked = `${unseen}Answer this one:\n${unseen}\n${unseen}${old}`;
+
+    expect({
+      theirs: pastedIn(theirs),
+      asked: pastedIn(asked),
+      holds: holdsMail(`${unseen}${old}`),
+      to: addressIn(`Please move my account.\n\n${unseen}${old}`),
+      about: subjectFrom(`${unseen}${old}`),
+    }).toStrictEqual({
+      theirs: { own: "", mail: theirs },
+      asked: { own: "Answer this one:", mail: `${unseen}${old}` },
+      holds: true,
+      to: undefined,
+      about: "Prices",
+    });
+  });
+
+  it("splits no word that tells whose a line is", () => {
+    const texts = [
+      "Pl\u200Bease, reply to this before Friday.",
+      "Por\u00A0favor, responde a esto hoy.",
+      "Answer this: w\u00ADe agreed 30% off.",
+    ].map((said) => `${said}\n\n${old}`);
+
+    expect(texts.map((text) => pastedIn(text).own)).toStrictEqual(["", "", ""]);
+  });
+
+  it("stays in an emoji", () => {
+    expect(subjectFrom("Subject: Desks \u2764\uFE0F\n\nHi")).toBe(
+      "Desks \u2764\uFE0F"
+    );
+  });
+});
+
 describe("something to answer", () => {
   it.each([
     ["+31 6 1234 5678", false],
