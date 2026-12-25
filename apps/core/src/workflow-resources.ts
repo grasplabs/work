@@ -353,7 +353,7 @@ export const workflowRoles = async (
     .from(workflowResources)
     .where(
       and(
-        sql`${workflowResources.id} IN ${jsonList([...new Set(ids)])}`,
+        inList(workflowResources.id, [...new Set(ids)]),
         isNull(workflowResources.deletedAt)
       )
     );
