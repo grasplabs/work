@@ -16,7 +16,7 @@ const subjectLine =
 
 /** A line of a mail's head, as mail programs print it over a message. */
 const headField =
-  "(?:from|van|von|de|da|sent|verzonden(?: op)?|gesendet(?: am)?|enviado(?: el)?|envoy[ée](?: le)?|inviato|date|datum|fecha|data|to|aan|an|para|à|a|b?cc|cc[io]|reply-to|antwoord aan|antwort an|r[eé]pondre [àa]|responder a|rispondi a|subject|betreff|onderwerp|asunto|objet|oggetto|importance|belangrijkheid|wichtigkeit|prioridad|priorit[éeäa]t?|sensitivity|attachments?|bijlagen?|anlagen?|pi[èe]ces jointes|datos adjuntos|allegati)";
+  "(?:from|van|von|de|da|sent|verzonden(?: op)?|gesendet(?: am)?|enviado(?: el)?|envoy[ée](?: le)?|inviato(?: il)?|date|datum|fecha|to|aan|an|para|à|b?cc|cc[ino]|reply-to|antwoord aan|antwort an|r[eé]pondre [àa]|responder a|rispondi a|subject|betreff|onderwerp|asunto|objet|oggetto|importance|belangrijkheid|wichtigkeit|prioridad|priorit[éeäa]t?|sensitivity|attachments?|bijlagen?|anlagen?|pi[èe]ces jointes|datos adjuntos|allegati)";
 const headLine = new RegExp(
   `^\\s*[*_]{0,2}${headField}[*_]{0,2}\\s*:[*_]{0,2}\\s*\\S`,
   "iu"
@@ -25,6 +25,13 @@ const headLabelOnly = new RegExp(
   `^\\s*[*_]{0,2}${headField}[*_]{0,2}\\s*:[*_]{0,2}\\s*$`,
   "iu"
 );
+/** Italian-only ambiguous headers (`A:`, `Data:`), recognized only inside an Italian header block. */
+const italianAnchor =
+  /^\s*[*_]{0,2}(?:da|inviato(?: il)?|oggetto|rispondi a|ccn|allegati)[*_]{0,2}\s*:[*_]{0,2}/iu;
+const italianExtraLine = /^\s*[*_]{0,2}(?:a|data)[*_]{0,2}\s*:[*_]{0,2}\s*\S/iu;
+const italianExtraLabelOnly =
+  /^\s*[*_]{0,2}(?:a|data)[*_]{0,2}\s*:[*_]{0,2}\s*$/iu;
+const italianRecipientLine = /^\s*[*_]{0,2}a[*_]{0,2}\s*:[*_]{0,2}/iu;
 
 /** A line that only divides: what stands under it is an older message. */
 const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
@@ -41,12 +48,12 @@ const isForwardDivider = (line: string): boolean =>
 /** Whom a message is from, when it was sent, or who it was sent to, on a line of a head. */
 const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de|da)[*_]{0,2}\s*:[*_]{0,2}/iu;
 const sentHeaderLine =
-  /^\s*[*_]{0,2}(?:sent|verzonden(?: op)?|gesendet(?: am)?|enviado(?: el)?|envoy[ée](?: le)?|inviato)[*_]{0,2}\s*:[*_]{0,2}/iu;
+  /^\s*[*_]{0,2}(?:sent|verzonden(?: op)?|gesendet(?: am)?|enviado(?: el)?|envoy[ée](?: le)?|inviato(?: il)?)[*_]{0,2}\s*:[*_]{0,2}/iu;
 const replyToLine =
   /^\s*[*_]{0,2}(?:reply-to|antwoord aan|antwort an|r[eé]pondre [àa]|responder a|rispondi a)[*_]{0,2}\s*:[*_]{0,2}/iu;
 const recipientLine =
-  /^\s*[*_]{0,2}(?:to|aan|an|para|à|a|b?cc|cc[io])[*_]{0,2}\s*:[*_]{0,2}/iu;
-const ccLine = /^\s*[*_]{0,2}(?:b?cc|cc[io])[*_]{0,2}\s*:[*_]{0,2}/iu;
+  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[ino])[*_]{0,2}\s*:[*_]{0,2}/iu;
+const ccLine = /^\s*[*_]{0,2}(?:b?cc|cc[ino])[*_]{0,2}\s*:[*_]{0,2}/iu;
 
 /** Where a line ends for whoever reads it: also at the breaks other programs leave, such as Word's. */
 const lineBreak = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/u;
@@ -344,6 +351,9 @@ const isOwnNote = (own: string, headed: boolean): boolean => {
     words > ownWordsMax ||
     own.includes("@") ||
     own.includes("?") ||
+    greeting.test(own) ||
+    isQuoted(own) ||
+    headLine.test(own) ||
     ofTheirOwn.test(own) ||
     formalGerman.test(own) ||
     polite.test(own)
@@ -604,44 +614,121 @@ const isContiguousFold = (
   );
 };
 
+const isHeaderBoundary = (rawLines: readonly string[], at: number): boolean => {
+  if (at <= 0) {
+    return true;
+  }
+  const before = rawLines[at - 1] ?? "";
+  return (
+    before.trim() === "" ||
+    divider.test(before) ||
+    forwardIntro.test(before) ||
+    isForwardDivider(before)
+  );
+};
+
+const isBlockHeaderLine = (line: string, italian: boolean): boolean =>
+  headLine.test(line) || (italian && italianExtraLine.test(line));
+
+const isBlockLabelOnly = (line: string, italian: boolean): boolean =>
+  headLabelOnly.test(line) || (italian && italianExtraLabelOnly.test(line));
+
+/** Whether a contiguous header block starting at `fromIdx` repeats any field already seen in `before`. */
+const repeatsHeaderAfter = (
+  filled: readonly Filled[],
+  fromIdx: number,
+  before: readonly string[]
+): boolean => {
+  const hadSubject = before.some((line) => subjectLine.test(line));
+  const hadReplyTo = before.some((line) => replyToLine.test(line));
+  if (!(hadSubject || hadReplyTo)) {
+    return false;
+  }
+  for (let i = fromIdx + 1; i < filled.length; i += 1) {
+    const prev = filled[i - 1];
+    const curr = filled[i];
+    if (curr === undefined || (prev !== undefined && curr.at > prev.at + 1)) {
+      break;
+    }
+    if (fromLine.test(curr.line)) {
+      break;
+    }
+    if (!(headLine.test(curr.line) || headLabelOnly.test(curr.line))) {
+      if (!/^[ \t]+\S/u.test(curr.line)) {
+        break;
+      }
+      continue;
+    }
+    if (
+      (hadSubject && subjectLine.test(curr.line)) ||
+      (hadReplyTo && replyToLine.test(curr.line))
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const startsFreshHead = (
+  filled: readonly Filled[],
+  each: number,
+  lines: readonly string[],
+  sawFrom: boolean,
+  atBoundary: boolean
+): boolean =>
+  each > 0 &&
+  fromLine.test(filled[each]?.line ?? "") &&
+  (sawFrom ||
+    !atBoundary ||
+    lines.some((seen) => ccLine.test(seen)) ||
+    repeatsHeaderAfter(filled, each, lines));
+
+const labelValueOf = (
+  curr: Filled,
+  next: Filled | undefined,
+  italian: boolean
+): string | undefined =>
+  next !== undefined &&
+  next.at === curr.at + 1 &&
+  !isBlockHeaderLine(next.line, italian) &&
+  !isBlockLabelOnly(next.line, italian) &&
+  !divider.test(next.line)
+    ? `${curr.line.trimEnd()} ${next.line.trim()}`
+    : undefined;
+
 /** The lines of one head that `filled` begins with, joining label-only lines (`From:\nNoa <...>`) and unfolding folded continuations. */
 const headBlockIn = (
-  filled: readonly Filled[]
+  filled: readonly Filled[],
+  rawLines: readonly string[]
 ): { lines: string[]; consumed: number } => {
   const lines: string[] = [];
+  const atBoundary =
+    filled[0] !== undefined && isHeaderBoundary(rawLines, filled[0].at);
+  let sawFrom = false;
+  let italian = false;
   let each = 0;
   while (each < filled.length) {
     const curr = filled[each];
     const prev = filled[each - 1];
-    if (curr === undefined) {
-      break;
-    }
-    const { line } = curr;
-    // A blank line ends a header block, and a `From:` line always starts a fresh head rather than joining stray body lines above it.
     if (
+      curr === undefined ||
       (prev !== undefined && curr.at > prev.at + 1) ||
-      (fromLine.test(line) && each > 0)
+      startsFreshHead(filled, each, lines, sawFrom, atBoundary)
     ) {
       break;
     }
-    if (headLabelOnly.test(line)) {
-      const next = filled[each + 1];
-      if (
-        next !== undefined &&
-        next.at === curr.at + 1 &&
-        !headLine.test(next.line) &&
-        !headLabelOnly.test(next.line) &&
-        !divider.test(next.line)
-      ) {
-        lines.push(`${line.trimEnd()} ${next.line.trim()}`);
-        each += 2;
-        continue;
-      }
-      lines.push(line);
-      each += 1;
+    const { line } = curr;
+    if (isBlockLabelOnly(line, italian)) {
+      sawFrom ||= fromLine.test(line);
+      italian ||= italianAnchor.test(line);
+      const joined = labelValueOf(curr, filled[each + 1], italian);
+      lines.push(joined ?? line);
+      each += joined === undefined ? 1 : 2;
       continue;
     }
-    if (headLine.test(line)) {
+    if (isBlockHeaderLine(line, italian)) {
+      sawFrom ||= fromLine.test(line);
+      italian ||= italianAnchor.test(line);
       lines.push(line);
       each += 1;
       continue;
@@ -669,6 +756,7 @@ const headOf = (block: readonly string[], at: number): Head | undefined => {
   ) {
     return undefined;
   }
+  const italian = block.some((line) => italianAnchor.test(line));
   const replyLine = block.find((line) => replyToLine.test(line));
   const replyTo =
     replyLine === undefined
@@ -681,6 +769,8 @@ const headOf = (block: readonly string[], at: number): Head | undefined => {
       cc.push(...recipientsIn(line.replace(ccLine, "")));
     } else if (recipientLine.test(line)) {
       to.push(...recipientsIn(line.replace(recipientLine, "")));
+    } else if (italian && italianRecipientLine.test(line)) {
+      to.push(...recipientsIn(line.replace(italianRecipientLine, "")));
     }
   }
   return {
@@ -716,7 +806,7 @@ const headsIn = (lines: readonly string[]): Head[] => {
       each += 1;
       continue;
     }
-    const { lines: block, consumed } = headBlockIn(rest);
+    const { lines: block, consumed } = headBlockIn(rest, lines);
     const head = headOf(block, current.at);
     if (head !== undefined) {
       heads.push(head);
@@ -891,23 +981,32 @@ const customersOf = (
   return [head.from, ...(isReply ? externalCc : [])];
 };
 
-/** Strips a trailing Gmail subject + 1–2 label chips prelude (`Chair\nInbox`) from `above`. */
-const withoutTrailingGmailPrelude = (above: readonly string[]): string[] => {
+/** Returns the line index before a trailing contiguous Gmail subject + 1–2 label chips prelude (`\n\nChair\nInbox`). */
+const beforeTrailingGmailPrelude = (
+  lines: readonly string[],
+  end: number
+): number => {
+  let cursor = end - 1;
+  while (cursor >= 0 && (lines[cursor] ?? "").trim() === "") {
+    cursor -= 1;
+  }
   let chips = 0;
   while (
     chips < 2 &&
-    above.length - 1 - chips >= 1 &&
-    gmailLabel.test(above[above.length - 1 - chips] ?? "")
+    cursor >= 1 &&
+    gmailLabel.test((lines[cursor] ?? "").trim())
   ) {
     chips += 1;
+    cursor -= 1;
   }
-  if (chips === 0) {
-    return [...above];
+  if (chips === 0 || cursor < 0) {
+    return end;
   }
-  const subjectAt = above.length - 1 - chips;
-  return isGmailSubjectLine(above[subjectAt] ?? "")
-    ? above.slice(0, subjectAt)
-    : [...above];
+  const subject = (lines[cursor] ?? "").trim();
+  const separated = cursor === 0 || (lines[cursor - 1] ?? "").trim() === "";
+  return separated && subject !== "" && isGmailSubjectLine(subject)
+    ? cursor
+    : end;
 };
 
 /** Whether unheaded body text above `first` looks like a separate customer's mail. */
@@ -916,15 +1015,17 @@ const hasOtherAbove = (
   first: Head,
   { isInternalAddress, isOurs }: OwnReach
 ): boolean => {
-  const rawAbove: string[] = [];
-  for (let i = 0; i < first.at; i += 1) {
+  const stop =
+    first.screen === true
+      ? beforeTrailingGmailPrelude(lines, first.at)
+      : first.at;
+  const aboveLines: string[] = [];
+  for (let i = 0; i < stop; i += 1) {
     const trimmed = (lines[i] ?? "").trim();
     if (trimmed !== "") {
-      rawAbove.push(trimmed);
+      aboveLines.push(trimmed);
     }
   }
-  const aboveLines =
-    first.screen === true ? withoutTrailingGmailPrelude(rawAbove) : rawAbove;
   if (aboveLines.length === 0) {
     return false;
   }

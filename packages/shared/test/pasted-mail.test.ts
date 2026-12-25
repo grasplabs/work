@@ -67,6 +67,14 @@ describe("the address in a pasted message", () => {
       "Please answer my question.\n\nFrom: Jess <jess@old.example>\n\nOld message",
       undefined,
     ],
+    [
+      "Hi,\n\nQ: Who handles invoices?\nA: Please email noa@buyer.example",
+      "noa@buyer.example",
+    ],
+    [
+      "Hoi,\n\nKunnen we afspreken?\nData: 12 januari (mail noa@buyer.example)",
+      "noa@buyer.example",
+    ],
   ])("of %j is the one its newest part has", (text, address) => {
     expect(addressIn(text)).toBe(address);
   });
@@ -370,6 +378,10 @@ describe("another mail beside the one to answer", () => {
       "a reply thread whose body starts with leading spaces after a blank line",
       `From: ${noa}\nTo: ${sales}\nSubject: Re: Broken chair\n\n  Yes please, send a new one.\n\nFrom: ${sales}\nTo: ${noa}\nSubject: Broken chair\n\n  A new one?`,
     ],
+    [
+      "a single Thunderbird mail with Subject and Date before From",
+      `Subject: Broken chair\nDate: Mon, 21 Dec 2026 09:14:00 +0100\nFrom: ${noa}\nTo: ${sales}\n\nIt broke.`,
+    ],
   ])("isn't there in %s", (_, text) => {
     expect(
       [text, `Answer this one:\n\n${text}`].map((each) =>
@@ -482,6 +494,30 @@ describe("another mail beside the one to answer", () => {
     [
       "a customer's with an Italian head",
       `${broken}\n\nDa: ${tom}\nInviato: lunedì\nA: ${sales}\nOggetto: Fattura\n\nCan I pay later?`,
+    ],
+    [
+      "an Italian head sending Ccn-only to a second customer",
+      `Da: Support <support@acme.zendesk.com>\nA: ${noa}\nOggetto: Re: Ciao\n\nNoa secret\n\nDa: Support <support@acme.zendesk.com>\nCcn: ${tom}\nOggetto: Re: Ciao\n\nTom secret`,
+    ],
+    [
+      "a greeting-led customer mail containing an instruction phrase above another customer's mail",
+      `Hi, answer this urgently: order 1234 is wrong.\n\n${outlook(tom, sales, "Invoice 2231", "Can I pay later?")}`,
+    ],
+    [
+      "a headless paragraph ending in a label word above a Gmail screen mail",
+      `My chair broke on Monday.\nOrder 4411\nImportant\n\n${tom}\n09:14 (2 hours ago)\nto me\n\nCan I pay later?`,
+    ],
+    [
+      "a name-only Thunderbird second customer mail with Subject and Date before From",
+      `${broken}\n\nSubject: Invoice 2231\nDate: Mon, 21 Dec 2026 09:20:00 +0100\nFrom: Tom Bakker\nTo: Sales\n\nCan I pay later?`,
+    ],
+    [
+      "two external contact-form mails with Reply-To before From",
+      `Reply-To: ${noa}\nFrom: Form <forms@typeform.example>\nSubject: Re: New message\n\nIt broke.\n\nReply-To: ${tom}\nFrom: Form <forms@typeform.example>\nSubject: New message\n\nCan I pay later?`,
+    ],
+    [
+      "a customer's under an adjacent body line ending in a copy line with no blank line",
+      `${outlook(noa, sales, "Re: Reminder", "I paid.\nCc: noa@buyer.example")}\n${outlook(tom, sales, "Re: Reminder", "Can I pay later?")}`,
     ],
     [
       "two subjectless Apple Mail external contact-form mails",
@@ -667,6 +703,12 @@ describe("another mail beside the one to answer", () => {
         ours,
         "Mention noa@buyer.example's previous order"
       ),
+      dutchDatesAndOptionNote: hasOtherInNote(
+        broken,
+        "Data: 12 jan\nA: confirm with noa@buyer.example",
+        ours,
+        "Data: 12 jan\nA: confirm with noa@buyer.example"
+      ),
     }).toStrictEqual({
       twoAddresses: true,
       ccOnly: true,
@@ -674,6 +716,7 @@ describe("another mail beside the one to answer", () => {
       noteOverGreeting: true,
       colleagueMention: false,
       sameCustomerMention: false,
+      dutchDatesAndOptionNote: false,
     });
   });
 
