@@ -195,7 +195,11 @@ function mountLive(host, { theme, look = {}, seed = 1, from = null }, arrived, f
       const to = await whom(design);
       return gone ? false : film.grow(n, to);
     },
-    async name(text) { return film.name(text); },
+    /** Whom it is to be is known first, however long he takes to be made ready: the film can't begin with nobody. */
+    async name(text) {
+      const to = await whom();
+      return gone || !to ? false : film.name(text);
+    },
     async born({ design, theme: as } = {}) {
       const to = await whom(design);
       if (to) await comes(cast.named(to.shape, to.dye));

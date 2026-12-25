@@ -576,10 +576,12 @@ const Everyone = ({
 
 const First = ({
   open,
+  canCreate,
   you,
   sought,
 }: Pick<Reader, "you"> & {
   open: Open<"overview">;
+  canCreate: boolean;
   sought: string;
 }) => {
   const mine = usePages(
@@ -592,6 +594,7 @@ const First = ({
   const own = new Set(mine.items.map(({ teammateId }) => teammateId));
   return (
     <Overview
+      canCreate={canCreate}
       mine={mine.items}
       moodOf={moodOf}
       moreMine={mine.button}
@@ -694,7 +697,12 @@ const Views = ({
               you={you}
             />
           ) : (
-            <First open={open} sought={sought} you={you} />
+            <First
+              canCreate={canCreate}
+              open={open}
+              sought={sought}
+              you={you}
+            />
           )}
         </div>
       </PillTabs>

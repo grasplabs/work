@@ -2,7 +2,7 @@ import type { ChatSummary } from "@grasp-os/shared/chat";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { stephen } from "@grasp-os/souls/design";
 import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
-import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Navigate, useNavigate, useRouteContext } from "@tanstack/react-router";
@@ -72,10 +72,6 @@ const styles = stylex.create({
   },
   // The room at its top leaves its first row clear of the fade.
   thread: {
-    [threadTop.room]: {
-      default: space["16"],
-      [chatPage.wide]: size.appShellBar,
-    },
     [messageScrollerVars.fadeTop]: {
       default: underButtons.fade,
       [chatPage.wide]: fadeTop,
@@ -275,7 +271,11 @@ export const ChatPage = ({
       )}
       <section
         aria-label={name}
-        {...stylex.props(chatColumn.canvas, styles.thread)}
+        {...stylex.props(
+          chatColumn.canvas,
+          readingStyles.underBar,
+          styles.thread
+        )}
       >
         {ours ? (
           <>

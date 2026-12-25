@@ -27,10 +27,11 @@ import { isGoing } from "./message.ts";
 import { Unread } from "./pages.tsx";
 import { QuietRow, QuietRows, QuietSection, SeeAll } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";
+import { ReadyCards } from "./soul-cards.tsx";
 
 // My Souls: the person's own in one line round Stephen, then what of their
 // work is ready to be checked, then each with what it does, and what the
-// person asked of others. A press on one of them opens the chat with it.
+// person asked of others. Between them the ready-made ones they can take. A press on one of them opens the chat with it.
 
 /** So many of what waits are shown here; the rest is a press away. */
 const SOME = 4;
@@ -165,6 +166,7 @@ export const Overview = ({
   requests,
   moreRequests,
   you,
+  canCreate,
   moodOf,
   sought,
 }: {
@@ -177,6 +179,8 @@ export const Overview = ({
   requests: readonly OwnRequest[];
   moreRequests: ReactNode;
   you: string;
+  /** They may have one more. */
+  canCreate: boolean;
   moodOf: (teammate: Teammate) => Mood;
   /** What the person looks for among their own. */
   sought: string;
@@ -318,6 +322,7 @@ export const Overview = ({
           </p>
         ) : null}
         <Ready waiting={{ ...waiting, items: ready }} you={you} />
+        {canCreate ? <ReadyCards mine={mine} you={you} /> : null}
         {own.length === 0 && moreMine === null ? null : (
           <QuietSection
             count={whole ? own.length : undefined}

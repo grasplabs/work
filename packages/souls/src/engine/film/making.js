@@ -594,7 +594,11 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
         run();
       }
     }
-    moves();
+    // In small steps, however seldom there is a picture: in large ones its springs would throw it far over its size.
+    const whole = dt, times = Math.max(1, Math.ceil(whole / 0.02));
+    dt = whole / times;
+    for (let i = 0; i < times; i++) moves();
+    dt = whole;
     const calm = 1 - hush();
     for (const soul of [stephen, it]) if (soul) {
       soul.stance.night = night();

@@ -53,7 +53,7 @@ import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { ChatScope } from "./chat-scope.ts";
 import { useChatScope } from "./chat-scope.ts";
-import { canBeAsked, useSaidBefore } from "./chat-soul.ts";
+import { canBeAsked } from "./chat-soul.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useFollowedChat, useOlder } from "./chat-watch.ts";
@@ -62,7 +62,6 @@ import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import { MadeTalk } from "./made-talk.tsx";
 import { pendingCard } from "./make-card.tsx";
 import { unavailableText } from "./models-unavailable.tsx";
 import { isUnsent, taken, useQuestions } from "./pending-question.ts";
@@ -620,11 +619,18 @@ export const Hello = ({ soul }: { soul: ThreadSoul }) => {
  * starts there: core has sent the chat, or it starts with what was just asked
  * here. Only a chat's first question says what it is about.
  */
-const greeterOver = (
+const greetingOver = (
   { view, empty, soul }: GlobalChat,
-  pending: PendingQuestion | undefined
-): Soul | undefined =>
-  view.loaded || empty || pending?.told.about !== undefined ? soul : undefined;
+  pending: PendingQuestion | undefined,
+  stephen: ThreadSoul | undefined
+): ReactNode => {
+  const there =
+    view.loaded || empty || pending?.told.about !== undefined
+      ? soul
+      : undefined;
+  const who = there ?? stephen;
+  return who === undefined ? undefined : <Hello soul={who} />;
+};
 
 /** What stands over the box before the chat has a thread. */
 export const Standing = ({
@@ -653,34 +659,6 @@ export const Foot = ({ children }: { children: ReactNode }) => (
     </div>
   </div>
 );
-
-/** What comes before the first question to `soul`: how it was made, for who comes from there, or that it is there. */
-const Greeting = ({
-  chatId,
-  soul,
-}: {
-  chatId: string | undefined;
-  soul: Soul;
-}) => {
-  const said = useSaidBefore(chatId);
-  return said === undefined ? (
-    <Hello soul={soul} />
-  ) : (
-    <MadeTalk said={said} soul={soul} />
-  );
-};
-
-/** What stands over the first question: what `greeter` said before it, or `stephen`. */
-const greetingOf = (
-  chatId: string,
-  greeter: Soul | undefined,
-  stephen: ThreadSoul | undefined
-): ReactNode => {
-  if (greeter !== undefined) {
-    return <Greeting chatId={chatId} soul={greeter} />;
-  }
-  return stephen === undefined ? undefined : <Hello soul={stephen} />;
-};
 
 /**
  * What the Soul the chat is with waits for: asked in its bubble, not in the
@@ -790,13 +768,13 @@ const NothingAsked = ({
   chat: GlobalChat;
   compact: boolean;
 }) => {
-  const { soul, chatId } = chat;
+  const { soul } = chat;
   if (soul === undefined) {
     return <Standing compact={compact}>{null}</Standing>;
   }
   return (
     <Standing compact={compact}>
-      <Greeting chatId={chatId} soul={soul} />
+      <Hello soul={soul} />
       {canBeAsked(soul) ? <Openers chat={chat} soul={soul} /> : null}
     </Standing>
   );
@@ -877,7 +855,6 @@ export const ChatConversation = ({
     return <NothingAsked chat={chat} compact={compact} />;
   }
   const ended = chat.summary?.make?.kind === "agent";
-  const greeter = greeterOver(chat, pending);
   const lastQuestion = ended
     ? undefined
     : view.messages.findLast((message) => message.role === "user");
@@ -949,7 +926,7 @@ export const ChatConversation = ({
         sourceNames={sourceNames}
         held={heldStepsOf(view.waits)}
         changeWaits={changeWaitsIn(view.waits)}
-        greeting={greetingOf(chatId, greeter, stephen)}
+        greeting={greetingOver(chat, pending, stephen)}
         tools={view.tools}
         reading={view.reading}
       >

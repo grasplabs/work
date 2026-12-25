@@ -1688,6 +1688,10 @@ msgstr "{name} isn’t on the sign-in page yet."
 msgid "{name} it is. What should {name} do for you?"
 msgstr "{name} it is. What should {name} do for you?"
 
+#: src/teammates/creator.tsx
+msgid "{name} knows the work already. One moment."
+msgstr "{name} knows the work already. One moment."
+
 #: src/onboarding/leads-step.tsx
 msgid "{name} leads the team"
 msgstr "{name} leads the team"
@@ -4565,10 +4569,6 @@ msgstr "Answer as {name} would, in your own words. You can read this again durin
 msgid "Answer customer questions"
 msgstr "Answer customer questions"
 
-#: src/teammates/jobs.ts
-msgid "Answer directly. Check the policy and ask for missing details."
-msgstr "Answer directly. Check the policy and ask for missing details."
-
 #: src/settings/chat-apps-settings.tsx
 msgid "Answer in {name}"
 msgstr "Answer in {name}"
@@ -4758,6 +4758,10 @@ msgstr "App version {version} still needs this data. Check for a hold before try
 #: src/settings/sections.ts
 msgid "Appearance"
 msgstr "Appearance"
+
+#: src/teammates/ready.ts
+msgid "Applicant replies"
+msgstr "Applicant replies"
 
 #: src/brain/brain.ts
 msgid "Application"
@@ -7532,6 +7536,10 @@ msgstr "Code of {file}"
 msgid "Collapse all"
 msgstr "Collapse all"
 
+#: src/teammates/ready.ts
+msgid "Colleague questions"
+msgstr "Colleague questions"
+
 #: src/teammates/share.tsx
 msgid "Colleagues can get their own {name}."
 msgstr "Colleagues can get their own {name}."
@@ -7662,6 +7670,10 @@ msgstr "Comparing {topic}"
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
 msgstr "Complaint"
+
+#: src/teammates/ready.ts
+msgid "Complaints"
+msgstr "Complaints"
 
 #: src/brain/opportunity-figures.tsx
 msgid "Completed"
@@ -8170,6 +8182,10 @@ msgstr "Contract"
 msgctxt "what the Brain remembers about something"
 msgid "Contract end"
 msgstr "Contract end"
+
+#: src/teammates/ready.ts
+msgid "Contract renewals"
+msgstr "Contract renewals"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -8758,6 +8774,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Customer"
 msgstr "Customer"
 
+#: src/teammates/ready.ts
+msgid "Customer questions"
+msgstr "Customer questions"
+
 #: src/teammates/soul-page.tsx
 msgid "Customers"
 msgstr "Customers"
@@ -9255,6 +9275,10 @@ msgstr "Deleting this would also delete more than {linkedMax} linked records. De
 #: src/teammates/jobs.ts
 msgid "Demo Desk"
 msgstr "Demo Desk"
+
+#: src/teammates/ready.ts
+msgid "Demos and appointments"
+msgstr "Demos and appointments"
 
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
@@ -12261,6 +12285,7 @@ msgid "Get"
 msgstr "Get"
 
 #: src/teammates/get-soul.tsx
+#: src/teammates/soul-cards.tsx
 msgid "Get {name}"
 msgstr "Get {name}"
 
@@ -13576,11 +13601,8 @@ msgstr "Hi {name}, got a few minutes\n"
 msgid "Hi everyone,"
 msgstr "Hi everyone,"
 
-#: src/teammates/creator.tsx
-msgid "Hi, I’m {name}."
-msgstr "Hi, I’m {name}."
-
 #: src/chat/chat-body.tsx
+#: src/teammates/creator.tsx
 msgid "Hi, I’m {name}. What can I help you with?"
 msgstr "Hi, I’m {name}. What can I help you with?"
 
@@ -13911,13 +13933,21 @@ msgstr "I agree and want to continue"
 msgid "I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)"
 msgstr "I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)"
 
-#: src/teammates/jobs.ts
-msgid "I answer customer questions."
-msgstr "I answer customer questions."
+#: src/teammates/ready.ts
+msgid "I answer customer questions from your knowledge."
+msgstr "I answer customer questions from your knowledge."
+
+#: src/teammates/ready.ts
+msgid "I break down tenders and draft answers."
+msgstr "I break down tenders and draft answers."
 
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
+
+#: src/teammates/ready.ts
+msgid "I chase suppliers for firm delivery dates."
+msgstr "I chase suppliers for firm delivery dates."
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
@@ -13957,25 +13987,65 @@ msgstr "I couldn’t read this one"
 msgid "I couldn’t save that you’ve finished. Try again in a moment."
 msgstr "I couldn’t save that you’ve finished. Try again in a moment."
 
+#: src/teammates/ready.ts
+msgid "I draft answers to everyday colleague questions."
+msgstr "I draft answers to everyday colleague questions."
+
+#: src/teammates/ready.ts
+msgid "I draft calm replies to customer complaints."
+msgstr "I draft calm replies to customer complaints."
+
+#: src/teammates/ready.ts
+msgid "I draft clear messages for ending contracts."
+msgstr "I draft clear messages for ending contracts."
+
+#: src/teammates/ready.ts
+msgid "I draft clear reminders for unpaid invoices."
+msgstr "I draft clear reminders for unpaid invoices."
+
+#: src/teammates/ready.ts
+msgid "I draft public replies to customer reviews."
+msgstr "I draft public replies to customer reviews."
+
+#: src/teammates/ready.ts
+msgid "I draft respectful replies to job applicants."
+msgstr "I draft respectful replies to job applicants."
+
+#: src/teammates/ready.ts
+msgid "I draft welcome steps for new customers."
+msgstr "I draft welcome steps for new customers."
+
 #: src/onboarding/forget-teams.tsx
 msgid "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
 msgstr "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
+
+#: src/teammates/ready.ts
+msgid "I follow up on quotes gone quiet."
+msgstr "I follow up on quotes gone quiet."
 
 #: src/onboarding/company-step.tsx
 msgid "I found nobody in {signIn}."
 msgstr "I found nobody in {signIn}."
 
-#: src/teammates/creator.tsx
-msgid "I know what to do for you."
-msgstr "I know what to do for you."
+#: src/teammates/ready.ts
+msgid "I offer free calendar times for meetings."
+msgstr "I offer free calendar times for meetings."
 
-#: src/teammates/jobs.ts
-msgid "I suggest times for a demo."
-msgstr "I suggest times for a demo."
+#: src/teammates/ready.ts
+msgid "I track what changes in your market."
+msgstr "I track what changes in your market."
 
-#: src/teammates/jobs.ts
-msgid "I write quotes from your price list."
-msgstr "I write quotes from your price list."
+#: src/teammates/ready.ts
+msgid "I turn requests into priced draft quotes."
+msgstr "I turn requests into priced draft quotes."
+
+#: src/teammates/ready.ts
+msgid "I write a one-page brief before meetings."
+msgstr "I write a one-page brief before meetings."
+
+#: src/teammates/ready.ts
+msgid "I write weekly briefs from your apps."
+msgstr "I write weekly briefs from your apps."
 
 #: src/onboarding/forget-kickoff.tsx
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
@@ -16427,14 +16497,14 @@ msgstr "Marked done"
 msgid "Marked done: {title}"
 msgstr "Marked done: {title}"
 
+#: src/teammates/ready.ts
+msgid "Market watch"
+msgstr "Market watch"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
 msgstr "Marketing"
-
-#: src/teammates/jobs.ts
-msgid "Match quantities to current prices. Explain terms and flag gaps."
-msgstr "Match quantities to current prices. Explain terms and flag gaps."
 
 #: src/activity/audit-words.ts
 msgid "Matched a directory group to a team"
@@ -16454,6 +16524,10 @@ msgstr "Maybe"
 msgctxt "thinking effort"
 msgid "Medium"
 msgstr "Medium"
+
+#: src/teammates/ready.ts
+msgid "Meeting preparation"
+msgstr "Meeting preparation"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -18979,10 +19053,6 @@ msgstr "Off until an AI provider is connected"
 msgid "Off until an AI provider is connected. Go to AI providers."
 msgstr "Off until an AI provider is connected. Go to AI providers."
 
-#: src/teammates/jobs.ts
-msgid "Offer two verified times with the time zone. Never book."
-msgstr "Offer two verified times with the time zone. Never book."
-
 #: src/activity/audit-words.ts
 msgid "Offered an agent to the company, or took the offer back"
 msgstr "Offered an agent to the company, or took the offer back"
@@ -20265,6 +20335,10 @@ msgstr "Paused until you wake it up"
 msgid "Pausing keeps your transcript and any recorded audio. Continue now or reopen your private link later in this browser."
 msgstr "Pausing keeps your transcript and any recorded audio. Continue now or reopen your private link later in this browser."
 
+#: src/teammates/ready.ts
+msgid "Payment reminders"
+msgstr "Payment reminders"
+
 #: src/brain/upload-files-dialog.tsx
 msgid "PDF, Word, Excel, PowerPoint or text, up to {limit}"
 msgstr "PDF, Word, Excel, PowerPoint or text, up to {limit}"
@@ -20701,10 +20775,6 @@ msgstr "Position"
 #: src/settings/time-zone-field.tsx
 msgid "Prague"
 msgstr "Prague"
-
-#: src/teammates/creator.tsx
-msgid "Precise, with every detail"
-msgstr "Precise, with every detail"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -21208,9 +21278,17 @@ msgstr "Quickest answer"
 msgid "Quiet"
 msgstr "Quiet"
 
+#: src/teammates/ready.ts
+msgid "Quote follow-up"
+msgstr "Quote follow-up"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "quote-a-tender"
 msgstr "quote-a-tender"
+
+#: src/teammates/ready.ts
+msgid "Quotes"
+msgstr "Quotes"
 
 #: src/teammates/jobs.ts
 msgid "Quotes & Proposals"
@@ -21635,6 +21713,10 @@ msgstr "Ready right away, nothing to configure."
 #: src/teammates/desk.tsx
 msgid "Ready to check: {subject}"
 msgstr "Ready to check: {subject}"
+
+#: src/teammates/soul-cards.tsx
+msgid "Ready-made Souls"
+msgstr "Ready-made Souls"
 
 #: src/chat/answer-steps.tsx
 msgid "Reasoning"
@@ -22700,6 +22782,10 @@ msgstr "Review marketing performance and build reports"
 #: src/connections/descriptions.ts
 msgid "Review recorded meetings and their summaries"
 msgstr "Review recorded meetings and their summaries"
+
+#: src/teammates/ready.ts
+msgid "Review replies"
+msgstr "Review replies"
 
 #: src/chat/use-creation-chat.ts
 msgid "Review the plan in chat."
@@ -24698,10 +24784,6 @@ msgctxt "Google's spreadsheets, a group of tools"
 msgid "Sheets"
 msgstr "Sheets"
 
-#: src/teammates/creator.tsx
-msgid "Short and friendly"
-msgstr "Short and friendly"
-
 #: src/connections/descriptions.ts
 msgid "Shorten links and see their clicks"
 msgstr "Shorten links and see their clicks"
@@ -26303,6 +26385,10 @@ msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Supplier"
 msgstr "Supplier"
 
+#: src/teammates/ready.ts
+msgid "Supplier delivery dates"
+msgstr "Supplier delivery dates"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Supplies"
@@ -26700,6 +26786,10 @@ msgstr "Tell Stephen"
 #: src/apps/app-access-requests.tsx
 msgid "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
 msgstr "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
+
+#: src/teammates/ready.ts
+msgid "Tenders"
+msgstr "Tenders"
 
 #: src/brain/memory-words.tsx
 msgctxt "a kind of thing the Brain remembers, as one"
@@ -31955,10 +32045,6 @@ msgstr "Walk through “{title}”."
 msgid "Wants to share it with {name}"
 msgstr "Wants to share it with {name}"
 
-#: src/teammates/creator.tsx
-msgid "Warm, with a little humour"
-msgstr "Warm, with a little humour"
-
 #: src/home/home-rewrite-strip.tsx
 msgid "Warmer"
 msgstr "Warmer"
@@ -32173,6 +32259,10 @@ msgstr "Weekdays"
 msgid "Weekdays at {time}"
 msgstr "Weekdays at {time}"
 
+#: src/teammates/ready.ts
+msgid "Weekly report"
+msgstr "Weekly report"
+
 #. Shown while Grasp compares things the person named.
 #: src/chat/working-words.tsx
 msgid "Weighing the differences"
@@ -32189,6 +32279,10 @@ msgstr "Welcome back. {question}"
 #: src/interview/words.ts
 msgid "Welcome back. Ready to continue?"
 msgstr "Welcome back. Ready to continue?"
+
+#: src/teammates/ready.ts
+msgid "Welcoming new customers"
+msgstr "Welcoming new customers"
 
 #: src/workflows/today-lanes.tsx
 msgid "went to people"
@@ -32874,10 +32968,6 @@ msgstr "When it fails"
 msgid "When it goes differently"
 msgstr "When it goes differently"
 
-#: src/teammates/creator.tsx
-msgid "When it is about money"
-msgstr "When it is about money"
-
 #: src/apps/indexes-view.tsx
 msgid "When it last changed"
 msgstr "When it last changed"
@@ -32894,14 +32984,6 @@ msgstr "When it was added"
 #: src/settings/chat-apps-settings.tsx
 msgid "When off, Stephen only answers questions."
 msgstr "When off, Stephen only answers questions."
-
-#: src/teammates/creator.tsx
-msgid "When somebody is upset"
-msgstr "When somebody is upset"
-
-#: src/teammates/creator.tsx
-msgid "When something is unclear"
-msgstr "When something is unclear"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "When the interview links go out"

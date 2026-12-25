@@ -41,7 +41,6 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
-  useParams,
 } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { act } from "react";
@@ -56,7 +55,6 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { useSaidBefore } from "../chat/chat-soul.ts";
 import { draftKeyOf } from "../chat/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
@@ -389,6 +387,7 @@ const fakeCore = () => {
       await called("capabilities");
       return { canCreate: true };
     },
+    suggest: async () => await Promise.resolve([]),
     list: async ({ view }) => {
       await called("list");
       return listOf(view === "mine" ? [ada] : [ada, finn]);
@@ -649,12 +648,6 @@ const areaOf = (words: string): HTMLTextAreaElement | null => {
 const asksToLeave = (): boolean =>
   !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
-/** What was said as a Soul was made, as its chat's page gets it. */
-const SaidThere = () => {
-  const { chatId } = useParams({ strict: false });
-  return useSaidBefore(chatId)?.map(({ words }) => <p key={words}>{words}</p>);
-};
-
 /** Teammates at `search`, over `core`, with what `waits` on the person if core says. */
 const open = async (
   { teammates }: Pick<ReturnType<typeof fakeCore>, "teammates">,
@@ -713,7 +706,7 @@ const open = async (
   const chats = createRoute({
     getParentRoute: () => shell,
     path: "/chats/$chatId",
-    component: extra?.chatBarOnChat === true ? ChatBar : SaidThere,
+    component: extra?.chatBarOnChat === true ? ChatBar : undefined,
   });
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([page, chat, chats])]),
@@ -812,6 +805,7 @@ const wantStillness = () => {
 const seeks = () =>
   document.querySelector<HTMLInputElement>('input[type="search"]');
 const asksName = "What shall we call your new Soul?";
+const asksWhat = "Mila it is. What should Mila do for you?";
 const asksWay =
   "How do you do that today? Tell it as you would to a new colleague.";
 
@@ -2678,10 +2672,7 @@ describe("teammates", () => {
     };
     await open(core, "?view=new");
     await say("What shall we call your new Soul?", " Mila ");
-    await until(() => {
-      expect(buttonsNamed("Answers customer questions")).toHaveLength(1);
-    });
-    await press("Answers customer questions");
+    await say(asksWhat, "Answer my mail");
     await say(
       "How do you do that today? Tell it as you would to a new colleague.",
       "Short and warm"
@@ -2692,18 +2683,16 @@ describe("teammates", () => {
     });
     await press("Try again");
     await until(() => {
-      expect(pageText()).toContain(
-        "Hi, I’m Mila. I answer customer questions."
-      );
+      expect(pageText()).toContain("Hi, I’m Mila. What can I help you with?");
     });
     expect(made).toMatchObject([
-      { name: "Mila", role: "Answer Writer", starter: "answers" },
+      { name: "Mila", role: "Answer my mail", starter: "answers" },
       {
-        fromAnswers: "picked",
+        fromAnswers: "typed",
         key: made[0]?.key,
         outsideMail: "review",
         playbook:
-          "Answer directly. Check the policy and ask for missing details.\nHow we do it: Short and warm\nAsk me first: About money",
+          "Answer my mail\nHow we do it: Short and warm\nAsk me first: About money",
       },
     ]);
   });
@@ -2720,10 +2709,7 @@ describe("teammates", () => {
     };
     const { go } = await open(core, "?view=new");
     await say(asksName, "Mila");
-    await until(() => {
-      expect(buttonsNamed("Answers customer questions")).toHaveLength(1);
-    });
-    await press("Answers customer questions");
+    await say(asksWhat, "Answer my mail");
     await say(asksWay, "Short and warm");
     const last = "One last thing. When should Mila ask you first?";
     await say(last, "About money");
@@ -2743,6 +2729,79 @@ describe("teammates", () => {
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
+  it("suggests answers only once it is clear what the Soul is for, made from what was said", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const asked: Input<"suggest">[] = [];
+    core.teammates.suggest = async (input) => {
+      asked.push(input);
+      return await Promise.resolve(
+        input.way === undefined ? ["As short as we can"] : ["Above ten desks"]
+      );
+    };
+    const made: Input<"create">[] = [];
+    core.teammates.create = async (input) => {
+      made.push(input);
+      return await Promise.resolve({ ...profile, name: input.name });
+    };
+    await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await until(() => {
+      expect(boxFor(asksWhat)).toBeDefined();
+    });
+    expect(asked).toHaveLength(0);
+    await say(asksWhat, "Quotes for desks");
+    await until(() => {
+      expect(buttonsNamed("As short as we can")).toHaveLength(1);
+    });
+    await press("As short as we can");
+    await until(() => {
+      expect(buttonsNamed("Above ten desks")).toHaveLength(1);
+    });
+    expect(buttonsNamed("As short as we can")).toHaveLength(0);
+    await press("Above ten desks");
+    await until(() => {
+      expect(made).toHaveLength(1);
+    });
+    expect(asked).toStrictEqual([
+      { name: "Mila", what: "Quotes for desks" },
+      { name: "Mila", what: "Quotes for desks", way: "As short as we can" },
+    ]);
+  });
+
+  it("has a ready-made Soul born at a press, and keeps one half made for later", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const made: Input<"create">[] = [];
+    core.teammates.create = async (input) => {
+      made.push(teammateInputs.create.parse(input));
+      return await Promise.resolve({ ...profile, name: input.name });
+    };
+    const { go } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await go("");
+    await until(() => {
+      expect(buttonsNamed("Bram")).toHaveLength(1);
+    });
+    await press("Bram");
+    await until(() => {
+      expect(pageText()).toContain("Hi, I’m Bram. What can I help you with?");
+    });
+    expect(made).toMatchObject([
+      {
+        name: "Bram",
+        role: "Quotes",
+        starter: "quotes",
+        fromAnswers: "picked",
+      },
+    ]);
+    await go("");
+    await go("?view=new");
+    await until(() => {
+      expect(pageText()).toContain(asksWhat);
+    });
+  });
+
   it("shows who says what by their head, and the name of who is pressed", async () => {
     wantStillness();
     const core = fakeCore();
@@ -2760,14 +2819,14 @@ describe("teammates", () => {
       );
     });
     await say(asksName, "Mila");
-    await say("Mila it is. What should Mila do for you?", "Answer my mail");
+    await say(asksWhat, "Answer my mail");
     await say(asksWay, "Short and warm");
     await say("One last thing. When should Mila ask you first?", "About money");
     await until(() => {
       expect(names().at(-1)).toBe("Mila");
     });
-    // Once for each time they speak: twice in a row is one turn.
-    expect(names().filter((name) => name === "Mila")).toHaveLength(1);
+    // What was said to make it is gone: it is the only one there.
+    expect(names()).toStrictEqual(["Mila"]);
   });
 
   it("asks for another name where one can't be said to a customer, or is none, and goes on with the next", async () => {
@@ -2803,7 +2862,7 @@ describe("teammates", () => {
     };
     const { address, kept } = await open(core, "?view=new");
     await say(asksName, "Mila");
-    await say("Mila it is. What should Mila do for you?", "Answer my mail");
+    await say(asksWhat, "Answer my mail");
     await say(asksWay, "Short and warm");
     await say("One last thing. When should Mila ask you first?", "About money");
     await until(() => {
@@ -2811,17 +2870,14 @@ describe("teammates", () => {
     });
     // It was looked at, and is over the chat now.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3400);
+      await vi.advanceTimersByTimeAsync(2600);
     });
     await typeFor("Message Mila…", "Good morning");
     await until(() => {
       expect(address()).toContain("/chats/");
     });
     const chatId = address().replace("/chats/", "");
-    // What was said stands there, and not in the history, which stays after a sign-out.
-    await until(() => {
-      expect(pageText()).toContain("Short and warm");
-    });
+    // What was said to make it isn't in the history, which stays after a sign-out.
     expect(kept()).toContain(chatId);
     expect(kept()).not.toContain("Short and warm");
     expect(
@@ -2835,6 +2891,8 @@ describe("teammates", () => {
   it("takes any answer as core can keep it, keeps one half written, and begins anew where core won't have it", async () => {
     wantStillness();
     const core = fakeCore();
+    core.teammates.suggest = async () =>
+      await Promise.resolve(["When it is about money"]);
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       await Promise.resolve();
@@ -2843,10 +2901,11 @@ describe("teammates", () => {
     };
     const { go } = await open(core, "?view=new");
     await say(asksName, "Mila\u2028van\nDijk");
-    const asksWhat =
-      "Mila van Dijk it is. What should Mila van Dijk do for you?";
     // The 120th letter of what it does is a pair.
-    await say(asksWhat, `${"a".repeat(119)}😀😀`);
+    await say(
+      "Mila van Dijk it is. What should Mila van Dijk do for you?",
+      `${"a".repeat(119)}😀😀`
+    );
     await typeFor(asksWay, "Short and");
     await go("");
     await go("?view=new");
