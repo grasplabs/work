@@ -1,4 +1,5 @@
 import type { BlueprintId } from "@grasp-os/shared/ids";
+import { playbookFilledIn } from "@grasp-os/shared/playbook-parts";
 import { nextRoutineTime } from "@grasp-os/shared/routines";
 import type { ChatSkill } from "@grasp-os/shared/skills";
 import { skillTitleOf } from "@grasp-os/shared/skills";
@@ -7,8 +8,20 @@ import type {
   Request as OwnRequest,
 } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
-import { focusRingText } from "@grasp-os/ui/lib/styles";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import { focusRing, focusRingText } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  duration,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -39,11 +52,13 @@ import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { Fact, Facts, OwnWords, Part, wordsButton } from "./plain-parts.tsx";
 import type { Line } from "./plain-parts.tsx";
+import { openingOf } from "./playbook-words.tsx";
 import { nextText, whenText } from "./routine-when.ts";
 import { RoutineSwitch, useRoutines } from "./routines.tsx";
 import { Running } from "./running.tsx";
-import { useApps } from "./soul-apps.tsx";
-import type { App } from "./soul-apps.tsx";
+import { either, useApps } from "./soul-apps.tsx";
+import type { AppLine } from "./soul-apps.tsx";
+import { useDoes, useJobOf } from "./soul-does.ts";
 import { SoulStage } from "./soul-night.tsx";
 
 // A Soul's own page: an overview of who it is, what it knows and can do, its
@@ -86,6 +101,8 @@ const styles = stylex.create({
     display: "flex",
     flexWrap: "wrap",
     gap: space["2"],
+    // A long name is cut short in its button, not by the edge of a phone.
+    maxWidth: "100%",
     marginBlockStart: space["6"],
   },
   none: { margin: 0, fontSize: "1rem", lineHeight: "1.5rem" },
@@ -101,7 +118,22 @@ const styles = stylex.create({
     textUnderlineOffset: "0.25em",
   },
   start: { alignSelf: "flex-start" },
-  marks: { display: "inline-flex", flexWrap: "wrap", gap: "0.375rem" },
+  marks: {
+    display: "inline-flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+  },
+  app: {
+    display: "inline-flex",
+    borderRadius: radius.base,
+    transitionProperty: "transform",
+    transitionDuration: duration.ui,
+    transform: {
+      default: "none",
+      ":hover": { default: "translateY(-2px)", [media.reducedMotion]: "none" },
+    },
+  },
 });
 
 /** What the person's chats can follow: a Soul's too. */
@@ -111,18 +143,25 @@ const skillsInChat: FrameRead<Loaded<ChatSkill[]>> = {
     await loadFromCore(core, async (session) => await session.skills.forChat()),
 };
 
-/** What it does, in a sentence or two, by its job. */
-const useLead = ({ name, starter, ownerName }: OpenTeammate, owns: boolean) => {
-  const { t } = useLingui();
-  const does = {
-    answers: t`Give ${name} a customer’s question. It looks up the answer and writes the reply.`,
-    quotes: t`Give ${name} what a customer wants. It works out the quote from your prices.`,
-    demos: t`Give ${name} a request for a demo. It finds free times and writes the reply.`,
-  }[starter];
-  if (owns || ownerName === null) {
-    return `${does} ${t`Nothing goes out before you have checked it.`}`;
-  }
-  return `${does} ${t`${ownerName} checks it before it goes out.`}`;
+/** Asks for what nobody told it yet: each reply is written without the lines left empty. */
+const StillEmpty = () => {
+  const { show } = usePagePanelShown();
+  return (
+    <span {...stylex.props(look.small, look.muted)}>
+      <Trans>
+        Some lines are still empty.{" "}
+        <button
+          onClick={() => {
+            show(true);
+          }}
+          type="button"
+          {...stylex.props(wordsButton)}
+        >
+          Fill in what you know.
+        </button>
+      </Trans>
+    </span>
+  );
 };
 
 const useKnows = (
@@ -131,7 +170,7 @@ const useKnows = (
   playbookUnread: boolean
 ) => {
   const { t } = useLingui();
-  const { starter } = teammate;
+  const { starter, rights } = teammate;
   const lines: Line[] = [];
   if (playbookUnread) {
     lines.push({
@@ -144,11 +183,16 @@ const useKnows = (
       id: "how",
       name: t`How to work`,
       about: <OwnWords>{playbook}</OwnWords>,
+      foot:
+        rights.includes("savePlaybook") &&
+        playbookFilledIn(playbook) !== playbook ? (
+          <StillEmpty />
+        ) : undefined,
     });
   }
   lines.push({
     id: "company",
-    name: t`Your company`,
+    name: t({ message: "Your company", context: "on a Soul's page" }),
     about: t`Looks things up in your company’s Brain, and only in what you may see yourself.`,
   });
   if (starter === "quotes") {
@@ -166,8 +210,11 @@ const useKnows = (
   return lines;
 };
 
-const useAbilities = ({ teammateId, name, starter, rights }: OpenTeammate) => {
+const useAbilities = (teammate: OpenTeammate, earlier: boolean) => {
   const { t } = useLingui();
+  const { teammateId } = teammate;
+  const { role } = teammate;
+  const kind = useJobOf(teammate);
   const core = useCore();
   const skills = useKept(core, skillsInChat);
   useEffect(() => {
@@ -186,29 +233,20 @@ const useAbilities = ({ teammateId, name, starter, rights }: OpenTeammate) => {
       name: t`Suggest times for a demo`,
       about: t`Paste the request. It offers two free times in the customer’s time zone, and never books by itself.`,
     },
-  }[starter];
-  let jobFoot: ReactNode;
-  if (rights.includes("assign")) {
-    jobFoot = (
-      <Link
-        search={{ item: teammateId, view: "work" }}
-        to="/teammates"
-        {...stylex.props(look.small, styles.plainLink, focusRingText)}
-      >
-        <Trans>Give {name} one</Trans>
-      </Link>
-    );
-  } else if (rights.includes("threads")) {
-    jobFoot = (
-      <Link
-        search={{ item: teammateId, view: "work" }}
-        to="/teammates"
-        {...stylex.props(look.small, styles.plainLink, focusRingText)}
-      >
-        <Trans>See earlier work</Trans>
-      </Link>
-    );
-  }
+    own: {
+      name: role,
+      about: t`Give it a task. It does the work and leaves the result for you to check.`,
+    },
+  }[kind];
+  const jobFoot = earlier ? (
+    <Link
+      search={{ item: teammateId, view: "work" }}
+      to="/teammates"
+      {...stylex.props(look.small, styles.plainLink, focusRingText)}
+    >
+      <Trans>See earlier work</Trans>
+    </Link>
+  ) : undefined;
   const lines: Line[] = [
     {
       id: "job",
@@ -221,10 +259,13 @@ const useAbilities = ({ teammateId, name, starter, rights }: OpenTeammate) => {
       about: t`Ask a question, talk something through, or have it take on a job for every day or week.`,
     },
   ];
-  for (const { id, name: skill, description } of skills?.state === "ready"
-    ? skills.data
-    : []) {
-    lines.push({ id, name: skillTitleOf(skill), about: description });
+  const ready = skills?.state === "ready" ? skills.data : [];
+  for (const { id, scope, name: skill, description } of ready) {
+    // Grasp's own are for the AI, under names nobody here gave them: the
+    // Skills page leaves them out too.
+    if (scope !== "grasp") {
+      lines.push({ id, name: skillTitleOf(skill), about: description });
+    }
   }
   return lines;
 };
@@ -242,7 +283,7 @@ const NoneYet = ({ name }: { name: string }) => (
 const Jobs = ({
   teammate,
   canAdd,
-  routines: { list, known, failed, action, add, change, dialog },
+  routines: { list, known, failed, action, add, look: open, dialog },
 }: {
   teammate: OpenTeammate;
   /** Whether a new routine can be added for this Soul right now. */
@@ -271,14 +312,14 @@ const Jobs = ({
                 {next === undefined ? null : ` · ${nextText(next, now, i18n)}`}
               </span>
               <button
-                aria-label={t`Change ${name}`}
+                aria-label={t`Open ${name}`}
                 onClick={() => {
-                  change(routine);
+                  open(routine);
                 }}
                 type="button"
                 {...stylex.props(wordsButton)}
               >
-                <Trans>Change</Trans>
+                <Trans>Open</Trans>
               </button>
             </span>
           ),
@@ -372,18 +413,43 @@ const Working = ({
   );
 };
 
-const Marks = ({ apps }: { apps: readonly App[] }) => (
-  <span {...stylex.props(styles.marks)}>
-    {apps.slice(0, 5).map((app) => (
-      <ProviderMark {...app} decorative={false} key={app.id} size="xs" />
-    ))}
-    {apps.length > 5 ? (
-      <span {...stylex.props(look.small, look.muted)}>
-        +{formatNumber(apps.length - 5)}
-      </span>
-    ) : null}
-  </span>
-);
+/** Its apps at a glance: each says its name under the pointer, and leads to its page. */
+const Marks = ({ apps }: { apps: readonly AppLine[] }) => {
+  // One left over is shown itself: a "+1" takes as much room and says less.
+  const marked = apps.length === 6 ? 6 : 5;
+  return (
+    <span {...stylex.props(styles.marks)}>
+      {apps.slice(0, marked).map(({ id, name, leads, app }) => (
+        <Tooltip key={id}>
+          <TooltipTrigger asChild>
+            <Link
+              aria-label={name}
+              {...(leads === undefined
+                ? { to: "/connectors" }
+                : {
+                    to: "/connectors/$integration",
+                    params: { integration: leads },
+                  })}
+              {...stylex.props(styles.app, focusRing)}
+            >
+              <ProviderMark {...app} size="sm" />
+            </Link>
+          </TooltipTrigger>
+          <TooltipContent>{name}</TooltipContent>
+        </Tooltip>
+      ))}
+      {apps.length > marked ? (
+        <span {...stylex.props(look.small, look.muted)}>
+          +{formatNumber(apps.length - marked)}
+        </span>
+      ) : null}
+    </span>
+  );
+};
+
+/** Somebody's own words, with the full stop they may have left out. */
+const sentence = (words: string): string =>
+  /[.!?…。！？؟]["'”’»)\]]*$/u.test(words) ? words : `${words}.`;
 
 /** What to know of it right now, under its buttons. */
 const Now = ({
@@ -457,6 +523,7 @@ export const SoulPage = ({
   playbook,
   playbookUnread,
   threads,
+  earlier,
   requests,
   moreRequests,
   blueprint,
@@ -471,6 +538,8 @@ export const SoulPage = ({
   playbookUnread: boolean;
   /** What it writes or has ready, for who sees its work. */
   threads: Listed<Thread> | null;
+  /** Whether they can look back at what it did before. */
+  earlier: boolean;
   /** What the person asked of it, where they don't. */
   requests: readonly OwnRequest[];
   moreRequests: ReactNode;
@@ -486,15 +555,24 @@ export const SoulPage = ({
   const { shown, show } = usePagePanelShown();
   const { name, role, rights, ownerId, ownerName, shared, management } =
     teammate;
-  const lead = useLead(teammate, ownerId === you);
+  const does = useDoes(teammate);
+  // One in somebody's own words says itself what it does.
+  const opening =
+    useJobOf(teammate) === "own" && playbook !== undefined
+      ? openingOf(playbook)
+      : undefined;
+  const lead = opening === undefined ? does : `${sentence(opening)} ${does}`;
   const knows = useKnows(teammate, playbook, playbookUnread);
-  const abilities = useAbilities(teammate);
+  const abilities = useAbilities(teammate, earlier);
   const routines = useRoutines(teammate);
   const apps = useApps(teammate, () => {
     show(true);
   });
-  const asks = rights.includes("assign");
-  const talks = asks && canBeAsked(teammate);
+  // What is still to be connected or chosen isn't used yet.
+  const used = apps.filter(
+    ({ end, app }) => end === undefined && app.id !== either
+  );
+  const talks = canBeAsked(teammate);
   const seesWork = rights.includes("threads");
   const about = shared?.description ?? role;
   return (
@@ -521,8 +599,7 @@ export const SoulPage = ({
         soul={teammate}
       >
         <p {...stylex.props(styles.lead)}>
-          {/[.!?…]$/u.test(about) ? about : `${about}.`}{" "}
-          <span {...stylex.props(styles.back)}>{lead}</span>
+          {sentence(about)} <span {...stylex.props(styles.back)}>{lead}</span>
         </p>
         {talks || blueprint !== undefined || details !== null ? (
           <div {...stylex.props(styles.actions)}>
@@ -559,24 +636,25 @@ export const SoulPage = ({
         <div {...stylex.props(styles.column)}>
           <Facts>
             <Fact name={t`Works for`}>
-              {ownerId === you ? t`You` : (ownerName ?? t`No owner`)}
+              {ownerId === you
+                ? t({ message: "You", context: "whom a Soul works for" })
+                : (ownerName ?? t`No owner`)}
             </Fact>
             {management === null ? null : (
-              <Fact name={t`Writes to`}>
+              <Fact name={t`May write to`}>
                 {management.outsideMail === "review"
-                  ? t`Customers`
+                  ? t`Anyone`
                   : t`Colleagues only`}
               </Fact>
             )}
-            <Fact name={t`Can do`}>{formatNumber(abilities.length)}</Fact>
             {routines.list.length === 0 ? null : (
               <Fact name={t`Routines`}>
                 {formatNumber(routines.list.length)}
               </Fact>
             )}
-            {apps.length === 0 ? null : (
+            {used.length === 0 ? null : (
               <Fact name={t`Apps`}>
-                <Marks apps={apps.map(({ app }) => app)} />
+                <Marks apps={used} />
               </Fact>
             )}
           </Facts>

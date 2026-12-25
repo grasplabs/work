@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { useFrameRead } from "../frame/frame-read.ts";
 import { useMarkRead } from "./unread.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -72,18 +73,26 @@ const subscribe = (listener: () => void) => {
   };
 };
 
+/** What Home counts, as the frame beside the chat reads it. */
+const homeCount = {
+  name: "home-count",
+  read: vi.fn<() => Promise<number>>().mockResolvedValue(1),
+};
+
 /** Chat `chat-1` open with what the page shows of it. */
 const Page = () => {
+  useFrameRead(homeCount);
   const { view, seen } = useSyncExternalStore(subscribe, () => shownChat.state);
   useMarkRead("chat-1", view, seen);
   return null;
 };
 
-const opened = async (view: View, seen = true) => {
+const opened = async (view: View, seen = true, seenBefore = 0) => {
   shownChat.state = { view, seen };
+  homeCount.read.mockClear();
   const markRead = vi
     .fn<(chatId: string, upTo?: number) => Promise<number | null>>()
-    .mockResolvedValue(0);
+    .mockResolvedValue(seenBefore);
   const session = { chats: { markRead } };
   const core = {
     withSession: async <T,>(
@@ -151,6 +160,21 @@ describe("where the person has read a chat to", () => {
       ["chat-1", 2],
       ["chat-1", 4],
     ]);
+  });
+
+  it("has Home counted again once an unread answer is opened, not at each answer after it", async () => {
+    const chat = await opened(view);
+    expect(homeCount.read).toHaveBeenCalledTimes(2);
+    await chat.show({ view: writing });
+    await chat.show({ view: answered });
+    expect(chat.markRead).toHaveBeenCalledTimes(2);
+    expect(homeCount.read).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves Home's count as it is on opening a chat that was read", async () => {
+    const chat = await opened(view, true, 2);
+    expect(chat.markRead).toHaveBeenCalledOnce();
+    expect(homeCount.read).toHaveBeenCalledOnce();
   });
 
   it("reads only through the question on opening while its answer is being written", async () => {
