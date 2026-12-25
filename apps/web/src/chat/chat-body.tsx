@@ -1,6 +1,7 @@
 import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatHeldStep, ChatWaits } from "@grasp-os/shared/chat";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
+import { designOf } from "@grasp-os/souls/design";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
 import { Button } from "@grasp-os/ui/components/button";
 import { MessageSkeleton } from "@grasp-os/ui/components/message";
@@ -23,6 +24,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -36,13 +38,14 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 
 import { appIdeaOf, appIdeas } from "../apps/app-ideas.ts";
 import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import { SoulFigure } from "../souls/soul-figure.tsx";
 import { isOwnJob, useJobs } from "../teammates/jobs.ts";
 import { useMediaQuery } from "../use-media-query.ts";
 import { setActiveChat, showPageChat } from "./active-chat.ts";
@@ -97,6 +100,15 @@ import { useStephenIn } from "./with-stephen.ts";
 
 const PHONE = media.maxSm;
 
+/** How large a Soul stands over its greeting until something is asked: as high as the film it is born in (teammates/creator.tsx). */
+const WAITS = "35cqh";
+/** In a low window, or over a phone's keyboard, there is only room for its words. */
+const low = "@container chat-page (height < 36rem)";
+/** What was under it goes up into the room it leaves, from where it stood: the time that comes over it takes 3rem. */
+const follows = stylex.keyframes({
+  from: { transform: `translateY(calc(${WAITS} - 3rem))` },
+});
+
 const styles = stylex.create({
   grow: {
     display: "flex",
@@ -121,6 +133,34 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
+  },
+  waits: {
+    display: { default: "block", [low]: "none" },
+    width: WAITS,
+    maxWidth: "100%",
+    height: WAITS,
+    marginInline: "auto",
+  },
+  // Over the room its words leave it, so that it stays there as they go.
+  over: {
+    position: "absolute",
+    insetBlockStart: threadTop.room,
+    insetInline: 0,
+    width: WAITS,
+    maxWidth: "100%",
+    marginInline: "auto",
+  },
+  fades: {
+    opacity: 0,
+    pointerEvents: "none",
+    transitionProperty: "opacity",
+    transitionDuration: "400ms",
+    transitionTimingFunction: duration.easeInOut,
+  },
+  follows: {
+    animationName: { default: follows, [low]: "none" },
+    animationDuration: "400ms",
+    animationTimingFunction: duration.easeInOut,
   },
   // Level with what the Soul says.
   openers: {
@@ -810,6 +850,71 @@ const Openers = ({
   );
 };
 
+/** The Soul the chat is with, large, for as long as nothing is asked: it is still but for who points at it. */
+export const Waits = ({
+  soul,
+  ref,
+}: {
+  soul: Soul;
+  ref?: Ref<HTMLDivElement>;
+}) => (
+  <div ref={ref} {...stylex.props(styles.waits)}>
+    <SoulFigure
+      asleep={soul.state === "paused"}
+      design={designOf(soul)}
+      size="fill"
+      still
+    />
+  </div>
+);
+
+/**
+ * The chat under its Soul, which stands there while it `waits`. As the talk
+ * begins it fades where it stands: the same one, as another would first have
+ * to be drawn.
+ */
+const UnderSoul = ({
+  soul,
+  waits,
+  children,
+}: {
+  soul: Soul | undefined;
+  waits: boolean;
+  children: ReactNode;
+}) => {
+  const reduced = useReducedMotion();
+  const [there, setThere] = useState(waits);
+  if (waits && !there) {
+    setThere(true);
+  }
+  const fades = there && !waits && !reduced;
+  return (
+    <>
+      {soul !== undefined && (waits || fades) ? (
+        <div
+          onTransitionEnd={({ target, currentTarget }) => {
+            if (fades && target === currentTarget) {
+              setThere(false);
+            }
+          }}
+          ref={(figure) => {
+            // Where there was no room for it, it doesn't come up now that there is.
+            if (fades && figure?.offsetHeight === 0) {
+              setThere(false);
+            }
+          }}
+          {...stylex.props(styles.over, fades && styles.fades)}
+        >
+          <Waits soul={soul} />
+        </div>
+      ) : null}
+      <div {...stylex.props(styles.grow, fades && styles.follows)}>
+        {children}
+      </div>
+    </>
+  );
+};
+
 /** How `soul` starts, all at once: nothing until what it is for is known. */
 const SoulOpening = ({ soul, chat }: { soul: Soul; chat: GlobalChat }) => {
   const start = useSoulStart(soul);
@@ -840,7 +945,12 @@ const NothingAsked = ({
   const { soul } = chat;
   return (
     <Standing compact={compact}>
-      {soul === undefined ? null : <SoulOpening chat={chat} soul={soul} />}
+      {soul === undefined ? null : (
+        <>
+          {compact ? null : <div {...stylex.props(styles.waits)} />}
+          <SoulOpening chat={chat} soul={soul} />
+        </>
+      )}
     </Standing>
   );
 };
@@ -917,7 +1027,11 @@ export const ChatConversation = ({
   if (chatId === undefined || (empty && asked === undefined)) {
     // Before anything is asked the chat is empty: the box at its foot is
     // enough, under the greeting of the Soul it is with, if it is.
-    return <NothingAsked chat={chat} compact={compact} />;
+    return (
+      <UnderSoul soul={soul} waits={!compact}>
+        <NothingAsked chat={chat} compact={compact} />
+      </UnderSoul>
+    );
   }
   const ended = chat.summary?.make?.kind === "agent";
   const lastQuestion = ended
@@ -963,42 +1077,47 @@ export const ChatConversation = ({
         onQuote: quotesInto(chat, focusBox),
       };
   return (
-    <Suspense fallback={<Loading compact={compact} />}>
-      <Thread
-        chatId={chatId}
-        soul={soul ?? stephen}
-        soulId={soulId}
-        compact={compact}
-        loaded={view.loaded || failure !== undefined || asked !== undefined}
-        messages={view.messages}
-        openedUnread={opening.unread}
-        unreadOpen={opening.unreadOpen}
-        older={older}
-        asking={asking}
-        pending={pending}
-        notSent={notSent}
-        {...actions}
-        cutOffWhy={said ?? undefined}
-        thinkingControl={thinkingShownIn(chat)}
-        partial={view.partial}
-        queued={view.queued}
-        checking={view.checking}
-        modelWait={view.waiting}
-        running={view.running}
-        ranAfter={view.ranAfter}
-        sources={
-          <ChatSources names={sourceNames} sources={view.provenance.sources} />
-        }
-        sourceNames={sourceNames}
-        held={heldStepsOf(view.waits, view.messages)}
-        changeWaits={changeWaitsIn(view.waits)}
-        greeting={greetingOver(chat, pending, stephen)}
-        tools={view.tools}
-        reading={view.reading}
-      >
-        {turnFailureOf(chat, stopped, retry)}
-      </Thread>
-    </Suspense>
+    <UnderSoul soul={soul} waits={false}>
+      <Suspense fallback={<Loading compact={compact} />}>
+        <Thread
+          chatId={chatId}
+          soul={soul ?? stephen}
+          soulId={soulId}
+          compact={compact}
+          loaded={view.loaded || failure !== undefined || asked !== undefined}
+          messages={view.messages}
+          openedUnread={opening.unread}
+          unreadOpen={opening.unreadOpen}
+          older={older}
+          asking={asking}
+          pending={pending}
+          notSent={notSent}
+          {...actions}
+          cutOffWhy={said ?? undefined}
+          thinkingControl={thinkingShownIn(chat)}
+          partial={view.partial}
+          queued={view.queued}
+          checking={view.checking}
+          modelWait={view.waiting}
+          running={view.running}
+          ranAfter={view.ranAfter}
+          sources={
+            <ChatSources
+              names={sourceNames}
+              sources={view.provenance.sources}
+            />
+          }
+          sourceNames={sourceNames}
+          held={heldStepsOf(view.waits, view.messages)}
+          changeWaits={changeWaitsIn(view.waits)}
+          greeting={greetingOver(chat, pending, stephen)}
+          tools={view.tools}
+          reading={view.reading}
+        >
+          {turnFailureOf(chat, stopped, retry)}
+        </Thread>
+      </Suspense>
+    </UnderSoul>
   );
 };
 

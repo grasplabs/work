@@ -22,13 +22,16 @@ const mint = designOf({ shape: "orb", hue: "mint" });
 let figure: Figure | undefined;
 let canvas: HTMLCanvasElement;
 
-const mount = (how: Parameters<typeof mountFigure>[2]): Figure => {
+const mount = (
+  how: Parameters<typeof mountFigure>[2],
+  design = mint
+): Figure => {
   const host = document.createElement("span");
   host.style.width = `${SIDE}px`;
   canvas = document.createElement("canvas");
   host.append(canvas);
   document.body.append(host);
-  figure = mountFigure(canvas, mint, how);
+  figure = mountFigure(canvas, design, how);
   return figure;
 };
 /** Its stage has nothing on it that moves. */
@@ -109,6 +112,22 @@ describe("a figure", () => {
     await pass(2);
     expect(drawn).toHaveBeenCalledOnce();
     expect(who()?.stance.head.yaw).toBeCloseTo(0, 1);
+  });
+
+  it("comes in softly, but not again on the page that follows", async () => {
+    const fade = vi.spyOn(HTMLElement.prototype, "animate");
+    const fadesOf = async (design: typeof mint) => {
+      fade.mockClear();
+      const one = mount({}, design);
+      comeIntoView();
+      await pass(200, { step, until: () => one.drawn });
+      one.stop();
+      return fade.mock.calls.length;
+    };
+    const amber = designOf({ shape: "oval", hue: "amber" });
+    await expect(fadesOf(amber)).resolves.toBe(1);
+    await expect(fadesOf(amber)).resolves.toBe(0);
+    await expect(fadesOf(mint)).resolves.toBe(1);
   });
 
   it("does not build a new soul when a lent figure is returned after stop", async () => {
