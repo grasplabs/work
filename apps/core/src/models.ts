@@ -102,10 +102,12 @@ import {
   canStart,
   countedAs,
   endUnanswered,
+  heldFor,
   isCount,
   quoteModel,
   reserveRequest,
   tookNothing,
+  unseenNanosOf,
   usageCounter,
 } from "./model-meter.ts";
 import type { Reservation } from "./model-meter.ts";
@@ -865,6 +867,37 @@ const estimatedCharsPerToken = 4;
 export const estimatedTokens = (chars: number): number =>
   Math.ceil(chars / estimatedCharsPerToken);
 
+/** Tokens taken for one picture: half the most any provider counts for one, as a hold doubles its estimate (`heldFor`). */
+const pictureTokens = 18_000;
+
+/**
+ * What `context`'s pictures weigh in a request's body beyond what their
+ * tokens are worth, if `model` is sent them (pi leaves them out for one
+ * that takes none): their tokens go by their pixels, not by their bytes.
+ * Less than 0 for pictures that weigh little.
+ */
+const pictureExcess = (
+  model: Model<Api>,
+  { messages }: TranscriptContext
+): number => {
+  let excess = 0;
+  for (const { content } of model.input.includes("image") ? messages : []) {
+    for (const block of typeof content === "string" ? [] : content) {
+      if (block.type === "image") {
+        excess += block.data.length - pictureTokens * estimatedCharsPerToken;
+      }
+    }
+  }
+  return excess;
+};
+
+/** What `usage` on Grasp's AI goes on holding by, when the provider's count of it isn't whole (`unseenNanosOf`). */
+const unseenOf = (
+  ref: ModelRef,
+  { sentAt, answerCap }: Pick<GatewayResponse, "sentAt" | "answerCap">,
+  usage: Usage
+): number => unseenNanosOf(ref, usage, { ms: Date.now() - sentAt, answerCap });
+
 /** The answer as far as it came: its text, reasoning and tool calls. */
 const receivedChars = ({ content }: AssistantMessage): number => {
   let chars = 0;
@@ -978,8 +1011,14 @@ interface GatewayResponse {
   counted?: ProviderTokens | undefined;
   status: number | undefined;
   logId: string | undefined;
-  /** Characters of the request's body as sent; 0 before it was. */
-  sentChars: number;
+  /** When the last provider request was sent. */
+  sentAt: number;
+  /**
+   * The request's body as sent in bytes, as a script other than Latin takes
+   * more tokens a character, less its pictures' excess (`pictureExcess`);
+   * 0 before it was.
+   */
+  sentSize: number;
   /** What the log keeps of a response that refused the request. */
   refusal: ProviderRefusal | undefined;
   /** Each provider request sent, retries included, in order (`RequestFate`). */
@@ -1350,11 +1389,13 @@ const open = async (
     asksOnce: boolean;
   }
 ) => {
-  const { endpoint, call } = route;
+  const { endpoint, call, ref } = route;
+  const excess = pictureExcess(endpoint.model, context);
   const response: GatewayResponse = {
     status: undefined,
     logId: undefined,
-    sentChars: 0,
+    sentAt: 0,
+    sentSize: 0,
     refusal: undefined,
     requests: [],
     answering: undefined,
@@ -1386,7 +1427,16 @@ const open = async (
     const { id, reservation } = await reserveDispatch(route, response);
     const unanswered = async (refused: boolean, logId?: string) => {
       if (reservation) {
-        await endUnanswered(route.env, reservation, refused, logId);
+        const held = refused
+          ? 0
+          : heldFor(
+              reservation,
+              unseenOf(ref, response, {
+                ...noUsage,
+                input: estimatedTokens(response.sentSize),
+              })
+            );
+        await endUnanswered(route.env, reservation, held, logId);
       }
     };
     let callerAsked = false;
@@ -1408,7 +1458,11 @@ const open = async (
       await unanswered(true);
       throw error;
     }
-    response.sentChars = typeof init?.body === "string" ? init.body.length : 0;
+    response.sentAt = Date.now();
+    response.sentSize =
+      typeof init?.body === "string"
+        ? Math.max(0, new TextEncoder().encode(init.body).length - excess)
+        : 0;
     // Unknown until an answer's status says otherwise.
     const request = response.requests.push("maybe_billed") - 1;
     let answered;
@@ -1684,6 +1738,8 @@ interface Used {
   cost: number;
   /** Whether any of it is an estimate, not the provider's count. */
   estimated: boolean;
+  /** For an estimate on Grasp's AI, what its hold goes by (`unseenNanosOf`). */
+  unseenNanos: number;
 }
 
 const countOf = (value: unknown): number => (isCount(value) ? value : 0);
@@ -1734,7 +1790,7 @@ const usedBy = ({ ref }: Pick<Route, "ref">, sent: Sent): Used => {
       : uncounted);
   // The estimate is of the prompt's own tokens, never the cache's.
   const input =
-    estimating && !promptCounted ? estimatedTokens(sent.sentChars) : 0;
+    estimating && !promptCounted ? estimatedTokens(sent.sentSize) : 0;
   const output = estimating
     ? Math.max(0, estimatedTokens(receivedChars(answer)) - usage.output)
     : 0;
@@ -1750,11 +1806,12 @@ const usedBy = ({ ref }: Pick<Route, "ref">, sent: Sent): Used => {
     outputTokens: used.output,
     cost: costOf(ref, used),
     estimated: uncounted || input + output > 0,
+    unseenNanos: unseenOf(ref, sent, used),
   };
 };
 
 /** What the audit log records of one request. */
-interface Recorded extends Used {
+interface Recorded extends Omit<Used, "unseenNanos"> {
   logId: string | undefined;
   attempt: number;
   outcome: Outcome;
@@ -2022,6 +2079,7 @@ const record = async (
             ? {
                 settlement: {
                   reservation: sent.reservation,
+                  unseenNanos: used.unseenNanos,
                   ...(logId === undefined ? {} : { providerRequestId: logId }),
                   cacheWriteHourTokens:
                     countsOf(sent.answer.usage).cacheWrite1h ?? 0,
