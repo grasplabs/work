@@ -1,5 +1,5 @@
 import { defineSignal, defineTool } from "@earendil-works/pi-durable";
-import type { ToolRegistration } from "@earendil-works/pi-durable";
+import type { TaskId, ToolRegistration } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
@@ -108,6 +108,12 @@ const wakeKey = ({ id, woken }: Pick<Asked, "id" | "woken">): string =>
 export const waitsForAsk = (key: string, id: string): boolean =>
   key.startsWith(`${id}:`);
 
+/** Where a call hears that the Soul it asked may be done: the key it sleeps on next. A word that comes before it sleeps is kept for it. */
+export interface Hears {
+  taskId: TaskId;
+  key: string;
+}
+
 /** What the call says of an ask, asleep until it may be done. */
 const asleep = (asked: Asked, now: number) => ({
   kind: "sleep" as const,
@@ -186,7 +192,9 @@ export const askSoul = (
   helpers: readonly SoulNamed[],
   /** The model the turn runs on, which the Soul works with too, on the same account. */
   model: Pick<Question, "credential" | "effort" | "model">,
-  turnId: string
+  turnId: string,
+  /** Where each call at work hears of its ask, by the ask's ID. */
+  hears: Map<string, Hears>
 ): ToolRegistration => {
   const { env, scope } = turn;
   const own = () => workspace(env, scope.workspaceId);
@@ -286,6 +294,10 @@ export const askSoul = (
           { id: crypto.randomUUID(), chatId: crypto.randomUUID() },
           context
         );
+        hears.set(ids.id, {
+          taskId: api.taskId,
+          key: wakeKey({ id: ids.id, woken: 0 }),
+        });
         const asked = await ask(input, ids, api.now());
         // Stopped before the call ever slept: `cancel` is for one that did.
         if (context.abortSignal?.aborted === true) {
@@ -294,11 +306,14 @@ export const askSoul = (
         return asleep(asked, api.now());
       }
       const asked = checkpointSchema.parse(api.checkpoint);
+      const next = { ...asked, woken: asked.woken + 1 };
+      hears.set(asked.id, { taskId: api.taskId, key: wakeKey(next) });
       const said = await standing(asked);
       const late = api.now() - asked.since > mostMs;
       if (said === "works" && !late) {
-        return asleep({ ...asked, woken: asked.woken + 1 }, api.now());
+        return asleep(next, api.now());
       }
+      hears.delete(asked.id);
       const result = await callAs(
         turn,
         api.callId,

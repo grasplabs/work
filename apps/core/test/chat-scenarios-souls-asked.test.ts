@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { AgentConversation } from "../src/agent-conversation.ts";
 import { askedLeadText } from "../src/agent.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { conversation, workspace } from "../src/durable-objects.ts";
@@ -804,6 +805,59 @@ describe("a part of the work another Soul does", slow, () => {
       expect(there.shown().at(-1)).toMatchObject({ end: "cancelled" });
     }, soon);
     slowly.release();
+  });
+
+  it("has the answer at once where the Soul is done before the call sleeps", async () => {
+    const ann = await member(idp);
+    await soulOf(ann, "Finn");
+    const slowly = pausedReply(says("Seven parcels."), 3);
+    await working([asks("Finn", "Count the parcels"), says("Seven.")], {
+      "Count the parcels": [slowly.reply],
+    });
+    // Told by flags, never a promise: each object runs in its own context.
+    const word = { came: false, goesOn: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
+    const { soulAnswered } = AgentConversation.prototype;
+    using _telling = vi
+      .spyOn(AgentConversation.prototype, "soulAnswered")
+      .mockImplementation(async function tell(
+        this: AgentConversation,
+        ...given
+      ) {
+        await soulAnswered.apply(this, given);
+        word.came = true;
+      });
+    // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
+    const { askSoul } = Workspace.prototype;
+    using _asking = vi
+      .spyOn(Workspace.prototype, "askSoul")
+      .mockImplementationOnce(async function hold(this: Workspace, ...given) {
+        const asked = await askSoul.apply(this, given);
+        while (!word.goesOn) {
+          // oxlint-disable-next-line no-await-in-loop -- until the test says
+          await scheduler.wait(20);
+        }
+        return asked;
+      });
+    const chatId = await startChat(ann.api.chats, "How many?");
+    await slowly.reached;
+    // One may have come as its chat was made, before it worked.
+    word.came = false;
+    slowly.release();
+    await vi.waitFor(() => {
+      expect(word.came).toBeTruthy();
+    }, soon);
+    word.goesOn = true;
+
+    // Far less than the 20 seconds after which the call looks by itself.
+    await vi.waitFor(
+      async () => {
+        await expect(askedIn(ann, chatId)).resolves.toMatchObject([
+          { soul: "Finn", answer: "Seven parcels." },
+        ]);
+      },
+      { timeout: 10_000, interval: 50 }
+    );
   });
 
   it("gives the last word, also where the person says something there as it works", async () => {
