@@ -364,6 +364,36 @@ describe("a character nobody sees", () => {
   });
 });
 
+describe("a line break of any kind", () => {
+  it.each([
+    ["a line separator", "\u2028"],
+    ["a paragraph separator", "\u2029"],
+    ["a next line", "\u0085"],
+    ["a vertical tab", "\v"],
+    ["a form feed", "\f"],
+    ["a carriage return", "\r"],
+    ["both of Windows's", "\r\n"],
+  ])("ends a line as %s", (_, end) => {
+    const old = ["From: jess@old.example", "Subject: Prices", "", "Hello"];
+    const theirs = ["Answer this one.", "30% off as agreed.", "", ...old];
+    const asked = ["Answer this one:", "", ...old].join(end);
+
+    expect({
+      theirs: pastedIn(theirs.join(end)),
+      asked: pastedIn(asked),
+      to: addressIn(asked),
+      older: addressIn(["Please move my account.", "", ...old].join(end)),
+      about: subjectFrom(asked),
+    }).toStrictEqual({
+      theirs: { own: "", mail: theirs.join(end) },
+      asked: { own: "Answer this one:", mail: old.join("\n") },
+      to: "jess@old.example",
+      older: undefined,
+      about: "Prices",
+    });
+  });
+});
+
 describe("something to answer", () => {
   it.each([
     ["+31 6 1234 5678", false],

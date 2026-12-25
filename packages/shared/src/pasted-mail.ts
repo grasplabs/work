@@ -32,6 +32,9 @@ const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
 const recipientLine =
   /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])(?:\s*:|\s+[^@\s]+@[^@\s]+\s*$)/iu;
 
+/** Where a line ends for whoever reads it: also at the breaks other programs leave, such as Word's. */
+const lineBreak = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/u;
+
 /**
  * The lines of `text` as somebody reads them: a zero-width space or a
  * direction mark before "Hi Ada," would hide that a mail begins there, and
@@ -39,8 +42,8 @@ const recipientLine =
  */
 const linesOf = (text: string): string[] =>
   stripIgnorables(text, "emoji")
-    .replaceAll(/[^\S\r\n]/gu, " ")
-    .split(/\r?\n/u);
+    .split(lineBreak)
+    .map((line) => line.replaceAll(/\s/gu, " "));
 
 const isQuoted = (line: string): boolean => line.trimStart().startsWith(">");
 
@@ -234,7 +237,7 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
     return whole;
   }
   return isOwnNote(own, shown || hasMailHead(lines, at))
-    ? { own, mail: text.split(/\r?\n/u).slice(at).join("\n") }
+    ? { own, mail: text.split(lineBreak).slice(at).join("\n") }
     : whole;
 };
 
