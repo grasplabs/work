@@ -249,6 +249,8 @@ const areaCodes: [string, string][] = [
     "skills.name_erased": true,
     "skills.not_in_team": true,
     "skills.name_taken": true,
+    "skills.lookup_unfit": true,
+    "skills.lookup_loose": true,
   }),
   ...personCodes(waitingErrors, {
     "waiting.invalid_verdict": false,
@@ -397,6 +399,7 @@ const settingsCodes: [string, string][] = [
     "teammate.file_limit": true,
     "teammate.excluded": true,
     "teammate.invalid": true,
+    "teammate.address_refused": true,
     "teammate.member_contact": true,
     "teammate.no_owner": true,
     "teammate.not_found": true,

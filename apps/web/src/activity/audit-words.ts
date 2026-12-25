@@ -228,6 +228,8 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "agent.call", text: msg`The agent looked something up` },
   { action: "web.search", text: msg`Searched the web` },
   { action: "web.search_failed", text: msg`Web search failed` },
+  { action: "web.open", text: msg`Opened a web page` },
+  { action: "web.open_failed", text: msg`Couldn’t open a web page` },
   { action: "model.refused", text: msg`A model call was refused` },
   { action: "model", text: msg`Called a model` },
   { action: "permission.requested", text: msg`Asked for a permission` },
