@@ -178,6 +178,18 @@ type Asked = Extract<ChatMessage, { role: "user" }>;
 type Unanswered = Extract<ChatMessage, { role: "unanswered" }>;
 
 const styles = stylex.create({
+  // Where the thread is narrow, at its end: in the middle it stood on the
+  // buttons of a card, which begin at the start.
+  toEnd: {
+    justifySelf: {
+      default: "stretch",
+      "@container (width < 36rem)": "end",
+    },
+    marginInlineEnd: {
+      default: 0,
+      "@container (width < 36rem)": space["4"],
+    },
+  },
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
     // Its rows run up to the message box, whose edge alone ends them.
@@ -3342,7 +3354,7 @@ export const ChatThread = ({
                       ))}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
-              <MessageScrollerButton />
+              <MessageScrollerButton style={styles.toEnd} />
             </MessageScroller>
           </MessageScrollerProvider>
         </TalkContext>
