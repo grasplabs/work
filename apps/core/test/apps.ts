@@ -7,6 +7,7 @@ import type {
   Permission,
   PermissionRequest,
 } from "@grasp-os/shared/permissions";
+import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -433,6 +434,13 @@ export const racingDb = (
     dump: async () => await real.dump(),
     withSession: (constraint) => real.withSession(constraint),
   };
+};
+
+/** Gives member `userId` the role `role` in the organization, at once. */
+export const setRole = async (userId: string, role: Role): Promise<void> => {
+  await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
+    .bind(role, userId)
+    .run();
 };
 
 /**

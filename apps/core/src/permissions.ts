@@ -1233,8 +1233,8 @@ export const tellChat = async (
     return;
   }
   try {
-    // Again on a stub of its own should the object reset under the call: a
-    // second notice of the same decision tells the agent nothing new.
+    // Again on a stub of its own should the object reset under the call:
+    // the agent is told of a decision once, by its request.
     await callObject(async () => {
       // The page reads what waits again (`ChatSession.heldChanged`); the
       // agent hears the decision (`Workspace.connectionDecided`).
@@ -1242,7 +1242,7 @@ export const tellChat = async (
       await workspace(env, chat.workspaceId).connectionDecided(
         chat.chatId,
         permission.requestedBy,
-        { binding: permission.binding, decision }
+        { id: permission.id, binding: permission.binding, decision }
       );
     });
   } catch (error) {

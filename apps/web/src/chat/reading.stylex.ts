@@ -1,4 +1,4 @@
-import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { duration, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 /**
@@ -26,6 +26,9 @@ export const threadTop = stylex.defineVars({ room: "0px" });
 /** The line of a message in a chat with a Soul: its actions answer a pointer on it (talk-bubble.tsx). */
 export const talkMarker = stylex.defineMarker();
 
+/** From the start of whoever speaks' head to the start of what they say (speaker.tsx): a head and a space-2. */
+export const speaking = stylex.defineConsts({ room: "2.25rem" });
+
 export const readingStyles = stylex.create({
   // The same inset as the foot around the composer. The viewport
   // itself stays full width so both margins scroll the conversation. On a
@@ -38,5 +41,21 @@ export const readingStyles = stylex.create({
     maxWidth: `calc(${reading.width} - 2 * ${space["4"]})`,
     marginInline: "auto",
   },
-  topRoom: { flexShrink: 0, height: threadTop.room },
+  /** On a page with a bar over it, the first row starts clear of that bar and its fade. */
+  underBar: {
+    [threadTop.room]: {
+      default: space["16"],
+      [chatPage.wide]: size.appShellBar,
+    },
+  },
+  /** With a Soul the pill with its name stands in the middle on every width: the first row starts clear of it. */
+  underPill: { [threadTop.room]: space["20"] },
+  topRoom: {
+    flexShrink: 0,
+    height: threadTop.room,
+    // It changes as a panel beside the page makes that narrower: the thread glides along.
+    transitionProperty: "height",
+    transitionDuration: { default: duration.open, [media.reducedMotion]: "0s" },
+    transitionTimingFunction: duration.ease,
+  },
 });

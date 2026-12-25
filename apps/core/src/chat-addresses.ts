@@ -1,6 +1,8 @@
 import { webAddressesIn } from "@grasp-os/runtime/connector";
+import { webUrlMaxLength } from "@grasp-os/shared/capability";
 import { hostOf } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
+import { isIpLiteral } from "@grasp-os/shared/private-hosts";
 
 import type { AgentScope } from "./agent-scope.ts";
 import { conversation } from "./durable-objects.ts";
@@ -12,8 +14,8 @@ import { conversation } from "./durable-objects.ts";
 // call, which of the input's addresses (the runtime's `webAddressesIn`)
 // the chat's person typed in the chat: nothing the chat read can be in an
 // address they wrote before it read it. Only what they wrote counts
-// (ChatTranscript `said`), never what the model or a tool wrote, nor what
-// they quote of it, or of a mail or a card: lines that start with `>`, as
+// (ChatTranscript `typedAddresses`), never what the model or a tool wrote,
+// nor what they quote of it, or of a mail or a card: lines that start with `>`, as
 // the web app writes a quote (its quote.ts), which end at `\n` alone. An address
 // counts as typed when the whole value is the same but for an `http://`
 // or `https://` before it and one `/` after it, names a host, and stands
@@ -21,7 +23,7 @@ import { conversation } from "./durable-objects.ts";
 // around it. Holding more only asks more.
 
 /** Characters a word may have around an address it holds, as in `(see https://a.test/x).` */
-const aroundAddress = /^[([{<"'`]+|[)\]}>"'`.,;:!?]+$/gu;
+const aroundAddress = /^[([{<"'`“”„‘’«»]+|[)\]}>"'`“”„‘’«».,;:!?]+$/gu;
 
 /** Where an address starts in a word: a scheme a fetch follows, or `www.`. */
 const webAddressStart = /(?:https?|wss?|ftp):|www\./iu;
@@ -33,6 +35,13 @@ const schemeAndSlash = /^https?:\/\/|\/$/giu;
 const addressKey = (address: string): string =>
   address.replaceAll(schemeAndSlash, "");
 
+/** What of `said`, the person's own words in a chat, they didn't quote. */
+const unquoted = (said: string): string =>
+  said
+    .split("\n")
+    .filter((line) => !line.startsWith(">"))
+    .join("\n");
+
 /**
  * What `said`, the person's own words in a chat, holds as addresses, each
  * by its key (`addressKey`): every word they didn't quote, bare and without
@@ -41,8 +50,7 @@ const addressKey = (address: string): string =>
  */
 export const typedKeysOf = (said: string): Set<string> => {
   const keys = new Set<string>();
-  const own = said.split("\n").filter((line) => !line.startsWith(">"));
-  for (const word of own.join("\n").split(/\s+/u)) {
+  for (const word of unquoted(said).split(/\s+/u)) {
     const start = word.search(webAddressStart);
     for (const typed of [
       word,
@@ -59,17 +67,70 @@ export const typedKeysOf = (said: string): Set<string> => {
 };
 
 /**
- * Of `addresses`, those the person typed in `said`, their own words in a
- * chat: each names a host and is one of `said`'s addresses by its key.
+ * Of `addresses`, those the person typed, by the keys of what they typed:
+ * each names a host and has one of the keys `typed`.
  */
 export const typedOf = (
-  said: string,
+  typed: ReadonlySet<string>,
   addresses: readonly string[]
-): string[] => {
-  const typed = typedKeysOf(said);
-  return addresses.filter(
+): string[] =>
+  addresses.filter(
     (address) => hostOf(address) !== "" && typed.has(addressKey(address))
   );
+
+/** A run of the characters an address is written in, brackets left out (RFC 3986 §2). */
+const addressRun = /[^\s<>[\]{}"`\\^|]+/gu;
+
+/**
+ * `word` as the address in it is read: without `http(s)://` and the
+ * punctuation around it. A bracket that opens in it closes in it, as in
+ * `…/wiki/Mercury_(planet)`.
+ */
+const bareOf = (word: string): string => {
+  const bare = word.replaceAll(aroundAddress, "");
+  const closed = `${bare})`;
+  const isOpen = bare.split("(").length > bare.split(")").length;
+  return (isOpen && word.includes(closed) ? closed : bare).replace(
+    /^https?:\/\//iu,
+    ""
+  );
+};
+
+/**
+ * The first `most` pages on the web whose address `said` holds, a person's
+ * own words in a chat: each as they wrote it, by its key (`addressKey`),
+ * its host in small letters. One for each word, however it is made up, and
+ * none for "o.a.", "offer.pdf" or a mail address: its host has a domain on
+ * the Public Suffix List.
+ */
+export const firstPagesIn = async (
+  said: string,
+  most: number
+): Promise<Map<string, string>> => {
+  const { recordedHostOf } = await import("@grasp-os/shared/website");
+  const isPage = (url: URL | null): url is URL =>
+    // Neither a user name, a port nor an IP address, which a price and a
+    // date read as ("1.250", "24.12.2026"): connect opens none with one.
+    url?.href.startsWith(`https://${url.hostname}/`) === true &&
+    !isIpLiteral(url.hostname) &&
+    recordedHostOf(url.hostname) !== undefined;
+  const pages = new Map<string, string>();
+  for (const [word] of unquoted(said).matchAll(addressRun)) {
+    if (pages.size === most) {
+      break;
+    }
+    if (word.includes(".") && word.length <= webUrlMaxLength) {
+      const start = Math.max(word.search(webAddressStart), 0);
+      const [named] = [word, word.slice(start)].map(bareOf).flatMap((page) => {
+        const url = URL.parse(`https://${page}`);
+        return isPage(url) ? [{ key: addressKey(url.href), page }] : [];
+      });
+      if (named !== undefined && !pages.has(named.key)) {
+        pages.set(named.key, named.page);
+      }
+    }
+  }
+  return pages;
 };
 
 /**

@@ -88,6 +88,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // again each time; until then nobody reads it (`#erased`).
   "teammate.drafts": { erased: "teammates" },
   "teammate.playbook_versions": { company: "remove author reference" },
+  // What people had a Soul keep about one person goes with either of them.
+  "teammate.facts": { erased: "teammates" },
   "teammate.erasure_cleanup": { kept: "keyed replay exclusions and progress" },
   "teammate.audit_outbox": { kept: "identifier-only events awaiting delivery" },
   "core.users": { erased: "identity" },
@@ -995,6 +997,7 @@ export const reviewedPersonColumns: Readonly<
   "teammate.messages": ["person_id"],
   "teammate.drafts": ["copied_by", "decided_by"],
   "teammate.playbook_versions": ["updated_by"],
+  "teammate.facts": ["person_id"],
   "core.users": ["email", "email_verified"],
   "core.binding_approvals": [
     "approved_by",

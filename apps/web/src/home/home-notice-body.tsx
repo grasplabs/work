@@ -7,6 +7,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense, useState } from "react";
 
+import { pendingAsk, untoldOf } from "../chat/asked-questions-data.ts";
 import type { Session } from "../core.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -22,9 +23,10 @@ import { layout } from "./home-mail-styles.ts";
 
 // The body of something to know (a schedule that stopped, a workflow that
 // changed, events that stopped or were dropped, a package's or an App's
-// message, a routine or a Soul's chat that answered): what happened and what to do, its
-// facts, and the way to where it is dealt with. Mark done, which sets it
-// aside for the person alone, is among the card's own tools.
+// message, a routine or a Soul's chat that answered or asks something): what
+// happened and what to do, its facts, and the way to where it is dealt with.
+// Mark done, which sets it aside for the person alone, is among the card's
+// own tools.
 
 const HomeAnswer = lazy(async () => {
   const { HomeAnswer: answer } = await import("./home-answer.tsx");
@@ -61,25 +63,36 @@ export const ItemFacts = ({ subject }: { subject: DetailedItem }) => {
   );
 };
 
+/** How a chat ended: its answer, and what it asks back that this doesn't say. */
+interface ChatEnding {
+  answer: ChatMessage[];
+  questions: string[];
+}
+
 /**
- * The answer to a chat's last question, from the chat's newest page. None
- * where it isn't there whole: it says nothing, ended early, asks something
- * back, or is longer than a page. Its chat shows what there is.
+ * The answer to a chat's last question, or what it asks back with the words
+ * around it, from the chat's newest page. None where it isn't there whole:
+ * it says nothing, ended early, or is longer than a page. Its chat shows
+ * what there is.
  */
-const answerIn =
+const endingOf =
   (chatId: ChatId) =>
-  async ({ chats }: Session): Promise<ChatMessage[] | undefined> => {
+  async ({ chats }: Session): Promise<ChatEnding | undefined> => {
     // Before no message: the newest page.
     const { messages } = await chats.history(chatId, Number.MAX_SAFE_INTEGER);
     const asked = messages.findLastIndex(({ role }) => role === "user");
     const answer = messages.slice(asked + 1);
     const replies = answer.filter((message) => message.role === "assistant");
     const last = replies.at(-1);
+    const asks = pendingAsk(messages, false);
+    const questions =
+      asks === undefined ? [] : untoldOf(asks, last?.text ?? "");
     return asked !== -1 &&
       last?.end === "done" &&
-      last.calls !== true &&
-      replies.some(({ text }) => text.trim() !== "")
-      ? answer
+      // To ask is a call too, but nothing comes after it.
+      (asks !== undefined ||
+        (last.calls !== true && replies.some(({ text }) => text.trim() !== "")))
+      ? { answer, questions }
       : undefined;
   };
 
@@ -87,19 +100,19 @@ const answerIn =
 const retryMs = 15_000;
 
 /**
- * What a Soul answered in `chatId`, read from the chat as it shows it now
- * and kept nowhere else, so what the chat withholds is withheld here. The
- * chat stays unread, and the card with it, until it is opened. Nothing
+ * What a Soul answered or asks in `chatId`, read from the chat as it shows
+ * it now and kept nowhere else, so what the chat withholds is withheld here.
+ * The chat stays unread, and the card with it, until it is opened. Nothing
  * where there is none to show: the way to the chat is under it.
  */
-const ChatAnswer = ({ chatId }: { chatId: ChatId }) => {
+const ChatAnswer = ({ chatId, asks }: { chatId: ChatId; asks: boolean }) => {
   const { t } = useLingui();
   const core = useCore();
-  const [read, setRead] = useState<Loaded<ChatMessage[] | undefined>>();
-  const answer = read?.state === "ready" ? read.data : undefined;
+  const [read, setRead] = useState<Loaded<ChatEnding | undefined>>();
+  const ending = read?.state === "ready" ? read.data : undefined;
   useReadAgain(
     async (signal) => {
-      const now = await loadFromCore(core, answerIn(chatId), signal);
+      const now = await loadFromCore(core, endingOf(chatId), signal);
       if (!signal.aborted) {
         // What was read stays while core can't be reached.
         setRead((before) =>
@@ -110,7 +123,8 @@ const ChatAnswer = ({ chatId }: { chatId: ChatId }) => {
     { everyMs: read?.state === "offline" ? retryMs : undefined },
     chatId
   );
-  if (read !== undefined && answer === undefined) {
+  // No word of an answer on its way where the Soul waits for one.
+  if (ending === undefined && (read !== undefined || asks)) {
     return null;
   }
   const opening = (
@@ -127,11 +141,16 @@ const ChatAnswer = ({ chatId }: { chatId: ChatId }) => {
         cardStyles.parts
       )}
     >
-      {answer === undefined ? (
+      {ending === undefined ? (
         opening
       ) : (
-        <Suspense fallback={opening}>
-          <HomeAnswer messages={answer} />
+        <Suspense fallback={asks ? null : opening}>
+          <HomeAnswer messages={ending.answer} />
+          {ending.questions.map((question) => (
+            <Text key={question} size="sm">
+              {question}
+            </Text>
+          ))}
         </Suspense>
       )}
     </div>
@@ -150,13 +169,17 @@ const useOpenLabel = (kind: DetailedItem["kind"]): string => {
   return t`Open`;
 };
 
-/** The chat whose answer a notice shows, once it is there whole. */
-const answeredIn = (subject: DetailedItem): ChatId | undefined => {
-  if (subject.kind === "teammateChat") {
-    return subject.chat.state === "done" ? subject.chat.chatId : undefined;
+/** The chat whose answer or question a notice shows, once it is there whole. */
+const endedIn = (
+  subject: DetailedItem
+): { chatId: ChatId; asks: boolean } | undefined => {
+  if (subject.kind !== "teammateChat" && subject.kind !== "routine") {
+    return undefined;
   }
-  return subject.kind === "routine" && subject.routine.outcome.state === "done"
-    ? subject.routine.outcome.chatId
+  const ended =
+    subject.kind === "routine" ? subject.routine.outcome : subject.chat;
+  return ended.state === "done" || ended.state === "asks"
+    ? { chatId: ended.chatId, asks: ended.state === "asks" }
     : undefined;
 };
 
@@ -171,11 +194,11 @@ const NoticeBody = ({
   subject: Extract<DetailedItem, { kind: DismissibleKind }>;
 }) => {
   const open = useOpenLabel(subject.kind);
-  const answered = answeredIn(subject);
+  const ended = endedIn(subject);
   return (
     <>
       <ItemFacts subject={subject} />
-      {answered === undefined ? null : <ChatAnswer chatId={answered} />}
+      {ended === undefined ? null : <ChatAnswer {...ended} />}
       <HomeAnswers
         act={act}
         answers={
