@@ -54,6 +54,21 @@ const nobodyToPlace: DirectoryPlacement = {
   pins: [],
 };
 
+/** `count` people without a team, by name as core lists them: "Person 01" first. */
+const peopleToPlace = (count: number): DirectoryPlacement => ({
+  ...nobodyToPlace,
+  unplaced: Array.from({ length: count }, (_, at) => {
+    const number = String(at + 1).padStart(2, "0");
+    return {
+      userId: `person-${number}`,
+      name: `Person ${number}`,
+      email: `person-${number}@acme.test`,
+      department: "",
+      departmentTeam: null,
+    };
+  }),
+});
+
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -79,16 +94,19 @@ const refusing = (code: string): string[] => {
 
 /**
  * The Teams tab on a core that lists `teams` (one team, Sales, that Ada
- * is in, unless given), each read once `answered` resolves; read again
- * after each change, so a team added to `teams` meanwhile shows. Until
+ * is in, unless given) and `placement` (nobody to place, unless given),
+ * each read once `answered` resolves; read again after each change, so a
+ * team added to `teams` meanwhile shows. Until
  * core answers, the tab stands as its route's pending view, which shows at
  * once (`defaultPendingMs` 0). `loaded` ends once the tab is read.
  */
 const shown = ({
   teams = [{ id: "team-sales", name: "Sales", memberIds: ["ada"] }],
+  placement = nobodyToPlace,
   answered = Promise.resolve(true),
 }: {
   teams?: OrganizationTeam[];
+  placement?: DirectoryPlacement;
   answered?: Promise<boolean>;
 } = {}) => {
   const session = {
@@ -98,7 +116,7 @@ const shown = ({
         return [...teams];
       },
       list: async () => await Promise.resolve([ada]),
-      directoryPlacement: async () => await Promise.resolve(nobodyToPlace),
+      directoryPlacement: async () => await Promise.resolve({ ...placement }),
     },
   };
   const core = {
@@ -320,6 +338,47 @@ const focusAfterDeleting = async (
   });
   document.body.innerHTML = "";
   return said;
+};
+
+/** The people without a team as the page stands: who is listed, first and last, and what is said of the list. */
+const toPlace = () => {
+  const list = found('[role="list"], ul, ol', "Not in a team");
+  const names = [...list.querySelectorAll("form button[aria-label]")].map(
+    (picker) => picker.getAttribute("aria-label")?.replace("Team for ", "")
+  );
+  const section = list.closest("section");
+  return {
+    listed: names.length,
+    first: names.at(0),
+    last: names.at(-1),
+    range:
+      section?.querySelector('nav [aria-live="polite"]')?.textContent ?? null,
+    count: /\d+ to place/u.exec(section?.textContent ?? "")?.[0],
+  };
+};
+
+/** Puts `name` in Sales from their row, on a core that then no longer lists them. */
+const placeInSales = async (
+  placement: DirectoryPlacement,
+  name: string
+): Promise<void> => {
+  vi.stubGlobal("fetch", async () => {
+    placement.unplaced = placement.unplaced.filter(
+      (person) => person.name !== name
+    );
+    return await Promise.resolve(Response.json({ ok: true }));
+  });
+  const picker = found("button", `Team for ${name}`);
+  await click(picker);
+  await click(found('[role="option"]', "Sales"));
+  const add = picker
+    .closest("form")
+    ?.querySelector<HTMLElement>('button[type="submit"]');
+  if (add === null || add === undefined) {
+    throw new TypeError(`No Add for ${name}`);
+  }
+  await click(add);
+  await settled();
 };
 
 describe("Settings › Members › Teams", () => {
@@ -635,6 +694,87 @@ describe("Settings › Members › Teams", () => {
       refused: true,
       retrying: false,
       focus: "Legal",
+    });
+  });
+
+  it("lists the people without a team twenty at a time, and all of them on one page while they fit", async () => {
+    await shownRead({ placement: peopleToPlace(20) });
+    const fitting = toPlace();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.innerHTML = "";
+    await shownRead({ placement: peopleToPlace(41) });
+    const first = toPlace();
+    const next = found("button", "Next page");
+    next.focus();
+    await click(next);
+    const second = { ...toPlace(), focus: focusedWords() };
+    await click(next);
+
+    expect({
+      fitting,
+      first,
+      second,
+      third: { ...toPlace(), focus: focusedWords() },
+    }).toStrictEqual({
+      fitting: {
+        listed: 20,
+        first: "Person 01",
+        last: "Person 20",
+        range: null,
+        count: "20 to place",
+      },
+      first: {
+        listed: 20,
+        first: "Person 01",
+        last: "Person 20",
+        range: "Showing 1 – 20 of 41 people",
+        count: "41 to place",
+      },
+      second: {
+        listed: 20,
+        first: "Person 21",
+        last: "Person 40",
+        range: "Showing 21 – 40 of 41 people",
+        count: "41 to place",
+        focus: "Next page",
+      },
+      third: {
+        listed: 1,
+        first: "Person 41",
+        last: "Person 41",
+        range: "Showing 41 – 41 of 41 people",
+        count: "41 to place",
+        focus: "Next page",
+      },
+    });
+  });
+
+  it("stays on the page someone is placed from, and goes to the one before once it has nobody left", async () => {
+    const placement = peopleToPlace(42);
+    await shownRead({ placement });
+    await click(found("button", "Next page"));
+    await placeInSales(placement, "Person 25");
+    const middle = toPlace();
+    await click(found("button", "Next page"));
+    await placeInSales(placement, "Person 42");
+
+    expect({ middle, emptied: toPlace() }).toStrictEqual({
+      middle: {
+        listed: 20,
+        first: "Person 21",
+        last: "Person 41",
+        range: "Showing 21 – 40 of 41 people",
+        count: "41 to place",
+      },
+      emptied: {
+        listed: 20,
+        first: "Person 21",
+        last: "Person 41",
+        range: "Showing 21 – 40 of 40 people",
+        count: "40 to place",
+      },
     });
   });
 });

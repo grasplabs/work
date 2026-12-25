@@ -20,11 +20,20 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationNext,
+  PaginationPrevious,
+  PaginationRange,
+} from "@grasp-os/ui/components/pagination";
+import {
   Select,
   SelectContent,
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
+import { useI18n } from "@grasp-os/ui/lib/i18n";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -56,24 +65,37 @@ const styles = stylex.create({
     gap: space["1"],
   },
   add: { display: "flex", alignItems: "center", gap: space["2"] },
+  // Across the card's foot: the range at its start, the steps at its end.
+  pages: { flexGrow: 1 },
 });
+
+/** How many people without a team a page holds, as Members has it. */
+const pageSize = 20;
 
 /** A section of people to place: a compact card, a row each. */
 const PlacementSection = ({
   title,
   description,
   aside,
+  footer,
   label,
   children,
 }: {
   title: string;
   description: string;
   aside?: ReactNode;
+  footer?: ReactNode;
   label: string;
   /** Its rows, an Item each. */
   children: ReactNode;
 }) => (
-  <SettingsGroup aside={aside} description={description} flush title={title}>
+  <SettingsGroup
+    aside={aside}
+    description={description}
+    flush
+    footer={footer}
+    title={title}
+  >
     <ItemGroup aria-label={label} separated>
       {children}
     </ItemGroup>
@@ -203,7 +225,11 @@ const AddToTeam = ({
   );
 };
 
-/** Members who may act and are in no team. */
+/**
+ * Members who may act and are in no team, a page at a time as Members
+ * shows them: each row holds a picker of its own, so a whole company's at
+ * once would freeze the page.
+ */
 const Unplaced = ({
   people,
   teams,
@@ -214,10 +240,15 @@ const Unplaced = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
+  const { dataTable: words } = useI18n();
+  const [asked, setAsked] = useState(1);
   const count = people.length;
   if (count === 0) {
     return null;
   }
+  // Placing the last one on the last page leaves the page before it.
+  const page = Math.min(asked, Math.ceil(count / pageSize));
+  const name = t`Not in a team`;
   return (
     <PlacementSection
       aside={
@@ -226,10 +257,33 @@ const Unplaced = ({
         </Badge>
       }
       description={t`Nothing shared with a team reaches them yet. Add each to one, and the directory keeps your choice.`}
-      label={t`Not in a team`}
-      title={t`Not in a team`}
+      footer={
+        count > pageSize ? (
+          <Pagination
+            aria-label={words.pages(name)}
+            onPageChange={setAsked}
+            page={page}
+            pageSize={pageSize}
+            style={styles.pages}
+            total={count}
+            unit={{ one: t`person`, other: t`people` }}
+          >
+            <PaginationRange />
+            <PaginationContent>
+              <PaginationItem>
+                <PaginationPrevious />
+              </PaginationItem>
+              <PaginationItem>
+                <PaginationNext />
+              </PaginationItem>
+            </PaginationContent>
+          </Pagination>
+        ) : undefined
+      }
+      label={name}
+      title={name}
     >
-      {people.map((person) => (
+      {people.slice((page - 1) * pageSize, page * pageSize).map((person) => (
         <PersonRow
           key={person.userId}
           actions={
