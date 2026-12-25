@@ -3,13 +3,14 @@ import { ClockObject } from "@grasp-os/workerflow/clock";
 import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
 
 import { resealAiProviderKeys } from "./ai-providers.ts";
-import { purgeExpiredChatSecrets, resealChatSecrets } from "./chat-secrets.ts";
+import { purgeExpiredChatSecrets } from "./chat-secrets.ts";
 import { resealConnectorSecrets } from "./connector-providers.ts";
-import { purgeExpiredFlows, resealFlows } from "./oauth.ts";
+import { purgeExpiredFlows } from "./oauth.ts";
 import { expireHeldActions } from "./pending.ts";
 import { pruneGivenUpRevocations } from "./revocations-by-hand.ts";
 import { resealOwedRevokes, retryRevocations } from "./revocations.ts";
 import { resealTokens } from "./tokens.ts";
+import { pruneWebSearchUsage } from "./web-search/index.ts";
 
 // The client's clock for connect (spec 43.5, @grasp-os/workerflow/clock):
 // connect's cleanup and rotation tasks, each run once a minute with its own
@@ -20,7 +21,6 @@ import { resealTokens } from "./tokens.ts";
 /** Every task connect's clock runs. */
 export const clockTasks: readonly ClockTask<Env>[] = [
   { name: "chat.secrets", period: "minute", run: purgeExpiredChatSecrets },
-  { name: "vault.chat", period: "minute", run: resealChatSecrets },
   // OAuth flows nobody finished.
   { name: "oauth.flows", period: "minute", run: purgeExpiredFlows },
   // Revokes at a provider a disconnect couldn't make (src/revocations.ts).
@@ -29,9 +29,11 @@ export const clockTasks: readonly ClockTask<Env>[] = [
   { name: "oauth.given_up", period: "minute", run: pruneGivenUpRevocations },
   // Held writes from a chat platform whose company's day is over.
   { name: "held.ended", period: "minute", run: expireHeldActions },
-  // What a rotated key sealed, sealed again.
+  // Web searches of past days (src/web-search/index.ts).
+  { name: "web_search.usage", period: "minute", run: pruneWebSearchUsage },
+  // What a rotated key sealed, sealed again: each kind connect keeps for
+  // longer than a while (src/vault.ts).
   { name: "vault.tokens", period: "minute", run: resealTokens },
-  { name: "vault.flows", period: "minute", run: resealFlows },
   { name: "vault.ai_keys", period: "minute", run: resealAiProviderKeys },
   { name: "vault.owed", period: "minute", run: resealOwedRevokes },
   {

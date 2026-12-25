@@ -13,7 +13,7 @@ import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
 import { answerMeter } from "./answer-meter.ts";
 import type { Measured } from "./answer-meter.ts";
-import { inLab, interviewCall, isRefused } from "./api.ts";
+import { inLab, isRefused } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { secondsLeft } from "./countdown.tsx";
 import { openEar } from "./ear.ts";
@@ -583,7 +583,7 @@ let liveTextOnly = false;
 let leaving: Promise<void> = Promise.resolve();
 /** What they typed while no conversation was open: said to him once one is. */
 let unsent: string[] = [];
-/** Our own ear beside the session, for their words as they talk (`overhearLive`). */
+/** Our own ear beside the session, for when they talk (`overhearLive`). */
 let liveEar: Ear | null = null;
 /** Their stretches still being heard, by ID: the words over the box. */
 const liveHeard = new Map<string, string>();
@@ -1354,24 +1354,27 @@ const stillTalking = (session: Live): void => {
 };
 
 /**
- * Our own ear beside a session that only says their words once their turn
- * is over (the ElevenLabs agent): what it hears while they talk stands over
- * the box at once, until the session's words for that turn come. It only
- * shows: the session hears their answer.
+ * Our own ear beside a session, which only says their words once their turn
+ * is over: it hears when they talk, so he waits for them. It takes nothing
+ * they say: the session hears their answer.
  */
 const overhearLive = async (session: Live, count: number): Promise<void> => {
-  const { overheard } = session;
-  const interview = interviewCall();
-  if (words === null || interview === null) {
-    return;
-  }
   const opened = await openEar({
-    locale: words.locale,
-    interview,
     // While he speaks, only a voice that stays is theirs: his own, from the speaker, never.
     wary: () => state.doing === "speaking",
-    // It only shows their words: the session hears their answer, so nothing is written down from a recording.
-    recordings: false,
+    onHeard: (event) => {
+      if (live !== session || summaryHeld) {
+        // Over his summary's buttons, what the room says is not theirs.
+        return;
+      }
+      if (event !== "speaking") {
+        researchMetrics()?.participant(event === "stretch-start");
+      }
+      if (event !== "stretch-end" && state.doing !== "speaking") {
+        // They are talking: he waits, rather than taking a breath of theirs for the end of their turn.
+        stillTalking(session);
+      }
+    },
   });
   if (opened === null) {
     if (on && liveCount === count && live === session) {
@@ -1385,28 +1388,6 @@ const overhearLive = async (session: Live, count: number): Promise<void> => {
   }
   liveEar = opened;
   followMicrophone();
-  opened.on((event) => {
-    if (liveEar !== opened || summaryHeld) {
-      // Over his summary's buttons, what the room says is not theirs to show.
-      return;
-    }
-    if (event.type === "stretch-start" || event.type === "stretch-end") {
-      researchMetrics()?.participant(event.type === "stretch-start");
-    }
-    if (event.type === "words") {
-      overheard(event.text, event.settled);
-    }
-    if (
-      (event.type === "stretch-start" ||
-        event.type === "speaking" ||
-        event.type === "words") &&
-      opened.talking &&
-      state.doing !== "speaking"
-    ) {
-      // They are talking: he waits, rather than taking a breath of theirs for the end of their turn.
-      stillTalking(session);
-    }
-  });
 };
 
 /** Whether asking core again can help: nothing came back, our side failed (or is busy, or still closing the conversation before), too much came at once, or the interview is open in another window, which they can close. Not a budget spent, an interview that isn't theirs or one withdrawn. */
@@ -1623,7 +1604,7 @@ const handlersFor = (
   };
 };
 
-/** The conversation is the page's now: muted as the box says, and overheard for their words as they talk. */
+/** The conversation is the page's now: muted as the box says, and our own ear beside it. */
 const joinedLive = (joined: Live, count: number): void => {
   live = joined;
   // Open: the clock goes on from here, what went before it isn't interview time.

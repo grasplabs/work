@@ -87,7 +87,7 @@ const providerExamples = [
   { name: "Mistral", what: "Live transcription." },
   {
     name: "OpenAI",
-    what: "Chat when selected, audio transcription, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected.",
+    what: "Chat when selected, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected.",
   },
   { name: "Cloudflare", what: "Hosting and runtime infrastructure." },
   { name: "Stripe", what: "Invoices and payments." },

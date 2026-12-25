@@ -1,8 +1,17 @@
 import { inspectApp } from "./app.ts";
 import { deterministically } from "./determinism.ts";
-import { isThenable } from "./lockdown.ts";
 import { migrationHandler, promiseMessage } from "./migration.ts";
 import type { MigrationContext } from "./migration.ts";
+
+// Read before any App module loads, so it is the platform's whatever module
+// code replaces later.
+const { get: reflectGet } = Reflect;
+
+/** Whether `value` looks like a promise: anything with a `then` function. */
+const isThenable = (value: unknown): boolean =>
+  (typeof value === "object" || typeof value === "function") &&
+  value !== null &&
+  typeof reflectGet(value, "then") === "function";
 
 /** One row a migration transforms: its record's ID and fields. */
 export interface MigrationRow {

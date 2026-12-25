@@ -10,6 +10,7 @@ import {
   outboxedEventWhere,
   storedEvent,
 } from "./audit-outbox.ts";
+import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { eventContractOf, versionEventContract } from "./bound-workflows.ts";
 import {
@@ -29,6 +30,7 @@ import {
   versionOutdated,
   workflowDraftDefinition,
 } from "./workflow-resources.ts";
+import { stillBuildsWorkflow } from "./workflow-roles.ts";
 import {
   bindingConnectionsSql,
   deletedPayloadsGone,
@@ -49,6 +51,10 @@ import {
 // - Two publishes at once: each makes its
 //   version live only over the version live when it began, compared and
 //   set in the statement that does it; the other is `draft.conflict`.
+// - A publisher who loses their role, team or share while it builds: their
+//   rights are read again before it goes live (`actingNow`), and the
+//   statement that makes it live holds only while they build the workflow
+//   (`stillBuildsWorkflow`).
 // - A run changing under its feet: a run keeps the version it started on
 //   to its end, whatever goes live since; only new starts take the new
 //   one.
@@ -89,7 +95,7 @@ import {
  */
 const activate = async (
   env: Env,
-  by: Acting,
+  publisher: Acting,
   id: string,
   {
     version,
@@ -101,6 +107,8 @@ const activate = async (
     made: MadeLive | null;
   }
 ): Promise<string> => {
+  // Building took a while: their role and teams as they are now.
+  const by = await actingNow(env, publisher);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const row = await drizzle(env.DB)
     .select({ label: workflowResourceVersions.label })
@@ -157,7 +165,9 @@ const activate = async (
           sql`${workflowResources.deletedAt} IS NULL`,
           // An App bound, restored or declaring otherwise since its
           // declaration was checked.
-          appsDeclare
+          appsDeclare,
+          // Only by one who still builds it.
+          stillBuildsWorkflow(env, by.userId, workflow.id)
         )
       )
       .returning({ id: workflowResources.id }),
@@ -225,6 +235,13 @@ const activate = async (
       .get();
     return kept?.label ?? label;
   }
+  // Their role taken away since it was read: refused as such.
+  await requireWorkflowRole(
+    env,
+    await actingNow(env, by),
+    workflow.id,
+    "builder"
+  );
   // An App bound since whose declaration this version doesn't fit: named.
   await requireBoundAppsDeclare(env, workflow.id, provides);
   throw draftErrors.create("draft.conflict");

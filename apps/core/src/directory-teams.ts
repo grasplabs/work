@@ -101,7 +101,7 @@ export interface Placement {
 }
 
 /** The most D1 takes in one value (its limits page: "Maximum string, BLOB or table row size"). */
-const d1ValueBytes = 2_000_000;
+export const d1ValueBytes = 2_000_000;
 
 /**
  * `items` as JSON arrays, as few as fit, each at most `d1ValueBytes` of
@@ -251,7 +251,7 @@ export const readPlacementOf = async (
 /**
  * What placing `userId` as they sign in may write: the teams the
  * departments of the directory's people tied to them fill now, and the
- * teams of the groups that list them.
+ * teams of the groups that list them, joined in `grouped`'s order.
  */
 const memberPlacementOf = async (
   env: Env,
@@ -278,22 +278,19 @@ const memberPlacementOf = async (
     db
       .select({ teamId: directoryGroupTeams.teamId })
       .from(directoryPeople)
-      .innerJoin(
-        directoryGroupMembers,
+      .crossJoin(directoryGroupTeams)
+      .crossJoin(directoryGroupMembers)
+      .where(
         and(
+          tied,
+          eq(directoryGroupTeams.provider, directoryPeople.provider),
+          isNotNull(directoryGroupTeams.readAt),
           eq(directoryGroupMembers.provider, directoryPeople.provider),
+          eq(directoryGroupMembers.groupId, directoryGroupTeams.groupId),
           eq(directoryGroupMembers.tenant, directoryPeople.tenant),
           eq(directoryGroupMembers.accountId, directoryPeople.accountId)
         )
-      )
-      .innerJoin(
-        directoryGroupTeams,
-        and(
-          eq(directoryGroupTeams.provider, directoryGroupMembers.provider),
-          eq(directoryGroupTeams.groupId, directoryGroupMembers.groupId)
-        )
-      )
-      .where(and(tied, isNotNull(directoryGroupTeams.readAt))),
+      ),
   ]);
   return {
     candidates: await candidatesOf(
@@ -320,17 +317,21 @@ export const followsGroups = (
 
 /**
  * That `kind` ties `user` to a person a group of `team`'s lists, that
- * group read whole since it was mapped to `team`, as SQL.
+ * group read whole since it was mapped to `team`, as SQL. Joined in this
+ * order (`CROSS JOIN`) whatever SQLite knows of the tables' sizes: the
+ * person by the member they are tied to, then the few groups of `team`,
+ * then whether each lists them. In an order of its own SQLite reads every
+ * member of every group, or of `team`'s, again for each person asked of.
  */
 const grouped = (kind: DirectoryKind, user: SQL, team: SQL): SQL => sql`EXISTS (
   SELECT 1 FROM ${directoryPeople}
-  JOIN ${directoryGroupMembers}
+  CROSS JOIN ${directoryGroupTeams}
+    ON ${directoryGroupTeams.provider} = ${directoryPeople.provider}
+  CROSS JOIN ${directoryGroupMembers}
     ON ${directoryGroupMembers.provider} = ${directoryPeople.provider}
+    AND ${directoryGroupMembers.groupId} = ${directoryGroupTeams.groupId}
     AND ${directoryGroupMembers.tenant} = ${directoryPeople.tenant}
     AND ${directoryGroupMembers.accountId} = ${directoryPeople.accountId}
-  JOIN ${directoryGroupTeams}
-    ON ${directoryGroupTeams.provider} = ${directoryGroupMembers.provider}
-    AND ${directoryGroupTeams.groupId} = ${directoryGroupMembers.groupId}
   WHERE ${directoryPeople.provider} = ${kind.provider}
     AND ${directoryPeople.userId} = ${user}
     AND ${directoryGroupTeams.teamId} = ${team}

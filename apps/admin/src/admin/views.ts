@@ -82,6 +82,15 @@ export const organizationsOf = (
   admins: readonly ListedAdmin[]
 ): Organization[] => admins.map(organizationOf);
 
+/**
+ * How many organizations are missing from what a model reads, so it
+ * doesn't take one whose core didn't answer for one with nothing to say.
+ */
+export const unansweredNote = (count: number): string =>
+  count === 1
+    ? "1 organization did not answer and is not counted above."
+    : `${count} organizations did not answer and are not counted above.`;
+
 /** Why a core didn't answer, as the rest of a sentence. */
 const whyWords: Record<
   Exclude<
