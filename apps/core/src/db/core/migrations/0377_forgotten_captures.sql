@@ -9,7 +9,7 @@ CREATE TABLE `forgotten_captures` (
 CREATE INDEX `forgotten_captures_person_idx` ON `forgotten_captures` (`person_id`);--> statement-breakpoint
 CREATE INDEX `forgotten_captures_erasing_idx` ON `forgotten_captures` (`person_id`,`connection_id`) WHERE erasing = 1;--> statement-breakpoint
 CREATE INDEX `forgotten_captures_owed_idx` ON `forgotten_captures` (`tried_at`,`source_id`) WHERE erasing = 1;--> statement-breakpoint
--- Hand-written: every forget is kept, under the key it erases.
+-- Hand-written: each item's latest forget is kept, under the key it erases.
 INSERT INTO `forgotten_captures` (`source_id`, `person_id`, `connection_id`, `erasing`, `tried_at`)
 SELECT CASE `generation` WHEN 0 THEN `source_id` ELSE `source_id` || '/' || `generation` END, `person_id`, `connection_id`, `erasing`, `tried_at`
 FROM `capture_generations` WHERE `forgotten` = 1;--> statement-breakpoint
