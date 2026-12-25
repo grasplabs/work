@@ -331,8 +331,9 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
 //   the reply only where its person checks the teammate's drafts, and no
 //   figure in it is the company's word (`Writing.note`).
 // - A file they gave the chat for something else lands in a draft its
-//   owner reads, or in the reply, because a model, or the mail, named it: only what came
-//   with the mail, or with their word to answer it, goes along.
+//   owner reads, or in the reply, because a model, or the mail, named it:
+//   only what came with the mail, or with their word to answer it, goes
+//   along.
 // - "Shorter please" makes a second draft, and the longer one can still be
 //   sent: once the last mail has its reply, what the person says of it
 //   changes that one (`changeIn`), as Redraft on its card does. Only their own
