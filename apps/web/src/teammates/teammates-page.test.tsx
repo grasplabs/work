@@ -1800,6 +1800,8 @@ describe("teammates", () => {
         { why: "done", shown: "I refunded you today" },
         { why: "outsider", shown: "40%" },
         { why: "nowhere", shown: "5 working" },
+        { why: "customer", shown: "Example Office Ltd" },
+        { why: "price", shown: "9 euros" },
       ],
     });
     await open(core, at1);
@@ -1813,6 +1815,12 @@ describe("teammates", () => {
     );
     expect(pageText()).toContain(
       "It says “I refunded you today”. Ada only writes, so make sure that really happened."
+    );
+    expect(pageText()).toContain(
+      "No price list says this: 9 euros. Check that it is the price for this customer."
+    );
+    expect(pageText()).toContain(
+      "A price in this quote is meant for Example Office Ltd. Check that this mail is really from them."
     );
   });
 
@@ -3254,9 +3262,14 @@ describe("teammates", () => {
       ).not.toBeNull();
     });
 
-    works("I answer\n## Good to know\n- How long a repair takes: a week");
+    works(
+      "I answer\n## First chat\nI write your answers.\n- Who waits for an order?\n- Write a kind reminder\n## Good to know\n- How long a repair takes: a week"
+    );
     await reopened();
-    expect(pageText()).not.toContain(empty);
+    const shown = pageText();
+    expect(
+      ["First chat", empty].filter((words) => shown.includes(words))
+    ).toStrictEqual(["First chat"]);
   });
 
   it("keeps the field while something is looked for as the window gets narrow", async () => {
@@ -3298,7 +3311,7 @@ describe("teammates", () => {
         listOf([
           {
             version: 1,
-            body: "Be kind.\n## Prices\n- Answer first - then say why.\n- Never guess.\n## Use when an order is late\nSay when it left us.\n## Good to know\n- Who buys from us: shops\n- Who drives for us:",
+            body: "Be kind.\n## Prices\n- Answer first - then say why.\n- Never guess.\n## Use when an order is late\nSay when it left us.\n## First chat\nI write your answers.\n- Who waits for an order?\n- Write a kind reminder\n## Good to know\n- Who buys from us: shops\n- Who drives for us:",
             createdAt: at,
           },
         ])

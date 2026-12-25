@@ -1,4 +1,7 @@
-import { playbookRequests } from "@grasp-os/shared/playbook-parts";
+import {
+  playbookFirstChat,
+  playbookRequests,
+} from "@grasp-os/shared/playbook-parts";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { useLingui } from "@lingui/react/macro";
 
@@ -19,22 +22,28 @@ import { openingOf } from "../teammates/soul-does.ts";
 interface SoulStart {
   job: string | null;
   requests: readonly string[];
+  /** What to begin with in its playbook's own words, before anything made of its requests. */
+  asks?: readonly string[];
   /** Whether its owner's mailbox is there to show its work on. */
   mail?: boolean;
 }
 
 const unknown: SoulStart = { job: null, requests: [] };
 
-/** What `playbook` says of its Soul's job, in one sentence, which it opens with; its `role` where it doesn't. A playbook that names no requests can open with any rule. */
+/** What `playbook` has its first chat open with; without that, what it says of its Soul's job, in one sentence, which it opens with, or its `role` where it doesn't. A playbook that names no requests can open with any rule. */
 const startFrom = (playbook: string, role: string): SoulStart => {
   const requests = playbookRequests(playbook);
+  const first = playbookFirstChat(playbook);
+  if (first !== undefined) {
+    return { job: first.says, requests, asks: first.asks };
+  }
   if (requests.length === 0) {
     return unknown;
   }
-  const [first] = new Intl.Segmenter(undefined, {
+  const [opening] = new Intl.Segmenter(undefined, {
     granularity: "sentence",
   }).segment(openingOf(playbook) ?? role);
-  return { job: first?.segment.trim() ?? role, requests };
+  return { job: opening?.segment.trim() ?? role, requests };
 };
 
 const reads = new Map<string, FrameRead<Loaded<SoulStart>>>();
@@ -122,7 +131,7 @@ const spoken: Record<Locale, { clause: RegExp; ask: string; self: RegExp }> = {
   es: {
     clause: /^(?:una?|unos|el|l[ao]s?|hay|alguien|algo)\s/iu,
     ask: "Enséñame qué escribes cuando",
-    self: /^(?:yo|me|respondo|contesto|atiendo|ayudo)\s/iu,
+    self: /^(?:yo|me|te|respondo|contesto|atiendo|ayudo|escribo|redacto|preparo)\s/iu,
   },
 };
 

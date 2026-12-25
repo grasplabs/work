@@ -2891,6 +2891,10 @@ msgctxt "what a workflow input takes"
 msgid "A person or team, optional"
 msgstr "Una persona o un equipo, opcional"
 
+#: src/teammates/fact-notes.ts
+msgid "A price in this quote is meant for {items}. Check that this mail is really from them."
+msgstr "Un precio de este presupuesto es para {items}. Comprueba que este correo sea realmente suyo."
+
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
 msgstr "Un enlace privado, solo para ti, por correo."
@@ -11919,6 +11923,10 @@ msgstr "Finaliza la ejecución"
 msgid "First attachment"
 msgstr "Primer archivo adjunto"
 
+#: src/teammates/soul-page.tsx
+msgid "First chat"
+msgstr "Primer chat"
+
 #: src/brain/interviews.tsx
 msgid "First day"
 msgstr "Primer día"
@@ -17943,6 +17951,10 @@ msgstr "Aún no hay páginas"
 #: src/teammates/checking.tsx
 msgid "No price found for: {items}"
 msgstr "No se ha encontrado precio para: {items}"
+
+#: src/teammates/fact-notes.ts
+msgid "No price list says this: {items}. Check that it is the price for this customer."
+msgstr "Ninguna lista de precios lo dice: {items}. Comprueba que es el precio para este cliente."
 
 #: src/teammates/checking.tsx
 msgid "No prices could be read from {files}."
