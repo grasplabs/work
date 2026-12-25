@@ -443,7 +443,12 @@ const ofHeading =
 const isAboutPrice = (text: string) => anyPrice.test(text) || buying.test(text);
 /** The currencies a line names, each code in it wherever it stands: "Pris SEK" and "Net CAD", but "CUP SIZE" too. */
 const anyMarks = (line: string) =>
-  marksIn(line.replaceAll(/[^\p{L}\p{N}\p{Sc}]/gu, ","));
+  // As long as it was, so that each mark still stands where it stood.
+  marksIn(
+    line.replaceAll(/[^\p{L}\p{N}\p{Sc}]+/gu, ({ length }) =>
+      ",".repeat(length)
+    )
+  );
 /** Those a heading or a title names for sure: "Price SEK", "Net (CAD)" and "SEK/m", not "ALL PRICES 2026" or "CAD DRAWINGS". */
 const sureMarks = (line: string) =>
   line.split(/[;,|\t]/u).flatMap((cell) => {
