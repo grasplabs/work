@@ -881,6 +881,7 @@ export class Teammate extends CoreObject {
   /**
    * Its owner's answer to the line it asked about, or the taking back of one
    * they kept: only of that very line. With a yes, what waits stays as it is.
+   * A question that rests on a line taken back goes with it, no other does.
    */
   async learn(
     by: Identity,
@@ -947,6 +948,11 @@ export class Teammate extends CoreObject {
               Number(keep)
             );
             answered();
+            const asked = keep ? undefined : this.#asks();
+            if (asked !== undefined && learned(body, asked) === null) {
+              // It would take the place of what just went: no yes can count.
+              this.#unask();
+            }
           }
         );
         if (!keep) {
