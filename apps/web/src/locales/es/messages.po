@@ -1483,6 +1483,10 @@ msgstr "{name} copió esto, {when}"
 msgid "{name} couldn't be deleted. Try again."
 msgstr "No se ha podido eliminar {name}. Inténtalo de nuevo."
 
+#: src/teammates/open-questions.tsx
+msgid "{name} couldn’t find this. Do you know?"
+msgstr "{name} no ha encontrado esto. ¿Lo sabes tú?"
+
 #: src/teammates/checking.tsx
 msgid "{name} couldn’t write this one."
 msgstr "{name} no ha podido escribir esto."
@@ -33825,6 +33829,10 @@ msgstr "Escribe en un tono cercano y profesional. Termina los correos a clientes
 #: src/teammates/checking.tsx
 msgid "Write it again"
 msgstr "Escribirlo de nuevo"
+
+#: src/teammates/open-questions.tsx
+msgid "Write it with this"
+msgstr "Escribirlo con esto"
 
 #: src/connections/descriptions.ts
 msgid "Write marketing content in your brand voice"

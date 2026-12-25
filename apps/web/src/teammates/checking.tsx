@@ -30,6 +30,7 @@ import { NoMailbox, Send, useMailing } from "./mailing.tsx";
 import type { Mailing } from "./mailing.tsx";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import type { Message } from "./message.ts";
+import { OpenQuestions, questionsIn } from "./open-questions.tsx";
 import { Failed, PriceColumns } from "./parts.tsx";
 import {
   filesNamed,
@@ -214,19 +215,31 @@ const useFactNotes = (card: DraftCard, name: string): string[] => {
   return notes;
 };
 
+/** Whether what it still needs is asked, each with a place to answer: it can be written again with that. */
+const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
+  missing !== null && body !== null && actions.includes("redraft");
+
+/** What it was written without, unless that is asked (`canAnswer`). */
+const useLacks = (card: DraftCard, name: string): string[] => {
+  const { t } = useLingui();
+  const { missing, reasons, noReplyReason, failure, unmatched } = card;
+  if (missing !== null) {
+    return canAnswer(card) ? [] : [t`${name} still needs: ${missing}`];
+  }
+  return reasons.includes("missing") &&
+    noReplyReason === null &&
+    failure === null &&
+    unmatched.length === 0
+    ? [t`${name} found nothing in your company about this. Check the facts.`]
+    : [];
+};
+
 /** What the person has to know of it before they use it, a line each. */
 const useNotes = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
-  const {
-    missing,
-    noReplyReason,
-    reasons,
-    failure,
-    failureCode,
-    unmatched,
-    lines,
-  } = card;
+  const { noReplyReason, reasons, failure, failureCode, lines } = card;
   const { timesUntil, slots } = card;
+  const lacks = useLacks(card, name);
   const factNotes = useFactNotes(card, name);
   const priceNotes = usePriceNotes(card, name);
   const noText = useNoText(card);
@@ -234,19 +247,7 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   if (noReplyReason !== null) {
     notes.push(t`Nobody is waiting for an answer. ${noReplyReason}`);
   }
-  if (missing !== null) {
-    notes.push(t`${name} still needs: ${missing}`);
-  } else if (
-    reasons.includes("missing") &&
-    noReplyReason === null &&
-    failure === null &&
-    unmatched.length === 0
-  ) {
-    notes.push(
-      t`${name} found nothing in your company about this. Check the facts.`
-    );
-  }
-  notes.push(...factNotes);
+  notes.push(...lacks, ...factNotes);
   if (failure === "writing") {
     notes.push(t`${name} couldn’t write this one.`);
     const why = codeText(failureCode, "");
@@ -1243,6 +1244,16 @@ export const Checking = (checked: Checked) => {
   const readOnly = busy || !card.actions.includes("copyDraft");
   return (
     <>
+      {canAnswer(card) ? (
+        <OpenQuestions
+          busy={busy}
+          draftId={card.draftId}
+          name={name}
+          onAnswer={async (instruction) => await doing.redraft({ instruction })}
+          questions={questionsIn(card.missing)}
+          teammateId={card.teammateId}
+        />
+      ) : null}
       <Notes card={card} doing={doing} name={name} you={you} />
       {card.body === null ? null : (
         <div

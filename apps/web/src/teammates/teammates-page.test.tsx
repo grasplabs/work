@@ -1663,6 +1663,37 @@ describe("teammates", () => {
     );
   });
 
+  it("asks on top what a Soul couldn’t know, and has it written again with the answers given", async () => {
+    const core = fakeCore();
+    const redrafts: Input<"redraft">[] = [];
+    core.teammates.redraft = async (input) => {
+      redrafts.push(input);
+      return await Promise.withResolvers<never>().promise;
+    };
+    core.change(idOf(1), {
+      missing: "whether they get a discount; whether we pay the taxi",
+      task: "I want my money back.\nTom\n\nOn Tuesday, Accounts wrote:\n> Hi Tom,\n> Our invoice of 1,240 euros was due on 5 January. Could you pay it this week?\n> Accounts",
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("Whether they get a discount");
+    });
+    const asked = pageText();
+    expect(asked).toContain("Whether we pay the taxi");
+    expect(asked).not.toContain("still needs");
+    // The mail they answered is there on a press, not in the way.
+    expect(asked).toContain("I want my money back.");
+    expect(asked).not.toContain("Our invoice of 1,240 euros");
+
+    await writeIn(inputOf("Whether we pay the taxi"), "Yes, with the receipt");
+    await press("Write it with this");
+    await until(() => {
+      expect(redrafts).toMatchObject([
+        { instruction: "whether we pay the taxi: Yes, with the receipt" },
+      ]);
+    });
+  });
+
   it("lets no one finish a quote on a copy of what it said before", async () => {
     const core = fakeCore();
     const { readAgain } = await open(core, at1);
