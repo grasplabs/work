@@ -119,6 +119,7 @@ import { appOf as writingAppOf } from "./brain-writing-app.ts";
 import { noProducers } from "./no-producers.ts";
 import { withFixedMeaning } from "./question-embedder.ts";
 import { person as orgMember } from "./sealed-apps.ts";
+import { seededRandom } from "./statistics.ts";
 import { holding, holdsNothing } from "./stored-skills.ts";
 import { newTeam } from "./teams.ts";
 import { stopIfEnded } from "./test-attempts.ts";
@@ -6370,9 +6371,12 @@ const rescoredMost = 256;
 /** Codes in a packed block of the store (vectors.ts `blockSize`). */
 const vectorBlockSize = 1024;
 
+/** The vectors' numbers: seeded, so a failure draws the same ones again. */
+const nextNumber = seededRandom(1);
+
 /** A vector of random numbers from -1 to 1. */
 const randomVector = (): number[] =>
-  Array.from({ length: vectorDimensions }, () => Math.random() * 2 - 1);
+  Array.from({ length: vectorDimensions }, () => nextNumber() * 2 - 1);
 
 /** A model of its own, with a centre of its own. */
 const probeModel = (): VectorModel => ({
