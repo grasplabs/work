@@ -18,6 +18,7 @@ export type Receipt = Pick<Mailbox, "provider" | "connectionId"> & {
  * written again from one, null once erased. It outlives every edit: whoever
  * saw one may write on from it, on a page that keeps their words, long after
  * it is gone here.
+ * `signature` is what went out under it, and is its approver's as `edit` is.
  * `since` is when it first couldn't be asked whether it may go, or whether it went.
  */
 type EditedMessage = Pick<NonNullable<Card["edit"]>, "subject" | "text">;
@@ -26,6 +27,7 @@ export type Mail = {
   edit?: EditedMessage;
   editors?: (string | null)[];
   copied?: true;
+  signature?: string;
 } & (
   | { state: "draft" }
   | {
@@ -181,6 +183,22 @@ export const editorsOf = (
     ...(mail?.editors ?? []),
     ...(mail?.edit === undefined ? [] : [editorOf(row)]),
   ];
+};
+/** Whose the signature under `row` is: whoever approved it. Null without one. */
+export const signerOf = (
+  row: Pick<MailRow, "mail" | "decided_by">
+): string | null =>
+  mailOf(row)?.signature === undefined ? null : row.decided_by;
+/** What a card says went out under a reply. */
+export const signatureOf = (
+  row: Pick<MailRow, "mail"> & { body: string | null }
+): Pick<Card, "signature"> => {
+  const mail = mailOf(row);
+  return mail?.state !== "sent" ||
+    mail.signature === undefined ||
+    row.body === null
+    ? {}
+    : { signature: mail.signature };
 };
 /** What a card says of an edited approval or copy, and of an edited copy whose wording was erased. */
 export const editOf = (

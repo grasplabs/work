@@ -46,9 +46,10 @@ import {
   copyGuard,
   groundedQueries,
   offersWebSearch,
+  queryRefusal,
   webSourcesProgress,
 } from "./web-query.ts";
-import type { QueryMatcher } from "./web-query.ts";
+import type { ReadLook } from "./web-query.ts";
 
 const prompt = `<web>
 Look up what changes (prices, versions, news, people's roles) or what you aren't sure of; answer the rest from what you know.
@@ -81,12 +82,12 @@ const webSourceExcerpt = (text: string): string | undefined => {
 };
 
 /** Scan only the connection labels in `<connected>`, never its time zone or fixed text. */
-const matchTextPart = (text: string, matches: QueryMatcher) =>
+const matchTextPart = (text: string, matches: ReadLook) =>
   text.trimStart().startsWith("<connected")
     ? matches(connectedLabelsOf(text), { wholeFieldIsName: true })
     : matches(text);
 
-const messageMatches = ({ kind, model }: EntryRecord, matches: QueryMatcher) =>
+const messageMatches = ({ kind, model }: EntryRecord, matches: ReadLook) =>
   model?.some((message) => {
     if (kind === "pi.tool-result" && message.role === "toolResult") {
       return (
@@ -115,9 +116,10 @@ const messageMatches = ({ kind, model }: EntryRecord, matches: QueryMatcher) =>
     );
   }) ?? false;
 
-const entryMatches = (entry: EntryRecord, matches: QueryMatcher) =>
+// What the profile says now is looked at first: an entry is an earlier one.
+const entryMatches = (entry: EntryRecord, matches: ReadLook) =>
   ProfileEntry.is(entry)
-    ? entry.data.some((text) => matches(text))
+    ? entry.data.some((text) => matches(text, { gone: true }))
     : messageMatches(entry, matches);
 
 // Read pi's live, original entries. The display cursor can lag the last
@@ -125,7 +127,7 @@ const entryMatches = (entry: EntryRecord, matches: QueryMatcher) =>
 const readMatches = async (
   conversation: Conversation,
   { context }: TurnRequest,
-  matches: QueryMatcher
+  matches: ReadLook
 ) => {
   if (
     context.instructions?.some(({ text }) => matches(text)) === true ||
@@ -172,7 +174,12 @@ export const hidesRead = async (
   });
   return (
     copies === "refuse" ||
-    (copies !== "allow" && (await readMatches(conversation, request, copies)))
+    (copies !== "allow" &&
+      (await readMatches(
+        conversation,
+        request,
+        (text, options) => copies(text, options).length > 0
+      )))
   );
 };
 
@@ -288,17 +295,27 @@ export const webFor = async (
             await waited(tx, elapsed);
           }, context);
         }
-        const { queries, freshness } = held?.search ?? args;
+        const { queries, freshness } = args;
         const { said: latest, typed } = await said();
-        const checked = batchQueryGuard(queries, latest, typed);
-        const refused =
-          checked === "refuse" ||
-          (checked.matches !== "allow" &&
-            (await readMatches(conversation, request, checked.matches)));
+        const guarded = batchQueryGuard(queries, latest, typed);
+        if (guarded.reads) {
+          await readMatches(conversation, request, guarded.look);
+        }
+        // Once anything read here was taken back, what came after it is kept
+        // from the model too: no word is named that it may not see.
+        const refused = guarded
+          .refused()
+          .map((own) => (reads.contextWithheld().size === 0 ? own : []));
+        const passed = guarded.passed();
+        // After a yes, only what the person saw on the card.
+        const asked =
+          held === undefined
+            ? passed
+            : passed.filter((query) => held.search.queries.includes(query));
         const needsYes =
-          !refused &&
+          asked.length > 0 &&
           !held &&
-          !groundedQueries(checked.queries, latest) &&
+          !groundedQueries(asked, latest) &&
           (reads.readOutside() ||
             reads.readAttachment() ||
             reads.heldSources().some(untrustedBrainTextForWeb)) &&
@@ -318,7 +335,7 @@ export const webFor = async (
               since: api.now(),
               search: {
                 id,
-                queries: checked.queries,
+                queries: asked,
                 ...(freshness === undefined ? {} : { freshness }),
               },
             },
@@ -338,24 +355,16 @@ export const webFor = async (
           context.abortSignal,
           async (call, guard) => {
             await requireOpenRun(env, call.scope, "web.search");
-            if (refused || alone) {
+            const auditRefused = async (count: number, reason: string) => {
               await auditAgentCall(
                 env,
                 call.scope,
-                {
-                  method: "web.search",
-                  detail: { queries: queries.length },
-                },
-                {
-                  outcome: "refused",
-                  reason: alone ? "web.unattended" : "web.query_refused",
-                }
+                { method: "web.search", detail: { queries: count } },
+                { outcome: "refused", reason }
               );
-              throw new Error(
-                alone
-                  ? "This search needs the person's yes, which a routine's answer never waits for. Answer without it, and say what you couldn't look up so they can ask for it here."
-                  : "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain."
-              );
+            };
+            if (refused.length > 0) {
+              await auditRefused(refused.length, "web.query_refused");
             }
             if (held) {
               const decision = await api.readSignal(
@@ -369,13 +378,22 @@ export const webFor = async (
                 );
               }
             }
+            if (asked.length === 0) {
+              throw new Error(queryRefusal(refused));
+            }
+            if (alone) {
+              await auditRefused(asked.length, "web.unattended");
+              throw new Error(
+                "This search needs the person's yes, which a routine's answer never waits for. Answer without it, and say what you couldn't look up so they can ask for it here."
+              );
+            }
             const input = {
               actor: scope.personId,
               agentId: scope.agentId,
               workspace: scope.workspaceId,
               chat: scope.chatId,
               policyRevision,
-              queries: checked.queries,
+              queries: asked,
               ...(freshness === undefined ? {} : { freshness }),
             };
             // Enforce plan mode, revocation and the live run lease at dispatch.
@@ -432,11 +450,21 @@ export const webFor = async (
           }
         );
         return {
-          output: answer.output,
+          // Beside the pages, as Grasp's own words: what a page says is data.
+          output:
+            answer.isError === true || refused.length === 0
+              ? answer.output
+              : [
+                  ...answer.output,
+                  {
+                    type: "text" as const,
+                    text: `${refused.length} of your ${queries.length} queries didn't go out. ${queryRefusal(refused)}`,
+                  },
+                ],
           details:
             answer.isError === true
               ? answer.details
-              : { ...answer.details, webSources: pages },
+              : { ...answer.details, webSources: pages, webQueries: asked },
           ...(answer.isError === true ? { isError: true } : {}),
         };
       },

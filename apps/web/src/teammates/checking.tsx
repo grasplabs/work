@@ -556,7 +556,7 @@ const useChecking = ({
       return;
     }
     setDoubles(undefined);
-    const { connectionId, from } = mailbox;
+    const { connectionId, from, signature } = mailbox;
     setSending(true);
     const queued = await ask(
       async (session) =>
@@ -572,6 +572,7 @@ const useChecking = ({
               to,
               subject,
               text: wholeOf({ text, fixed }),
+              signature,
             })
         ),
       {
@@ -1304,6 +1305,9 @@ export const Checking = (checked: Checked) => {
                 doing.write({ subject, text: next });
               }}
               readOnly={readOnly}
+              signature={
+                mailing === undefined ? undefined : boxes.mailbox?.signature
+              }
               text={text}
             />
           </div>

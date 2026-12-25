@@ -87,6 +87,7 @@ const styles = stylex.create({
 const TryNow = ({
   teammate,
   id,
+  isNew = false,
   save,
   lacks = false,
   action: { busy, change },
@@ -94,6 +95,8 @@ const TryNow = ({
 }: {
   teammate: Public;
   id: string;
+  /** Whether trying it makes it, which the button then says. */
+  isNew?: boolean;
   save?: (session: Session) => Promise<void>;
   /** Whether there is nothing to ask yet. */
   lacks?: boolean;
@@ -125,7 +128,7 @@ const TryNow = ({
         size="sm"
         variant="outline"
       >
-        <Trans>Try it now</Trans>
+        {isNew ? <Trans>Create and try it</Trans> : <Trans>Try it now</Trans>}
       </Button>
       <output>
         {waits ? (
@@ -276,6 +279,7 @@ const RoutineForm = ({
           <TryNow
             action={action}
             id={id}
+            isNew={routine === undefined}
             lacks={lacks}
             onDone={onDone}
             save={keep}
