@@ -767,46 +767,34 @@ export const lookUpInDirectory = async (
     directoryLookupRequestSchema,
     request
   );
-  const connection = await drizzle(env.DB)
-    .select()
-    .from(connections)
-    .where(eq(connections.id, connectionId))
-    .get();
-  const provider = directoryProviderSchema.safeParse(connection?.provider);
-  if (
-    connection === undefined ||
-    !provider.success ||
-    connection.tenant === null
-  ) {
-    throw directoryErrors.create("directory.not_found");
-  }
-  if (connection.status !== "active") {
-    throw directoryErrors.create("directory.inactive");
-  }
-  const url = personUrlOf(provider.data, id);
+  const { tenant, provider } = await activeDirectoryConnection(
+    env,
+    connectionId
+  );
+  const url = personUrlOf(provider, id);
   if (url === null) {
-    return { tenant: connection.tenant, person: null };
+    return { tenant, person: null };
   }
   const access: ProviderAccess = {
-    token: await directoryToken(env, connection.id),
+    token: await directoryToken(env, connectionId),
     budget: requestBudget(1),
-    pauses: readerPauses(env.DB, connection.id),
+    pauses: readerPauses(env.DB, connectionId),
   };
   let person: DirectoryPerson | null;
   try {
-    person = await personOf(provider.data, access, url);
+    person = await personOf(provider, access, url);
   } catch (error) {
     if (error instanceof SourceError && error.status === 404) {
-      return { tenant: connection.tenant, person: null };
+      return { tenant, person: null };
     }
-    throw readFailure(error, provider.data);
+    throw readFailure(error, provider);
   }
   // Someone else answered for the ID asked: nobody is taken for them; nor
   // is an account with no name made anyone (channels/door.ts makes a
   // member of whom this answers).
-  const asked = provider.data === "microsoft-directory" ? id.toLowerCase() : id;
+  const asked = provider === "microsoft-directory" ? id.toLowerCase() : id;
   return {
-    tenant: connection.tenant,
+    tenant,
     person: person?.id === asked && person.name !== "" ? person : null,
   };
 };
