@@ -221,12 +221,12 @@ const patterns: [RegExp, Read][] = [
       { kind: "account", key: shown.replaceAll(/[ .-]/gu, "").toUpperCase() },
     ],
   ],
-  // "1." and "2)" before the items of a list state nothing: after a colon it
-  // begins at 1, as "In stock: 14. Delivery within a week" is no list. Nor is
-  // a date all by itself, as a fact is shown: "12. Februar".
+  // "1." and "2)" before the items of a list, also in bold, state nothing:
+  // after a colon it begins at 1, as "In stock: 14. Delivery within a week" is
+  // no list. Nor is a date all by itself, as a fact is shown: "12. Februar".
   [
     new RegExp(
-      String.raw`(?:(?<=^|[.;!?]\s|\n\s*)\d{1,2}|(?<=:\s)1)[.)](?=\s+\p{L})(?!\s+${month}$)`,
+      String.raw`(?:(?<=^|[.;!?]\s|\n\s*)\d{1,2}|(?<=:\s)1)[.)](?=\s+\p{P}*\p{L})(?!\s+${month}$)`,
       "gimu"
     ),
     () => [],
@@ -321,6 +321,19 @@ const patterns: [RegExp, Read][] = [
     ),
     (_, { month: name = "", year = "" }) => [
       { kind: "other", key: year, date: { month: monthOf(name), year } },
+    ],
+  ],
+  // What a mail numbers for itself, or for the reply to point back to, states
+  // nothing: "Point 1:", "as to your point 3". Not "at this point 3 desks".
+  [
+    /(?<!\p{L}|th(?:is|at)\s)(?:points?|punkt|punt|punto|steps?|stap|schritt|paso|étape|options?|optie|opción)\s\d{1,2}(?![\p{L}\d]|[.,:]\d)/giu,
+    () => [],
+  ],
+  // By its name, not by the word after it: "room 1 comes" is no "1 comes".
+  [
+    /(?<!\p{L})(?:rooms?|kamer|zimmer|raum|sala|salle)\s(?<number>\d{1,4})(?![\p{L}\d]|[.,:]\d)/giu,
+    (_, { number = "" }) => [
+      { kind: "other", key: numberKey(number), value: Number(number) },
     ],
   ],
   // Shown with what it counts or numbers: "5 working", "R-17".

@@ -2,6 +2,7 @@
 import type {
   ChatListUpdate,
   ChatSummary,
+  SubjectChatsOptions,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
@@ -100,6 +101,8 @@ const withFinn: ChatSummary = {
   title: "Late deliveries",
   about: { kind: "teammate", id: finn.teammateId },
 };
+/** One only their routine with Finn asked in. */
+const ofRoutine: ChatSummary = { ...withFinn, id: "chat-routine" };
 /** An earlier one. */
 const longAgo: ChatSummary = { ...withFinn, id: "chat-old" };
 
@@ -150,9 +153,15 @@ const coreListing = (
     },
   };
   const chats = {
-    listForSubject: async (about: ChatAbout) => {
+    listForSubject: async (
+      about: ChatAbout,
+      { asked = false }: SubjectChatsOptions = {}
+    ) => {
       await souls.chatsHeld;
-      return about.id === finn.teammateId ? [withFinn] : [];
+      // Its routine asked last, in a chat of its own.
+      return about.id === finn.teammateId
+        ? [...(asked ? [] : [ofRoutine]), withFinn]
+        : [];
     },
     watch: async (
       chatId: string,

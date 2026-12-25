@@ -55,7 +55,7 @@ const greeting =
 
 /** What only somebody says who has a mail answered, not who wrote it. */
 const asksAnswer =
-  /(?:^|[,.;:\n]\s*)(?:(?:answer|reply to|respond to|write back to)\s+(?:this|it|that|the|below|them|her|him)|keep it\s+(?:short|brief|polite|friendly|warm|formal|simple|concise)|tell (?:them|her|him)|beantwoord(?:en)?\s+(?:deze|dit|die|het|onderstaande)|reageer\s+op\s+(?:deze|dit|die|het)|hou(?:d)? het\s+(?:kort|beleefd|vriendelijk|formeel|simpel|bondig)|zeg\s+(?:(?:maar\s+)?tegen\s+)?(?:hem|haar|ze)|(?:be)?antworte(?:n)?\s+(?:das|dies(?:e[snmr]?)?|es|hierauf|darauf|ihm|ihr|ihnen)|halte? es\s+(?:kurz|h[öo]flich|freundlich|formell|einfach|knapp)|sag\s+(?:ihm|ihr|ihnen)|(?:responde|contesta)(?:r)?\s+(?:a\s+)?(?:est[aeo]|eso|ello)|(?:resp[oó]nde|cont[eé]sta)(?:le|les)|dile|diles|r[eé]pond(?:s|re)\s+(?:[àa]\s+(?:ce(?:ci|tte|t|la)?|ça)|(?:lui|leur))|r[eé]pond(?:s|re)-(?:lui|leur)|dis[- ](?:lui|leur))(?!\p{L})/iu;
+  /(?:^|[,.;:]\s*)(?:(?:answer|reply to|respond to|write back to)\s+(?:this|it|that|the|below|them|her|him)|keep it\s+(?:short|brief|polite|friendly|warm|formal|simple|concise)|tell (?:them|her|him)|beantwoord(?:en)?\s+(?:deze|dit|die|het|onderstaande)|reageer\s+op\s+(?:deze|dit|die|het)|hou(?:d)? het\s+(?:kort|beleefd|vriendelijk|formeel|simpel|bondig)|zeg\s+(?:(?:maar\s+)?tegen\s+)?(?:hem|haar|ze)|(?:be)?antworte(?:n)?\s+(?:das|dies(?:e[snmr]?)?|es|hierauf|darauf|ihm|ihr|ihnen)|halte? es\s+(?:kurz|h[öo]flich|freundlich|formell|einfach|knapp)|sag\s+(?:ihm|ihr|ihnen)|(?:responde|contesta)(?:r)?\s+(?:a\s+)?(?:est[aeo]|eso|ello)|(?:resp[oó]nde|cont[eé]sta)(?:le|les)|dile|diles|r[eé]pond(?:s|re)\s+(?:[àa]\s+(?:ce(?:ci|tte|t|la)?|ça)|(?:lui|leur))|r[eé]pond(?:s|re)-(?:lui|leur)|dis[- ](?:lui|leur))(?!\p{L})/iu;
 
 /**
  * A quote asked for of what stands under it: "Make a quote for this", "Work
@@ -77,8 +77,7 @@ const formalGerman = /(?<!\p{L})(?:Sie|Ihr\p{L}*)(?!\p{L})/u;
 /** Customer politeness markers that should not turn a top-reply into a reviewer note, even with a comma. */
 const polite = /(?<!\p{L})(?:please|graag|bitte|por favor|merci de)(?!\p{L})/iu;
 
-/** Most a colleague's own words over a mail take: more is a message by itself. */
-const ownLinesMax = 3;
+/** Most words a colleague says over a mail: more is a message by itself. */
 const ownWordsMax = 25;
 
 /** Whether an older message, or a mail pasted whole, begins at `lines[at]`. */
@@ -132,22 +131,10 @@ const answered = (lines: readonly string[], at: number): boolean =>
   divider.test(lines[at] ?? "") ||
   introduces(lines, at);
 
-/**
- * A mail as a colleague pasted it, `mail`, and `own`, what they say to
- * whoever answers it in a line or so above. Only where the mail clearly
- * begins, with a mail head or a greeting after an empty line, and the words
- * above explicitly ask to answer or quote it: what a customer wrote over an
- * older mail ("Please reply before Friday." over "From: Jo") is theirs, and
- * taken for a colleague's it would be followed, and the reply go to whoever
- * wrote before. Else all of it is the mail. Nothing in `own` is a fact,
- * though: over a head, too, a customer may have written it.
- */
-/** Whether `said`, one contiguous paragraph above a mail, is a colleague's own short direction to answer or quote it. */
-const isOwnNote = (said: readonly string[], headed: boolean): boolean => {
-  const own = said.join("\n").trim();
+/** Whether `own`, the one line above a mail, is a colleague's own short direction to answer or quote it. */
+const isOwnNote = (own: string, headed: boolean): boolean => {
   const words = own.split(/\s+/u).length;
   if (
-    said.length > ownLinesMax ||
     words > ownWordsMax ||
     own.includes("@") ||
     own.includes("?") ||
@@ -159,13 +146,21 @@ const isOwnNote = (said: readonly string[], headed: boolean): boolean => {
   }
   return (
     asksAnswer.test(own) ||
-    (said.length === 1 &&
-      headed &&
-      words <= quoteWordsMax &&
-      asksQuote.test(own))
+    (headed && words <= quoteWordsMax && asksQuote.test(own))
   );
 };
 
+/**
+ * A mail as a colleague pasted it, `mail`, and `own`, what they say to
+ * whoever answers it in the one line above. Only where the mail clearly
+ * begins, with a mail head or a greeting after an empty line, and that line
+ * explicitly asks to answer or quote it: what a customer wrote over an older
+ * mail ("Please reply before Friday." over "From: Jo") is theirs, and taken
+ * for a colleague's it would be followed, and the reply go to whoever wrote
+ * before. Else, and with a second line, which may be a mail pasted without
+ * its head, all of it is the mail. Nothing in `own` is a fact, though: over a
+ * head, too, a customer may have written it.
+ */
 export const pastedIn = (text: string): { own: string; mail: string } => {
   const whole = { own: "", mail: text };
   const lines = text.split(/\r?\n/u);
@@ -187,15 +182,12 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
   ) {
     return whole;
   }
-  const block = lines.slice(first, at);
-  while (block.length > 0 && block.at(-1)?.trim() === "") {
-    block.pop();
-  }
-  if (block.some((line) => line.trim() === "")) {
-    return whole;
-  }
-  return isOwnNote(block, hasMailHead(lines, at))
-    ? { own: block.join("\n").trim(), mail: lines.slice(at).join("\n") }
+  const [own = "", ...more] = lines
+    .slice(first, at)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  return more.length === 0 && isOwnNote(own, hasMailHead(lines, at))
+    ? { own, mail: lines.slice(at).join("\n") }
     : whole;
 };
 
