@@ -773,6 +773,12 @@ const markedWords = () =>
     ({ localName, textContent }) => [localName, textContent]
   );
 
+/** What the card quotes, the new sentence and the old, without what only a screen reader hears. */
+const quoted = () =>
+  [...document.querySelectorAll("h2 + p, h2 + p + p")].map(({ textContent }) =>
+    textContent.replaceAll(/(?:Added|Removed): /gu, "")
+  );
+
 /** How often the desk says that some of it couldn't be read, its ways to what came before, and whether its work is there. */
 const deskShown = () => ({
   unread: pageText().split("This couldn’t be read just now.").length - 1,
@@ -2304,37 +2310,91 @@ describe("teammates", () => {
     ]);
   });
 
-  it("marks what changes in a line of its playbook, and shows both plainly where most words do", async () => {
-    const core = fakeCore();
-    const { threads: work } = core.teammates;
-    let line = {
-      draftId: idOf(1),
-      rule: "Ask me first when they dispute it.",
-      replaces: "Ask me first when they ask for extra time or dispute it.",
-    };
-    const teammates = {
-      ...core.teammates,
-      threads: async (input: Input<"threads">) => ({
-        ...((await work?.(input)) ?? { items: [], next: null }),
-        ...(input.state !== "closed" && { lesson: line }),
-      }),
-    };
-    const { readAgain } = await open({ teammates }, at1);
-    await until(() => {
-      expect(markedWords()).toStrictEqual([
-        ["del", "Removed: ask for extra time or "],
-      ]);
-    });
-    expect(pageText()).toContain(line.rule);
-
-    line = { ...line, rule: "Everyone who asks gets 14 days more." };
-    await readAgain();
-    await until(() => {
-      expect(pageText()).toContain(line.rule);
-    });
-    expect(markedWords()).toStrictEqual([]);
-    expect(pageText()).toContain(`In place of: ${line.replaces}`);
-  });
+  it.each<[replaces: string, rule: string, marked: string[][]]>([
+    [
+      "Ask me first when they ask for extra time or dispute it.",
+      "Ask me first when they dispute it.",
+      [["del", "Removed: ask for extra time or "]],
+    ],
+    // Hardly alike: marks all over would say less than none.
+    [
+      "Ask me first when they ask for extra time or dispute it.",
+      "Everyone who asks gets 14 days more.",
+      [],
+    ],
+    [
+      "Всегда отвечай клиентам вежливо и кратко.",
+      "Никогда не предлагай скидку без моего согласия.",
+      [],
+    ],
+    [
+      "Απάντησε πάντα ευγενικά στους πελάτες.",
+      "Μην δίνεις ποτέ έκπτωση χωρίς άδεια.",
+      [],
+    ],
+    ["أجب العملاء دائما بلطف", "لا تقدم خصما بدون موافقتي", []],
+    // Alike, but in a script that is compared by the letter.
+    ["Дай клиенту три дня на ответ.", "Дай клиенту пять дней на ответ.", []],
+    ["回复要简短。", "回复要简短而友好。", []],
+    [
+      "Не звони клиентам, пиши.",
+      "Не звони клиентам.",
+      [["del", "Removed: , пиши"]],
+    ],
+    ["Reply short.", "Reply short and kind.", [["ins", "Added:  and kind"]]],
+    [
+      "Ask me first: when they pay late.",
+      "Ask me first",
+      [["del", "Removed: : when they pay late."]],
+    ],
+    [
+      "ask Me before a refund.",
+      "Ask me before a refund.",
+      [
+        ["ins", "Added: Ask"],
+        ["ins", "Added: me"],
+        ["del", "Removed: ask"],
+        ["del", "Removed: Me"],
+      ],
+    ],
+    [
+      "Write <b>Hi</b> and *thanks* at the <0>end</0>.",
+      "Write <b>Hi</b> and **thanks** at the <0>end</0>.",
+      [
+        ["ins", "Added: *"],
+        ["ins", "Added: *"],
+      ],
+    ],
+    ["Close with <b>thanks</b>.", "Never call before nine o’clock.", []],
+    [
+      "Two  spaces after a full stop.",
+      "Two spaces after a full stop.",
+      [
+        ["ins", "Added:  "],
+        ["del", "Removed:   "],
+      ],
+    ],
+  ])(
+    "marks what changes in a line of its playbook, and quotes both exactly as they are saved: %s → %s",
+    async (replaces, rule, marked) => {
+      const core = fakeCore();
+      const { threads: work } = core.teammates;
+      const teammates = {
+        ...core.teammates,
+        threads: async (input: Input<"threads">) => ({
+          ...((await work?.(input)) ?? { items: [], next: null }),
+          ...(input.state !== "closed" && {
+            lesson: { draftId: idOf(1), rule, replaces },
+          }),
+        }),
+      };
+      await open({ teammates }, at1);
+      await until(() => {
+        expect(quoted()).toStrictEqual([rule, `In place of: ${replaces}`]);
+      });
+      expect(markedWords()).toStrictEqual(marked);
+    }
+  );
 
   it("reads for a page only what that page shows", async () => {
     const core = fakeCore();

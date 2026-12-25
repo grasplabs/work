@@ -3,8 +3,8 @@ import type {
   Profile as OpenTeammate,
 } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
-import { prose } from "@grasp-os/ui/components/diff-viewer-diff";
-import type { ProsePiece } from "@grasp-os/ui/components/diff-viewer-diff";
+import { compare } from "@grasp-os/ui/components/diff-viewer-diff";
+import type { Line } from "@grasp-os/ui/components/diff-viewer-diff";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { useI18n } from "@grasp-os/ui/lib/i18n";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -21,7 +21,7 @@ import { useChange } from "./use-change.ts";
 
 const styles = stylex.create({
   root: { gap: space["2"], padding: space["4"] },
-  rule: { margin: 0, overflowWrap: "anywhere" },
+  rule: { margin: 0, overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
   // As DiffViewer marks prose: a line under or through it too, never the colour alone.
   marked: {
     borderRadius: radius.sm,
@@ -46,42 +46,44 @@ const styles = stylex.create({
   },
 });
 
-const countWords = (text: string) => text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
-
-/** What changes between two sentences; undefined where most words do, as marks all over say less than none. */
+/** The lines of both sentences, with what changed in them; none where a mark would stand within a word, as only Latin script is compared by the word. */
 const changesOf = (before: string, after: string) => {
-  const pieces = prose(before, after);
-  const kept = pieces
-    .filter(({ kind }) => kind === "same")
-    .reduce((sum, { text }) => sum + countWords(text), 0);
-  return kept * 2 < Math.max(countWords(before), countWords(after))
-    ? undefined
-    : pieces;
+  const { lines } = compare(before, after);
+  return lines.some(({ pieces = [] }) =>
+    /[\p{L}\p{M}\p{N}]\n[\p{L}\p{M}\p{N}]/u.test(
+      pieces.map(({ text }) => text).join("\n")
+    )
+  )
+    ? []
+    : lines;
 };
 
-/** One of the two sentences, with the words marked that only it has. */
+/** One of the two sentences, exactly as it is saved, with what only it has marked; plain where they are too little alike to compare. */
 const Marked = ({
-  pieces,
+  text: whole,
+  lines,
   only,
 }: {
-  pieces: ProsePiece[];
+  text: string;
+  lines: Line[];
   only: "added" | "removed";
 }) => {
   const { diffViewer: words } = useI18n();
   const Tag = only === "added" ? "ins" : "del";
-  return pieces
-    .filter(({ kind }) => kind === "same" || kind === only)
-    .map(({ kind, text }, index) =>
-      kind === "same" ? (
-        text
-      ) : (
-        // A piece has no id; its place in the sentence is its key, and pieces never reorder.
-        <Tag key={index} {...stylex.props(styles.marked, styles[only])}>
-          <span {...stylex.props(visuallyHidden)}>{words[only]}: </span>
-          {text}
-        </Tag>
-      )
-    );
+  const pieces = lines.find(({ text }) => text === whole)?.pieces ?? [
+    { text: whole, changed: false },
+  ];
+  return pieces.map(({ text, changed }, index) =>
+    changed ? (
+      // A piece has no id; its place in the sentence is its key, and pieces never reorder.
+      <Tag key={index} {...stylex.props(styles.marked, styles[only])}>
+        <span {...stylex.props(visuallyHidden)}>{words[only]}: </span>
+        {text}
+      </Tag>
+    ) : (
+      text
+    )
+  );
 };
 
 /** A line of the playbook that a correction taught, asked about under the work it was made to. */
@@ -107,12 +109,10 @@ export const useLesson = (
     return null;
   }
   const { draftId, rule, replaces } = lesson;
-  const changes = replaces === null ? undefined : changesOf(replaces, rule);
+  const lines = replaces === null ? [] : changesOf(replaces, rule);
   const replaced =
-    changes === undefined ? (
-      replaces
-    ) : (
-      <Marked only="removed" pieces={changes} />
+    replaces === null ? null : (
+      <Marked lines={lines} only="removed" text={replaces} />
     );
   const say = async (keep: boolean) => {
     await change(async ({ teammates }) => {
@@ -148,11 +148,7 @@ export const useLesson = (
         <Trans>Should {name} always do this?</Trans>
       </Heading>
       <p {...stylex.props(look.small, styles.rule)}>
-        {changes === undefined ? (
-          rule
-        ) : (
-          <Marked only="added" pieces={changes} />
-        )}
+        <Marked lines={lines} only="added" text={rule} />
       </p>
       {replaced === null ? null : (
         <p {...stylex.props(look.small, look.muted, styles.rule)}>
