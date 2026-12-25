@@ -1281,9 +1281,16 @@ describe("the recall before a chat's question", setUpTime, () => {
   it.each([
     ["fails", async () => await Promise.reject(new Error("No answer"))],
     ["never answers", async () => await Promise.withResolvers<never>().promise],
+    [
+      "runs just after another source changed",
+      async () => {
+        const source = await temporaryCompanyUpload("The gate is green");
+        await temporaryCompanyUpload("The gate is blue", source);
+      },
+    ],
   ])(
     "keeps what a long message's opening found when the search by its closing %s",
-    async (_how, closing) => {
+    async (_how, beforeClosing) => {
       const customer = word();
       const chat = await recallingChat(says("Until March."));
       const fact = `Storage for ${customer} is free until March`;
@@ -1305,7 +1312,7 @@ describe("the recall before a chat's question", setUpTime, () => {
                 !message.startsWith(req.question)
               ) {
                 closings += 1;
-                return await closing();
+                await beforeClosing();
               }
               return await own(req, ...rest);
             }

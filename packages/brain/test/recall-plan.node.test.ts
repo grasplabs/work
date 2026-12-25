@@ -105,6 +105,25 @@ describe("planning recall with a host's model", () => {
     }
   );
 
+  it.each([
+    [
+      "the cut falls inside an ID",
+      `ORDER-2026-778812 ${"=".repeat(480)} Regards, Ana`,
+      `${"=".repeat(480)} Regards, Ana`,
+    ],
+    ["it is a file's bytes", "QUJD".repeat(750), undefined],
+  ])(
+    "searches a long message's closing by whole words when %s",
+    async (_how, end, closing) => {
+      const plan = await decide(
+        { question: `${"the crane comes later. ".repeat(100)}${end}` },
+        async () => await Promise.resolve({ action: "search", query: null })
+      );
+      expect(plan).toMatchObject({ action: "search" });
+      expect("resolved" in plan ? plan.resolved : undefined).toBe(closing);
+    }
+  );
+
   it("defers to explicit retrieval if the model fails before deciding", async () => {
     await expect(
       decide(

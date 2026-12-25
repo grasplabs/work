@@ -925,6 +925,14 @@ const startTurnRecall = (
     packedFrom(await findAs(options, { request, company }));
   const first = search();
   const firstPass = async () => withOwnership(await first);
+  /** Whether what `earlier` found may still join what `later` did. */
+  const joins = async (earlier: Findings, later: Findings) =>
+    sameEpochs(earlier, later) &&
+    (!earlier.some((result) => result?.snapshot?.revocable === true) ||
+      (await options.stillAllowed?.(
+        earlier[0].snapshot?.revocableKeys ?? [],
+        earlier[1]?.snapshot?.revocableKeys ?? []
+      )) === true);
   let settled = false;
   return {
     first: firstPass(),
@@ -974,7 +982,7 @@ const startTurnRecall = (
           query: Pick<RecallRequest, "question" | "meaning" | "withoutMeaning">,
           evenly: boolean
         ) => {
-          // Refresh the literal first. The resolved question wins any intervening change.
+          // Refresh the literal first. A resolved question wins any intervening change.
           const earlier =
             keepFirst && refresh ? await findAs(options, prior) : prior;
           const next = await findAs(options, {
@@ -987,19 +995,25 @@ const startTurnRecall = (
             },
             company: scope.company,
           });
-          if (
-            !keepFirst ||
-            !sameEpochs(earlier.found, next.found) ||
-            (refresh &&
-              (await options.stillAllowed?.(
-                earlier.found[0].snapshot?.revocableKeys ?? [],
-                earlier.found[1]?.snapshot?.revocableKeys ?? []
-              )) !== true)
-          ) {
+          if (keepFirst && (await joins(earlier.found, next.found))) {
+            return withOwnership(
+              packedFrom({ ...next, first: { ...earlier, evenly } })
+            );
+          }
+          if (!evenly) {
             return withOwnership(packedFrom(next));
           }
+          // A closing doesn't say what the opening asks: search that again.
+          const again = await findAs(options, {
+            request: { ...request, reader: scope.reader },
+            company: scope.company,
+          });
           return withOwnership(
-            packedFrom({ ...next, first: { ...earlier, evenly } })
+            packedFrom(
+              (await joins(next.found, again.found))
+                ? { ...next, first: { ...again, evenly } }
+                : again
+            )
           );
         },
       };
