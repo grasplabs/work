@@ -45,6 +45,7 @@ import { ObjectOutbox } from "./object-outbox.ts";
 import {
   checkAddresses,
   changeProfile,
+  asksOf,
   copyOf,
   edgesOf,
   eligible,
@@ -60,10 +61,17 @@ import {
   reviewsTeammate,
   standing,
   touch,
+  visibleAsks,
   workflowSeenBy,
   workflowsShown,
 } from "./teammate-access.ts";
-import type { Edge, Parties, People, Row } from "./teammate-access.ts";
+import type {
+  AskCheck,
+  Edge,
+  Parties,
+  People,
+  Row,
+} from "./teammate-access.ts";
 import {
   copiedMail,
   copyIn,
@@ -331,14 +339,13 @@ const requireRedraft = (
   return read?.fresh === true && found === "current";
 };
 /** With whom what was written goes: whoever's access found what it rests on, and those whose own rewriting it was made from. */
-const writtenBy = (draft: Draft) => {
-  const proof = proofOf(draft);
-  return [
+const behind = (proof: Proof | null) =>
+  [
     proof?.reader,
     ...(proof?.readers ?? []),
     ...(proof?.asked ?? []).flatMap(({ by, added }) => (added ? [by] : [])),
   ].filter((person) => typeof person === "string");
-};
+const writtenBy = (draft: Draft) => behind(proofOf(draft));
 /** Whether one of those `draft` was written by is `gone`: what was written is, with them. */
 const ownerGone = (draft: Draft, gone: Gone) =>
   writtenBy(draft).some((person) => gone.has(person));
@@ -483,7 +490,36 @@ const joined = `t.contact,t.contact_hash,t.subject,${audience},t.person_id parti
 // Never the request's files, up to 512 KB of text: who shows or writes from
 // them reads them (`#files`).
 const fields = `select d.*,m.suggest_times,m.body task,(select value->>'text' from json_each(m.files) where value->>'note') note,${joined}`;
-const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit','$.signature') mail,d.mail_due,d.decided_by,json_extract(d.proof,'$.reader') reader,${became} became,${joined}`;
+/** The proof of a review draft that still asks something, to check before counting. */
+const asking =
+  "case when d.state='review' and json_extract(d.proof,'$.missing') is not null then d.proof else null end";
+const summary = `select d.id,d.thread_id,d.message_id,d.state,d.revision,d.failure,d.body is not null written,d.lease_until is null queued,d.sync_version,d.updated_at,d.copied_at,d.copied_by,d.copied_edited,json_remove(d.mail,'$.edit','$.signature') mail,d.mail_due,d.decided_by,json_extract(d.proof,'$.reader') reader,${asking} asking,${became} became,${joined}`;
+/** How many distinct questions `missing` holds, matching the page's `questionsIn`. */
+const missingCount = (missing: string | null): number =>
+  missing === null
+    ? 0
+    : new Set(
+        missing
+          .split("; ")
+          .map((question) => question.trim())
+          .filter((question) => question !== "")
+      ).size;
+const askCheckOf = (raw: string | null): AskCheck | null => {
+  if (raw === null) {
+    return null;
+  }
+  const proof = stored<Proof>(raw, "object");
+  const asks = missingCount(proof.missing);
+  if (asks === 0) {
+    return null;
+  }
+  return {
+    asks,
+    pins: proof.pins,
+    found: proof.found?.workflow ?? null,
+    readers: behind(proof),
+  };
+};
 /**
  * That the address, subject and request of a `summary` hold each word of a
  * JSON list between them, wherever each stands: "Jan Smit" is in
@@ -511,9 +547,18 @@ export type Summary = Parties &
     | "thread_id"
     | "updated_at"
     | "workflow"
-  > & { became: Became | null; waiting: boolean; written: number };
-type SummaryRow = Omit<Summary, "waiting"> &
-  Record<string, SqlStorageValue> & { queued: number; reader: string | null };
+  > & {
+    ask: AskCheck | null;
+    became: Became | null;
+    waiting: boolean;
+    written: number;
+  };
+type SummaryRow = Omit<Summary, "ask" | "waiting"> &
+  Record<string, SqlStorageValue> & {
+    asking: string | null;
+    queued: number;
+    reader: string | null;
+  };
 /** What became of `row`, once anyone whose work it rests on is `gone`. */
 const becameOf = (row: SummaryRow, gone: Set<string | null>): Became | null => {
   if (row.became === null || row.became === "unwritten") {
@@ -1774,8 +1819,9 @@ export class Teammate extends CoreObject {
         JSON.stringify(ids)
       )
       .toArray()
-      .map(({ queued, reader: _reader, ...row }) => ({
+      .map(({ queued, reader: _reader, asking: raw, ...row }) => ({
         ...row,
+        ask: askCheckOf(raw),
         waiting: this.#waiting({ state: row.state, queued }),
       }));
   }
@@ -1841,6 +1887,15 @@ export class Teammate extends CoreObject {
       live(this.env, user, key, "review"),
     ]);
     const visible = items.filter((row) => !hidden.has(row.id));
+    const asks = await visibleAsks(
+      this.env,
+      user,
+      visible.map((row) => ({
+        id: row.id,
+        state: row.state,
+        ask: askCheckOf(row.asking),
+      }))
+    );
     return {
       next,
       ...(unchecked && { unread: true as const }),
@@ -1852,6 +1907,7 @@ export class Teammate extends CoreObject {
         item: {
           state: row.state,
           ...(this.#waiting(row) ? { waiting: true as const } : {}),
+          ...asksOf(asks.get(row.id)),
           failure: row.failure,
           requester: personIn(people, row.author),
           copied: copyOf(row, people),
