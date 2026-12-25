@@ -1,5 +1,6 @@
 import { isPlainObject } from "@grasp-os/shared/json";
 
+import { childrenOf } from "../common/descriptor-children.ts";
 import { refuse } from "../common/schema-error.ts";
 import {
   checkedName,
@@ -80,22 +81,6 @@ const schemaStates = new WeakMap<
   object,
   Readonly<Record<string, TableState>>
 >();
-
-/** The descriptors nested directly in `descriptor`. */
-const childrenOf = (
-  descriptor: ValueDescriptor
-): readonly ValueDescriptor[] => {
-  if (descriptor.kind === "object") {
-    return Object.values(descriptor.fields);
-  }
-  if (descriptor.kind === "array") {
-    return [descriptor.item];
-  }
-  if (descriptor.kind === "record") {
-    return [descriptor.value];
-  }
-  return descriptor.kind === "union" ? descriptor.members : [];
-};
 
 /** Calls `visit` with the table each record ID within `descriptor` names. */
 const forEachReference = (

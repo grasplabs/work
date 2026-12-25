@@ -35,10 +35,10 @@ import type { Person } from "./people.ts";
 
 // A page is code nobody reviewed line by line. These are the ways it
 // tries to get out of its frame, or to make the page believe something
-// about it, each in Chromium, Firefox and WebKit: navigation, links, forms,
-// scripts, workers, frames, popups and the network; a frame that never
-// starts, or says it did; WebRTC; and a page's build letting in code
-// that isn't part of it.
+// about it, each in Chromium, Firefox and, on a Mac, WebKit
+// (app-frames.ts): navigation, links, forms, scripts, workers, frames,
+// popups and the network; a frame that never starts, or says it did;
+// WebRTC; and a page's build letting in code that isn't part of it.
 //
 // Every attack is aimed at a receiver this file runs, and carries only a
 // made-up marker. A test passes when the receiver heard nothing, or when

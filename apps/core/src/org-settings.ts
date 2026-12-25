@@ -25,11 +25,12 @@ import { z } from "zod";
 
 import { appsOriginOf } from "./apps-origin.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/auth.ts";
 import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
 import { adminReaches } from "./console-signed.ts";
 import { orgSettings, sessions } from "./db/core/schema.ts";
 import { identityChanged } from "./identity-changes.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -141,16 +142,6 @@ const changedFields = (before: object, next: object): string => {
     .join(",");
 };
 
-/** Refuses `by` unless they are an admin still, now. */
-const requireStillAdmin = async (env: Env, by: Identity): Promise<void> => {
-  const still = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
-  );
-  if (still.admin !== 1) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
-
 /**
  * Changes the fields of a setting that `input` names, checked with the
  * others as they stand, while `by` is an admin (Grasp's staff access: one
@@ -192,7 +183,7 @@ const saveSetting = async <T extends object>(
       updatedAt: sql<Date>`${now}`.as("updated_at"),
     })
     .from(sql`(SELECT 1)`)
-    .where(activeMember(env, by.userId, ["admin"]));
+    .where(stillAdminSql(env, by));
   const [written] = await auditedBatch(env, db, [
     db
       .insert(orgSettings)

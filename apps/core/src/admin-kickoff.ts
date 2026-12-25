@@ -7,7 +7,6 @@ import {
   bytesOfBase64,
 } from "@grasp-os/shared/admin-kickoff";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import {
   kickoffErrors,
   transcriptFileMaxBytes,
@@ -15,15 +14,11 @@ import {
 import type { KickoffInput, KickoffView } from "@grasp-os/shared/kickoff";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
-import {
-  orgSettingsErrors,
-  staffAccessOffCode,
-} from "@grasp-os/shared/org-settings";
 import type { z } from "zod";
 
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
-import { adminSigned } from "./console-signed.ts";
+import { adminAsked, staffShutOut } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { readKickoff, transcriptOf } from "./onboarding/kickoff.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
@@ -132,39 +127,16 @@ export const adminKickoffResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: adminKickoffPurpose,
     schema: adminKickoffRequestSchema,
     maxBytes: adminKickoffMaxBytes,
     maxSkewMs: adminKickoffMaxSkewMs,
+    needsStaffAccess: true,
+    refusedAs: "admin.kickoff.refused",
   });
-  if (typeof asked === "string") {
-    log.info("admin.kickoff.refused", { reason: asked });
-    return asked === "unsigned" || asked === "bad_signature"
-      ? errorResponse(401, authErrors.create("auth.unauthenticated"), requestId)
-      : errorResponse(
-          403,
-          requestErrors.create("request.forbidden"),
-          requestId
-        );
-  }
-  const shutOut = (): Response => {
-    log.info("admin.kickoff.refused", { reason: "staff_not_let_in" });
-    return errorResponse(
-      403,
-      orgSettingsErrors.create(staffAccessOffCode),
-      requestId
-    );
-  };
-  if (!(await staffAccessOn(env))) {
-    return shutOut();
+  if (asked instanceof Response) {
+    return asked;
   }
   const by: AuditActor = {
     type: "staff",
@@ -174,7 +146,7 @@ export const adminKickoffResponse = async (
   try {
     const kickoff = await answerOf(env, asked.ask, by, requestId);
     if (kickoff === "shut_out") {
-      return shutOut();
+      return staffShutOut(requestId, "admin.kickoff.refused");
     }
     return Response.json(adminKickoffViewOf(kickoff), {
       headers: { "cache-control": "no-store" },
