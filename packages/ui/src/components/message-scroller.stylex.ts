@@ -14,4 +14,6 @@ export const messageScrollerVars = stylex.defineVars({
   foot: "auto",
   /** The room such a part takes there. */
   footRoom: "0px",
+  /** The `visibility` of a jump that has somewhere to go. */
+  jump: "visible",
 });

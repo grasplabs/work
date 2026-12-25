@@ -286,12 +286,18 @@ const styles = stylex.create({
   root: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
-    // A row may keep a part of its own at the log's foot (`data-stays-at-foot`): a line of buttons
-    // and one of words. The place being written in and the jump stand clear of it.
+    // A row may keep a part of its own at the log's foot (`data-stays-at-foot`). The place being
+    // written in and the jump stand clear of it, by the room it says it takes (`--foot-room`): a
+    // line of buttons until it does.
     [messageScrollerVars.foot]: "0px",
     [messageScrollerVars.footRoom]: {
       default: "0px",
-      ":has([data-stays-at-foot])": `calc(${size.controlSm} + ${space["16"]})`,
+      ":has([data-stays-at-foot])": `calc(var(--foot-room, ${size.controlSm}) + ${space["2"]})`,
+    },
+    // While something is written in a row, no jump lies over its words.
+    [messageScrollerVars.jump]: {
+      default: "visible",
+      ":has(textarea:focus)": "hidden",
     },
     position: "relative",
     display: "grid",
@@ -416,7 +422,7 @@ const styles = stylex.create({
   jumpButtonShown: {
     pointerEvents: "auto",
     opacity: 1,
-    visibility: "visible",
+    visibility: messageScrollerVars.jump,
     transform: "none",
     transitionDuration: duration.mark,
     transitionDelay: duration.hover,

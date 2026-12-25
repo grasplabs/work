@@ -11,6 +11,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import { ArchiveIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
 import { media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { nothing } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -1328,6 +1329,23 @@ const Under = ({
   );
 };
 
+/** Says to the chat what room `foot` takes, which stays at its foot: more words or buttons, and on a phone more lines of them, would cover the line being written. */
+const takesRoom = (foot: HTMLElement | null) => {
+  const chat = foot?.closest<HTMLElement>("[data-slot='message-scroller']");
+  if (!foot || !chat) {
+    return nothing;
+  }
+  const sizes = new ResizeObserver(() => {
+    const feet = chat.querySelectorAll<HTMLElement>("[data-stays-at-foot]");
+    const most = Math.max(...[...feet].map((each) => each.offsetHeight));
+    chat.style.setProperty("--foot-room", `${most}px`);
+  });
+  sizes.observe(foot);
+  return () => {
+    sizes.disconnect();
+  };
+};
+
 /** A draft to check: what it still needs, its text to write in, and what can be done with it. Approved, the way it goes. */
 export const Checking = (checked: Checked) => {
   const { card, writer, you, onAnew, put, onSettled, pressed, onPressed } =
@@ -1433,6 +1451,7 @@ export const Checking = (checked: Checked) => {
       <Rests card={card} name={name} text={text} />
       <div
         data-stays-at-foot=""
+        ref={takesRoom}
         {...stylex.props(surface.raised, styles.stays)}
       >
         {doing.doubles === undefined ? null : (

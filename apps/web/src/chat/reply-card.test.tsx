@@ -268,6 +268,7 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
       await Promise.resolve();
     });
     document.body.replaceChildren();
+    vi.unstubAllGlobals();
   });
 
   it("stands under the answer as on its desk, to be used there", async () => {
@@ -718,6 +719,42 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
 
     expect(set).toHaveBeenCalledWith("min-height", "560px");
     expect(block.style.minHeight).toBe("");
+  });
+
+  it("tells the chat what room its buttons take, or they would lie on the line being written", async () => {
+    let told = nothing;
+    class Watching {
+      readonly #told: () => void;
+      constructor(tell: () => void) {
+        this.#told = tell;
+      }
+      observe(element: Element) {
+        if (element.matches("[data-stays-at-foot]")) {
+          told = this.#told;
+        }
+      }
+      disconnect = nothing;
+      unobserve = nothing;
+    }
+    vi.stubGlobal("ResizeObserver", Watching);
+    await show({ draftId, subject: "Desks", to: null }, { sends: true });
+    await written();
+    await vi.waitFor(() => {
+      expect(buttons()).toContain("Send");
+    });
+    const foot = draft()?.querySelector<HTMLElement>("[data-stays-at-foot]");
+    if (!foot) {
+      throw new Error("Nothing stays at the foot");
+    }
+    // Two lines of buttons, and why it can't be sent on two more.
+    vi.spyOn(foot, "offsetHeight", "get").mockReturnValue(148);
+    told();
+
+    expect(
+      foot
+        .closest<HTMLElement>("[data-slot='message-scroller']")
+        ?.style.getPropertyValue("--foot-room")
+    ).toBe("148px");
   });
 
   it("says who checks it to a colleague who doesn't, and shows no draft", async () => {

@@ -196,7 +196,7 @@
   },
   {
     "path": "src/components/message-scroller.stylex.ts",
-    "reason": "How the log fades at its two edges, as variables a page can set: a bar that floats over the log's top needs a longer fade, and a log whose rows run up to a message box needs none at its foot. And where a part of a row that stays at the foot stands, and the room it takes there.",
+    "reason": "How the log fades at its two edges, as variables a page can set: a bar that floats over the log's top needs a longer fade, and a log whose rows run up to a message box needs none at its foot. And where a part of a row that stays at the foot stands, the room it takes there, and whether a jump shows.",
     "since": "2026-12-22"
   },
   {
@@ -236,7 +236,7 @@
   },
   {
     "path": "src/components/message-scroller.tsx",
-    "reason": "A row can keep a part of its own at the log's foot (`data-stays-at-foot`): the place being written in and the jump button stand clear of it.",
+    "reason": "A row can keep a part of its own at the log's foot (`data-stays-at-foot`): the place being written in and the jump button stand clear of it. And no jump lies over what is being written in a row.",
     "since": "2026-12-25"
   },
   {
