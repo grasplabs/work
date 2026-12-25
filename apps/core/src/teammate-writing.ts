@@ -194,14 +194,17 @@ export type Proof = {
      * What reviewers asked to have changed, a redraft each, in order: empty
      * where they said nothing, or were erased since. `added` is there where
      * they had rewritten the reply themselves, so what is written since has
-     * their words: the figures they put in. `textGone` is there where the
-     * text it was made of is not gone on from: it may quote that, or what
-     * that rested on, and nobody can tell any more, so it teaches nothing.
+     * their words: the figures they put in. `out` holds those of `text`
+     * that somebody took out by hand since: no line brings them back.
+     * `textGone` is there where the text it was made of is not gone on from:
+     * it may quote that, or what that rested on, and nobody can tell any
+     * more, so it teaches nothing.
      */
     asked?: {
       by: string | null;
       text: string;
       added?: string[];
+      out?: string[];
       textGone?: true;
     }[];
     /** The figures, links and accounts of the versions before it, and of what was looked up for them. */

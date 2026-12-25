@@ -148,6 +148,20 @@ const takenOut = (written: string, sent: string) => {
   const kept = new Set(now.flatMap(figuresIn));
   return was.flatMap(figuresIn).filter((each) => !kept.has(each));
 };
+/** What reviewers `asked`, each with the figures of its own that somebody took out by hand as they had `written` written again: beside the words that say them, to go when those do. */
+export const withTakenOut = <Asked extends { text: string; out?: string[] }>(
+  asked: readonly Asked[],
+  written: string,
+  rewritten: string
+): Asked[] => {
+  const gone = new Set(takenOut(written, rewritten));
+  return asked.map((each) => {
+    const out = figuresIn(each.text).filter((shown) => gone.has(shown));
+    return out.length === 0
+      ? each
+      : { ...each, out: [...(each.out ?? []), ...out] };
+  });
+};
 
 /** What was done to a reply `written` as one thing and `sent` as another. */
 export const correctionOf = ({
@@ -494,6 +508,8 @@ export interface Corrected {
   typed: string[];
   /** What they asked of a text that is gone: it may hold words of that, or of what it was written from. */
   textless: string[];
+  /** The figures of `typed` they took out by hand before it was written again (`withTakenOut`). */
+  out: string[];
   written: string;
   sent: string;
 }
@@ -511,6 +527,7 @@ const heard = async (
     pins,
     typed,
     textless,
+    out,
     written,
     sent,
   }: Corrected
@@ -536,7 +553,11 @@ const heard = async (
         correction,
         names: namesOf(contact, [written, sent], theirs),
         theirs,
-        out: takenOut(written, sent),
+        // One that went out after all is theirs again.
+        out: [
+          ...takenOut(written, sent),
+          ...out.filter((each) => !figuresIn(sent).includes(each)),
+        ],
       };
 };
 /**
