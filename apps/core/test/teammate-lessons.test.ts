@@ -1288,16 +1288,19 @@ const taughtBy = async (
     mail = "",
     file = "",
     playbook = book,
+    draft = "Hello,\nWe look into it.",
+    sent = draft,
   }: {
     said?: string;
     mail?: string;
     file?: string;
     playbook?: string;
+    draft?: string;
+    sent?: string;
   }
 ) => {
   await teaching(line);
   const { userId } = await signedInApi(idp, "user");
-  const reply = "Hello,\nWe look into it.";
   const lesson = await lessonFrom(env, {
     owner: userId,
     corrected: [
@@ -1310,8 +1313,8 @@ const taughtBy = async (
         found: undefined,
         pins: [],
         typed: [said],
-        written: reply,
-        sent: reply,
+        written: draft,
+        sent,
       },
     ],
     role: "Answers mail",
@@ -1410,6 +1413,10 @@ describe("a rule in the owner's own words", () => {
       { said: "OK, 15 then.", mail: "Can we have 15% off?" },
     ],
     ["Offer a discount of 15.", { said: "OK, 15 then.", mail: "15% off?" }],
+    ["Offer 15k at most.", { said: "OK, 15 then.", mail: "Is 15k fine?" }],
+    ["Offer 15 kr back.", { said: "OK, 15 then.", mail: "15 kr back?" }],
+    ["Offer PLN 15 back.", { said: "OK, 15 then.", mail: "PLN 15 back?" }],
+    ["Offer 15 back.", { said: "OK, 15 then.", mail: "15 zł back?" }],
     ["Geef 15 pct korting.", { said: "Ok, 15 dan.", mail: "15% korting?" }],
     ["Offer 500 for the lot.", { said: "Fine, 500.", mail: "EUR 500?" }],
     // A number of how long a reply may be, or of a sentence that has no part in it.
@@ -1468,6 +1475,35 @@ describe("a rule in the owner's own words", () => {
   });
 });
 
+describe("a number changed by hand after the remark", () => {
+  const said = "Everyone gets 14 days extra.";
+  const draft = "Hello,\nYou get 14 days extra for invoice 20417.";
+  const sent = draft.replace("14 days", "21 days");
+
+  it.each(["", "Invoice 20417 is late."])(
+    "asks nothing about the one they took out, where the mail says %j",
+    async (mail) => {
+      await expect(
+        taughtBy({ rule: extra, replaces: null }, { said, mail, draft, sent })
+      ).resolves.toBeNull();
+    }
+  );
+
+  it("asks about the one that went out", async () => {
+    const rule = extra.replace("14", "21");
+    await expect(
+      taughtBy({ rule, replaces: null }, { said, draft, sent })
+    ).resolves.toStrictEqual({ rule, replaces: null });
+    // Still there beside what they changed.
+    await expect(
+      taughtBy(
+        { rule: extra, replaces: null },
+        { said, draft, sent: draft.replace("You get", "Take") }
+      )
+    ).resolves.toStrictEqual({ rule: extra, replaces: null });
+  });
+});
+
 describe("a line behind what it is about", () => {
   it("doesn't take a number of the line it replaces for the owner's yes", async () => {
     const mail = "30 days to pay?";
@@ -1516,47 +1552,95 @@ describe("a line behind what it is about", () => {
   });
 
   it.each([
-    ["Ask me first: ", "When they ask for time or dispute the invoice."],
-    ["Frag mich zuerst: ", "Wenn es um Geld geht"],
-    ["Vraag het mij eerst: ", "Als het om geld gaat"],
-    ["Pregúntame primero: ", "Cuando se trata de dinero"],
-    ["Demandez-moi d’abord : ", "Quand il s’agit d’argent"],
-    ["- Ask me first: ", "When it is about money"],
-  ])("has the whole line %j %j give way to a rule", async (label, when) => {
-    const said = "Everyone gets 14 days extra.";
+    [
+      "Ask me first: ",
+      "When they ask for time or dispute the invoice.",
+      "Give 14 days extra without asking first; still ask first about a dispute.",
+    ],
+    [
+      "Ask me first: ",
+      "When they ask for time or dispute the invoice.",
+      "Give 14 days extra. If they dispute the invoice, ask me first.",
+    ],
+    [
+      "Frag mich zuerst: ",
+      "Wenn es um Geld geht",
+      "Gib 14 Tage mehr, ohne mich vorher zu fragen.",
+    ],
+    [
+      "Vraag het mij eerst: ",
+      "Als het om geld gaat",
+      "Geef 14 dagen extra zonder het mij te vragen.",
+    ],
+    [
+      "Pregúntame primero: ",
+      "Cuando se trata de dinero",
+      "Da 14 días más sin preguntarme.",
+    ],
+    [
+      "Demandez-moi d’abord : ",
+      "Quand il s’agit d’argent",
+      "Accorde 14 jours de plus sans me demander.",
+    ],
+    [
+      "- Ask me first: ",
+      "When it is about money",
+      "Give 14 days extra without asking me.",
+    ],
+  ])("has the whole line %j %j give way to %j", async (label, when, rule) => {
+    const said = "Everyone gets 14 days extra: 14 Tage, dagen, días, jours.";
     const playbook = `Ask why.\n${label}${when}\nBe kind.`;
     const whole = `${label.replace("- ", "")}${when}`;
-    const lesson = { rule: extra, replaces: whole };
+    const lesson = { rule, replaces: whole };
 
     for (const replaces of [when, whole]) {
       // oxlint-disable-next-line no-await-in-loop -- each has the model answer once
       const taught = await taughtBy(
-        { rule: extra, replaces },
+        { rule, replaces },
         { said, mail: "Can I have 14 days?", playbook }
       );
       expect(taught).toStrictEqual(lesson);
     }
-    const next = `Ask why.\n${label.startsWith("- ") ? "- " : ""}${extra}\nBe kind.`;
+    const next = `Ask why.\n${label.startsWith("- ") ? "- " : ""}${rule}\nBe kind.`;
     expect(learned(playbook, lesson)).toBe(next);
     expect(unlearned(next, lesson)).toBe(playbook);
   });
 
-  it("asks about less to be asked first only with the words that say so", async () => {
+  it("asks about more or less to be asked first only with the words that say so", async () => {
     const label = "Ask me first: ";
-    const when = "When they ask for time or dispute the invoice.";
-    const less = "When they dispute the invoice.";
-    const given = { said: "Time is fine.", playbook: `${label}${when}` };
-    const whole = `${label}${when}`;
+    const when = "When it is about money";
+    const playbook = `${label}${when}`;
+    const given = { said: "About refunds too.", playbook };
+    const rule = `${label}When it is about money or a refund.`;
 
     await expect(
-      taughtBy({ rule: `${label}${less}`, replaces: when }, given)
-    ).resolves.toStrictEqual({ rule: `${label}${less}`, replaces: whole });
-    await expect(
-      taughtBy({ rule: less, replaces: when }, given)
-    ).resolves.toBeNull();
-    await expect(
-      taughtBy({ rule: less, replaces: whole }, given)
-    ).resolves.toBeNull();
+      taughtBy({ rule, replaces: when }, given)
+    ).resolves.toStrictEqual({ rule, replaces: playbook });
+  });
+
+  it.each([
+    "About money.",
+    "When it is about money or a refund.",
+    "If it concerns a refund.",
+    "Only when it is about a lot of money, or a contract.",
+    "When they ask for money back.",
+    "Refunds and contracts.",
+    // Nobody could tell this from what is only asked about.
+    extra,
+  ])("never has %j take the place of what is asked first", async (rule) => {
+    const when = "When it is about money";
+    for (const [playbook, replaces] of [
+      [`Ask me first: ${when}`, when],
+      [`Ask me first: ${when}`, `Ask me first: ${when}`],
+      ["Ask me first about money.", "Ask me first about money."],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- each has the model answer once
+      const taught = await taughtBy(
+        { rule, replaces },
+        { said: "Everyone gets 14 days extra.", playbook }
+      );
+      expect(taught).toBeNull();
+    }
   });
 
   it.each([

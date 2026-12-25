@@ -104,10 +104,12 @@ export const heldBy = (theirs: string) => {
 };
 
 const figure = String.raw`\d(?:[\d.,–-]*\d)?`;
-const sign = `(?:%|,[-–]|${percentWord}|${currency}|(?:off|discount|korting|rabatt|descuento|remise)(?!\\p{L}))`;
+/** Money also as it is written where no shared check looks: "15k", "15 kr", "PLN 15". */
+const money = String.raw`(?:${currency}|(?<!\p{L})(?:k|kr|zł|PLN|SEK|NOK|DKK)(?!\p{L}))`;
+const sign = `(?:%|,[-–]|${percentWord}|${money}|(?:off|discount|korting|rabatt|descuento|remise)(?!\\p{L}))`;
 /** A figure with all that makes it money or a share ("€ 15", "15%"), or alone. */
 const amounts = new RegExp(
-  String.raw`(?:%|${currency})\s*${figure}|${figure}[\s–-]*${sign}|${figure}`,
+  String.raw`(?:%|${money})\s*${figure}|${figure}[\s–-]*${sign}|${figure}`,
   "giu"
 );
 /** A figure alone. */
@@ -131,6 +133,22 @@ const besides = (rule: string, own: string, theirs: string) => {
   );
 };
 
+/** The sentences only in `written`, and those only in `sent`. */
+const changed = (written: string, sent: string) => {
+  const before = sentencesOf(written);
+  const after = sentencesOf(sent);
+  return {
+    was: before.filter((sentence) => !after.includes(sentence)),
+    now: after.filter((sentence) => !before.includes(sentence)),
+  };
+};
+/** The figures somebody took out of a reply by hand, also from a sentence the model isn't told: no rule brings one back, though they asked for it before. */
+const takenOut = (written: string, sent: string) => {
+  const { was, now } = changed(written, sent);
+  const kept = new Set(now.flatMap(figuresIn));
+  return was.flatMap(figuresIn).filter((each) => !kept.has(each));
+};
+
 /** What was done to a reply `written` as one thing and `sent` as another. */
 export const correctionOf = ({
   typed,
@@ -145,12 +163,11 @@ export const correctionOf = ({
 }): Correction => {
   const own = (sentences: string[]) =>
     [...new Set(sentences)].filter((sentence) => !foreign(sentence));
-  const before = sentencesOf(written);
-  const after = sentencesOf(sent);
+  const { was, now } = changed(written, sent);
   return {
     typed: own(typed.flatMap(sentencesOf)),
-    was: own(before.filter((sentence) => !after.includes(sentence))),
-    now: own(after.filter((sentence) => !before.includes(sentence))),
+    was: own(was),
+    now: own(now),
     words: { written: wordsIn(written).length, sent: wordsIn(sent).length },
   };
 };
@@ -328,15 +345,12 @@ const givesWay = (playbook: string, old: string) =>
     return whole !== old && whole.includes(old) && asks.test(whole);
   });
 
-/** Whether `rule` is only less of what `old` has asked first, without the words that have it asked. */
-const loose = (rule: string, old: string) => {
-  const words = wordsIn(old);
-  return (
-    asks.test(old) &&
-    !asks.test(rule) &&
-    wordsIn(rule).every((word) => words.includes(word))
-  );
-};
+/** What a rule says where nobody has to be asked any more, in the same languages. */
+const unasked =
+  /(?<!\p{L})(?:without asking (?:me|first)|(?:ohne|zonder|sans)(?:\s+\p{L}+){1,4}\s+(?:zu fragen|te vragen|demander)|sin (?:preguntarme|preguntar (?:antes|primero)))(?!\p{L})/iu;
+/** Whether `rule` would take what `old` has asked first away without a word about asking. "When it is about money or a refund." can't be told from a rule that says what to do, so only one that itself says when to ask, or not to, takes that place. */
+const loose = (rule: string, old: string) =>
+  underFirst.test(old) && !underFirst.test(rule) && !unasked.test(rule);
 /** `playbook` with that line in it, or null where the line can't stand where it would. */
 const fitted = (
   playbook: string,
@@ -473,6 +487,7 @@ const heard = async (
         correction,
         names: namesOf(contact, [written, sent], theirs),
         theirs,
+        out: takenOut(written, sent),
       };
 };
 /**
@@ -553,8 +568,11 @@ export const lessonFrom = async (
     names: new Set(all.flatMap(({ names }) => [...names])),
     foreign: (rule) =>
       all.some(
-        ({ theirs }) =>
+        ({ theirs, out }) =>
           foreignTo(theirs)(rule) ||
+          figuresIn(rule.replaceAll(lengths, "")).some((each) =>
+            out.includes(each)
+          ) ||
           heldBy(theirs)(besides(rule, typed, theirs))
       ),
   });
