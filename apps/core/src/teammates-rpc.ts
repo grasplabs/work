@@ -249,7 +249,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         ...(await mail()),
       };
       const target = async () =>
-        await targetOf(this.#env, by, sample.to, setup.outsideMail);
+        await targetOf(this.#env, sample.to, setup.outsideMail);
       const { audience, hash } = await target();
       if ("teammateId" in key) {
         await checkAddresses(this.#env, key.teammateId, [

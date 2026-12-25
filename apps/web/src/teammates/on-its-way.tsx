@@ -30,6 +30,7 @@ const styles = stylex.create({
 
 /** Core's refusals that asking the very same again can't change. */
 const settledRefusals = new Set([
+  "teammate.address_refused",
   "teammate.excluded",
   "teammate.file_limit",
   "teammate.forbidden",
