@@ -21,7 +21,7 @@ import { Why } from "../why-tooltip.tsx";
 import { addedNumbers } from "./added-numbers.ts";
 import { askedFor, beforeOf, useAnew } from "./begun.ts";
 import { useCopied, useNoText } from "./draft-words.ts";
-import { useDoubts, useFactNotes } from "./fact-notes.ts";
+import { isStillIn, useDoubts, useFactNotes } from "./fact-notes.ts";
 import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
 import { Going } from "./going.tsx";
 import { ofTeammate, useKept } from "./kept.ts";
@@ -242,12 +242,15 @@ const useLacks = (card: DraftCard, name: string): string[] => {
 };
 
 /** What the person has to know of it before they use it, a line each. */
-const useNotes = (card: DraftCard, name: string): string[] => {
+const useNotes = (card: DraftCard, name: string, text: string): string[] => {
   const { t } = useLingui();
   const { noReplyReason, reasons, failure, failureCode, lines } = card;
   const { timesUntil, slots } = card;
   const lacks = useLacks(card, name);
-  const factNotes = useFactNotes(card.notes, name);
+  const factNotes = useFactNotes(
+    card.notes.filter((note) => isStillIn(text, card.body ?? "", note)),
+    name
+  );
   const doubts = useDoubts();
   const priceNotes = usePriceNotes(card, name);
   const noText = useNoText(card);
@@ -754,7 +757,7 @@ const Notes = ({
   card,
   name,
   you,
-  doing: { wasCopied, onClipboard, isBehind },
+  doing: { wasCopied, onClipboard, isBehind, text },
 }: {
   card: DraftCard;
   name: string;
@@ -764,7 +767,7 @@ const Notes = ({
   const { t } = useLingui();
   const now = useMinute();
   const copiedBy = useCopied();
-  const notes = useNotes(card, name);
+  const notes = useNotes(card, name, text);
   const refused = useRefused(card);
   // What someone else copied is always said: the customer may have it.
   let who = copiedBy(card, you, now);

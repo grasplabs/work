@@ -79,11 +79,11 @@ export const unaddressed = (thread: string, policy: "off" | "review") =>
         person: null,
         audience: "former" as const,
       };
-/** Whom a reply goes to. */
+/** Whom a reply goes to, or a fact is about. */
 export type Target =
   | Awaited<ReturnType<typeof targetOf>>
   | ReturnType<typeof unaddressed>;
-/** What an erasure of whom `target` is finds a draft to them by. */
+/** What an erasure of whom `target` is finds what goes to them by. */
 export const edgesTo = async (
   env: Env,
   { address, hash, person }: Target

@@ -182,6 +182,8 @@ export interface ChatAgent {
   routine?: ToolRegistration;
   /** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts), if it may. */
   askSoul?: ToolRegistration;
+  /** The tool that proposes what the teammate the chat is with keeps for its replies (chat-teammate-notes.ts), if it may. */
+  note?: ToolRegistration;
   /**
    * The code runs whose results the chat may no longer send (workspace.ts),
    * asked before every model request and every compaction.
@@ -1579,7 +1581,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       { env, apis: [...apis, ...soulApis(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")
     ),
-    ...[agent.routine, agent.readAlone, agent.thinking].filter(
+    ...[agent.routine, agent.note, agent.readAlone, agent.thinking].filter(
       (tool) => tool !== undefined
     ),
     ...(agent.remember === undefined || planning ? [] : [agent.remember]),

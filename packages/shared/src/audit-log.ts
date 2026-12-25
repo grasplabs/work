@@ -128,6 +128,7 @@ const typeRules: readonly {
   { action: "teammate.created", type: "config" },
   { action: "teammate.changed", type: "config" },
   { action: "teammate.playbook.saved", type: "config" },
+  { action: "teammate.fact.changed", type: "config" },
   { action: "teammate.erased", type: "config" },
   { action: "teammate.assigned", type: "action" },
   { action: "teammate.draft.copied", type: "action" },

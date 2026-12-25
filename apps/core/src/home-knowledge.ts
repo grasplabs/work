@@ -1,11 +1,17 @@
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { teammateErrors } from "@grasp-os/shared/teammates";
 
-import { verifyCompanyEvidenceOfEach } from "./company-evidence.ts";
+import { stateOf, verifyCompanyEvidenceOfEach } from "./company-evidence.ts";
 import type { Check, Pin } from "./company-evidence.ts";
-import { workspace } from "./durable-objects.ts";
+import { teammateObject, workspace } from "./durable-objects.ts";
 import { emailHashOf } from "./erased-people.ts";
-import type { HomeCard, KeptPrepared, Looked } from "./home-brief-cache.ts";
+import type {
+  HomeCard,
+  KeptPrepared,
+  Looked,
+  Noted,
+} from "./home-brief-cache.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { live, mayAllRead } from "./teammate-access.ts";
 
@@ -15,7 +21,8 @@ import { live, mayAllRead } from "./teammate-access.ts";
 // draft that was written from it along. So does what an app said for it:
 // once the person may not read that any more, once the Soul that asked isn't
 // theirs or was told to forget the customer, or, asked again right before it
-// is sent, once it says something else.
+// is sent, once it says something else. And so does what that Soul keeps about
+// the customer itself, once that is forgotten or erased.
 
 /** For a model call to ask before each request: throws once something `pins` names no longer stands. */
 export const requirePins =
@@ -60,6 +67,29 @@ const lookedState = async (
     ? await mayAllRead(env, [personId], looked.lookup.workflow)
     : "changed";
 
+/** Where what a Soul was told of who gets a draft stands: all of it has to be kept still, for `personId` to see. */
+const notedState = async (
+  env: Env,
+  personId: string,
+  { teammateId, address, ids }: Noted
+): Promise<Check> => {
+  try {
+    const kept = await teammateObject(env, teammateId).facts(personId, {
+      teammateId,
+      about: address,
+    });
+    return ids.every((id) => kept.some((fact) => fact.id === id))
+      ? "current"
+      : "changed";
+  } catch (error) {
+    if (teammateErrors.codeOf(error) !== undefined) {
+      return "changed";
+    }
+    log.warn("home.noted_unchecked", errorFields(error));
+    return "unavailable";
+  }
+};
+
 /**
  * `cards` of `personId`'s brief, each prepared only while all its draft
  * rests on still stands. One that doesn't is dropped, so it is prepared
@@ -79,11 +109,12 @@ export const withStandingDrafts = async <
   );
   return await Promise.all(
     cards.map(async (card, at) => {
-      const looked = card.prepared?.looked;
-      const state =
-        states[at] === "current" && looked !== undefined
-          ? await lookedState(env, personId, looked)
-          : states[at];
+      const { looked, noted } = card.prepared ?? {};
+      const state = stateOf([
+        states[at] ?? "unavailable",
+        ...(looked ? [await lookedState(env, personId, looked)] : []),
+        ...(noted ? [await notedState(env, personId, noted)] : []),
+      ]);
       if (card.prepared === null || state === "current") {
         return card;
       }

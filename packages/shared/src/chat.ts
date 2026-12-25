@@ -30,7 +30,12 @@ import type { Role } from "./roles.ts";
 import type { RoutineAnswer, RoutineAsk } from "./routines.ts";
 import { chatTeammateSchema } from "./subject.ts";
 import type { ChatAbout, ChatSubject, ChatSubjectKind } from "./subject.ts";
-import type { SoulMade, SoulProposal, SoulYes } from "./teammates.ts";
+import type {
+  NoteProposal,
+  SoulMade,
+  SoulProposal,
+  SoulYes,
+} from "./teammates.ts";
 import type { ThinkingStep } from "./thinking.ts";
 import { uploadTypes } from "./uploads.ts";
 
@@ -1633,6 +1638,8 @@ export type ChatMessage =
       connectorProposal?: ChatConnectionProposal;
       /** What the person said to a routine a Soul proposed (`proposeRoutine`); none for any other. */
       routine?: RoutineAnswer;
+      /** What a Soul proposed to keep for its replies (`proposeNote`); none for any other. */
+      note?: NoteProposal;
       /** The reply a Soul wrote to a mail pasted in its chat (`teammateWrite`); none for any other. */
       reply?: ChatReply;
       webSources?: WebSource[];

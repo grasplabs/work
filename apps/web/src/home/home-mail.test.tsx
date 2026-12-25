@@ -1170,7 +1170,7 @@ describe("Home's mail", () => {
     const mail = briefReply("1", "Reply today", {
       prepared: preparedReply({
         writer,
-        reply: "Hi Lena,\n\nWe come on 9 March.",
+        reply: "Hi Lena,\n\nWe come on 9 March, for 12 percent less.",
         ask: "whether he may pay in three parts",
       }),
     });
@@ -1185,17 +1185,19 @@ describe("Home's mail", () => {
       expect(staged().textContent).toContain(
         "Still open: whether he may pay in three parts"
       );
-      // The desk's own words; none of what isn't in the text any more.
+      // The desk's own words.
       expect(staged().textContent).toContain(
-        "Ada couldn’t find this anywhere: 9 March. Is it right?"
+        "Ada couldn’t find this anywhere: 9 March and 12 percent. Is it right?"
       );
       expect(staged().textContent).toContain(
         "This couldn’t be looked up in your apps. Are the facts right?"
       );
       // Another day, though the old one's letters are in it.
-      await write("Hi Lena, we come on 19 March.");
+      await write("Hi Lena, we come on 19 March, for 12 percent less.");
 
-      expect(staged().textContent).not.toContain("9 March. Check it");
+      expect(staged().textContent).toContain(
+        "Ada couldn’t find this anywhere: 12 percent. Is it right?"
+      );
     });
 
     it("says on a folded mail that a Soul wrote its reply, and whether something in it is to be checked", async () => {
@@ -1238,7 +1240,7 @@ describe("Home's mail", () => {
           briefReply("1", "Reply today", {
             prepared: preparedReply({
               writer: { ...writer, reasons: [] },
-              reply: "Hi Lena,\n\nWe come on 9 March.",
+              reply: "Hi Lena,\n\nWe come on 9 March, for 12 percent less.",
             }),
           }),
           another("2", {}),
@@ -1308,7 +1310,7 @@ describe("Home's mail", () => {
         replyText(),
         strip().querySelector("output")?.textContent,
       ]).toStrictEqual([
-        "Hi Lena,\n\nWe come on 9 March.",
+        "Hi Lena,\n\nWe come on 9 March, for 12 percent less.",
         "Ada can’t rewrite this any more. You can still change it yourself.",
       ]);
     });

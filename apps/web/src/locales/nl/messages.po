@@ -1452,6 +1452,10 @@ msgstr "{name} kan tijden voorstellen tot en met {date}."
 msgid "{name} can use it in a chat with you, as far as its settings allow."
 msgstr "{name} kan dit gebruiken in een chat met jou, voor zover de instellingen het toestaan."
 
+#: src/chat/note-card.tsx
+msgid "{name} can use this in replies to {address}"
+msgstr "{name} kan dit gebruiken in antwoorden aan {address}"
+
 #: src/teammates/files.ts
 msgid "{name} can’t be read. In Excel, save it as CSV UTF-8 and add that."
 msgstr "{name} kan niet worden gelezen. Sla het in Excel op als CSV UTF-8 en voeg dat toe."
@@ -1726,6 +1730,10 @@ msgstr "{name} staat nog niet op de inlogpagina."
 #: src/teammates/creator.tsx
 msgid "{name} it is. What should {name} do for you?"
 msgstr "{name} wordt het. Wat moet {name} voor je doen?"
+
+#: src/chat/note-card.tsx
+msgid "{name} keeps to this from now on."
+msgstr "{name} houdt zich hier vanaf nu aan."
 
 #: src/teammates/creator.tsx
 msgid "{name} knows the work already. One moment."
@@ -5527,6 +5535,10 @@ msgid "Asked to share a skill with the company"
 msgstr "Gevraagd een skill met het bedrijf te delen"
 
 #: src/chat/thread.tsx
+msgid "Asked what to keep"
+msgstr "Gevraagd wat onthouden moet worden"
+
+#: src/chat/thread.tsx
 msgid "Asked you about {list}"
 msgstr "Vroeg je naar {list}"
 
@@ -5542,6 +5554,10 @@ msgstr "Vraagt het {soul}"
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
 msgstr "Vraagt om {binding} te koppelen"
+
+#: src/chat/thread.tsx
+msgid "Asking what to keep"
+msgstr "Vraagt wat onthouden moet worden"
 
 #: src/workflows/step-inspector.tsx
 msgid "Asks what everyone in the company may read, in plain words."
@@ -6771,6 +6787,10 @@ msgstr "Gewijzigd in {value}"
 #: src/activity/audit-words.ts
 msgid "Changed what a connection listens for"
 msgstr "Gewijzigd waar een verbinding op let"
+
+#: src/activity/audit-words.ts
+msgid "Changed what a Soul keeps about someone"
+msgstr "Gewijzigd wat een Soul over iemand onthoudt"
 
 #: src/activity/audit-words.ts
 msgid "Changed what the Brain is given"
@@ -11215,8 +11235,8 @@ msgid "Everyone with the {role} role"
 msgstr "Iedereen met de rol {role}"
 
 #: src/teammates/details.tsx
-msgid "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again."
-msgstr "Alles wat {name} voor dit adres is gevraagd en heeft geschreven verdwijnt. Je kunt dit niet ongedaan maken, en {name} kan er niet meer aan schrijven."
+msgid "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again. What was said in a chat stays, and can still be used. Deleting that chat removes it there."
+msgstr "Alles wat {name} voor dit adres is gevraagd en heeft geschreven verdwijnt. Je kunt dit niet ongedaan maken, en {name} kan er niet meer aan schrijven. Wat in een chat is gezegd, blijft staan en kan nog worden gebruikt. Als die chat wordt verwijderd, is het daar weg."
 
 #: src/workflows/business-process.tsx
 msgid "Everything around employees, from hiring to leaving."
@@ -12014,6 +12034,10 @@ msgstr "Bij de laatste vraag van {who}"
 msgid "For a set time"
 msgstr "Een vaste tijd"
 
+#: src/chat/note-card.tsx
+msgid "For all of {name}’s replies"
+msgstr "Voor alle antwoorden van {name}"
+
 #: src/settings/erasures.tsx
 msgid "For an address your company gave to someone else. Anyone signing in with it then gets in, {name} too if your sign-in provider still has it for them."
 msgstr "Voor een adres dat uw bedrijf aan iemand anders heeft gegeven. Wie zich ermee aanmeldt, komt dan binnen, ook {name} als uw aanmeldprovider het nog voor die persoon heeft."
@@ -12082,6 +12106,7 @@ msgid "For when the main model's provider is down"
 msgstr "Voor als de aanbieder van het hoofdmodel uitvalt"
 
 #: src/brain/memory-document.tsx
+#: src/chat/note-card.tsx
 msgid "Forget"
 msgstr "Vergeten"
 
@@ -14301,6 +14326,7 @@ msgstr "Leg in Markdown uit wanneer je de skill gebruikt en geef de stappen aan.
 msgid "In one chat only, for {requester}"
 msgstr "Alleen in één chat, voor {requester}"
 
+#: src/chat/note-card.tsx
 #: src/chat/saved-memory.tsx
 #: src/teammates/lesson.tsx
 msgid "In place of: {replaced}"
@@ -15253,6 +15279,14 @@ msgstr "Behouden"
 #: src/activity/audit-words.ts
 msgid "Kept a table or field a new version of an App left out"
 msgstr "Een tabel of veld bewaard dat een nieuwe versie van een app wegliet"
+
+#: src/chat/note-card.tsx
+msgid "Kept about them"
+msgstr "Onthouden over deze persoon"
+
+#: src/teammates/sources.tsx
+msgid "Kept about them, {date}"
+msgstr "Onthouden over deze persoon, {date}"
 
 #: src/activity/audit-words.ts
 msgid "Kept access at the provider for an account connected again"
@@ -17841,6 +17875,10 @@ msgstr "Geldt niet meer sinds {ended}"
 msgid "No longer offered"
 msgstr "Niet meer aangeboden"
 
+#: src/chat/note-card.tsx
+msgid "No longer: {replaced}"
+msgstr "Niet meer: {replaced}"
+
 #: src/frame/ui-words.tsx
 msgid "No matches"
 msgstr "Geen overeenkomsten"
@@ -18876,6 +18914,10 @@ msgstr "Niets in deze lijst komt overeen."
 #: src/workflows/workflow-flow.tsx
 msgid "Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here."
 msgstr "Er is nog niets getekend. Vertel Grasp in de chat hoe dit werk loopt en de stappen verschijnen hier."
+
+#: src/chat/note-card.tsx
+msgid "Nothing is kept about them yet."
+msgstr "Over deze persoon is nog niets onthouden."
 
 #: src/workflows/kept-state.tsx
 msgid "Nothing is kept yet."
@@ -30077,6 +30119,10 @@ msgid "This Soul isn’t here any more."
 msgstr "Deze Soul is er niet meer."
 
 #: src/error-words.ts
+msgid "This Soul keeps enough about this person already. Forget something first."
+msgstr "Deze Soul onthoudt al genoeg over deze persoon. Laat eerst iets vergeten."
+
+#: src/error-words.ts
 msgid "This Soul may not write to people outside the company."
 msgstr "Deze Soul mag niet schrijven aan mensen buiten het bedrijf."
 
@@ -30928,6 +30974,7 @@ msgstr "Probeer een kleinere pdf met selecteerbare tekst, of gebruik een tekst-,
 #: src/chat/connect-ai-provider.tsx
 #: src/chat/mention-panel.tsx
 #: src/chat/models-unavailable.tsx
+#: src/chat/note-card.tsx
 #: src/chat/thread.tsx
 #: src/connections/connection-tools.tsx
 #: src/connections/sync-places.tsx
@@ -31208,6 +31255,7 @@ msgid "Under your earlier agreement, you can also delete just the audio. This en
 msgstr "Volgens je eerdere afspraak kun je ook alleen de audio verwijderen. Je interview eindigt dan definitief. Het transcript blijft bewaard totdat je het interview verwijdert of de bewaartermijn afloopt."
 
 #: src/brain/memory-document.tsx
+#: src/chat/note-card.tsx
 #: src/chat/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
@@ -32462,6 +32510,10 @@ msgstr "Wat {name} al weet"
 msgid "What {name} can do"
 msgstr "Wat {name} kan"
 
+#: src/chat/note-card.tsx
+msgid "What {name} keeps about {address}"
+msgstr "Wat {name} over {address} onthoudt"
+
 #: src/drafts/draft-history.tsx
 msgid "What <0/> changed"
 msgstr "Wat <0/> veranderde"
@@ -32984,6 +33036,10 @@ msgstr "wat er gezegd is"
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "What was said"
 msgstr "Wat er gezegd is"
+
+#: src/chat/note-card.tsx
+msgid "What was said in a chat stays, and can still be used. Deleting that chat removes it there."
+msgstr "Wat in een chat is gezegd, blijft staan en kan nog worden gebruikt. Als die chat wordt verwijderd, is het daar weg."
 
 #: src/inbox/outcome-details.tsx
 msgid "What was sent can't be shown right now. Try again in a moment."
@@ -34131,6 +34187,14 @@ msgstr "Ja of nee, optioneel"
 msgid "Yes, always"
 msgstr "Ja, altijd"
 
+#: src/chat/note-card.tsx
+msgid "Yes, keep it"
+msgstr "Ja, onthouden"
+
+#: src/chat/note-card.tsx
+msgid "Yes, take it out"
+msgstr "Ja, weghalen"
+
 #: src/interview/words.ts
 msgid "Yes, that’s correct."
 msgstr "Ja, dat klopt."
@@ -34458,6 +34522,10 @@ msgstr "Je hebt geen toegang meer tot Grasp."
 #: src/brain/skill-doc-dialog.tsx
 msgid "You requested this procedure in three private chats."
 msgstr "Je hebt in drie privéchats om deze werkwijze gevraagd."
+
+#: src/chat/note-card.tsx
+msgid "You said: {quote}"
+msgstr "Je zei: {quote}"
 
 #. {host} is the web address of the sign-in page, e.g. login.example.com.
 #: src/connections/connect-dialog.tsx

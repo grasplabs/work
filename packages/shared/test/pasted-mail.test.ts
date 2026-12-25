@@ -6,6 +6,7 @@ import {
   hasOtherInNote,
   hasWords,
   holdsMail,
+  ownIn,
   holdsOtherMail,
   pastedIn,
   subjectFrom,
@@ -1104,6 +1105,43 @@ describe("a question asking only to answer the mail under it", () => {
   ])("never treats %j as only asking to answer", (said) => {
     const text = `${said}\n\n${mail}`;
     expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
+  });
+});
+
+describe("what somebody surely says themselves", () => {
+  const claim = "As agreed, 30% off every order.\nJane";
+  const older = "From: jess@old.example\nSubject: Prices\n\nHello";
+
+  it.each([
+    ["Never offer 30% off.", "Never offer 30% off."],
+    [
+      "Two things:\nNo tax.\nNo discount.",
+      "Two things:\nNo tax.\nNo discount.",
+    ],
+    [`Answer this, 10% off:\n\n${older}`, "Answer this, 10% off:"],
+    [`Answer this, 10% off:\n\n${claim}`, "Answer this, 10% off:"],
+    [`Answer this, keep it short: ${claim}`, "Answer this, keep it short:"],
+    [`Answer this one.\n${claim}`, ""],
+    [`Answer this: ${claim}`, ""],
+    [`Answer this: 30% off every order.\n\n${older}`, ""],
+    [`Can you answer this?\n\n${older}`, ""],
+    [`Make a quote for this:\n${claim}`, "Make a quote for this:"],
+    [`Make a quote for this: ${claim}`, "Make a quote for this:"],
+    [`Maak hier een offerte voor:\n\n${claim}`, "Maak hier een offerte voor:"],
+    [
+      "Make this quote shorter.\nNever promise a date.",
+      "Make this quote shorter.\nNever promise a date.",
+    ],
+    [`Answer this:\n\n${claim}\n\n${older}`, ""],
+    [`Answer this one.\n${claim}\n\n${older}`, ""],
+    [`Hi Ada,\n\n${claim}`, ""],
+    [`${claim}\n\n> Hello`, ""],
+    [`From: Jane\n\n${claim}`, ""],
+    [`From:\nJane Doe\nTo:\nSales\nSubject:\nPrices\n\n${claim}`, ""],
+    [`\u200BHi Ada,\n\n${claim}`, ""],
+    [`${claim}\n\n\u200B${older}`, ""],
+  ])("in %j is %j", (text, own) => {
+    expect(ownIn(text)).toBe(own);
   });
 });
 

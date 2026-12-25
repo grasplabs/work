@@ -157,6 +157,7 @@ import {
 } from "./chat-shown.ts";
 import type { ShownRange } from "./chat-shown.ts";
 import { viewedSubject } from "./chat-subjects.ts";
+import { proposeNoteTool } from "./chat-teammate-notes.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
@@ -4706,6 +4707,21 @@ export class ChatHarness {
                     (await hidesRead(this.#conversation, request, brief, typed))
                   );
                 }
+              ),
+            }),
+        // As the routine's, only where its card is.
+        ...(request.context.reviews === undefined ||
+        scope.via !== "web" ||
+        scope.plan === true ||
+        scope.unattended === true ||
+        request.context.asked === true
+          ? {}
+          : {
+              note: proposeNoteTool(
+                env,
+                scope.personId,
+                request.context.reviews,
+                async () => await this.#recentQuestions()
               ),
             }),
         ...(request.context.helpers === undefined
