@@ -386,9 +386,6 @@ const ranAs = async (
     engine.step,
     (controls) => sealedRun(coreEnv, run, memoryOfTest())(controls),
     {
-      stepFailed: () => {
-        // The run's end says what failed.
-      },
       leaseOf: engine.leaseOf,
       tampered: (error) => {
         tampered.push(error.code ?? error.message);

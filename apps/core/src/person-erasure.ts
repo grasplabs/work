@@ -15,7 +15,18 @@ import type {
 } from "@grasp-os/shared/members";
 import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -973,6 +984,64 @@ const brainSources: ErasureStep = {
 };
 
 /**
+ * What the teammates they worked with hold of them, by their ID and by the
+ * address that was theirs: each teammate's object is handed the job of
+ * scrubbing it (`teammate_erasures`, teammate-cleanup.ts), so one that
+ * doesn't answer holds up neither the other areas nor another teammate.
+ * Complete once each one is done, a page of hand-overs at a time; pending
+ * until then, with nothing counted as failed before `pastItsBound`.
+ */
+const teammatesArea: ErasureStep = {
+  area: "teammates",
+  erase: async (env, userId) => {
+    const db = drizzle(env.DB);
+    const theirs = or(
+      and(
+        eq(teammateErasures.kind, "person"),
+        eq(teammateErasures.lookup, userId)
+      ),
+      and(
+        eq(teammateErasures.kind, "address"),
+        inArray(
+          teammateErasures.lookup,
+          db
+            .select({ hash: personErasures.emailHash })
+            .from(personErasures)
+            .where(eq(personErasures.userId, userId))
+        )
+      )
+    );
+    await db
+      .update(teammateErasures)
+      .set({
+        phase: "pending",
+        operationId: `employee_${crypto.randomUUID()}`,
+        nextAt: Date.now(),
+      })
+      .where(
+        sql`rowid IN (SELECT rowid FROM ${teammateErasures}
+          WHERE ${and(theirs, eq(teammateErasures.phase, "touched"))} LIMIT 50)`
+      );
+    await completed(
+      db,
+      userId,
+      "teammates",
+      notExists(
+        db
+          .select({ one: sql`1` })
+          .from(teammateErasures)
+          .where(and(theirs, ne(teammateErasures.phase, "done")))
+      )
+    );
+    if (await pastItsBound(db, userId, "teammates")) {
+      throw new Error(
+        "A teammate still holds what it knows of them, past the time it may take"
+      );
+    }
+  },
+};
+
+/**
  * The erasure's areas, in the order they run. Each area's own leaf of
  * GRA-903 adds its step here.
  */
@@ -981,24 +1050,7 @@ const steps: readonly ErasureStep[] = [
   identity,
   channels,
   connect,
-  {
-    area: "teammates",
-    erase: async (env, userId) => {
-      const db = drizzle(env.DB);
-      const matches = sql`((kind='person' and lookup=${userId}) or (kind='address' and lookup=(select email_hash from person_erasures where user_id=${userId})))`;
-      // Each page records durable handoffs. Object availability has no bearing
-      // on identity scrubbing or disconnecting personal accounts.
-      await db.run(
-        sql`update teammate_erasures set phase='pending',operation_id=${`employee_${crypto.randomUUID()}`},next_at=${Date.now()} where rowid in(select rowid from teammate_erasures where ${matches} and phase='touched' limit 50)`
-      );
-      await completed(
-        db,
-        userId,
-        "teammates",
-        sql`not exists(select 1 from teammate_erasures where ${matches} and phase!='done')`
-      );
-    },
-  },
+  teammatesArea,
   workspaceArea,
   apps,
   interview,
@@ -1345,14 +1397,15 @@ export const erasePerson = async (
 };
 
 /**
- * That `userId`'s erasure has its `interview` area pending, not yet run
- * or failed and waiting for the clock, as SQL: no release of an address
- * of theirs while it is, as that area takes their addresses off the list.
+ * That `userId`'s erasure has an area pending that finds them by their
+ * address (the staff list's `interview`, `teammates`), not yet run or
+ * failed and waiting for the clock, as SQL: no release of an address of
+ * theirs while it is.
  */
-const erasingFromTheList = (userId: string) =>
+const erasingByAddress = (userId: string) =>
   and(
     eq(personErasureAreas.userId, userId),
-    sql`${personErasureAreas.area} in ('interview','teammates')`,
+    inArray(personErasureAreas.area, ["interview", "teammates"]),
     eq(personErasureAreas.state, "pending")
   );
 
@@ -1360,9 +1413,10 @@ const erasingFromTheList = (userId: string) =>
  * Lets in on the staff list an address core keeps no erasure under: one
  * only the onboarding keeps out (another address of an erased person's,
  * GRA-2165), or one whose release's store call failed after core's own.
- * Not while the erasure it is kept out for has its step for the list
- * pending, as `releaseAddress` holds for the address core keeps (that
- * step can't be pending again once done). Only while `by` still is an
+ * Not while the erasure it is kept out for has an area pending that finds
+ * them by their address (`erasingByAddress`), as `releaseAddress` holds
+ * for the address core keeps (an area can't be pending again once done).
+ * Only while `by` still is an
  * admin, read now, after every wait: the store can't read core's database
  * in its transaction, so one call remains between this read and the
  * store's transaction, as one remains between the statement that releases
@@ -1394,7 +1448,7 @@ const releaseOnTheList = async (
     db
       .select({ userId: personErasureAreas.userId })
       .from(personErasureAreas)
-      .where(erasingFromTheList(keptFor)),
+      .where(erasingByAddress(keptFor)),
   ]);
   if (admin === undefined) {
     throw roleErrors.create("role.forbidden");
@@ -1412,10 +1466,10 @@ const releaseOnTheList = async (
  * the erased person's ID only, never the address; then the onboarding's
  * copy, kept released (GRA-2189), so the staff list takes the address
  * again and an attempt of their erasure still under way writes nothing by
- * it. Never while their erasure's `interview` area is pending, not yet run
- * or failed and waiting for the clock, checked by the statement that
- * releases: that area takes their addresses off the list, so a release is
- * never what leaves one there. A release whose store call failed is
+ * it. Never while an area of their erasure is pending that finds them by
+ * their address (`erasingByAddress`), checked by the statement that
+ * releases: a release is never what leaves them on the staff list or in a
+ * teammate's memory. A release whose store call failed is
  * finished by asking again. Answers whether an erased person's address it
  * was.
  */
@@ -1437,12 +1491,12 @@ export const releaseAddress = async (
   if (erased === undefined) {
     return { released: await releaseOnTheList(env, by, hash) };
   }
-  const stepDone = sql`NOT EXISTS (
-    SELECT 1 FROM ${personErasureAreas}
-    WHERE ${personErasureAreas.userId} = ${erased.userId}
-      AND ${personErasureAreas.area} in ('interview','teammates')
-      AND ${personErasureAreas.state} = 'pending'
-  )`;
+  const stepsDone = notExists(
+    db
+      .select({ one: sql`1` })
+      .from(personErasureAreas)
+      .where(erasingByAddress(erased.userId))
+  );
   const [released] = await auditedBatch(env, db, [
     db
       .update(personErasures)
@@ -1452,7 +1506,7 @@ export const releaseAddress = async (
           eq(personErasures.userId, erased.userId),
           erasedAddress(hash),
           activeMember(env, by.userId, ["admin"]),
-          stepDone
+          stepsDone
         )
       )
       .returning({ userId: personErasures.userId }),
@@ -1465,14 +1519,20 @@ export const releaseAddress = async (
     db
       .delete(teammateErasures)
       .where(
-        sql`changes()>0 and kind='address' and lookup=${hash} and phase='done' and substr(operation_id,1,9)='employee_'`
+        and(
+          sql`changes() > 0`,
+          eq(teammateErasures.kind, "address"),
+          eq(teammateErasures.lookup, hash),
+          eq(teammateErasures.phase, "done"),
+          sql`substr(${teammateErasures.operationId}, 1, 9) = 'employee_'`
+        )
       ),
   ]);
   if (released.length === 0) {
     const [pending] = await db
       .select({ userId: personErasureAreas.userId })
       .from(personErasureAreas)
-      .where(erasingFromTheList(erased.userId));
+      .where(erasingByAddress(erased.userId));
     throw pending === undefined
       ? roleErrors.create("role.forbidden")
       : memberErrors.create("member.release_erasing");

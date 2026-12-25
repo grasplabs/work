@@ -13,7 +13,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { recallAs, rememberAs } from "../src/brain/index.ts";
+import { recallAs, rememberAs, unpublishAs } from "../src/brain/index.ts";
 import type { Remembered } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -750,6 +750,50 @@ describe("sharing a memory of a person's own", () => {
         ["done", "done"],
       ],
     });
+  });
+
+  it("takes a shared memory back while connect can't be reached, for a person with an account of their own connected", async () => {
+    const [anna, ben] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    const sales = await teamOf(anna.userId, ben.userId);
+    const name = nameOf("Umbrella");
+    const { shown } = await ownMemory(
+      anna.api,
+      anna.userId,
+      renewal(name, "Umbrella renews")
+    );
+    const shared = await anna.api.brainMemories.publish(
+      shareOf(shown, name, { team: sales })
+    );
+    if (shared === null) {
+      throw new Error("Shared nothing");
+    }
+    await env.DB.prepare(
+      "INSERT INTO personal_accounts (connection_id, user_id) VALUES (?, ?)"
+    )
+      .bind(crypto.randomUUID(), anna.userId)
+      .run();
+    const unreachable = new Proxy(env.CONNECT, {
+      get: () => () => {
+        throw new Error("connect unreachable");
+      },
+    });
+
+    const taken = await unpublishAs(
+      { ...env, CONNECT: unreachable },
+      anna.userId,
+      shared.memory
+    );
+
+    expect(taken).not.toBeNull();
+  });
+
+  it("refuses a take-back by someone who is no longer a member", async () => {
+    await expect(
+      unpublishAs(env, `gone-${crypto.randomUUID()}`, crypto.randomUUID())
+    ).rejects.toMatchObject({ code: "permission.person_inactive" });
   });
 
   it("keeps both company shares when a team's directory distinguishes customers", async () => {
