@@ -255,7 +255,7 @@ export const sourcesOf = (
   };
 };
 /** What was looked up, a line for each record: a line break in one, which a customer may have typed, starts none. */
-const linesOf = ({ records }: Pick<Found, "records">) =>
+export const linesOf = ({ records }: Pick<Found, "records">) =>
   records
     .map((record) =>
       Object.entries(record)
@@ -370,7 +370,7 @@ const price = new RegExp(
 );
 /** This many words of a playbook or a skill in a row are its own, not an answer that follows it. */
 const revealingWords = 20;
-const wordsIn = (text: string) =>
+export const wordsIn = (text: string): string[] =>
   cleanTeammateText(text)
     .toLowerCase()
     .match(/[\p{L}\p{N}]+/gu) ?? [];

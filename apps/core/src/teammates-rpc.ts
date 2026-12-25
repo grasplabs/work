@@ -426,6 +426,11 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       async (desk, by, key) => await desk.savePlaybook(by, key)
     );
   }
+  async learn(input: Input<"learn">): ReturnType<TeammatesApi["learn"]> {
+    await this.#ask(teammateInputs.learn, input, async (desk, by, key) => {
+      await desk.learn(by, key);
+    });
+  }
   async draft(input: Input<"draft">): ReturnType<TeammatesApi["draft"]> {
     return await this.#ask(
       teammateInputs.draft,
