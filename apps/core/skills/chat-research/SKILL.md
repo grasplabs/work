@@ -31,7 +31,7 @@ If nobody wrote down who the competitors are, work out three to five from what t
 
 - Give each thing you look at a query of its own, up to three in one `webSearch`. Search again for what is still missing or where sources disagree.
 - Look for what happened since last time first, then for standing facts such as prices and terms.
-- A query with a name or phrase that you read in the Brain, mail or records is refused, with every query beside it, unless the person's request has it too. Even the company's kind of product can be such a word, when its own name has it in. So search for the kind of product, its buyers and the year, and if that is refused, once more in other words or another language. Then say which names you couldn't look up, and that you can once the person names them.
+- A query with a name or phrase that you read in the Brain, mail or records is refused, unless the person's request has it too. Even the company's kind of product can be such a word, when its own name has it in. So search for the kind of product, its buyers and the year. Then say which names you couldn't look up, and that you can once the person types them.
 - Open connected apps last, where they hold part of the answer, such as what customers write. After private reads, a routine's web search can be refused.
 - Without web search, do the rest. Say at the top that nothing outside was looked up, and mark what you add from memory.
 

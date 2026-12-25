@@ -753,7 +753,13 @@ describe("a routine", slow, () => {
       ...codeStep("return 1;"),
       outputTokens: 1_000_000,
     };
-    const provider = await fakeProvider(dear, dear, says("Two new orders."));
+    // Once continued, a second step still spends over the 5 dollars already
+    // spent, without exceeding the model's context window and compacting.
+    const provider = await fakeProvider(
+      dear,
+      codeStep("return 1;"),
+      says("Two new orders.")
+    );
     const { chats } = await routineOf(ann);
     await own(ann).askRoutines(Date.now() + 2 * day);
     const stopped = await told(ann);
@@ -1554,6 +1560,43 @@ describe("a routine", slow, () => {
     await expect(list()).resolves.toMatchObject([
       { on: true, lastChatId: null },
     ]);
+  });
+
+  it("says that a try failed, not that it was switched off, where it was off already", async () => {
+    const ann = await member(idp);
+    await fakeProvider(says("Never said."));
+    await setAiSource("own");
+    await env.DB.prepare(
+      "delete from org_settings where kind='ai_models'"
+    ).run();
+    const { id, list } = await routineOf(ann);
+    const { routines: anns } = ann.api.teammates;
+    await anns.switch({ id, on: false });
+    // As often as switches off one that is on.
+    for (let press = 0; press < 3; press += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one press after another
+      await expect(anns.run({ id })).resolves.toBeNull();
+      const tried = Date.now();
+      for (const after of [1, 3, 7, 15]) {
+        // oxlint-disable-next-line no-await-in-loop -- one try after another
+        await own(ann).askRoutines(tried + after * minute);
+      }
+    }
+
+    await expect(homeOf(ann)).resolves.toMatchObject([
+      { state: "refused", code: "model.no_provider", off: false },
+    ]);
+    await expect(list()).resolves.toMatchObject([
+      { on: false, lastChatId: null },
+    ]);
+    await vi.waitFor(async () => {
+      const events = await allEvents();
+      const switched = events.filter(
+        ({ action, target }) =>
+          action === "routine.switched" && target?.id === id
+      );
+      expect(switched.map(({ actor }) => actor.type)).toStrictEqual(["person"]);
+    });
   });
 
   it.each<{ how: string; leaves: (ben: Person, key: TeammateKey) => unknown }>([

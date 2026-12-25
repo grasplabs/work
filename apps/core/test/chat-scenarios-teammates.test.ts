@@ -266,6 +266,25 @@ const readsDesk = (draftId: string) => {
 const saidIn = (text: string, words: string[]): string[] =>
   words.filter((word) => text.includes(word));
 
+/** Which of `words` the tools that read a teammate's drafts are offered with. */
+const explainedIn = (
+  request: SentRequest | undefined,
+  words: string[]
+): string[] =>
+  saidIn(
+    z
+      .object({
+        tools: z.array(
+          z.object({ name: z.string(), description: z.string().optional() })
+        ),
+      })
+      .parse(request?.body)
+      .tools.filter(({ name }) => deskTools.includes(name))
+      .map(({ description }) => description)
+      .join("\n"),
+    words
+  );
+
 /** Removes `person` and has them erased, as the law may ask. */
 const eraseMember = async (person: Person): Promise<void> => {
   const admin = await signedInApi(idp, "admin");
@@ -594,6 +613,9 @@ describe("a chat with a teammate", slow, () => {
       seenCopy: null,
       text: body,
     });
+    const fields = ["byWorkflow", "unread", "wentOut", "missing", "why"].map(
+      (field) => `\`${field}\``
+    );
     const read = async (person: Person) => {
       const provider = await answeringProvider(({ length }) => {
         if (length === 1) {
@@ -624,6 +646,7 @@ describe("a chat with a teammate", slow, () => {
       );
       return {
         offered: deskToolsIn(provider.requests[0]),
+        explained: explainedIn(provider.requests[0], fields),
         // What it read, by ID and count alone.
         audited: audited.map(({ target, detail }) => ({
           target,
@@ -655,6 +678,7 @@ describe("a chat with a teammate", slow, () => {
     const target = { type: "teammate", id: finn.about.id };
     const found = {
       offered: deskTools,
+      explained: fields,
       audited: [
         { target, method: "teammate.desk", read: 1, words: [] },
         { target, method: "teammate.draft", read: draftId, words: [] },

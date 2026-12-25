@@ -3,6 +3,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { cleanTeammateText } from "@grasp-os/shared/teammates";
 import type { Mailbox, Slot } from "@grasp-os/shared/teammates";
 
 import { signedHomeCall } from "./bindings.ts";
@@ -10,7 +11,9 @@ import {
   homeAuthority,
   homeCall,
   homeReachOf,
+  mailboxSignature,
   sendActionOf,
+  signed,
 } from "./home-calls.ts";
 import { refuse } from "./teammate-access.ts";
 import type { Outcome, Receipt } from "./teammate-delivery.ts";
@@ -35,7 +38,39 @@ const ownMailboxesOf = async (env: Env, person: Identity) => {
 };
 
 /**
- * The mailboxes `person` may send a teammate's reply from. None where they
+ * `mailbox` with the signature its mail goes out with. One that can't be read
+ * now is left out, as it is then from what its reviewer reads as well.
+ */
+const withSignature = async (
+  env: Env,
+  personId: string,
+  mailbox: Mailbox
+): Promise<Mailbox> => {
+  const signature = cleanTeammateText(
+    (await mailboxSignature(env, personId, mailbox).catch((error: unknown) => {
+      log.warn("teammate.signature_unread", errorFields(error));
+      return null;
+    })) ?? ""
+  );
+  return signature === "" ? mailbox : { ...mailbox, signature };
+};
+
+/** Whether `shown`, which a page put under the reply, is the signature its mailbox has now. */
+export const signatureStands = async (
+  env: Env,
+  personId: string,
+  { signature: shown, ...mailbox }: Mailbox
+): Promise<boolean> => {
+  if (shown === undefined) {
+    return true;
+  }
+  const { signature } = await withSignature(env, personId, mailbox);
+  return signature === shown;
+};
+
+/**
+ * The mailboxes `person` may send a teammate's reply from, each with its
+ * signature. None where they
  * have none; where they have, but none may send, their company hasn't turned
  * that on, and it says so.
  */
@@ -47,22 +82,31 @@ export const mailboxesOf = async (
   if (own.length > 0 && !own.some(({ sends }) => sends)) {
     throw homePreferencesErrors.create("home.sending_off");
   }
-  return own.flatMap(({ mailbox, sends }) => (sends ? [mailbox] : []));
+  return await Promise.all(
+    own.flatMap(({ mailbox, sends }) =>
+      sends ? [withSignature(env, person.userId, mailbox)] : []
+    )
+  );
 };
 
-/** The mailbox `person` chose, if they may still send from it. */
+/**
+ * The mailbox `person` chose, if they may still send from it, with the
+ * signature they read under the reply: never one that changed since.
+ */
 export const mailboxOf = async (
   env: Env,
   person: Identity,
-  { connectionId, from }: Pick<Mailbox, "connectionId" | "from">
+  { connectionId, from, signature }: Omit<Mailbox, "provider">
 ): Promise<Mailbox> => {
   const own = await ownMailboxesOf(env, person);
-  return (
+  const { mailbox } =
     own.find(
-      ({ mailbox, sends }) =>
-        sends && mailbox.connectionId === connectionId && mailbox.from === from
-    )?.mailbox ?? refuse("mailbox_unavailable")
-  );
+      (each) =>
+        each.sends &&
+        each.mailbox.connectionId === connectionId &&
+        each.mailbox.from === from
+    ) ?? refuse("mailbox_unavailable");
+  return signature === undefined ? mailbox : { ...mailbox, signature };
 };
 
 /**
@@ -116,7 +160,8 @@ export const sendMail = async (
     beforeSend: () => Promise<void>;
   }
 ) => {
-  const { from, connectionId, provider } = mailbox;
+  const { from, connectionId, provider, signature = null } = mailbox;
+  const body = signed(text, signature);
   await homeCall(env, {
     personId,
     connectionId,
@@ -125,12 +170,12 @@ export const sendMail = async (
     beforeSend,
     input:
       provider === "google"
-        ? { userId: from, to: [to], subject, body: text }
+        ? { userId: from, to: [to], subject, body }
         : {
             mailbox: from,
             message: {
               subject,
-              body: { contentType: "text", content: text },
+              body: { contentType: "text", content: body },
               toRecipients: [{ emailAddress: { address: to } }],
             },
           },

@@ -421,7 +421,7 @@ export interface RoutineClaim {
   goesOn?: true;
 }
 
-/** Why a routine couldn't ask when it was due, the last of `inARow` times. */
+/** Why a routine couldn't ask when it was due, the last of `inARow` times; 0 where it was tried while off. */
 export interface RoutineRefusal {
   code: string;
   /** When it was last tried. */
