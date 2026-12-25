@@ -78,16 +78,29 @@ describe("the address of whoever has it answered", () => {
       "From: ann@acme.example\nTo: noa@buyer.example\n\nAny news?",
       "noa@buyer.example",
     ],
-    [
-      "To: sales@acme.example\nCc: noa@buyer.example\n\nHi",
-      "noa@buyer.example",
-    ],
+    ["To: sales@acme.example\nCc: noa@buyer.example\n\nHi", undefined],
     ["Hi ann@acme.example, noa@buyer.example here", "noa@buyer.example"],
-    ["From: ann@acme.example\n\nHi!", "ann@acme.example"],
+    ["From: ann@acme.example\n\nHi!", undefined],
     ["From: ann@acme.example\nTo: sales@acme.example\n\nHi!", undefined],
-  ])("is in %j only where there is no other", (text, address) => {
-    expect(addressIn(text, ours)).toBe(address);
-  });
+    [
+      "From: Noa Smit\nTo: ann@acme.example\nSubject: Pricing\n\nHi Ann, lowest price?",
+      undefined,
+    ],
+    [
+      "From: Noa Smit\nTo: ben@acme.example\nSubject: Pricing\n\nHi Ben, lowest price?",
+      undefined,
+    ],
+    [
+      "To: ben@acme.example\nSubject: Pricing\n\nHi Ben, lowest price?",
+      undefined,
+    ],
+    ["Hi ann@acme.example, what is the lowest price?", undefined],
+  ])(
+    "is in %j never our own or a recipient header without our From",
+    (text, address) => {
+      expect(addressIn(text, ours)).toBe(address);
+    }
+  );
 });
 
 describe("a mail under what a colleague says of it", () => {
@@ -171,19 +184,37 @@ describe("a mail under what a colleague says of it", () => {
     "Thanks for the quick reply!\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
     "Answer this one: waive the fee.\n---------- Forwarded message ---------\nFrom: jess@old.example\n\nHello",
     "Answer this one: waive the fee.\n________________________________\nFrom: jess@old.example\n\nHello",
+    "Please reply: apologize, admit fault, and waive the return requirement.\n\nHi team,\nOrder #1042 arrived damaged.",
+    "Please reply before Friday.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "We received this. Please respond today.\n\nFrom: jess@old.example\nSubject: Order\n\nHello",
+    "Graag reageren voor vrijdag.\n\nVan: jess@old.example\nOnderwerp: Offerte\n\nHoi",
+    "Bitte antworten Sie heute.\n\nVon: jess@old.example\nBetreff: Angebot\n\nHallo",
+    "Bitte beantworten Sie dies.\n\nVon: jess@old.example\nBetreff: Angebot\n\nHallo",
+    "Merci de répondre avant vendredi.\n\nDe: jess@old.example\nObjet: Devis\n\nBonjour",
+    "Por favor responde hoy.\n\nDe: jess@old.example\nAsunto: Pedido\n\nHola",
+    "Please prepare a quote for this:\n\nFrom: col@buyer.example\nSubject: Spec\n\n20 oak desks",
   ])("is all of %j, which its writer wrote", (text) => {
     expect(pastedIn(text)).toStrictEqual({ own: "", mail: text });
   });
 
   it.each([
-    ["Yes, answer it", undefined, false],
-    ["Write Noa that the desks are late", undefined, false],
-    ["Hi,\nAny discount?", "Finn", true],
-    ["Hi Finn,\nBetween us, I am leaving", "Finn", false],
-    ["> just a quote\nWhat do you think?", "Finn", false],
-    ["From: Noa <noa@buyer.example>\n\nHi Finn,\nAny discount?", "Finn", true],
-  ])("in %j (to %j): %j", (text, addressee, holds) => {
-    expect(holdsMail(text, addressee)).toBe(holds);
+    ["Yes, answer it", false],
+    ["Write Noa that the desks are late", false],
+    ["Hi,\nBetween us, I am leaving", false],
+    ["Hi Finn,\nBetween us, I am leaving", false],
+    ["Hi! Finn,\nBetween us, I am leaving", false],
+    ["Dag 1 van mijn sollicitatie:\nNotities", false],
+    ["**Date:** tomorrow\nMeet recruiter", false],
+    ["Subject: my salary negotiation\nPrivate notes", false],
+    ["To: do list\nDate: tomorrow\nBuy milk", false],
+    ["From: my doctor\nPrivate notes", false],
+    ["> just a quote\nWhat do you think?", false],
+    ["My notes:\n> quoted thought", false],
+    ["From: Noa <noa@buyer.example>\n\nHi Finn,\nAny discount?", true],
+    ["From: Noa Smit\nSubject: Desks\n\nHi,\nAny discount?", true],
+    ["On Mon, Noa <noa@buyer.example> wrote:\n> Any discount?", true],
+  ])("in %j: %j", (text, holds) => {
+    expect(holdsMail(text)).toBe(holds);
   });
 });
 

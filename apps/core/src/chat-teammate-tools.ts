@@ -347,8 +347,7 @@ const isLong = (text: string): boolean =>
 const mailIn = (
   typed: readonly Typed[],
   earlier: boolean,
-  checks: boolean,
-  soulName: string
+  checks: boolean
 ): (ReturnType<typeof pastedIn> & { questions: number[] }) | null => {
   const last = typed.at(-1);
   if (last === undefined) {
@@ -356,15 +355,15 @@ const mailIn = (
   }
   const { text, question } = last;
   // A second mail is no word of the person's about the first.
-  if (!earlier || holdsMail(text, soulName)) {
-    return holdsMail(text, soulName) ||
+  if (!earlier || holdsMail(text)) {
+    return holdsMail(text) ||
       (checks && (isLong(text) || addressIn(text) !== undefined))
       ? { ...pastedIn(text), questions: [question] }
       : null;
   }
   const before = typed.slice(0, -1);
   const found =
-    before.findLast((each) => holdsMail(each.text, soulName)) ??
+    before.findLast((each) => holdsMail(each.text)) ??
     (checks
       ? before.findLast(
           (each) => isLong(each.text) || addressIn(each.text) !== undefined
@@ -498,41 +497,60 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
         { env, scope },
         { earlier = false, fileIds = [], times = false }
       ) => {
-        const row = await live(
-          env,
-          scope.personId,
-          { teammateId },
-          "public",
-          true
-        );
-        const checks = reviewsTeammate(row, scope.personId);
-        if (!checks && (await mustConfirmForOthers(env, scope))) {
-          throw new Error(
-            "This chat read outside or private content, so it can't send a request to another person's desk. Ask the person to paste the mail in a new chat."
-          );
-        }
-        const typed = await chatSession(env, scope).typed(scope.personId);
-        const found = mailIn(typed, earlier, checks, row.name);
-        if (found === null || !hasWords(found.mail)) {
-          throw new Error(
-            "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it."
-          );
-        }
-        if (!(await cameWith(env, scope, fileIds, found.questions))) {
-          throw new Error(
-            checks
-              ? "A file came with neither the mail nor the person's last message. Leave it out, or ask them to paste the mail again with the file."
-              : "A file didn't come with the mail. Leave it out, or ask them to paste the mail again with the file."
-          );
-        }
-        return await asPerson(env, scope, {
+        type Outcome =
+          | { ok: true; written: Written }
+          | { ok: false; reason: string; message: string };
+        const result = await asPerson<Outcome>(env, scope, {
           method: "teammate.write",
           target: { type: "teammate", id: teammateId },
-          detail: (written: Written) => ({
+          detail: (answer) => ({
             files: fileIds.length,
-            existing: written.existing,
+            ...(answer.ok ? { existing: answer.written.existing } : {}),
           }),
+          ended: (answer) =>
+            answer.ok
+              ? undefined
+              : { outcome: "refused", reason: answer.reason },
           read: async (person) => {
+            const row = await live(
+              env,
+              person.userId,
+              { teammateId },
+              "public",
+              true
+            );
+            const checks = reviewsTeammate(row, person.userId);
+            const othersRead =
+              row.owner_id !== person.userId ||
+              (row.backup_id !== null && row.backup_id !== person.userId);
+            if (othersRead && (await mustConfirmForOthers(env, scope))) {
+              return {
+                ok: false,
+                reason: "teammate.tainted",
+                message:
+                  "This chat read outside or private content, so it can't send a request to a desk another person reads. Ask the person to paste the mail in a new chat.",
+              };
+            }
+            const typed = await chatSession(env, scope).typed(person.userId);
+            const found = mailIn(typed, earlier, checks);
+            if (found === null || !hasWords(found.mail)) {
+              return {
+                ok: false,
+                reason: "teammate.no_mail",
+                message: checks
+                  ? "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it."
+                  : "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it with its From and Subject lines.",
+              };
+            }
+            if (!(await cameWith(env, scope, fileIds, found.questions))) {
+              return {
+                ok: false,
+                reason: "teammate.foreign_file",
+                message: checks
+                  ? "A file came with neither the mail nor the person's last message. Leave it out, or ask them to paste the mail again with the file."
+                  : "A file didn't come with the mail. Leave it out, or ask them to paste the mail again with the file.",
+              };
+            }
             const parsed = asked.safeParse({
               subject: subjectFrom(found.mail),
               task: found.mail,
@@ -562,9 +580,16 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
               undefined,
               { own, files: await filesOf(env, scope, fileIds) }
             );
-            return { draftId, subject, to, existing };
+            return {
+              ok: true,
+              written: { draftId, subject, to, existing },
+            };
           },
         });
+        if (!result.ok) {
+          throw new Error(result.message);
+        }
+        return result.written;
       },
     }),
   ],

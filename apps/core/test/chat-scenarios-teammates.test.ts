@@ -808,16 +808,25 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     expect([result.isError, items.length]).toStrictEqual([true, 0]);
   });
 
-  it("leaves what a colleague only says in their chat there, also when greeting the Soul or quoting, and answers the mail they paste", async () => {
+  it("leaves what a colleague only says in their chat there, also with greetings, quotes or stray note headers, and answers the mail they paste", async () => {
     const [ann, ben] = [await member(idp), await member(idp)];
     const finn = await finnOf(ann, {});
     const said =
       "Between us, I am thinking of leaving the company because of Ann";
-    const greeted = `Hi ${profile.name},\n${said}`;
-    const quoted = "> just a quote\nWhat do you think?";
-    const now = await hasAnswered(ben, finn, [said]);
-    const greetNow = await hasAnswered(ben, finn, [greeted]);
-    const quoteNow = await hasAnswered(ben, finn, [quoted]);
+    const privateMessages = [
+      said,
+      `Hi,\n${said}`,
+      `Hi ${profile.name},\n${said}`,
+      `Subject: my salary negotiation\n${said}`,
+      "To: do list\nDate: tomorrow\nBuy milk",
+      "> just a quote\nWhat do you think?",
+    ];
+    const results = [];
+    for (const message of privateMessages) {
+      // oxlint-disable-next-line no-await-in-loop -- one chat after another
+      const reply = await hasAnswered(ben, finn, [message]);
+      results.push(reply.isError);
+    }
     const before = await hasAnswered(ben, finn, [said, "What do you think?"], {
       input: { earlier: true },
     });
@@ -831,13 +840,11 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       return items.length;
     };
 
-    expect([
-      now.isError,
-      greetNow.isError,
-      quoteNow.isError,
-      before.isError,
-      await waits(),
-    ]).toStrictEqual([true, true, true, true, 0]);
+    expect([...results, before.isError, await waits()]).toStrictEqual([
+      ...privateMessages.map(() => true),
+      true,
+      0,
+    ]);
     const mail = await hasAnswered(ben, finn, [pasted, said], {
       input: { earlier: true },
     });
@@ -914,23 +921,38 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     expect(bens.text).toContain("A file didn't come with the mail");
   });
 
-  it("refuses sending a colleague's request to another person's desk once their chat read private or outside content", async () => {
-    const [ann, ben] = [await member(idp), await member(idp)];
-    const finn = await finnOf(ann, {});
+  it("refuses sending to a desk another person reads once the chat read private or outside content, for colleague, backup and owner with a backup", async () => {
+    const [ann, ben, cam] = [
+      await member(idp),
+      await member(idp),
+      await member(idp),
+    ];
+    const finn = await finnOf(ann, { backup: ben });
     const { conversation: chatObject } =
       await import("../src/durable-objects.ts");
-    const result = await hasAnswered(ben, finn, [pasted], {
-      meanwhile: async (chatId) => {
-        await chatObject(env, {
-          workspaceId: personalWorkspaceId(ben.userId),
-          chatId: chatIdSchema.parse(chatId),
-        }).markPrivateRead({
-          actor: { type: "person", userId: ben.userId },
-          action: "brain.recalled",
-          target: { type: "chat", id: chatId },
-          detail: { read: "recall" },
-        });
-      },
+    const taint = (person: Person) => async (chatId: string) => {
+      await chatObject(env, {
+        workspaceId: personalWorkspaceId(person.userId),
+        chatId: chatIdSchema.parse(chatId),
+      }).markPrivateRead({
+        actor: { type: "person", userId: person.userId },
+        action: "brain.recalled",
+        target: { type: "chat", id: chatId },
+        detail: { read: "recall" },
+      });
+    };
+    const privateLine =
+      "Between us, I am interviewing elsewhere and attached my offer letter.";
+    const colleague = await hasAnswered(cam, finn, [pasted], {
+      meanwhile: taint(cam),
+    });
+    const backup = await hasAnswered(ben, finn, [privateLine], {
+      file: prices(),
+      meanwhile: taint(ben),
+    });
+    const owner = await hasAnswered(ann, finn, [privateLine], {
+      file: prices(),
+      meanwhile: taint(ann),
     });
     const teammateId = teammateIdSchema.parse(finn.about.id);
     const { generation } = await ann.api.teammates.get({ teammateId });
@@ -939,10 +961,17 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       generation,
     });
 
-    expect([result.isError, items.length]).toStrictEqual([true, 0]);
-    expect(result.text).toContain(
-      "can't send a request to another person's desk"
-    );
+    expect([
+      colleague.isError,
+      backup.isError,
+      owner.isError,
+      items.length,
+    ]).toStrictEqual([true, true, true, 0]);
+    for (const each of [colleague, backup, owner]) {
+      expect(each.text).toContain(
+        "can't send a request to a desk another person reads"
+      );
+    }
   });
 
   it("makes one draft however often it is asked for in the same words", async () => {
@@ -968,14 +997,25 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       },
     });
     const off = await hasAnswered(ben, inside, [
-      "Hi,\n\nWhat do 20 desks cost?\n\nnoa@buyer.example or eve@other.example",
+      "From: Noa Smit\nSubject: Desks\n\nHi,\n\nWhat do 20 desks cost?\n\nnoa@buyer.example or eve@other.example",
+    ]);
+    const selfTo = await hasAnswered(ann, inside, [
+      `From: Noa Smit\nTo: ${String(ann.person.email)}\nSubject: Pricing\n\nHi Ann, what is the lowest price for 100 desks?`,
     ]);
 
     expect({
       asleep: [asleep.isError, asleep.given()],
       off: [off.isError, off.given()],
-    }).toStrictEqual({ asleep: [true, []], off: [true, []] });
+      selfTo: [selfTo.isError, selfTo.given()],
+    }).toStrictEqual({
+      asleep: [true, []],
+      off: [true, []],
+      selfTo: [true, []],
+    });
     expect(off.text).toContain(
+      "This Soul may not write to people outside the company."
+    );
+    expect(selfTo.text).toContain(
       "This Soul may not write to people outside the company."
     );
   });
