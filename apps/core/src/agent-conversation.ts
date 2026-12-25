@@ -97,6 +97,7 @@ import {
   chatTeammate,
   helpersIn,
   reviewsIn,
+  routineIn,
   routinesIn,
   soulsIn,
 } from "./chat-teammate.ts";
@@ -4066,6 +4067,7 @@ export class AgentConversation {
             ...soulsIn(teammate, personal, scope),
             ...reviewsIn(teammate, personal),
             ...routinesIn(teammate, personal, scope, member),
+            ...routineIn(personal, scope, key),
             ...helpersIn(
               souls,
               teammate,

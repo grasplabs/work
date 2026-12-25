@@ -89,7 +89,7 @@ import type {
   TurnContext,
 } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
-import { routinesApi } from "./chat-routines.ts";
+import { answerBeforeApi, routinesApi } from "./chat-routines.ts";
 import { teammateApi, teammateWriteApi } from "./chat-teammate-tools.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
@@ -1487,12 +1487,18 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
  * drafts, the one that has it answer a mail, for everyone, where they are
  * there and alone with it, as for a routine, and the person's routines.
  */
-const soulApis = ({ asked, reviews, routines }: TurnContext): AgentApi[] => [
+const soulApis = ({
+  asked,
+  reviews,
+  routines,
+  routine,
+}: TurnContext): AgentApi[] => [
   ...(reviews === undefined ? [] : [teammateApi(reviews)]),
   ...(routines === undefined || routines === "theirs" || asked === true
     ? []
     : [teammateWriteApi(routines, reviews !== undefined)]),
   ...(routines === undefined ? [] : [routinesApi(routines)]),
+  ...(routine === true ? [answerBeforeApi] : []),
 ];
 
 /** Whether `agent` offers `showSteps` and holds a turn to open steps. */

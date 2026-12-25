@@ -257,7 +257,7 @@ const NoneYet = ({ name }: { name: string }) => (
 const Jobs = ({
   teammate,
   canAdd,
-  routines: { list, known, failed, action, add, change, dialog },
+  routines: { list, known, failed, action, add, look: open, dialog },
 }: {
   teammate: OpenTeammate;
   /** Whether a new routine can be added for this Soul right now. */
@@ -286,14 +286,14 @@ const Jobs = ({
                 {next === undefined ? null : ` · ${nextText(next, now, i18n)}`}
               </span>
               <button
-                aria-label={t`Change ${name}`}
+                aria-label={t`Open ${name}`}
                 onClick={() => {
-                  change(routine);
+                  open(routine);
                 }}
                 type="button"
                 {...stylex.props(wordsButton)}
               >
-                <Trans>Change</Trans>
+                <Trans>Open</Trans>
               </button>
             </span>
           ),

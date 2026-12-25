@@ -126,7 +126,7 @@ const costing = (total: number) => ({
 });
 
 /** Whether all of `reads` may be read in the chat of `scope` too. */
-const readableIn = async (
+export const readableIn = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
   reads: readonly string[]

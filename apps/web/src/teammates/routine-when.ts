@@ -62,6 +62,32 @@ const DAY_MS = 86_400_000;
 const dayStart = (at: Date): number =>
   new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
 
+/** When a routine asks next, `next`, as a line of its own: the day, by its everyday name if it has one, and the time. */
+export const nextDayText = (
+  next: Date,
+  now: Date,
+  { locale }: Pick<I18n, "locale">
+): string => {
+  const days = Math.round((dayStart(next) - dayStart(now)) / DAY_MS);
+  const day =
+    days > 1
+      ? new Intl.DateTimeFormat(locale, {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+        }).format(next)
+      : new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(
+          days,
+          "day"
+        );
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(next);
+  return `${day.charAt(0).toLocaleUpperCase(locale)}${day.slice(1)}, ${time}`;
+};
+
 /** The day a routine asks next, `next`, as someone at `now` says it: its time is said already. */
 export const nextText = (next: Date, now: Date, i18n: I18n): string => {
   const days = Math.round((dayStart(next) - dayStart(now)) / DAY_MS);

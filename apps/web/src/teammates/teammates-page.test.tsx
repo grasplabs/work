@@ -7,7 +7,11 @@ import type {
 } from "@grasp-os/shared/connect";
 import { internalErrors } from "@grasp-os/shared/errors";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
-import { blueprintIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
+import {
+  blueprintIdSchema,
+  chatIdSchema,
+  connectionIdSchema,
+} from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Routine } from "@grasp-os/shared/routines";
 import type { ChatSkill } from "@grasp-os/shared/skills";
@@ -658,22 +662,11 @@ const give = async (text: string): Promise<void> => {
   });
 };
 
-/** The bar over the person's chat with Finn. */
-const FinnsBar = () => (
-  <SoulBar
-    soul={finn}
-    sourceNames={new Map()}
-    sources={[]}
-    summary={undefined}
-  />
-);
-
 /** What was said as a Soul was made, as its chat's page gets it. */
 const SaidThere = () => {
   const { chatId } = useParams({ strict: false });
   return useSaidBefore(chatId)?.map(({ words }) => <p key={words}>{words}</p>);
 };
-
 /** Teammates at `search`, over `core`, with what `waits` on the person if core says. */
 const open = async (
   { teammates }: Pick<ReturnType<typeof fakeCore>, "teammates">,
@@ -685,6 +678,8 @@ const open = async (
       catalog: () => Promise<OfferedCatalog>;
     };
     skills?: { forChat: () => Promise<ChatSkill[]> };
+    soul?: typeof finn;
+    chatBarOnChat?: boolean;
   }
 ) => {
   const core = tabOn({
@@ -712,19 +707,31 @@ const open = async (
     path: "/teammates",
     getParentRoute: () => shell,
   } as never) as AnyRoute;
+  const ChatBar = () => (
+    <SoulBar
+      soul={extra?.soul ?? finn}
+      sourceNames={new Map()}
+      sources={[]}
+      summary={undefined}
+    />
+  );
   const chat = createRoute({
     getParentRoute: () => shell,
     path: "/teammates/chat",
-    component: FinnsBar,
+    component: ChatBar,
   });
   const chats = createRoute({
     getParentRoute: () => shell,
     path: "/chats/$chatId",
-    component: SaidThere,
+    component: extra?.chatBarOnChat === true ? ChatBar : SaidThere,
   });
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([page, chat, chats])]),
-    history: createMemoryHistory({ initialEntries: [`/teammates${search}`] }),
+    history: createMemoryHistory({
+      initialEntries: [
+        search.startsWith("/chats/") ? search : `/teammates${search}`,
+      ],
+    }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -2069,6 +2076,9 @@ describe("teammates", () => {
     });
 
     await press("Morning inbox Weekdays at 08:00 · Line Islands Time");
+    expect(pageText()).toContain("Sum up my mail.");
+    expect(pageText()).not.toContain("Next time");
+    await press("Edit");
     await writeIn(inputOf("Time"), "17:30");
     await press("Save");
     await until(() => {
@@ -2131,6 +2141,66 @@ describe("teammates", () => {
       expect(pageText()).toContain("Finn’s piece 1");
     });
     expect(pageText()).not.toMatch(/Ada’s piece|Finn’s piece 2|Liv’s/u);
+  });
+
+  it("has beside a chat with a Soul all its page has under Details, and nothing where it works on nothing", async () => {
+    const core = fakeCore();
+    core.teammates.threads = async () => await Promise.resolve(listOf([]));
+    await open(core, "/chat");
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Who checks");
+    });
+    for (const part of ["Routines", "How it works", "Name and look"]) {
+      expect(pageText()).toContain(part);
+    }
+    expect(pageText()).not.toContain("Working on");
+  });
+
+  it("closes a routine view when opening its last answer in the same chat", async () => {
+    const core = fakeCore();
+    core.routines.push({
+      id: "routine-1",
+      teammateId: finn.teammateId,
+      name: "Morning inbox",
+      task: "Sum up my mail.",
+      days: "weekdays",
+      time: "08:00",
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      on: true,
+      lastChatId: chatIdSchema.parse("chat-1"),
+    });
+    await open(core, "/chats/chat-1", undefined, { chatBarOnChat: true });
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Morning inbox");
+    });
+    await press("Morning inbox Weekdays at 08:00");
+    await until(() => {
+      expect(pageText()).toContain("Open the last answer");
+    });
+    await act(async () => {
+      const link = [...document.querySelectorAll("a")].find(
+        (each) => each.textContent === "Open the last answer"
+      );
+      link?.click();
+      await Promise.resolve();
+    });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("hides New routine in a paused Soul's chat panel when it has no routines", async () => {
+    const pausedCore = fakeCore();
+    pausedCore.teammates.threads = async () =>
+      await Promise.resolve(listOf([]));
+    await open(pausedCore, "/chat", undefined, {
+      soul: { ...finn, state: "paused" },
+    });
+    await press("Finn");
+    await until(() => {
+      expect(pageText()).toContain("Who checks");
+    });
+    expect(pageText()).not.toContain("New routine");
   });
 
   it("offers its backup no details of a Soul that has none for them", async () => {
@@ -2817,6 +2887,7 @@ describe("teammates", () => {
     expect(made).toMatchObject([
       { name: "Mila", role: "Answer Writer", starter: "answers" },
       {
+        fromAnswers: "picked",
         key: made[0]?.key,
         outsideMail: "review",
         playbook:
@@ -2847,7 +2918,7 @@ describe("teammates", () => {
     await go("");
     await go("?view=new");
     await until(() => {
-      expect(pageText()).toContain("Mila, are you ready?");
+      expect(pageText()).toContain("One moment");
     });
     expect(pageText()).not.toContain("That didn’t work");
     await act(async () => {
@@ -2877,10 +2948,7 @@ describe("teammates", () => {
       );
     });
     await say(asksName, "Mila");
-    await say(
-      "Mila, that’s a good name. What should Mila do for you?",
-      "Answer my mail"
-    );
+    await say("Mila it is. What should Mila do for you?", "Answer my mail");
     await say(asksWay, "Short and warm");
     await say("One last thing. When should Mila ask you first?", "About money");
     await until(() => {
@@ -2890,18 +2958,40 @@ describe("teammates", () => {
     expect(names().filter((name) => name === "Mila")).toHaveLength(1);
   });
 
+  it("asks for another name where one can't be said to a customer, or is none, and goes on with the next", async () => {
+    wantStillness();
+    await open(fakeCore(), "?view=new");
+    await say(asksName, "Bitch");
+    await until(() => {
+      expect(pageText()).toContain("it has to introduce itself to people");
+    });
+    await say(asksName, "b1tch");
+    await until(() => {
+      expect(pageText()).toContain("I’ll wait for one");
+    });
+    await say(asksName, "asdf");
+    await until(() => {
+      expect(pageText()).toContain("across the office");
+    });
+    expect(pageText()).not.toContain("What should");
+    await say(asksName, "Joke");
+    await until(() => {
+      expect(pageText()).toContain("Joke it is. What should Joke do for you?");
+    });
+  });
+
   it("goes on in the Soul's own chat, with what was written there until then", async () => {
     vi.useFakeTimers();
     wantStillness();
     const core = fakeCore();
-    core.teammates.create = async ({ name }) =>
-      await Promise.resolve({ ...profile, name });
+    const made: Input<"create">[] = [];
+    core.teammates.create = async (input) => {
+      made.push(input);
+      return await Promise.resolve({ ...profile, name: input.name });
+    };
     const { address, kept } = await open(core, "?view=new");
     await say(asksName, "Mila");
-    await say(
-      "Mila, that’s a good name. What should Mila do for you?",
-      "Answer my mail"
-    );
+    await say("Mila it is. What should Mila do for you?", "Answer my mail");
     await say(asksWay, "Short and warm");
     await say("One last thing. When should Mila ask you first?", "About money");
     await until(() => {
@@ -2925,6 +3015,9 @@ describe("teammates", () => {
     expect(
       localStorage.getItem(draftKeyOf(person.userId, chatId, "chat"))
     ).toContain("Good morning");
+    expect(made).toMatchObject([
+      { fromAnswers: "typed", role: "Answer my mail" },
+    ]);
   });
 
   it("takes any answer as core can keep it, keeps one half written, and begins anew where core won't have it", async () => {
@@ -2939,7 +3032,7 @@ describe("teammates", () => {
     const { go } = await open(core, "?view=new");
     await say(asksName, "Mila\u2028van\nDijk");
     const asksWhat =
-      "Mila van Dijk, that’s a good name. What should Mila van Dijk do for you?";
+      "Mila van Dijk it is. What should Mila van Dijk do for you?";
     // The 120th letter of what it does is a pair.
     await say(asksWhat, `${"a".repeat(119)}😀😀`);
     await typeFor(asksWay, "Short and");
@@ -3010,7 +3103,7 @@ describe("teammates", () => {
     });
     await act(async () => {
       document
-        .querySelector<HTMLElement>('button[aria-label="Change Morning inbox"]')
+        .querySelector<HTMLElement>('button[aria-label="Open Morning inbox"]')
         ?.click();
       await Promise.resolve();
     });
