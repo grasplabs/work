@@ -1,5 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { TargetCall } from "@grasp-os/shared/rpc-target";
 import { drizzle } from "drizzle-orm/d1";
@@ -229,18 +229,46 @@ export const recordStaffView = async (
 };
 
 /**
+ * `value`, an argument as it came over RPC, with any file's bytes taken out
+ * into `files`: as JSON, 10 MB of them would hold the isolate up for a
+ * second. Never awaits: a promise would call a `then` the caller put in an
+ * argument, and take its answer for what was asked.
+ */
+const withoutBytes = (value: unknown, files: Uint8Array[]): unknown => {
+  if (value instanceof Uint8Array) {
+    files.push(value);
+    return { file: files.length };
+  }
+  if (Array.isArray(value)) {
+    return value.map((held) => withoutBytes(held, files));
+  }
+  return typeof value === "object" &&
+    value !== null &&
+    Object.getPrototypeOf(value) === Object.prototype
+    ? Object.fromEntries(
+        Object.entries(value).map(([key, held]) => [
+          key,
+          withoutBytes(held, files),
+        ])
+      )
+    : value;
+};
+
+/**
  * A hash of `args`, for telling one view from another without keeping
  * what they hold; a value JSON can't take (a stub) makes every call its
  * own.
  */
 const argsHash = async (args: readonly unknown[]): Promise<string> => {
+  const files: Uint8Array[] = [];
   let text: string;
   try {
-    text = JSON.stringify(args) ?? "";
+    text = JSON.stringify(withoutBytes(args, files));
   } catch {
     return crypto.randomUUID();
   }
-  return await sha256Hex(text);
+  const hashes = await Promise.all(files.map(sha256HexOfBytes));
+  return await sha256Hex([text, ...hashes].join("\n"));
 };
 
 /**

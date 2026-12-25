@@ -144,7 +144,6 @@
     "./event-source-path": "./src/event-source-path.ts",
     "./event-sources": "./src/event-sources.ts",
     "./interview-check-in": "./src/interview-check-in.ts",
-    "./interview-hear": "./src/interview-hear.ts",
     "./interview-leave": "./src/interview-leave.ts",
     "./interviewers/stephen": "./src/interviewers/stephen.ts",
     "./interview-context": "./src/interview-context.ts",

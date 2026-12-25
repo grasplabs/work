@@ -1,7 +1,7 @@
-import { runClockTasks } from "@grasp-os/workerflow/clock";
 import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 
+import { runClockTasks } from "../../../packages/workerflow/test/clock-tasks.ts";
 import { report } from "../src/clock-start.ts";
 import { maintenanceTasks } from "../src/clock.ts";
 import { workflowTasks } from "../src/workflow-clock.ts";

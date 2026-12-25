@@ -37,6 +37,7 @@ import {
   stageNamed,
 } from "@grasp-os/shared/names";
 
+import { field } from "./jsonc.ts";
 import {
   planStoreSecrets,
   planStoreWrites,
@@ -65,12 +66,6 @@ const bindings = stageSecretBindings(
   configs.map((file) => readFileSync(path.join(root, file), "utf-8")),
   stage
 );
-
-/** `value[key]` when value is an object, else undefined. */
-const field = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null
-    ? Reflect.get(value, key)
-    : undefined;
 
 const api = (
   process.env.CLOUDFLARE_API_URL ?? "https://api.cloudflare.com/client/v4"

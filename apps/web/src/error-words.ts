@@ -623,10 +623,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "transcription.expired": msg`Voice input stopped after its time limit. Start it again to continue.`,
   "transcription.unavailable": msg`Voice input isn't set up for your company yet. Type your answers.`,
   "transcription.failed": msg`Voice input stopped. Try again, or type your answer.`,
-  "hear.limited": msg`Voice input is used up for today. Type your answer; voice is back tomorrow.`,
-  "hear.busy": msg`Listening is busy right now. Type your answer, or try again in a moment.`,
-  "hear.unavailable": msg`Voice input isn't set up for your company yet. Type your answer.`,
-  "hear.failed": msg`That couldn't be written down. Say it once more, or type it.`,
   "request.timeout": msg`This took too long to reach Grasp. Check your internet connection and try again.`,
   "internal.unexpected": msg`Something went wrong. Try again, and contact Grasp support if it keeps happening.`,
 };

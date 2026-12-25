@@ -84,9 +84,9 @@ import {
 } from "@grasp-os/shared/release-id";
 import { z } from "zod";
 
-import { stampReleaseId } from "./assign-lib.ts";
 import { REQUESTS_AT_ONCE, releasesBucketFromEnv } from "./bucket-lib.ts";
 import type { ReleasesBucket } from "./bucket-lib.ts";
+import { stableStringify } from "./hash-lib.ts";
 import { verifyRelease } from "./manifest-lib.ts";
 
 const HTTP_NOT_FOUND = 404;
@@ -536,7 +536,11 @@ const publishWithNextId = async (
   for (let attempt = 1; attempt <= MAX_ID_ATTEMPTS; attempt += 1) {
     const id = nextReleaseId(taken, now);
     taken.add(id);
-    const stamped = stampReleaseId(manifestBytes, id);
+    // The manifest as release `id`'s, written as the build writes it: only
+    // its id changes, from the local one it was built under (`dev-<time>`).
+    const stamped = Buffer.from(
+      stableStringify({ ...manifest, releaseId: id })
+    );
     const published = manifestKey(id);
     // The marker first, so the commit's manifest is only ever at the id
     // its marker names.
@@ -551,7 +555,7 @@ const publishWithNextId = async (
     markerTag = named.etag;
     // GitHub's proof for these bytes, before the manifest that claims the
     // id: a lost claim leaves it vouching for a manifest nobody publishes.
-    const manifestSha256 = sha256Hex(stamped.manifestBytes);
+    const manifestSha256 = sha256Hex(stamped);
     // oxlint-disable-next-line no-await-in-loop -- one id at a time, until one is ours
     const proof = await requestProof(manifestSha256);
     // oxlint-disable-next-line no-await-in-loop -- one id at a time, until one is ours
@@ -561,12 +565,8 @@ const publishWithNextId = async (
     // answer, or a build of the same commit, whose bytes may differ.
     const claimed =
       // oxlint-disable-next-line no-await-in-loop -- one id at a time, until one is ours
-      (await putIfAbsent(
-        bucket,
-        published,
-        stamped.manifestBytes,
-        "application/json"
-      )) === undefined ||
+      (await putIfAbsent(bucket, published, stamped, "application/json")) ===
+        undefined ||
       // oxlint-disable-next-line no-await-in-loop -- only when the id was taken
       (await isThisCommits(bucket, id));
     if (claimed) {
