@@ -2,6 +2,7 @@ import { webAddressesIn } from "@grasp-os/runtime/connector";
 import { webUrlMaxLength } from "@grasp-os/shared/capability";
 import { hostOf } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
+import { isIpLiteral } from "@grasp-os/shared/private-hosts";
 
 import type { AgentScope } from "./agent-scope.ts";
 import { conversation } from "./durable-objects.ts";
@@ -22,7 +23,7 @@ import { conversation } from "./durable-objects.ts";
 // around it. Holding more only asks more.
 
 /** Characters a word may have around an address it holds, as in `(see https://a.test/x).` */
-const aroundAddress = /^[([{<"'`]+|[)\]}>"'`.,;:!?]+$/gu;
+const aroundAddress = /^[([{<"'`“”„‘’«»]+|[)\]}>"'`“”„‘’«».,;:!?]+$/gu;
 
 /** Where an address starts in a word: a scheme a fetch follows, or `www.`. */
 const webAddressStart = /(?:https?|wss?|ftp):|www\./iu;
@@ -99,24 +100,22 @@ const bareOf = (word: string): string => {
 
 /**
  * The first `most` pages on the web whose address `said` holds, a person's
- * own words in a chat: each as they wrote it, by its key (`addressKey`).
- * One for each word, however it is made up, and none for "o.a.",
- * "offer.pdf" or a mail address: its host has a domain on the Public Suffix
- * List.
+ * own words in a chat: each as they wrote it, by its key (`addressKey`),
+ * its host in small letters. One for each word, however it is made up, and
+ * none for "o.a.", "offer.pdf" or a mail address: its host has a domain on
+ * the Public Suffix List.
  */
 export const firstPagesIn = async (
   said: string,
   most: number
 ): Promise<Map<string, string>> => {
   const { recordedHostOf } = await import("@grasp-os/shared/website");
-  const isPage = (address: string): boolean => {
-    const url = URL.parse(`https://${address}`);
-    // Neither a user name nor a port: connect opens none with one.
-    return (
-      url?.href.startsWith(`https://${url.hostname}/`) === true &&
-      recordedHostOf(url.hostname) !== undefined
-    );
-  };
+  const isPage = (url: URL | null): url is URL =>
+    // Neither a user name, a port nor an IP address, which a price and a
+    // date read as ("1.250", "24.12.2026"): connect opens none with one.
+    url?.href.startsWith(`https://${url.hostname}/`) === true &&
+    !isIpLiteral(url.hostname) &&
+    recordedHostOf(url.hostname) !== undefined;
   const pages = new Map<string, string>();
   for (const [word] of unquoted(said).matchAll(addressRun)) {
     if (pages.size === most) {
@@ -124,9 +123,12 @@ export const firstPagesIn = async (
     }
     if (word.includes(".") && word.length <= webUrlMaxLength) {
       const start = Math.max(word.search(webAddressStart), 0);
-      const page = [word, word.slice(start)].map(bareOf).find(isPage);
-      if (page !== undefined && !pages.has(addressKey(page))) {
-        pages.set(addressKey(page), page);
+      const [named] = [word, word.slice(start)].map(bareOf).flatMap((page) => {
+        const url = URL.parse(`https://${page}`);
+        return isPage(url) ? [{ key: addressKey(url.href), page }] : [];
+      });
+      if (named !== undefined && !pages.has(named.key)) {
+        pages.set(named.key, named.page);
       }
     }
   }

@@ -7,12 +7,15 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { soulTint, tintOf } from "./chat-soul.ts";
-import type { Said } from "./chat-soul.ts";
 import { Speaker, speakerRoom } from "./speaker.tsx";
 
 // What was said while a Soul was made (teammates/creator.tsx): Stephen asks,
-// the person answers, and in the end the Soul speaks for itself. It stands over
-// the first question in the Soul's own chat, just as it stood there.
+// the person answers, and in the end the Soul speaks for itself, in a chat of its own.
+
+export interface Said {
+  by: "soul" | "stephen" | "you";
+  words: string;
+}
 
 const comes = stylex.keyframes({
   from: { opacity: 0, transform: "translateY(8px)" },
@@ -34,7 +37,7 @@ const styles = stylex.create({
     transitionDuration: duration.open,
   },
   // An answer, and what comes of it.
-  turn: { marginBlockStart: space["2"] },
+  turn: { marginBlockStart: { default: space["2"], ":first-child": 0 } },
   comes: {
     animationName: { default: comes, [media.reducedMotion]: "none" },
     animationDuration: duration.open,
@@ -132,24 +135,3 @@ export const speakerOf = (
   }
   return by === "soul" ? name : "Stephen";
 };
-
-export const MadeTalk = ({
-  said,
-  soul,
-}: {
-  said: readonly Said[];
-  soul: Look & { name: string };
-}) => (
-  <MadeRows>
-    {said.map(({ by, words }, nth) => (
-      <MadeBubble
-        by={by}
-        key={nth}
-        name={speakerOf(said, nth, soul.name)}
-        soul={soul}
-      >
-        {words}
-      </MadeBubble>
-    ))}
-  </MadeRows>
-);

@@ -209,24 +209,23 @@ const startsSentence = (text: string, at: number) => {
   );
 };
 
-const matchesAddress = (text: string, unseen: ReadonlySet<string>) => {
+/** Words of the checked text by how a read is compared with them (folded, in
+ * lower case), each as the checked text itself has it. */
+type OwnWords = ReadonlyMap<string, string>;
+
+const copiedFromAddress = (text: string, unseen: OwnWords): string[] =>
   // Both mailbox names and private company email domains can identify someone.
-  for (const match of text.matchAll(
-    /(?<local>[\p{L}\p{N}._+-]{1,64})@(?<domain>[\p{L}\p{N}-]+)(?:\.[\p{L}\p{N}-]+)+/gu
-  )) {
-    const local = match.groups?.local ?? "";
+  [
+    ...text.matchAll(
+      /(?<local>[\p{L}\p{N}._+-]{1,64})@(?<domain>[\p{L}\p{N}-]+)(?:\.[\p{L}\p{N}-]+)+/gu
+    ),
+  ].flatMap((match) => {
     const domain = (match.groups?.domain ?? "").toLowerCase();
-    if (
-      words(local).some(
-        (word) => word.length >= 4 && unseen.has(word.toLowerCase())
-      ) ||
-      (domain.length >= 4 && !consumerDomains.has(domain) && unseen.has(domain))
-    ) {
-      return true;
-    }
-  }
-  return false;
-};
+    return [
+      ...words(match.groups?.local ?? "").map((word) => word.toLowerCase()),
+      ...(consumerDomains.has(domain) ? [] : [domain]),
+    ].flatMap((word) => (word.length < 4 ? [] : (unseen.get(word) ?? [])));
+  });
 
 const isDistinctiveWord = (
   word: string,
@@ -262,32 +261,39 @@ const phraseWord = (word: string) =>
   !common.has(word) &&
   !stopWords.has(word) &&
   /\p{L}/u.test(word);
-const matchesValue = (
+const copiedFromValue = (
   value: string,
-  unseen: ReadonlySet<string>,
-  pairs: ReadonlySet<string>,
+  unseen: OwnWords,
+  pairs: OwnWords,
   wholeFieldIsName = false
-) => {
+): string[] => {
   const text = foldAccents(value);
-  if (matchesAddress(text, unseen)) {
-    return true;
-  }
   const allWords = [...wordMatches(text)];
   const singleWord = allWords.length === 1;
-  return allWords.some(
-    (match, index) =>
-      (pairs.size > 0 &&
-        index > 0 &&
-        pairs.has(`${allWords[index - 1]?.[0]} ${match[0]}`.toLowerCase())) ||
-      (unseen.has(match[0].toLowerCase()) &&
-        isDistinctiveWord(
-          match[0],
-          text,
-          match.index,
-          singleWord,
-          wholeFieldIsName
-        ))
-  );
+  const copied = copiedFromAddress(text, unseen);
+  for (const [index, match] of allWords.entries()) {
+    const pair =
+      pairs.size > 0 && index > 0
+        ? pairs.get(`${allWords[index - 1]?.[0]} ${match[0]}`.toLowerCase())
+        : undefined;
+    if (pair !== undefined) {
+      copied.push(pair);
+    }
+    const word = unseen.get(match[0].toLowerCase());
+    if (
+      word !== undefined &&
+      isDistinctiveWord(
+        match[0],
+        text,
+        match.index,
+        singleWord,
+        wholeFieldIsName
+      )
+    ) {
+      copied.push(word);
+    }
+  }
+  return copied;
 };
 
 /** Extract only the connection labels from a `<connected>` note, skipping
@@ -320,14 +326,14 @@ export const connectedLabelsOf = (note: string): string => {
 
 // Brain cards carry names and IDs separately from the evidence. A
 // passage names its source as producer:id. Only the ID is private.
-const matchesIdentity = (
+const copiedFromIdentity = (
   parent: object,
   key: string,
   value: unknown,
-  unseen: ReadonlySet<string>
-) => {
+  unseen: OwnWords
+): string[] => {
   if (typeof value !== "string") {
-    return false;
+    return [];
   }
   const source = key === "source" && value.includes(":");
   const reference =
@@ -339,60 +345,57 @@ const matchesIdentity = (
     key !== "id" &&
     key !== "identifier"
   ) {
-    return false;
+    return [];
   }
   const identity = source ? value.slice(value.indexOf(":") + 1) : value;
-  return words(foldAccents(identity)).some((word) => {
+  return words(foldAccents(identity)).flatMap((word) => {
     const lower = word.toLowerCase();
-    return (
-      unseen.has(lower) &&
-      (key !== "name" || (!stopWords.has(lower) && !common.has(lower)))
-    );
+    return key === "name" && (stopWords.has(lower) || common.has(lower))
+      ? []
+      : (unseen.get(lower) ?? []);
   });
 };
 
 // describeRun writes one JSON object per line, including inside the host's
 // recall and decided tags. Examine values only, even in nested results.
-const matchesLine = (
+const copiedFromLine = (
   raw: string,
-  unseen: ReadonlySet<string>,
-  pairs: ReadonlySet<string>,
+  unseen: OwnWords,
+  pairs: OwnWords,
   wholeFieldIsName = false
-) => {
+): string[] => {
   const line = raw.trimStart();
   if (!line.startsWith("{") && !line.startsWith("[")) {
-    return matchesValue(line, unseen, pairs, wholeFieldIsName);
+    return copiedFromValue(line, unseen, pairs, wholeFieldIsName);
   }
   const pending: unknown[] = [];
   try {
     pending.push(JSON.parse(line));
   } catch {
-    return matchesValue(line, unseen, pairs, wholeFieldIsName);
+    return copiedFromValue(line, unseen, pairs, wholeFieldIsName);
   }
+  const copied: string[][] = [];
   while (pending.length > 0) {
     const value = pending.pop();
-    if (
-      typeof value === "string" &&
-      matchesValue(value, unseen, pairs, wholeFieldIsName)
-    ) {
-      return true;
+    if (typeof value === "string") {
+      copied.push(copiedFromValue(value, unseen, pairs, wholeFieldIsName));
     }
     if (typeof value === "object" && value !== null) {
       for (const [key, child] of Object.entries(value)) {
-        if (matchesIdentity(value, key, child, unseen)) {
-          return true;
-        }
+        copied.push(copiedFromIdentity(value, key, child, unseen));
         pending.push(child);
       }
     }
   }
-  return false;
+  return copied.flat();
 };
 
 /** What tells whether `text` copies what was read, beyond the words `said`:
  * its names and, with `phrases`, two ordinary words together. `typed` holds
  * what the person actually typed (never a model-written routine brief):
- * opaque tokens and identifiers need `typed`. */
+ * opaque tokens and identifiers need `typed`. Asked of a read, it gives the
+ * words of `text` that stand there too, as `text` has them: none of the
+ * read's own. */
 export const copyGuard = (
   text: string,
   said: string,
@@ -405,7 +408,7 @@ export const copyGuard = (
   }
   const allowed = new Set(words(said).map((word) => word.toLowerCase()));
   const typedWords = new Set(words(typed).map((word) => word.toLowerCase()));
-  const unseen = new Set<string>();
+  const unseen = new Map<string, string>();
   const untyped = new Set<string>();
   for (const term of terms) {
     const lower = term.toLowerCase();
@@ -416,7 +419,7 @@ export const copyGuard = (
       untyped.add(foldAccents(lower));
     }
     if (!allowed.has(lower)) {
-      unseen.add(foldAccents(lower));
+      unseen.set(foldAccents(lower), term);
     }
   }
   for (const [id] of normalized.matchAll(identifier)) {
@@ -429,7 +432,7 @@ export const copyGuard = (
   if (unseen.size === 0) {
     return "allow";
   }
-  const pairs = new Set<string>();
+  const pairs = new Map<string, string>();
   const lower = terms.map((term) => foldAccents(term.toLowerCase()));
   for (const [index, term] of lower.entries()) {
     const next = lower[index + 1];
@@ -440,14 +443,14 @@ export const copyGuard = (
       phraseWord(next) &&
       (unseen.has(term) || unseen.has(next))
     ) {
-      pairs.add(`${term} ${next}`);
+      pairs.set(`${term} ${next}`, `${terms[index]} ${terms[index + 1]}`);
     }
   }
   return (read: string, options?: { wholeFieldIsName?: boolean }) =>
     read
       .split("\n")
-      .some((line) =>
-        matchesLine(line, unseen, pairs, options?.wholeFieldIsName)
+      .flatMap((line) =>
+        copiedFromLine(line, unseen, pairs, options?.wholeFieldIsName)
       );
 };
 
@@ -459,49 +462,107 @@ export const queryGuard = (query: string, said: string, typed = said) =>
     ? "refuse"
     : copyGuard(query, said, { typed, phrases: true });
 
-export type QueryMatcher = (
+/** Looks at one text the chat read. True ends the reading. */
+export type ReadLook = (
   text: string,
-  options?: { wholeFieldIsName?: boolean }
+  options?: {
+    wholeFieldIsName?: boolean;
+    /** The model may be shown this text no more. */
+    gone?: boolean;
+  }
 ) => boolean;
 
 /**
- * Guards every query in a parallel batch before trimming, deduplicating
- * case-insensitively and dispatching. Refuses the whole batch if any query
- * would be refused, and merges unseen-term matchers into a single scan pass.
+ * Guards each query of a parallel batch by itself, in one pass over what the
+ * chat read (`look`, needed only when `reads`). `passed` then has those that
+ * may go out, trimmed and each once whatever its case; `refused` has, for
+ * each other one, its own words that the model can still see in what it
+ * read. None for one with an address, a key, an identifier or a copied word
+ * with a digit in it, nor for words that stand only in what the model is
+ * shown no more.
  */
 export const batchQueryGuard = (
   queries: readonly string[],
   said: string,
   typed = said
-): "refuse" | { queries: string[]; matches: "allow" | QueryMatcher } => {
-  if (queries.length === 0 || queries.length > webQueriesMax) {
-    return "refuse";
-  }
-  const matchers: QueryMatcher[] = [];
-  const normalized: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of queries) {
-    const checked = queryGuard(raw, said, typed);
-    if (checked === "refuse") {
-      return "refuse";
+) => {
+  const guarded = queries.map((query) => {
+    const copies =
+      queries.length > webQueriesMax
+        ? "refuse"
+        : queryGuard(query, said, typed);
+    return {
+      query: query.trim(),
+      copies,
+      refused: copies === "refuse",
+      words: new Set<string>(),
+    };
+  });
+  const look: ReadLook = (text, options) => {
+    for (const each of guarded) {
+      const copied =
+        typeof each.copies === "function" ? each.copies(text, options) : [];
+      each.refused ||= copied.length > 0;
+      for (const word of options?.gone === true ? [] : copied) {
+        each.words.add(word);
+      }
     }
-    if (checked !== "allow") {
-      matchers.push(checked);
-    }
-    const query = raw.trim();
-    const key = query.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      normalized.push(query);
-    }
-  }
-  return {
-    queries: normalized,
-    matches:
-      matchers.length === 0
-        ? "allow"
-        : (text, options) => matchers.some((match) => match(text, options)),
+    return false;
   };
+  return {
+    reads: guarded.some(({ copies }) => typeof copies === "function"),
+    look,
+    passed: () => {
+      // One that was refused goes out in no other case either.
+      const seen = new Set(
+        guarded.flatMap(({ query, refused }) =>
+          refused ? [query.toLowerCase()] : []
+        )
+      );
+      return guarded.flatMap(({ query }) => {
+        const key = query.toLowerCase();
+        if (seen.has(key)) {
+          return [];
+        }
+        seen.add(key);
+        return [query];
+      });
+    },
+    refused: () =>
+      guarded.flatMap(({ refused, words: own }) => {
+        if (!refused) {
+          return [];
+        }
+        const named = [...own];
+        return [named.some((word) => /\p{N}/u.test(word)) ? [] : named];
+      }),
+  };
+};
+
+const publicOnly =
+  "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain.";
+
+/**
+ * What the model hears of the queries that were refused, by the words each
+ * gave (`batchQueryGuard`): its own, never that or where they were read. It
+ * is told to go around no refusal, so it has to hear that this is allowed.
+ */
+export const queryRefusal = (
+  refused: readonly (readonly string[])[]
+): string => {
+  const named = [...new Set(refused.flat())].map((word) =>
+    JSON.stringify(word)
+  );
+  return [
+    ...(named.length === 0
+      ? []
+      : [
+          `Refused for words the person didn't type in their latest message: ${named.join(", ")}. Searching again in general words, without them or another spelling of them, is allowed. If you can't do without them, tell the person, who can type them.`,
+        ]),
+    ...(named.length === 0 || refused.some((own) => own.length === 0)
+      ? [publicOnly]
+      : []),
+  ].join(" ");
 };
 
 const webSourceIdPattern = /^w(?<index>[1-9]\d*)$/u;

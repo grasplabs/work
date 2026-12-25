@@ -2,7 +2,7 @@ import type { ChatSummary } from "@grasp-os/shared/chat";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { stephen } from "@grasp-os/souls/design";
 import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
-import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Navigate, useNavigate, useRouteContext } from "@tanstack/react-router";
@@ -72,10 +72,6 @@ const styles = stylex.create({
   },
   // The room at its top leaves its first row clear of the fade.
   thread: {
-    [threadTop.room]: {
-      default: space["16"],
-      [chatPage.wide]: size.appShellBar,
-    },
     [messageScrollerVars.fadeTop]: {
       default: underButtons.fade,
       [chatPage.wide]: fadeTop,
@@ -184,6 +180,10 @@ const OwnBar = ({
   );
 };
 
+/** Where its first row starts: under its bar, or under the pill of whom it is with. */
+const topFor = (withSoul: boolean, stephens: boolean) =>
+  withSoul || stephens ? readingStyles.underPill : readingStyles.underBar;
+
 /** Chat `chatId`'s page; `title` as core named it when the page loaded. */
 export const ChatPage = ({
   chatId,
@@ -280,7 +280,11 @@ export const ChatPage = ({
       )}
       <section
         aria-label={name}
-        {...stylex.props(chatColumn.canvas, styles.thread)}
+        {...stylex.props(
+          chatColumn.canvas,
+          topFor(soul !== undefined, stephens),
+          styles.thread
+        )}
       >
         {ours ? (
           <>
