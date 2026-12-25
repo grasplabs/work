@@ -10,7 +10,7 @@ import type {
 import { and, eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { permissions } from "./db/core/schema.ts";
 import { entryKey, hiddenEntries } from "./hidden-connectors.ts";
 import { memberNamesOf } from "./member-names.ts";
@@ -155,7 +155,7 @@ export const adminIntegrationsOf = async (
     ]),
   ].filter((id) => !byId.has(id));
   const apps = new Map<string, App>(
-    [...listed, ...(await connectionOwnersOf(env, gone))].map(
+    [...listed, ...(await connectionAccessOf(env, gone))].map(
       ({ id, source, provider }) => [id, { source, provider }]
     )
   );

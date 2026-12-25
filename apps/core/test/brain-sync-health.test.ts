@@ -796,7 +796,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
 
       await drainAuditOutboxes(
         connectWith({
-          connectionOwners: async () => {
+          connectionAccess: async () => {
             await Promise.resolve();
             throw new Error("Connect didn't answer");
           },
@@ -845,7 +845,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
         admin: await toldOfAmong(admin, all),
         owner: await toldOfAmong(owner, all),
       };
-      const owners = await env.CONNECT.connectionOwners([shared, personal]);
+      const owners = await env.CONNECT.connectionAccess([shared, personal]);
 
       await admin.api.connections.disconnect(shared);
       await owner.api.connections.disconnect(personal);
@@ -854,7 +854,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
       // and writes after them.
       await noticeSources(
         connectWith({
-          connectionOwners: async () => await Promise.resolve(owners),
+          connectionAccess: async () => await Promise.resolve(owners),
         }),
         [brainStop(shared, "place"), brainStop(personal, "place")]
       );
