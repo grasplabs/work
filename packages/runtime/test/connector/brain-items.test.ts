@@ -22,6 +22,7 @@ import {
   syncPageLimits,
   syncPollResultSchemaOf,
   sync,
+  toBase64,
   tool,
   v,
 } from "../../src/connector/connector.ts";
@@ -32,6 +33,7 @@ import type {
   ConnectorEvent,
   OwnReader,
 } from "../../src/connector/connector.ts";
+import { maxReadBytes } from "../../src/connector/content.ts";
 import { connectorManifestSchema } from "../../src/connector/manifest.ts";
 import { mcpRequest, throughEgress } from "./mcp-request.ts";
 
@@ -879,6 +881,18 @@ describe("a Brain item's content", () => {
         { id: "c", content: null },
       ],
     });
+  });
+
+  it("answers a file as large as a connector reads", async () => {
+    const content = {
+      type: "file",
+      contentType: "application/pdf",
+      base64: toBase64(new Uint8Array(maxReadBytes)),
+    };
+    const { result } = await contentOf(answering([{ id: "a", content }]), [
+      "a",
+    ]);
+    expect(result?.contents).toStrictEqual([{ id: "a", content }]);
   });
 
   it("keeps a page's content bytes: the first alone past them answered with none, at the version or moved as said, the rest past them left out", async () => {

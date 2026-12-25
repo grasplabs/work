@@ -491,6 +491,17 @@ export class InterviewLab extends DurableObject<Settings> {
     return record;
   }
 
+  /** Makes `change`, and logs it with it, only once it is made. */
+  #logged(staff: string, action: string, change: () => LabResult): LabResult {
+    return this.#db.transaction(() => {
+      const result = change();
+      if (result.type === "done") {
+        this.#log(staff, action, null);
+      }
+      return result;
+    });
+  }
+
   #log(staff: string, action: string, interview: string | null) {
     const now = Date.now();
     if (action === "audio" && interview !== null) {
@@ -1080,7 +1091,7 @@ export class InterviewLab extends DurableObject<Settings> {
         })
   ): LabResult {
     const now = Date.now();
-    return this.#db.transaction((): LabResult => {
+    return this.#logged(staff, command.action, () => {
       if (command.action === "addVersion") {
         if (
           !this.#versions.add(command.version, staff, now, command.provider)
@@ -1101,7 +1112,6 @@ export class InterviewLab extends DurableObject<Settings> {
         }
         this.#catalog.retireVersion(command.label, staff, now);
       }
-      this.#log(staff, command.action, null);
       return { type: "done" };
     });
   }
@@ -1118,21 +1128,21 @@ export class InterviewLab extends DurableObject<Settings> {
         return await this.#research(staff);
       }
       case "settings": {
-        const result = this.#catalog.saveSettings(
-          command.settings,
-          command.expected,
-          this.#versions.current(),
-          staff,
-          Date.now()
+        return this.#logged(staff, command.action, () =>
+          this.#catalog.saveSettings(
+            command.settings,
+            command.expected,
+            this.#versions.current(),
+            staff,
+            Date.now()
+          )
         );
-        this.#log(staff, command.action, null);
-        return result;
       }
       case "savePersona":
       case "archivePersona": {
-        const result = this.#catalog.manage(command, Date.now());
-        this.#log(staff, command.action, null);
-        return result;
+        return this.#logged(staff, command.action, () =>
+          this.#catalog.manage(command, Date.now())
+        );
       }
       case "listAgents":
       case "inspectAgent": {
@@ -1194,9 +1204,9 @@ export class InterviewLab extends DurableObject<Settings> {
     if (!record) {
       return unavailable;
     }
-    this.#log(staff, action, id);
     switch (command.action) {
       case "read": {
+        this.#log(staff, action, id);
         const access = this.#db
           .select({
             at: accessLog.accessedAt,
@@ -1239,6 +1249,7 @@ export class InterviewLab extends DurableObject<Settings> {
         break;
       }
       case "delete": {
+        this.#log(staff, action, id);
         this.#erase(id);
         return { type: "done" };
       }
@@ -1262,8 +1273,13 @@ export class InterviewLab extends DurableObject<Settings> {
         break;
       }
       case "review": {
+        if (record.revoked) {
+          return {
+            type: "error",
+            message: "This link was revoked, so no AI review can run.",
+          };
+        }
         if (
-          record.revoked ||
           record.state.progress?.person !== "completed" ||
           record.reviewAt !== null ||
           this.#reviewing === id
@@ -1284,17 +1300,16 @@ export class InterviewLab extends DurableObject<Settings> {
         return command satisfies never;
       }
     }
+    this.#log(staff, action, id);
     this.#write(record);
     return { type: "done" };
   }
 
   /**
-   * Claims the interview for `who`'s browser. Its cookie lasts as long as
-   * the interview may be kept (`cookieUntil`), so agreeing late in the
-   * invitation's 30 days never locks the participant out. The session
-   * shows the retention deadline even before agreement. Once staff revoked the link,
-   * the browser that holds it sees only that, to take the interview back
-   * (`afterRevocation`); no other browser may claim it.
+   * Claims the interview for `who`'s browser. The session shows the
+   * retention deadline even before agreement. Once staff revoked the
+   * link, the browser that holds it sees only that, to take the interview
+   * back (`afterRevocation`); no other browser may claim it.
    */
   claim(who: Participant, invitation: string | null) {
     const record = this.#read(who.id);
@@ -1303,12 +1318,9 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     if (record.revoked) {
       return {
-        session: {
-          locale: record.invite.locale,
-          revoked: true as const,
-          ...legacyAudioOption(record),
-        },
-        cookieUntil: retainUntil(record),
+        locale: record.invite.locale,
+        revoked: true as const,
+        ...legacyAudioOption(record),
       };
     }
     if (record.session !== who.session) {
@@ -1319,7 +1331,7 @@ export class InterviewLab extends DurableObject<Settings> {
       record.invitation = null;
       this.#write(record);
     }
-    return { session: this.#session(record), cookieUntil: retainUntil(record) };
+    return this.#session(record);
   }
 
   #session(record: StudyInterview) {

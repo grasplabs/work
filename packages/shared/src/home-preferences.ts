@@ -16,6 +16,7 @@ import type { ConnectionId } from "./ids.ts";
 import { oneLineText } from "./one-line-text.ts";
 import { runFileLimits } from "./run-file-limits.ts";
 import { syncResponses } from "./sync-limits.ts";
+import type { Card, Public, Reason } from "./teammates.ts";
 
 // What a person chose for their Home: the topics to show them and to leave
 // out, and the connections Home may read for them. Their own, kept only in
@@ -512,6 +513,13 @@ const homeOfferedActionSchema = homeFollowUpActionSchema.extend({
 });
 export type HomeOfferedAction = z.output<typeof homeOfferedActionSchema>;
 
+/** A Soul that writes replies on Home, with its face. */
+export type HomeSoul = Pick<Public, "teammateId" | "name" | "hue" | "shape">;
+
+/** The Soul that wrote a reply, and what its desk warns of beside one: words to look at first, and why. */
+export type HomeWriter = HomeSoul &
+  Pick<Card, "notes"> & { reasons: Extract<Reason, "conflict" | "lookup">[] };
+
 /**
  * What was prepared for a card (core's home-drafts.ts): what the person may
  * send with one press, and to whom. A model's words, so nothing of it is
@@ -555,6 +563,8 @@ export const homePreparedSchema = z.strictObject({
   sender: z.string().min(3).max(254).nullable(),
   /** What the company knows that it was written with, by title, or a fact's own words. */
   sources: z.array(z.string().min(1).max(homeBriefLimits.maxSourceTitle)),
+  /** The person's own Soul that wrote it; none for Home's own. What it learns, it learns on its page. */
+  writer: z.custom<HomeWriter>().optional(),
 });
 export type HomePrepared = z.output<typeof homePreparedSchema>;
 

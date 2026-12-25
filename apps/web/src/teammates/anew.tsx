@@ -7,7 +7,6 @@ import * as stylex from "@stylexjs/stylex";
 import { usePagePanelShown } from "../frame/page-panel.tsx";
 import type { Before } from "./begun.ts";
 import { Composer } from "./composer.tsx";
-import type { Thread } from "./draft-words.ts";
 import { look } from "./look-styles.ts";
 
 const styles = stylex.create({
@@ -18,16 +17,12 @@ const styles = stylex.create({
 export const Anew = ({
   before,
   teammate,
-  threads,
   onCancel,
-  onOpen,
   onSent,
 }: {
   before: Before;
   teammate: OpenTeammate;
-  threads: readonly Thread[];
   onCancel: () => void;
-  onOpen: (draftId: string) => void;
   onSent: () => void;
 }) => {
   const { show } = usePagePanelShown();
@@ -38,10 +33,8 @@ export const Anew = ({
         onCalendars={() => {
           show(true);
         }}
-        onOpen={onOpen}
         onSent={onSent}
         teammate={teammate}
-        threads={threads}
       />
       <span>
         <Button onClick={onCancel} size="sm" variant="ghost">

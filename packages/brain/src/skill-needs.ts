@@ -1,3 +1,4 @@
+import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { z } from "zod";
 
 import { skillFrontmatterOf } from "./skills.ts";
@@ -63,6 +64,39 @@ export const skillNeedsOf = (text: string): SkillNeeds | null => {
     return null;
   }
   return skillNeedsFrom(frontmatter.requires);
+};
+
+// How a skill has today's answer looked up for a reply, in its frontmatter:
+//
+//   lookup:
+//     workflow: 13b89293-8d68-4d35-9b0a-20f9877264f3
+//     version: 3
+//
+// The workflow at the version its admin approved, never a newer one. Like a
+// need, it grants nothing (core's teammate-lookup.ts).
+
+const lookupSchema = z
+  .strictObject({
+    workflow: workflowResourceIdSchema,
+    version: z.int().positive(),
+  })
+  .optional();
+
+/** The workflow a skill looks things up with, at one version. */
+export type SkillLookup = NonNullable<z.infer<typeof lookupSchema>>;
+
+/**
+ * What the skill `text` looks things up with: undefined when it looks
+ * nothing up, null when it isn't a skill or its declaration isn't the
+ * format's (above).
+ */
+export const skillLookupOf = (text: string): SkillLookup | null | undefined => {
+  const frontmatter = skillFrontmatterOf(text);
+  if (frontmatter === null) {
+    return null;
+  }
+  const parsed = lookupSchema.safeParse(frontmatter.lookup);
+  return parsed.success ? parsed.data : null;
 };
 
 /** Whether `needs` declares anything at all. */
