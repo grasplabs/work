@@ -12,11 +12,19 @@ const subjectMax = 80;
 
 /** A mail program's own line for the subject, in the languages Grasp speaks. */
 const subjectLine =
-  /^[^\S\n]*(?:subject|betreff|onderwerp|asunto|objet)[^\S\n]*:[^\S\n]*(?<about>\S.*)$/imu;
+  /^[^\S\n]*[*_]{0,2}(?:subject|betreff|onderwerp|asunto|objet)[*_]{0,2}[^\S\n]*:[*_]{0,2}[^\S\n]*(?<about>\S.*)$/imu;
 
 /** A line of a mail's head, as mail programs print it over a message. */
-const headLine =
-  /^\s*[*_]{0,2}(?:from|van|von|de|sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha|to|aan|an|para|à|b?cc|cc[io]|subject|betreff|onderwerp|asunto|objet)\s*:[*_]{0,2}\s*\S/iu;
+const headField =
+  "(?:from|van|von|de|sent|verzonden(?: op)?|gesendet(?: am)?|enviado(?: el)?|envoy[ée](?: le)?|date|datum|fecha|to|aan|an|para|à|b?cc|cc[io]|reply-to|antwoord aan|antwort an|r[eé]pondre [àa]|responder a|subject|betreff|onderwerp|asunto|objet)";
+const headLine = new RegExp(
+  `^\\s*[*_]{0,2}${headField}[*_]{0,2}\\s*:[*_]{0,2}\\s*\\S`,
+  "iu"
+);
+const headLabelOnly = new RegExp(
+  `^\\s*[*_]{0,2}${headField}[*_]{0,2}\\s*:[*_]{0,2}\\s*$`,
+  "iu"
+);
 
 /** When a mail was sent, on a line of its head: a whole date and a time and nothing else counted before them, as "Sent: 20 chairs by 24 December 2026, 10:00" is a customer's own. Within the line, or a text of empty lines takes seconds. */
 export const sentLine =
@@ -25,12 +33,9 @@ export const sentLine =
 /** A line that only divides: what stands under it is an older message. */
 const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
 
-/** Whom a message is from, on a line of a head. */
-const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
-
 /** Whom a message went to, in a head or as Gmail shows an open one ("to me, bob@other.example"): not who wrote it. */
 const recipientPrefix =
-  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])(?<sep>\s*:|\s+)(?<rest>.*)$/iu;
+  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])[*_]{0,2}(?<sep>\s*:|\s+)(?<rest>.*)$/iu;
 const recipientAddress =
   /^(?:[^@\s]+@[^@\s]+|[^<>@:]+<[^<>@\s]+@[^<>@\s]+>|(?:me|mij|mich|mí|moi))$/u;
 const nameParticle = /^(?:van|de|den|der|von|la|el|du|des|da|dos|del|di)$/u;
@@ -63,6 +68,8 @@ const isRecipientEntry = (entry: string): boolean => {
     words.every((word) => capWord.test(word) || nameParticle.test(word))
   );
 };
+const namesOnly = (text: string): boolean =>
+  splitRecipients(text.trim()).every(isRecipientEntry);
 const isRecipientLine = (line: string): boolean => {
   const match = recipientPrefix.exec(line);
   if (match?.groups === undefined) {
@@ -71,9 +78,19 @@ const isRecipientLine = (line: string): boolean => {
   if ((match.groups.sep ?? "").includes(":")) {
     return true;
   }
-  const rest = (match.groups.rest ?? "").trim();
-  return rest.includes("@") && splitRecipients(rest).every(isRecipientEntry);
+  return line.includes("@") && namesOnly(match.groups.rest ?? "");
 };
+/** A line that explicitly introduces a forwarded message. */
+const forwardIntro =
+  /^\s*(?:begin (?:forwarded message|doorgestuurd bericht)|forwarded message|doorgestuurd bericht|weitergeleitete nachricht|mensaje reenviado|message transf[ée]r[ée]|original message|oorspronkelijk bericht)/iu;
+
+/** Whom a message is from, or who it was sent to, on a line of a head. */
+const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)[*_]{0,2}\s*:[*_]{0,2}/iu;
+const replyToLine =
+  /^\s*[*_]{0,2}(?:reply-to|antwoord aan|antwort an|r[eé]pondre [àa]|responder a)[*_]{0,2}\s*:[*_]{0,2}/iu;
+const recipientLine =
+  /^\s*[*_]{0,2}(?:to|aan|an|para|à|b?cc|cc[io])[*_]{0,2}\s*:[*_]{0,2}/iu;
+const ccLine = /^\s*[*_]{0,2}(?:b?cc|cc[io])[*_]{0,2}\s*:[*_]{0,2}/iu;
 
 /** Where a line ends for whoever reads it: also at the breaks other programs leave, such as Word's. */
 const lineBreak = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/u;
@@ -117,7 +134,7 @@ const introduces = (lines: readonly string[], at: number): boolean => {
 const wroteLine =
   /^(?=.*(?<!\p{L})(?:wrote|schreef|schrieb|escribió|a écrit)(?!\p{L}))[^<>]*<(?<address>[^<>@\s]+@[^<>@\s]+)>[^<>]*:/iu;
 
-/** A sender as Gmail shows an open message, copied with it: "Jo <jo@example.com>", and when, after it or under it. */
+/** A sender as Gmail shows an open message, copied with it: "Jo <jo@example.com>", and when, after it or under it, or whom it is to: "to me". */
 const shownLine = /^[^<>@:]+<(?<address>[^<>@\s]+@[^<>@\s]+)>(?<rest>[^<>]*)$/u;
 const clockTime = /(?<![\d.,])(?:[01]?\d|2[0-3]):[0-5]\d(?![\d.,])/u;
 const isShown = (lines: readonly string[], at: number): boolean => {
@@ -128,7 +145,14 @@ const isShown = (lines: readonly string[], at: number): boolean => {
       : shownLine.exec(line)?.groups?.rest?.trim();
   return (
     rest !== undefined &&
-    clockTime.test(rest === "" ? (lines[at + 1] ?? "") : rest)
+    (clockTime.test(rest === "" ? (lines[at + 1] ?? "") : rest) ||
+      lines
+        .slice(at + 1, at + 6)
+        .filter((each) => each.trim() !== "")
+        .slice(0, 2)
+        .some((under) =>
+          namesOnly(recipientPrefix.exec(under)?.groups?.rest ?? "")
+        ))
   );
 };
 
@@ -207,6 +231,31 @@ const quoteWordsMax = 15;
 
 /** Most words a colleague says over a mail: more is a message by itself. */
 const ownWordsMax = 25;
+
+/** A sender as a mail on a screen begins, "Noa <noa@buyer.example>", over a line that says "to me". */
+const shownSender = /^\s*[^<>@]{0,80}<[^<>\s]+@[^<>\s]+>(?:\s.*)?$/u;
+const isShownSenderLine = (line: string): boolean =>
+  !headLine.test(line) &&
+  !recipientLine.test(line) &&
+  !line.trimEnd().endsWith(":") &&
+  shownSender.test(line);
+const shownRecipient = /^\s*(?:to|aan|an|para|à)(?:\s*:|\s)\s*(?=\S)/iu;
+
+/** Whether `lines` before `at` are empty or a Gmail subject+label prelude (never a mail body). */
+const isGmailPrelude = (lines: readonly string[], at: number): boolean => {
+  const above = lines
+    .slice(0, at)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  if (above.length === 0) {
+    return true;
+  }
+  return (
+    above.length === 2 &&
+    gmailLabel.test(above[1] ?? "") &&
+    isGmailSubject(above[0] ?? "")
+  );
+};
 
 /** Whether an older message, or a mail pasted whole, begins at `lines[at]`. */
 const begins = (lines: readonly string[], at: number): boolean => {
@@ -370,10 +419,6 @@ const mailAt = (lines: readonly string[]): number =>
       introducesMail(lines, at)
   );
 
-/** Whether `text` clearly holds a mail. */
-export const holdsMail = (text: string): boolean =>
-  mailAt(linesOf(text)) !== -1;
-
 /** Whether something is asked above the mail in `text` but for an answer to it: "Answer this, and what is our stock?" */
 export const asksBeside = (text: string): boolean => {
   const lines = linesOf(text);
@@ -438,6 +483,592 @@ const senderIn = (mail: string): string | undefined => {
     ?.groups?.address;
   const found = addressesOf(inBrackets ?? line);
   return from.length <= 1 && found.length === 1 ? found[0] : undefined;
+};
+
+/** Somebody a head names: mail programs leave out the address, or the name. */
+interface Who {
+  name: string;
+  address: string | undefined;
+  /** Single-word screen recipient ("to Noa"): may match a full name's first word. */
+  short?: boolean;
+}
+
+/** Longer is no name: what stands here is a stranger's, and each of it is looked at more than once. */
+const nameMax = 200;
+
+const whoIn = (named: string, short = false): Who => ({
+  name: named
+    .slice(0, nameMax)
+    .replaceAll(/<.*>|\[.*\]|\S+@\S+|["'*_]/gu, "")
+    .replaceAll(/\s+/gu, " ")
+    .trim()
+    .toLowerCase(),
+  address: addressesOf(named)[0],
+  ...(short ? { short: true } : {}),
+});
+
+/** One person: by address where both have one, else by name, "to Anke" being Anke Smit on a screen. */
+const isSame = (one: Who, other: Who): boolean => {
+  if (one.address !== undefined && other.address !== undefined) {
+    return one.address === other.address;
+  }
+  if (one.name === "" || other.name === "") {
+    return false;
+  }
+  if (one.name === other.name) {
+    return true;
+  }
+  return (
+    (one.short === true && other.name.split(" ")[0] === one.name) ||
+    (other.short === true && one.name.split(" ")[0] === other.name)
+  );
+};
+
+const has = (known: readonly Who[], who: Who): boolean =>
+  known.some((each) => isSame(each, who));
+
+/** What a head says of its mail. `at` is the line it begins on. */
+interface Head {
+  at: number;
+  from: Who;
+  replyTo: Who | undefined;
+  to: Who[];
+  cc: Who[];
+  subject: string;
+  screen?: boolean;
+  quoted?: boolean;
+}
+
+const recipientsIn = (line: string, screen = false): Who[] => {
+  if (screen) {
+    return line
+      .split(/[,;]/u)
+      .map((part) => part.trim())
+      .filter((part) => part !== "")
+      .map((part) => whoIn(part, !part.includes("@") && !part.includes(" ")));
+  }
+  const bySemi = line.split(";");
+  let parts = bySemi;
+  if (bySemi.length === 1) {
+    parts =
+      addressesOf(line).length >= 2 || />,/u.test(line)
+        ? line.split(",")
+        : [line];
+  }
+  return parts
+    .map((part) => part.trim())
+    .filter((part) => part !== "")
+    .map((part) => whoIn(part));
+};
+
+/** No head has more lines. */
+const headLinesMax = 100;
+
+interface Filled {
+  line: string;
+  at: number;
+}
+
+/** The head on a screen that `filled` begins with. */
+const shownHeadIn = ([first, ...under]: readonly Filled[]):
+  | Head
+  | undefined => {
+  if (first === undefined || !isShownSenderLine(first.line)) {
+    return undefined;
+  }
+  const stop = under.findIndex(
+    ({ line }) => isShownSenderLine(line) || headLine.test(line)
+  );
+  const window = under.slice(0, stop === -1 ? 4 : Math.min(4, stop));
+  const to = window.find(({ line }) => shownRecipient.test(line));
+  if (to === undefined) {
+    return undefined;
+  }
+  const senderEnd = first.line.indexOf(">");
+  return {
+    at: first.at,
+    from: whoIn(first.line.slice(0, senderEnd + 1)),
+    replyTo: undefined,
+    to: recipientsIn(to.line.replace(shownRecipient, ""), true),
+    cc: [],
+    subject: "",
+    screen: true,
+  };
+};
+
+/** The lines of one head that `filled` begins with, joining label-only lines (`From:\nNoa <...>`) and folded continuations. */
+const headBlockIn = (
+  filled: readonly Filled[]
+): { lines: string[]; consumed: number } => {
+  const lines: string[] = [];
+  let sawFrom = false;
+  let each = 0;
+  while (each < filled.length) {
+    const line = filled[each]?.line ?? "";
+    if (fromLine.test(line) && sawFrom) {
+      break;
+    }
+    if (headLabelOnly.test(line)) {
+      sawFrom ||= fromLine.test(line);
+      const next = filled[each + 1]?.line;
+      if (
+        next !== undefined &&
+        !headLine.test(next) &&
+        !headLabelOnly.test(next) &&
+        !divider.test(next)
+      ) {
+        lines.push(`${line.trimEnd()} ${next.trim()}`);
+        each += 2;
+        continue;
+      }
+      lines.push(line);
+      each += 1;
+      continue;
+    }
+    if (headLine.test(line)) {
+      sawFrom ||= fromLine.test(line);
+      lines.push(line);
+      each += 1;
+      continue;
+    }
+    if (each > 0 && /^[ \t]+\S/u.test(line)) {
+      lines.push(line);
+      each += 1;
+      continue;
+    }
+    break;
+  }
+  return { lines, consumed: each };
+};
+
+const headOf = (block: readonly string[], at: number): Head | undefined => {
+  const from = block.find((line) => fromLine.test(line));
+  const subject =
+    subjectLine.exec(block.join("\n"))?.groups?.about?.trim() ?? "";
+  // "Van: Amsterdam", "Aan: Utrecht" is a customer's order for a courier.
+  if (
+    from === undefined ||
+    (subject === "" && addressesOf(from).length === 0)
+  ) {
+    return undefined;
+  }
+  const replyLine = block.find((line) => replyToLine.test(line));
+  const replyTo =
+    replyLine === undefined
+      ? undefined
+      : whoIn(replyLine.replace(replyToLine, ""));
+  const to: Who[] = [];
+  const cc: Who[] = [];
+  let section: "to" | "cc" | null = null;
+  for (const line of block) {
+    if (ccLine.test(line)) {
+      section = "cc";
+      cc.push(...recipientsIn(line.replace(ccLine, "")));
+    } else if (recipientLine.test(line)) {
+      section = "to";
+      to.push(...recipientsIn(line.replace(recipientLine, "")));
+    } else if (/^[ \t]+\S/u.test(line) && section !== null) {
+      const target = section === "cc" ? cc : to;
+      target.push(...recipientsIn(line));
+    } else {
+      section = null;
+    }
+  }
+  return {
+    at,
+    from: whoIn(from.replace(fromLine, "")),
+    replyTo:
+      replyTo !== undefined &&
+      (replyTo.address !== undefined || replyTo.name !== "")
+        ? replyTo
+        : undefined,
+    to,
+    cc,
+    subject,
+  };
+};
+
+/** Every mail head in `lines` that no quote mark stands before, including wrapped quote intros. */
+const headsIn = (lines: readonly string[]): Head[] => {
+  const filled = lines.flatMap((line, at) =>
+    line.trim() === "" ? [] : [{ line, at }]
+  );
+  const heads: Head[] = [];
+  let each = 0;
+  while (each < filled.length) {
+    const current = filled[each];
+    if (current === undefined) {
+      break;
+    }
+    const rest = filled.slice(each, each + headLinesMax);
+    const screen = shownHeadIn(rest);
+    if (screen !== undefined) {
+      heads.push(screen);
+      each += 1;
+      continue;
+    }
+    const { lines: block, consumed } = headBlockIn(rest);
+    const head = headOf(block, current.at);
+    if (head !== undefined) {
+      heads.push(head);
+      each += Math.max(consumed, 1);
+      continue;
+    }
+    if (introducesMail(lines, current.at)) {
+      const line = lines[current.at]?.trim() ?? "";
+      const next = lines[current.at + 1]?.trim() ?? "";
+      const wrapped = !line.endsWith(":");
+      const header = wrapped ? `${line} ${next}` : line;
+      heads.push({
+        at: current.at,
+        from: whoIn(header),
+        replyTo: undefined,
+        to: [],
+        cc: [],
+        subject: "",
+        quoted: true,
+      });
+      each += wrapped ? 2 : 1;
+      continue;
+    }
+    each += Math.max(consumed, 1);
+  }
+  return heads;
+};
+
+/** Whether `text` clearly holds a mail. */
+export const holdsMail = (text: string): boolean => {
+  const lines = linesOf(text);
+  return mailAt(lines) !== -1 || headsIn(lines).length > 0;
+};
+
+/** Whether the first mail has a head. On a screen its subject+label stands over that. */
+const startsWithHead = (
+  lines: readonly string[],
+  [first]: readonly Head[]
+): boolean =>
+  first !== undefined &&
+  first.quoted !== true &&
+  (first.screen === true
+    ? isGmailPrelude(lines, first.at)
+    : lines.slice(0, first.at).every((line) => line.trim() === ""));
+
+/** What a mail program puts before the subject of a mail it answers or sends on. */
+const subjectMarks =
+  /^(?:\s*(?:\[[^\]]*\]|(?:re|aw|antw|antwoord|betr|sv|fwd?|wg|tr|rv|doorst)(?:\[\d+\])?\s*:))+\s*/iu;
+const marksOf = (subject: string): string =>
+  subjectMarks.exec(subject)?.[0] ?? "";
+const cleanMarksOf = (subject: string): string =>
+  marksOf(subject).replaceAll(/\[[^\]]*\]/gu, "");
+const answers = /\b(?:re|aw|antw|antwoord|betr|sv)\b/iu;
+const sendsOn = /\b(?:fwd?|wg|tr|rv|doorst)\b/iu;
+
+// A help desk puts its number somewhere in a subject: "Re: Chair [#4411]".
+const aboutSubject = (subject: string): string =>
+  subject
+    .slice(marksOf(subject).length)
+    .replaceAll(/\[[^[\]]*\]/gu, "")
+    .trim()
+    .toLowerCase();
+
+/** Public webmail domains whose addresses are never inferred as a shared company domain. */
+const publicDomains = new Set([
+  "aol.com",
+  "fastmail.com",
+  "free.fr",
+  "gmail.com",
+  "gmx.de",
+  "gmx.net",
+  "googlemail.com",
+  "hey.com",
+  "hotmail.com",
+  "hotmail.nl",
+  "icloud.com",
+  "kpnmail.nl",
+  "laposte.net",
+  "live.com",
+  "live.nl",
+  "mac.com",
+  "mail.com",
+  "me.com",
+  "msn.com",
+  "orange.fr",
+  "outlook.com",
+  "proton.me",
+  "protonmail.com",
+  "telefonica.net",
+  "wanadoo.fr",
+  "web.de",
+  "xs4all.nl",
+  "yahoo.com",
+  "yandex.com",
+  "ziggo.nl",
+  "zoho.com",
+]);
+
+/** Local parts typically used by shared contact-form or automated senders. */
+const automatedSender =
+  /^(?:no-?reply|do-?not-?reply|forms?|contact|webform|submissions?|notifications?|mailer|info)@/iu;
+
+/** Whether a forward divider or intro line stands between `fromAt` and `toAt`. */
+const hasForwardMarker = (
+  lines: readonly string[],
+  fromAt: number,
+  toAt: number
+): boolean =>
+  lines
+    .slice(fromAt + 1, toAt)
+    .some((line) => divider.test(line) || forwardIntro.test(line));
+
+const participantsOf = ({ from, replyTo, to, cc }: Head): Who[] => [
+  from,
+  ...(replyTo ? [replyTo] : []),
+  ...to,
+  ...cc,
+];
+
+interface OwnReach {
+  isInternalAddress: (address: string | undefined) => boolean;
+  isOurs: (who: Who) => boolean;
+}
+
+const ownReachOf = (ours: readonly string[]): OwnReach => {
+  const own = new Set(ours.map((each) => each.toLowerCase()));
+  const ownDomains = new Set(
+    [...own]
+      .map((each) => each.split("@")[1] ?? "")
+      .filter((domain) => domain !== "" && !publicDomains.has(domain))
+  );
+  const isInternalAddress = (address: string | undefined): boolean =>
+    address !== undefined &&
+    (own.has(address) || ownDomains.has(address.split("@")[1] ?? ""));
+  const isOurs = ({ name, address }: Who): boolean =>
+    address === undefined
+      ? /^(?:me|mij|mich|mí|mi|moi)$/u.test(name)
+      : isInternalAddress(address);
+  return { isInternalAddress, isOurs };
+};
+
+const customersOf = (
+  head: Head,
+  isOurs: OwnReach["isOurs"],
+  isReply: boolean
+): Who[] => {
+  const externalCc = head.cc.filter(
+    (each) => each.address !== undefined && !isOurs(each)
+  );
+  if (head.replyTo !== undefined && !isOurs(head.replyTo)) {
+    return [head.replyTo, ...externalCc];
+  }
+  if (isOurs(head.from)) {
+    return [...head.to, ...head.cc].filter((each) => !isOurs(each));
+  }
+  return [head.from, ...(isReply ? externalCc : [])];
+};
+
+/** Whether unheaded body text above `first` looks like a separate customer's mail. */
+const hasOtherAbove = (
+  lines: readonly string[],
+  first: Head,
+  { isInternalAddress, isOurs }: OwnReach,
+  isThreadMark: boolean
+): boolean => {
+  const aboveLines = lines
+    .slice(0, first.at)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  const aboveExternal = addressesOf(aboveLines.join("\n")).filter(
+    (addr) => !isInternalAddress(addr)
+  );
+  const firstPeople = participantsOf(first);
+  if (
+    aboveExternal.some((addr) => !has(firstPeople, { name: "", address: addr }))
+  ) {
+    return true;
+  }
+  const looksLikeBody =
+    aboveLines.length >= 2 || greeting.test(aboveLines[0] ?? "");
+  return (
+    looksLikeBody &&
+    first.quoted !== true &&
+    !isOurs(first.from) &&
+    !isThreadMark
+  );
+};
+
+interface ThreadCheck {
+  lines: readonly string[];
+  first: Head;
+  isHeaded: boolean;
+  isReply: boolean;
+  isForward: boolean;
+  isOurs: OwnReach["isOurs"];
+}
+
+const isDuplicateFormScreen = (
+  first: Head,
+  prev: Head,
+  head: Head,
+  isOurs: OwnReach["isOurs"]
+): boolean =>
+  head.screen === true &&
+  prev.screen === true &&
+  first.subject === "" &&
+  head.subject === "" &&
+  isSame(prev.from, head.from) &&
+  head.from.address !== undefined &&
+  automatedSender.test(head.from.address) &&
+  head.to.every(isOurs);
+
+const isForwardedChild = (head: Head, ctx: ThreadCheck): boolean =>
+  ctx.isForward &&
+  !sendsOn.test(cleanMarksOf(head.subject)) &&
+  !ctx.isOurs(ctx.first.from) &&
+  hasForwardMarker(ctx.lines, ctx.first.at, head.at) &&
+  head.to.length > 0 &&
+  !head.to.some(ctx.isOurs) &&
+  !head.to.some((each) => has(ctx.first.to, each));
+
+const matchesThread = (
+  head: Head,
+  customers: readonly Who[],
+  { first, isHeaded, isOurs }: ThreadCheck
+): boolean => {
+  if (head.replyTo !== undefined && !has(customers, head.replyTo)) {
+    return false;
+  }
+  const participants = participantsOf(head);
+  if (isHeaded) {
+    return (
+      participants.some((each) => has(customers, each)) ||
+      (head.quoted === true && isOurs(head.from))
+    );
+  }
+  const all = participantsOf(first);
+  const fromMatches = has(all, head.from) || isOurs(head.from);
+  const toMatches =
+    head.to.length === 0 ||
+    head.to.some(
+      (each) => has(all, each) || has(customers, each) || isOurs(each)
+    );
+  return (
+    fromMatches &&
+    toMatches &&
+    (customers.length === 0 ||
+      participants.some((each) => has(customers, each)))
+  );
+};
+
+const isForeignQuoted = (
+  head: Head,
+  customers: readonly Who[],
+  { first, isReply, isForward, isOurs }: ThreadCheck
+): boolean =>
+  head.quoted === true &&
+  first.subject !== "" &&
+  !(isReply || isForward) &&
+  !isOurs(head.from) &&
+  !has(customers, head.from);
+
+const hasSubjectMismatch = (
+  head: Head,
+  { first, isReply, isForward }: ThreadCheck
+): boolean =>
+  first.subject !== "" &&
+  head.subject !== "" &&
+  (aboutSubject(head.subject) !== aboutSubject(first.subject) ||
+    !(isReply || isForward));
+
+const isSameThreadSubject = (head: Head, { first }: ThreadCheck): boolean =>
+  first.subject !== "" && head.subject !== "";
+
+const canAdoptQuoted = (
+  first: Head,
+  head: Head,
+  customers: readonly Who[],
+  isOurs: OwnReach["isOurs"]
+): boolean =>
+  first.quoted === true &&
+  customers.length === 0 &&
+  isOurs(first.from) &&
+  isSame(first.from, head.from);
+
+/**
+ * Whether `text` holds a mail that is no part of the talk its first one is
+ * in, such as another customer's pasted under it: what that says may never
+ * reach who the first is from. An older mail under a newer one says it is:
+ * about the same, and from or to the same customer. Where the heads don't
+ * say so it counts as another, for asking is better than telling. `ours` are
+ * the addresses of whoever pasted it. A mail without any head isn't seen.
+ */
+export const holdsOtherMail = (
+  text: string,
+  ours: readonly string[] = []
+): boolean => {
+  // A character nobody sees before "From:" would hide the second mail.
+  const lines = linesOf(pastedIn(text).mail);
+  const heads = headsIn(lines);
+  const [first, ...rest] = heads;
+  if (first === undefined) {
+    return false;
+  }
+  const reach = ownReachOf(ours);
+  const { isOurs } = reach;
+  const isHeaded = startsWithHead(lines, heads);
+  const cleanMarks = cleanMarksOf(first.subject);
+  const isReply = answers.test(cleanMarks);
+  const isForward = sendsOn.test(cleanMarks);
+  if (!isHeaded && hasOtherAbove(lines, first, reach, isReply || isForward)) {
+    return true;
+  }
+  let customers = customersOf(first, isOurs, isReply);
+  const internalForward =
+    isForward && isOurs(first.from) && customers.length === 0;
+  let adoptedForward = false;
+  const ctx: ThreadCheck = {
+    lines,
+    first,
+    isHeaded,
+    isReply,
+    isForward,
+    isOurs,
+  };
+  let prev = first;
+  for (const head of rest) {
+    if (hasSubjectMismatch(head, ctx)) {
+      return true;
+    }
+    if (canAdoptQuoted(first, head, customers, isOurs)) {
+      customers = customersOf(head, isOurs, false);
+      prev = head;
+      continue;
+    }
+    if (isSameThreadSubject(head, ctx)) {
+      if (
+        internalForward &&
+        !adoptedForward &&
+        !sendsOn.test(cleanMarksOf(head.subject))
+      ) {
+        customers = customersOf(head, isOurs, false);
+        adoptedForward = true;
+        prev = head;
+        continue;
+      }
+      if (isForwardedChild(head, ctx)) {
+        prev = head;
+        continue;
+      }
+    }
+    if (
+      isForeignQuoted(head, customers, ctx) ||
+      isDuplicateFormScreen(first, prev, head, isOurs) ||
+      !matchesThread(head, customers, ctx)
+    ) {
+      return true;
+    }
+    prev = head;
+  }
+  return false;
 };
 
 /** `lines` without `To:`/`Cc:`/`Bcc:` header lines and their folded continuations. */
