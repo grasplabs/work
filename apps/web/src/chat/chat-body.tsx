@@ -752,11 +752,14 @@ const useSoulAsking = (
 const Openers = ({
   soul,
   requests,
+  mail,
   chat: { ask, composer },
 }: {
   soul: Soul;
   /** What it knows best, from its own playbook; none where that names nothing. */
   requests: readonly string[];
+  /** Whether it can show its work on the person's own mail. */
+  mail: boolean | undefined;
   chat: GlobalChat;
 }) => {
   const { t, i18n } = useLingui();
@@ -774,7 +777,14 @@ const Openers = ({
   const offers =
     requests.length === 0
       ? usual
-      : requests.slice(0, 2).map((each) => askAbout(each, i18n.locale));
+      : [
+          ...(mail === true
+            ? [
+                t`Show me what you’d write to my last three mails that are for you`,
+              ]
+            : []),
+          ...requests.map((each) => askAbout(each, i18n.locale)),
+        ].slice(0, 2);
   const off = composer.busy || lacksModel(composer.model);
   return (
     <fieldset {...stylex.props(styles.openers)}>
@@ -803,7 +813,12 @@ const SoulOpening = ({ soul, chat }: { soul: Soul; chat: GlobalChat }) => {
     <>
       <Hello job={start.job} soul={soul} />
       {canBeAsked(soul) ? (
-        <Openers chat={chat} requests={start.requests} soul={soul} />
+        <Openers
+          chat={chat}
+          mail={start.mail}
+          requests={start.requests}
+          soul={soul}
+        />
       ) : null}
     </>
   );

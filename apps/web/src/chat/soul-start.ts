@@ -2,6 +2,7 @@ import { playbookRequests } from "@grasp-os/shared/playbook-parts";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { useLingui } from "@lingui/react/macro";
 
+import { productOf } from "../connections/products.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
 import { isLocale } from "../i18n.ts";
@@ -18,6 +19,8 @@ import { openingOf } from "../teammates/soul-does.ts";
 interface SoulStart {
   job: string | null;
   requests: readonly string[];
+  /** Whether its owner's mailbox is there to show its work on. */
+  mail?: boolean;
 }
 
 const unknown: SoulStart = { job: null, requests: [] };
@@ -45,19 +48,27 @@ export const soulStart = (
     read = {
       name: `soul-start ${teammateId}`,
       read: async (core) =>
-        await loadFromCore(core, async ({ teammates }) => {
+        await loadFromCore(core, async ({ connections, teammates }) => {
           const { generation, rights, role } = await teammates.get({
             teammateId,
           });
           if (!rights.includes("playbook")) {
             return { job: role, requests: [] };
           }
-          const { items } = await teammates.playbook({
-            teammateId,
-            generation,
-            limit: 1,
-          });
-          return startFrom(items[0]?.body ?? "", role);
+          const [{ items }, connected] = await Promise.all([
+            teammates.playbook({ teammateId, generation, limit: 1 }),
+            // Without it, the start is only left out.
+            connections.list().catch(() => []),
+          ]);
+          return {
+            ...startFrom(items[0]?.body ?? "", role),
+            mail: connected.some(
+              ({ provider, scope, status }) =>
+                scope === "personal" &&
+                status === "active" &&
+                productOf(provider, "email") !== undefined
+            ),
+          };
         }),
     };
     reads.set(teammateId, read);

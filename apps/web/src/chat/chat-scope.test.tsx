@@ -328,6 +328,9 @@ const ChatsPage = () => {
   );
 };
 
+/** The person's own mailbox, as core lists it. */
+const mailbox = { provider: "google", scope: "personal", status: "active" };
+
 /** How core answers, where a test says otherwise. */
 interface Answers {
   /** Asking for an App's own chats. */
@@ -340,6 +343,8 @@ interface Answers {
   teammate?: (input: { teammateId: string }) => Promise<unknown>;
   /** What its playbook says. */
   playbook?: () => Promise<string>;
+  /** The connections core lists. */
+  connected?: readonly unknown[] | undefined;
   /** What core's list has of a chat. */
   summary?: (chatId: string) => Promise<ChatSummary>;
   /** What waits on the person, as Home last read it. */
@@ -355,6 +360,7 @@ const opened = async (
     following,
     teammate,
     playbook = async () => await Promise.resolve("Be kind."),
+    connected = [],
     summary = async (id) => await Promise.resolve(summaryOf(id)),
     waits,
   }: Answers = {}
@@ -422,7 +428,7 @@ const opened = async (
       connections: {
         agent: async (id: string) =>
           await Promise.resolve({ id, name: "Scout" }),
-        list: async () => await Promise.resolve([]),
+        list: async () => await Promise.resolve(connected),
         catalog: async () => await Promise.resolve({ entries: [] }),
       },
     }),
@@ -1047,6 +1053,30 @@ describe("what Grasp's chat is about", () => {
       ],
     },
     {
+      who: "its owner's own mail first, where a mailbox of theirs is connected",
+      rights: ["playbook"],
+      connected: [mailbox],
+      playbook:
+        "I answer customer questions.\n## Use when an order is late\n## Use when something broke",
+      says: "Hi, I’m Ada. I answer customer questions.",
+      offers: [
+        "Show me what you’d write to my last three mails that are for you",
+        "Show me what you’d write when an order is late",
+      ],
+    },
+    {
+      who: "no word of mail where the mailbox isn't theirs or waits for a sign-in",
+      rights: ["playbook"],
+      connected: [
+        { ...mailbox, scope: "shared" },
+        { ...mailbox, status: "needs_reauth" },
+        { ...mailbox, provider: "hubspot" },
+      ],
+      playbook: "I answer customer questions.\n## Use when an order is late",
+      says: "Hi, I’m Ada. I answer customer questions.",
+      offers: ["Show me what you’d write when an order is late"],
+    },
+    {
       who: "its job behind a word of ours where it isn't said of itself",
       rights: ["playbook"],
       playbook: "Je houdt de facturen bij.\n## Use when een factuur te laat is",
@@ -1076,9 +1106,10 @@ describe("what Grasp's chat is about", () => {
     },
   ])(
     "opens a new chat with a Soul with $who",
-    async ({ rights, playbook, says, offers }) => {
+    async ({ rights, connected, playbook, says, offers }) => {
       let read = 0;
       const door = await opened("/door", {
+        connected,
         forSubject: async () => await Promise.resolve([]),
         following: async () => {
           await Promise.resolve();

@@ -675,9 +675,9 @@ const open = async (
     ...(waits === undefined
       ? {}
       : { waiting: { list: async () => await Promise.resolve(waits) } }),
-    ...(extra?.connections === undefined
-      ? {}
-      : { connections: extra.connections }),
+    connections: extra?.connections ?? {
+      list: async () => await Promise.resolve([]),
+    },
     ...(extra?.skills === undefined ? {} : { skills: extra.skills }),
     ...(extra?.chats === undefined ? {} : { chats: extra.chats }),
   });

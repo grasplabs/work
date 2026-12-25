@@ -24973,6 +24973,10 @@ msgstr "Show less"
 msgid "Show me"
 msgstr "Show me"
 
+#: src/chat/chat-body.tsx
+msgid "Show me what you’d write to my last three mails that are for you"
+msgstr "Show me what you’d write to my last three mails that are for you"
+
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
 #: src/brain/sources-page.tsx
