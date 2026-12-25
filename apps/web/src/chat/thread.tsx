@@ -6,6 +6,7 @@ import type {
   ChatMessage,
   ChatPartial,
   ChatQueued,
+  ChatReading,
   ShownMention,
   ChatToolCall,
   ChatToolEvent,
@@ -106,11 +107,14 @@ import { modelName } from "./composer.tsx";
 import { ConnectAiProvider, ToAiProviders } from "./connect-ai-provider.tsx";
 import { ConnectorProposalCard } from "./connector-proposal-card.tsx";
 import { CutOff } from "./cut-off.tsx";
+import { DocumentCard, documentsIn } from "./document-card.tsx";
 import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
+import { LongWords } from "./long-words.tsx";
 import { pendingCard } from "./make-card.tsx";
 import { useMarkdownCame } from "./markdown-came.ts";
 import { MentionText } from "./mention-pills.tsx";
 import { shownMentionsOf } from "./mentions.tsx";
+import { NoteCard } from "./note-card.tsx";
 import { ChatNote } from "./note.tsx";
 import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 import { QuestionRail } from "./question-rail.tsx";
@@ -120,21 +124,27 @@ import { quoteOf } from "./quote.ts";
 import { QuotedOver } from "./quoted.tsx";
 import { OwnReaction, ReactionPicker, useReaction } from "./reactions.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
-import { readingStyles } from "./reading.stylex.ts";
+import { readingStyles, speaking } from "./reading.stylex.ts";
 import { recoveredSteps } from "./recovered.ts";
+import { ReplyCard } from "./reply-card.tsx";
 import { RoutineLine } from "./routine-request.tsx";
 import { SavedMemoryLine } from "./saved-memory.tsx";
 import { SecretRequestCard } from "./secret-request-card.tsx";
 import { useSendFlight } from "./send-flight.ts";
 import { readingFileOf, signOf } from "./sign.ts";
 import type { WorkState } from "./sign.ts";
+import { SoulSays } from "./soul-asks.tsx";
+import type { SoulAsking } from "./soul-asks.tsx";
 import { pendingSoul, SoulCard, soulOf } from "./soul-card.tsx";
-import { SoulLine, SoulLineRoom } from "./soul-line.tsx";
+import { lookOf, SoulLine } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
+import { Speaker } from "./speaker.tsx";
 import { StarterTip } from "./starter-tip.tsx";
+import { soulAskedOf } from "./step-result.ts";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
+import { TaskSteps } from "./task-steps.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
@@ -145,7 +155,7 @@ import {
   webPagesOf,
   withAddresses,
 } from "./web-citations.ts";
-import type { CitedAnswer } from "./web-citations.ts";
+import type { CitedAnswer, FoundPages } from "./web-citations.ts";
 import { Citations, WebSources } from "./web-sources.tsx";
 import { Working } from "./working-words.tsx";
 import type { WorkingNow } from "./working-words.tsx";
@@ -171,6 +181,18 @@ type Asked = Extract<ChatMessage, { role: "user" }>;
 type Unanswered = Extract<ChatMessage, { role: "unanswered" }>;
 
 const styles = stylex.create({
+  // Where the thread is narrow, at its end: in the middle it stood on the
+  // buttons of a card, which begin at the start.
+  toEnd: {
+    justifySelf: {
+      default: "stretch",
+      "@container (width < 36rem)": "end",
+    },
+    marginInlineEnd: {
+      default: 0,
+      "@container (width < 36rem)": space["4"],
+    },
+  },
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
     // Its rows run up to the message box, whose edge alone ends them.
@@ -274,6 +296,11 @@ const styles = stylex.create({
   // In a chat with a Soul, a reaction stands half over its bubble, and a row
   // clips what sticks out of it: some of its room below goes above, and with
   // larger letters more, as the reaction grows with them.
+  // Beside the head of whoever says it.
+  said: {
+    marginInlineStart: speaking.room,
+    width: `calc(100% - ${speaking.room})`,
+  },
   talk: {
     marginBlockStart: `calc(1.5rem - ${space["4"]})`,
     marginBlockEnd: `calc(-1 * ${space["2"]})`,
@@ -389,9 +416,32 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       ? t`Searched the brain for ${query}`
       : t`Searching the brain for ${query}`;
   };
-  /** What a call of a teammate's own tools did, or one of a tool with no line. */
-  const deskLineOf = (tool: string, done: boolean): string => {
+  /** What a call of a tool for Souls or for many files did, or one of a tool with no line. */
+  const deskLineOf = ({ tool, input }: ChatToolCall, done: boolean): string => {
     switch (tool) {
+      case "readAlone": {
+        const { files } = input;
+        const count = Array.isArray(files) ? files.length : 0;
+        // Which files hasn't come yet, as the call is still written.
+        if (count === 0) {
+          return done
+            ? t`Read files, each by itself`
+            : t`Reading files, each by itself`;
+        }
+        return done
+          ? plural(count, {
+              one: "Read # file by itself",
+              other: "Read # files, each by itself",
+            })
+          : plural(count, {
+              one: "Reading # file by itself",
+              other: "Reading # files, each by itself",
+            });
+      }
+      case "askSoul": {
+        const soul = fieldOf(input, "soul");
+        return done ? t`Asked ${soul}` : t`Asking ${soul}`;
+      }
       case "teammateDesk": {
         return done ? t`Checked drafts` : t`Checking drafts`;
       }
@@ -400,6 +450,9 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       }
       case "listRoutines": {
         return done ? t`Checked routines` : t`Checking routines`;
+      }
+      case "answerBefore": {
+        return done ? t`Read the last answer` : t`Reading the last answer`;
       }
       case "proposeRoutine": {
         return done ? t`Proposed a routine` : t`Proposing a routine`;
@@ -411,13 +464,19 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
     }
   };
   /** What a call of a tool that names nothing of its own did. */
-  const plainLineOf = (tool: string, done: boolean): string => {
-    switch (tool) {
+  const plainLineOf = (call: ChatToolCall, done: boolean): string => {
+    switch (call.tool) {
+      case "teammateWrite": {
+        return done ? t`Wrote the reply` : t`Writing the reply`;
+      }
       case "editWorkflow": {
         return done ? t`Edited a workflow` : t`Editing a workflow`;
       }
       case "remember": {
         return done ? t`Saved to memory` : t`Saving to memory`;
+      }
+      case "proposeNote": {
+        return done ? t`Asked what to keep` : t`Asking what to keep`;
       }
       case "connectionsList": {
         return done ? t`Checked connected apps` : t`Checking connected apps`;
@@ -431,12 +490,16 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "skillsRead": {
         return done ? t`Read a skill` : t`Reading a skill`;
       }
+      case "openPage": {
+        return done ? t`Read a web page` : t`Reading a web page`;
+      }
       default: {
-        return deskLineOf(tool, done);
+        return deskLineOf(call, done);
       }
     }
   };
-  const lineOf = ({ tool, input }: ChatToolCall, done: boolean): string => {
+  const lineOf = (call: ChatToolCall, done: boolean): string => {
+    const { tool, input } = call;
     const name = fieldOf(input, "name");
     const path = fieldOf(input, "path");
     const text = fieldOf(input, "text");
@@ -485,7 +548,7 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
           : t`Checking ${app} in the catalog`;
       }
       default: {
-        return plainLineOf(tool, done);
+        return plainLineOf(call, done);
       }
     }
   };
@@ -522,6 +585,12 @@ const stepsOf = (reply: Stepped): StepOf[] =>
     ...(code === undefined ? [] : [{ kind: "code" as const, code }]),
   ]);
 
+/** `call` as it went out: of a web search, not what Grasp kept back of it. */
+const sentOf = (call: ChatToolCall, result: Result | undefined): ChatToolCall =>
+  result?.webQueries === undefined
+    ? call
+    : { ...call, input: { ...call.input, queries: result.webQueries } };
+
 /** What the steps of a turn need to know of where the turn is. */
 interface StepContext {
   results: ReadonlyMap<string, Result>;
@@ -535,6 +604,8 @@ interface StepContext {
   held: ReadonlyMap<string, HeldStatus>;
   /** The calls of the chat's code, oldest first, each under the code step that made it. */
   tools: readonly ChatToolEvent[];
+  /** How far the call that reads many files now is (`ChatUpdate.reading`). */
+  reading: ChatReading | undefined;
   /** Whether the agent is working on the chat now. */
   running: boolean;
 }
@@ -555,13 +626,17 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   skillsRead: "read",
   teammateDesk: "read",
   teammateDraft: "read",
+  teammateWrite: "write",
   listRoutines: "read",
+  answerBefore: "read",
   proposeRoutine: "write",
+  proposeNote: "write",
   proposeAddMcp: "connect",
   proposeConnectApp: "connect",
   searchFiles: "search",
   searchBrain: "search",
   webSearch: "search",
+  openPage: "read",
   searchDocs: "search",
 };
 
@@ -677,6 +752,17 @@ const useAnswerSteps = (): ((
   const { t } = useLingui();
   const summary = useToolSummary();
   const callStep = useCallStep();
+  /** What a call says as it runs: how far it is, where it tells. */
+  const goingOf = (
+    call: ChatToolCall,
+    reading: ChatReading | undefined
+  ): string => {
+    if (reading?.callId !== call.callId) {
+      return summary(call, false);
+    }
+    const { read, of: count } = reading;
+    return t`${read} of ${count} files read`;
+  };
   /** The line over the answer names a search by its first question; its step, by all of them. */
   const searching = (input: Record<string, unknown>): string => {
     const [query] = queriesOf(input);
@@ -702,6 +788,8 @@ const useAnswerSteps = (): ((
           const finished =
             stepFinished(status) || status === "failed" || status === "waiting";
           if (step.kind === "tool") {
+            const call = sentOf(step.call, result);
+            const going = goingOf(call, context.reading);
             return {
               id: callId,
               ...((step.call.tool === "connectionsSearch" ||
@@ -710,8 +798,8 @@ const useAnswerSteps = (): ((
                 ? { connection: step.call.input.connection }
                 : {}),
               kind: toolKinds[step.call.tool] ?? "tool",
-              label: summary(step.call, finished),
-              active: summary(step.call, false),
+              label: finished ? summary(call, true) : going,
+              active: going,
               ...(step.call.tool === "webSearch"
                 ? { now: searching(step.call.input) }
                 : {}),
@@ -720,6 +808,7 @@ const useAnswerSteps = (): ((
               result: step.call.tool.startsWith("connections")
                 ? undefined
                 : result?.text,
+              asked: soulAskedOf(step.call.tool, result),
               calls: [],
             };
           }
@@ -842,6 +931,8 @@ interface AnswerTurn {
    * its own: it is where the thread goes, as a question's row is.
    */
   again?: true;
+  /** It has a reply further up written again: that one's card stands here now, and nowhere else. */
+  rewrites?: true;
   /**
    * What waits for the person (`ChatThread`'s `forYou`), when this answer
    * is the thread's last: in the answer, a block of it like its words, at
@@ -1112,12 +1203,28 @@ const rowsOf = (
   // its first reply, so no result joins the answer before it.
   let answering: AnswerTurn | undefined;
   const keys = new Set<string>();
+  // A reply changed since stands under the answer that changed it, once.
+  const replied = new Map(
+    messages.flatMap((message) =>
+      message.role === "result" && typeof message.reply?.draftId === "string"
+        ? [[message.reply.draftId, message.id] as const]
+        : []
+    )
+  );
+  const moved = new Set<number>();
   for (const message of messages) {
     if (message.role === "user") {
       answering = undefined;
     }
     if (message.role === "result") {
-      answering?.results.push(message);
+      const { reply, ...result } = message;
+      const at = replied.get(reply?.draftId ?? "") ?? message.id;
+      answering?.results.push(at === message.id ? message : result);
+      if (at !== message.id) {
+        moved.add(at);
+      } else if (answering !== undefined && moved.has(at)) {
+        answering.rewrites = true;
+      }
     } else if (message.role === "unanswered") {
       addWithdrawn(rows, message);
     } else if (message.role === "user" && asksAgain(rows, message)) {
@@ -1139,6 +1246,25 @@ const rowsOf = (
   }
   return { rows, again };
 };
+
+/**
+ * The draft of the last reply a Soul wrote here, while something the person
+ * asked isn't answered yet: only that one can be changed from the chat, and
+ * until then nobody knows whether it will be.
+ */
+const askedOver = (
+  messages: readonly ChatMessage[],
+  running: boolean,
+  pending: PendingQuestion | undefined,
+  queued: readonly ChatQueued[]
+): string | undefined =>
+  running || pending !== undefined || queued.length > 0
+    ? messages
+        .flatMap((message) =>
+          message.role === "result" ? [message.reply?.draftId] : []
+        )
+        .findLast((draftId) => typeof draftId === "string")
+    : undefined;
 
 /**
  * `said`, the thread's rows, while Grasp works on the last question: its
@@ -1349,6 +1475,7 @@ const NotSent = ({ why, busy, onRetry, onEdit }: Unsent) => (
  * answer; anything else as they wrote it. One asked after the step whose
  * change waits (`waits`) says it is answered once they decide. One sent
  * while Grasp worked that a stop withdrew before it was asked (`unanswered`) says it wasn't answered.
+ * One another chat of theirs asked (`fromChat`) says so over it.
  */
 const Question = ({
   chatId,
@@ -1363,6 +1490,7 @@ const Question = ({
     text: string;
     mentions?: readonly ShownMention[];
     files?: readonly CardFile[];
+    fromChat?: true;
     at: string;
   };
   asked: Answer["asked"];
@@ -1398,10 +1526,17 @@ const Question = ({
       <MessageContent>
         <QuestionFiles chatId={chatId} files={message.files} />
         {quote === undefined ? null : <QuotedOver quote={quote} />}
+        {message.fromChat === true ? (
+          <div {...stylex.props(styles.standing)}>
+            <Text color="muted" size="xs">
+              <Trans>Asked from another chat</Trans>
+            </Text>
+          </div>
+        ) : null}
         {visible === "" ? <SentAt at={message.at} /> : null}
         {visible !== "" && talks ? (
           <TalkBubble actions={{ copyText: visible }} own>
-            {said}
+            <LongWords text={visible}>{said}</LongWords>
           </TalkBubble>
         ) : null}
         {visible === "" || talks ? null : (
@@ -1477,8 +1612,12 @@ interface AnswerContext extends StepContext {
   chatId: string;
   /** The Soul that answers; none where Grasp does. */
   soul: ThreadSoul | undefined;
+  /** Whether the chat is with a Soul, known from its ID before the Soul is read. */
+  withSoul: boolean;
   /** Hears what the Soul does now, for its own line (soul-line.tsx). */
-  onWorks: (words?: string) => void;
+  onWorks: (words?: string | null) => void;
+  /** Nothing was asked since: its Soul's line is free for the reply it has written. */
+  isNewest: boolean;
   /** Only pure thought rotates through placeholder words. */
   thinkingOnly: boolean;
   /** Nothing of the answer has come yet: what was asked is all there is to say. */
@@ -1487,6 +1626,8 @@ interface AnswerContext extends StepContext {
   workingLabel: string;
   /** Grasp checks the drafts it wrote, past its answer. */
   checking: boolean;
+  /** The last message before the turn that runs (`ChatView.ranAfter`). */
+  ranAfter: number | undefined;
   /**
    * The model's request waits (its provider's rate limit, another model
    * answering instead): the line says so, not what Grasp does.
@@ -1512,12 +1653,16 @@ interface AnswerContext extends StepContext {
   waiting: string | undefined;
   /** The Soul waiting for the person's yes, by the message that proposed it. */
   soulWaiting: number | undefined;
+  /** The draft that what the person just asked may change (`askedOver`). */
+  replyAsked: string | undefined;
   /** What Build it made of each plan, by the call that proposed it. */
   built: ReadonlyMap<string, ChatBuilt>;
   /** What an App's plan cards do, in its chat; none elsewhere. */
   appPlan: ThreadAppPlan | undefined;
   /** What the chat read, under its words: the last answer's alone, once it is done. */
   sources: ReactNode;
+  /** What the Soul's last answer asks the person, while it waits for them. */
+  asking: SoulAsking | undefined;
 }
 
 /** What the thread gives an answer's row, which adds what is the row's own. */
@@ -1535,13 +1680,18 @@ const AnswerAfter = ({
     const proposal = context.results.get(callId)?.connectorProposal;
     return proposal === undefined ? [] : [{ callId, proposal }];
   });
+  const notes = reply.tools.flatMap(({ callId }) => {
+    const note = context.results.get(callId)?.note;
+    return note === undefined ? [] : [{ callId, note }];
+  });
   const { appPlan } = reply;
   if (
     reply.secretRequest === undefined &&
     reply.planned === undefined &&
     reply.soul === undefined &&
     appPlan === undefined &&
-    proposals.length === 0
+    proposals.length === 0 &&
+    notes.length === 0
   ) {
     return null;
   }
@@ -1559,6 +1709,9 @@ const AnswerAfter = ({
       )}
       {proposals.map(({ callId, proposal }) => (
         <ConnectorProposalCard key={callId} proposal={proposal} />
+      ))}
+      {notes.map(({ callId, note }) => (
+        <NoteCard key={callId} note={note} />
       ))}
       {reply.planned === undefined ? null : (
         <ThreadPlan
@@ -1645,11 +1798,17 @@ const AnswerBody = ({
   ending,
   status,
   cited,
+  found,
+  documents,
   actions,
 }: {
   /** What can be done with it beside its bubble, in a chat with a Soul; none elsewhere. */
   actions: TalkActions | undefined;
   cited: CitedAnswer;
+  /** The pages its web searches found, which a document it wrote may cite too. */
+  found: FoundPages;
+  /** The documents the answer wrote, already matched to their own calls. */
+  documents: ReturnType<typeof documentsIn>;
   turn: AnswerTurn;
   context: AnswerContext;
   ending: Ending;
@@ -1664,15 +1823,39 @@ const AnswerBody = ({
   const words = (
     <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
   );
+  const { asking } = context;
+  // oxlint-disable-next-line react/hook-use-state -- as it was when it came: whether the person saw it begin
+  const [sawIt] = useState(turn.live);
+  const asked = turn.live ? undefined : replies.at(-1)?.asked;
+  let says = text === "" ? null : words;
+  if (actions !== undefined && (says !== null || asked !== undefined)) {
+    says = (
+      <SoulSays asked={asked} asking={asking} text={cited.words} words={says} />
+    );
+  }
   return (
     <div {...stylex.props(styles.stack)}>
       {context.card}
       {/* One response carries the stopped announcement, even before any words. */}
       {text === "" && status === "stopped" ? words : null}
-      {text === "" || actions === undefined ? null : (
-        <TalkBubble actions={actions}>{words}</TalkBubble>
+      {says === null || actions === undefined ? null : (
+        <TalkBubble
+          actions={actions}
+          speaker={
+            context.soul === undefined ? null : (
+              <Speaker
+                look={lookOf(context.soul)}
+                name={context.soul.name}
+                outside
+                speaking={turn.live}
+              />
+            )
+          }
+        >
+          {says}
+        </TalkBubble>
       )}
-      {text === "" || actions !== undefined ? null : words}
+      {actions === undefined ? says : null}
       {/* What comes with it, each once the last word is out. */}
       {ending.cutOff || ending.providerMissing ? (
         <MessageAfter>
@@ -1709,21 +1892,54 @@ const AnswerBody = ({
               ];
         })
       )}
+      {/* The reply it wrote to a mail pasted here, under its words: not before the last, or they push it down.
+          One written again left its place further up, so it is here at once: gone meanwhile, the page
+          jumped, and the draft and Send in sight were another mail's. */}
+      {stepped.flatMap((step) =>
+        step.tools.flatMap(({ callId }) => {
+          const reply = context.results.get(callId)?.reply;
+          return reply === undefined || (turn.live && turn.rewrites !== true)
+            ? []
+            : [
+                <MessageAfter key={callId}>
+                  <ReplyCard
+                    asked={reply.draftId === context.replyAsked}
+                    onWorks={
+                      sawIt && context.isNewest && turn.rewrites !== true
+                        ? context.onWorks
+                        : undefined
+                    }
+                    reply={reply}
+                    soul={context.soul}
+                  />
+                </MessageAfter>,
+              ];
+        })
+      )}
       {replies.map((reply) => (
         <AnswerAfter context={context} key={reply.id} reply={reply} />
+      ))}
+      {documents.map((document) => (
+        <MessageAfter key={document.title}>
+          <DocumentCard document={document} found={found} />
+        </MessageAfter>
       ))}
     </div>
   );
 };
 
 /**
- * The reply is the turn's last word: it called for nothing that would bring
- * another. It is saved a moment before the turn is
+ * The reply is the turn's last word: it said something and called for nothing
+ * that would bring another (an empty `done` reply without calls was sent back
+ * to go on). It is saved a moment before the turn is
  * said to be over, and a working line kept until then stood over the answer it
- * had waited for.
+ * had waited for. Never one from before the turn (`ranAfter`): once its person
+ * allowed what it asked for, Grasp goes on under its own last answer.
  */
-const isLastWord = (reply: Answer | undefined): boolean =>
-  reply !== undefined && (reply.end !== "done" || reply.calls !== true);
+const isLastWord = (reply: Answer | undefined, ranAfter = 0): boolean =>
+  reply !== undefined &&
+  reply.id > ranAfter &&
+  (reply.end !== "done" || (reply.calls !== true && reply.text.trim() !== ""));
 
 /** The reply being written still thinks: its thoughts come, nothing else yet. */
 const stillThinks = (partial: ChatPartial | null): boolean =>
@@ -1769,9 +1985,7 @@ const useWorkSummary = () => {
     workedMs: number | undefined,
     thoughtMs: number | undefined
   ) => {
-    const worked = work.some(
-      (each) => each.kind === "step" || each.kind === "asked"
-    );
+    const worked = work.some((each) => each.kind !== "thought");
     // A thought's time is its own, so its line stays as it is once the words
     // under it are written.
     const durationMs = worked ? (workedMs ?? thoughtMs) : thoughtMs;
@@ -1899,7 +2113,8 @@ const useWorkOf = (): ((
       ...replies.map((reply) => ({
         text: reply.text,
         thought: reply.reasoning?.text ?? "",
-        asked: reply.asked,
+        // A Soul's stand in its bubble.
+        asked: context.withSoul ? undefined : reply.asked,
       })),
       ...(partial === null
         ? []
@@ -1935,7 +2150,8 @@ const useWorkOf = (): ((
     const thoughtMs = thoughtMsOf(replies, partial);
     const workedMs =
       firstId === undefined ? undefined : context.worked.get(firstId);
-    const saidLast = partial === null && isLastWord(replies.at(-1));
+    const saidLast =
+      partial === null && isLastWord(replies.at(-1), context.ranAfter);
     // Grasp works with nothing else to show for it: it thinks, checks,
     // waits on its model, or is between two replies.
     const busy =
@@ -2131,6 +2347,33 @@ const useWorksOn = (
   return soul === undefined ? undefined : working?.words;
 };
 
+const hasAnswerContent = (
+  written: boolean,
+  documents: number,
+  checking: boolean,
+  stepsByReply: readonly (readonly AnswerStep[])[]
+): boolean =>
+  written ||
+  documents > 0 ||
+  checking ||
+  stepsByReply.some((steps) => steps.length > 0);
+
+/** Whether `AnswerSteps` shows its summary: always in Grasp's own chat, and in a Soul's when something waits or failed. */
+const showsWorkSummary = (
+  showSummary: boolean,
+  talks: boolean,
+  work: readonly AnswerWork[]
+): boolean =>
+  showSummary &&
+  (!talks ||
+    workWaits(work) ||
+    work.some(
+      (each) =>
+        each.kind === "step" &&
+        (each.step.status === "failed" ||
+          each.step.calls.some((call) => call.status === "failed"))
+    ));
+
 /** One answer of Grasp's: what it thought, its steps, its words, and what came of them, as one Message. */
 const AnswerRow = ({
   turn,
@@ -2142,7 +2385,7 @@ const AnswerRow = ({
   const admin = useAdmin();
   const answerSteps = useAnswerSteps();
   const workOf = useWorkOf();
-  const { replies, partial } = turn;
+  const { replies, results, partial } = turn;
   const stepped = partial === null ? replies : [...replies, partial];
   const writing = stepped.map(
     (_, at) => partial !== null && at === stepped.length - 1
@@ -2154,14 +2397,13 @@ const AnswerRow = ({
     context.tools,
     context.results
   );
-  const found = webPagesOf(replies, turn.results);
+  const documents = documentsIn(replies, results);
+  const found = webPagesOf(replies, results);
   const cited = citedAnswer(body, found, turn.live);
   const written = copyText !== "";
   const { last, ending, status } = answerStateOf(
     turn,
-    written ||
-      context.checking ||
-      stepsByReply.some((steps) => steps.length > 0),
+    hasAnswerContent(written, documents.length, context.checking, stepsByReply),
     admin
   );
   const reaction = useReaction(context.chatId, last);
@@ -2192,10 +2434,13 @@ const AnswerRow = ({
       status={status}
       style={talks && styles.talk}
     >
-      <MessageContent>
+      <MessageContent style={talks && styles.said}>
+        <TaskSteps live={turn.live} results={turn.results} />
         <AnswerSteps
           elsewhere={elsewhere}
-          showSummary={showSummary}
+          // A Soul says what it did in its own words, as anyone in a chat;
+          // what waits for the person or failed still shows.
+          showSummary={showsWorkSummary(showSummary, talks, work)}
           live={turn.live}
           line={line}
           working={working}
@@ -2208,6 +2453,8 @@ const AnswerRow = ({
               actions={talks ? actions : undefined}
               cited={cited}
               context={context}
+              found={found}
+              documents={documents}
               ending={ending}
               status={status}
               turn={turn}
@@ -2351,7 +2598,7 @@ const afterRow = (children: ReactNode): Row | undefined =>
 const footOf = (
   rows: readonly Row[],
   loaded: boolean,
-  soul: ThreadSoul | undefined
+  line: ReactNode
 ): ReactNode => (
   <>
     {rows.map((row) =>
@@ -2361,7 +2608,7 @@ const footOf = (
         </MessageScrollerItem>
       ) : null
     )}
-    {soul === undefined ? null : <SoulLineRoom />}
+    {line}
   </>
 );
 
@@ -2833,19 +3080,31 @@ const scrollerKeyFor = (
   unreadOpen = 0
 ) => (position === "last-anchor" ? `${position}-${unreadOpen}` : position);
 
+const isWithSoul = (
+  soulId: string | undefined,
+  soul: ThreadSoul | undefined
+): boolean => soulId !== undefined || soul !== undefined;
+
+/** What is said of `doing`. A mail pasted to a Soul is written on at once: nothing is read before. */
+const saidOf = (doing: WorkState | undefined, withSoul: boolean): WorkState =>
+  doing === undefined || (doing === "reading" && withSoul) ? "thinking" : doing;
+
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
   chatId,
   soul,
+  soulId,
   loaded,
   messages,
   partial,
   running,
+  ranAfter,
   queued = noQueued,
   onSendNow,
   checking = false,
   modelWait = null,
   tools = noTools,
+  reading,
   onRetry,
   onContinue,
   cutOffWhy,
@@ -2855,6 +3114,7 @@ export const ChatThread = ({
   build,
   appPlan,
   sources,
+  asking,
   pending,
   notSent,
   sourceNames,
@@ -2872,12 +3132,16 @@ export const ChatThread = ({
   chatId: string;
   /** The Soul the chat is with: it answers, and works on a line of its own. */
   soul?: ThreadSoul | undefined;
+  /** The ID of the Soul the chat is with, known before `soul` is read. */
+  soulId?: string | undefined;
   /** Whether core has sent the chat yet: until then, it is loading. */
   loaded: boolean;
   messages: readonly ChatMessage[];
   partial: ChatPartial | null;
   /** Whether the agent is working on the chat now. */
   running: boolean;
+  /** The last message there was as that work began (`ChatView.ranAfter`). */
+  ranAfter?: number | undefined;
   /** The questions sent meanwhile that it hasn't taken yet, oldest first. */
   queued?: readonly ChatQueued[];
   /** Has the agent take the queued questions at once, while it works. */
@@ -2893,6 +3157,8 @@ export const ChatThread = ({
    * The calls the chat's code made: what it reads, while it reads it.
    */
   tools?: readonly ChatToolEvent[];
+  /** How far the call that reads many files now is (`ChatUpdate.reading`). */
+  reading?: ChatReading | undefined;
   /** Asks the last question again; none while it can't be asked again. */
   onRetry: (() => void) | undefined;
   /**
@@ -2927,6 +3193,8 @@ export const ChatThread = ({
    * under the last answer's words once it is done (sources.tsx).
    */
   sources?: ReactNode;
+  /** The questions that wait for the person in the last answer, in a chat with a Soul. */
+  asking?: SoulAsking | undefined;
   /** The question on its way, drawn as the person's own until core's copy comes. */
   pending?: PendingQuestion | undefined;
   /** The questions core didn't take, under it. */
@@ -2960,7 +3228,7 @@ export const ChatThread = ({
 }) => {
   const { t } = useLingui();
   /** What the Soul does now. */
-  const [works, setWorks] = useState<string>();
+  const [works, setWorks] = useState<string | null>();
   const workingLabelOf = useWorkingLabel();
   const said = useSaid(messages, running);
   const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
@@ -2982,7 +3250,7 @@ export const ChatThread = ({
       : answerThinking.byReply.get(replies[0].id);
   const liveThinking = liveRow && thinkingOf(liveRow);
   const fallback = workingLabelOf(
-    doing ?? "thinking",
+    saidOf(doing, isWithSoul(soulId, soul)),
     file,
     checking,
     modelWait
@@ -2999,35 +3267,44 @@ export const ChatThread = ({
       : thinkingStep;
   // The plan that waits for the person, if one does.
   const waiting = pendingCard(messages, running)?.callId;
+  const withSoul = isWithSoul(soulId, soul);
   const soulWaiting = pendingSoul(messages, running, readOnly);
+  const replyAsked = askedOver(messages, running, pending, queued);
   // What every answer is drawn from, and all that one at rest is. It goes to
   // the rows as it is: spread in `ownOf`, the React Compiler would make it
   // anew for each word, and with it every row.
   const rest: RowContext = {
     chatId,
     soul,
+    withSoul,
     onWorks: setWorks,
+    isNewest: false,
     sourceNames,
     recovered,
     held,
     tools,
+    reading,
     worked,
     thinkingControl,
     readOnly,
     built,
     waiting,
     soulWaiting,
+    replyAsked,
     thinkingOnly: false,
     opening: false,
     workingLabel: "",
     checking: false,
+    ranAfter: undefined,
     modelWaits: false,
     onRetry: undefined,
     onContinue: undefined,
     build: undefined,
     appPlan: undefined,
     sources: undefined,
+    asking: undefined,
   };
+  const isSettled = !running && pending === undefined;
   const ownOf = (turn: AnswerTurn): Partial<RowContext> | undefined => {
     const isLast = turn.id === lastAnswerRow?.id;
     if (!turn.live && !isLast && !holdsPlan(turn, appPlan)) {
@@ -3045,6 +3322,7 @@ export const ChatThread = ({
       ...pureThought(doing, liveThinking !== undefined),
       workingLabel,
       checking: turn.live && checking,
+      ranAfter: turn.live ? ranAfter : undefined,
       modelWaits: turn.live && modelWait !== null,
       onRetry:
         answersLastHere && (lastFailed || onContinue === undefined)
@@ -3054,10 +3332,12 @@ export const ChatThread = ({
       build,
       appPlan,
       sources: isLast && !turn.live ? sources : undefined,
+      asking: isLast ? asking : undefined,
+      isNewest: isLast && isSettled,
     };
   };
   const logId = useId();
-  const talk = useTalk(soul !== undefined, onQuote);
+  const talk = useTalk(withSoul, onQuote);
   // The question just sent flies from the box to its place in the thread.
   useSendFlight(logId, flyingRowId(pending));
   const waitingRows = queuedRowsOf(queued, {
@@ -3112,8 +3392,12 @@ export const ChatThread = ({
               <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
                 <MessageScrollerContent
                   aria-busy={running}
-                  foot={footOf(items.slice(last), loaded, soul)}
-                  hangs={talk !== undefined}
+                  foot={footOf(
+                    items.slice(last),
+                    loaded,
+                    <SoulLine soul={soul} words={works} />
+                  )}
+                  flows={talk !== undefined}
                   style={
                     (!compact && readingStyles.column) satisfies LayoutStyle
                   }
@@ -3166,9 +3450,8 @@ export const ChatThread = ({
                       ))}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
-              <MessageScrollerButton />
+              <MessageScrollerButton style={styles.toEnd} />
             </MessageScroller>
-            <SoulLine compact={compact} soul={soul} words={works} />
           </MessageScrollerProvider>
         </TalkContext>
       </AnswerLinks>

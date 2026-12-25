@@ -1,4 +1,5 @@
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { isRudeName, nameTrouble } from "@grasp-os/shared/soul-names";
 import type {
   Input,
   List,
@@ -42,7 +43,11 @@ import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { codeOf } from "../error-words.ts";
-import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
+import {
+  PagePanel,
+  PagePanelClose,
+  PagePanelHeader,
+} from "../frame/page-panel.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { mailTime } from "../home/home-mail-words.ts";
 import { isAddress } from "../home/home-recipients.ts";
@@ -59,6 +64,7 @@ import { usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
+import { OwnWords } from "./plain-parts.tsx";
 import { Running } from "./running.tsx";
 import { letGoOf } from "./sending.ts";
 import { Share } from "./share.tsx";
@@ -218,13 +224,16 @@ const keyOf = ({ teammateId, generation }: Profile) => ({
 
 /** Everything core keeps of its profile, as a change of one part of it is saved. */
 const profileOf = (
-  { name, role, hue, shape, management }: Profile,
+  { name, role, hue, shape, variant, management }: Profile,
   changed: Partial<Input<"create">>
 ) => ({
   name: changed.name ?? name,
   role: changed.role ?? role,
   hue: changed.hue ?? hue,
   shape: changed.shape ?? shape,
+  // Another shape is chosen from those drawn by hand. Another name or colour
+  // leaves a made one the figure it was.
+  variant: (changed.shape ?? shape) === shape ? variant : null,
   outsideMail: changed.outsideMail ?? management?.outsideMail ?? "off",
 });
 
@@ -481,7 +490,7 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
             </div>
           </>
         ) : (
-          <p {...stylex.props(look.small, styles.book)}>{current.body}</p>
+          <OwnWords small>{current.body}</OwnWords>
         )}
         <Failed why={failure} />
         {earlier.length === 0 ? null : (
@@ -724,6 +733,12 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
     if (now.name.trim() === "") {
       return t`Give it a name first.`;
     }
+    if (
+      isRudeName(now.name) ||
+      (now.name.trim() !== name && nameTrouble(now.name) !== undefined)
+    ) {
+      return t`Give it a name people can call it by.`;
+    }
     if (now.role.trim() === "") {
       return t`Say what it does first.`;
     }
@@ -948,7 +963,7 @@ const Customers = ({ teammate }: { teammate: Profile }) => {
         </Field>
         {isAddress(whom) ? (
           <Asks
-            about={t`Everything ${name} was asked and wrote for this address goes. You can’t undo this, and ${name} can’t write to it again.`}
+            about={t`Everything ${name} was asked and wrote for this address goes. You can’t undo this, and ${name} can’t write to it again. What was said in a chat stays, and can still be used. Deleting that chat removes it there.`}
             ask={<Trans>Remove this customer</Trans>}
             onYes={async (session) => {
               await session.teammates.eraseContact({
@@ -1009,8 +1024,8 @@ interface Behind {
   open: boolean;
 }
 
-/** The parts of the panel the person may use. */
-const Parts = ({ teammate, you, admin, open }: Behind) => {
+/** The parts of the panel the person may use; beside a chat with it too (chat/soul-bar.tsx). */
+export const DetailParts = ({ teammate, you, admin, open }: Behind) => {
   const { ownerId, rights, management } = teammate;
   const owns = ownerId === you;
   // For choosing its owner, and for its owner its backup.
@@ -1025,12 +1040,12 @@ const Parts = ({ teammate, you, admin, open }: Behind) => {
       {admin && ownerId === null ? (
         <Owner people={people} teammate={teammate} />
       ) : null}
-      {management === null ? null : (
-        <Checks owns={owns} people={people} teammate={teammate} />
-      )}
       {rights.includes("playbook") ? (
         <Works open={open} teammate={teammate} />
       ) : null}
+      {management === null ? null : (
+        <Checks owns={owns} people={people} teammate={teammate} />
+      )}
       {rights.includes("calendar") && ownerId !== null ? (
         <Calendars open={open} owns={owns} teammate={teammate} />
       ) : null}
@@ -1066,9 +1081,14 @@ export const Details = ({
   return (
     <PagePanel byRequest label={label} onOpenChange={onOpen} open={open}>
       <SidePanel aria-label={label}>
+        <PagePanelClose
+          onClose={() => {
+            onOpen(false);
+          }}
+        />
         <PagePanelHeader title={t`Details`} />
         <SidePanelContent key={teammateId}>
-          {opened ? <Parts {...behind} /> : null}
+          {opened ? <DetailParts {...behind} /> : null}
         </SidePanelContent>
       </SidePanel>
     </PagePanel>

@@ -3,6 +3,7 @@ import type {
   BindingApprovalItem,
   DroppedEventsItem,
   RoutineItem,
+  TeammateChatItem,
   SkillShareItem,
   StoppedEventsItem,
   TeammateDraftItem,
@@ -173,7 +174,6 @@ type NoticeSubject = Extract<
       | "stoppedEvents"
       | "droppedEvents"
       | "appMessage"
-      | "routine"
       | "brief";
   }
 >;
@@ -207,6 +207,12 @@ const droppedEventsText = (
   };
 };
 
+/** What Home calls a chat that stopped short or asks its person something, by `name`, who or what asked there. */
+const unfinishedTitle = (name: string, state: "stopped" | "asks"): string =>
+  state === "asks"
+    ? t`${name} waits for your answer`
+    : t`${name} stopped before it was done`;
+
 /** A routine by how its last time went, which opens the answer, or its Soul where there is none. */
 const routineText = ({
   routine: { name, outcome },
@@ -227,9 +233,22 @@ const routineText = ({
     title:
       outcome.state === "done"
         ? t`${name} is ready`
-        : t`${name} stopped before it was done`,
+        : unfinishedTitle(name, outcome.state),
     context,
     target: { kind: "chat", chat: outcome.chatId },
+  };
+};
+
+/** A chat with a Soul by how it stands since the person left it, which opens it. */
+const teammateChatText = ({
+  chat: { chatId, state, title },
+  teammate,
+}: TeammateChatItem): ItemText => {
+  const name = teammate?.name ?? "Grasp";
+  return {
+    title: state === "done" ? t`${name} is done` : unfinishedTitle(name, state),
+    context: title,
+    target: { kind: "chat", chat: chatId },
   };
 };
 
@@ -282,9 +301,6 @@ const noticeText = (subject: NoticeSubject): ItemText => {
     case "appMessage": {
       const { app, appName, title } = subject.notification;
       return { title, context: appName, target: { kind: "app", app } };
-    }
-    case "routine": {
-      return routineText(subject);
     }
     case "brief": {
       return {
@@ -350,27 +366,35 @@ const askText = (subject: AskSubject, directory: Directory): ItemText => {
   }
 };
 
-/** A teammate's draft by what it is about, and a teammate that changed hands by what it needs. */
+/** What a teammate did in a routine or a chat, and one that changed hands by what it needs. */
 const teammateText = (
-  subject: TeammateDraftItem | TeammateHandoverItem
+  subject: RoutineItem | TeammateChatItem | TeammateHandoverItem
 ): ItemText => {
-  if (subject.kind === "teammateHandover") {
-    const { name, ownerId } = subject.teammate;
-    return ownerId === null
-      ? {
-          title: t`${name} has no owner`,
-          context: t`Nobody checks what it writes`,
-          target: undefined,
-        }
-      : {
-          title: t`${name} is yours now`,
-          context: t`Paused until you wake it up`,
-          target: undefined,
-        };
+  if (subject.kind === "routine") {
+    return routineText(subject);
   }
-  const { name, contact } = subject.draft;
+  if (subject.kind === "teammateChat") {
+    return teammateChatText(subject);
+  }
+  const { name, ownerId } = subject.teammate;
+  return ownerId === null
+    ? {
+        title: t`${name} has no owner`,
+        context: t`Nobody checks what it writes`,
+        target: undefined,
+      }
+    : {
+        title: t`${name} is yours now`,
+        context: t`Paused until you wake it up`,
+        target: undefined,
+      };
+};
+
+/** A teammate's draft, by what it is about. */
+const draftText = ({ draft }: TeammateDraftItem): ItemText => {
+  const { name, contact, subject } = draft;
   return {
-    title: subject.draft.subject,
+    title: subject,
     context: contact === null ? name : t`${name}, to ${contact}`,
     target: undefined,
   };
@@ -394,6 +418,9 @@ export const itemText = (
   subject: WaitingItem,
   directory: Directory
 ): ItemText => {
+  if ("teammate" in subject) {
+    return teammateText(subject);
+  }
   switch (subject.kind) {
     case "heldWrite":
     case "heldStart":
@@ -407,16 +434,14 @@ export const itemText = (
     case "stoppedEvents":
     case "droppedEvents":
     case "appMessage":
-    case "routine":
     case "brief": {
       return noticeText(subject);
     }
     case "bindingApproval": {
       return bindingText(subject);
     }
-    case "teammateHandover":
     case "teammateDraft": {
-      return teammateText(subject);
+      return draftText(subject);
     }
     case "skillShare": {
       return {

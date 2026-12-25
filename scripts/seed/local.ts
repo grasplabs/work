@@ -8,6 +8,8 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { visionFields } from "@grasp-os/shared/kickoff";
+import type { KickoffReading } from "@grasp-os/shared/kickoff";
 import type { CoreApi } from "@grasp-os/shared/rpc";
 import { newWebSocketRpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
@@ -259,3 +261,29 @@ export const localObject = (
   table: string,
   id: string
 ): DatabaseSync => open(localObjectFile(className, table, id));
+
+/** Runs `write` on a local database in one transaction, then lets go of it. */
+export const inTransaction = (
+  db: DatabaseSync,
+  write: (db: DatabaseSync) => void
+): void => {
+  try {
+    db.exec("BEGIN");
+    write(db);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  } finally {
+    db.close();
+  }
+};
+
+/** `sponsor`'s kickoff as a transcript, made of what its `reading` quotes: long enough to be a conversation. */
+export const kickoffTranscript = (
+  sponsor: string,
+  reading: KickoffReading
+): string =>
+  visionFields
+    .map((field) => `${sponsor}: ${reading.fields[field]?.quote ?? ""}`)
+    .join("\n\n");

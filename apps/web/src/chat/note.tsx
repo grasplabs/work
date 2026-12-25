@@ -48,6 +48,19 @@ const styles = stylex.create({
     animationDuration: duration.ui,
     animationTimingFunction: duration.ease,
   },
+  // In the middle, with nothing behind it.
+  quiet: {
+    display: "flex",
+    width: "fit-content",
+    minHeight: 0,
+    marginInline: "auto",
+    justifySelf: "center",
+    alignSelf: "center",
+    paddingBlock: 0,
+    backgroundColor: "transparent",
+    color: colors.mutedForeground,
+    textAlign: "center",
+  },
   icon: {
     display: "inline-flex",
     flexShrink: 0,
@@ -76,20 +89,27 @@ const styles = stylex.create({
  * round pill. Every ending that isn't an answer looks like this: stopped,
  * cut off, refused, not sent. `problem`: something went wrong, so it is
  * said at once to a screen reader, and its mark alone takes the colour.
+ * `quiet`: something was done that went as it should, so it stands in the
+ * middle between the bubbles as one small line.
  */
 export const ChatNote = ({
   icon,
   problem = false,
+  quiet = false,
   action,
   children,
 }: {
   icon: IconData;
   problem?: boolean;
+  quiet?: boolean;
   /** The way on: a small round button. */
   action?: ReactNode;
   children: ReactNode;
 }) => (
-  <div data-slot="chat-note" {...stylex.props(styles.note)}>
+  <div
+    data-slot="chat-note"
+    {...stylex.props(styles.note, quiet && styles.quiet)}
+  >
     <span
       aria-hidden="true"
       {...stylex.props(styles.icon, problem && styles.problem)}
