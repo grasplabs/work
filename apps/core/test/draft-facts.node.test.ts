@@ -554,6 +554,10 @@ describe("what in a draft stands in nothing its writer was given", () => {
     "Ich habe am 9. bestellt, ist es schon unterwegs?",
     "Lo pedí el 9, ¿ya está en camino?",
     "J'ai commandé le 9, est-ce parti ?",
+    "Ich habe am 9.12. bestellt, ist es schon unterwegs?",
+    "Ik heb op 9-12 besteld, is het al verstuurd?",
+    "Ik heb de 9de besteld, is het al verstuurd?",
+    "Lo pedí el día 9, ¿ya está en camino?",
   ])("takes the day a customer asks about for no proof: %s", (mail) => {
     expect(
       unfoundedIn("We sent it on 9 December.", {

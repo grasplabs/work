@@ -475,12 +475,13 @@ const valuesOf = (
 const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 
 /**
- * A day as somebody asks about it, where `daysIn` reads none: "9/12", with
- * the day first or last, "the 9th", "de 9e", "am 9.", "el 9", "le 9". Never a
+ * A day as somebody asks about it, where `daysIn` reads none: "9/12" or
+ * "9-12", with the day first or last, "am 9.12.", "the 9th", "de 9e", "am 9.",
+ * "el 9", "le 9". Never a
  * count, as in "9 desks".
  */
 const saidDay =
-  /(?<![\p{L}\d]|\d[.,/-])(?:(?<one>\d{1,2})\/(?<other>\d{1,2})|(?<nth>\d{1,2})(?:st|nd|rd|th|e)(?!\p{L})|(?:am|vom|zum)\s(?<german>\d{1,2})\.|(?:el|le)\s(?<alone>\d{1,2})(?!\s?[%\p{Sc}]))(?![/-]?\d|[.,]\d)/giu;
+  /(?<![\p{L}\d]|\d[.,/-])(?:(?<one>\d{1,2})(?:[/-](?<other>\d{1,2})|\.\d{1,2}\.)|(?<nth>\d{1,2})(?:st|nd|rd|th|e|den?)(?!\p{L})|(?:am|vom|zum)\s(?<german>\d{1,2})\.|(?:el|el día|le)\s(?<alone>\d{1,2})(?!\s?[%\p{Sc}]))(?![/-]?\d|[.,]\d)/giu;
 const daysAskedIn = (text: string): string[] => [
   ...daysIn(text),
   ...[...seen(text).matchAll(saidDay)].flatMap(({ groups = {} }) =>
