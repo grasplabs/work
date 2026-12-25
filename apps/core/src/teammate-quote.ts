@@ -140,14 +140,15 @@ const taxSaid =
   "btw,vat,mwst,ust,tva,iva,ht,ttc,ex,excl,incl,exkl,inkl,zzgl,excluding,including,included,exclusive,inclusive,exclusief,inclusief,inbegrepen,enthalten,incluido,compris,no,not,niet,geen,nicht,non,without,zonder,ohne,sin,hors".split(
     ","
   );
-/** What a heading can say and mean no more than that what a piece is sold for stands below it, with VAT or without. */
-const plainHeading = new Set([
+/** What a piece is sold for, as a heading calls it. */
+const soldFor = new Set([
   ...priceWords,
-  ...taxSaid,
-  ..."stukprijs,eenheidsprijs,verkoopprijs,verkoop,stuckpreis,einzelpreis,verkaufspreis,unitaire,unitario,vente,venta,selling,sales,rate,tarief,tarif,tarifa,amount,bedrag,betrag,montant,importe,de".split(
+  ..."stukprijs,eenheidsprijs,verkoopprijs,verkoop,stuckpreis,einzelpreis,verkaufspreis,unitaire,unitario,vente,venta,selling,sales,rate,tarief,tarif,tarifa,amount,bedrag,betrag,montant,importe".split(
     ","
   ),
 ]);
+/** What a heading can say and mean no more than that such a price stands below it, with VAT or without. */
+const plainHeading = new Set([...soldFor, ...taxSaid, "de"]);
 
 type Alike = (a: string, b: string) => boolean;
 const shared = (a: string, b: string) => {
@@ -368,6 +369,8 @@ interface Row {
   /** What its file says of VAT beside its rows, and above its columns. */
   taxes: Tax[];
   headings: Pick<Row, "at" | "cells">[];
+  /** Lines without a price that nothing tells for headings: they can be products as well. */
+  unsure: Pick<Row, "at" | "cells">[];
 }
 const cellsOf = (type: string, row: string): string[] => {
   if (row.includes("|")) {
@@ -451,19 +454,50 @@ const isHeading = (cells: string[]) =>
 /** The same where nothing else says so: any year in it is one, as in "Customer; Dealer 2026 EUR". */
 const mayBeHeading = (cells: string[]) =>
   isHeading(cells.map((cell) => plain(cell.replaceAll(aYear, " "))));
-/** In the place of a price: "on request", "€ -". */
+/** In the place of a price: "on request", "€ -", "dagprijs", "tegen kostprijs". */
 const noPrice =
-  /(?<!\p{L})(?:aanvraag|anfrage|request|demande|consultar|solicitud|petici[oó]n)(?!\p{L})|[-–]$/iu;
-/** Whether headings have a price among them: "Article; Price EUR", not "Assembly; purchase on request". */
-const isOverPrices = (cells: string[]) =>
-  isHeading(cells) &&
-  cells.some(
-    (cell) =>
-      !noPrice.test(cell) &&
-      (marksIn(cell.replaceAll(/\s+/gu, ",")).length > 0 ||
-        buying.test(cell) ||
-        (anyPrice.test(cell) && !saysMore(withoutYear(cell))))
+  /(?<!\p{L})(?:aanvraag|anfrage|request|demande|consultar|solicitud|petici[oó]n|dagprijs|tagespreis)(?!\p{L})|[-–—]$|^(?:tegen|at|zum|au|al)\s/iu;
+/** What a heading says its prices are for: "per 100", "p/m", "p.st.". */
+const perWhat =
+  /(?:(?<!\p{L})(?:per|pro|par|por|je)\s+|(?<!\p{L})p\.\s?|(?:(?<!\p{L})p\s?)?\/\s?)(?:\d[\d., ]*)?[\p{L}\d²³]*/giu;
+/** What else a price is called: "Netto", "Dealer", "VK", "Adviesprijs". */
+const calledPrice =
+  /^(?:nett?o?|brutt?o?|gross|dealer|reseller|retail|wholesale|advies|vk|uvp|rrp|msrp|pvp|\p{L}+(?:prijs|prijzen|preise?|price|tarief|tarif))$/u;
+/** Whether a heading is the name of a price: "Price 2026 per 100", "EUR", "Dealer", not "Assembly" or "Price list". */
+const isPriceName = (cell: string): boolean => {
+  if (noPrice.test(cell)) {
+    return false;
+  }
+  let said = cell.replaceAll(perWhat, " ").replaceAll(aYear, " ");
+  for (const form of [packed, ...taxForms.map(([, each]) => each)]) {
+    said = said.replace(form, " ");
+  }
+  const names = allOf(said).filter(
+    (word) => soldFor.has(word) || calledPrice.test(word)
   );
+  return (
+    marksIn(cell.replaceAll(/\s+/gu, ",")).length > 0 ||
+    buying.test(cell) ||
+    (names.length > 0 && !saysMore(said, names.join(" ")))
+  );
+};
+const isCurrencyAlone = (cell: string) =>
+  isCurrency(folded(cell)) || /^\p{Sc}$/u.test(cell);
+/** The same of one that no row has in the place of its price, as it can have "EUR" or "uurtarief". */
+const isClearPriceName = (cell: string) =>
+  isPriceName(cell) && !isCurrencyAlone(cell) && !/\p{L}tarie?f$/iu.test(cell);
+/** What stands over a column of products, or of their codes: each word of "Naam van het artikel", "Artikelomschrijving", "Désignation". */
+const calledProduct =
+  /^(?:(?:produ(?:ct|kt|cto|it)|artikel|article|articulo|item)(?:s|e|en)?(?:naam|name|nummer|nr|code|omschrijving|beschrijving|bezeichnung|beschreibung)?|naam|name|nom|nombre|omschrijving|beschrijving|benaming|description|descripcion|designation|libelle|bezeichnung|beschreibung|modell?|modele|modelo|type|typ|tipo|code|codigo|sku|ean|ref|referen(?:ce|tie|z|cia)|nr|art)$/u;
+const isProductName = (cell: string): boolean => {
+  const words = wordsOf(cell).filter(isTelling);
+  return (
+    words.length > 0 &&
+    words.every((word) => calledProduct.test(word)) &&
+    // "Model 3" and "Type A" are products themselves.
+    !/\d|(?<!\p{L})\p{Lu}$/u.test(plain(cell.replaceAll(aYear, "")))
+  );
+};
 interface Line extends Pick<Row, "at" | "from" | "cells"> {
   line: string;
   /** Whether it stands over what is below it: a row without a price, such as "Assembly; incl. VAT", says that of itself. */
@@ -471,37 +505,77 @@ interface Line extends Pick<Row, "at" | "from" | "cells"> {
 }
 interface Table {
   from: number;
-  /** Its headings, once there are any. */
+  /** The headings that name its products, or else its first. */
   first: string[];
+  isNamed: boolean;
+  /** The columns of its products. */
+  products: ReadonlySet<number>;
   hasRows: boolean;
 }
+const tableAt = (from: number): Table => ({
+  from,
+  first: [],
+  isNamed: false,
+  products: new Set(),
+  hasRows: false,
+});
 interface Told {
   cells: string[];
-  /** Of `cells`, what no row says in its column: "EUR" in one of currencies is no heading. */
+  /** Of `cells`, what no row with a price says in its column: "EUR" in one of currencies is no heading. */
   own: string[];
   before: string[];
+  /** Whether it names a price, and so that no row says it. */
+  hasPrice: boolean;
+  isClear: boolean;
+  /** Whether it names a column of products or of customers. */
+  hasName: boolean;
 }
-/** Whether `cells` are the headings of another table, below the rows of this one: a column is called the same again, or a price after an empty line or a title. */
-const isNext = ({ cells, own, before }: Told, { first, hasRows }: Table) =>
+/** Whether a line has the headings of another table, below the rows of this one: they say so by name, or a column of products is called the same again. */
+const isNext = (
+  { cells, own, before, hasPrice, isClear, hasName }: Told,
+  { first, products, hasRows }: Table
+) =>
   hasRows &&
-  ((mayBeHeading(cells) &&
-    own.some((cell, column) => cell !== "" && cell === first[column])) ||
-    (isOverPrices(own) && !isTable({ cells: before })));
-/** Whether they are headings of this one: any over prices, and above its rows its first line, one that goes on with it in an empty column, or one that fills more columns than a title. */
-const isHeadIn = ({ cells, own, before }: Told, { first, hasRows }: Table) =>
-  isOverPrices(own) ||
+  ((hasPrice && hasName) ||
+    ((isClear || hasName) && !isTable({ cells: before })) ||
+    (mayBeHeading(cells) &&
+      own.some(
+        (cell, column) =>
+          cell !== "" && products.has(column) && cell === first[column]
+      )));
+/** Whether they are headings of this one: by name, as its first line, or above its rows as one without a product. */
+const isHeadIn = (
+  { cells, hasPrice, hasName }: Told,
+  { first, products, hasRows }: Table
+) =>
+  hasPrice ||
+  hasName ||
   (!hasRows &&
-    (first.length === 0
-      ? mayBeHeading(cells)
-      : isHeading(cells) &&
-        (cells[0] === "" ||
-          // "Product" is the name of a first column, "ST-01" and what other rows have there are not.
-          (/^\D+$/u.test(own[0] ?? "") &&
-            (before[0] === "" ||
-              (filled(cells) > filled(first) && !isOverPrices(first)))))));
-/** What a cell without a number says in its column, any currency alike. */
+    mayBeHeading(cells) &&
+    (first.length === 0 ||
+      !cells.some((cell, column) => cell !== "" && products.has(column))));
+/** `table` with the headings `cells`. */
+const withHeads = (table: Table, cells: string[]): Table => {
+  const named = [...cells.keys()].filter((at) =>
+    isProductName(cells[at] ?? "")
+  );
+  if (table.first.length > 0 && (table.isNamed || named.length === 0)) {
+    return table;
+  }
+  // Without a name for them, its products are below the first that is no price and no customer.
+  const at = cells.findIndex(
+    (cell) => cell !== "" && !isPriceName(cell) && !customers.test(cell)
+  );
+  return {
+    ...table,
+    first: cells,
+    isNamed: named.length > 0,
+    products: new Set(named.length > 0 ? named : [Math.max(0, at)]),
+  };
+};
+/** What a cell says in its column, any currency alike. */
 const saidIn = (cell: string, column: number) =>
-  `${column} ${isCurrency(folded(cell)) || /^\p{Sc}$/u.test(cell) ? "¤" : cell}`;
+  `${column} ${isCurrencyAlone(cell) ? "¤" : cell}`;
 /** The lines of a file, each once in its table. A table begins at the headings above a rule too. */
 const linesOf = (type: string, text: string) => {
   const all = text
@@ -510,14 +584,14 @@ const linesOf = (type: string, text: string) => {
     .map((line) => ({ line, cells: cellsOf(type, line) }));
   const said = new Set(
     all.flatMap(({ cells }) =>
-      mayBeHeading(cells)
-        ? []
-        : cells.map((cell, column) => saidIn(cell, column))
+      cells.some((cell) => isValue(plain(cell.replaceAll(aYear, " "))))
+        ? cells.map((cell, column) => saidIn(cell, column))
+        : []
     )
   );
   const told = new Set<string>();
   const lines: Line[] = [];
-  let table: Table = { from: 0, first: [], hasRows: false };
+  let table = tableAt(0);
   let before: string[] = [];
   for (const [at, { line, cells }] of all.entries()) {
     if (isRule(line)) {
@@ -526,14 +600,23 @@ const linesOf = (type: string, text: string) => {
     const own = cells.map((cell, column) =>
       said.has(saidIn(cell, column)) ? "" : cell
     );
-    const each = { cells, own, before };
+    // What the first column says is a product's name, unless it names the column.
+    const others = isHeading(own) ? own.slice(1) : [];
+    const each: Told = {
+      cells,
+      own,
+      before,
+      hasPrice: others.some(isPriceName),
+      isClear: others.some(isClearPriceName),
+      hasName:
+        mayBeHeading(cells) &&
+        own.some((cell) => customers.test(cell) || isProductName(cell)),
+    };
     if (isNext(each, table) || isRule(all[at + 1]?.line ?? "")) {
-      table = { from: at, first: [], hasRows: false };
+      table = tableAt(at);
     }
     const isHead = isHeadIn(each, table);
-    if (isHead && filled(cells) > filled(table.first)) {
-      table.first = cells;
-    }
+    table = isHead ? withHeads(table, cells) : table;
     table.hasRows ||= !isHead && cells.some(isValue);
     before = cells;
     const { from } = table;
@@ -562,6 +645,9 @@ const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
       : notedIn(plain(each.line))
   );
   const headings = lines.filter(({ isHead }) => isHead);
+  const unsure = lines.filter(
+    ({ isHead, cells }) => !isHead && isHeading(cells)
+  );
   return lines
     .filter(
       ({ line }) =>
@@ -581,12 +667,17 @@ const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
       currency,
       taxes,
       headings,
+      unsure,
     }));
 };
-/** What stands over a row in one of its columns. */
-const over = ({ at, from, headings }: Row, column: number): string[] =>
-  headings.flatMap((heading) =>
-    heading.at >= from && heading.at < at ? [heading.cells[column] ?? ""] : []
+/** What stands over a row in one of its columns, in the headings of its table or in other `lines` of it. */
+const over = (
+  { at, from, headings }: Row,
+  column: number,
+  lines = headings
+): string[] =>
+  lines.flatMap((line) =>
+    line.at >= from && line.at < at ? [line.cells[column] ?? ""] : []
   );
 const amountsOf = ({ cells }: Pick<Row, "cells">) =>
   cells.flatMap((cell, at) =>
@@ -691,6 +782,8 @@ interface Priced {
   item: string;
   /** What stands over its price. */
   above: string;
+  /** What may stand over it as well, and says another unit or VAT. */
+  maybe: string[];
   /** Whether nothing there says that it is for something else than a piece. */
   isEach: boolean;
   /** Whom it is for, as the row names them. */
@@ -934,7 +1027,8 @@ const amountIn = (line: QuoteLine, row: Row) => {
     ? {
         ...value,
         currency,
-        above: over(row, found.at).join(" ; "),
+        above: [...new Set(over(row, found.at))].filter(Boolean).join(" ; "),
+        maybe: over(row, found.at, row.unsure),
         behind: found.cell.slice(found.index + found.value.length),
         others: numbers.toSpliced(at, 1),
       }
@@ -952,7 +1046,7 @@ const priceIn = (
   if (!amount) {
     return { why: "price", rows: [row] };
   }
-  const { minor, scale, currency, above, behind, others } = amount;
+  const { minor, scale, currency, above, maybe, behind, others } = amount;
   const [tax, ...taxes] = new Set(
     [taxesIn(row.text), taxesIn(above), row.taxes].find(
       ({ length }) => length > 0
@@ -981,6 +1075,13 @@ const priceIn = (
         row,
         item,
         above,
+        maybe: maybe.filter(
+          (cell) =>
+            !noPrice.test(cell) &&
+            (cell.search(perWhat) !== -1 ||
+              packed.test(cell) ||
+              taxesIn(cell).some((other) => other !== tax))
+        ),
         isEach: units.length === 0 && isBare(row, item),
         customers: customersOf(row, item, forms),
         tax,
@@ -1222,13 +1323,14 @@ const notIncluded = {
   de: "Nicht enthalten",
   nl: "Niet inbegrepen",
 };
-/** A row that says more than its name is told whole, and a heading that says more than that prices stand below it with it: "Pen (Price per carton EUR)". */
-const toldAs = (row: Row, item: string, above: string) => {
+/** A row that says more than its name is told whole, and a heading that says more than that prices stand below it with it, or that may be one: "Pen (Price per carton EUR)". */
+const toldAs = ({ row, item, above, maybe }: Priced) => {
   // Its other numbers are accounted for (`isExplained`).
   const said = saysMore(row.text.replaceAll(/\d/gu, " "), item)
     ? row.text
     : item;
-  return saysMore(above) ? `${said} (${above})` : said;
+  const heads = [above, ...new Set(maybe)].filter(Boolean).join(" ; ");
+  return saysMore(above) || maybe.length > 0 ? `${said} (${heads})` : said;
 };
 interface PriceLine {
   asked: string;
@@ -1383,15 +1485,13 @@ export const quote = (
   for (const file of unreadIn(files, rows, isWanting)) {
     unclear.add(file);
   }
-  const matches = priceLines.map(
-    ({ asked, quantity, read: { row, item, above } }) => ({
-      asked,
-      item: toldAs(row, item, above),
-      quantity,
-      file: row.file,
-      row: row.text,
-    })
-  );
+  const matches = priceLines.map(({ asked, quantity, read: one }) => ({
+    asked,
+    item: toldAs(one),
+    quantity,
+    file: one.row.file,
+    row: one.row.text,
+  }));
   const { total, text } = blockOf(priceLines, absent, language);
   if (!Number.isSafeInteger(total)) {
     ask(request, "price");
