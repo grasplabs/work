@@ -677,7 +677,7 @@ export const verifyWebIcon = async (
 
 // The model grant: core's capability for one provider request of a model
 // call, which connect makes with a credential it holds (connect's
-// ai-providers.ts). Core signs it only once the model gateway decided the
+// model-transport.ts). Core signs it only once the model gateway decided the
 // call (core's models.ts), for exactly that request: the credential (the
 // organization's, Grasp's or a person's exact revision), the provider, host,
 // request's ID and the hash of its body. Made with the same key and scheme as a capability, under a
