@@ -2077,18 +2077,22 @@ describe("teammates", () => {
     });
     await press("New routine");
     await writeIn(inputOf("Name"), "Morning inbox");
-    await press("Try it now");
+    await press("Create and try it");
     expect({ kept: core.routines, tried }).toStrictEqual({
       kept: [],
       tried: [],
     });
 
     await writeIn(areaOf("What should Finn do?"), "Sum up my mail.");
-    await press("Try it now");
+    await press("Create and try it");
     await until(() => {
       expect(pageText()).toContain("It hasn’t started yet.");
     });
 
+    // It is made by then, so the button no longer says that it makes one.
+    await until(() => {
+      expect(buttonsNamed("Try it now")).toHaveLength(1);
+    });
     await writeIn(areaOf("What should Finn do?"), "Sum up my day.");
     await press("Try it now");
     await until(() => {

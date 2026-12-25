@@ -8597,6 +8597,10 @@ msgstr "Afbeeldingen, video's en audio maken en bewerken"
 msgid "Create and manage business proposals"
 msgstr "Zakelijke offertes maken en beheren"
 
+#: src/teammates/routines.tsx
+msgid "Create and try it"
+msgstr "Maken en uitproberen"
+
 #: src/connections/descriptions.ts
 msgid "Create content for AI search visibility"
 msgstr "Content maken die opvalt in AI-zoekmachines"
