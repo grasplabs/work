@@ -15,13 +15,13 @@ import type { Session } from "../core.ts";
 import { codeOf, codeText } from "../error-words.ts";
 import { formatDay, formatList, formatPrice } from "../format.ts";
 import { layout, surface } from "../home/home-mail-styles.ts";
-import { firstFew } from "../home/home-mail-words.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { addedNumbers } from "./added-numbers.ts";
 import { askedFor, beforeOf, useAnew } from "./begun.ts";
 import { useCopied, useNoText } from "./draft-words.ts";
+import { useDoubts, useFactNotes } from "./fact-notes.ts";
 import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
 import { Going } from "./going.tsx";
 import { ofTeammate, useKept } from "./kept.ts";
@@ -194,37 +194,20 @@ const usePriceNotes = (card: DraftCard, name: string): string[] => {
   return notes;
 };
 
-/** What stands in the text that the company never gave the Soul. */
-const useFactNotes = (card: DraftCard, name: string): string[] => {
-  const { t } = useLingui();
-  const shownFor = (why: DraftCard["notes"][number]["why"]) =>
-    card.notes.flatMap((note) => (note.why === why ? [note.shown] : []));
-  const nowhere = shownFor("nowhere");
-  const outsider = shownFor("outsider");
-  const notes: string[] = [];
-  if (nowhere.length > 0) {
-    const items = firstFew(nowhere);
-    notes.push(
-      t`Not in anything ${name} was given: ${items}. Check it before you use it.`
-    );
-  }
-  if (outsider.length > 0) {
-    const items = firstFew(outsider);
-    notes.push(
-      t`Only someone outside your company says this: ${items}. Check it before you use it.`
-    );
-  }
-  for (const sentence of shownFor("done")) {
-    notes.push(
-      t`It says “${sentence}”. ${name} only writes, so make sure that really happened.`
-    );
-  }
-  return notes;
-};
-
 /** Whether what it still needs is asked, each with a place to answer: it can be written again with that. */
 const canAnswer = ({ missing, actions, body }: DraftCard): boolean =>
   missing !== null && body !== null && actions.includes("redraft");
+
+/**
+ * What a Soul asks comes before sending what it wrote without it, until
+ * someone copied that or put it right in the reply. What a quote's total
+ * waits for comes before both.
+ */
+const asksFirst = (card: DraftCard, text: string): boolean =>
+  canAnswer(card) &&
+  card.copied === null &&
+  text === card.body &&
+  priceTrouble(card) === undefined;
 
 /** What it was written without, unless that is asked (`canAnswer`). */
 const useLacks = (card: DraftCard, name: string): string[] => {
@@ -254,7 +237,8 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   const { noReplyReason, reasons, failure, failureCode, lines } = card;
   const { timesUntil, slots } = card;
   const lacks = useLacks(card, name);
-  const factNotes = useFactNotes(card, name);
+  const factNotes = useFactNotes(card.notes, name);
+  const doubts = useDoubts();
   const priceNotes = usePriceNotes(card, name);
   const noText = useNoText(card);
   const notes: string[] = [];
@@ -279,9 +263,14 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   if (reasons.includes("changed")) {
     notes.push(t`Something changed since this was written. Redraft it first.`);
   }
+  if (reasons.includes("playbook")) {
+    notes.push(
+      t`How ${name} works changed since this was written. Redraft it first.`
+    );
+  }
   // Of a quote's prices, what is in doubt is said above.
   if (reasons.includes("conflict") && failure !== "prices") {
-    notes.push(t`Two sources disagree. Check which one is right.`);
+    notes.push(doubts.conflict);
   }
   if (reasons.includes("availability")) {
     notes.push(
@@ -289,9 +278,7 @@ const useNotes = (card: DraftCard, name: string): string[] => {
     );
   }
   if (reasons.includes("lookup")) {
-    notes.push(
-      t`This couldn’t be looked up in your apps. Check the facts yourself.`
-    );
+    notes.push(doubts.lookup);
   }
   // Asked for a day after that, there are no times in it.
   if (timesUntil !== null && slots.length === 0) {
@@ -909,30 +896,35 @@ const Finish = ({
 
 /** Has it written again: at once where there is nothing to say about it, else asked what should change. */
 const Again = ({
-  card: { failure, body },
-  doing: { busy, redraft },
+  card,
+  doing: { busy, redraft, text },
   onChange,
 }: {
   card: DraftCard;
   doing: Doing;
   onChange: () => void;
-}) => (
-  <Button
-    disabled={busy}
-    focusableWhenDisabled
-    onClick={() => {
-      if (failure === "writing" || body === null) {
-        void redraft({});
-      } else {
-        onChange();
-      }
-    }}
-    size="sm"
-    variant={failure === "writing" ? "default" : "ghost"}
-  >
-    {failure === "writing" ? <Trans>Try again</Trans> : <Trans>Redraft</Trans>}
-  </Button>
-);
+}) => {
+  const failed = card.failure === "writing";
+  // Nothing else can be done with it before; what somebody copied isn't replaced unasked.
+  const first = failed || (card.copied === null && isOutdated(card));
+  return (
+    <Button
+      disabled={busy}
+      focusableWhenDisabled
+      onClick={() => {
+        if (first || card.body === null) {
+          void redraft({});
+        } else {
+          onChange();
+        }
+      }}
+      size="sm"
+      variant={first && !asksFirst(card, text) ? "default" : "ghost"}
+    >
+      {failed ? <Trans>Try again</Trans> : <Trans>Redraft</Trans>}
+    </Button>
+  );
+};
 
 /** Puts it away unused: in words where there is room for them, by its mark on a phone. */
 const Dismiss = ({ doing: { busy, settle } }: { doing: Doing }) => {
@@ -1102,7 +1094,7 @@ const Answers = ({
   mailing: Mailing | undefined;
 }) => {
   const { actions, body, copied } = card;
-  const { busy, held, wasCopied, copy, restore, ask } = doing;
+  const { busy, held, wasCopied, copy, restore, ask, text } = doing;
   const finishes = copied !== null && actions.includes("finishDraft");
   const used = isUsed(card, you, doing);
   const redrafts = actions.includes("redraft");
@@ -1110,12 +1102,13 @@ const Answers = ({
   // Written again as it was asked, it would be no clearer.
   const pricesFirst = trouble !== undefined;
   const usedFirst = finishes && used;
+  const waits = usedFirst || asksFirst(card, text);
   return (
     <div {...stylex.props(layout.foot, styles.foot)}>
       <div {...stylex.props(styles.does)}>
         {usedFirst ? <Finish doing={doing} /> : null}
         {mailing === undefined ? null : (
-          <Send doing={doing} mailing={mailing} quiet={usedFirst} />
+          <Send doing={doing} mailing={mailing} quiet={waits} />
         )}
         {trouble === undefined ? null : (
           <ForTotal
@@ -1135,7 +1128,10 @@ const Answers = ({
               }}
               size="sm"
               variant={
-                usedFirst || pricesFirst || mailing !== undefined
+                waits ||
+                pricesFirst ||
+                mailing !== undefined ||
+                isOutdated(card)
                   ? "outline"
                   : "default"
               }
@@ -1275,6 +1271,7 @@ export const Checking = (checked: Checked) => {
         <OpenQuestions
           busy={busy}
           draftId={card.draftId}
+          first={asks === undefined && asksFirst(card, text)}
           name={name}
           onAnswer={async (instruction) => await doing.redraft({ instruction })}
           questions={questionsIn(card.missing)}

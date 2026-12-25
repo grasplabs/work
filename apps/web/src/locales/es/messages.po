@@ -1456,6 +1456,10 @@ msgstr "No se puede leer {name}. Usa un archivo PDF, Word, de texto o CSV."
 msgid "{name} can't name a field: choose another, of 64 characters at most."
 msgstr "{name} no puede ser el nombre de un campo: elige otro de 64 caracteres como máximo."
 
+#: src/home/use-home-rewrite.ts
+msgid "{name} can’t rewrite this any more. You can still change it yourself."
+msgstr "{name} ya no puede reescribirlo. Aún puedes cambiarlo tú."
+
 #: src/teammates/foot.tsx
 msgid "{name} can’t take work now."
 msgstr "{name} no puede aceptar trabajo ahora."
@@ -13784,6 +13788,10 @@ msgstr "Cómo se compara {about}"
 msgid "How {name} works"
 msgstr "Cómo trabaja {name}"
 
+#: src/teammates/checking.tsx
+msgid "How {name} works changed since this was written. Redraft it first."
+msgstr "La forma en que trabaja {name} ha cambiado desde que se escribió. Primero vuelve a redactarlo."
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
 msgstr "Cómo se hace una tarea aquí, con tus palabras. Si guardas una skill con un nombre que ya tienes, será su siguiente versión."
@@ -14796,7 +14804,7 @@ msgstr "Se ejecuta en tu nombre, una vez publicado y aprobado."
 msgid "It runs once the rest is decided."
 msgstr "Se ejecuta cuando se decida el resto."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
 msgstr "Pone «{sentence}». {name} solo escribe: comprueba que de verdad se hizo."
 
@@ -18465,7 +18473,7 @@ msgstr "No muy bien"
 msgid "Not in a team"
 msgstr "Sin equipo"
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "Not in anything {name} was given: {items}. Check it before you use it."
 msgstr "No está en nada de lo que recibió {name}: {items}. Compruébalo antes de usarlo."
 
@@ -19423,7 +19431,7 @@ msgstr "Solo yo"
 msgid "Only people with access to its connections can start it."
 msgstr "Solo pueden iniciarlo las personas con acceso a sus conexiones."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "Only someone outside your company says this: {items}. Check it before you use it."
 msgstr "Solo lo dice alguien de fuera de tu empresa: {items}. Compruébalo antes de usarlo."
 
@@ -26187,6 +26195,10 @@ msgstr "Falta para que se pueda ejecutar: {names}."
 msgid "Still open"
 msgstr "Aún pendiente"
 
+#: src/home/home-mail-body.tsx
+msgid "Still open: {ask}"
+msgstr "Queda por aclarar: {ask}"
+
 #: src/brain/interview-teams.tsx
 msgid "Still to talk"
 msgstr "Faltan por hablar"
@@ -29202,7 +29214,7 @@ msgstr "Esto le cuesta dinero a tu empresa."
 msgid "This couldn't be exported. Try again."
 msgstr "No se ha podido exportar. Vuelve a intentarlo."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "This couldn’t be looked up in your apps. Check the facts yourself."
 msgstr "No se pudo consultar en tus aplicaciones. Comprueba los datos tú mismo."
 
@@ -30494,6 +30506,7 @@ msgstr "Para {name}"
 msgid "To add something by voice, first agree to US processing."
 msgstr "Para añadir algo de viva voz, primero acepta que tu voz se procese en Estados Unidos."
 
+#: src/home/home-card.tsx
 #: src/teammates/draft-words.ts
 msgid "To check"
 msgstr "Por revisar"
@@ -31065,7 +31078,7 @@ msgstr "Dos campos se llaman {name}: ponle a cada uno un nombre propio."
 msgid "Two or more dotted lower-case words, like invoice.rejected."
 msgstr "Dos o más palabras en minúsculas separadas por puntos, como invoice.rejected."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "Two sources disagree. Check which one is right."
 msgstr "Dos fuentes se contradicen. Comprueba cuál es la correcta."
 
@@ -33996,6 +34009,11 @@ msgstr "Escrito"
 #: src/workflows/step-fields.tsx
 msgid "Written as a formula. Grasp can change it for you in the chat."
 msgstr "Escrito como fórmula. Grasp puede cambiarla por ti en el chat."
+
+#: src/home/home-mail-parts.tsx
+#: src/home/home-writer.tsx
+msgid "Written by {name}"
+msgstr "Escrito por {name}"
 
 #: src/brain/work-knowledge.tsx
 msgid "Written in a document"

@@ -1456,6 +1456,10 @@ msgstr "Impossible de lire {name}. Utilisez un fichier PDF, Word, texte ou CSV."
 msgid "{name} can't name a field: choose another, of 64 characters at most."
 msgstr "{name} ne peut pas nommer un champ : choisissez-en un autre, de 64 caractères au plus."
 
+#: src/home/use-home-rewrite.ts
+msgid "{name} can’t rewrite this any more. You can still change it yourself."
+msgstr "{name} ne peut plus réécrire ce texte. Vous pouvez encore le modifier vous-même."
+
 #: src/teammates/foot.tsx
 msgid "{name} can’t take work now."
 msgstr "{name} ne peut pas prendre de travail pour le moment."
@@ -13784,6 +13788,10 @@ msgstr "Comment {about} est comparé"
 msgid "How {name} works"
 msgstr "Comment {name} travaille"
 
+#: src/teammates/checking.tsx
+msgid "How {name} works changed since this was written. Redraft it first."
+msgstr "La façon dont {name} travaille a changé depuis la rédaction. Faites-le d’abord rédiger à nouveau."
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
 msgstr "Comment une tâche se fait ici, avec vos mots. Enregistrer un skill sous un nom que vous avez déjà en fait sa version suivante."
@@ -14796,7 +14804,7 @@ msgstr "Il s’exécute en votre nom, une fois publié et approuvé."
 msgid "It runs once the rest is decided."
 msgstr "Il s'exécute dès que le reste est décidé."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "It says “{sentence}”. {name} only writes, so make sure that really happened."
 msgstr "Il est écrit « {sentence} ». {name} ne fait qu’écrire : vérifiez que c’est bien fait."
 
@@ -18465,7 +18473,7 @@ msgstr "Pas terrible"
 msgid "Not in a team"
 msgstr "Dans aucune équipe"
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "Not in anything {name} was given: {items}. Check it before you use it."
 msgstr "Ne figure dans rien de ce que {name} a reçu : {items}. Vérifiez avant de l’utiliser."
 
@@ -19423,7 +19431,7 @@ msgstr "Moi seul"
 msgid "Only people with access to its connections can start it."
 msgstr "Seules les personnes ayant accès à ses connexions peuvent le lancer."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "Only someone outside your company says this: {items}. Check it before you use it."
 msgstr "Seule une personne extérieure à votre entreprise le dit : {items}. Vérifiez avant de l’utiliser."
 
@@ -26187,6 +26195,10 @@ msgstr "À remplir avant l’exécution : {names}."
 msgid "Still open"
 msgstr "En suspens"
 
+#: src/home/home-mail-body.tsx
+msgid "Still open: {ask}"
+msgstr "Reste à préciser : {ask}"
+
 #: src/brain/interview-teams.tsx
 msgid "Still to talk"
 msgstr "Doivent encore parler"
@@ -29202,7 +29214,7 @@ msgstr "Cela coûte de l’argent à votre entreprise."
 msgid "This couldn't be exported. Try again."
 msgstr "Cela n’a pas pu être exporté. Réessayez."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "This couldn’t be looked up in your apps. Check the facts yourself."
 msgstr "Cela n’a pas pu être consulté dans vos applications. Vérifiez les faits vous-même."
 
@@ -30494,6 +30506,7 @@ msgstr "À {name}"
 msgid "To add something by voice, first agree to US processing."
 msgstr "Pour ajouter quelque chose de vive voix, acceptez d’abord le traitement de votre voix aux États-Unis."
 
+#: src/home/home-card.tsx
 #: src/teammates/draft-words.ts
 msgid "To check"
 msgstr "À vérifier"
@@ -31065,7 +31078,7 @@ msgstr "Deux champs s’appellent {name} : donnez à chacun son propre nom."
 msgid "Two or more dotted lower-case words, like invoice.rejected."
 msgstr "Deux mots ou plus en minuscules séparés par des points, comme invoice.rejected."
 
-#: src/teammates/checking.tsx
+#: src/teammates/fact-notes.ts
 msgid "Two sources disagree. Check which one is right."
 msgstr "Deux sources se contredisent. Vérifiez laquelle est juste."
 
@@ -33996,6 +34009,11 @@ msgstr "Écrit"
 #: src/workflows/step-fields.tsx
 msgid "Written as a formula. Grasp can change it for you in the chat."
 msgstr "Écrit sous forme de formule. Grasp peut la modifier pour vous dans le chat."
+
+#: src/home/home-mail-parts.tsx
+#: src/home/home-writer.tsx
+msgid "Written by {name}"
+msgstr "Écrit par {name}"
 
 #: src/brain/work-knowledge.tsx
 msgid "Written in a document"

@@ -16,6 +16,12 @@ export const UNSPACED = String.raw`\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc
 const BEAT = 40;
 /** When more waits than the beat lets out, the words come quicker: all that waits within about this. */
 const CATCH_UP = 600;
+/**
+ * A word this long overdue is late. Mostly nothing came for a while, or the tab was away. But where
+ * two drawings in a row take this long, the device is slow: a word at a time would keep it drawing
+ * without a pause, each word further behind what has come.
+ */
+const LATE = 3 * BEAT;
 /** How long the word at the end, which may still grow, waits once nothing more comes: a stall shows it. */
 const STALL = 250;
 /** How long a word takes to come into focus (Markdown's word): until then the answer is still written. */
@@ -40,6 +46,21 @@ const beatsOf = (text: string, from: number, grow: boolean): number[] => {
   return grow && GROWS.test(text) ? ends.slice(0, -1) : ends;
 };
 
+/**
+ * Calls `then` once the page has drawn what changes now, at the end of its next frame: after React's
+ * work, the frame's styles and layout, and whatever else the page did before it. Returns what stops it.
+ */
+const onceDrawn = (then: () => void) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const frame = requestAnimationFrame(() => {
+    timer = setTimeout(then, 0);
+  });
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+};
+
 /** Runs `step` once a frame until it says it is done; returns what stops it. */
 const untilDone = (step: (now: number) => boolean) => {
   let frame = 0;
@@ -56,10 +77,11 @@ const untilDone = (step: (now: number) => boolean) => {
 
 /**
  * The text of an answer still being written, let out a word at a time: one each BEAT, and quicker
- * while more waits than that lets out, so it never falls further behind than about CATCH_UP. Once
- * the stream ends, the words left go on the same way, so the end never lands as a lump. All of it
- * shows at once with reduced motion, and once `cut` (stopped, or failed). Nothing runs while it
- * has caught up.
+ * while more waits than that lets out, so all that waits is out within about CATCH_UP. On a
+ * device too slow to draw them so (LATE), the words due come together, and the page rests as long
+ * as they took to draw before the next. Once the stream ends, the words left go on the same way, so
+ * the end never lands as a lump of its own. All of it shows at once with reduced motion, and once
+ * `cut` (stopped, or failed). Nothing runs while it has caught up.
  */
 export const useWordBeat = (
   text: string,
@@ -90,6 +112,21 @@ export const useWordBeat = (
   const behind = paced && at < text.length;
   // When the next word may come.
   const next = useRef(0);
+  // When the page last finished drawing words, how many such drawings in a row were late, and until
+  // when it rests after them (0: no rest).
+  const drawn = useRef(0);
+  const late = useRef(0);
+  const rest = useRef(0);
+  const drawings = useRef<Set<() => void>>(new Set());
+  useEffect(
+    () => () => {
+      for (const cancel of drawings.current) {
+        cancel();
+      }
+      drawings.current.clear();
+    },
+    []
+  );
   useEffect(() => {
     if (!behind) {
       return nothing;
@@ -111,12 +148,54 @@ export const useWordBeat = (
     // frame does: the words that waited through it come with it.
     const since = performance.now();
     return untilDone((now) => {
-      if (now < next.current) {
+      const due = Math.max(next.current, rest.current);
+      if (now < due) {
         return false;
       }
-      const from = Math.min(now, Math.max(next.current, since));
+      // Nothing came for a while, or a single frame hiccuped: on from now without lumping words.
+      // After a slow-device rest or a whole catch-up window away (hidden tab), let out what waited.
+      let from = Math.min(now, Math.max(next.current, since));
+      if (rest.current > 0 && now - due <= LATE) {
+        from = next.current;
+      } else if (now - due > LATE && now - since < CATCH_UP) {
+        from = now;
+      }
       const count = Math.min(ends.length, Math.floor((now - from) / gap) + 1);
       next.current = from + count * gap;
+      rest.current = 0;
+      const start = performance.now();
+      let hid = document.hidden;
+      const onHide = () => {
+        if (document.hidden) {
+          hid = true;
+        }
+      };
+      document.addEventListener("visibilitychange", onHide);
+      const pending = drawings.current;
+      let stop = nothing;
+      const cancel = onceDrawn(() => {
+        pending.delete(stop);
+        document.removeEventListener("visibilitychange", onHide);
+        if (hid || document.hidden) {
+          late.current = 0;
+          return;
+        }
+        const end = performance.now();
+        // Words let out while others were still being drawn: only their own time.
+        const took = end - Math.max(start, drawn.current);
+        drawn.current = end;
+        // Once slow, it stays so until a drawing takes no longer than a beat.
+        const slow = late.current > 1;
+        late.current = took > (slow ? BEAT : LATE) ? late.current + 1 : 0;
+        if (late.current > 1) {
+          rest.current = end + Math.min(took, CATCH_UP);
+        }
+      });
+      stop = () => {
+        document.removeEventListener("visibilitychange", onHide);
+        cancel();
+      };
+      pending.add(stop);
       setAt(
         count === ends.length && !streaming
           ? text.length

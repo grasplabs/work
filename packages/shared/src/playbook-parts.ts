@@ -191,7 +191,6 @@ export const playbookFirstChat = (
     ? undefined
     : { says, asks };
 };
-
 /** Transforms lines of a notes part, keeping fenced code blocks intact for the owner and stripping them when shared. */
 const mapNotes = (
   lines: readonly string[],
