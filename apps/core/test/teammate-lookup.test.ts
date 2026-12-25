@@ -784,7 +784,7 @@ describe("a skill that looks things up", () => {
     const { builder, admin, backup } = await people();
     const shopped = await shop(builder, admin);
     await shopped.app.answers({ FIND_ORDERS: finds() });
-    await approved(builder, admin, shopped, "jeremejevites");
+    await approved(builder, admin, shopped, "bixbites");
     await shopped.app.answers({
       FIND_ORDERS: [
         finds(order("Due on 12 March 2027")),
@@ -793,7 +793,7 @@ describe("a skill that looks things up", () => {
         { content: [{ type: "text", text: "No" }], isError: true },
       ],
     });
-    const { ask } = await soulOf(builder, backup, "jeremejevites");
+    const { ask } = await soulOf(builder, backup, "bixbites");
     // The day the app said first is said by the reviewer, and by nobody since.
     const own = "It is due on 12 March 2027, and you get 10% off.";
     const provider = await fakeProvider(
