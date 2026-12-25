@@ -76,6 +76,7 @@ import {
 import type { SoulAsking } from "./soul-asks.tsx";
 import { lookOf } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
+import { SoulReady } from "./soul-ready.tsx";
 import { ChatSources } from "./sources.tsx";
 import { Speaker, speakerRoom } from "./speaker.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
@@ -1025,6 +1026,7 @@ const usePlaceholder = ({
   words,
   view,
   soul,
+  chatId,
 }: GlobalChat): {
   /** What the box is called. */
   label: string;
@@ -1032,16 +1034,18 @@ const usePlaceholder = ({
   placeholder: string;
 } => {
   const { t } = useLingui();
+  const stephen = useStephenIn(chatId);
   // Under a plan that waits for the person, the box is where to change it.
   if (pendingCard(view.messages, view.running) !== undefined) {
     const change = t`Change something about the plan`;
     return { label: words.title, startsWith: change, placeholder: change };
   }
   const { placeholder: startsWith } = words;
-  if (soul === undefined) {
+  const who = soul ?? stephen;
+  if (who === undefined) {
     return { label: words.title, startsWith, placeholder: startsWith };
   }
-  const { name } = soul;
+  const { name } = who;
   const placeholder = t`Message ${name}…`;
   return { label: placeholder, startsWith, placeholder };
 };
@@ -1134,6 +1138,7 @@ const ActiveFooter = ({
       {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}
     >
       <BuildsFailure read={builds} />
+      <SoulReady soulId={chat.soulId} />
       {chat.slot === newAppSlot && chatId === undefined ? (
         <AppIdeas
           loading={composer.models === undefined}

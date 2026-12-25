@@ -64,7 +64,7 @@ import { usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
-import { PlaybookWords } from "./playbook-words.tsx";
+import { OwnWords } from "./plain-parts.tsx";
 import { Running } from "./running.tsx";
 import { letGoOf } from "./sending.ts";
 import { Share } from "./share.tsx";
@@ -490,7 +490,7 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
             </div>
           </>
         ) : (
-          <PlaybookWords size="sm">{current.body}</PlaybookWords>
+          <OwnWords small>{current.body}</OwnWords>
         )}
         <Failed why={failure} />
         {earlier.length === 0 ? null : (

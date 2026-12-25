@@ -110,6 +110,7 @@ msgid "{0, plural, one {# page} other {# pages}}"
 msgstr "{0, plural, one {# page} other {# pages}}"
 
 #. placeholder {0}: ready.length
+#: src/chat/soul-ready.tsx
 #: src/teammates/soul-page.tsx
 msgid "{0, plural, one {# reply is ready for you to check} other {# replies are ready for you to check}}"
 msgstr "{0, plural, one {# réponse est prête à vérifier} other {# réponses sont prêtes à vérifier}}"
@@ -1438,6 +1439,10 @@ msgstr "{name} peut y chercher des informations dans un chat avec vous."
 #: src/teammates/checking.tsx
 msgid "{name} can suggest times up to {date}."
 msgstr "{name} peut proposer des créneaux jusqu’au {date}."
+
+#: src/teammates/soul-apps.tsx
+msgid "{name} can use it in a chat with you, as far as its settings allow."
+msgstr "{name} peut s’en servir dans une conversation avec vous, dans la limite de ses réglages."
 
 #: src/teammates/files.ts
 msgid "{name} can’t be read. In Excel, save it as CSV UTF-8 and add that."
@@ -6227,10 +6232,6 @@ msgstr "Évoqué dans {source}"
 msgctxt "a tool Grasp can reach once connected"
 msgid "Can be connected"
 msgstr "Peut être connecté"
-
-#: src/teammates/soul-page.tsx
-msgid "Can do"
-msgstr "Sait faire"
 
 #: src/apps/draft-changes.tsx
 msgid "Can hand files people can read to its workflows."

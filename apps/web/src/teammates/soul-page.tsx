@@ -620,7 +620,6 @@ export const SoulPage = ({
                   : t`Colleagues only`}
               </Fact>
             )}
-            <Fact name={t`Can do`}>{formatNumber(abilities.length)}</Fact>
             {routines.list.length === 0 ? null : (
               <Fact name={t`Routines`}>
                 {formatNumber(routines.list.length)}
