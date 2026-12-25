@@ -1254,7 +1254,7 @@ describe("Home's mail", () => {
 
     it("keeps what to check in sight however it is written, in another language, and what it says was done in any words", async () => {
       const spaced: HomeWriter["notes"] = [
-        { shown: "1.200 €", why: "nowhere" },
+        { shown: "1.200,00 €", why: "nowhere" },
         { shown: "9 March", why: "nowhere" },
         { shown: "We have called the bank.", why: "done" },
         { shown: "NL91 ABNA 0417 1643 00", why: "outsider" },
@@ -1266,7 +1266,7 @@ describe("Home's mail", () => {
             prepared: preparedReply({
               writer: { ...writer, notes: spaced },
               reply:
-                "Hallo Lena,\n\n1.200\u00A0€, am 9.\u00A0März. NL91 ABNA 0417 1643 00, https://pay.example/now",
+                "Hallo Lena,\n\n1.200,00\u00A0€, am 9.\u00A0März. NL91 ABNA 0417 1643 00, https://pay.example/now",
             }),
           }),
         ],
@@ -1274,7 +1274,7 @@ describe("Home's mail", () => {
       });
 
       const checks = [
-        "Not in anything Ada was given: 1.200 € and 9 March.",
+        "Not in anything Ada was given: 1.200,00 € and 9 March.",
         "It says “We have called the bank.”",
         "Only someone outside your company says this: NL91 ABNA 0417 1643 00 and https://pay.example/now.",
       ];

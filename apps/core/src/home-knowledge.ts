@@ -27,7 +27,7 @@ export const requirePins =
     }
   };
 
-/** Whether the Soul that had an app say `looked` is still `personId`'s, and wasn't told to forget whom it asked about. */
+/** Whether the Soul that had an app say `looked` is still `personId`'s, paused or changed since or not, and wasn't told to forget whom it asked about. */
 const isStillTold = async (
   env: Env,
   personId: string,
@@ -39,7 +39,8 @@ const isStillTold = async (
     contact_hash: await emailHashOf(env, address),
   };
   try {
-    await live(env, personId, actor, "owner", false, { parties });
+    const { teammateId } = actor;
+    await live(env, personId, { teammateId }, "owner", false, { parties });
     return true;
   } catch (error) {
     if (teammateErrors.codeOf(error) === undefined) {

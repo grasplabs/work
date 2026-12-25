@@ -793,12 +793,20 @@ describe("a skill that looks things up", () => {
     );
     const silent = [await send(), await stands()];
     const before = await gmail.sent();
+    // A Soul that is paused keeps what it wrote.
+    const { teammates } = builder.api;
+    const paused = await teammates.update({ ...key, state: "paused" });
     const same = await send();
+    const { generation } = await teammates.update({
+      ...key,
+      generation: paused.generation,
+      state: "active",
+    });
     // A page still open shows it as it was.
     await asks(1);
     await written(shipped, shipped);
     const open = await shown();
-    await builder.api.teammates.eraseContact({ ...key, address: work.to });
+    await teammates.eraseContact({ ...key, generation, address: work.to });
     const forgotten = [await send(open), await stands()];
     const sent = await gmail.sent();
 

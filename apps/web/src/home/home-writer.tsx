@@ -44,9 +44,9 @@ export const WrittenBy = ({
 /** `text` as core reads it to find what to check (draft-facts.ts `seen`): "1.200 €" has another space in it as a rule. */
 const seen = (text: string) => stripIgnorables(text, "plain").normalize("NFKC");
 
-/** The figures of `text`, and those it has with nothing in between: "1.200" may be written "1200", an account number in one piece. */
+/** The figures of `text`, and those it has with nothing in between: "1.200,00" may be written "1200", an account number in one piece. */
 const figuresOf = (text: string): string[][] =>
-  [text, text.replaceAll(/(?<=\d)[.,'’ /-](?=\d)/gu, "")].map(
+  [text, text.replaceAll(/[.,]00(?!\d)|(?<=\d)[.,'’ /-](?=\d)/gu, "")].map(
     (each) => each.match(/\d+/gu) ?? []
   );
 
