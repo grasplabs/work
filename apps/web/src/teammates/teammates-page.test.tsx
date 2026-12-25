@@ -2738,6 +2738,47 @@ describe("teammates", () => {
     expect(pageText()).toContain("Answer customer questions");
   });
 
+  it("asks its owner to fill in the lines still empty, and nobody once none is", async () => {
+    const core = fakeCore();
+    const empty = "Some lines are still empty.";
+    const works = (body: string) => {
+      core.teammates.playbook = async () =>
+        await Promise.resolve(listOf([{ version: 1, body, createdAt: at }]));
+    };
+    const reopened = async () => {
+      act(() => {
+        root?.unmount();
+      });
+      await open(core, `?item=${teammateId}`);
+      await until(() => {
+        expect(pageText()).toContain("How long a repair takes");
+      });
+    };
+    works("I answer\n## Good to know\n- How long a repair takes:");
+    await reopened();
+    expect(pageText()).not.toContain(empty);
+
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        rights: [...profile.rights, "savePlaybook"],
+      });
+    await reopened();
+    expect(pageText()).toContain(empty);
+    await press("Fill in what you know.");
+    await until(() => {
+      expect(
+        document.querySelector(
+          `[aria-label="Change how ${profile.name} works"]`
+        )
+      ).not.toBeNull();
+    });
+
+    works("I answer\n## Good to know\n- How long a repair takes: a week");
+    await reopened();
+    expect(pageText()).not.toContain(empty);
+  });
+
   it("keeps the field while something is looked for as the window gets narrow", async () => {
     let narrow = false;
     const windows = new Set<EventTarget>();
