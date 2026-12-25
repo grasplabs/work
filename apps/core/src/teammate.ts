@@ -1047,7 +1047,7 @@ export class Teammate extends CoreObject {
     if (suggestTimes && row.starter !== "demos") {
       return refuse("invalid");
     }
-    const target = await targetOf(this.env, by, input.to, row.outside_mail);
+    const target = await targetOf(this.env, input.to, row.outside_mail);
     const { references } = await import("./teammate-writing.ts");
     const files = await references(this.env, input.files, async () => {
       await check();
@@ -2547,7 +2547,6 @@ export class Teammate extends CoreObject {
     const mailbox = await mailboxOf(this.env, by, chosen);
     const { person } = await targetOf(
       this.env,
-      by,
       draft.contact ?? refuse("changed"),
       row.outside_mail
     );

@@ -1149,6 +1149,25 @@ describe("a chat's own page", () => {
     );
   });
 
+  it("offers no Rename in a chat begun with Stephen, whose bar has no title to rename in", async () => {
+    const { router } = await opened("leave");
+    await act(async () => {
+      await router.navigate({
+        to: "/chats/$chatId",
+        params: { chatId: "leave" },
+        state: { withStephen: "leave" },
+      });
+    });
+    await settled();
+    await press(buttonLabelled("More for this chat"));
+    const menu = [...document.querySelectorAll('[role="menuitem"]')].map(
+      wordsOf
+    );
+    expect(document.querySelector("header")?.textContent).toContain("Stephen");
+    expect(menu).toContain("Delete");
+    expect(menu).not.toContain("Rename");
+  });
+
   it("keeps the typed title in the field and says so when the rename fails, and Escape brings the original back", async () => {
     const { rename } = await opened("leave");
     rename.mockRejectedValueOnce(new Error("Core refused"));

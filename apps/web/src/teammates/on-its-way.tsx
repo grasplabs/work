@@ -13,7 +13,6 @@ import { Anew } from "./anew.tsx";
 import { useAnew } from "./begun.ts";
 import type { Writer } from "./checking.tsx";
 import { Writing } from "./draft-body.tsx";
-import type { Thread } from "./draft-words.ts";
 import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
 import { letGo, send } from "./sending.ts";
@@ -31,6 +30,7 @@ const styles = stylex.create({
 
 /** Core's refusals that asking the very same again can't change. */
 const settledRefusals = new Set([
+  "teammate.address_refused",
   "teammate.excluded",
   "teammate.file_limit",
   "teammate.forbidden",
@@ -45,13 +45,9 @@ const finalRefusals = new Set(["teammate.forbidden", "teammate.not_found"]);
 const NotSent = ({
   sending: { request, failure },
   teammate,
-  threads,
-  onOpen,
 }: {
   sending: Sending;
   teammate: OpenTeammate;
-  threads: readonly Thread[];
-  onOpen: (draftId: string) => void;
 }) => {
   const core = useCore();
   const { changing, begin, stop } = useAnew(request);
@@ -62,15 +58,10 @@ const NotSent = ({
       <Anew
         before={request}
         onCancel={stop}
-        onOpen={(draftId) => {
-          letGo(core, request);
-          onOpen(draftId);
-        }}
         onSent={() => {
           letGo(core, request);
         }}
         teammate={teammate}
-        threads={threads}
       />
     );
   }
@@ -120,16 +111,12 @@ const NotSent = ({
 export const OnItsWay = ({
   sending,
   teammate,
-  threads,
   writer,
-  onOpen,
   children,
 }: {
   sending: Sending;
   teammate: OpenTeammate;
-  threads: readonly Thread[];
   writer: Writer;
-  onOpen: (draftId: string) => void;
   /** What stands there in place of "is writing". */
   children?: ReactNode;
 }) => {
@@ -150,12 +137,7 @@ export const OnItsWay = ({
           subject={request.subject}
         />
         {status === "failed" ? (
-          <NotSent
-            onOpen={onOpen}
-            sending={sending}
-            teammate={teammate}
-            threads={threads}
-          />
+          <NotSent sending={sending} teammate={teammate} />
         ) : (
           (children ?? <Writing writer={writer} />)
         )}
