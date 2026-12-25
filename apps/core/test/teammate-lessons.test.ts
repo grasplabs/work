@@ -1271,10 +1271,12 @@ const taughtBy = async (
     said = "Shorter, please.",
     mail = "",
     file = "",
+    playbook = book,
   }: {
     said?: string;
     mail?: string;
     file?: string;
+    playbook?: string;
   }
 ) => {
   await teaching(line);
@@ -1297,7 +1299,7 @@ const taughtBy = async (
       },
     ],
     role: "Answers mail",
-    playbook: book,
+    playbook,
     refused: [],
     trigger: { type: "person", userId },
     provenance: ["one"],
@@ -1425,5 +1427,43 @@ describe("a rule in the owner's own words", () => {
     [planted, { said: `Friendlier. ${planted}`, mail: planted }],
   ])("asks nothing about %j from %j", async (rule, given) => {
     await expect(taughtBy({ rule, replaces: null }, given)).resolves.toBeNull();
+  });
+});
+
+describe("a line behind what it is about", () => {
+  it.each([
+    ["How we do it: ", "Short and warm"],
+    ["Ask me first: ", "When it is about money"],
+    ["So machen wir es: ", "Kurz und warm."],
+    ["Notre façon de faire : ", "Bref et poli."],
+    ["- How we do it: ", "Short. Warm."],
+  ])("keeps %j before what replaces %j", async (label, replaces) => {
+    const rule = "Name the day.";
+    const playbook = `Ask why.\n${label}${replaces}\nBe kind.`;
+    const kept = label.replace("- ", "");
+    const whole = { rule: `${kept}${rule}`, replaces: `${kept}${replaces}` };
+
+    await expect(
+      taughtBy({ rule, replaces }, { playbook })
+    ).resolves.toStrictEqual(whole);
+    await expect(
+      taughtBy({ ...whole, replaces }, { playbook })
+    ).resolves.toStrictEqual(whole);
+    expect(learned(playbook, whole)).toBe(
+      `Ask why.\n${label}${rule}\nBe kind.`
+    );
+  });
+
+  it.each([
+    // It would be forbidden there.
+    ["Never do this: Say sorry.", "Say sorry."],
+    // Nobody can tell which.
+    ["To clients: Be brief.\nTo us: Be brief.", "Be brief."],
+    // Half a sentence, as no label ends before it.
+    ["Write to them: be brief and warm.", "warm."],
+  ])("asks nothing about a part of %j", async (playbook, replaces) => {
+    await expect(
+      taughtBy({ rule: "Name the day.", replaces }, { playbook })
+    ).resolves.toBeNull();
   });
 });

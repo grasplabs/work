@@ -326,6 +326,18 @@ const fitted = (
     ? next
     : null;
 };
+/** What the line `old` stands on says first ("How we do it: "), so that its owner sees that it stays. None that forbids what follows. */
+const labelOf = (playbook: string, old: string) => {
+  const [before = "", , more] = playbook.split(old);
+  const label = before
+    .slice(before.lastIndexOf("\n") + 1)
+    .replaceAll(marks, "");
+  return more === undefined &&
+    /^[^:.!?。]+:\s+$/u.test(label) &&
+    !forbids.test(label)
+    ? label
+    : "";
+};
 /** The line `answer` gives, or null where it isn't one to ask an owner about. */
 export const lineOf = (
   { rule: said, replaces: old, from }: z.infer<typeof answerSchema>,
@@ -343,14 +355,18 @@ export const lineOf = (
     foreign: (sentence: string) => boolean;
   }
 ): Lesson | null => {
-  const parsed = line.safeParse(said?.trim().replaceAll(marks, "") ?? "");
+  // As the owner's answer will give it back, and without the mark of its list, which stays.
+  const place = cleanTeammateText(old?.replaceAll(marks, "") ?? "");
+  const label = labelOf(playbook, place);
+  const says = said?.trim().replaceAll(marks, "") ?? "";
+  const parsed = line.safeParse(
+    says === "" || says.startsWith(label) ? says : `${label}${says}`
+  );
   if (!parsed.success) {
     return null;
   }
   const { data: rule } = parsed;
-  // As the owner's answer will give it back, and without the mark of its list, which stays.
-  const replaces =
-    old === null ? null : cleanTeammateText(old.replaceAll(marks, ""));
+  const replaces = old === null ? null : `${label}${place}`;
   const words = wordsIn(rule);
   const rests = [...new Set(from)].flatMap(
     (index) => corrections[index - 1] ?? []
