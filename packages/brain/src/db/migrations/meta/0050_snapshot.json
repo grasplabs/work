@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b950533b-aa30-4a84-9e64-5792742adc34",
-  "prevId": "66716976-ceb9-4fc1-8cf9-2479ac2912ce",
+  "id": "bb6acfff-b0b1-41c6-ab9b-747fcb014a0f",
+  "prevId": "fa42f4ca-779a-4b69-9d7b-032f61f7c14d",
   "tables": {
     "chunk_blocks": {
       "name": "chunk_blocks",
