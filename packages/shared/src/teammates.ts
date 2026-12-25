@@ -532,6 +532,8 @@ export type Card = Decision & {
    */
   workflow?: { id: string; name: string } | null;
   requestedAt: string;
+  /** What reviewers asked to have changed so far, in order, as far as the reader may see it; `by` is null once they left. */
+  remarks?: { by: Person | null; text: string }[];
   copied: { by: Person; at: string; edited: boolean } | null;
   /** An edited copy was made, though its wording isn't kept any more. */
   copiedEdited?: true;

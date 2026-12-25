@@ -1991,11 +1991,13 @@ describe("Desk review", () => {
       ) => {
         const key = { teammateId, generation: now, draftId };
         const { revision } = await reviewed(reviewer, key);
-        await reviewer.redraft({ ...key, revision, instruction });
+        const card = await reviewer.redraft({ ...key, revision, instruction });
+        return card.remarks;
       };
       const theirs = "Shorter, and no jargon.";
-      await redraft(backup.api.teammates, generation, theirs);
-      await reviewed(api, { teammateId, generation, draftId });
+      const atOnce = await redraft(backup.api.teammates, generation, theirs);
+      const first = { teammateId, generation, draftId };
+      const { remarks } = await reviewed(api, first);
       const before = await asked();
       // Out of its checks first, so that their leaving changes nothing it is written by.
       const moved = await api.update({
@@ -2004,20 +2006,25 @@ describe("Desk review", () => {
         backupId: null,
       });
       await redraft(api, moved.generation);
+      const key = { teammateId, generation: moved.generation, draftId };
+      let left: Card | undefined;
+      let erased: Card | undefined;
       try {
         await paused.reached;
         await admin.api.members.remove(backup.userId);
+        left = await api.draft(key);
         await admin.api.members.erase(
           backup.userId,
           String(backup.person.name)
         );
+        // Gone at once, whatever the clean-up still has to do.
+        erased = await api.draft(key);
         if (cleaned === "during") {
           await cleanUp();
         }
       } finally {
         paused.release();
       }
-      const key = { teammateId, generation: moved.generation, draftId };
       const { body } = await reviewed(api, key);
       if (cleaned === "after") {
         await cleanUp();
@@ -2027,6 +2034,27 @@ describe("Desk review", () => {
       await redraft(api, moved.generation, "And say her name.");
       const failed = await reviewed(api, key);
 
+      const backupPerson = {
+        userId: backup.userId,
+        name: String(backup.person.name),
+      };
+      const by = { userId: owner.userId, name: String(owner.person.name) };
+      expect({
+        atOnce,
+        remarks,
+        left: left?.remarks,
+        erased: [erased?.state, erased?.remarks],
+        failed: failed.remarks,
+      }).toStrictEqual({
+        atOnce: [{ by: backupPerson, text: theirs }],
+        remarks: [{ by: backupPerson, text: theirs }],
+        left: [{ by: null, text: theirs }],
+        erased: ["writing", undefined],
+        failed: [
+          { by, text: "Say hello first." },
+          { by, text: "And say her name." },
+        ],
+      });
       expect({
         before,
         body,
@@ -2238,6 +2266,92 @@ describe("Desk review", () => {
       missing: "What the other one costs",
       after: before,
       earlier: said,
+    });
+  });
+
+  it("shows a remark on a text that went with its file only to whoever made it, as it may quote that", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const { teammateId, generation } = await owner.api.teammates.create({
+      ...setup,
+      backupId: backup.userId,
+      key: crypto.randomUUID(),
+    });
+    const provider = await answeringProvider(() => answerFor("Hello."));
+    const { draftId } = await owner.api.teammates.assign({
+      teammateId,
+      generation,
+      ...work,
+      files: [attachment("Stoel;EUR;89,50")],
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation, draftId: draftId ?? "" };
+    const redraft = async (
+      { api }: typeof owner,
+      change: { instruction: string; removeFiles?: number[] }
+    ) => {
+      const { revision } = await reviewed(api.teammates, key);
+      const card = await api.teammates.redraft({ ...key, revision, ...change });
+      return card.remarks?.map(({ text }) => text);
+    };
+    const remarks = async ({ api }: typeof owner) => {
+      const card = await reviewed(api.teammates, key);
+      return card.remarks?.map(({ text }) => text);
+    };
+    await redraft(backup, { instruction: "Say the chair is 89,50." });
+    const before = await remarks(owner);
+    const beforeRemoval = provider.requests.length;
+    const atOnce = await redraft(owner, {
+      instruction: "Without the list.",
+      removeFiles: [0],
+    });
+    const after = [await remarks(owner), await remarks(backup)];
+    await redraft(backup, { instruction: "Shorter." });
+    await reviewed(backup.api.teammates, key);
+    const next = [await remarks(owner), await remarks(backup)];
+    await owner.api.teammates.update({
+      teammateId,
+      generation,
+      backupId: null,
+    });
+    const soloKey = {
+      teammateId,
+      generation: generation + 1,
+      draftId: key.draftId,
+    };
+    const { revision: soloRevision } = await reviewed(
+      owner.api.teammates,
+      soloKey
+    );
+    await owner.api.teammates.redraft({
+      ...soloKey,
+      revision: soloRevision,
+      instruction: "Warmer.",
+    });
+    await reviewed(owner.api.teammates, soloKey);
+    const earlierAfterRemoval = provider.requests
+      .slice(beforeRemoval)
+      .map(({ body }) => firstInputOf(body).context.earlier);
+
+    expect({
+      before,
+      atOnce,
+      after,
+      next,
+      earlierAfterRemoval,
+    }).toStrictEqual({
+      before: ["Say the chair is 89,50."],
+      atOnce: ["Without the list."],
+      after: [["Without the list."], ["Say the chair is 89,50."]],
+      next: [
+        ["Without the list.", "Shorter."],
+        ["Say the chair is 89,50.", "Shorter."],
+      ],
+      earlierAfterRemoval: [
+        undefined,
+        undefined,
+        ["Without the list.", "Shorter."],
+      ],
     });
   });
 

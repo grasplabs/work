@@ -225,14 +225,20 @@ const useLacks = (card: DraftCard, name: string): string[] => {
           ),
         ];
   }
-  return reasons.includes("missing") &&
-    noReplyReason === null &&
-    failure === null &&
-    unmatched.length === 0
-    ? [
-        t`${name} found nothing about this in your company. Are the facts right?`,
-      ]
-    : [];
+  if (
+    !reasons.includes("missing") ||
+    noReplyReason !== null ||
+    failure !== null ||
+    unmatched.length > 0
+  ) {
+    return [];
+  }
+  // A reviewer may have given the fact themselves.
+  return [
+    card.remarks === undefined
+      ? t`${name} found nothing about this in your company. Are the facts right?`
+      : t`Apart from what ${name} was told, nothing about this was found in your company. Are the facts right?`,
+  ];
 };
 
 /** What the person has to know of it before they use it, a line each. */

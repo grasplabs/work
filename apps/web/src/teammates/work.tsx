@@ -99,7 +99,8 @@ export const Asked = ({
   own?: boolean;
   /** The workflow that asked, where whoever reads this may open it. */
   workflow?: Card["workflow"];
-  at: string;
+  /** When, where that is known. */
+  at?: string;
   text: string;
 }) => {
   const now = useMinute();
@@ -107,9 +108,11 @@ export const Asked = ({
   if (own) {
     return (
       <section aria-label={who} {...stylex.props(look.stack, styles.own)}>
-        <time dateTime={at} {...stylex.props(look.tiny, look.muted)}>
-          {mailTime(at, now)}
-        </time>
+        {at === undefined ? null : (
+          <time dateTime={at} {...stylex.props(look.tiny, look.muted)}>
+            {mailTime(at, now)}
+          </time>
+        )}
         <Bubble align="end">
           <BubbleContent>{words}</BubbleContent>
         </Bubble>
@@ -128,7 +131,9 @@ export const Asked = ({
           {who}
           <AskingWorkflow workflow={workflow} />
         </span>
-        <time dateTime={at}>{mailTime(at, now)}</time>
+        {at === undefined ? null : (
+          <time dateTime={at}>{mailTime(at, now)}</time>
+        )}
       </span>
       {words}
     </section>
@@ -241,6 +246,14 @@ const OpenWork = ({
           workflow={card.workflow}
         />
       )}
+      {card?.remarks?.map(({ by, text }, index) => (
+        <Asked
+          key={`${by?.userId ?? "left"}-${index}-${text}`}
+          own={by?.userId === you}
+          text={text}
+          who={whoAsked({ requester: by }, you)}
+        />
+      ))}
       <article
         aria-label={t`Reply to ${whom}`}
         {...stylex.props(surface.block, surface.raised)}

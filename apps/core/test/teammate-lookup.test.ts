@@ -1145,6 +1145,90 @@ describe("a skill that looks things up", () => {
     });
   });
 
+  it("shows a remark on what was looked up only to whoever made it, once the reply rests on that no more", async () => {
+    const { builder, admin, backup } = await people();
+    const teamId = await newTeam(admin, [builder, backup]);
+    const shopped = await shop(builder, admin, { audience: { teamId } });
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "kunzites");
+    await shopped.app.answers({ FIND_ORDERS: finds(order("Shipped")) });
+    const { key, ask } = await soulOf(builder, backup, "kunzites");
+    const provider = await fakeProvider(
+      answerFor("It has shipped.", "en", { cited: [1] }),
+      answerFor("It has shipped.", "en", { cited: [1] }),
+      answerFor("Which order do you mean?"),
+      answerFor("Which order do you mean?"),
+      answerFor("Which order do you mean?")
+    );
+    const { draftId, revision } = await ask();
+    const { draftId: fileDraftId } = await builder.api.teammates.assign({
+      ...key,
+      ...work,
+      subject: "My kunzites",
+      task: "Where are the kunzites I ordered, and when do my kunzites arrive?",
+      files: [
+        {
+          name: "note.txt",
+          bytes: Uint8Array.from(new TextEncoder().encode("note")),
+        },
+      ],
+      key: crypto.randomUUID(),
+    });
+    const withFile = fileDraftId ?? "";
+    const fileDraft = await reviewed(builder.api.teammates, {
+      ...key,
+      draftId: withFile,
+    });
+    await callAuth("/organization/remove-team-member", admin.session, {
+      teamId,
+      userId: backup.userId,
+    });
+    const seenBy = async ({ api }: Person) => {
+      const card = await api.teammates.draft({ ...key, draftId });
+      return [card.body, card.remarks?.map(({ text: said }) => said)];
+    };
+    const before = await seenBy(backup);
+    const owned = builder.api.teammates;
+    await owned.redraft({
+      ...key,
+      draftId,
+      revision,
+      instruction: "Say that 10234 has shipped.",
+    });
+    const afterRedraft = await reviewed(owned, { ...key, draftId });
+    const after = await seenBy(backup);
+    const own = await seenBy(builder);
+    await backup.api.teammates.redraft({
+      ...key,
+      draftId,
+      revision: afterRedraft.revision,
+      instruction: "Repeat earlier remarks.",
+    });
+    await reviewed(backup.api.teammates, { ...key, draftId });
+    await owned.redraft({
+      ...key,
+      draftId: withFile,
+      revision: fileDraft.revision,
+      removeFiles: [0],
+      instruction: "Say that 10234 has shipped.",
+    });
+    await reviewed(owned, { ...key, draftId: withFile });
+
+    expect({
+      before,
+      after,
+      own,
+      leakedToModel: JSON.stringify(provider.requests.slice(2)).includes(
+        "10234"
+      ),
+    }).toStrictEqual({
+      before: [null, undefined],
+      after: ["Which order do you mean?", undefined],
+      own: ["Which order do you mean?", ["Say that 10234 has shipped."]],
+      leakedToModel: false,
+    });
+  });
+
   it("asks the model again without it, once a reviewer may no longer read it", async () => {
     const { builder, admin, backup } = await people();
     const teamId = await newTeam(admin, [builder, backup]);

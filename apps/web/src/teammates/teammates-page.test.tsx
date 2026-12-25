@@ -450,12 +450,15 @@ const fakeCore = () => {
       await called("finishDraft");
       return settle(draftId, anna);
     },
-    redraft: async ({ body, draftId, files, removeFiles }) => {
+    redraft: async ({ body, draftId, files, removeFiles, instruction }) => {
       await called("redraft");
       redrafts.push({ body, draftId, files, removeFiles });
-      const { revision } = cardOf(draftId);
+      const { revision, remarks = [] } = cardOf(draftId);
       return change(draftId, {
         state: "writing",
+        ...(instruction === undefined
+          ? {}
+          : { remarks: [...remarks, { by: anna, text: instruction }] }),
         revision: revision + 1,
         copied: null,
         edit: undefined,
@@ -663,6 +666,17 @@ const areaOf = (words: string): HTMLTextAreaElement | null => {
   const found = labelled(words);
   return found instanceof HTMLTextAreaElement ? found : null;
 };
+/** Each thing that was asked of the open piece of work, after who did, and where the reply to it stands. */
+const conversation = (): string[] =>
+  [...document.querySelectorAll("section[aria-label], article")].flatMap(
+    (each) => {
+      const who = each.getAttribute("aria-label") ?? "";
+      if (each.tagName === "ARTICLE") {
+        return ["the reply"];
+      }
+      return /asked/iu.test(who) ? [`${who}: ${each.textContent}`] : [];
+    }
+  );
 /** Whether the browser would ask before this page goes. */
 const asksToLeave = (): boolean =>
   !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
@@ -1933,6 +1947,51 @@ describe("teammates", () => {
     });
   });
 
+  it("keeps what was asked to be changed in sight above the reply, while it is written again and beside the new one", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), {
+      remarks: [
+        { by: olga, text: "No jargon." },
+        { by: null, text: "Name the day." },
+      ],
+    });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    await press("Redraft");
+    await writeIn(
+      document.querySelector<HTMLInputElement>(
+        '[aria-label="What should change?"]'
+      ),
+      "Shorter"
+    );
+    await press("Tell Ada");
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+    const writing = conversation();
+    const { revision } = core.cardOf(idOf(1));
+    core.change(idOf(1), {
+      state: "review",
+      revision: revision + 1,
+      body: "Hi Jess",
+    });
+    await readAgain();
+    await until(() => {
+      expect(field()?.value).toBe("Hi Jess");
+    });
+
+    expect(writing).toStrictEqual([
+      expect.stringMatching(/^You asked: .*Jess asks$/u),
+      "Asked by Olga Park: Asked by Olga ParkNo jargon.",
+      "Asked by someone who left: Asked by someone who leftName the day.",
+      "You asked: Shorter",
+      "the reply",
+    ]);
+    expect(conversation()).toStrictEqual(writing);
+  });
+
   it("has answering what a Soul couldn’t know come before Send, until the reply itself was put right", async () => {
     const core = fakeCore();
     core.change(idOf(1), {
@@ -2056,6 +2115,28 @@ describe("teammates", () => {
     });
     expect(buttonsNamed("Done")).toHaveLength(0);
     expect(pageText()).not.toContain("You copied this earlier.");
+  });
+
+  it("says that nothing was found in the company beside what a reviewer said, once one did", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { reasons: ["missing"] });
+    const { readAgain } = await open(core, at1);
+    const alone = "Ada found nothing about this in your company.";
+    await until(() => {
+      expect(pageText()).toContain(alone);
+    });
+    const { revision } = core.cardOf(idOf(1));
+    core.change(idOf(1), {
+      revision: revision + 2,
+      remarks: [{ by: anna, text: "10% off, yes" }],
+    });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain(
+        "Apart from what Ada was told, nothing about this was found in your company. Are the facts right?"
+      );
+    });
+    expect(pageText()).not.toContain(alone);
   });
 
   it("names the reply that opens by itself in the address, so a bookmark finds it again", async () => {

@@ -58,7 +58,7 @@ import { namesAppointment } from "./home-mail-facts.ts";
 import { ownWordsOf } from "./home-mail-text.ts";
 import { allInOrder } from "./in-order.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
-import { mayAllRead, refuse } from "./teammate-access.ts";
+import { lookupGone, mayAllRead, refuse } from "./teammate-access.ts";
 import type { Found, LookedUp } from "./teammate-lookup.ts";
 import {
   noQuote,
@@ -442,6 +442,8 @@ export interface Writing {
    */
   note?: string | undefined;
   previous?: Proof;
+  /** Workflow whose lookup the prior version rested on, even when `previous` is not carried forward. */
+  previousFound?: { workflow: string };
   /** What is kept about whom it goes to, the oldest first. */
   noted: Fact[];
   /** A reviewer rewrote the body of `previous`. */
@@ -935,17 +937,40 @@ const guided = async (
       ...(skill && { skill: { name: skill.name, version: skill.version } }),
       ...(found && { found }),
     },
-    /**
-     * The text to go on from. One that was told of a lookup may be only with
-     * what that finds now, or it says as true what nobody asked again.
-     */
-    previous:
-      previous?.found === undefined ||
-      previous.found.workflow === found?.workflow
-        ? previous
-        : undefined,
+    /** The text to go on from. */
+    previous: lookupGone(previous?.found, found) ? undefined : previous,
   };
 };
+/**
+ * What `writeDraft` hands to the model and grounding check. A remark made on a
+ * lookup that is now gone may quote it, so drop remarks from the prompt and
+ * grounding once that lookup is gone, and drop earlier reviewer additions once
+ * a reviewer can no longer read that lookup.
+ */
+const effectiveWork = async (
+  env: Env,
+  work: Writing,
+  previous: Writing["previous"],
+  found: Found | null
+): Promise<Writing> => {
+  const previousFound = work.previousFound ?? work.previous?.found;
+  if (!lookupGone(previousFound, found)) {
+    return { ...work, previous, rewritten: previous && work.rewritten };
+  }
+  const readable =
+    previousFound !== undefined &&
+    (await mayAllRead(env, work.reviewers, previousFound.workflow)) ===
+      "current";
+  return {
+    ...work,
+    previous: undefined,
+    rewritten: undefined,
+    earlier: undefined,
+    instruction: undefined,
+    ...(readable ? {} : { added: undefined }),
+  };
+};
+
 /** What a reply rests on beside its pins: whose text it goes on from, and the facts its writer was told. */
 const restingOn = ({ readers = [], noted }: Writing) => ({
   readers: [...new Set([...readers, ...noted.map(({ by }) => by)])],
@@ -1029,18 +1054,13 @@ export const writeDraft = async (env: Env, work: Writing) => {
   }
   const from = { evidence, files, noted, found, skill };
   const sources = sourcesOf(from);
-  const input = draftInput(
-    { ...work, previous, rewritten: previous && work.rewritten },
-    sources,
-    zone,
-    availability,
-    offered
-  );
+  const effective = await effectiveWork(env, work, previous, found);
+  const input = draftInput(effective, sources, zone, availability, offered);
   const { models } = await import("./models.ts");
-  const supplied = givenIn(work, evidence, found, input.context);
+  const supplied = givenIn(effective, evidence, found, input.context);
   const request = {
     system: systemFor(setup),
-    schema: answerTo(work, skill, input.context.slots, {
+    schema: answerTo(effective, skill, input.context.slots, {
       sources: sources.count,
       ours: supplied.ours,
     }),
@@ -1093,7 +1113,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const slots = replies
     ? usedSlots.flatMap((index) => offered.slice(index - 1, index))
     : [];
-  const { pricing, told } = pricingOf(output, work);
+  const { pricing, told } = pricingOf(output, effective);
   // A verified row supports the quote even if the writer omitted its citation.
   const priceFiles = new Set(pricing?.priceFiles);
   const lists = sources.files.filter((_, i) => priceFiles.has(i));

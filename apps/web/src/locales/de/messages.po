@@ -4765,6 +4765,10 @@ msgstr "Alle, die die Adresse haben, können etwas dorthin senden. Automatische 
 msgid "Anything new it uses needs admin approval before it can run."
 msgstr "Neue Zugriffe erfordern vor der Ausführung eine Adminfreigabe."
 
+#: src/teammates/checking.tsx
+msgid "Apart from what {name} was told, nothing about this was found in your company. Are the facts right?"
+msgstr "Abgesehen von dem, was {name} gesagt wurde, wurde dazu nichts in deinem Unternehmen gefunden. Stimmen die Fakten?"
+
 #: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "API key (HTTP header)"
