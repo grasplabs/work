@@ -94,6 +94,7 @@ export const lastMailsWith = async (
           kind: "mail",
           from,
           until,
+          who: address,
           ...(after && { after }),
         });
         after = page.next;

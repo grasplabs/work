@@ -192,6 +192,45 @@ describe("the last mails with who a teammate's reply goes to", slow, () => {
     });
   });
 
+  it("finds an old mail of theirs in one look, however many others wrote since", async () => {
+    const { owner } = await fixture([
+      theirs("Can the table come in May?", 58 * day),
+      ...["lena", "omar", "ines"].map((name) =>
+        theirs("Something else.", day, { from: `${name}@partner.test` })
+      ),
+    ]);
+    let pages = 0;
+    const onePerPage = {
+      ...env,
+      // SAFETY: the real store, a mail to a page.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
+        listAbout: (own) => (request) => {
+          pages += 1;
+          return own({
+            ...(typeof request === "object" && request),
+            limit: 1,
+          });
+        },
+      }) as Env["BRAIN_STORE"],
+    };
+    const { mails, answered } = await lastMailsWith(
+      onePerPage,
+      owner.userId,
+      work.to,
+      "Hello"
+    );
+    expect({
+      texts: mails.map(({ text }) => text),
+      answered,
+      pages,
+    }).toStrictEqual({
+      texts: ["Can the table come in May?"],
+      answered: true,
+      pages: 1,
+    });
+  });
+
   it("reads no mailbox that is off, and goes on without one that doesn't answer", async () => {
     const { owner, answers, switchOff } = await fixture([
       theirs("In time?", day),
