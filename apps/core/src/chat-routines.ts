@@ -239,8 +239,8 @@ const soulField = {
  * they look for.
  */
 const briefText = (reach: Reach) =>
-  `The brief ${reach === "theirs" ? "the Soul follows" : "you follow"} at each run: the person's wish, worked out as a good colleague would, in their language. A run knows this text and the Brain, and nothing of this chat.
-First, as a paragraph of its own, one or two sentences on what they get and what it is for: the card opens with it. Then short parts, each a label in their language and a colon, in this order, leaving out what says nothing:
+  `The brief ${reach === "theirs" ? "the Soul follows" : "you follow"} at each run: the person's wish, worked out as a good colleague would, all of it in the language they wrote to you in, whatever the Brain or their name suggests. It speaks to ${reach === "theirs" ? "the Soul" : "you"}, and calls them by their name, never "he" or "she". A run knows this text and the Brain, and nothing of this chat. It finds its pages by searching the web: say what to search for and on whose site, never an address to open.
+First, as a paragraph of its own, one or two sentences on what they get and what it is for: the card opens with it. Then short parts, each a label and a colon, in this order, the labels below put in that same language, leaving out what says nothing:
 - Look at: who and what, by name, and where (which sites, apps, documents), what matters most first.
 - Steps: the work in order, with the skill to read by its name where one fits.
 - New: what counts as news since the last time, and what doesn't.
