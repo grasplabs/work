@@ -11,6 +11,7 @@ import {
 } from "@grasp-os/shared/inbound-mail";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { inboundMailMaxBytes } from "@grasp-os/shared/mail-ingress";
 import {
   runFileLimits,
   runFileNamed,
@@ -23,10 +24,7 @@ import {
   inputMappingSchema,
   mappedInput,
 } from "@grasp-os/shared/workflow-triggers";
-import {
-  inboundEmailMaxBytes as maxMessageBytes,
-  inboundEmailMaxListed as maxListed,
-} from "@grasp-os/shared/workflows";
+import { inboundEmailMaxListed as maxListed } from "@grasp-os/shared/workflows";
 import type { InboundEmail } from "@grasp-os/shared/workflows";
 import { and, eq, isNull, not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -139,7 +137,7 @@ import type { StartFiles } from "./start-files.ts";
 //   end; past that the delivery fails for now, for its sender to try again
 //   later, and one held back a day is dropped, audited once.
 // - An oversized or malicious attachment: the message bounces past
-//   `maxMessageBytes`, and nothing of it is kept as a message
+//   `inboundMailMaxBytes`, and nothing of it is kept as a message
 //   (`stored: null`). An attachment reaches the run only as a file of its
 //   own (GRA-1363), copied in as the start is admitted, as an App's file
 //   a page hands its run is (start-files.ts): only where the
@@ -224,7 +222,7 @@ import type { StartFiles } from "./start-files.ts";
 //   (`workflow.email.reply.received`) once, by its event, however often
 //   and on whatever day it is delivered again, bounded by the run's inbox
 //   limits.
-// - An oversized reply: it bounces past `maxMessageBytes`, as any mail;
+// - An oversized reply: it bounces past `inboundMailMaxBytes`, as any mail;
 //   its data is fitted to an event's (`fitted`), its attachments listed,
 //   never kept.
 
@@ -616,7 +614,7 @@ interface ReadMessage {
 const readMessage = async (
   message: InboundMessage
 ): Promise<ReadMessage | undefined> => {
-  const raw = await readAtMost(message.raw, maxMessageBytes);
+  const raw = await readAtMost(message.raw, inboundMailMaxBytes);
   if (raw === undefined) {
     message.setReject("The message is too large.");
     return undefined;

@@ -9,9 +9,10 @@
  * with neither, such as the gateway's, deploys as it is:
  * - `"account-secrets-store"`: the account's one store, by the names
  *   module (`platformSecretsStoreId`);
- * - `"router-hosts-namespace"`: the router's hostname map, which
- *   scripts/cloudflare-account-setup.ts creates as `grasp-router-hosts`
- *   (`-staging` for staging), from the Cloudflare API.
+ * - `"router-hosts-namespace"`: the router's hostname map,
+ *   `grasp-router-hosts` (`-staging` for staging), from the Cloudflare
+ *   API. It is made once per account, by hand: this stops, saying how,
+ *   where there is none.
  *
  * Only the deployed stage's Secrets Store bindings are checked against the
  * store: one to an optional secret (`optionalSecrets`) the store lacks is
@@ -146,7 +147,7 @@ const hostsId = async (): Promise<string> =>
       await listAll("/storage/kv/namespaces"),
       (namespace) => field(namespace, "title") === hostsTitle
     ),
-    `one KV namespace ${hostsTitle} (run scripts/cloudflare-account-setup.ts first)`
+    `one KV namespace ${hostsTitle} (create it once: wrangler kv namespace create ${hostsTitle})`
   );
 
 /** The config to deploy: the build's, if the Vite plugin wrote one. */

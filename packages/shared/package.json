@@ -102,7 +102,6 @@
     "./connect-names": "./src/connect-names.ts",
     "./connector-attachment-rules": "./src/connector-attachment-rules.ts",
     "./connector-attachments": "./src/connector-attachments.ts",
-    "./data-policy": "./src/data-policy.ts",
     "./deadline": "./src/deadline.ts",
     "./decisions": "./src/decisions.ts",
     "./definition-formats": "./src/definition-formats.ts",
