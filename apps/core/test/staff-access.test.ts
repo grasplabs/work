@@ -488,7 +488,10 @@ describe("Grasp's staff as admins", () => {
   });
 
   it('are found by the audit log\'s "Only Grasp staff", with what an agent did for them', async () => {
-    const { api: admin } = await signedInApi(idp, "admin");
+    const { api: admin, session: adminSession } = await signedInApi(
+      idp,
+      "admin"
+    );
     const { api: staff } = await staffOn();
     const { userId } = await staff.whoami();
     const { id: app } = await staff.apps.create({ name: "Staff's own" });
@@ -516,12 +519,12 @@ describe("Grasp's staff as admins", () => {
     );
     // The export to the company's own tools carries the same rows, each
     // staff member's own as staff, never as a person of the company's.
+    const exportResponse = await routed(
+      `${auditExportPath}?format=json&actorType=staff`,
+      { headers: { cookie: adminSession } }
+    );
     const { records: exported } = exportSchema.parse(
-      JSON.parse(
-        await new Response(
-          await admin.audit.export({ actorType: "staff" }, "json")
-        ).text()
-      )
+      JSON.parse(await exportResponse.text())
     );
     const inExport = exported.map(({ eventJson }) => {
       const { action, actor } = auditEventSchema.parse(JSON.parse(eventJson));

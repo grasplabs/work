@@ -88,7 +88,6 @@ export const rpcParamNames: ParamNames = {
     "update": ["app","changes"],
   },
   "AuditRpc": {
-    "export": ["filter","format","options"],
     "lastVerification": [],
     "retention": [],
     "search": ["filter","before"],
@@ -129,7 +128,6 @@ export const rpcParamNames: ParamNames = {
     "closeGap": ["gapId"],
     "forget": ["target"],
     "forgetPreview": ["target"],
-    "openGaps": [],
     "read": [],
     "redactGapAnswer": ["gapId"],
     "saveTeamGroups": ["revision","groups"],
@@ -158,7 +156,6 @@ export const rpcParamNames: ParamNames = {
     "link": ["secret"],
     "list": [],
     "preview": ["secret"],
-    "reach": [],
     "unlink": ["id"],
   },
   "ChatsRpc": {
@@ -360,9 +357,6 @@ export const rpcParamNames: ParamNames = {
     "list": ["before"],
     "markRead": ["ids","upTo"],
   },
-  "OnboardingGateRpc": {
-    "view": [],
-  },
   "OnboardingRpc": {
     "behind": [],
     "campaign": [],
@@ -479,7 +473,6 @@ export const rpcParamNames: ParamNames = {
   },
   "SessionRpc": {
     "backdrop": [],
-    "dictationSetUp": [],
     "setBackdrop": ["backdrop"],
     "setName": ["name"],
     "whoami": [],
@@ -506,7 +499,6 @@ export const rpcParamNames: ParamNames = {
     "waiting": [],
   },
   "StephenRequestsRpc": {
-    "billed": [],
     "week": [],
   },
   "Subscription": {
