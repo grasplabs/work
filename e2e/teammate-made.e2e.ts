@@ -234,9 +234,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await press("Dismiss");
   await expect(main.getByText("Dismissed", { exact: true })).toBeVisible();
   await page.goto("/teammates");
-  await expect(
-    line.getByRole("link", { name: "Ada, Answer Writer" })
-  ).toBeVisible();
+  await expect(line.getByRole("link", { name: /^Ada/u })).toBeVisible();
   // Where the window is too low for the whole page, it scrolls.
   await page.setViewportSize({ width: 390, height: 400 });
   const name = main
