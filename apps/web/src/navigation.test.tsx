@@ -257,7 +257,8 @@ const shown = async ({
     getParentRoute: () => shell,
     path: "/log",
     loader: () => ({ log: { read: readLog() } }),
-    component: () => <p>Log</p>,
+    // It scrolls in a box of its own, as Home does.
+    component: () => <p data-scrolls-page>Log</p>,
   });
   const pages = [
     placed(appsRoute, "/apps/", shell),
@@ -371,6 +372,21 @@ const openApps = async (): Promise<void> => {
   });
 };
 
+/** Scrolls `element` down to `to`, as a person does. */
+const scrolled = (element: Element, to: number): void => {
+  element.scrollTop = to;
+  element.dispatchEvent(new Event("scroll"));
+};
+
+/** The box of its own that a page scrolls in. */
+const box = (): Element => {
+  const found = document.querySelector("[data-scrolls-page]");
+  if (found === null) {
+    throw new TypeError("No box of its own");
+  }
+  return found;
+};
+
 /** Takes the page away. */
 const unmounted = (): void => {
   act(() => {
@@ -418,6 +434,57 @@ describe("going from page to page", () => {
     expect(opened).toBe(1);
     expect(reread).toBe(opened);
     expect(toTop).toHaveBeenCalledTimes(2);
+  });
+
+  it("stands where somebody left a page when they go back to it, and moves nothing beside it", async () => {
+    const { router } = await shown();
+    const beside = document.querySelector("nav");
+    if (beside === null) {
+      throw new TypeError("No sidebar");
+    }
+    scrolled(document.body, 300);
+    scrolled(beside, 40);
+    await act(async () => {
+      await router.navigate({ to: "/settings/audit" });
+    });
+    await settled();
+    const opened = document.body.scrollTop;
+    scrolled(beside, 120);
+    await act(async () => {
+      router.history.back();
+      await router.load();
+    });
+    await settled();
+    expect({
+      opened,
+      back: document.body.scrollTop,
+      beside: beside.scrollTop,
+    }).toStrictEqual({ opened: 0, back: 300, beside: 120 });
+  });
+
+  it("stands where somebody left a page that scrolls in a box of its own", async () => {
+    const { router } = await shown();
+    const opened = async (to: "/log" | "/settings/audit"): Promise<void> => {
+      await act(async () => {
+        await router.navigate({ href: to });
+      });
+      await settled();
+    };
+    await opened("/log");
+    scrolled(box(), 300);
+    await opened("/settings/audit");
+    await act(async () => {
+      router.history.back();
+      await router.load();
+    });
+    await settled();
+    const back = box().scrollTop;
+    await opened("/settings/audit");
+    await opened("/log");
+    expect({ back, anew: box().scrollTop }).toStrictEqual({
+      back: 300,
+      anew: 0,
+    });
   });
 
   it("reads a page again on the click when its read didn't load as its link was pointed at", async () => {
