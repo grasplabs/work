@@ -1025,13 +1025,13 @@ const Talk = ({
               )}
             >
               <MadeRows role="log">
-                {shown.map(({ by, words }, nth) => (
+                {said.map(({ by, words }, nth) => (
                   <MadeBubble
                     by={by}
                     fresh
                     key={nth}
                     lasts={by === "you" ? 0 : words.split(" ").length * PACE}
-                    name={speakerOf(shown, nth, name)}
+                    name={speakerOf(said, nth, name)}
                     soul={look}
                   >
                     {by === "you" ? words : <Says key={words}>{words}</Says>}
