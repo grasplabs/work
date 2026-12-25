@@ -36,6 +36,7 @@ import type { Thread } from "./draft-words.ts";
 import { Folded } from "./folded.tsx";
 import { look } from "./look-styles.ts";
 import { isLocked } from "./message.ts";
+import { questionsIn } from "./open-questions.tsx";
 import { Face } from "./parts.tsx";
 import { tellDesks } from "./sync.ts";
 import { useDraft } from "./use-draft.ts";
@@ -229,7 +230,11 @@ const OpenWork = ({
   const before = beforeOf({ teammateId, draftId });
   const { changing, stop } = useAnew(before);
   const whom = contact ?? subject;
-  const { words, variant } = stands(card ?? work);
+  const { words, variant } = stands(
+    card === undefined
+      ? work
+      : { ...card, asks: questionsIn(card.missing).length }
+  );
   return (
     <div {...stylex.props(look.stack, styles.work)}>
       {card === undefined ? null : (

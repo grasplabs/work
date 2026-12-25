@@ -1657,6 +1657,36 @@ describe("teammates", () => {
     }
   );
 
+  it.each([
+    { asks: 1, says: "Needs 1 thing" },
+    { asks: 2, says: "Needs 2 things" },
+  ])(
+    "says how much a reply still needs on the first page: $says",
+    async ({ asks, says }) => {
+      const feed = waitingOn(1, "Jess");
+      await open(fakeCore(), "", {
+        ...feed,
+        items: feed.items.map((item) =>
+          item.kind === "teammateDraft"
+            ? { ...item, draft: { ...item.draft, asks } }
+            : item
+        ),
+      });
+      await until(() => {
+        expect(pageText()).toContain(says);
+      });
+    }
+  );
+
+  it("says how much a reply still needs where it is open, by its own questions", async () => {
+    const core = fakeCore();
+    core.change(idOf(1), { missing: "the price; the date" });
+    await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain("Needs 2 things");
+    });
+  });
+
   it("has Copy come first, with the way to a mailbox, for who has none to send from", async () => {
     const core = fakeCore();
     core.change(idOf(1), { actions: sendable });

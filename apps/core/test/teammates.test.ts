@@ -5148,7 +5148,9 @@ describe("Desk review", () => {
       // Its playbook answers this one, which no index stands for.
       { ask: "Whom to write to", sources: [], open: false },
       { ask: `Colours${unseen} in stock`, sources: [], open: true },
-      { ask: "Delivery to an island\r\n", sources: [], open: true },
+      { ask: "Delivery to an island; by boat\r\n", sources: [], open: true },
+      // Said twice, it is one thing to answer.
+      { ask: "Colours in stock", sources: [], open: true },
     ];
     const provider = await fakeProviderFor(
       ["anthropic/claude-sonnet-5-5"],
@@ -5175,18 +5177,38 @@ describe("Desk review", () => {
       key: crypto.randomUUID(),
     });
     const draft = { ...key, draftId: draftId ?? "" };
+    const asked = async () => {
+      const { items } = await api.threads(key);
+      const home = await owner.api.waiting.list();
+      return [
+        ...items,
+        ...home.items.flatMap((item) =>
+          item.kind === "teammateDraft" ? [item.draft] : []
+        ),
+      ].map((item) => item.asks);
+    };
     const written = await reviewed(api, draft);
+    const open = await asked();
     await api.redraft({ ...draft, revision: written.revision });
     const unneeded = await reviewed(api, draft);
+    const none = await asked();
     const sent = z
       .object({ system: z.unknown(), messages: z.array(z.unknown()) })
       .parse(provider.requests[0]?.body);
     const system = JSON.stringify(sent.system);
 
     // Sonnet 5.5 takes its effort from a message of its own, after the rest.
-    expect({ written, unneeded, last: sent.messages.at(-1) }).toMatchObject({
+    expect({
+      written,
+      open,
+      unneeded,
+      none,
+      last: sent.messages.at(-1),
+    }).toMatchObject({
+      open: [2, 2],
+      none: [undefined, undefined],
       written: {
-        missing: "Colours in stock; Delivery to an island",
+        missing: "Colours in stock; Delivery to an island, by boat",
         reasons: ["missing", "outside"],
         sources: [{ cited: false }, { cited: true }],
       },
@@ -5197,6 +5219,134 @@ describe("Desk review", () => {
     const place = (field: string) => system.indexOf(`\\"${field}\\":`);
     expect(place("asks")).toBeGreaterThan(0);
     expect(place("asks")).toBeLessThan(place("body"));
+  });
+
+  it("hides asks when proof is withheld, its writer is erased, or stored missing is blank or duplicated", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const next = await signedInApi(idp, "user");
+    const teamId = await newTeam(admin, [owner, next]);
+    const source = newSource();
+    const text = "Danburite ships in amber cartons.";
+    await addSource(env, {
+      source,
+      readers: { kind: "everyone" },
+      text,
+      change: crypto.randomUUID(),
+    });
+    const { teammateId, generation } = await owner.api.teammates.create({
+      ...setup,
+      backupId: backup.userId,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    await fakeProvider(
+      answerFor(text, "en", {
+        cited: [1],
+        asks: [{ ask: "Delivery date", sources: [], open: true }],
+      })
+    );
+    await admin.api.teammates.assign({
+      ...key,
+      ...work,
+      task: "How is Danburite shipped and when?",
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: "" };
+    await vi.waitFor(async () => {
+      const { items } = await owner.api.teammates.threads(key);
+      expect(items[0]?.state).toBe("review");
+      draft.draftId = items[0]?.draftId ?? "";
+    });
+    const asksSeenBy = async (
+      person: typeof owner,
+      gen: number
+    ): Promise<(number | undefined)[]> => {
+      const { items } = await person.api.teammates.threads({
+        teammateId,
+        generation: gen,
+      });
+      const home = await person.api.waiting.list();
+      return [
+        ...items,
+        ...home.items.flatMap((item) =>
+          item.kind === "teammateDraft" ? [item.draft] : []
+        ),
+      ].map((item) => item.asks);
+    };
+
+    const byOwner = await asksSeenBy(owner, generation);
+    const byBackupBefore = await asksSeenBy(backup, generation);
+
+    // Stored blank or duplicate missing strings match questionsIn on the card.
+    const setMissing = async (missing: string | null) => {
+      await runInDurableObject(
+        teammateObject(env, teammateId),
+        (_instance, state) => {
+          state.storage.sql.exec(
+            "update drafts set proof=json_set(proof,'$.missing',?) where id=?",
+            missing,
+            draft.draftId
+          );
+        }
+      );
+      return await asksSeenBy(owner, generation);
+    };
+    const blank = await setMissing("");
+    const spaces = await setMissing("   ");
+    const dup = await setMissing("the price; the price");
+    await setMissing("Delivery date");
+
+    // Narrow the source from everyone to a team: proof is withdrawn, so asks hides.
+    await addSource(env, {
+      source,
+      readers: { kind: "team", teamId },
+      text,
+      change: crypto.randomUUID(),
+    });
+    const byBackupWithdrawn = await asksSeenBy(backup, generation);
+
+    // Restore company access, hand over to next, and erase owner before cleanup.
+    await addSource(env, {
+      source,
+      readers: { kind: "everyone" },
+      text,
+      change: crypto.randomUUID(),
+    });
+    const handed = await admin.api.teammates.update({
+      ...key,
+      ownerId: next.userId,
+    });
+    const woken = await next.api.teammates.update({
+      teammateId,
+      generation: handed.generation,
+      state: "active",
+    });
+    const beforeErasure = await asksSeenBy(next, woken.generation);
+    await admin.api.members.remove(owner.userId);
+    await admin.api.members.erase(owner.userId, String(owner.person.name));
+    const afterErasure = await asksSeenBy(next, woken.generation);
+
+    expect({
+      byOwner,
+      byBackupBefore,
+      byBackupWithdrawn,
+      blank,
+      spaces,
+      dup,
+      beforeErasure,
+      afterErasure,
+    }).toStrictEqual({
+      byOwner: [1, 1],
+      byBackupBefore: [1, 1],
+      byBackupWithdrawn: [undefined, undefined],
+      blank: [undefined, undefined],
+      spaces: [undefined, undefined],
+      dup: [1, 1],
+      beforeErasure: [1, 1],
+      afterErasure: [undefined, undefined],
+    });
   });
 
   it("writes by the skills and notes in its playbook: it may state what it knows, give a short skill as its answer and repeat what is quoted for the customer, but not how it works, and is told no blank", async () => {

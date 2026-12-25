@@ -325,6 +325,10 @@ msgstr "{asker} möchte den Skill {name} mit dem Unternehmen teilen. Nach der Fr
 msgid "{asker} asked to share their skill {name} with the team {team}. Approved, its members' agents use it. Read it on the skills page before you decide."
 msgstr "{asker} möchte den Skill {name} mit dem Team {team} teilen. Nach der Freigabe nutzen ihn die Agenten seiner Mitglieder. Lesen Sie ihn auf der Skills-Seite, bevor Sie entscheiden."
 
+#: src/teammates/draft-words.ts
+msgid "{asks, plural, one {Needs # thing} other {Needs # things}}"
+msgstr "{asks, plural, one {Braucht noch # Sache} other {Braucht noch # Sachen}}"
+
 #: src/brain/opportunity-figures.tsx
 msgid "{assessed} of {finished} finished"
 msgstr "{assessed} von {finished} beendeten"
