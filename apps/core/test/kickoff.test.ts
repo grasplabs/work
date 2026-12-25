@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { defaultModelOf } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { promptJsonOf } from "../src/prompt-text.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProviderFor, testModel } from "./model-provider.ts";
@@ -183,7 +184,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
         content: [
           {
             type: "text",
-            text: `<transcript>\n${dutch}\n</transcript>\n\nThis is the transcript of Grasp's first conversation with the company. Write down what it brought.`,
+            text: `<transcript>\n${promptJsonOf(dutch)}\n</transcript>\n\nThis is the transcript of Grasp's first conversation with the company. Write down what it brought.`,
           },
         ],
       },
@@ -239,10 +240,10 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     const sent = JSON.stringify(requests[0]?.body);
     expect({
       file: view.transcript?.fileName,
-      timings: sent.includes("-->"),
+      timings: sent.includes("00:00:05.000"),
       speaker: sent.includes("Anna: Anna (COO)"),
       // A number said on its own line is something said, not a cue's number.
-      spoken: sent.includes(String.raw`\n12\n</transcript>`),
+      spoken: sent.includes(String.raw`\\n12\"\n</transcript>`),
       pdf: await outcome(staff.saveKickoff(file("kickoff.pdf", dutch))),
       short: await outcome(staff.saveKickoff(pasted("Hallo, dit is kort."))),
     }).toStrictEqual({

@@ -1,25 +1,31 @@
+import { stephen } from "@grasp-os/souls/design";
 import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
-import { AgentOrb } from "../agents/orb/agent-orb.tsx";
-import type { OrbState } from "../agents/orb/engine.ts";
-import { stephensPalette } from "../agents/orb/palette.ts";
+import { SoulFigure } from "../souls/soul-figure.tsx";
+import type { Talk } from "../souls/soul-figure.tsx";
 import { liveLevels, useLoop } from "./loop.ts";
 import { voiceLevel } from "./speech.ts";
 
-// Stephen on the stage while they talk: his Orb, the one the agents' pages
-// draw (agents/orb), in his jade, large, in the middle where his question
-// stood, its eyes on the pointer. It breathes and blinks while nobody
-// speaks; it leans in and looks at you as he listens; its eyes go up and
-// round while he thinks; while he speaks it talks with his voice, louder
-// as he is. Each state is eased into: paused, it falls asleep in grey and
-// wakes the same way. Its size never changes. With reduced motion, one
-// still picture of the state.
+// Stephen on the stage while they talk: himself, large, in the middle where
+// his question stood, his eyes on the pointer. He breathes and blinks while
+// nobody speaks; he leans in and tilts his head as he listens; his eyes go up
+// and his hand to his chin while he thinks; while he speaks he talks with his
+// hands and moves with his voice, louder as he is. Each is eased into:
+// paused, he falls asleep and loses his colour, and wakes the same way. His
+// size never changes. With reduced motion, one still picture of him.
 
 const styles = stylex.create({
-  orb: { display: "grid", placeItems: "center" },
+  orb: { position: "relative" },
+  // He stands on the lower edge of that, and reaches out over its sides.
+  figure: {
+    position: "absolute",
+    insetInline: "-16%",
+    insetBlockEnd: "-6%",
+    aspectRatio: "1",
+  },
   // His orb as something to press: the whole of it, round as he is.
   press: {
     position: "relative",
@@ -48,6 +54,16 @@ const styles = stylex.create({
     cursor: "pointer",
     outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
     outlineOffset: "6px",
+  },
+});
+
+const sizes = stylex.create({
+  lg: { width: 128, height: 128 },
+  xl: { width: 200, height: 200 },
+  /** The one a whole screen is about. */
+  hero: {
+    width: "min(360px, 62vw, 42vh)",
+    height: "min(360px, 62vw, 42vh)",
   },
 });
 
@@ -86,22 +102,11 @@ export const OrbPress = ({
 
 type Doing = ReturnType<typeof useLoop>["doing"];
 
-/** The state his Orb takes while the conversation is doing `doing`; asleep while paused. */
-const stateOf = (doing: Doing, asleep: boolean): OrbState => {
-  if (asleep) {
-    return "sleep";
-  }
-  if (doing === "listening") {
-    return "listen";
-  }
-  if (doing === "thinking") {
-    return "think";
-  }
-  if (doing === "speaking") {
-    return "speak";
-  }
-  return "idle";
-};
+/** His part in it while the conversation is doing `doing`. */
+const partOf = (doing: Doing): Talk["doing"] =>
+  doing === "listening" || doing === "thinking" || doing === "speaking"
+    ? doing
+    : "idle";
 
 /**
  * How loud he is now, 0 to 1: as the session plays him, or, for a line
@@ -134,8 +139,8 @@ const voiceNow = (): number => {
   return hisLevel(heard, performance.now());
 };
 
-/** His orb's size: smaller on the screen he isn't the whole of, and smallest on a short window. */
-const orbSize = (small: boolean, short: boolean): "lg" | "xl" | "hero" => {
+/** His size: smaller on the screen he isn't the whole of, and smallest on a short window. */
+const sizeOf = (small: boolean, short: boolean): keyof typeof sizes => {
   if (short) {
     return "lg";
   }
@@ -180,15 +185,15 @@ export const StephenOrb = ({
     shown.asleep = asleep;
   }, [doing, asleep]);
   return (
-    <div {...stylex.props(styles.orb)}>
-      <AgentOrb
-        follow
-        levelOf={voiceNow}
-        live
-        palette={stephensPalette}
-        size={orbSize(small, short)}
-        state={stateOf(doing, asleep)}
-      />
+    <div {...stylex.props(styles.orb, sizes[sizeOf(small, short)])}>
+      <span {...stylex.props(styles.figure)}>
+        <SoulFigure
+          asleep={asleep}
+          design={stephen}
+          size="fill"
+          talk={{ doing: partOf(doing), loud: voiceNow }}
+        />
+      </span>
     </div>
   );
 };

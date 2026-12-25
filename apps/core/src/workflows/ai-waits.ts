@@ -7,9 +7,9 @@ import {
   and,
   asc,
   desc,
+  exists,
   gt,
   eq,
-  inArray,
   isNotNull,
   isNull,
   sql,
@@ -192,13 +192,18 @@ export const wakeAiWaits = async (
     const db = drizzle(env.DB);
     await db
       .delete(workflowAiWaits)
+      // Looked up from the few waits, never a list of every run that ended.
       .where(
-        inArray(
-          workflowAiWaits.runId,
+        exists(
           db
-            .select({ id: workflowResourceRuns.id })
+            .select({ one: sql`1` })
             .from(workflowResourceRuns)
-            .where(isNotNull(workflowResourceRuns.endedAt))
+            .where(
+              and(
+                eq(workflowResourceRuns.id, workflowAiWaits.runId),
+                isNotNull(workflowResourceRuns.endedAt)
+              )
+            )
         )
       );
     const sendNow: string[] = [];

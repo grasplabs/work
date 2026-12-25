@@ -39,6 +39,7 @@ import type { HeldNow } from "./brain/skill-selection.ts";
 import { skillsFor, skillsReachOf } from "./brain/skill-selection.ts";
 import { channelText } from "./channels/stephen-rules.ts";
 import { sameSubject } from "./chat-binding.ts";
+import { restsSchema } from "./chat-code-runs.ts";
 import type { TurnRequest, TurnStop } from "./chat-harness.ts";
 import { generatedTitle } from "./chat-titles.ts";
 import { companyDayZone } from "./company-day.ts";
@@ -195,6 +196,13 @@ export const questionSchema = z.strictObject({
       workflow: z.strictObject({ id: z.string(), name: z.string() }).optional(),
     })
     .optional(),
+  /**
+   * What the words of the chat that asks this one for a part of its work
+   * rest on (chat-ask-soul.ts): core's own word, never the page's.
+   */
+  rests: restsSchema.optional(),
+  /** The run that took that over, as such a question is asked again (`ChatTranscript.lastQuestion`): core's own word too. */
+  handed: z.string().optional(),
 });
 export type Question = z.input<typeof questionSchema>;
 
@@ -236,7 +244,8 @@ export const turnQuestion = (
     effort,
     mentions,
     built,
-  }: z.output<typeof questionSchema> & { model: string },
+    handed,
+  }: Omit<z.output<typeof questionSchema>, "rests"> & { model: string },
   files: { id: string; type: string }[],
   {
     subject,
@@ -260,6 +269,7 @@ export const turnQuestion = (
   ...(mentions === undefined ? {} : { mentions }),
   ...(make === null ? {} : { make }),
   ...(built === undefined ? {} : { built }),
+  ...(handed === undefined ? {} : { handed }),
   ...(plan ? { plan: true as const } : {}),
 });
 
@@ -560,15 +570,19 @@ const turnProfile = async (
   return profile;
 };
 
-const connectionLine = ({
-  name,
-  label,
-  scope,
-  host,
-  status,
-  readTools,
-  changeTools,
-}: AgentListedConnection): string => {
+/** `mayAsk`: how many tools more the chat may ask its person for on it. */
+const connectionLine = (
+  {
+    name,
+    label,
+    scope,
+    host,
+    status,
+    readTools,
+    changeTools,
+  }: AgentListedConnection,
+  mayAsk: number
+): string => {
   const state = {
     ready: "ready",
     needs_reauth: "needs sign-in again",
@@ -576,14 +590,17 @@ const connectionLine = ({
     no_read_tools: "no readable tools",
     closed: "closed",
   };
-  return `- ${quotedPromptText(label)}${host === undefined ? "" : ` (${host})`}: ${scope}, ${state[status]}, ${readTools} read, ${changeTools} change, id ${name}`;
+  return `- ${quotedPromptText(label)}${host === undefined ? "" : ` (${host})`}: ${scope}, ${state[status]}, ${readTools} read, ${changeTools} change${mayAsk === 0 ? "" : `, ${mayAsk} more you may ask for`}, id ${name}`;
 };
 
 /** Share this bounded lookup with the skill list. A failed lookup grants
  * nothing and cannot be mistaken for an empty list. */
 const turnConnections = async (env: Env, scope: Omit<AgentScope, "runId">) => {
   try {
-    return await withinTime(async () => await reachableTools(env, scope), 1500);
+    return await withinTime(
+      async () => await reachableTools(env, scope, true),
+      1500
+    );
   } catch (error) {
     log.warn("chat.connections_unavailable", {
       errorName: error instanceof Error ? error.name : typeof error,
@@ -635,7 +652,20 @@ const connectedNote = async (
       ? [
           "The live connection list could not be read right now. Check connectionsList before drawing conclusions.",
         ]
-      : boundedConnectionLines(found.listed.map(connectionLine).toSorted());
+      : boundedConnectionLines(
+          found.listed
+            .map((each) =>
+              connectionLine(
+                each,
+                each.status === "needs_reauth"
+                  ? 0
+                  : found.tools.filter(
+                      ({ ask, connection }) => ask && connection === each.name
+                    ).length
+              )
+            )
+            .toSorted()
+        );
   return [
     `<connected today="${today}" tz=${quotedPromptText(timeZone)}>`,
     ...lines,

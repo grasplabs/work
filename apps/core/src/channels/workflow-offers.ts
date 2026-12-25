@@ -426,11 +426,10 @@ export const pressOffer = async (
             args: z.json().parse(JSON.parse(offer.input)),
             key: `chat-offer-${offer.id}`,
           },
-          sql`${stillAskable(offer.workflowId)} AND ${actsAsItRuns(press.platform)}`,
-          undefined,
-          undefined,
-          undefined,
-          lastDecision
+          {
+            requires: sql`${stillAskable(offer.workflowId)} AND ${actsAsItRuns(press.platform)}`,
+            lastDecision,
+          }
         );
       } catch (error) {
         // Stale as he only answers here since: refused as that, for good.

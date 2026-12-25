@@ -30,6 +30,14 @@ test("staff create an organization in three fields, and watch it set itself up",
   const clientId = name.toLowerCase().replaceAll(" ", "-");
 
   await visit(page, "/new-organization");
+  // Kept in the EU unless staff say otherwise, under More options.
+  // Opened before the fields are filled: while they open, the review beside
+  // them moves, and a press on its button that begins on it ends beside it.
+  await expect(page.getByText("Grasp Cloud, EU")).toBeVisible();
+  await page.getByRole("button", { name: "More options" }).click();
+  await expect(
+    page.getByRole("checkbox", { name: "Keep data in the EU" })
+  ).toBeChecked();
   await page.getByLabel("Name").fill(name);
   await expect(page.getByLabel("Web address")).toHaveValue(clientId);
   await expect(page.getByText(".grasp.test", { exact: true })).toBeVisible();
@@ -41,12 +49,6 @@ test("staff create an organization in three fields, and watch it set itself up",
     "@acme.test"
   );
   await page.getByLabel("First admin's email").fill("ada@acme.test");
-  // Kept in the EU unless staff say otherwise, under More options.
-  await expect(page.getByText("Grasp Cloud, EU")).toBeVisible();
-  await page.getByRole("button", { name: "More options" }).click();
-  await expect(
-    page.getByRole("checkbox", { name: "Keep data in the EU" })
-  ).toBeChecked();
   await page.getByRole("button", { name: "Create organization" }).click();
 
   await expect(page).toHaveURL(

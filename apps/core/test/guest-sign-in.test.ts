@@ -630,7 +630,7 @@ describe("a guest signing in with a code", () => {
     });
   });
 
-  it("sends one address at most its codes in six hours, more only once they have passed, and another address its own", async () => {
+  it("sends one address at most its codes in an hour, more only once it has passed, and another address its own", async () => {
     const mail = await mailbox();
     const { address } = await invited();
     const other = await invited();
