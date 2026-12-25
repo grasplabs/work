@@ -6,7 +6,7 @@
 // `mappedDoes`), never who is in a team, their names, addresses or titles,
 // nor who leads it. The store keeps them as confirmed (onboarding/store.ts
 // `#rosterConfirmed`); the Brain page reads them there
-// (brain/onboarding-facts.ts), and the new Brain holds this text of them as a
+// (brain/workspace.ts), and the new Brain holds this text of them as a
 // source readable by everyone (onboarding/brain-bridge.ts `rosterOf`).
 
 /** A team as every member reads it. */
