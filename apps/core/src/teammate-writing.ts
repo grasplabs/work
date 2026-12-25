@@ -458,8 +458,11 @@ export const wordsIn = (text: string): string[] =>
   cleanTeammateText(text)
     .toLowerCase()
     .match(/[\p{L}\p{N}]+/gu) ?? [];
+/** How a playbook says to work. Not its notes, as what it knows may be said, nor what it has written for the customer. */
+export const guidesOf = (playbook: string) =>
+  unquoted(playbookParts(cleanTeammateText(playbook)).guides);
 /** Whether `text` repeats a long run of `guidance`, or all of it where that is shorter. */
-const reveals = (text: string, guidance: string) => {
+export const reveals = (text: string, guidance: string) => {
   const own = wordsIn(guidance);
   const run = Math.min(own.length, revealingWords);
   if (run < 8) {
@@ -587,9 +590,7 @@ const answerTo = (
       if (starter === "demos" && namesAppointment(prose)) {
         refused("body", "Leave dates and times out: they are added below");
       }
-      // Not its notes: what it knows may be said.
-      const { guides } = playbookParts(cleanTeammateText(playbook));
-      const inside = [unquoted(guides), role, unquoted(skill?.text ?? "")];
+      const inside = [guidesOf(playbook), role, unquoted(skill?.text ?? "")];
       const texts = {
         asks: [
           output.asks.map((item) => item.ask).join(" "),
@@ -972,16 +973,17 @@ export const writeDraft = async (env: Env, work: Writing) => {
     signal: work.signal,
   } as const;
   const asked = JSON.stringify(input);
-  const { output: first } = await models(env).call({
+  const { output: first, cost } = await models(env).call({
     ...request,
     input: asked,
     timeoutMs: 120_000,
   });
+  let spent = cost;
   const { output, notes } = await grounded({
     first,
     given: givenIn(work, evidence, found, input.context),
-    ask: async (wrong) =>
-      await models(env).call({
+    ask: async (wrong) => {
+      const again = await models(env).call({
         ...request,
         messages: [
           { role: "user", content: asked },
@@ -990,7 +992,10 @@ export const writeDraft = async (env: Env, work: Writing) => {
         ],
         askAgain: false,
         timeoutMs: 60_000,
-      }),
+      });
+      spent += again.cost;
+      return again;
+    },
   });
   // The answer is paid for, so it outlives a moment in which nobody can say.
   // Whatever stopped a second one: evidence that is gone stops the first too.
@@ -1061,5 +1066,12 @@ export const writeDraft = async (env: Env, work: Writing) => {
     ...(work.readers && { readers: work.readers }),
     ...given,
   };
-  return { proof, reasons, sources: previews(from, proof) };
+  return {
+    proof,
+    reasons,
+    sources: previews(from, proof),
+    evidence,
+    /** In US dollars. */
+    cost: spent,
+  };
 };
