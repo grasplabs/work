@@ -24,13 +24,21 @@ import {
   setObjectEnv,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
-import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
+import {
+  cardsOf,
+  drafted,
+  homeModel,
+  ownGmail,
+  reachingOthers,
+  triaged,
+} from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema, settles } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { interruptedDb } from "./racing-db.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
+import { storeHomeSkills } from "./stored-skills.ts";
 import {
   answerFor,
   askedLine,
@@ -235,22 +243,34 @@ const order = (status: string, address = work.to): Order => ({
 const dataSchema = z.object({
   data: z.object({
     previous: z.string().optional(),
+    rewritten: z.boolean().optional(),
     found: z
       .object({ index: z.int(), records: z.array(z.unknown()) })
       .nullable(),
   }),
 });
 const requestSchema = z.object({
-  messages: z.tuple([
-    z.object({ content: z.tuple([z.object({ text: z.string() })]) }),
-  ]),
+  // More of them where the model is asked once more.
+  messages: z.tuple(
+    [
+      z.object({
+        content: z.union([
+          z.string(),
+          z.tuple([z.object({ text: z.string() })]),
+        ]),
+      }),
+    ],
+    z.unknown()
+  ),
 });
 type Provider = Awaited<ReturnType<typeof fakeProvider>>;
 /** What each request told the model, of what was looked up and written before. */
 const told = ({ requests }: Provider) =>
   requests.map(({ body }) => {
     const [{ content }] = requestSchema.parse(body).messages;
-    return dataSchema.parse(JSON.parse(content[0].text)).data;
+    return dataSchema.parse(
+      JSON.parse(typeof content === "string" ? content : content[0].text)
+    ).data;
   });
 /** A teammate of `owner`'s that `backup` stands in for, asked where `parcels` are. */
 const soulOf = async (owner: Person, backup: Person, parcels: string) => {
@@ -688,6 +708,133 @@ describe("a skill that looks things up", () => {
     await expect(gmail.sent()).resolves.toStrictEqual([]);
   });
 
+  it("sends a reply written on Home only while the app says the same, and shows none once its owner may not read that or its Soul forgot the customer", async () => {
+    const { builder, admin, backup } = await people();
+    const teamId = await newTeam(admin, [builder]);
+    await storeHomeSkills();
+    await reachingOthers(true);
+    const shopped = await shop(builder, admin, { audience: { teamId } });
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "euclases");
+    const { key } = await soulOf(builder, backup, "euclases");
+    const model = await homeModel({
+      triage: () => ({
+        cards: [
+          triaged("t1", {
+            consultSkills: [key.teammateId.replace("tm_", "soul-")],
+          }),
+        ],
+      }),
+      draft: () => drafted("Home wrote this."),
+      soul: () => ({
+        body: "Order 10234 is on its way.",
+        asks: [],
+        cited: [1],
+        language: "en",
+        lines: [],
+        noReplyReason: null,
+        uncounted: [],
+        usedSlots: [],
+      }),
+    });
+    const gmail = await ownGmail(builder, new Date());
+    const { home } = builder.api;
+    const asks = async (ago: number) => {
+      await gmail.receive({
+        thread: `t-euclases-${ago}`,
+        from: `Customer <${work.to}>`,
+        subject: "My euclases",
+        body: "Where are the euclases I ordered, and when do my euclases arrive?",
+        ago,
+      });
+      await home.makeBrief();
+    };
+    await asks(5);
+    const shown = async () => {
+      const [card] = await cardsOf(builder);
+      return { itemId: card?.id ?? "", prepared: card?.prepared ?? null };
+    };
+    /** Has it written, unless it stands already, while the app gives `answers` from now on. */
+    const written = async (...answers: unknown[]) => {
+      await shopped.app.answers({ FIND_ORDERS: answers });
+      const { itemId } = await shown();
+      await home.prepareCards({ itemIds: [itemId], ahead: false });
+    };
+    const send = async (known?: Awaited<ReturnType<typeof shown>>) => {
+      const { itemId, prepared } = known ?? (await shown());
+      return await outcome(
+        home.sendReply({
+          itemId,
+          revision: prepared?.revision ?? "",
+          body: prepared?.reply ?? "None",
+          declines: false,
+          anyway: false,
+        })
+      );
+    };
+    const stands = async () => {
+      const { prepared } = await shown();
+      return prepared?.writer?.name ?? null;
+    };
+    const shipped = finds(order("Shipped"));
+    const { lose, regain } = membership(teamId, builder.userId);
+
+    await written(shipped);
+    const mine = await stands();
+    await lose();
+    const notMine = await stands();
+    await regain();
+    await written(shipped, finds(order("Delivered")));
+    const moved = [await send(), await stands()];
+    await written(
+      shipped,
+      { content: [{ type: "text", text: "No" }], isError: true },
+      shipped
+    );
+    const silent = [await send(), await stands()];
+    const before = await gmail.sent();
+    // A Soul that is paused keeps what it wrote.
+    const { teammates } = builder.api;
+    const paused = await teammates.update({ ...key, state: "paused" });
+    const same = await send();
+    const { generation } = await teammates.update({
+      ...key,
+      generation: paused.generation,
+      state: "active",
+    });
+    // A page still open shows it as it was.
+    await asks(1);
+    await written(shipped, shipped);
+    const open = await shown();
+    await teammates.eraseContact({ ...key, generation, address: work.to });
+    const forgotten = [await send(open), await stands()];
+    const sent = await gmail.sent();
+
+    expect({
+      told: model.souls().map((asked) => asked.includes("Shipped")),
+      mine,
+      notMine,
+      moved,
+      silent,
+      before: before.length,
+      same,
+      again: open.prepared?.writer?.name,
+      forgotten,
+      sent: sent.length,
+    }).toStrictEqual({
+      told: [true, true, true, true],
+      mine: "Ada",
+      notMine: null,
+      moved: ["home.thread_moved", null],
+      silent: ["home.send_failed", "Ada"],
+      before: 0,
+      same: "ok",
+      again: "Ada",
+      forgotten: ["home.thread_moved", null],
+      sent: 1,
+    });
+  });
+
   it("writes without it, and says so, where the app is silent, and goes on from no text that was told of it", async () => {
     const { builder, admin, backup } = await people();
     const shopped = await shop(builder, admin);
@@ -765,6 +912,71 @@ describe("a skill that looks things up", () => {
       paused: "teammate.unavailable",
       down: "teammate.unavailable",
       sources: [[["skill"]], [["found", ""], ["skill"]]],
+    });
+  });
+
+  it("goes on from a reviewer's own text only with what the app says now, and takes no figure for theirs that it said before", async () => {
+    const { builder, admin, backup } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "bixbites");
+    await shopped.app.answers({
+      FIND_ORDERS: [
+        finds(order("Due on 12 March 2027")),
+        finds(order("Due on 14 March 2027")),
+        finds(order("Due on 14 March 2027")),
+        { content: [{ type: "text", text: "No" }], isError: true },
+      ],
+    });
+    const { ask } = await soulOf(builder, backup, "bixbites");
+    // The day the app said first is said by the reviewer, and by nobody since.
+    const own = "It is due on 12 March 2027, and you get 10% off.";
+    const provider = await fakeProvider(
+      answerFor("It is on its way.", "en", { cited: [1] }),
+      answerFor("It is due on 14 March 2027.", "en", { cited: [1] }),
+      answerFor(own, "en", { cited: [1] }),
+      // Asked once more, as a figure in it is nobody's.
+      answerFor(own, "en", { cited: [1] }),
+      answerFor("You get 10% off.")
+    );
+    const api = builder.api.teammates;
+    const redraft = async (card: Card, change: { body: string }) => {
+      const { seenCopy: _, ...decision } = pressed(card);
+      await api.redraft({ ...decision, ...change, instruction: "Warmer." });
+      const { revision: _revision, ...key } = decision;
+      return await reviewed(api, key);
+    };
+    const first = await ask();
+    const moved = await redraft(first, { body: own });
+    const putBack = await redraft(moved, { body: own });
+    const silent = await redraft(putBack, { body: `${own} Bye.` });
+
+    const now = [
+      [{ number: "10234", status: "Due on 14 March 2027" }],
+      own,
+      true,
+    ];
+    expect({
+      told: told(provider).map(({ found, previous, rewritten }) => [
+        found?.records,
+        previous,
+        rewritten,
+      ]),
+      notes: [first, moved, putBack, silent].map(({ notes }) => notes),
+    }).toStrictEqual({
+      told: [
+        [
+          [{ number: "10234", status: "Due on 12 March 2027" }],
+          undefined,
+          undefined,
+        ],
+        now,
+        now,
+        now,
+        // Nobody can say whether what it was told still holds.
+        [undefined, undefined, undefined],
+      ],
+      notes: [[], [], [{ why: "nowhere", shown: "12 March" }], []],
     });
   });
 
@@ -1009,7 +1221,7 @@ describe("a skill that looks things up", () => {
     ]);
   });
 
-  it("marks a discount only the app names", async () => {
+  it("marks a discount only the app names, also where a reviewer leaves it in", async () => {
     const { builder, admin, backup } = await people();
     const shopped = await shop(builder, admin);
     await shopped.app.answers({ FIND_ORDERS: finds() });
@@ -1019,12 +1231,22 @@ describe("a skill that looks things up", () => {
       FIND_ORDERS: finds(order("Shipped, agreed 50% off")),
     });
     const { ask } = await soulOf(builder, backup, "morganites");
-    await fakeProvider(
-      answerFor("Order 10234 has shipped, with 50% off.", "en", { cited: [1] })
-    );
-    const { notes } = await ask();
+    const said = "Order 10234 has shipped, with 50% off.";
+    const reply = answerFor(said, "en", { cited: [1] });
+    await fakeProvider(reply, reply);
+    const first = await ask();
+    const { seenCopy: _, ...decision } = pressed(first);
+    // A reviewer who leaves it in as they rewrite the rest doesn't give it.
+    await builder.api.teammates.redraft({
+      ...decision,
+      body: `Hi! ${said}`,
+      instruction: "Warmer.",
+    });
+    const { revision: _revision, ...key } = decision;
+    const again = await reviewed(builder.api.teammates, key);
 
-    expect(notes).toStrictEqual([{ why: "outsider", shown: "50%" }]);
+    const marked = [{ why: "outsider", shown: "50%" }];
+    expect([first.notes, again.notes]).toStrictEqual([marked, marked]);
   });
 
   it("asks no app where a teammate is only tried out", async () => {

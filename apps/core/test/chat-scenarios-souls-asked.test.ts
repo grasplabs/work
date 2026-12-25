@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { AgentConversation } from "../src/agent-conversation.ts";
 import { askedLeadText } from "../src/agent.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { conversation, workspace } from "../src/durable-objects.ts";
@@ -168,14 +169,27 @@ const askedIn = async (person: Person, chatId: string) => {
     chatId
   );
   return results.flatMap(({ tool, isError, text }) =>
-    tool === "askSoul" ? [isError ? text : readResult(text).returned] : []
+    tool === "askSoul"
+      ? [isError ? readResult(text) : readResult(text).returned]
+      : []
   );
 };
 
+const refusedSchema = z.strictObject({
+  status: z.literal("threw"),
+  error: z.string(),
+});
+
+/** The first line of why each of `results` that asked nobody didn't, in the shape the page finds it in. */
+const whyNot = (results: unknown[]) =>
+  results.flatMap((result) => {
+    const refused = refusedSchema.safeParse(result);
+    return refused.success ? refused.data.error.split("\n").slice(0, 1) : [];
+  });
 /** How many of `results` say that no more may be asked. */
 const refusedOf = (results: unknown[]): number =>
   results.filter((result) =>
-    JSON.stringify(result).includes("at once and ask 10 in one answer")
+    JSON.stringify(result).includes("Souls can work for a chat at once")
   ).length;
 
 const asSet = (results: unknown[]) => new Set(results);
@@ -323,9 +337,9 @@ describe("a part of the work another Soul does", slow, () => {
     const results = await askedIn(ann, chatId);
 
     expect(results).toHaveLength(3);
-    expect(
-      JSON.stringify(results).split("Not asked: give `soul`")
-    ).toHaveLength(3);
+    // The first line is what the person reads, the rest the model's.
+    const why = "Not asked: no Soul at work has this name.";
+    expect(whyNot(results)).toStrictEqual([why, why]);
     expect(results).toContainEqual(
       expect.objectContaining({ answer: "Hello!" })
     );
@@ -689,8 +703,8 @@ describe("a part of the work another Soul does", slow, () => {
     await chats.grantConnection(chatId, request?.id ?? "");
 
     await vi.waitFor(async () => {
-      await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
-        expect.stringContaining("may only be read in the chat it was read in"),
+      expect(whyNot(await askedIn(ann, chatId))).toStrictEqual([
+        "Not asked: it rests on something that may only be read in the chat it was read in.",
       ]);
     }, soon);
     await expect(chatsWith(ann, teammateId)).resolves.toStrictEqual([]);
@@ -816,28 +830,54 @@ describe("a part of the work another Soul does", slow, () => {
     slowly.release();
   });
 
-  it("goes on soon where the Soul answered before the call began to wait for it", async () => {
+  it.each([
+    ["before the call sleeps", true],
+    ["once the call looked at it", false],
+  ])("has the answer at once where the Soul is done %s", async (_, early) => {
     const ann = await member(idp);
-    const { teammateId } = await soulOf(ann, "Finn");
+    await soulOf(ann, "Finn");
+    const slowly = pausedReply(says("Seven parcels."), 3);
     await working([asks("Finn", "Count the parcels"), says("Seven.")], {
-      "Count the parcels": [says("Seven parcels.")],
+      "Count the parcels": [slowly.reply],
     });
+    // Told by a flag, never a promise: each object runs in its own context.
+    const word = { came: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with the object it ran on
+    const { soulAnswered } = AgentConversation.prototype;
+    using _telling = vi
+      .spyOn(AgentConversation.prototype, "soulAnswered")
+      .mockImplementation(async function tell(
+        this: AgentConversation,
+        ...given
+      ) {
+        await soulAnswered.apply(this, given);
+        word.came = true;
+      });
     using late = heardLate();
-    const { chats } = ann.api;
-    const chatId = await startChat(chats, "How many?");
-    const tab = await openTab(chats, chatId);
-    const { id } = await chatWith(ann, teammateId);
-    await settled(await openTab(chats, id));
-    await vi.waitFor(async () => {
-      const { running } = await chats.summary(id);
-      expect(running).toBeFalsy();
+    late.heard = !early;
+    const chatId = await startChat(ann.api.chats, "How many?");
+    await slowly.reached;
+    // One may have come as its chat was made, before it worked.
+    word.came = false;
+    slowly.release();
+    await vi.waitFor(() => {
+      expect(word.came).toBeTruthy();
     }, soon);
     late.heard = true;
-    await answered(tab, "How many?");
 
-    await expect(askedIn(ann, chatId)).resolves.toStrictEqual([
-      { soul: "Finn", chat: id, answer: "Seven parcels." },
-    ]);
+    await vi.waitFor(async () => {
+      // Without its alarm, the call never looks by itself.
+      await runInDurableObject(
+        conversation(env, refOf(ann, chatId)),
+        async (_instance, state) => {
+          await state.storage.deleteAlarm();
+        }
+      );
+      await expect(askedIn(ann, chatId)).resolves.toMatchObject([
+        { soul: "Finn", answer: "Seven parcels." },
+      ]);
+    }, soon);
+    await settled(await openTab(ann.api.chats, chatId));
   });
 
   it("gives the last word, also where the person says something there as it works", async () => {

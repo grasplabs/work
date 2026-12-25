@@ -43,7 +43,7 @@ import { validateWorkspaceSearch } from "../apps/workspace-search.ts";
 import { keepRead } from "../frame/frame-read.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
-import { tellDesks } from "../teammates/sync.ts";
+import { writingMs, tellDesks } from "../teammates/sync.ts";
 import { withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
@@ -69,6 +69,7 @@ import {
 } from "./pending-question.ts";
 import type { PendingQuestion } from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
+import { useBoxDraft } from "./use-ask.ts";
 
 // What Grasp's chat is about, and which chat shows beside an App, in the
 // person's own words and presses, against core's chats faked at the
@@ -244,12 +245,17 @@ const settled = async (): Promise<void> => {
 };
 
 /** Grasp's one chat as the page last drew it. */
-const seen: { chat?: GlobalChat } = {};
+const seen: {
+  chat?: GlobalChat;
+  box?: ReturnType<typeof useBoxDraft>;
+} = {};
 
 const Probe = () => {
   const chat = useGlobalChat();
+  const draft = useBoxDraft(chat.composer);
   useEffect(() => {
     seen.chat = chat;
+    seen.box = draft;
   });
   return null;
 };
@@ -497,6 +503,13 @@ const opened = async (
   return {
     sent,
     attached,
+    /** Core says something new of a chat that is followed. */
+    hears: async (chatId: string, update: ChatUpdate) => {
+      act(() => {
+        follows.get(chatId)?.(update);
+      });
+      await settled();
+    },
     at: () => router.state.location.href,
     go: async (to: string) => {
       await act(async () => {
@@ -525,6 +538,10 @@ const press = async (name: string): Promise<void> => {
   });
   await settled();
 };
+
+/** How many replies wait to be checked, as the line over the box says it. */
+const readyLine = () =>
+  /\d repl(?:y is|ies are) ready/u.exec(document.body.textContent)?.[0];
 
 /** The labels over the box, and whether each can be taken away. */
 const labels = () =>
@@ -627,7 +644,7 @@ const filesHere = () => ({
   shown: ["for-the-app.csv", "for-me.csv"].filter((name) =>
     wordsIn('[role="textbox"]').includes(name)
   ),
-  sends: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+  sends: seen.box?.inlineFiles.map(({ file }) => file.name),
 });
 
 /** Whether Ada says hello. */
@@ -1011,6 +1028,44 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
+  it("counts a reply the Soul was asked for in the chat once the answer ends, and again when it is written", async () => {
+    const chat = await opened(`/chats/${own}`, {
+      following: async () => await Promise.resolve(withAda()),
+      teammate: async () => await Promise.resolve(ada),
+      waits: waitingOf([written(1)]),
+    });
+    const read = vi
+      .spyOn(waitingFor(identity.role), "read")
+      .mockResolvedValueOnce(
+        waitingOf([written(1), written(2, { state: "writing" })])
+      )
+      .mockResolvedValue(waitingOf([written(1), written(2)]));
+    await chat.hears(own, { ...withAda(), running: true });
+
+    expect([readyLine(), read.mock.calls.length]).toStrictEqual([
+      "1 reply is ready",
+      0,
+    ]);
+
+    await chat.hears(own, { ...withAda(), running: false });
+
+    expect([readyLine(), read.mock.calls.length]).toStrictEqual([
+      "1 reply is ready",
+      1,
+    ]);
+
+    await act(async () => {
+      await vi.waitFor(
+        () => {
+          expect(read).toHaveBeenCalledTimes(2);
+        },
+        { timeout: 2 * writingMs }
+      );
+    });
+
+    expect(readyLine()).toBe("2 replies are ready");
+  });
+
   it("shows the model selector in a Soul's chat when its model could not be called", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     const failedAda = (): ChatUpdate => ({
@@ -1081,6 +1136,31 @@ describe("what Grasp's chat is about", () => {
     stood.push(isAdas());
 
     expect(stood).toStrictEqual([true, true, true, true]);
+  });
+
+  it("keeps a new chat that Soul's while core has it but not yet whom it is with", async () => {
+    const begins = Promise.withResolvers<ChatUpdate>();
+    await opened("/door", {
+      forSubject: async () => await Promise.resolve([]),
+      following: async () => await begins.promise,
+      taking: async () => {
+        await Promise.withResolvers<never>().promise;
+      },
+      teammate: async () => await Promise.resolve(ada),
+    });
+    await press("New chat with Ada");
+    await settled();
+    await press("What can you do for me?");
+    await settled();
+    const stood = [names()];
+    await act(async () => {
+      begins.resolve({ ...firstOf(own), messages: [] });
+      await Promise.resolve();
+    });
+    await settled();
+    stood.push(names());
+
+    expect(stood).toStrictEqual([["Ada"], ["Ada"]]);
   });
 
   it("lets a Soul be unpinned with no chat left with it, on the chat's page and beside another, paused too", async () => {
@@ -1813,13 +1893,13 @@ describe("what Grasp's chat is about", () => {
       await Promise.resolve();
     });
     await go("/apps/invoices");
-    const inApp = seen.chat?.composer.files.length;
+    const inApp = seen.box?.files.length;
     await press("Back to your chat");
 
     expect({
       inApp,
       slot: seen.chat?.slot,
-      files: seen.chat?.composer.files.map(({ name }) => name),
+      files: seen.box?.files.map(({ name }) => name),
     }).toStrictEqual({ inApp: 0, slot: "chat", files: ["for-me.csv"] });
   });
 });

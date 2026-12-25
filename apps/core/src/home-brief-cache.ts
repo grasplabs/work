@@ -1,3 +1,5 @@
+import type { SkillLookup } from "@grasp-os/brain/skill-needs";
+import type { AuditActor } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homeBriefFormat,
@@ -126,13 +128,22 @@ export const homeCardStateOf = async ({
     ])
   );
 
+/** What a skill looked up in an app for a Soul's reply: as which Soul, of whom, and what it said, hashed, to compare it by. */
+export interface Looked {
+  actor: Extract<AuditActor, { type: "teammate" }>;
+  address: string;
+  lookup: SkillLookup;
+  said: string;
+}
+
 /**
  * What is prepared for a card as core keeps it: with what of the company's
- * knowledge it rests on, which only core reads (company-evidence.ts) and
- * goes when the draft does.
+ * knowledge it rests on (company-evidence.ts), and what an app said for it,
+ * which only core reads and which go when the draft does.
  */
 export const keptPreparedSchema = homePreparedSchema.extend({
   pins: z.array(z.custom<Pin>()),
+  looked: z.custom<Looked>().optional(),
 });
 export type KeptPrepared = z.output<typeof keptPreparedSchema>;
 

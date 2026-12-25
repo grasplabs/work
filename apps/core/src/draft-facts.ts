@@ -221,9 +221,16 @@ const patterns: [RegExp, Read][] = [
       { kind: "account", key: shown.replaceAll(/[ .-]/gu, "").toUpperCase() },
     ],
   ],
-  // "1." and "2)" before the items of a list state nothing: after a colon it
-  // begins at 1, as "In stock: 14. Delivery within a week" is no list.
-  [/(?:(?<=^|[.;!?]\s|\n\s*)\d{1,2}|(?<=:\s)1)[.)](?=\s+\p{L})/gmu, () => []],
+  // "1." and "2)" before the items of a list, also in bold, state nothing:
+  // after a colon it begins at 1, as "In stock: 14. Delivery within a week" is
+  // no list. Nor is a date all by itself, as a fact is shown: "12. Februar".
+  [
+    new RegExp(
+      String.raw`(?:(?<=^|[.;!?]\s|\n\s*)\d{1,2}|(?<=:\s)1)[.)](?=\s+\p{P}*\p{L})(?!\s+${month}$)`,
+      "gimu"
+    ),
+    () => [],
+  ],
   // French, in pairs: "01.55.50.14.32" begins as a date does.
   [/(?<![\d.-])0\d(?:[.-]\d{2}){4}(?![.-]?\d)/gu, dialled],
   // A day and a year, as a date with its month in words has them too.
@@ -314,6 +321,19 @@ const patterns: [RegExp, Read][] = [
     ),
     (_, { month: name = "", year = "" }) => [
       { kind: "other", key: year, date: { month: monthOf(name), year } },
+    ],
+  ],
+  // What a mail numbers for itself, or for the reply to point back to, states
+  // nothing: "Point 1:", "as to your point 3". Not "at this point 3 desks".
+  [
+    /(?<!\p{L}|th(?:is|at)\s)(?:points?|punkt|punt|punto|steps?|stap|schritt|paso|étape|options?|optie|opción)\s\d{1,2}(?![\p{L}\d]|[.,:]\d)/giu,
+    () => [],
+  ],
+  // By its name, not by the word after it: "room 1 comes" is no "1 comes".
+  [
+    /(?<!\p{L})(?:rooms?|kamer|zimmer|raum|sala|salle)\s(?<number>\d{1,4})(?![\p{L}\d]|[.,:]\d)/giu,
+    (_, { number = "" }) => [
+      { kind: "other", key: numberKey(number), value: Number(number) },
     ],
   ],
   // Shown with what it counts or numbers: "5 working", "R-17".
@@ -536,14 +556,25 @@ const term = new RegExp(
     .join("|")})(?!\p{L})`,
   "giu"
 );
+/**
+ * One the company says to lie before something: "10 days ahead", "10 days or
+ * more before the course". Only before what a day is: "10 dagen voor 50 euro"
+ * and "10 Tage vor Ort" count nothing back.
+ */
+const termAhead = new RegExp(
+  String.raw`${term.source}(?=['’]?(?:\s(?:written|(?:or|oder|of|o|ou)\s(?:more|mehr|meer|más|plus)))?\s(?:ahead|before(?:hand)?|prior\sto|in\sadvance|notice|vor(?:her)?(?!\sort(?!\p{L}))|im\svoraus|vooraf|voor(?=\s(?:de(?!\sprijs)|het|uw|je|aanvang|aankomst|vertrek)(?!\p{L}))|vóór|van\stevoren|antes|de\s(?:antel|anticip)ación|avant|à\sl['’]avance)(?!\p{L}))`,
+  "giu"
+);
 /** A term as it is known: "2 years" and "24 months" are one. */
 const termKey = (count: number, unit: keyof typeof endOf) => `${count} ${unit}`;
-/** The terms `text` names, such as "5 working days", each the same in any language: the number it says, and the day one ends. */
+/** The terms `text` names, such as "5 working days", each the same in any language: the number it says, and the day one ends, or began when counted back. */
 const termsIn = (
-  text: string
+  text: string,
+  pattern = term,
+  way: 1 | -1 = 1
 ): Map<string, { said: number; ends: (from: string) => string }> =>
   new Map(
-    [...seen(text).matchAll(term)].flatMap(({ groups = {} }) => {
+    [...seen(text).matchAll(pattern)].flatMap(({ groups = {} }) => {
       const word = groups.count?.toLowerCase() ?? "";
       const said = written.get(word) ?? Number(word);
       const at = termUnits.findIndex(
@@ -557,7 +588,7 @@ const termsIn = (
       return [
         [
           termKey(count, unit),
-          { said, ends: (from: string) => endOf[unit](from, count) },
+          { said, ends: (from: string) => endOf[unit](from, count * way) },
         ] as const,
       ];
     })
@@ -716,6 +747,21 @@ export interface Given {
  */
 const theirsAlone = new Set<Fact["kind"]>(["link", "account", "percent"]);
 
+/** The figures, links and accounts in `after` that none of `before` has. */
+export const addedIn = (
+  before: readonly string[],
+  after: readonly string[]
+): string[] => {
+  const known = knownIn(before);
+  return [
+    ...new Set(
+      after
+        .flatMap(factsOf)
+        .flatMap((fact) => (inKnown(fact, known) ? [] : [fact.shown]))
+    ),
+  ];
+};
+
 /**
  * A day as somebody asks about it, where `daysIn` reads none: "9/12" or
  * "9-12", with the day first or last, "am 9.12.", "the 9th", "de 9e", "am 9.",
@@ -785,17 +831,20 @@ export const unfoundedIn = (
   // "by 11 February" alone, as a short reply has it. Never from any day the
   // company has: with much evidence, nearly every day ends some term. Nor from
   // a day somebody else says, in the mail or in the reply itself, or by a term
-  // that stands in an app alone: a customer can have typed that.
+  // that stands in an app alone: a customer can have typed that. Back only by
+  // what the company says to be before something ("10 days ahead"), as by any
+  // term there would be a day for most that a model can make up. That may be
+  // before a day of the customer's own: "your course of 15 January".
   const ourTerms = new Map(ours.flatMap((text) => [...termsIn(text)]));
-  const ourDays = given.flatMap(({ date }) =>
-    date?.day === undefined ? [] : [date]
+  const ourTermsAhead = new Map(
+    ours.flatMap((text) => [...termsIn(text, termAhead, -1)])
   );
-  const isNamed = (our: Dated) =>
+  const isNamed = (said: Dated) =>
     facts.some(
       ({ date }) =>
-        date?.day === our.day &&
-        date?.month === our.month &&
-        (date.year ?? our.year) === (our.year ?? date.year)
+        date?.day === said.day &&
+        date?.month === said.month &&
+        (date.year ?? said.year) === (said.year ?? date.year)
     );
   const ends = new Set(
     factsOf(today)
@@ -803,15 +852,19 @@ export const unfoundedIn = (
       .slice(0, 1)
       .flatMap((day) => {
         const next = nextDaysIn(draft, facts, day);
-        const from = new Set([
-          day,
-          ...next,
-          ...ourDays.filter(isNamed).flatMap((date) => isoOf(date, day)),
-        ]);
+        const namedIn = (said: Fact[]) =>
+          said.flatMap(({ date }) =>
+            date !== undefined && isNamed(date) ? isoOf(date, day) : []
+          );
+        const from = new Set([day, ...next, ...namedIn(given)]);
+        const before = new Set(namedIn([...given, ...mailed]));
         return [
           ...next,
           ...[...from].flatMap((start) =>
             [...ourTerms.values()].map(({ ends: endsFrom }) => endsFrom(start))
+          ),
+          ...[...before].flatMap((start) =>
+            [...ourTermsAhead.values()].map(({ ends: began }) => began(start))
           ),
         ];
       })

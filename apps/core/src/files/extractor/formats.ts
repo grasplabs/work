@@ -116,7 +116,7 @@ const tags = (text: string, name: string): string[] =>
   text
     .split(`<${name}`)
     .slice(1)
-    .filter((tag) => tag.startsWith(" ") || tag.startsWith("/"))
+    .filter((tag) => /^[\s/>]/u.test(tag))
     .map((tag) => ` ${tag}`);
 
 /** The value of `name` in the first tag of `element`, if it has one. */
@@ -271,10 +271,160 @@ const columnOf = (reference: string | undefined): number | undefined => {
   return column - 1;
 };
 
-/** A cell as its text: a shared or inline string, a boolean, a number as written. */
+/** What a number format shows a number as, where not as its digits. */
+type NumberKind = "date" | "moment" | "time" | "hours" | "percent";
+
+/** The number formats a workbook names without writing them out. */
+const builtInFormats: readonly (readonly [string, NumberKind])[] = [
+  ["9", "percent"],
+  ["10", "percent"],
+  ["14", "date"],
+  ["15", "date"],
+  ["16", "date"],
+  ["17", "date"],
+  ["18", "time"],
+  ["19", "time"],
+  ["20", "time"],
+  ["21", "time"],
+  ["22", "moment"],
+  ["45", "time"],
+  ["46", "hours"],
+  ["47", "time"],
+];
+
+/** Text in a format: quoted, or one character after `\\`, `_` or `*`. */
+const formatText = /"[^"]*"|[\\_*]./gu;
+/** `[h]`, `[m]` or `[s]`: time counted on past a day. */
+const elapsedCode = /\[(?<code>h+|m+|s+)\]/giu;
+/** A colour or language (`[$-413]`), `AM/PM`, or parts of a second. */
+const formatAside = /\[[^[\]<=>]*\]|am\/pm|a\/p|(?<=s)[,.]0+/giu;
+/** Only codes of a date or a time, and what stands between them. */
+const dateCodes = /^[\s,:/.-]*[dmyhs][dmyhs\s,:/.-]*$/iu;
+
+/** What a number format shows a positive number as, by its first section. */
+const kindOf = (format: string): NumberKind | undefined => {
+  const [section = ""] = format.replaceAll(formatText, "").split(";");
+  const counted = section.replaceAll(elapsedCode, "$<code>");
+  const codes = counted.replaceAll(formatAside, "");
+  // A condition (`[<1]0%`): not every number shows by this section.
+  if (codes.includes("[")) {
+    return undefined;
+  }
+  if (codes.includes("%")) {
+    return "percent";
+  }
+  if (!dateCodes.test(codes)) {
+    return undefined;
+  }
+  if (counted !== section) {
+    return "hours";
+  }
+  // Without hours or seconds, `m` is a month.
+  if (!/[hs]/iu.test(codes)) {
+    return "date";
+  }
+  return /[dy]/iu.test(codes) ? "moment" : "time";
+};
+
+/** What each of a workbook's cell styles shows a number as, by its index. */
+const styleKinds = (styles: string): (NumberKind | undefined)[] => {
+  const prefix = prefixOf(styles, "styleSheet");
+  const [own = ""] = elements(
+    styles,
+    `<${prefix}numFmts`,
+    `</${prefix}numFmts>`
+  );
+  const [cells = ""] = elements(
+    styles,
+    `<${prefix}cellXfs`,
+    `</${prefix}cellXfs>`
+  );
+  const kinds = new Map<string | undefined, NumberKind | undefined>([
+    ...builtInFormats,
+    ...tags(own, `${prefix}numFmt`).map(
+      (tag) =>
+        [
+          attribute(tag, "numFmtId"),
+          kindOf(attribute(tag, "formatCode") ?? ""),
+        ] as const
+    ),
+  ]);
+  return tags(cells, `${prefix}xf`).map((tag) =>
+    kinds.get(attribute(tag, "numFmtId"))
+  );
+};
+
+const daySeconds = 86_400;
+
+/** Excel's day 0, as its serial numbers count from 1 March 1900 on. */
+const excelEpoch = Date.UTC(1899, 11, 30);
+
+/**
+ * The first day that counts right: Excel takes 1900 for a leap year, so
+ * the days before 1 March 1900 are off by one.
+ */
+const firstDay = 61;
+
+/** The day after the last, 31 December 9999. */
+const pastDays = 2_958_466;
+
+/** How many days later a workbook that counts from 1904 has its day 0. */
+const days1904 = 1462;
+
+const wholeMinute = /:00$/u;
+
+/**
+ * A number as `kind`, in one notation whatever the format's: `2027-01-14`,
+ * `2027-01-14 09:30`, `09:30:00`, `36:00:00`, `21%`. As written without a kind,
+ * and where Excel has no such day.
+ */
+const numberText = (
+  written: string,
+  kind: NumberKind | undefined,
+  dayZero: number
+): string => {
+  const value = Number(written);
+  if (kind === undefined || written === "" || !Number.isFinite(value)) {
+    return written;
+  }
+  if (kind === "percent") {
+    // Twelve digits, as 0.07 * 100 is 7.000000000000001.
+    return Number.isFinite(value * 100)
+      ? `${Number((value * 100).toPrecision(12))}%`
+      : written;
+  }
+  const seconds = Math.round(value * daySeconds);
+  const day = Math.floor(seconds / daySeconds) + dayZero;
+  const dated = kind === "date" || kind === "moment";
+  if (value < 0 || day >= pastDays || (dated && day < firstDay)) {
+    return written;
+  }
+  const at = new Date(
+    excelEpoch + (dayZero * daySeconds + seconds) * 1000
+  ).toISOString();
+  const date = at.slice(0, 10);
+  // With its seconds, as `mm:ss` shows five minutes as 05:00.
+  const time = at.slice(11, 19);
+  return {
+    date,
+    moment: `${date} ${time.replace(wholeMinute, "")}`,
+    time,
+    hours: `${Math.floor(seconds / 3600)}${time.slice(2)}`,
+  }[kind];
+};
+
+/** The strings a workbook's cells share, and how their numbers show. */
+interface CellContext {
+  shared: string[];
+  styles: (NumberKind | undefined)[];
+  /** How many days after Excel's own day 0 the workbook's is. */
+  dayZero: number;
+}
+
+/** A cell as its text: a shared or inline string, a boolean, a number as it shows. */
 const cellText = (
   cell: string,
-  shared: string[],
+  { shared, styles, dayZero }: CellContext,
   patterns: CellPatterns
 ): string => {
   const type = attribute(cell, "t");
@@ -287,6 +437,10 @@ const cellText = (
   }
   if (type === "b") {
     return value === "1" ? "TRUE" : "FALSE";
+  }
+  if (type === undefined || type === "n") {
+    const kind = styles[Number(attribute(cell, "s") ?? 0)];
+    return numberText(value, kind, dayZero);
   }
   return value;
 };
@@ -350,8 +504,12 @@ const markdownTable = (
   return markdown.toString();
 };
 
-/** A sheet's cells at their columns, with the strings they share. */
-const sheetTable = (sheet: string, shared: string[], limit: number): string => {
+/** A sheet's cells at their columns. */
+const sheetTable = (
+  sheet: string,
+  context: CellContext,
+  limit: number
+): string => {
   const prefix = prefixOf(sheet, "worksheet");
   const patterns = patternsFor(prefix);
   return markdownTable((append) => {
@@ -361,7 +519,7 @@ const sheetTable = (sheet: string, shared: string[], limit: number): string => {
       const cells: string[] = [];
       for (const cell of elements(row, `<${prefix}c`, `</${prefix}c>`)) {
         const column = columnOf(attribute(cell, "r")) ?? cells.length;
-        cells[column] = cellText(cell, shared, patterns);
+        cells[column] = cellText(cell, context, patterns);
       }
       append(cells);
     }
@@ -404,6 +562,7 @@ const workbookParts = new Set([
   "xl/workbook.xml",
   "xl/_rels/workbook.xml.rels",
   "xl/sharedStrings.xml",
+  "xl/styles.xml",
 ]);
 
 /**
@@ -425,10 +584,17 @@ const xlsxMarkdown = (bytes: Uint8Array): string => {
     elements(strings, `<${stringsPrefix}si`, `</${stringsPrefix}si>`),
     (item) => texts(item, stringsPatterns)
   );
-  const sheets = tags(
-    workbook,
-    `${prefixOf(workbook, "workbook")}sheet`
-  ).flatMap((tag) => {
+  const prefix = prefixOf(workbook, "workbook");
+  const [properties = ""] = tags(workbook, `${prefix}workbookPr`);
+  const from1904 = ["1", "true"].includes(
+    attribute(properties, "date1904") ?? ""
+  );
+  const context: CellContext = {
+    shared,
+    styles: styleKinds(parts.get("xl/styles.xml") ?? ""),
+    dayZero: from1904 ? days1904 : 0,
+  };
+  const sheets = tags(workbook, `${prefix}sheet`).flatMap((tag) => {
     const name = attribute(tag, "name");
     const target = targets.get(attribute(tag, "r:id") ?? "");
     return name === undefined || target === undefined
@@ -454,7 +620,7 @@ const xlsxMarkdown = (bytes: Uint8Array): string => {
       const sheet = Object.hasOwn(worksheets, path)
         ? worksheets[path]
         : undefined;
-      table = sheetTable(decoder.decode(sheet), shared, markdown.remaining);
+      table = sheetTable(decoder.decode(sheet), context, markdown.remaining);
       tables.set(path, table);
     }
     markdown.append(table);
