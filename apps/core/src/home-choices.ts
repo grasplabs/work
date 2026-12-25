@@ -153,7 +153,7 @@ export const shownEntry = (
  * place.
  */
 export const shownPrepared = (
-  { pins: _pins, ...prepared }: KeptPrepared,
+  { pins: _pins, looked: _looked, ...prepared }: KeptPrepared,
   enabled: ReadonlySet<string>
 ): HomePrepared =>
   prepared.followUps.every(({ connectionId }) => enabled.has(connectionId))

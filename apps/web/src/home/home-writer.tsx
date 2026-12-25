@@ -53,9 +53,13 @@ const stands = (text: string, shown: string): boolean => {
     : figures.every((figure) => inText.has(figure));
 };
 
-/** What to check in `text`, the reply as it stands: words the person took out are not asked about. */
+/**
+ * What to check in `text`, the reply as it stands: words the person took out
+ * are not asked about. That it says something was done stays, as at the
+ * Soul's desk: other words can say the same.
+ */
 const notesIn = ({ notes }: HomeWriter, text: string): HomeWriter["notes"] =>
-  notes.filter(({ shown }) => stands(text, shown));
+  notes.filter(({ shown, why }) => why === "done" || stands(text, shown));
 
 /** Whether a reply a Soul wrote, as it stands now, has something open or to check: what its folded lines say. */
 export const isToCheck = (

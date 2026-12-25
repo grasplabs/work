@@ -40,6 +40,7 @@ import {
   homeSpendLimits,
   HomeSpentError,
   projectedSpendOf,
+  soulsShareOf,
 } from "../src/home-spend.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { allEvents } from "./audit-events.ts";
@@ -2134,7 +2135,10 @@ describe("a mail card on Home", slow, () => {
     const { name } = await person.api.whoami();
     const day = companyDayOf(new Date(), "UTC");
     const first = await prepared(contract);
-    const spent = await objectOf(person).homeSpendOn(person.userId, day);
+    const spent = await objectOf(person).homeSpendOn(
+      person.userId,
+      soulsShareOf(day)
+    );
     const [unsure] = await prepared({ ...contract, ago: 4 });
     const [card] = await cardsOf(person);
     const rewrite = {
@@ -2153,12 +2157,23 @@ describe("a mail card on Home", slow, () => {
       ago: 1,
       cc: "Eve <eve@customer.test>",
     });
+    // Answered at another address than it is from.
+    const [elsewhere] = await prepared({
+      ...contract,
+      ago: 1,
+      replyTo: "Eve <eve@customer.test>",
+    });
     const alone = model.souls().length === asks;
-    // Too little is left of Home's day for a Soul's reply nobody asked for.
-    const left = homeSpendLimits.ahead - 20_000;
-    await objectOf(person).reserveHomeSpend(person.userId, day, left, null);
+    // Too little is left for one more nobody asked for, and Home's own is whole.
+    const left = homeSpendLimits.souls - 20_000;
+    await objectOf(person).reserveHomeSpend(
+      person.userId,
+      soulsShareOf(day),
+      left,
+      null
+    );
     const before = model.souls().length;
-    const ahead = await prepared({ ...contract, ago: 0 }, true);
+    const [ahead] = await prepared({ ...contract, ago: 0 }, true);
     const [offered = ""] = model.triages();
     const [asked = "", ...later] = model.souls();
     const desk = await person.api.teammates.threads(ada.key);
@@ -2173,8 +2188,14 @@ describe("a mail card on Home", slow, () => {
       rewritten: rewrites.map((each) => each.includes("two parts, says Ada.")),
       nothing: typeof nothing === "object" ? nothing.reply : nothing,
       failed: typeof failed === "object" ? failed.reply : failed,
-      several: [typeof several === "object" ? several.reply : several, alone],
-      ahead: [ahead, later.length + 1 - before],
+      others: [several, elsewhere].map((each) =>
+        typeof each === "object" ? each.reply : each
+      ),
+      alone,
+      ahead: [
+        typeof ahead === "object" ? ahead.reply : ahead,
+        later.length + 1 - before,
+      ],
       desk: desk.items,
     }).toStrictEqual({
       offered: [true, false, false, false, false, false],
@@ -2202,8 +2223,9 @@ describe("a mail card on Home", slow, () => {
       rewritten: [true],
       nothing: "Home wrote this.",
       failed: "Home wrote this.",
-      several: ["Home wrote this.", true],
-      ahead: [["paused"], 0],
+      others: ["Home wrote this.", "Home wrote this."],
+      alone: true,
+      ahead: ["Home wrote this.", 0],
       desk: [],
     });
   });
@@ -2257,7 +2279,37 @@ describe("a mail card on Home", slow, () => {
     ]);
   });
 
-  it("takes nothing of Home's day for a Soul that was stopped before its model was asked", async () => {
+  it("has the Soul write that was named first for the mail, where two are for it", async () => {
+    const person = await signedInApi(idp, "builder");
+    const [ada, bea] = [
+      await payingSoul(person, "Ada"),
+      await payingSoul(person, "Bea"),
+    ];
+    const named = [ada.skill, bea.skill];
+    await homeModel({
+      triage: () => ({
+        cards: [
+          triaged("t1", { consultSkills: named }),
+          triaged("t2", { consultSkills: named.toReversed() }),
+        ],
+      }),
+      draft: () => drafted("Home wrote this."),
+      soul: () => ({ ...soulsAnswer, body: "I'll look into it." }),
+    });
+    const gmail = await ownGmail(person, new Date());
+    await gmail.receive(contract);
+    await gmail.receive(quote);
+    await person.api.home.makeBrief();
+    const cards = await cardsOf(person);
+    const written = await Promise.all(
+      cards.map(async ({ id }) => await opened(person, id))
+    );
+    const by = written.map(({ writer }) => writer?.name ?? "");
+
+    expect(by.toSorted()).toStrictEqual(["Ada", "Bea"]);
+  });
+
+  it("takes nothing of the day for a Soul that was stopped before its model was asked", async () => {
     const person = await signedInApi(idp, "builder");
     const ada = await payingSoul(person, "Ada");
     const model = await homeModel({
@@ -2270,7 +2322,7 @@ describe("a mail card on Home", slow, () => {
     await person.api.home.makeBrief();
     const day = companyDayOf(new Date(), "UTC");
     const spent = async () =>
-      await objectOf(person).homeSpendOn(person.userId, day);
+      await objectOf(person).homeSpendOn(person.userId, soulsShareOf(day));
     const before = await spent();
     const withoutBrain = {
       ...env,

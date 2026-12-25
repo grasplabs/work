@@ -34,7 +34,7 @@ import { readCompanyEvidence, toldOf } from "./company-evidence.ts";
 import type { Evidence } from "./company-evidence.ts";
 import { workspace } from "./durable-objects.ts";
 import { companyEvidenceRead } from "./history-access.ts";
-import type { HomeCard, KeptPrepared } from "./home-brief-cache.ts";
+import type { HomeCard, KeptPrepared, Looked } from "./home-brief-cache.ts";
 import {
   areAlike,
   colleaguesAmong,
@@ -878,7 +878,7 @@ interface Written {
   material: Material;
   /** Null for one that doesn't hold up. The card has its title and summary already. */
   draft: Omit<HomeDraftOutput, "cardType" | "summary" | "title"> | null;
-  soul?: { writer: HomeWriter; cited: Evidence[] };
+  soul?: { writer: HomeWriter; cited: Evidence[]; looked: Looked | undefined };
 }
 
 /** What the card of `written` is given; null without a draft. */
@@ -924,6 +924,7 @@ const preparedOf = async (
     ...prepared,
     revision: await revisionOf(latest, prepared),
     pins: pinsOf(material),
+    looked: soul?.looked,
   };
 };
 
@@ -1079,6 +1080,23 @@ const answerFor = async (
 };
 
 /**
+ * The one address `latest` is with besides the person's own: whom it is
+ * from, to and answered at alike, as a reply may go to any of them. Null
+ * where it names another too, or one that can't be read.
+ */
+const aloneWith = (
+  { from, replyTo, to, cc, unreadable }: LatestMessage,
+  own: ReadonlySet<string>
+): string | null => {
+  const [only = null, ...others] = new Set(
+    [from, ...replyTo, ...to, ...cc].filter(
+      (address) => address !== null && !own.has(address)
+    )
+  );
+  return unreadable || others.length > 0 ? null : only;
+};
+
+/**
  * The reply one of the person's own Souls writes to the card of `material`,
  * or null where none is for it: it answers what one person outside asks.
  * A decision, a time, a reminder and a colleague's mail stay Home's.
@@ -1091,19 +1109,14 @@ const soulsDraftOf = async (
 ): Promise<Written | null> => {
   const { latest, external, text, related, earlier } = material;
   const { entry } = material.card;
-  const spoke = souls.find(({ card }) =>
-    entry.consultSkills.includes(card.name)
+  // The one the triage named first for it.
+  const [spoke] = entry.consultSkills.flatMap((name) =>
+    souls.filter(({ card }) => card.name === name)
   );
-  // Everyone on it: answered alone, its sender would answer for the others.
-  const whom =
-    latest === null
-      ? null
-      : recipientsOf(latest, reach.own, { all: true, introduced: false });
-  const [to, ...others] = whom === null ? [] : [...whom.to, ...whom.cc];
+  const to = latest === null ? null : aloneWith(latest, reach.own);
   if (
     spoke?.soul === undefined ||
-    to === undefined ||
-    others.length > 0 ||
+    to === null ||
     !external ||
     entry.card !== "needs_reply" ||
     entry.needsCalendar ||
@@ -1134,13 +1147,19 @@ const soulsDraftOf = async (
   if (reply === null) {
     return null;
   }
-  const { notes, reasons } = reply;
+  const { notes, reasons, cited, looked } = reply;
+  // It signs nothing: who sends it does, as Home's own draft.
+  const body = `${reply.body}\n\n${person.name.split(" ")[0]}`;
+  if (body.length > homeBriefLimits.maxReplyLength) {
+    return null;
+  }
   const sure =
     reply.missing === null && notes.length === 0 && reasons.length === 0;
   return {
     soul: {
       writer: { ...spoke.soul, notes, reasons },
-      cited: reply.cited,
+      cited,
+      looked,
     },
     material: { ...material, knowledge: reply.evidence, spokes: [] },
     draft: {
@@ -1149,8 +1168,7 @@ const soulsDraftOf = async (
       whyContext: null,
       primaryDraft: {
         mode: "reply",
-        // It signs nothing: who sends it does, as Home's own draft.
-        body: `${reply.body}\n\n${person.name.split(" ")[0]}`,
+        body,
         moveIntroducerToBcc: false,
       },
       missingDetail:

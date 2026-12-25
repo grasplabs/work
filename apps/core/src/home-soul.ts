@@ -7,10 +7,12 @@ import type { Key } from "@grasp-os/shared/teammates";
 
 import type { Evidence } from "./company-evidence.ts";
 import { teammateObject, workspace } from "./durable-objects.ts";
-import { HomeSpentError, homeSpendLimits } from "./home-spend.ts";
+import type { Looked } from "./home-brief-cache.ts";
+import { homeSpendLimits, soulsShareOf } from "./home-spend.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { live, refuse } from "./teammate-access.ts";
 import { targetOf } from "./teammate-input.ts";
+import type { Found } from "./teammate-lookup.ts";
 
 // A reply on a person's Home, written by one of their own Souls: by the
 // writer of all its replies (teammate-writing.ts), so a customer gets the
@@ -25,9 +27,11 @@ import { targetOf } from "./teammate-input.ts";
 //   asked first, and would give it away.
 // - It gives no reply at all, fails or is too slow: Home writes, as it
 //   always did.
-// - What an app says is asked for the address the reply goes to alone,
-//   never for the one the mail says it is from.
-// - A flood of mail: each reply counts toward Home's share of the day.
+// - What an app says is asked for the one address the mail is with, and
+//   again before the reply goes out (home-knowledge.ts).
+// - A flood of mail: what these replies may cost on a day is bounded, apart
+//   from Home's own calls, which cost a fraction of it and would stop for
+//   them. Past it Home writes.
 
 /** What one reply is taken to cost before it is known, in millionths of a US dollar: more than nearly any does. */
 const reserved = 50_000;
@@ -41,12 +45,24 @@ interface SoulReply extends Pick<HomeWriter, "notes" | "reasons"> {
   missing: string | null;
   evidence: Evidence[];
   cited: Evidence[];
+  looked: Looked | undefined;
 }
+
+/** What is kept of `found`, which `actor` had an app say of `address`. */
+const lookedUp = async (
+  actor: Looked["actor"],
+  address: string,
+  { workflow, version, records }: Found
+): Promise<Looked> => {
+  const { saidIn } = await import("./teammate-lookup.ts");
+  const lookup = { workflow, version };
+  return { actor, address, lookup, said: await saidIn({ ...lookup, records }) };
+};
 
 /**
  * The reply of `person`'s own Soul `key` to `mail`, or null where it isn't
- * one for it to write, or for Home to show. Throws `HomeSpentError`, before
- * anything is asked, once `limit` of the day's share would be passed.
+ * one for it to write, or for Home to show, or where nobody asked for it
+ * (`ahead`) and it would pass what these replies may cost on `day`.
  */
 export const soulReplyTo = async (
   env: Env,
@@ -86,9 +102,10 @@ export const soulReplyTo = async (
   }
   const { row, playbook } = may;
   const own = workspace(env, personalWorkspaceId(userId));
-  const limit = ahead ? homeSpendLimits.ahead : null;
-  if (!(await own.reserveHomeSpend(userId, day, reserved, limit))) {
-    throw new HomeSpentError();
+  const share = soulsShareOf(day);
+  const limit = ahead ? homeSpendLimits.souls : null;
+  if (!(await own.reserveHomeSpend(userId, share, reserved, limit))) {
+    return null;
   }
   const trigger = teammateActorSchema.parse({
     type: "teammate",
@@ -142,7 +159,7 @@ export const soulReplyTo = async (
     .catch(async (error: unknown) => {
       log.warn("home.soul_failed", errorFields(error));
       if (!asked) {
-        await own.settleHomeSpend(userId, day, reserved, 0);
+        await own.settleHomeSpend(userId, share, reserved, 0);
       }
       return null;
     });
@@ -151,8 +168,13 @@ export const soulReplyTo = async (
     return null;
   }
   const { proof, reasons, evidence, cost } = written;
-  await own.settleHomeSpend(userId, day, reserved, Math.ceil(cost * 1_000_000));
-  const { body, missing, notes = [] } = proof;
+  await own.settleHomeSpend(
+    userId,
+    share,
+    reserved,
+    Math.ceil(cost * 1_000_000)
+  );
+  const { body, missing, notes = [], found } = proof;
   if (body === "") {
     return null;
   }
@@ -165,5 +187,6 @@ export const soulReplyTo = async (
     ),
     evidence,
     cited: evidence.filter((_, at) => proof.cited.includes(at + 1)),
+    looked: found && (await lookedUp(trigger, to, found)),
   };
 };

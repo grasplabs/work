@@ -1252,10 +1252,11 @@ describe("Home's mail", () => {
       expect(toggle(draftRows()[0])?.textContent).not.toContain("To check");
     });
 
-    it("keeps what to check in sight however its spaces are written, and in another language", async () => {
+    it("keeps what to check in sight however its spaces are written, in another language, and what it says was done in any words", async () => {
       const spaced: HomeWriter["notes"] = [
         { shown: "1.200 €", why: "nowhere" },
         { shown: "9 March", why: "nowhere" },
+        { shown: "We have called the bank.", why: "done" },
       ];
       await openHome({
         items: [
@@ -1271,6 +1272,9 @@ describe("Home's mail", () => {
 
       expect(staged().textContent).toContain(
         "Not in anything Ada was given: 1.200 € and 9 March."
+      );
+      expect(staged().textContent).toContain(
+        "It says “We have called the bank.”"
       );
     });
 
