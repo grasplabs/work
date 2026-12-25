@@ -359,9 +359,10 @@ const customers =
 interface Row {
   file: number;
   text: string;
-  /** Where it stands in its file, and where its table begins. */
+  /** Where it stands in its file, and where its table begins, or the one above where that may go on. */
   at: number;
   from: number;
+  since: number;
   cells: string[];
   words: string[];
   /** The file's own currency, for a row that names none. */
@@ -423,8 +424,9 @@ const saysMore = (text: string, item = "") => {
 const ofHeading =
   /(?:(?<!\p{L})(?:per|pro|par|por|je)\s+|\/\s?)\d+(?:[., ]\d{3})*(?!\d)|(?<!\d)\d+(?:[.,]\d+)?\s?%/giu;
 const isAboutPrice = (text: string) => anyPrice.test(text) || buying.test(text);
-const aYear = /(?<![\d.,])(?:19|20)\d\d(?![\d.,])/gu;
-/** `cell` without a year: "Price 2026 EUR" and "2026 Purchase", but "from 1995 EUR" and "1995 incl. VAT" are prices. */
+/** A year a price list can be of: 1995 and 2050 are prices. */
+const aYear = /(?<![\d.,])20[123]\d(?![\d.,])/gu;
+/** `cell` without a year: "Price 2026 EUR" and "2026 Purchase", but "from 2025 EUR" and "2025 incl. VAT" are prices. */
 const withoutYear = (cell: string) =>
   cell.replaceAll(aYear, (year, at: number) => {
     // Only what stands near it is read: a text can name thousands.
@@ -457,15 +459,19 @@ const isHeading = (cells: string[]) =>
 /** The same where nothing else says so: any year in it is one, as in "Customer; Dealer 2026 EUR". */
 const mayBeHeading = (cells: string[]) =>
   isHeading(cells.map((cell) => plain(cell.replaceAll(aYear, " "))));
-/** In the place of a price: "on request", "€ -", "dagprijs", "tegen kostprijs". */
+/** In the place of a price: "on request", "in overleg", "€ -", "dagprijs", "tegen kostprijs". */
 const noPrice =
-  /(?<!\p{L})(?:aanvraag|anfrage|request|demande|consultar|solicitud|petici[oó]n|dagprijs|tagespreis)(?!\p{L})|[-–—]$|^(?:tegen|at|zum|au|al)\s/iu;
+  /(?<!\p{L})(?:aanvraag|anfrage|request|demande|consultar|solicitud|petici[oó]n|overleg|vereinbarung|absprache|be\sagreed|by\sarrangement|convenir|dagprijs|tagespreis)(?!\p{L})|[-–—]$|^(?:tegen|at|zum|au|al)\s/iu;
 /** What a heading says its prices are for: "per 100", "p/m", "p.st.". */
 const perWhat =
   /(?:(?<!\p{L})(?:per|pro|par|por|je)\s+|(?<!\p{L})p\.\s?|(?:(?<!\p{L})p\s?)?\/\s?)(?:\d[\d., ]*)?[\p{L}\d²³]*/giu;
 /** What else a price is called: "Netto", "Dealer", "VK", "Adviesprijs". */
 const calledPrice =
-  /^(?:nett?o?|brutt?o?|gross|dealer|reseller|retail|wholesale|advies|vk|uvp|rrp|msrp|pvp|\p{L}+(?:prijs|prijzen|preise?|price|tarief|tarif))$/u;
+  /^(?:(?:nett?o?|brutt?o?|gross|dealer|reseller|retail|wholesale|advies)(?:prijs|prijzen|preise?|price)?|vk|uvp|rrp|msrp|pvp)$/u;
+/** One for something else than the product as well: "Uurtarief", "Montageprijs", "Meerprijs". */
+const anyCalledPrice = /(?:prijs|prijzen|preise?|price|tarief|tarif)$/u;
+const isPriceWord = (word: string) =>
+  soldFor.has(word) || calledPrice.test(word);
 /** Whether a heading is the name of a price: "Price 2026 per 100", "EUR", "Dealer", not "Assembly" or "Price list". */
 const isPriceName = (cell: string): boolean => {
   if (noPrice.test(cell)) {
@@ -477,7 +483,7 @@ const isPriceName = (cell: string): boolean => {
   }
   // Of the whole cell: of "Prix HT", what says VAT is all of it.
   const names = allOf(cell).filter(
-    (word) => soldFor.has(word) || calledPrice.test(word)
+    (word) => isPriceWord(word) || anyCalledPrice.test(word)
   );
   return (
     marksIn(cell.replaceAll(/\s+/gu, ",")).length > 0 ||
@@ -487,13 +493,17 @@ const isPriceName = (cell: string): boolean => {
 };
 const isCurrencyAlone = (cell: string) =>
   isCurrency(folded(cell)) || /^\p{Sc}$/u.test(cell);
-/** The same of one no row has in the place of its price, as it can have "EUR", "uurtarief" or "prijs incl. btw". */
+/** The same of one that hardly a row has in the place of its price, as it can have "EUR", "uurtarief" or "per uur". */
 const isClearPriceName = (cell: string) => {
   const words = allOf(cell.replaceAll(aYear, " "));
   return (
-    words.some((word) => soldFor.has(word)) &&
+    words.some(isPriceWord) &&
     words.every(
-      (word) => soldFor.has(word) || pieces.has(word) || isCurrency(word)
+      (word) =>
+        isPriceWord(word) ||
+        plainHeading.has(word) ||
+        pieces.has(word) ||
+        isCurrency(word)
     )
   );
 };
@@ -505,30 +515,33 @@ const isProductName = (cell: string): boolean => {
   return (
     words.length > 0 &&
     words.every((word) => calledProduct.test(word)) &&
-    // "Model 3" and "Type A" are products themselves.
-    !/\d|(?<!\p{L})\p{Lu}$/u.test(plain(cell.replaceAll(aYear, "")))
+    // "Model 3" and "Type A" are products themselves, and "No code" is said of one.
+    !/\d|(?<!\p{L})\p{Lu}$/u.test(plain(cell.replaceAll(aYear, ""))) &&
+    !/^(?:no|without|geen|zonder|keine?|ohne|sans|sin)\s/iu.test(cell)
   );
 };
-interface Line extends Pick<Row, "at" | "from" | "cells"> {
+interface Line extends Pick<Row, "at" | "from" | "since" | "cells"> {
   line: string;
   /** Whether it stands over what is below it: a row without a price, such as "Assembly; incl. VAT", says that of itself. */
   isHead: boolean;
   /** Whether nothing but a heading says that. */
   isSure: boolean;
+  /** Whether a row stands right above it and one right below. */
+  isBetween: boolean;
 }
-interface Table {
-  from: number;
+interface Table extends Pick<Row, "from" | "since"> {
   /** The headings that name its products, or else its first. */
   first: string[];
   isNamed: boolean;
-  /** Whether nothing more is to come of them: they name a price and a column of products, or it has rows. */
+  /** Whether nothing more is to come of them: they name a price beside something else, or it has rows. */
   isSettled: boolean;
   /** The columns of its products. */
   products: ReadonlySet<number>;
   hasRows: boolean;
 }
-const tableAt = (from: number): Table => ({
+const tableAt = (from: number, since = from): Table => ({
   from,
+  since,
   first: [],
   isNamed: false,
   isSettled: false,
@@ -556,41 +569,47 @@ const isWithoutProduct = (
   !cells.some((cell, column) => cell !== "" && products.has(column));
 /**
  * Whether a line has the headings of another table, below the rows of this
- * one. It has to be sure, as those above it count no more: it names a price
- * and a column of products, or the same column again, or one of the two
- * where it stands apart.
+ * one: it names a price and a column of products, or the same column again.
  */
 const isNext = (
-  { cells, own, isApart, hasPrice, isClear, hasName }: Told,
+  { cells, own, hasPrice, hasName }: Told,
   { first, products, hasRows }: Table
 ) =>
   hasRows &&
   ((hasPrice && hasName) ||
-    (isApart &&
-      (isClear || hasName) &&
-      !cells.some((cell) => noPrice.test(cell))) ||
     (mayBeHeading(cells) &&
       own.some(
         (cell, column) =>
           cell !== "" && products.has(column) && cell === first[column]
       )));
+/** Whether it may have them: where it stands apart, with one of the two. Those above it count no more either, but are told (`Row.since`). */
+const mayBeNext = (
+  { cells, isApart, isClear, hasName }: Told,
+  { hasRows }: Table
+) =>
+  hasRows &&
+  isApart &&
+  (isClear || hasName) &&
+  !cells.some((cell) => noPrice.test(cell));
 /**
- * Whether they are headings of this one. Among its rows only the name of a
- * column shows that, not of a price: "Service; Advice; incl. VAT" is a row
- * without one, and what it says is only told (`Row.unsure`).
+ * Whether they are headings of this one. Among its rows nothing shows that:
+ * "Service; Advice; incl. VAT" is a row without a price, and what it says is
+ * only told (`Row.unsure`), unless it names a price and stands apart.
  */
 const isHeadIn = (told: Told, table: Table) =>
-  told.hasName ||
-  (told.hasPrice && (told.isApart || !table.isSettled)) ||
-  (!table.hasRows &&
-    mayBeHeading(told.cells) &&
-    (table.first.length === 0 || isWithoutProduct(told, table)));
+  table.hasRows
+    ? told.hasPrice && told.isApart
+    : told.hasName ||
+      (told.hasPrice && !table.isSettled) ||
+      (mayBeHeading(told.cells) &&
+        (table.first.length === 0 || isWithoutProduct(told, table)));
 /** `table` with the headings `cells`. */
 const withHeads = (
   before: Table,
-  { cells, hasPrice, hasName }: Told
+  { cells, hasPrice, isClear, hasName }: Told
 ): Table => {
-  const isSettled = before.isSettled || (hasPrice && hasName);
+  const isSettled =
+    before.isSettled || (hasPrice && hasName) || (isClear && cells[0] !== "");
   const table = { ...before, isSettled };
   const named = [...cells.keys()].filter((at) =>
     isProductName(cells[at] ?? "")
@@ -664,6 +683,8 @@ const linesOf = (type: string, text: string) => {
     };
     if (isNext(each, table) || isRule(all[at + 1]?.line ?? "")) {
       table = tableAt(at);
+    } else if (mayBeNext(each, table)) {
+      table = tableAt(at, table.since);
     }
     const isHead = isHeadIn(each, table);
     const isSure =
@@ -674,11 +695,12 @@ const linesOf = (type: string, text: string) => {
     if (!isHead && isRow[at] === true) {
       table = { ...table, hasRows: true, isSettled: true };
     }
-    const { from } = table;
+    const { from, since } = table;
     const one = `${from} ${line}`;
     if (!told.has(one)) {
       told.add(one);
-      lines.push({ at, from, line, cells, isHead, isSure });
+      const isBetween = isRow[at - 1] === true && isRow[at + 1] === true;
+      lines.push({ at, from, since, line, cells, isHead, isSure, isBetween });
     }
   }
   return lines;
@@ -692,9 +714,11 @@ const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
       /\d/u.test(line) ? marksIn(line) : marksIn(line.replaceAll(/\s+/gu, ","))
     )
   );
-  // "All prices excl. 21% VAT" goes for each row too, and "per 100" for its column.
+  // "All prices excl. 21% VAT" goes for each row too, and "per 100" for its
+  // column. "Incl. VAT" between two rows may go for the one above it alone.
   const taxes = lines.flatMap((each) =>
     isTable(each) ||
+    (each.isBetween && !everyPrice.test(each.line)) ||
     /\d/u.test(each.line.replaceAll(/(?<!\d)\d+(?:[.,]\d+)?\s?%/gu, ""))
       ? []
       : notedIn(plain(each.line))
@@ -712,11 +736,12 @@ const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
           marksIn(line).length > 0 ||
           /\d[.,]\d\d(?!\d)/u.test(line))
     )
-    .map(({ at, from, line, cells }) => ({
+    .map(({ at, from, since, line, cells }) => ({
       file,
       text: plain(line),
       at,
       from,
+      since,
       cells,
       words: wordsOf(cells.join(" ")),
       currency,
@@ -1091,9 +1116,10 @@ const amountIn = (line: QuoteLine, row: Row) => {
           found.at,
           row.headings.filter(({ isSure }) => isSure)
         ),
-        maybe: over(row, found.at, row.unsure).filter(
-          (cell) => !noPrice.test(cell)
-        ),
+        maybe: over({ ...row, from: row.since }, found.at, [
+          ...row.headings.filter(({ at: head }) => head < row.from),
+          ...row.unsure,
+        ]).filter((cell) => !noPrice.test(cell)),
         behind: found.cell.slice(found.index + found.value.length),
         others: numbers.toSpliced(at, 1),
       }

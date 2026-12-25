@@ -86,10 +86,10 @@ const table = (first: string, row: string, headings = "") =>
     [file(`${first}\n| --- | --- | --- |\n${headings}${row}`, "list.docx")]
   ).block;
 /** The same by a CSV, of which it is the last row. */
-const lastOf = (list: string) =>
+const lastOf = (list: string, price = "8,00") =>
   made(
     "10 stoelen",
-    [line({ row: list.split("\n").at(-1) ?? "", price: "8,00" })],
+    [line({ row: list.split("\n").at(-1) ?? "", price })],
     [file(list)]
   ).block;
 /** The same where that is of two tables, `next` the headings of the second. */
@@ -211,6 +211,28 @@ describe(quote, () => {
         `Groep;Product;Prijs EUR\nService;Advies;incl. btw\nMeubels;${plain}`,
         `Meubels;${plain}`,
         `Meubels;${plain} (Prijs EUR ; incl. btw)`,
+      ],
+      [
+        `Product;Prijs EUR\nKast;120,00\nArtikel;Per 100\n${plain}`,
+        plain,
+        "Stoel (Prijs EUR ; Per 100)",
+      ],
+      [
+        `Product;Price EUR\nKast;120,00\nMeubels;Agreed price incl. VAT\n${plain}`,
+        plain,
+        "Stoel (Price EUR ; Agreed price incl. VAT)",
+      ],
+      // VAT between two rows can be of the one above it alone.
+      [
+        `Product;Prijs EUR\nKast;1995\n;incl. btw\n${plain}`,
+        plain,
+        "Stoel (Prijs EUR ; incl. btw)",
+      ],
+      // Below an empty line another list may begin, or the one above it goes on.
+      [
+        `Product;Inkoop EUR\nKast;120,00\n\nKrukken;Verkoopprijs excl. btw\n${plain}`,
+        plain,
+        "Stoel (Verkoopprijs excl. btw ; Inkoop EUR)",
       ],
       // By whose word it says VAT, where that may be such a row.
       [
@@ -961,6 +983,9 @@ describe(quote, () => {
       "\nBezeichnung;Netto",
       "Artikelomschrijving;Dealer",
       "\nStoelen;Verkoop",
+      "\nKrukken;Nettoprijs EUR",
+      "\nMeubles;Prix de vente",
+      "\nMuebles;Precio de venta",
     ];
     expect(
       next.map((each) => earlier.map((heading) => below(heading, each)))
@@ -1012,7 +1037,12 @@ describe(quote, () => {
         "| Stoel | 8,00 | op voorraad |",
         "| Product | Netto per 100 | Opmerking |\n"
       ),
-    ]).toStrictEqual([block, "", block, "", "", "", ""]);
+      // 1995 is a price, so its column has one.
+      lastOf(
+        "Product;Prijs EUR\nKast;120,00\n\nKleur;Meubels;Prijs per 100\nZwart;Stoel;1995",
+        "1995"
+      ),
+    ]).toStrictEqual([block, "", block, "", "", "", "", ""]);
   });
 
   it("takes a row without a price for no heading, whatever it says of itself", () => {
@@ -1032,6 +1062,9 @@ describe(quote, () => {
       "\nMontage;uurtarief excl. btw",
       "\nMontage;EUR in overleg",
       "\nOptie;meerprijs",
+      "\nGeen artikel;per uur",
+      "\nModel;in overleg",
+      "\nModell;nach Vereinbarung",
     ];
     expect(others.map((each) => below("Inkoop EUR", each))).toStrictEqual(
       others.map(() => "")
@@ -1089,8 +1122,13 @@ describe(quote, () => {
         "Stoel;8,00;",
         block,
       ],
-      // A column's name is one, also right below a row.
-      ["Product;Prijs EUR", "Artikel;Per 100", "Stoel;8,00", ""],
+      ["Dienst;Prijs EUR", "Montage;prijs per uur", "Stoel;8,00", block],
+      [
+        "Code;Product;Prijs EUR",
+        "Geen code;Montage;per uur",
+        "A1;Stoel;8,00",
+        block,
+      ],
       // A column may be called so.
       ["Product;Op aanvraag;Inkoop EUR", "Hulp;ja;", "Stoel;nee;8,00", ""],
       ["Product;Inkoop EUR;-", "Hulp;-;-", "Stoel;8,00;-", ""],
