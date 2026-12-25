@@ -256,10 +256,6 @@ export const rpcParamNames: ParamNames = {
     "ping": [],
     "signInOptions": [],
   },
-  "DataPolicyRpc": {
-    "classify": ["app","output","generation"],
-    "read": ["app"],
-  },
   "DecisionsRpc": {
     "answer": ["decision","answer","confirmation"],
     "confirm": ["decision","revision","answer"],
@@ -447,7 +443,7 @@ export const rpcParamNames: ParamNames = {
     "delivery": ["app","build"],
     "errors": ["app"],
     "open": ["app"],
-    "openLink": ["app","build","resource","url","intent"],
+    "openConfirmedLink": ["app","build","resource","url"],
     "opensApps": [],
     "renew": ["address"],
     "reviewDecision": ["app","build","run","decision","answer"],

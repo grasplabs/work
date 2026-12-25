@@ -185,7 +185,10 @@ test("an admin makes a team, puts someone in it and takes them off, renames it a
   await team.getByRole("checkbox", { name: `Person ${member.email}` }).check();
   await team.getByRole("button", { name: "Save changes" }).click();
   await expect(team).toBeHidden();
-  await expect(teams.getByText("1 person")).toBeVisible();
+  // Its own row: other tests' teams can hold one person too.
+  await expect(
+    teams.getByRole("listitem").filter({ hasText: name }).getByText("1 person")
+  ).toBeVisible();
 
   // Untick them and rename it, in one save.
   const renamed = `${name} and legal`;

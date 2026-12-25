@@ -6801,10 +6801,6 @@ msgid "Changed what the Brain kept from a connection"
 msgstr "Cambió lo que el Cerebro guardó de una conexión"
 
 #: src/activity/audit-words.ts
-msgid "Changed whether an App's data goes to code outside Grasp"
-msgstr "Cambió si los datos de una aplicación van a código fuera de Grasp"
-
-#: src/activity/audit-words.ts
 msgid "Changed whether Grasp staff may sign in"
 msgstr "Cambió si el personal de Grasp puede iniciar sesión"
 
@@ -7767,10 +7763,6 @@ msgstr "Confirmar"
 msgctxt "confirm an answer to a decision"
 msgid "Confirm"
 msgstr "Confirmar"
-
-#: src/error-words.ts
-msgid "Confirm the link to open it."
-msgstr "Confirma el enlace para abrirlo."
 
 #: src/error-words.ts
 msgid "Confirm who will be able to read everything in these places before you save."
@@ -8865,6 +8857,10 @@ msgstr "Cortado"
 #: src/teammates/routine-when.ts
 msgid "Daily at {time}"
 msgstr "A diario, {time}"
+
+#: src/workflows/workflow-settings.tsx
+msgid "Damaged: contact Grasp support"
+msgstr "Dañada: ponte en contacto con el soporte de Grasp"
 
 #: src/apps/app-settings.tsx
 msgid "Danger zone"
@@ -12959,6 +12955,7 @@ msgstr "Grasp no ha podido comprobar este chat ahora mismo."
 msgid "Grasp couldn't check this chat just now. Try again in a moment."
 msgstr "Grasp no ha podido comprobar este chat ahora mismo. Vuelve a intentarlo en un momento."
 
+#: src/error-words.ts
 #: src/pages/frame-failure.tsx
 msgid "Grasp couldn't check this page. Try again."
 msgstr "Grasp no pudo comprobar esta página. Vuelve a intentarlo."
@@ -27184,10 +27181,6 @@ msgstr "Esa opción ya no está disponible. Elige otra."
 msgid "That code didn't work. Check it, or ask for a new one."
 msgstr "Ese código no funcionó. Revísalo o pide uno nuevo."
 
-#: src/error-words.ts
-msgid "That couldn't be written down. Say it once more, or type it."
-msgstr "No se ha podido escribir. Dilo otra vez o escríbelo."
-
 #: src/onboarding/ai-choice.tsx
 msgid "That didn’t go through. Try again."
 msgstr "No ha funcionado. Inténtalo de nuevo."
@@ -28913,10 +28906,6 @@ msgstr "Esta app no puede usar esto hasta que se apruebe el acceso."
 msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
 msgstr "Esta aplicación no puede escribir en el Cerebro: puede guardar datos que no todos en la empresa pueden ver, o que vienen de personas de fuera de la empresa, y todos en la empresa leen el Cerebro. Para escribir en el Cerebro, usa una aplicación que no guarde ninguno de los dos."
 
-#: src/error-words.ts
-msgid "This App changed since you opened it. Reload the page."
-msgstr "Esta aplicación cambió desde que la abriste. Vuelve a cargar la página."
-
 #: src/apps/app-data.tsx
 msgid "This App changed. Reload to see its current version."
 msgstr "Esta aplicación ha cambiado. Recarga para ver su versión actual."
@@ -30290,10 +30279,6 @@ msgstr "Esta versión de la aplicación está dañada y no se puede abrir. Conta
 #: src/error-words.ts
 msgid "This version of the App is no longer available. Someone who builds the App can publish it again."
 msgstr "Esta versión de la aplicación ya no está disponible. Un creador de la aplicación puede volver a publicarla."
-
-#: src/error-words.ts
-msgid "This version of the App isn't approved to use its data yet."
-msgstr "Esta versión de la aplicación todavía no está aprobada para usar sus datos."
 
 #: src/error-words.ts
 msgid "This version of the App no longer exists."
@@ -32003,16 +31988,8 @@ msgid "Voice conversation"
 msgstr "Conversación por voz"
 
 #: src/error-words.ts
-msgid "Voice input is used up for today. Type your answer; voice is back tomorrow."
-msgstr "La entrada por voz se ha agotado por hoy. Escribe tu respuesta; la voz vuelve mañana."
-
-#: src/error-words.ts
 msgid "Voice input is used up for today. Type your answers; voice is back tomorrow."
 msgstr "La entrada por voz se ha agotado por hoy. Escribe tus respuestas; la voz vuelve mañana."
-
-#: src/error-words.ts
-msgid "Voice input isn't set up for your company yet. Type your answer."
-msgstr "La entrada por voz todavía no está configurada para tu empresa. Escribe tu respuesta."
 
 #: src/error-words.ts
 msgid "Voice input isn't set up for your company yet. Type your answers."

@@ -193,7 +193,7 @@ describe("a triage", () => {
 });
 
 describe("a draft", () => {
-  it("is as sure as it claims: no gap when sure, named gaps when fairly sure, a question and nothing drafted when unsure or in conflict", () => {
+  it("is as sure as it claims: no gap when sure, a question about what is missing when fairly sure, a question and nothing drafted when unsure or in conflict", () => {
     const gap = { ...reply.primaryDraft, body: "Yes, from [the start date]." };
     expect({
       sure: issuesOf(homeDraftOutputSchema, reply),
@@ -383,7 +383,7 @@ describe("a draft", () => {
 });
 
 describe("a fairly sure draft", () => {
-  it("allows shared and distinct gaps across options and requires a gap when drafting a message", () => {
+  it("asks for what is missing, and may be ready to send without it or leave gaps", () => {
     const decision = {
       cardType: "needs_decision",
       confidence: "medium",
@@ -397,7 +397,7 @@ describe("a fairly sure draft", () => {
       ],
     };
     expect({
-      noGap: issuesOf(homeDraftOutputSchema, {
+      readyToSend: issuesOf(homeDraftOutputSchema, {
         ...reply,
         confidence: "medium",
         missingDetail: "The date",
@@ -439,7 +439,7 @@ describe("a fairly sure draft", () => {
       }),
     }).toStrictEqual({
       sharedGap: "ok",
-      noGap: ["missingDetail"],
+      readyToSend: "ok",
       twoGaps: "ok",
       replyAndDecline: "ok",
       actionOnly: "ok",

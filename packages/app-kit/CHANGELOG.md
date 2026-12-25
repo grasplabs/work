@@ -17,6 +17,14 @@ Surface: 77c54844127b11b5
 
 - Existing calls need no edits.
 
+## Number and date inputs never lose what a person typed
+
+Surface: f1a67f9aefdc98d0
+
+- Behaviour: a number or date that can't be read (`100e`, half a date) is refused at its field or cell. Before, it saved as empty.
+- Behaviour: a date input takes years of four digits (`max` is 9999-12-31 unless a field sets it). Before, typing on after the year changed the year.
+- Behaviour: `FormError` speaks the page's language (English, German, Dutch, Spanish, French). Its props still say things otherwise.
+
 ## Forms save a field the person emptied
 
 Surface: f1a67f9aefdc98d0

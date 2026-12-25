@@ -6,6 +6,7 @@ import {
   DateTimeField,
   FileField,
   Form,
+  FormError,
   MultiSelectField,
   NumberField,
   RelationField,
@@ -280,6 +281,9 @@ const EditTaskForm = () => {
       due: reviewedOn,
       estimate: 3,
     },
+    onSuccess: () => {
+      throw new Error("The list is gone.");
+    },
   });
   return (
     <Form form={form}>
@@ -301,6 +305,7 @@ const EditTaskForm = () => {
       </form.Field>
       <DateField form={form} label="Due" name="due" />
       <NumberField form={form} label="Estimate" name="estimate" />
+      <FormError form={form} />
       <SubmitButton form={form}>Save task</SubmitButton>
     </Form>
   );
@@ -563,5 +568,17 @@ describe("the form fields", () => {
     // Cancelled by the person: no failure to show for it.
     // (The field's own "required" stays: it holds no file.)
     expect(document.querySelector('p[role="alert"]')).toBeNull();
+  });
+
+  it("say what follows a save failed in the page's language", async () => {
+    document.documentElement.lang = "nl";
+    const { client } = testHost(() => ({ value: null }));
+    await rendered(client, <EditTaskForm />);
+    await click(find("button", "Save task"));
+    await settle();
+    expect(find('[role="alert"]').textContent).toBe(
+      "Opgeslagen, maar de volgende stap is mislukt: The list is gone."
+    );
+    document.documentElement.lang = "";
   });
 });
