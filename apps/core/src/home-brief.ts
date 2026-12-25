@@ -431,7 +431,7 @@ const itemOf = (source: AboutSource["source"]): string => {
 };
 
 /** The Brain's key of a source, as an entry cites it. */
-const citeKeyOf = ({ source }: AboutSource): string =>
+export const citeKeyOf = ({ source }: Pick<AboutSource, "source">): string =>
   `${source.producer}:${source.id}`;
 
 /** `listed` as a card names it. */
@@ -910,6 +910,12 @@ type HtmlParent = DefaultTreeAdapterTypes.ParentNode;
 type HtmlChild = DefaultTreeAdapterTypes.ChildNode;
 type HtmlElement = DefaultTreeAdapterTypes.Element;
 
+const attrWeight = (attrs: readonly { name: string; value: string }[]) =>
+  attrs.reduce(
+    (sum, { name, value }) => sum + 1 + name.length + value.length,
+    0
+  );
+
 /**
  * Linear-bounded parse5 tree adapter (same principle as runtime/connector/html.ts)
  * so hostile invites cannot trigger quadratic tree construction or deep stacks.
@@ -917,7 +923,7 @@ type HtmlElement = DefaultTreeAdapterTypes.Element;
 const boundedHtmlTree = (
   html: string
 ): TreeAdapter<DefaultTreeAdapterTypes.DefaultTreeAdapterMap> => {
-  const limit = html.length + 16;
+  const limit = html.length * 2 + 64;
   const templates = new WeakMap<object, HtmlElement>();
   let elements = 0;
   const count = (delta: number): void => {
@@ -945,7 +951,7 @@ const boundedHtmlTree = (
   return {
     ...defaultTreeAdapter,
     createElement: (tagName, namespaceURI, attrs) => {
-      count(1 + attrs.length);
+      count(1 + attrWeight(attrs));
       return defaultTreeAdapter.createElement(tagName, namespaceURI, attrs);
     },
     appendChild: (parent, node) => {
@@ -962,7 +968,7 @@ const boundedHtmlTree = (
       defaultTreeAdapter.insertTextBefore(parent, text, before);
     },
     adoptAttributes: (recipient, attrs) => {
-      count(recipient.attrs.length + attrs.length);
+      count(recipient.attrs.length + attrWeight(attrs));
       defaultTreeAdapter.adoptAttributes(recipient, attrs);
     },
     setTemplateContent: (template, content) => {
@@ -985,6 +991,16 @@ const htmlBlockTags = new Set([
   "div",
   "li",
   "tr",
+  "table",
+  "ul",
+  "ol",
+  "dt",
+  "dd",
+  "hr",
+  "address",
+  "center",
+  "header",
+  "footer",
   "h1",
   "h2",
   "h3",
@@ -997,39 +1013,117 @@ const htmlBlockTags = new Set([
   "article",
 ]);
 
-/** Walks a bounded parse5 node list into plain text with block/line breaks. */
-const collectHtmlText = (nodes: readonly HtmlChild[], out: string[]): void => {
+/** An address as it is compared with a link's words: "Acme.com" is https://www.acme.com/. */
+const bareAddress = (address: string) =>
+  address
+    .toLowerCase()
+    .replace(/^https?:\/\//u, "")
+    .replace(/^www\./u, "")
+    .replace(/\/$/u, "");
+/** The number `text` writes, without how it is spaced. */
+const bareNumber = (text: string) => text.replaceAll(/[\s().-]/gu, "");
+/** The words of `link`, `said` as they stand, with where it leads after them unless they say so; one that leads nowhere a mail could say is its words. */
+const linkText = (link: HtmlElement, said: string): string => {
+  const href =
+    link.attrs.find(({ name }) => name === "href")?.value.trim() ?? "";
+  const { scheme = "", rest = "" } =
+    /^(?<scheme>https?|mailto|tel):(?<rest>.*)$/iu.exec(href)?.groups ?? {};
+  const kind = scheme.toLowerCase();
+  const trimmed = rest.trim();
+  const words = said.trim();
+  if (kind === "" || words === "" || trimmed === "") {
+    return said;
+  }
+  const at = said.indexOf(words);
+  const lead = said.slice(0, at);
+  const trail = said.slice(at + words.length);
+  const withTarget = (target: string) =>
+    `${lead}${words.replace(/:$/u, "")}: ${target}${trail}`;
+  if (kind === "tel") {
+    const number = trimmed.replaceAll(/\s+/gu, " ");
+    return bareNumber(words) === bareNumber(number) ? said : withTarget(number);
+  }
+  if (kind === "mailto") {
+    const address = trimmed.replace(/\?.*$/u, "");
+    if (address === "" || /\s/u.test(address)) {
+      return said;
+    }
+    return bareAddress(words) === bareAddress(address)
+      ? said
+      : withTarget(address);
+  }
+  if (!/^\/\/[^\s/?#]+/u.test(trimmed) || /\s/u.test(href)) {
+    return said;
+  }
+  return bareAddress(words) === bareAddress(href) ? said : withTarget(href);
+};
+
+interface HtmlTextSink {
+  out: string[];
+  left: number;
+}
+
+const appendHtmlText = (sink: HtmlTextSink, chunk: string): void => {
+  sink.left -= chunk.length;
+  if (sink.left < 0) {
+    throw new MarkupTooComplexError();
+  }
+  sink.out.push(chunk);
+};
+
+/**
+ * Walks a bounded parse5 node list into plain text with block/line breaks.
+ * `asShown`: as a mail shows it, so a line broken in the markup alone is none,
+ * and with where a link leads after its words, unless they say so themselves.
+ */
+const collectHtmlText = (
+  nodes: readonly HtmlChild[],
+  sink: HtmlTextSink,
+  asShown: boolean
+): void => {
   for (const node of nodes) {
     if ("value" in node) {
-      out.push(node.value);
+      appendHtmlText(
+        sink,
+        asShown ? node.value.replaceAll(/\s+/gu, " ") : node.value
+      );
     } else if ("tagName" in node) {
       const tag = node.tagName.toLowerCase();
       if (htmlSkippedTags.has(tag)) {
         continue;
       }
       if (tag === "br") {
-        out.push("\n");
+        appendHtmlText(sink, "\n");
         continue;
+      }
+      if (asShown && tag === "a") {
+        const inside: HtmlTextSink = { out: [], left: sink.left };
+        collectHtmlText(node.childNodes, inside, asShown);
+        appendHtmlText(sink, linkText(node, inside.out.join("")));
+        continue;
+      }
+      if (tag === "td" || tag === "th") {
+        appendHtmlText(sink, " ");
       }
       const isBlock = htmlBlockTags.has(tag);
       if (isBlock) {
-        out.push("\n");
+        appendHtmlText(sink, "\n");
       }
-      collectHtmlText(node.childNodes, out);
+      collectHtmlText(node.childNodes, sink, asShown);
       if (isBlock) {
-        out.push("\n");
+        appendHtmlText(sink, "\n");
       }
     }
   }
 };
 
 /** Parses bounded HTML from a Google Calendar description or Gmail signature with parse5 into plain text. */
-export const htmlToPlainText = (bounded: string): string => {
+export const htmlToPlainText = (bounded: string, asShown = false): string => {
   try {
     const doc = parse(bounded, { treeAdapter: boundedHtmlTree(bounded) });
-    const out: string[] = [];
-    collectHtmlText(doc.childNodes, out);
-    return out.join("");
+    const sink: HtmlTextSink = { out: [], left: Math.max(bounded.length, 16) };
+    collectHtmlText(doc.childNodes, sink, asShown);
+    return sink.out.join("");
   } catch (error) {
     if (error instanceof MarkupTooComplexError) {
       return "";
@@ -1099,7 +1193,7 @@ const isMeaninglessSenderName = (name: string): boolean => {
 };
 
 /** Show a meaningful display name, otherwise the provider's sender address. */
-const mailSenderOf = ({
+export const mailSenderOf = ({
   fromName,
   from,
 }: ListedMessage["about"]): string | null => {
@@ -1264,13 +1358,17 @@ const focused = (about: ListedMessage["about"], rules: readonly string[]) => {
   });
 };
 
-// Give every active mailbox a page each round, its newest mail first. A
-// short or empty mailbox immediately yields its remaining share.
-const listMail = async (
+/**
+ * The mails of `connections` in `window`, each mailbox's newest first, in
+ * at most `budget.mailPages` pages over all of them. Every active mailbox
+ * gets a page each round; a short or empty one immediately yields its
+ * remaining share.
+ */
+export const listMail = async (
   reader: OwnSyncedReader,
-  connections: BriefConnection[],
+  connections: readonly Pick<BriefConnection, "id">[],
   window: { from: Date; until: Date },
-  budget: Budget
+  budget: Pick<Budget, "mailPages">
 ) => {
   const boxes = connections.map<{
     id: ConnectionId;

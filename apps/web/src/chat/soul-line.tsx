@@ -12,13 +12,11 @@ import { useEffect, useState } from "react";
 import type { ComponentProps } from "react";
 
 import { SoulHead } from "../souls/soul-head.tsx";
-import { readingStyles } from "./reading.stylex.ts";
 import { TurningWords } from "./working-words.tsx";
 
 // The one line a Soul works on, in its chat: its own head, thinking, and what
-// it does. It is no row of the thread: it stands over the thread's end in
-// room that is always there, so it comes and goes and nothing moves. Rows run
-// past it to the box, so it is gone while the reader is away from the end.
+// it does. It is no row of the thread: it stands right under the last one, in
+// room that is always there, so it comes and goes and nothing moves.
 
 /** So long after it went to work its head comes, in ms: a quick answer has none. */
 const HEAD_AFTER = 500;
@@ -41,15 +39,6 @@ const shrinks = stylex.keyframes({
 });
 
 const styles = stylex.create({
-  over: {
-    position: "absolute",
-    insetInline: 0,
-    insetBlockEnd: 0,
-    pointerEvents: "none",
-    transitionProperty: "opacity",
-    transitionDuration: { default: duration.mark, [media.reducedMotion]: "0s" },
-  },
-  away: { opacity: 0 },
   // As far in as the thread's rows put their words (MessageScrollerItem).
   line: {
     display: "flex",
@@ -94,13 +83,12 @@ const styles = stylex.create({
   room: { flexShrink: 0, height: space["12"] },
 });
 
-/** Who answers in a chat with a Soul: its name, and its head at work. */
-export type ThreadSoul = Look & { name: string };
+/** Who answers in a chat with a Soul, or with Stephen: its name, and its head at work. */
+export type ThreadSoul = { name: string } & (Look | { stephen: true });
 
-/** The room the thread keeps under its last row for the line. */
-export const SoulLineRoom = () => (
-  <div aria-hidden="true" {...stylex.props(styles.room)} />
-);
+/** How `soul` is drawn. */
+export const lookOf = (soul: ThreadSoul): Look | "stephen" =>
+  "stephen" in soul ? "stephen" : soul;
 
 /** How much of the line shows, and whether that is on its way out. */
 interface Stands {
@@ -133,12 +121,10 @@ const nextOf = (
 const Line = ({
   soul,
   words,
-  compact,
 }: {
   soul: ThreadSoul;
   /** What it does now; none while it does nothing. */
   words: string | undefined;
-  compact: boolean;
 }) => {
   const working = words !== undefined;
   const { end: away } = useMessageScrollerScrollable();
@@ -170,42 +156,42 @@ const Line = ({
   }
   return (
     <div
-      aria-hidden="true"
       data-slot="soul-line"
-      {...stylex.props(styles.over, away && styles.away)}
+      {...stylex.props(styles.line, leaving && styles.leaves)}
     >
-      <div {...stylex.props(!compact && readingStyles.column)}>
-        <div {...stylex.props(styles.line, leaving && styles.leaves)}>
-          <span
-            {...stylex.props(
-              styles.head,
-              shows === "head" && styles.comes,
-              leaving && styles.shrinks
-            )}
-          >
-            <SoulHead
-              beside={said}
-              look={soul}
-              // Where nobody sees it, it rests.
-              mood={away ? "watching" : "working"}
-              size="sm"
-            />
-          </span>
-          {shows === "head" || said === undefined ? null : (
-            <span {...stylex.props(styles.words)}>
-              <TurningWords words={said} />
-            </span>
-          )}
-        </div>
-      </div>
+      <span
+        {...stylex.props(
+          styles.head,
+          shows === "head" && styles.comes,
+          leaving && styles.shrinks
+        )}
+      >
+        <SoulHead
+          beside={said}
+          look={lookOf(soul)}
+          // Where nobody sees it, it rests.
+          mood={away ? "watching" : "working"}
+          size="sm"
+        />
+      </span>
+      {shows === "head" || said === undefined ? null : (
+        <span {...stylex.props(styles.words)}>
+          <TurningWords words={said} />
+        </span>
+      )}
     </div>
   );
 };
 
-/** The line of the Soul the chat is with; none in Grasp's own. */
+/** The line of the Soul the chat is with, in its room under the last row; none in Grasp's own. */
 export const SoulLine = ({
   soul,
   ...line
 }: Omit<ComponentProps<typeof Line>, "soul"> & {
   soul: ThreadSoul | undefined;
-}) => (soul === undefined ? null : <Line soul={soul} {...line} />);
+}) =>
+  soul === undefined ? null : (
+    <div aria-hidden="true" {...stylex.props(styles.room)}>
+      <Line soul={soul} {...line} />
+    </div>
+  );

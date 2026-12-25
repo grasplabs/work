@@ -690,6 +690,11 @@ type CallFields<Output> = z.input<typeof callSchema> & {
    * run's call whose approval or grant went meanwhile, resource-calls.ts).
    */
   reauthorize?: () => Promise<void>;
+  /**
+   * Told what each request used as it ends, also one whose answer the call
+   * can't use: a call that fails answers nothing to read it from.
+   */
+  onUsed?: (used: Used) => void;
   /** Cancels the call when its caller goes away: a request under way is cut off. */
   signal?: AbortSignal;
   /**
@@ -951,6 +956,8 @@ interface Request extends Route {
   waitsUntil: number;
   system: string | undefined;
   messages: Message[];
+  /** Told what each request used (`ModelCall.onUsed`). */
+  onUsed: ((used: Used) => void) | undefined;
   /** Whether the call asks one thing once (`input`), so its question isn't cached. */
   asksOnce: boolean;
 }
@@ -2940,6 +2947,7 @@ const answerCall = async <Output>(
     usage.cacheRead += used.cacheReadTokens;
     usage.cacheWrite += used.cacheWriteTokens;
     cost += used.cost;
+    request.onUsed?.(used);
     const text = answerText(answer);
     const truncated = answer.stopReason === "length";
 
@@ -3055,6 +3063,7 @@ const callModel = async <Output>(
     askAgain,
     beforeSend,
     reauthorize,
+    onUsed,
     signal,
     providerRetries = true,
     ...fields
@@ -3083,6 +3092,7 @@ const callModel = async <Output>(
             ? call.system
             : structuredSystem(call.system, schema),
         messages: toMessages(call, route.endpoint.model),
+        onUsed,
         asksOnce: call.input !== undefined,
       },
       schema,
