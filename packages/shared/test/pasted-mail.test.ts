@@ -445,6 +445,8 @@ describe("a mail as people hand it over", () => {
     gmail: `Desks\nInbox\n\n${from}\n3:12 PM (2 hours ago)\nto me\n\n${says}`,
     gmailForward: `---------- Forwarded message ---------\nFrom: ${from}\nDate: Thu, Dec 24, 2026 at 3:12 PM\nSubject: Desks\nTo: <sales@acme.example>\n\n${says}`,
     appleForward: `Begin doorgestuurd bericht:\n\nVan: ${from}\nOnderwerp: Desks\nDatum: 24 december 2026 om 15:12:08 CET\nAan: sales@acme.example\n\n${says}`,
+    thunderbirdFrench: `-------- Message transféré --------\nSujet : Desks\nDate : Thu, 24 Dec 2026 15:12:08 +0100\nDe : ${from}\nPour : sales@acme.example\nCopie à : Jo <jo@acme.example>\n\n${says}`,
+    thunderbirdGerman: `-------- Weitergeleitete Nachricht --------\nBetreff: Desks\nDatum: Thu, 24 Dec 2026 15:12:08 +0100\nVon: ${from}\nAn: sales@acme.example\nKopie (CC): Jo <jo@acme.example>\n\n${says}`,
     nameless: `From: Noa Smit\nSent: Thursday, December 24, 2026 3:12 PM\nTo: Sales\nSubject: Desks\n\n${says}`,
     words: says,
     whatsApp:
@@ -469,6 +471,8 @@ describe("a mail as people hand it over", () => {
     ["", "gmail"],
     ["", "gmailForward"],
     ["", "appleForward"],
+    ["", "thunderbirdFrench"],
+    ["", "thunderbirdGerman"],
     ["kun je deze beantwoorden?", "outlookMac"],
     ["Can you answer this one?", "outlook"],
     ["Can you reply to this?", "gmail"],
@@ -500,6 +504,8 @@ describe("a mail as people hand it over", () => {
     ["FYI", "gmailForward"],
     ["answer this pls", "gmailForward"],
     ["Kun je deze beantwoorden?", "appleForward"],
+    ["Peux-tu répondre à ce message ?", "thunderbirdFrench"],
+    ["Kannst du das beantworten?", "thunderbirdGerman"],
     ["zeg maar dat het kan", "outlookMac"],
     ["graag offerte maken", "outlookMac"],
     ["bitte antworten", "german"],
@@ -509,6 +515,8 @@ describe("a mail as people hand it over", () => {
     // A customer's own over an older mail looks the same.
     ["Yes please", "outlook"],
   ])("asks whether it goes to its sender: %j over %s", (own, kind) => {
+    // What only divides is no second customer's.
+    expect(holdsOtherMail(`FYI\n\n${mails[kind]}`, ours)).toBeFalsy();
     expect(handed(`${own}\n\n${mails[kind]}`)).toMatchObject({
       own: "",
       to: undefined,
@@ -548,6 +556,41 @@ describe("a mail as people hand it over", () => {
     expect(pastedIn(`${own}\n\n${mail}`)).toStrictEqual({ own, mail });
     expect(addressIn(`${own}\n\n${mail}`)).toBeUndefined();
     expect(pastedIn(`${own} 20% korting.\n\n${mail}`).own).toBe("");
+  });
+
+  it.each([
+    `On 28/10/2021 12:46, "Noa Smit" <${noa}> wrote:`,
+    `Op 28-10-2021 12:46 heeft Noa Smit <${noa}> geschreven:`,
+    `Noa Smit <${noa}> schrieb am Do., 28. Okt. 2021 um 12:46 Uhr:`,
+    `Le jeu. 28 oct. 2021 à 12:46, ${from} a écrit :`,
+    `El jue, 28 oct 2021 a las 12:46, Noa Smit (<${noa}>) escribió:`,
+  ])("offers who wrote what stands under a plain question: %s", (wrote) => {
+    const quoted = `${wrote}\n\n${says}`;
+    const asked = `Can you answer this one?\n\n${quoted}`;
+
+    expect(handed(asked)).toMatchObject({
+      to: undefined,
+      offered: { to: noa, subject: "Wat kosten 20 bureaus?" },
+    });
+    expect(holdsOtherMail(asked, ours)).toBeFalsy();
+    expect(mayAnswer(`Yes please\n\n${quoted}`, ours)).toBeUndefined();
+  });
+
+  it.each([
+    [
+      "divided by a line of a person's own",
+      `Kan het vrijdag?\n\n--- and this one ---\n${mails.outlook}`,
+    ],
+    [
+      "one with a greeting over a forward",
+      `Hoi,\n\nKan het vrijdag?\n\n${mails.gmailForward}`,
+    ],
+    [
+      "one with a name under it over a forward",
+      `Kan het vrijdag?\nTom\n\n${mails.thunderbirdFrench}`,
+    ],
+  ])("still sees two customers' mails: %s", (_, text) => {
+    expect(holdsOtherMail(text, ours)).toBeTruthy();
   });
 
   it.each([
