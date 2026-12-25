@@ -64,6 +64,7 @@ import {
   stephenGraphUrl,
 } from "./connect-providers.ts";
 import { afterFirstRead } from "./d1-after-first-read.ts";
+import { withEarlierConnect } from "./earlier-connect.ts";
 import {
   gmailConnection,
   gmailHeld,
@@ -1476,6 +1477,48 @@ describe("a disconnected connection", setUpTime, () => {
         },
       ],
       again: 1,
+    });
+  });
+
+  it("keeps a disconnect for the next drain while connect is of an earlier release, as in a rollback, and erases what was kept then", async () => {
+    const person = await signedInApi(idp, "user");
+    const marker = markerOf();
+    const { connectionId, mailbox } = await ownGmail(person);
+    const key = await capturedRead(
+      person.userId,
+      connectionId,
+      mailbox,
+      `quote-${marker}`,
+      `Quote ${marker}`
+    );
+    // Not erased as it disconnects: left to the drain.
+    const { core } = await openRpc(person.session, {
+      coreEnv: ownEraseFailing(person.userId),
+    });
+    await core.authenticate().connections.disconnect(connectionId);
+
+    await drainAuditOutboxes(withEarlierConnect());
+    const [stopped] = about(
+      await loggedEvents(),
+      "connection.disconnect",
+      connectionId
+    );
+    const held = await inConnectOutbox([stopped?.id ?? ""]);
+    const statesHeld = await ownKeyStates(person.userId, [key]);
+    const drained = await allEvents();
+
+    expect({
+      held,
+      erasedThen: statesHeld.includes("erased"),
+      left: await inConnectOutbox([stopped?.id ?? ""]),
+      states: await ownKeyStates(person.userId, [key]),
+      erased: about(drained, "brain.capture.erased", connectionId).length,
+    }).toStrictEqual({
+      held: [stopped?.id],
+      erasedThen: false,
+      left: [],
+      states: ["erased"],
+      erased: 1,
     });
   });
 

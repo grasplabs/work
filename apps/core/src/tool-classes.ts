@@ -32,6 +32,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import {
   sharedMailboxPointers,
   teamMembers,
@@ -600,7 +601,7 @@ export const withClassesOff = async (
   tools: ConnectionToolChoice[]
 ): Promise<ConnectionToolChoice[]> => {
   const [[owner], on] = await Promise.all([
-    env.CONNECT.connectionAccess([connectionId]),
+    connectionAccessOf(env, [connectionId]),
     classesOn(env),
   ]);
   return tools.map((tool) => {
@@ -631,7 +632,7 @@ export const allowReadToolsAs = async (
     throw connectionErrors.create("connection.invalid");
   }
   const [[owner], on] = await Promise.all([
-    env.CONNECT.connectionAccess([parsed.data.connectionId]),
+    connectionAccessOf(env, [parsed.data.connectionId]),
     classesOn(env),
   ]);
   const except =
@@ -671,7 +672,7 @@ export const setToolChoicesAs = async (
   }
   const { connectionId, choices } = parsed.data;
   const [[owner], on] = await Promise.all([
-    env.CONNECT.connectionAccess([connectionId]),
+    connectionAccessOf(env, [connectionId]),
     classesOn(env),
   ]);
   const offClasses = Object.fromEntries(
@@ -728,9 +729,7 @@ export const requireToolClassOn = async (
   if (authority.subject.type !== "agent") {
     return {};
   }
-  const [access] = await env.CONNECT.connectionAccess([
-    connection.connectionId,
-  ]);
+  const [access] = await connectionAccessOf(env, [connection.connectionId]);
   if (access === undefined) {
     throw connectErrors.create("connect.connection_not_found");
   }

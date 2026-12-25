@@ -53,6 +53,7 @@ import {
 } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { servesRecordedBinding } from "./binding-approvals.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import {
   bindingApprovals,
   connectorTriggerHolds,
@@ -334,7 +335,7 @@ const requireUsableConnection = async (
   connectionId: string,
   principal: string
 ): Promise<void> => {
-  const [owner] = await env.CONNECT.connectionAccess([connectionId]);
+  const [owner] = await connectionAccessOf(env, [connectionId]);
   if (
     owner === undefined ||
     owner.status === "disconnected" ||

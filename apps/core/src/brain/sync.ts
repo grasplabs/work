@@ -60,6 +60,7 @@ import {
 } from "../audit-outbox.ts";
 import { providerIds, signInConfig } from "../auth/config.ts";
 import { mayAct, memberMayAct } from "../auth/membership-sql.ts";
+import { connectionAccessOf } from "../connection-owners.ts";
 import {
   accounts,
   brainSyncDisconnects,
@@ -3234,7 +3235,7 @@ const addBrainSource = async (
   personal: ReadonlyMap<string, PersonalConnection>
 ): Promise<"added" | "refused"> => {
   spend(budget, 1);
-  const [owner] = await env.CONNECT.connectionAccess([page.connectionId]);
+  const [owner] = await connectionAccessOf(env, [page.connectionId]);
   if (owner === undefined) {
     return "added";
   }

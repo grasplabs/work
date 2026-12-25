@@ -385,7 +385,7 @@ const requireOpenable = async (
   teamId: string | null
 ): Promise<void> => {
   const [[owner], team] = await Promise.all([
-    env.CONNECT.connectionAccess([connectionId]),
+    connectionAccessOf(env, [connectionId]),
     teamId === null
       ? undefined
       : db

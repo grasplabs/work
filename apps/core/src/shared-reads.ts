@@ -27,6 +27,7 @@ import {
 } from "./audit-outbox.ts";
 import { erasingAtOnce, eraseSources } from "./brain/origins.ts";
 import { audienceRevocations } from "./connection-audiences.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import {
   brainSyncItems,
   connectionAudiences,
@@ -594,7 +595,7 @@ export const eraseBrainReads = async (
   if (!id.success) {
     throw connectionErrors.create("connection.invalid");
   }
-  const [owner] = await env.CONNECT.connectionAccess([id.data]);
+  const [owner] = await connectionAccessOf(env, [id.data]);
   if (owner?.id !== id.data || owner.ownerUserId !== null) {
     throw connectionErrors.create("connection.invalid");
   }

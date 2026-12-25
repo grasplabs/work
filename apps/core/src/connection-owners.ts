@@ -40,7 +40,16 @@ export const connectionOwnersOf = async (
   return owners.flat();
 };
 
-/** `connectionOwnersOf`, without accounts and tools (`ConnectApi.connectionAccess`). */
+/**
+ * `connectionOwnersOf`, without accounts and tools
+ * (`ConnectApi.connectionAccess`). Throws, as when connect can't be reached,
+ * where connect doesn't say what a connection is to. A rollback, or a failed
+ * deploy's restore, puts connect back before core, and the connect of a
+ * release before this one leaves that out. Taken as an answer, a disconnect
+ * would settle with its captures still kept, and a connection an admin
+ * turned off would count as on. The check goes once no client can go back to
+ * such a release.
+ */
 export const connectionAccessOf = async (
   env: Pick<Env, "CONNECT">,
   ids: readonly string[]
@@ -50,5 +59,9 @@ export const connectionAccessOf = async (
       async (page) => await env.CONNECT.connectionAccess(page)
     )
   );
-  return access.flat();
+  const rows = access.flat();
+  if (rows.some((row) => !("source" in row && "provider" in row))) {
+    throw new Error("Connect is of an earlier release than core");
+  }
+  return rows;
 };

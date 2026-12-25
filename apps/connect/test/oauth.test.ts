@@ -602,14 +602,16 @@ describe("whose account", () => {
       )
     );
 
-    const access = await exports.default.connectionAccess(
-      made.map(({ id }) => id)
-    );
-    await env.DB.batch(
-      made.map(({ id }) =>
-        env.DB.prepare("DELETE FROM connections WHERE id = ?").bind(id)
-      )
-    );
+    let access;
+    try {
+      access = await exports.default.connectionAccess(made.map(({ id }) => id));
+    } finally {
+      await env.DB.batch(
+        made.map(({ id }) =>
+          env.DB.prepare("DELETE FROM connections WHERE id = ?").bind(id)
+        )
+      );
+    }
 
     expect(made.length).toBeGreaterThan(100);
     expect(new Set(access)).toStrictEqual(
