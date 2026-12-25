@@ -79,11 +79,11 @@ const of = (name: string, count: boolean): QuoteLine =>
     price: "300,00",
   });
 /** What ten chairs come to by a table of a Word file with this one row. */
-const table = (heading: string, row: string) =>
+const table = (first: string, row: string, headings = "") =>
   made(
     "10 stoelen",
     [line({ row, price: "8,00" })],
-    [file(`${heading}\n| --- | --- | --- |\n${row}`, "list.docx")]
+    [file(`${first}\n| --- | --- | --- |\n${headings}${row}`, "list.docx")]
   ).block;
 /** The same by a CSV of two tables, `next` the headings of the second. */
 const below = (heading: string, next: string) =>
@@ -927,16 +927,6 @@ describe(quote, () => {
     expect(
       next.map((each) => earlier.map((heading) => below(heading, each)))
     ).toStrictEqual(next.map(() => earlier.map(() => block)));
-    // What says a price of itself, or has none, is no heading for that.
-    const rows = [
-      "\nMontage;prijs op aanvraag",
-      "Montage;op aanvraag",
-      "\nStoelen;",
-      "\nBank;vanaf 1995 EUR",
-    ];
-    expect(rows.map((each) => below("Inkoop EUR", each))).toStrictEqual(
-      rows.map(() => "")
-    );
     // A sheet has its rule under its first row: a title, or what stands over some columns.
     const sheet = (first: string, heading: string) =>
       made(
@@ -954,7 +944,73 @@ describe(quote, () => {
       sheet("Prijslijst 2026 |", "Inkoop EUR"),
       sheet(" | Verkoop EUR", "per stuk"),
       sheet(" | Inkoop EUR", "per stuk"),
-    ]).toStrictEqual([block, "", block, ""]);
+      // A title of two cells hides no column of customers.
+      table(
+        "| Bedrijf | Prijslijst 2026 |  |",
+        "| Voorbeeld | Stoel | € 8,00 |",
+        "| Klant | Product | Netto |\n"
+      ),
+    ]).toStrictEqual([block, "", block, "", ""]);
+  });
+
+  it("takes a row without a price for no heading, whatever it says of itself", () => {
+    // What stands over the prices still counts below it.
+    const others = [
+      "\nMontage;prijs op aanvraag",
+      "Montage;op aanvraag",
+      "\nMontage;€ -",
+      "\nStoelen;",
+      "\nBank;vanaf 1995 EUR",
+    ];
+    expect(others.map((each) => below("Inkoop EUR", each))).toStrictEqual(
+      others.map(() => "")
+    );
+    const block = "Stoel × 10 × € 8,00 = € 80,00\nTotaal € 80,00";
+    const cases: [string, string, string, string][] = [
+      // What rows say in a column, such as a currency, is no heading of it.
+      ["Product;EUR;Prijs", "Montage;EUR;incl. btw", "Stoel;EUR;8,00", block],
+      ["Product;EUR;Prijs", "Levering;€;per pallet", "Stoel;EUR;8,00", block],
+      [
+        "Product;EUR;Prijs",
+        "Hulp;EUR;inkoop op aanvraag",
+        "Stoel;EUR;8,00",
+        block,
+      ],
+      [
+        "Product;EUR;Inkoopprijs",
+        "Montage;EUR;op aanvraag",
+        "Stoel;EUR;8,00",
+        "",
+      ],
+      ["Product;EUR;Prijs per 100", "Montage;EUR;", "Stoel;EUR;8,00", ""],
+      [
+        "Valuta;Product;Prijs",
+        "EUR;Montage;incl. btw",
+        "EUR;Stoel;8,00",
+        block,
+      ],
+      // Nor is a number, below a column without a name.
+      [";Product;EUR", "ST-90;Montage;incl. btw", "ST-01;Stoel;8,00", block],
+      // A column may be called so.
+      ["Product;Op aanvraag;Inkoop EUR", "Hulp;ja;", "Stoel;nee;8,00", ""],
+      ["Product;Inkoop EUR;-", "Hulp;-;-", "Stoel;8,00;-", ""],
+    ];
+    expect(
+      cases.map(([heading, other, row]) => {
+        const bank = row.replace("Stoel", "Bank").replace("8,00", "300,00");
+        return [
+          [heading, other, bank, row],
+          [heading, bank, other, row],
+        ].map(
+          (list) =>
+            made(
+              "10 stoelen",
+              [line({ row, price: "8,00" })],
+              [file(list.join("\n"))]
+            ).block
+        );
+      })
+    ).toStrictEqual(cases.map((each) => [each[3], each[3]]));
   });
 
   it("reads a line of a stranger's file only once, however long it is", () => {

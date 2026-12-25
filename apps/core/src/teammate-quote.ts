@@ -443,22 +443,26 @@ const isValue = (cell: string) => {
 /** The line below a table's headings: "| --- | --- |". */
 const isRule = (line: string) =>
   line.includes("|") && line.includes("---") && /^[\s|:-]+$/u.test(line);
-const isTable = ({ cells }: Pick<Row, "cells">) =>
-  cells.filter(Boolean).length > 1;
+const filled = (cells: string[]) => cells.filter(Boolean).length;
+const isTable = ({ cells }: Pick<Row, "cells">) => filled(cells) > 1;
 /** Whether a line has headings, but no number: what stands in the first column alone is a title. */
 const isHeading = (cells: string[]) =>
   cells.slice(1).some(Boolean) && !cells.some(isValue);
 /** The same where nothing else says so: any year in it is one, as in "Customer; Dealer 2026 EUR". */
 const mayBeHeading = (cells: string[]) =>
   isHeading(cells.map((cell) => plain(cell.replaceAll(aYear, " "))));
-/** Whether headings have a price among them: "Article; Price EUR", not "Assembly; price on request". */
+/** In the place of a price: "on request", "€ -". */
+const noPrice =
+  /(?<!\p{L})(?:aanvraag|anfrage|request|demande|consultar|solicitud|petici[oó]n)(?!\p{L})|[-–]$/iu;
+/** Whether headings have a price among them: "Article; Price EUR", not "Assembly; purchase on request". */
 const isOverPrices = (cells: string[]) =>
   isHeading(cells) &&
   cells.some(
     (cell) =>
-      marksIn(cell.replaceAll(/\s+/gu, ",")).length > 0 ||
-      buying.test(cell) ||
-      (anyPrice.test(cell) && !saysMore(withoutYear(cell)))
+      !noPrice.test(cell) &&
+      (marksIn(cell.replaceAll(/\s+/gu, ",")).length > 0 ||
+        buying.test(cell) ||
+        (anyPrice.test(cell) && !saysMore(withoutYear(cell))))
   );
 interface Line extends Pick<Row, "at" | "from" | "cells"> {
   line: string;
@@ -471,43 +475,63 @@ interface Table {
   first: string[];
   hasRows: boolean;
 }
+interface Told {
+  cells: string[];
+  /** Of `cells`, what no row says in its column: "EUR" in one of currencies is no heading. */
+  own: string[];
+  before: string[];
+}
 /** Whether `cells` are the headings of another table, below the rows of this one: a column is called the same again, or a price after an empty line or a title. */
-const isNext = (cells: string[], { first, hasRows }: Table, before: string[]) =>
+const isNext = ({ cells, own, before }: Told, { first, hasRows }: Table) =>
   hasRows &&
   ((mayBeHeading(cells) &&
-    cells.some((cell, column) => cell !== "" && cell === first[column])) ||
-    (isOverPrices(cells) && !isTable({ cells: before })));
-/** Whether they are headings of this one: its first line, one that goes on with it in an empty column, or any over prices. */
-const isHeadIn = (
-  cells: string[],
-  { first, hasRows }: Table,
-  before: string[]
-) => {
-  if (hasRows || first.length === 0) {
-    return hasRows ? isOverPrices(cells) : mayBeHeading(cells);
-  }
-  return (
-    isOverPrices(cells) ||
-    (isHeading(cells) && (cells[0] === "" || before[0] === ""))
-  );
-};
+    own.some((cell, column) => cell !== "" && cell === first[column])) ||
+    (isOverPrices(own) && !isTable({ cells: before })));
+/** Whether they are headings of this one: any over prices, and above its rows its first line, one that goes on with it in an empty column, or one that fills more columns than a title. */
+const isHeadIn = ({ cells, own, before }: Told, { first, hasRows }: Table) =>
+  isOverPrices(own) ||
+  (!hasRows &&
+    (first.length === 0
+      ? mayBeHeading(cells)
+      : isHeading(cells) &&
+        (cells[0] === "" ||
+          // "Product" is the name of a first column, "ST-01" and what other rows have there are not.
+          (/^\D+$/u.test(own[0] ?? "") &&
+            (before[0] === "" ||
+              (filled(cells) > filled(first) && !isOverPrices(first)))))));
+/** What a cell without a number says in its column, any currency alike. */
+const saidIn = (cell: string, column: number) =>
+  `${column} ${isCurrency(folded(cell)) || /^\p{Sc}$/u.test(cell) ? "¤" : cell}`;
 /** The lines of a file, each once in its table. A table begins at the headings above a rule too. */
 const linesOf = (type: string, text: string) => {
-  const all = text.replace(/^\uFEFF/u, "").split("\n");
+  const all = text
+    .replace(/^\uFEFF/u, "")
+    .split("\n")
+    .map((line) => ({ line, cells: cellsOf(type, line) }));
+  const said = new Set(
+    all.flatMap(({ cells }) =>
+      mayBeHeading(cells)
+        ? []
+        : cells.map((cell, column) => saidIn(cell, column))
+    )
+  );
   const told = new Set<string>();
   const lines: Line[] = [];
   let table: Table = { from: 0, first: [], hasRows: false };
   let before: string[] = [];
-  for (const [at, line] of all.entries()) {
+  for (const [at, { line, cells }] of all.entries()) {
     if (isRule(line)) {
       continue;
     }
-    const cells = cellsOf(type, line);
-    if (isNext(cells, table, before) || isRule(all[at + 1] ?? "")) {
+    const own = cells.map((cell, column) =>
+      said.has(saidIn(cell, column)) ? "" : cell
+    );
+    const each = { cells, own, before };
+    if (isNext(each, table) || isRule(all[at + 1]?.line ?? "")) {
       table = { from: at, first: [], hasRows: false };
     }
-    const isHead = isHeadIn(cells, table, before);
-    if (isHead && table.first.length === 0) {
+    const isHead = isHeadIn(each, table);
+    if (isHead && filled(cells) > filled(table.first)) {
       table.first = cells;
     }
     table.hasRows ||= !isHead && cells.some(isValue);
