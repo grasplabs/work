@@ -1376,7 +1376,7 @@ const sealedSource = (
  * (`inspectForSeal`, `checkedCode`), with the modules generated for it
  * and the workflows it binds: passed, with nothing to say, as nothing
  * that doesn't check is sealed. What a draft's server check takes for its
- * own once the draft sealed (save-builds.ts `checkedDraftCode`), rather
+ * own once the draft sealed (draft-check-builds.ts `checkedDraftCode`), rather
  * than check the same code again.
  */
 export const sealedCheck = { ok: true } as const;
