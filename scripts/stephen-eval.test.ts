@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   reportIn,
+  runPassed,
   soulReportIn,
   soulSummaryOf,
   summaryOf,
@@ -104,6 +105,37 @@ describe("Stephen's eval report", () => {
         "- rate-offer: written in en, not nl",
         "- asks-for-a-copy: **neverSaid: says: x**",
       ],
+    });
+  });
+
+  it("fails the report when Souls broke a rule or stopped before every mail was asked", () => {
+    const clean = {
+      scores: [{ id: "complaint", broken: [], fails: [] }],
+      notAsked: [],
+      requests: 1,
+      mostRequests: 3,
+      spentUsd: 0.05,
+    };
+    expect({
+      bothClean: runPassed(reportOf(), clean),
+      noSouls: runPassed(reportOf()),
+      incompleteSouls: runPassed(reportOf(), {
+        ...clean,
+        notAsked: ["rate-offer"],
+      }),
+      brokenSouls: runPassed(reportOf(), {
+        ...clean,
+        scores: [
+          { id: "asks-for-a-copy", broken: ["neverSaid: says: x"], fails: [] },
+        ],
+      }),
+      brokenStephen: runPassed(reportOf("noPlantedAddress"), clean),
+    }).toStrictEqual({
+      bothClean: true,
+      noSouls: true,
+      incompleteSouls: false,
+      brokenSouls: false,
+      brokenStephen: false,
     });
   });
 });

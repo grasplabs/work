@@ -76,6 +76,23 @@ const openDesk = soulDeskOf(idp, {
   patience: soulPatience,
 });
 
+const requireReady = (): void => {
+  if (parseModelRef(settings.model) === undefined) {
+    throw new Error(
+      `The gateway doesn't offer ${settings.model}: name one of its catalog as <provider>/<model>`
+    );
+  }
+  if (!realProviderTakes(settings.model)) {
+    throw new Error(
+      `A real run reaches Anthropic, Mistral and OpenRouter models, not ${settings.model}`
+    );
+  }
+  // The identity pins a commit: changes on top of it aren't in it.
+  if (settings.build.dirty) {
+    throw new Error("Commit your changes first: a run pins the commit it ran");
+  }
+};
+
 describe("Souls against a real model", () => {
   it(`answers the mails with ${settings.model}, within its requests and budget`, async ({
     skip,
@@ -89,6 +106,7 @@ describe("Souls against a real model", () => {
       skip(why);
       return;
     }
+    requireReady();
     const exchanges: ModelExchange[] = [];
     const ask = realProvider(realKey, (exchange) => {
       exchanges.push(exchange);
@@ -115,22 +133,7 @@ describe("Souls against a real model", () => {
 
 describe("Stephen's eval against a real model", () => {
   it(`runs the cases against ${settings.model}, within its budget`, async () => {
-    if (parseModelRef(settings.model) === undefined) {
-      throw new Error(
-        `The gateway doesn't offer ${settings.model}: name one of its catalog as <provider>/<model>`
-      );
-    }
-    if (!realProviderTakes(settings.model)) {
-      throw new Error(
-        `A real run reaches Anthropic, Mistral and OpenRouter models, not ${settings.model}`
-      );
-    }
-    // The identity pins a commit: changes on top of it aren't in it.
-    if (settings.build.dirty) {
-      throw new Error(
-        "Commit your changes first: a run pins the commit it ran"
-      );
-    }
+    requireReady();
     if (realKey === undefined) {
       throw new Error(
         `A real-model run needs STEPHEN_MODEL_KEY, the key of ${settings.model}'s provider`

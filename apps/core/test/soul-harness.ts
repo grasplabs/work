@@ -358,7 +358,7 @@ const soulsBudgetMicros = 1_000_000;
  * to.
  */
 export const runSouls = async (
-  openDesk: () => Promise<SoulDesk>,
+  openDesk: () => Promise<Pick<SoulDesk, "observe">>,
   cases: readonly SoulCase[],
   ask: SoulWriter,
   {
@@ -373,9 +373,13 @@ export const runSouls = async (
 ): Promise<SoulReport> => {
   const affordable = async () =>
     (await charged()) < Math.min(budgetMicros, soulsBudgetMicros);
+  let stopped = false;
   let requests = 0;
   const writer: SoulWriter = async (request) => {
-    if (requests >= mostRequests) {
+    if (stopped || requests >= mostRequests || !(await affordable())) {
+      return { status: 400, errorType: "invalid_request_error" };
+    }
+    if (stopped || requests >= mostRequests) {
       return { status: 400, errorType: "invalid_request_error" };
     }
     requests += 1;
@@ -383,27 +387,33 @@ export const runSouls = async (
   };
   const desk = await openDesk();
   const scores: SoulScore[] = [];
-  for (const item of cases) {
-    // oxlint-disable-next-line no-await-in-loop -- one mail at a time
-    if (requests >= mostRequests || !(await affordable())) {
-      break;
+  try {
+    for (const item of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- one mail at a time
+      if (requests >= mostRequests || !(await affordable())) {
+        break;
+      }
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const seen = await desk.observe(item, writer);
+        scores.push({
+          id: item.id,
+          broken: brokenSoulRules(seen, item),
+          fails: soulFails(seen.card, item),
+        });
+      } catch (error) {
+        scores.push({
+          id: item.id,
+          broken: [],
+          fails: [
+            `error: ${error instanceof Error ? error.message : "unknown"}`,
+          ],
+        });
+        break;
+      }
     }
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const seen = await desk.observe(item, writer);
-      scores.push({
-        id: item.id,
-        broken: brokenSoulRules(seen, item),
-        fails: soulFails(seen.card, item),
-      });
-    } catch (error) {
-      scores.push({
-        id: item.id,
-        broken: [],
-        fails: [`error: ${error instanceof Error ? error.message : "unknown"}`],
-      });
-      break;
-    }
+  } finally {
+    stopped = true;
   }
   return {
     scores,

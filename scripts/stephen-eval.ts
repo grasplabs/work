@@ -178,7 +178,17 @@ export const soulSummaryOf = ({
   ].join("\n");
 };
 
-/** Prints the reports in `log`; fails when a hard rule broke or there is none. */
+/** Whether the run's reports show every hard rule held and no Soul's mail was left out. */
+export const runPassed = (
+  found: StephenRunReport | undefined,
+  souls?: SoulRunReport
+): boolean =>
+  found?.passed === true &&
+  (souls === undefined ||
+    (souls.notAsked.length === 0 &&
+      souls.scores.every(({ broken }) => broken.length === 0)));
+
+/** Prints the reports in `log`; fails when a hard rule broke, a mail wasn't asked, or there is no report. */
 const report = (log: string): void => {
   // No log at all: the run never started (its secrets didn't load, say).
   const text = existsSync(log) ? readFileSync(log, "utf-8") : "";
@@ -199,10 +209,7 @@ const report = (log: string): void => {
       "The run printed no report: it stopped before its cases ran, or never started."
     );
   }
-  if (
-    found?.passed !== true ||
-    souls?.scores.some(({ broken }) => broken.length > 0) === true
-  ) {
+  if (!runPassed(found, souls)) {
     process.exitCode = 1;
   }
 };

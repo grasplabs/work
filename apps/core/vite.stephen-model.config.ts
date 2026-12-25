@@ -58,6 +58,7 @@ export default coreProject(
   {
     name: "@grasp-os/core:stephen-model",
     include: ["test/stephen-real-model.test.ts"],
+    retry: 0,
     testTimeout: maxHours * 60 * 60 * 1000,
     hookTimeout: maxHours * 60 * 60 * 1000,
   },

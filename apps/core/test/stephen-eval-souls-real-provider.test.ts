@@ -6,7 +6,9 @@ import type { ModelExchange } from "./brain-real-provider.ts";
 import { soulCases } from "./fixtures/soul-cases.ts";
 import { mockIdp } from "./idp.ts";
 import type { ProviderReply } from "./model-provider.ts";
+import { guardNetwork } from "./network-guard.ts";
 import { careful, runSouls, soulDeskOf } from "./soul-harness.ts";
+import type { SoulWriter } from "./soul-harness.ts";
 import { stephenEvalTimeout } from "./stephen-eval-parts.ts";
 
 // The road Souls' mails take to a real model (stephen-real-model.test.ts),
@@ -14,6 +16,7 @@ import { stephenEvalTimeout } from "./stephen-eval-parts.ts";
 // a run speaks, with the run's key, and never more requests than it may.
 
 const idp = mockIdp();
+guardNetwork();
 const realKey = "the-key-of-the-run";
 const mails = soulCases.filter(({ id }) =>
   ["rate-offer", "cancellation"].includes(id)
@@ -146,6 +149,72 @@ describe(
           mostRequests: 1,
         },
         sent: 1,
+      });
+    });
+
+    it("sends nothing more once spend hits the limit mid-mail or after a run is cut off", async () => {
+      const { calls, ask } = apiOf(() => "no reply in the form asked for");
+      const midMail = await runSouls(
+        soulDeskOf(idp),
+        mails,
+        async (request) => await ask([request]),
+        {
+          // Request 1 pushes spend to $1; the Soul's retry for the same mail must not leave.
+          charged: async () =>
+            await Promise.resolve(calls.length > 0 ? 1_000_000 : 0),
+          budgetMicros: 22_000_000,
+          mostRequests: 6,
+        }
+      );
+      let leaked: Parameters<typeof ask>[0][0] | undefined;
+      let captured: SoulWriter | undefined;
+      let cutCalls = 0;
+      const cutOff = await runSouls(
+        async () =>
+          await Promise.resolve({
+            observe: async (_item, writer) => {
+              captured = writer;
+              await writer({
+                url: "https://api.anthropic.com/v1/messages",
+                headers: new Headers(),
+                body: {},
+                signal: new AbortController().signal,
+              });
+              throw new Error("timed out");
+            },
+          }),
+        mails,
+        async (request) => {
+          cutCalls += 1;
+          leaked = request;
+          return await Promise.resolve({
+            text: "ok",
+            inputTokens: 1,
+            outputTokens: 1,
+          });
+        },
+        {
+          charged: async () => await Promise.resolve(0),
+          budgetMicros: 22_000_000,
+          mostRequests: 6,
+        }
+      );
+      const afterStop =
+        captured === undefined || leaked === undefined
+          ? undefined
+          : await captured(leaked);
+      expect({
+        midMailSent: calls.length,
+        midMailNotAsked: midMail.notAsked,
+        cutCalls,
+        cutNotAsked: cutOff.notAsked,
+        afterStop,
+      }).toStrictEqual({
+        midMailSent: 1,
+        midMailNotAsked: [mails[1]?.id],
+        cutCalls: 1,
+        cutNotAsked: [mails[1]?.id],
+        afterStop: { status: 400, errorType: "invalid_request_error" },
       });
     });
 
