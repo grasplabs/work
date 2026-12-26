@@ -85,6 +85,13 @@ export const isSameDrive = (
   inDrive: string
 ): boolean => driveId?.toLowerCase() === inDrive.toLowerCase();
 
+/**
+ * An OData string literal of `text`: in single quotes, each one in it
+ * doubled (OData's ABNF, `SQUOTE-in-string`).
+ */
+export const odataString = (text: string): string =>
+  `'${text.replaceAll("'", "''")}'`;
+
 /** How many items a page holds: Graph's `$top`. */
 export const top = v.number().integer().min(1).max(50).optional();
 

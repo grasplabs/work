@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { picturesPerRequestMaxBytes } from "../src/chat-agent.ts";
+import { withFileText } from "../src/chat-files.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
@@ -1115,6 +1116,50 @@ describe("pictures attached to a question", slow, () => {
     } finally {
       gate.released = Number.POSITIVE_INFINITY;
       env.FILES = files;
+    }
+  });
+});
+
+describe("connection file answers", () => {
+  it("refuses oversized PDFs and skips non-documents without decoding the whole base64 payload", async () => {
+    const oversizedChars = Math.ceil((chatFileMaxBytes + 3) / 3) * 4;
+    const pdfPrefix = btoa("%PDF-1.4\n");
+    const bigPdf = {
+      encoding: "base64",
+      content: `${pdfPrefix}${"A".repeat(oversizedChars - pdfPrefix.length)}`,
+    };
+    const zipPrefix = btoa("PK\u0003\u0004\u0014\u0000");
+    const bigZip = {
+      encoding: "base64",
+      content: `${zipPrefix}${"A".repeat(oversizedChars - zipPrefix.length)}`,
+    };
+    const pngAnswer = {
+      encoding: "base64",
+      content: btoa(String.fromCodePoint(...realPng)),
+    };
+    const decodedSizes: number[] = [];
+    const realAtob = globalThis.atob;
+    const spy = vi.spyOn(globalThis, "atob").mockImplementation((input) => {
+      decodedSizes.push(input.length);
+      return realAtob(input);
+    });
+    try {
+      const pdfOutcome = await outcome(withFileText(env, { output: bigPdf }));
+      const zipOutcome = await withFileText(env, { output: bigZip });
+      const pngOutcome = await withFileText(env, { output: pngAnswer });
+      expect({
+        pdfOutcome,
+        zipSame: zipOutcome === bigZip,
+        pngSame: pngOutcome === pngAnswer,
+        maxDecodedChars: Math.max(0, ...decodedSizes),
+      }).toStrictEqual({
+        pdfOutcome: "upload.too_large",
+        zipSame: true,
+        pngSame: true,
+        maxDecodedChars: 8,
+      });
+    } finally {
+      spy.mockRestore();
     }
   });
 });

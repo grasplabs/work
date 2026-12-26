@@ -33,7 +33,6 @@ export const mapReviewRoundsMax = 3;
 
 /** How much work a change takes, as the analyst judges it from its form, its setup and its approvals. */
 export const mapEfforts = ["low", "medium", "high"] as const;
-export type MapEffort = (typeof mapEfforts)[number];
 
 /**
  * The deck's slides, in order: the answer first, then what leadership
@@ -51,7 +50,6 @@ export const mapSlideKinds = [
   "roadmap",
   "method",
 ] as const;
-export type MapSlideKind = (typeof mapSlideKinds)[number];
 
 /**
  * What a line on the map rests on, by id: `opportunity:<routine>`,
@@ -123,7 +121,6 @@ export const mapReviewSchema = z.strictObject({
   pass: z.boolean(),
   notes: z.array(z.string().trim().min(1).max(800)).max(12),
 });
-export type MapReview = z.infer<typeof mapReviewSchema>;
 
 /** One opportunity on the map, its figures worked out in code. */
 const mapOpportunitySchema = z.strictObject({

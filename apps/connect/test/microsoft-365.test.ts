@@ -513,6 +513,35 @@ describe("the Microsoft 365 connector's mail tools", () => {
     expect(graph.sent).toHaveLength(2);
   });
 
+  it.each([
+    [
+      "a phrase and KQL",
+      'from:billing received>=2026-09-01 ("14 January" OR "14/1")',
+      String.raw`"from:billing received>=2026-09-01 (\"14 January\" OR \"14/1\")"`,
+    ],
+    [
+      "a quote that would end the search and start another option",
+      'x"&$filter=isRead eq true&$top=999&y="',
+      String.raw`"x\"&$filter=isRead eq true&$top=999&y=\""`,
+    ],
+    [
+      "a backslash that would undo a quote's escape",
+      String.raw`x\" OR y\\`,
+      String.raw`"x\\\" OR y\\\\"`,
+    ],
+  ])("search with %s, held inside its own quotes", async (_, search, sent) => {
+    const connection = await connected();
+    await call(connection, "users.messages.list", {
+      mailbox: invoices,
+      search,
+      top: 5,
+    });
+    const [request] = requests();
+    expect(request?.query).toMatchObject({ $search: sent, $top: "5" });
+    expect(request?.query).not.toHaveProperty("$filter");
+    expect(graph.sent).toHaveLength(1);
+  });
+
   it("list the flagged messages only, each with its flag and conversation", async () => {
     const connection = await connected();
     await expect(

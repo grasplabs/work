@@ -91,7 +91,7 @@ const ownTexts: Record<string, string> = {
 };
 
 const asked =
-  "---\nname: close-the-month\ndescription: Close it\nextra: keep\n---\nSteps.\n<!-- hidden instruction -->\n[policy](https://example.test/target)";
+  "---\nname: close-the-month\ndescription: Close it\nextra: keep\n---\n\u00A0\u200B> We close on the 5th.\nSteps.\n<!-- hidden instruction -->\n[policy](https://example.test/target)";
 
 const request: SkillShareRequest = {
   id: "share-1",
@@ -153,9 +153,11 @@ const shown = async ({
   savedSkill = own,
   existing = [],
   waiting = request,
+  beforeApprove,
   approveRefusal,
   company = ["file-expenses"],
   overviewRefusals = [],
+  proposalRefusals = [],
   beforeRead,
   onItsWay = null,
   teams = [],
@@ -179,12 +181,16 @@ const shown = async ({
   existing?: OwnSkillShare[];
   /** The share that waits for an admin. */
   waiting?: SkillShareRequest;
+  /** What approving waits for. */
+  beforeApprove?: Promise<boolean>;
   /** Refuses approving with this, after core moved the share on. */
   approveRefusal?: string;
   /** The names of the company's live skills. */
   company?: string[];
   /** Which reads of the page core refuses, counting from 1. */
   overviewRefusals?: number[];
+  /** Which reads of the proposals core refuses, counting from 1. */
+  proposalRefusals?: number[];
   beforeRead?: (name: string) => Promise<void>;
   onItsWay?: "retirement" | "version" | null;
   /** The teams the person is in. */
@@ -196,7 +202,7 @@ const shown = async ({
   /** The skills proposed to the person. */
   proposed?: SkillProposal[];
   requested?: string;
-  beforeProposals?: Promise<boolean>;
+  beforeProposals?: () => Promise<boolean>;
 }) => {
   const calls: string[] = [];
   const saved: string[] = [];
@@ -206,11 +212,16 @@ const shown = async ({
   let catalogReads = 0;
   const shares: OwnSkillShare[] = [...existing];
   let requests = [waiting];
-  let proposals = [...proposed];
+  let proposals = proposed;
   let overviews = 0;
+  let proposalReads = 0;
   const skills = {
     proposals: async (): Promise<SkillProposal[]> => {
-      await beforeProposals;
+      await beforeProposals?.();
+      proposalReads += 1;
+      if (proposalRefusals.includes(proposalReads)) {
+        throw new Error("Out of reach.");
+      }
       return [...proposals];
     },
     acceptProposal: async (key: string) => {
@@ -302,7 +313,7 @@ const shown = async ({
       );
     },
     approve: async (id: string) => {
-      await Promise.resolve();
+      await beforeApprove;
       calls.push(`approve ${id}`);
       requests = [];
       if (approveRefusal !== undefined) {
@@ -382,9 +393,7 @@ const shown = async ({
     return skillsRoute.update({ ...place, pendingMs: 0 });
   };
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      requested === undefined ? page : linked(),
-    ]),
+    routeTree: rootRoute.addChildren([page, linked()]),
     history: createMemoryHistory({
       initialEntries: [
         requested === undefined ? "/" : `/brain/skills?proposal=${requested}`,
@@ -409,6 +418,21 @@ const shown = async ({
     saved,
     tried,
     link: () => router.state.location.searchStr,
+    /** Follows a link to the proposal `key`. */
+    follow: async (key: string) => {
+      await act(async () => {
+        router.history.push(`/brain/skills?proposal=${key}`);
+        await router.load();
+      });
+    },
+    /** Leaves the page for another, and says which one is open. */
+    leave: async () => {
+      await act(async () => {
+        router.history.push("/");
+        await router.load();
+      });
+      return () => router.state.location.pathname;
+    },
     catalogReads: () => catalogReads,
   };
 };
@@ -879,7 +903,7 @@ describe("the skills page", () => {
     const { link } = await shown({
       admin: false,
       requested: key,
-      beforeProposals: ready.promise,
+      beforeProposals: async () => await ready.promise,
       proposed: [proposalOf(key, "monthly-report")],
     });
     await press(buttons("New skill")[0]);
@@ -893,6 +917,267 @@ describe("the skills page", () => {
       name: "order-reports",
       link: "",
     });
+  });
+
+  it("keeps a skill being written when Try again finds the linked draft late", async () => {
+    const ready = Promise.withResolvers<boolean>();
+    const key = "a".repeat(64);
+    let proposalsRead = Promise.resolve(true);
+    await shown({
+      admin: false,
+      requested: key,
+      beforeProposals: async () => await proposalsRead,
+      proposalRefusals: [1],
+      proposed: [proposalOf(key, "monthly-report")],
+    });
+    proposalsRead = ready.promise;
+    await press(buttons("Try again")[0]);
+    await press(buttons("New skill")[0]);
+    await enter("Name", "Order reports");
+    await act(async () => {
+      ready.resolve(true);
+      await ready.promise;
+    });
+    await settle();
+
+    expect({
+      name: field("Name").value,
+      listed: !!card("Monthly report"),
+    }).toStrictEqual({ name: "order-reports", listed: true });
+  });
+
+  it("opens nothing, and stays where the person went, when Try again answers after they closed a dialog or left the page", async () => {
+    const key = "a".repeat(64);
+    const ready = Promise.withResolvers<boolean>();
+    let proposalsRead = Promise.resolve(true);
+    const linked = {
+      admin: false,
+      requested: key,
+      beforeProposals: async () => await proposalsRead,
+      proposalRefusals: [1],
+    };
+    await shown({ ...linked, proposed: [proposalOf(key, "monthly-report")] });
+    proposalsRead = ready.promise;
+    await press(buttons("Try again")[0]);
+    await press(buttons("New skill")[0]);
+    await closeDialog();
+    await act(async () => {
+      ready.resolve(true);
+      await ready.promise;
+    });
+    await settle();
+    const closed = { dialog: dialog(), listed: !!card("Monthly report") };
+    act(() => {
+      root?.unmount();
+    });
+
+    // The linked draft is gone, and the answer comes once another page is open.
+    const late = Promise.withResolvers<boolean>();
+    proposalsRead = Promise.resolve(true);
+    const { leave } = await shown(linked);
+    proposalsRead = late.promise;
+    await press(buttons("Try again")[0]);
+    const at = await leave();
+    await act(async () => {
+      late.resolve(true);
+      await late.promise;
+    });
+    await settle();
+
+    expect({ closed, at: at() }).toStrictEqual({
+      closed: { dialog: null, listed: true },
+      at: "/",
+    });
+  });
+
+  it("keeps what an action read of the page when the page's first read is refused after it", async () => {
+    const late = Promise.withResolvers<boolean>();
+    let proposalsRead = late.promise;
+    await shown({
+      admin: false,
+      savedSkill: { name: "expenses", version: 1, description: "Receipts" },
+      beforeProposals: async () => await proposalsRead,
+      // The first read to be let go of is the save's own.
+      proposalRefusals: [2],
+      proposed: [proposalOf("a".repeat(64), "monthly-report")],
+    });
+    proposalsRead = Promise.resolve(true);
+    await press(buttons("New skill")[0]);
+    await inDialog("Edit as SKILL.md");
+    await enter(
+      "SKILL.md",
+      "---\nname: expenses\ndescription: Receipts\n---\nKeep them."
+    );
+    await inDialog("Save");
+    await closeDialog();
+    await act(async () => {
+      late.resolve(true);
+      await late.promise;
+    });
+    await settle();
+
+    expect({
+      listed: !!card("Monthly report"),
+      again: buttons("Try again").length,
+    }).toStrictEqual({ listed: true, again: 0 });
+  });
+
+  it("still says the page couldn't be read after an action when an older read of it answers late", async () => {
+    const late = Promise.withResolvers<boolean>();
+    let proposalsRead = Promise.resolve(true);
+    await shown({
+      admin: true,
+      requested: "a".repeat(64),
+      beforeProposals: async () => await proposalsRead,
+      proposalRefusals: [1],
+      overviewRefusals: [3],
+    });
+    // Closing a dialog drops the link, and the page is read again, slowly.
+    proposalsRead = late.promise;
+    await press(card("Plan a trip"));
+    await closeDialog();
+    proposalsRead = Promise.resolve(true);
+    await press(card("Close the month"));
+    await inDialog("Approve");
+    await closeDialog();
+    const said = buttons("Try again").length;
+    await act(async () => {
+      late.resolve(true);
+      await late.promise;
+    });
+    await settle();
+
+    expect({ said, after: buttons("Try again").length }).toStrictEqual({
+      said: 1,
+      after: 1,
+    });
+  });
+
+  it("opens a proposal whose link is followed while an approval is on its way", async () => {
+    const key = "a".repeat(64);
+    const approved = Promise.withResolvers<boolean>();
+    const linked = Promise.withResolvers<boolean>();
+    const since = Promise.withResolvers<boolean>();
+    let proposalsRead = Promise.resolve(true);
+    const proposed: SkillProposal[] = [];
+    const { follow } = await shown({
+      admin: true,
+      requested: "gone",
+      proposed,
+      beforeApprove: approved.promise,
+      beforeProposals: async () => await proposalsRead,
+    });
+    await press(card("Close the month"));
+    await inDialog("Approve");
+    await closeDialog();
+    proposed.push(proposalOf(key, "monthly-report"));
+    proposalsRead = linked.promise;
+    await follow(key);
+    // The approval goes through first, then the link's read answers, then the approval's.
+    proposalsRead = since.promise;
+    for (const held of [approved, linked, since]) {
+      // oxlint-disable-next-line no-await-in-loop -- one answer after another
+      await act(async () => {
+        held.resolve(true);
+        await held.promise;
+      });
+    }
+    await settle();
+
+    expect(title()).toBe("Monthly report Skill");
+  });
+
+  it("keeps a skill just saved when a read asked for before it answers after it", async () => {
+    const before = Promise.withResolvers<boolean>();
+    const since = Promise.withResolvers<boolean>();
+    let proposalsRead = Promise.resolve(true);
+    await shown({
+      admin: false,
+      requested: "a".repeat(64),
+      savedSkill: { name: "expenses", version: 1, description: "Receipts" },
+      beforeProposals: async () => await proposalsRead,
+      proposalRefusals: [1],
+      // The read after the save.
+      overviewRefusals: [3],
+    });
+    // Closing a dialog drops the link, and the page is read again, slowly.
+    proposalsRead = before.promise;
+    await press(buttons("New skill")[0]);
+    await closeDialog();
+    proposalsRead = since.promise;
+    await press(buttons("New skill")[0]);
+    await inDialog("Edit as SKILL.md");
+    await enter(
+      "SKILL.md",
+      "---\nname: expenses\ndescription: Receipts\n---\nKeep them."
+    );
+    await inDialog("Save");
+    for (const read of [before, since]) {
+      // oxlint-disable-next-line no-await-in-loop -- one answer after another
+      await act(async () => {
+        read.resolve(true);
+        await read.promise;
+      });
+    }
+    await settle();
+
+    expect({ opened: title(), listed: !!card("Expenses") }).toStrictEqual({
+      opened: "Expenses Skill",
+      listed: true,
+    });
+  });
+
+  it("shows the read asked for last, whichever answers last", async () => {
+    const key = "a".repeat(64);
+    const tried = Promise.withResolvers<boolean>();
+    const since = Promise.withResolvers<boolean>();
+    let proposalsRead = Promise.resolve(true);
+    await shown({
+      admin: false,
+      requested: key,
+      beforeProposals: async () => await proposalsRead,
+      proposalRefusals: [1, 2],
+      proposed: [proposalOf(key, "monthly-report")],
+    });
+    proposalsRead = tried.promise;
+    await press(buttons("Try again")[0]);
+    // Closing a dialog drops the link, and the page is read again.
+    proposalsRead = since.promise;
+    await press(buttons("New skill")[0]);
+    await closeDialog();
+    for (const read of [tried, since]) {
+      // oxlint-disable-next-line no-await-in-loop -- one answer after another
+      await act(async () => {
+        read.resolve(true);
+        await read.promise;
+      });
+    }
+    await settle();
+
+    expect({
+      listed: !!card("Monthly report"),
+      again: buttons("Try again").length,
+    }).toStrictEqual({ listed: true, again: 0 });
+  });
+
+  it("shows the page as read again once a linked draft is done with, after a read that failed", async () => {
+    await shown({
+      admin: true,
+      requested: "a".repeat(64),
+      proposalRefusals: [1, 2],
+      overviewRefusals: [2],
+    });
+    await press(card("Close the month"));
+    await inDialog("Approve");
+    const stale = cards().includes("Close the month");
+    await closeDialog();
+    await settle();
+
+    expect({
+      stale,
+      after: cards().includes("Close the month"),
+      again: buttons("Try again").length,
+    }).toStrictEqual({ stale: true, after: false, again: 0 });
   });
 
   it("leaves a replacement draft in the library when the linked draft is gone", async () => {
@@ -1009,7 +1294,7 @@ describe("the skills page", () => {
     });
   });
 
-  it("shows an admin a share waiting with its exact text, what approving replaces and who asked, and approves it", async () => {
+  it("shows an admin a share waiting with its exact text, what of it may reach customers, what approving replaces and who asked, and approves it", async () => {
     const { calls } = await shown({ admin: true });
     const pill = standing("Close the month");
     await press(card("Close the month"));
@@ -1021,12 +1306,14 @@ describe("the skills page", () => {
       replaces: text.includes(
         "Approving it replaces Grasp's own skill close-the-month for everyone."
       ),
+      quotes: text.includes("the lines that start with > word for word"),
       asker: text.includes("Asked by Anna"),
       calls: changes(calls),
       gone: card("Close the month"),
     }).toStrictEqual({
       pill: "Pending",
       steps: true,
+      quotes: true,
       replaces: true,
       asker: true,
       calls: ["approve share-1"],
@@ -1316,6 +1603,32 @@ describe("the skills page", () => {
       overviews: calls.filter((call) => call === "overview").length,
       own: card("Quote a tender") !== undefined,
     }).toStrictEqual({ refused: true, overviews: 2, own: true });
+  });
+
+  it("says when the proposed skills couldn't be read, beside the library, and opens the one a link asked for once they are", async () => {
+    const key = "a".repeat(64);
+    await shown({
+      admin: false,
+      requested: key,
+      proposalRefusals: [1],
+      proposed: [proposalOf(key, "monthly-report")],
+    });
+    const refused = {
+      said: document.body.textContent.includes("Grasp can't be reached"),
+      own: card("Quote a tender") !== undefined,
+      opened: dialog(),
+    };
+    await press(buttons("Try again")[0]);
+
+    expect({
+      refused,
+      again: buttons("Try again").length,
+      opened: title(),
+    }).toStrictEqual({
+      refused: { said: true, own: true, opened: null },
+      again: 0,
+      opened: "Monthly report Skill",
+    });
   });
 
   it("saves the exact SKILL.md including declared connections", async () => {

@@ -1,4 +1,7 @@
+import { mailErrorCode, passingMailErrors } from "@grasp-os/mail/codes";
+import { clientAddress } from "@grasp-os/shared/client-address";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { errorName } from "@grasp-os/shared/log";
 import { platformMailSender } from "@grasp-os/shared/names";
 import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 import { boundedText } from "@grasp-os/shared/request-body";
@@ -39,6 +42,27 @@ const verified = z.object({
   hostname: z.string(),
 });
 
+/** What Turnstile answers when the fault is ours or its own, never the visitor's. */
+const faults = z.object({
+  "error-codes": z
+    .array(z.string())
+    .transform((codes) =>
+      codes.filter((code) =>
+        [
+          "missing-input-secret",
+          "invalid-input-secret",
+          "bad-request",
+          "internal-error",
+        ].includes(code)
+      )
+    ),
+});
+
+/** Staff see why everyone is refused: a wrong secret, or Turnstile down. */
+const unverified = (why: string): void => {
+  console.error("research.turnstile_failed", { why });
+};
+
 export const verifyEnrollment = async (
   env: Settings,
   token: string,
@@ -67,15 +91,25 @@ export const verifyEnrollment = async (
     );
     if (!response.ok) {
       await response.body?.cancel();
+      unverified(`status_${response.status}`);
       return false;
     }
-    const body = await boundedText(response, 16_384);
+    const body = await boundedText(response.body, 16_384);
+    if (body === undefined) {
+      unverified("too_large");
+      return false;
+    }
+    const answer: unknown = JSON.parse(body);
+    const [fault] = faults.safeParse(answer).data?.["error-codes"] ?? [];
+    if (fault !== undefined) {
+      unverified(fault);
+    }
     return (
-      body !== undefined &&
-      verified.safeParse(JSON.parse(body)).data?.hostname ===
-        new URL(originOf(env)).hostname
+      verified.safeParse(answer).data?.hostname ===
+      new URL(originOf(env)).hostname
     );
-  } catch {
+  } catch (error) {
+    unverified(errorName(error));
     return false;
   }
 };
@@ -99,9 +133,13 @@ export const nextRateLimitExpiry = (db: DrizzleSqliteDODatabase) =>
 // choosing an available role, charging the budget and issuing its link.
 export const emailLimitKeys = async (email: string, ip: string | null) => ({
   recipient: await sha256Hex(email.trim().toLowerCase()),
-  address: ip === null ? null : await sha256Hex(ip),
+  address: ip === null ? null : await sha256Hex(clientAddress(ip)),
 });
 
+// A public attempt has an address, staff's own invitations none. Sign-ups
+// take at most half of the day's emails, rounded up, so that from a limit of
+// two on some are left for staff.
+//
 // Every accepted public attempt costs the same IP and daily quota. Otherwise
 // the next 429 would reveal whether staff recently invited this recipient.
 // Staff see failed and unconfirmed deliveries and only spend quota on
@@ -134,7 +172,9 @@ export const reserveEmail = (
         .run();
     if (
       exhausted("daily", dailyLimit) ||
-      (address !== null && exhausted(`ip:${address}`, 5))
+      (address !== null &&
+        (exhausted("daily:public", Math.ceil(dailyLimit / 2)) ||
+          exhausted(`ip:${address}`, 5)))
     ) {
       return "limited";
     }
@@ -144,7 +184,11 @@ export const reserveEmail = (
     } else if (cooldown) {
       return "cooldown";
     }
-    charge("daily", now - (now % day) + day);
+    const midnight = now - (now % day) + day;
+    charge("daily", midnight);
+    if (address !== null) {
+      charge("daily:public", midnight);
+    }
     if (cooldown) {
       return "cooldown";
     }
@@ -196,9 +240,10 @@ const invitations = {
 
 /**
  * What became of one invitation email: `sent` when the mail service
- * acknowledged it, `failed` when it never left (no mail binding), and
- * `unconfirmed` when the call threw, timed out or its answer named no
- * message: the service may have accepted it, so it may still arrive.
+ * acknowledged it, `failed` when it never left (no mail binding, or the
+ * service refused it), and `unconfirmed` when the call failed without a
+ * refusal, timed out or its answer named no message: the service may have
+ * accepted it, so it may still arrive.
  */
 export type MailOutcome = "sent" | "failed" | "unconfirmed";
 
@@ -235,8 +280,11 @@ export const sendInvitation = async (
     return typeof answer?.messageId === "string" && answer.messageId !== ""
       ? "sent"
       : "unconfirmed";
-  } catch {
-    return "unconfirmed";
+  } catch (error) {
+    const code = mailErrorCode(error);
+    return code === undefined || passingMailErrors.has(code)
+      ? "unconfirmed"
+      : "failed";
   } finally {
     clearTimeout(timer);
   }

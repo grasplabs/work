@@ -39,8 +39,7 @@ import {
 import type { AskOffer } from "./ask-offer.tsx";
 import { pendingAsk } from "./asked-questions-data.ts";
 import { useChatBuilds } from "./builds.tsx";
-import { readChatNames, useChatSummary } from "./chat-details.ts";
-import type { ChatNames } from "./chat-details.ts";
+import { chatNames, useChatSummary } from "./chat-details.ts";
 import {
   closeChat,
   crowdedQuery,
@@ -74,7 +73,7 @@ import {
 import { isLive, useFollowedChat } from "./chat-watch.ts";
 import { boxOff } from "./composer.tsx";
 import type { BoxPlan, FindingChat } from "./composer.tsx";
-import { giveNewDraft } from "./drafts.ts";
+import { draftAt, giveNewDraft, isEmptyAt, useIsEmptied } from "./drafts.ts";
 import { emptyView } from "./follow-chat.ts";
 import type { ChatView } from "./follow-chat.ts";
 import type { BoxMention } from "./mentions.tsx";
@@ -93,9 +92,11 @@ const narrowQuery = "(max-width: 767px)";
 // (chat-edge.tsx on desktop, chat-toggle.tsx on narrow or touch screens);
 // open, a panel docked beside the
 // page or floating over it (chat-panel.tsx, laid out by chat-layout.ts,
-// shown as chat-stage.ts says). The chat and what is typed
-// in its box are held here, once, for the whole shell, so they stay as the
-// chat opens, closes or moves, and as the person moves between pages.
+// shown as chat-stage.ts says). The chat is held here, once, for the whole
+// shell, so it stays as the chat opens, closes or moves, and as the person
+// moves between pages. What is typed in its box stays too, in its draft
+// (drafts.ts), which only the box reads (use-ask.ts `useBoxDraft`): the whole
+// page is under this value, so nothing in it may change with a key.
 //
 // Where it may show is each page's to say (chat-presence.ts): not at all
 // on Chat's start or a chat's own page (chat-page.tsx), which are where to
@@ -110,12 +111,6 @@ export const offeredModels: FrameRead<Loaded<OfferedModels>> = {
   name: "offered-models",
   read: async (core) =>
     await loadFromCore(core, async (session) => await session.chats.offered()),
-};
-
-/** The chat's names, as core says them. */
-const chatNames: FrameRead<Loaded<ChatNames>> = {
-  name: "chat-names",
-  read: readChatNames,
 };
 
 /** Why nothing can be asked yet: no AI provider, or the models unreadable. */
@@ -402,23 +397,6 @@ export interface ChatPlan {
   comment: (quote: string, comment: string) => Promise<boolean>;
 }
 
-/** Whether the box holds nothing of the person's: no words, mentions or files. */
-const isEmptyDraft = ({
-  text,
-  mentions,
-  files,
-  inlineFiles,
-}: {
-  text: string;
-  mentions: readonly unknown[];
-  files: readonly unknown[];
-  inlineFiles?: readonly unknown[];
-}): boolean =>
-  text.trim() === "" &&
-  mentions.length === 0 &&
-  files.length === 0 &&
-  (inlineFiles?.length ?? 0) === 0;
-
 /** An App's chat's mode and plan, as core has them, or as its first question will. */
 interface PlanNow {
   /** The App; none for a chat about nothing, or a workflow. */
@@ -664,11 +642,10 @@ const useGlobalChatValue = () => {
   // (another chat, or another page's subject), or the draft is gone (sent,
   // or cleared by the person), the offer goes.
   const [offeredAsk, setOfferedAsk] = useState<Asked>();
+  const emptied = useIsEmptied(composer.draftKey, offeredAsk !== undefined);
   if (
     offeredAsk !== undefined &&
-    (offeredAsk.box !== box ||
-      offeredAsk.slot !== slot ||
-      isEmptyDraft(composer))
+    (offeredAsk.box !== box || offeredAsk.slot !== slot || emptied)
   ) {
     setOfferedAsk(undefined);
   }
@@ -718,6 +695,8 @@ const useGlobalChatValue = () => {
     builds,
     /** The questions the chat's agent asked last, answered in the person's next message. */
     asking: pendingAsk(view.messages, view.running),
+    /** The ID of the Soul the chat is with, which the chat says before the Soul is read. */
+    soulId,
     /** The Soul the chat is with, once it is known; none for Grasp's own. */
     soul,
     /** The open chat's summary: its title, once core has said it. */
@@ -805,10 +784,11 @@ export const askOfferOf = (chat: GlobalChat): AskOffer | undefined => {
     text: words,
     label: offered.label,
     onAdd: () => {
-      const own = quoteOf(composer.text);
+      const { text, mentions } = draftAt(composer.draftKey);
+      const own = quoteOf(text);
       const before = own.words.trimEnd();
       if (offered.mentions !== undefined) {
-        composer.onMentions([...composer.mentions, ...offered.mentions]);
+        composer.onMentions([...mentions, ...offered.mentions]);
       }
       composer.onText(
         withQuote(
@@ -860,7 +840,7 @@ export const useStarterChat = () => {
  * and the chat open where this page has it, its box shown; `label` its
  * short name (a card's title, a prompt's words); with `mentions`, each a
  * token where its `@` and name stand in `text`. A box that holds the
- * person's own draft (words, mentions or files) keeps it: the question is
+ * person's own draft (words or files) keeps it: the question is
  * offered above the box instead (`askOfferOf`), to add after their words,
  * so neither is lost. With no AI provider the chat only opens, saying so,
  * and nothing of the box's changes. None where the chat isn't on the
@@ -880,7 +860,7 @@ export const useAskInChat = ():
     }
     chat.asked();
     const { composer } = chat;
-    if (isEmptyDraft(composer)) {
+    if (isEmptyAt(composer.draftKey)) {
       if (mentions !== undefined) {
         composer.onMentions(mentions);
       }

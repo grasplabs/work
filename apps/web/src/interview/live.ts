@@ -145,11 +145,6 @@ export interface Live {
    * said in the room goes on, but nothing of it is played.
    */
   hush: (hushed: boolean) => void;
-  /**
-   * Their words as our own ear's live line sends them while they talk: no longer shown (the
-   * agent's own words for their turn are), only taken as a sign they are still talking.
-   */
-  overheard: (text: string, settled: boolean) => void;
   /** How loud he is, 0 to 1, as the conversation plays him now. */
   levels: () => { his: number };
   /** Ends the conversation; again does nothing. */
@@ -192,26 +187,83 @@ export const stopFunction = "stop_for_now";
  * goes on in writing, and the page goes on typed once that line is said.
  */
 export const typeFunction = "type_instead";
-/**
- * Asking out loud to type instead, in the languages of the interview: a wish ("I want", "ik wil",
- * "lieber") with typing or writing in the same sentence, or typing "instead". The page's own ear for
- * it, beside the agent's tool, so a spoken "I wanna type instead" always switches (Ruben,
- * 2026-11-30).
- */
-const typeAsks = [
-  // "I wanna type", "let me type", "can I just type", "I'd rather type": type as what they'd do.
-  /\b(?:wanna|want to|like to|prefer to|let me|can i|could i|may i|rather|i'll|i will|go on and)\s+(?:just\s+)?type\b/iu,
-  /\btype (?:it )?(?:instead|from now on)\b/iu,
-  /\b(?:want|wanna|like|prefer|rather|let me|can i|switch to|go to)\b.*\btyping\b/iu,
-  /\b(?:wil|wilde|liever|mag ik|kan ik|zou|laat me)\b.*\b(?:typen|tikken)\b/iu,
-  /\b(?:möchte|will|lieber|kann ich|darf ich|lass mich)\b.*\btippen\b/iu,
-  /\b(?:quiero|prefiero|preferiría|puedo|déjame)\b.*\b(?:escribir en vez|escribir a partir|teclear)\b/iu,
-  /\b(?:veux|voudrais|préfère|préférerais|peux|laissez-moi)\b.*\btaper\b/iu,
-];
+/** How a language asks to type: the wish, words that may stand after it, the typing itself, and what may still follow. */
+const typeWishes = [
+  {
+    wish: "i (?:actually |really |just )?(?:want to|wanna|would (?:like to|prefer(?: to)?|rather)|prefer(?: to)?)|i'd (?:(?:like|love|prefer) to|prefer|rather)|let me|let's|(?:can|could|may) (?:i|we)",
+    between: "just|rather|also|please|actually|really|maybe",
+    typing: "type(?: my answers)?|type it(?= instead)|typing|switch to typing",
+    after:
+      "instead(?: of (?:talking|speaking))?|than (?:talk|speak)|from now on|now|then|please",
+  },
+  {
+    wish: "ik (?:wil|wilde|zou)|(?:mag|kan|zou) ik|(?:kunnen|zullen) we|laat me|laten we|liever",
+    between:
+      "graag|liever|gewoon|nu|maar|ook|even|dan|eigenlijk|verder|toch|willen",
+    typing: "typen|tikken",
+    after:
+      "alsjeblieft|graag|nu|vanaf nu|(?:in plaats van|dan) (?:praten|spreken)",
+  },
+  {
+    wish: "ich (?:möchte|will|würde)|(?:kann|darf|könnte) ich|können wir|lass mich|lieber",
+    between: "lieber|gerne?|jetzt|einfach|auch|doch|bitte|weiter|stattdessen",
+    typing: "tippen",
+    after:
+      "bitte|jetzt|ab jetzt|(?:als|(?:an)?statt)(?: zu)? (?:reden|sprechen)",
+  },
+  {
+    wish: "quiero|prefiero|preferiría|puedo|podría|déjame|me gustaría",
+    between: "mejor|ahora|solo",
+    typing: "teclear|escribir(?= en vez| a partir)",
+    after: "en vez(?: de hablar)?|a partir de ahora|ahora|mejor|por favor",
+  },
+  {
+    wish: "je (?:veux|voudrais|préfère|préférerais)|(?:est-ce que )?je peux|puis-je|laissez-moi|laisse-moi",
+    between: "plutôt|juste|bien|maintenant",
+    typing: "taper",
+    after:
+      "plutôt|maintenant|à la place|au clavier|(?:au lieu de|plutôt que(?: de)?) parler|s'il (?:vous|te) plaît",
+  },
+] as const;
 
-/** Whether what they said asks to type instead of talk. */
+/** The one reason that may stand beside the ask: any other could be about their work. */
+const tired =
+  "i'm tired(?: of talking)?|ik ben moe|ich bin müde|je suis fatiguée?|estoy cansad[oa]";
+
+/** What may end the ask, besides that. */
+const afterAsk = "ok|okay|oké|stephen|thanks|thank you";
+
+/** What may stand before the wish, besides that: a hesitation, or a word that starts a sentence. */
+const beforeWish =
+  "uhm?|um|h+m+|eh|euh|oh|hey|hi|hé|ok|okay|oké|yes|yeah|no|sorry|so|well|and|but|actually|please|stephen|i|i think|ja|nee|en|maar|eigenlijk|ik|nein|und|aber|also|ich|sí|pues|pero|oui|non|mais|alors";
+
+/**
+ * Asking out loud to type instead, in the languages of the interview: a
+ * sentence that starts with the wish and says no more than the typing, or
+ * that they are tired. So typing as a part of their work ("I want to type
+ * the orders over", "when they call, I type it") is no ask. The page's own
+ * ear for it, beside the agent's tool, so a spoken "I wanna type instead"
+ * always switches (Ruben, 2026-11-30).
+ */
+const typeAsks = typeWishes.map(
+  ({ wish, between, typing, after }) =>
+    new RegExp(
+      `^(?:(?:${beforeWish}|${tired}),? )*(?:${wish}),? (?:(?:${between}),? )*(?:${typing})(?:,? (?:${after}))*(?:,? (?:${tired}|${afterAsk}))*$`,
+      "iu"
+    )
+);
+
+/** The longest turn, in words, taken for an ask: longer ones tell of their work, and are the agent's to judge. */
+const typeAskWordsMost = 12;
+
+/** Whether what they said, a short turn, asks to type instead of talk. */
 export const asksToType = (said: string): boolean =>
-  typeAsks.some((ask) => ask.test(said));
+  said.trim().split(/\s+/u).length <= typeAskWordsMost &&
+  said
+    .replaceAll("’", "'")
+    .split(/[.!?¿¡;:…]+/u)
+    .map((sentence) => sentence.trim().replaceAll(/\s+/gu, " "))
+    .some((sentence) => typeAsks.some((ask) => ask.test(sentence)));
 
 /** However his line goes, how long after the call the page goes on typed, at most, in ms. */
 const typeAtMostMs = 6000;
@@ -431,10 +483,8 @@ export const joinAgent = async (
   let fail: (() => void) | null = null;
   /**
    * The agent's own words for their turn so far, while they talk (its `tentative_user_transcript`):
-   * the same ear that writes their turn down, so the same quality. Our own live ear's words are no
-   * longer shown: they came quicker but read badly next to the words kept a moment later (Ruben,
-   * 2026-11-28: "genuinely bad" while talking, "very good" once saved). Our ear still tells the
-   * agent they are talking, so it waits for them (loop.ts `overhearLive`).
+   * the same ear that writes their turn down, so the same quality. Our own
+   * ear only tells the agent they are talking, so it waits for them (loop.ts `overhearLive`).
    */
   let tentative = "";
   /** Their turn's words so far, over the box, as the agent hears them. */
@@ -714,7 +764,7 @@ export const joinAgent = async (
           }
           keep({ from: "person", text: message });
           turns += 1;
-          // The agent's words for their turn stand in for what our ear heard of it.
+          // The agent's settled words for their turn take the place of its guess at them.
           takeUpOverheard();
           on.segment({
             id: `you-${theirs}`,
@@ -894,12 +944,6 @@ export const joinAgent = async (
       pass: join.pass,
       textOnly,
       said: () => [...said],
-      overheard: () => {
-        // Their words as our ear hears them: never shown (above), only that they are talking.
-        if (!closed) {
-          heardAt = performance.now();
-        }
-      },
       levels: () => ({ his: closed ? 0 : conversation.getOutputVolume() }),
       type: (text) => {
         if (closed || ending !== null) {

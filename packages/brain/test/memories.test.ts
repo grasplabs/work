@@ -3908,6 +3908,71 @@ describe("which memories a reader may still read", () => {
       after: await readableIds(shared(), { memories: [leave], reader }),
     }).toStrictEqual({ before: [leave], after: [leave] });
   });
+
+  it("gives each readable memory the first folded name it itself gave its subject, or null", async () => {
+    const group = unique("group");
+    const writer = unique("writer");
+    const address = email(`${unique("acme")}@example.test`);
+    const reader = readerOf(writer, group);
+    // Two names on the subject: the first by `folded` ("Beta Corp") wins.
+    const {
+      memories: [first = ""],
+    } = await remember(
+      audience(group),
+      [
+        customer({
+          names: ["Zeta Corp", "Beta Corp"],
+          identifiers: [address],
+        }),
+      ],
+      [fact({ kind: "writer", writer }, { statement: "First fact" })]
+    );
+    // Same subject by shared email (projected onto the first card), with its own name.
+    const {
+      memories: [ownName = ""],
+    } = await remember(
+      audience(group),
+      [customer({ names: ["Acme"], identifiers: [address] })],
+      [fact({ kind: "writer", writer }, { statement: "Own name fact" })]
+    );
+    // Same subject by shared email, giving no name: never borrows an earlier memory's name.
+    const {
+      memories: [nameless = ""],
+    } = await remember(
+      audience(group),
+      [customer({ names: [], identifiers: [address] })],
+      [fact({ kind: "writer", writer }, { statement: "Nameless fact" })]
+    );
+    // Relation whose subject gave no name while its object did: never borrows the object's name.
+    const {
+      memories: [relation = ""],
+    } = await remember(
+      audience(group),
+      [
+        customer({ names: [], identifiers: [address] }),
+        { key: "p", kind: "person", names: ["Object Person"] },
+      ],
+      [
+        fact(
+          { kind: "writer", writer },
+          { object: "p", statement: "Knows Object Person" }
+        ),
+      ]
+    );
+
+    const found = await shared().readableMemories({
+      reader,
+      memories: [first, ownName, nameless, relation],
+    });
+    expect(
+      found.map(({ memory, aboutName }) => [memory, aboutName])
+    ).toStrictEqual([
+      [first, "Beta Corp"],
+      [ownName, "Acme"],
+      [nameless, null],
+      [relation, null],
+    ]);
+  });
 });
 
 // What a card or a find rests on beyond what it hands over
