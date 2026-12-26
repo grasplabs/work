@@ -1006,7 +1006,7 @@ describe("approving a workflow's binding", () => {
       { type: "workflow", id: workflow.id },
       approval
     );
-    await env.DB.prepare("UPDATE members SET role = 'member' WHERE user_id = ?")
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
       .bind(admin.userId)
       .run();
 

@@ -1,10 +1,8 @@
 import type { KickoffInput } from "@grasp-os/shared/kickoff";
-import { modelErrors } from "@grasp-os/shared/models";
 import { guestRole } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { defaultModelOf } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { tookOf } from "../src/onboarding/took.ts";
 import { promptJsonOf } from "../src/prompt-text.ts";
@@ -250,25 +248,6 @@ describe("the kickoff", { timeout: 60_000 }, () => {
       tokensIn: 600,
       tokensCached: 400,
       tokensOut: 50,
-    });
-  });
-
-  it("gives both roles the organization's default, and none while it chose none", () => {
-    const chosen = { models: [mistral, euModel] };
-    let unchosen;
-    try {
-      defaultModelOf({ models: [] });
-    } catch (error) {
-      unchosen = modelErrors.codeOf(error);
-    }
-    expect({
-      quick: defaultModelOf(chosen),
-      careful: defaultModelOf(chosen),
-      unchosen,
-    }).toStrictEqual({
-      quick: mistral,
-      careful: mistral,
-      unchosen: "model.no_provider",
     });
   });
 

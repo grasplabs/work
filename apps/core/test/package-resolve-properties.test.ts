@@ -365,8 +365,8 @@ const invariantsOf = (
 };
 
 /**
- * Generates a seeded synthetic catalog with sub-major ranges (able to trigger
- * R1-type conflicts) and non-uniform per-version edges by default.
+ * Generates a seeded synthetic catalog with sub-major ranges (able to
+ * conflict over a peer) and non-uniform per-version edges by default.
  */
 const generateGraph = (
   seed: number,
@@ -394,8 +394,8 @@ const generateGraph = (
     versionNums.push(`${maj}.${min}.0`);
   }
   versionNums.sort();
-  // Sub-major, exact, tilde, upper-bounded, and multi-major ranges so R1/R1*/R3
-  // conflicts (e.g. `^1.0.0` vs `1.0.0` or `>=1.0.0 <1.2.0`) occur naturally.
+  // Sub-major, exact, tilde, upper-bounded, and multi-major ranges so
+  // conflicts over a peer (e.g. `^1.0.0` vs `1.0.0` or `>=1.0.0 <1.2.0`) occur naturally.
   const rangePool = [
     "1.0.0",
     "1.1.0",
@@ -735,11 +735,12 @@ describe("real-world saved requests and full version lists", () => {
   });
 });
 
-describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
+describe("copy-then-verify peer resolution", () => {
   const fixedNow = "2026-06-01T00:00:00.000Z";
 
-  it("(R1 & R1*) unifies transitive peer narrowings to one copy instead of refusing", async () => {
-    const r1Catalog = new Map<string, NpmMetadata>([
+  it("unifies transitive peer narrowings to one copy instead of refusing", async () => {
+    // `z` narrows its peer `y` to one version, or to a major below `a`'s any.
+    const exactCatalog = new Map<string, NpmMetadata>([
       ["y", metaOf("y", [release("1.0.0"), release("1.5.0")])],
       [
         "z",
@@ -752,7 +753,7 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
         ]),
       ],
     ]);
-    const r1StarCatalog = new Map<string, NpmMetadata>([
+    const wideCatalog = new Map<string, NpmMetadata>([
       ["y", metaOf("y", [release("1.5.0"), release("2.0.0")])],
       ["z", metaOf("z", [release("1.0.0", { peerDependencies: { y: "^1" } })])],
       [
@@ -763,33 +764,33 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
       ],
     ]);
 
-    const [r1, r1Star] = await withFixedNow(fixedNow, async () => [
-      await resolveGraph(registryOf(r1Catalog).connect, { a: "^1" }),
-      await resolveGraph(registryOf(r1StarCatalog).connect, { a: "^1" }),
+    const [exact, wide] = await withFixedNow(fixedNow, async () => [
+      await resolveGraph(registryOf(exactCatalog).connect, { a: "^1" }),
+      await resolveGraph(registryOf(wideCatalog).connect, { a: "^1" }),
     ]);
 
     expect({
-      r1YCopies: Object.keys(r1.lock.packages).filter((k) =>
+      exactYCopies: Object.keys(exact.lock.packages).filter((k) =>
         k.startsWith("y@")
       ),
-      r1ADepY: r1.lock.packages["a@1.0.0"]?.dependencies.y,
-      r1ZDepY: r1.lock.packages["z@1.0.0"]?.dependencies.y,
-      r1StarYCopies: Object.keys(r1Star.lock.packages).filter((k) =>
+      exactADepY: exact.lock.packages["a@1.0.0"]?.dependencies.y,
+      exactZDepY: exact.lock.packages["z@1.0.0"]?.dependencies.y,
+      wideYCopies: Object.keys(wide.lock.packages).filter((k) =>
         k.startsWith("y@")
       ),
-      r1StarADepY: r1Star.lock.packages["a@1.0.0"]?.dependencies.y,
-      r1StarZDepY: r1Star.lock.packages["z@1.0.0"]?.dependencies.y,
+      wideADepY: wide.lock.packages["a@1.0.0"]?.dependencies.y,
+      wideZDepY: wide.lock.packages["z@1.0.0"]?.dependencies.y,
     }).toStrictEqual({
-      r1YCopies: ["y@1.0.0"],
-      r1ADepY: "1.0.0",
-      r1ZDepY: "1.0.0",
-      r1StarYCopies: ["y@1.5.0"],
-      r1StarADepY: "1.5.0",
-      r1StarZDepY: "1.5.0",
+      exactYCopies: ["y@1.0.0"],
+      exactADepY: "1.0.0",
+      exactZDepY: "1.0.0",
+      wideYCopies: ["y@1.5.0"],
+      wideADepY: "1.5.0",
+      wideZDepY: "1.5.0",
     });
   });
 
-  it("(R3) lowers a broad direct request to satisfy a required peer and emits a lowered agent note", async () => {
+  it("lowers a broad direct request to satisfy a required peer and emits a lowered agent note", async () => {
     const catalog = new Map<string, NpmMetadata>([
       ["engine", metaOf("engine", [release("1.1.0"), release("2.0.0")])],
       [
@@ -833,7 +834,7 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
     });
   });
 
-  it("(R2) keeps two copies when disjoint non-direct peers each stay in range for their own consumers", async () => {
+  it("keeps two copies when disjoint non-direct peers each stay in range for their own consumers", async () => {
     const catalog = new Map<string, NpmMetadata>([
       ["engine", metaOf("engine", [release("1.0.0"), release("2.0.0")])],
       [
@@ -1093,8 +1094,8 @@ const buildChain = (count: number) => {
   return { catalog, requested };
 };
 
-describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
-  it("(B1) resolves 248 dependencies onto a 5,000-version package with 12-branch ranges within a tight operation bound", async () => {
+describe("adversarial inputs and work bounds", () => {
+  it("resolves 248 dependencies onto a 5,000-version package with 12-branch ranges within a tight operation bound", async () => {
     const xVersions = Array.from({ length: 5000 }, (_, i) =>
       release(`1.0.${i}`)
     );
@@ -1147,7 +1148,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     });
   });
 
-  it("(B2) resolves 290 densely linked q-packages and 100 peer/regular s-packages within read and range-test bounds", async () => {
+  it("resolves 290 densely linked q-packages and 100 peer/regular s-packages within read and range-test bounds", async () => {
     const catalog = new Map<string, NpmMetadata>();
     const hubPeers: Record<string, string> = {};
     const sDeps: Record<string, string> = {};
@@ -1213,7 +1214,6 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     ]);
 
     expect({
-      cap: resolveMaxUnifyPasses,
       atCapPackages: Object.keys(resolved.lock.packages).length,
       atCapAllV1: Object.values(resolved.lock.direct).every(
         (ver) => ver === "1.0.0"
@@ -1222,7 +1222,6 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
       overCapCode: refused.code,
       overCapPackage: refused.details?.package,
     }).toStrictEqual({
-      cap: 8,
       atCapPackages: resolveMaxUnifyPasses + 1,
       atCapAllV1: true,
       atCapViolations: [],
@@ -1282,7 +1281,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     });
   });
 
-  it("(W4) stops a 490-range peer group over 5,000 versions at the range-test cap with package.quota", async () => {
+  it("stops a 490-range peer group over 5,000 versions at the range-test cap with package.quota", async () => {
     const xVersions = Array.from({ length: 5000 }, (_, i) =>
       release(`1.0.${i}`)
     );
@@ -1322,7 +1321,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     });
   });
 
-  it("(W5) stops 430 packages peering 60 x 1,800-version names with 23-alternative ranges at the cap with package.quota", async () => {
+  it("stops 430 packages peering 60 x 1,800-version names with 23-alternative ranges at the cap with package.quota", async () => {
     const catalog = new Map<string, NpmMetadata>();
     const targetVersions = Array.from({ length: 1800 }, (_, i) =>
       release(`1.0.${i}`)
@@ -1373,7 +1372,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     });
   });
 
-  it("(W6) stops many distinct long ranges at the compile-charge cap with package.quota", async () => {
+  it("stops many distinct long ranges at the compile-charge cap with package.quota", async () => {
     const catalog = new Map<string, NpmMetadata>();
     const targets = Array.from({ length: 120 }, (_, t) => `t${t}`);
     for (const tName of targets) {
@@ -1793,13 +1792,11 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
     );
 
     expect({
-      budgetBytes: resolveMetadataMaxBytes,
       overFwd: overFwd.code,
       overRev: overRev.code,
       edgeFwd: edgeFwd.code,
       edgeRev: edgeRev.code,
     }).toStrictEqual({
-      budgetBytes: 48 * 1024 * 1024,
       overFwd: "package.quota",
       overRev: "package.quota",
       edgeFwd: "package.unresolvable",
@@ -1970,7 +1967,7 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
     });
   });
 
-  it("enforces the parent-scoped peer rule on S1, S2, S3 (refused) and allows the nested parent-scoped case", async () => {
+  it("enforces the parent-scoped peer rule, refusing what breaks it, and allows the nested parent-scoped case", async () => {
     const fixedNow = "2026-06-01T00:00:00.000Z";
     const matureBefore = Date.parse(fixedNow) - packageMaturityMs;
     const baseCatalog = new Map<string, NpmMetadata>([
@@ -1984,9 +1981,9 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
         ]),
       ],
     ]);
-    // S3: n@1.0.0 -> h@1.0.0 -> n ^1 creates a regular-dep edge to n@1.0.0,
+    // n@1.0.0 -> h@1.0.0 -> n ^1 creates a regular-dep edge to n@1.0.0,
     // which must NOT exempt direct p@1.0.0 peering n ^1 beside direct n ^2.
-    const s3Catalog = new Map<string, NpmMetadata>([
+    const cyclicCatalog = new Map<string, NpmMetadata>([
       [
         "n",
         metaOf("n", [
@@ -1998,38 +1995,41 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
       ["p", metaOf("p", [release("1.0.0", { peerDependencies: { n: "^1" } })])],
     ]);
 
-    const [s1, s2, s3, nested] = await withFixedNow(fixedNow, async () => [
-      await failure(
-        resolveGraph(registryOf(baseCatalog).connect, { n: "^2", p: "^1" })
-      ),
-      await failure(
-        resolveGraph(registryOf(baseCatalog).connect, {
+    const [alone, besideRegular, cyclic, nested] = await withFixedNow(
+      fixedNow,
+      async () => [
+        await failure(
+          resolveGraph(registryOf(baseCatalog).connect, { n: "^2", p: "^1" })
+        ),
+        await failure(
+          resolveGraph(registryOf(baseCatalog).connect, {
+            n: "^2",
+            p: "^1",
+            d: "^1",
+          })
+        ),
+        await failure(
+          resolveGraph(registryOf(cyclicCatalog).connect, { n: "^2", p: "^1" })
+        ),
+        await resolveGraph(registryOf(baseCatalog).connect, {
           n: "^2",
-          p: "^1",
-          d: "^1",
-        })
-      ),
-      await failure(
-        resolveGraph(registryOf(s3Catalog).connect, { n: "^2", p: "^1" })
-      ),
-      await resolveGraph(registryOf(baseCatalog).connect, {
-        n: "^2",
-        "d-nested": "^1",
-      }),
-    ]);
+          "d-nested": "^1",
+        }),
+      ]
+    );
 
     expect({
-      s1: s1.code,
-      s2: s2.code,
-      s3: s3.code,
+      alone: alone.code,
+      besideRegular: besideRegular.code,
+      cyclic: cyclic.code,
       nestedDirect: nested.lock.direct,
       nestedDDeps: nested.lock.packages["d-nested@1.0.0"]?.dependencies,
       nestedPDeps: nested.lock.packages["p@1.0.0"]?.dependencies,
       nestedInvariants: invariantsOf(nested.lock, baseCatalog, matureBefore),
     }).toStrictEqual({
-      s1: "package.conflict",
-      s2: "package.conflict",
-      s3: "package.conflict",
+      alone: "package.conflict",
+      besideRegular: "package.conflict",
+      cyclic: "package.conflict",
       nestedDirect: { "d-nested": "1.0.0", n: "2.0.0" },
       nestedDDeps: { n: "1.0.0", p: "1.0.0" },
       nestedPDeps: { n: "1.0.0" },

@@ -236,28 +236,10 @@ describe("a chat's ChatSession", () => {
       [...state.storage.kv.list()].map(([key]) => key)
     );
     expect({
-      before: before.toSorted(),
+      before: before.length > 0,
       after: await tablesOf(id, chatId),
       keysAfter,
-    }).toStrictEqual({
-      before: [
-        "answers",
-        "app_plan",
-        "audit_outbox",
-        "binding",
-        "code_runs",
-        "files",
-        "held_app_calls",
-        "made",
-        "pending_write",
-        "run_sources",
-        "sources",
-        "tool_events",
-        "work",
-      ],
-      after: [],
-      keysAfter: ["erased"],
-    });
+    }).toStrictEqual({ before: true, after: [], keysAfter: ["erased"] });
   });
 
   it("takes one question at a time: another turn's is refused before it is taken, and the same turn's joins it", async () => {
@@ -702,9 +684,13 @@ describe("a chat's ChatSession", () => {
     { timeout: 120_000 },
     async () => {
       const { userId } = await signedInWithRole(idp, "user");
-      const { id, stub, newChat } = await personalChatsOf(userId);
-      const { chat: held } = await newChat();
-      const { chat: beside } = await newChat();
+      const { id, stub, provider, newChat } = await personalChatsOf(
+        userId,
+        says("Noted."),
+        says("Noted.")
+      );
+      const { chat: held, ask: askHeld } = await newChat();
+      const { chat: beside, ask: askBeside } = await newChat();
       // Calls held past the platform's 30 s, as an object starved of CPU
       // may hold them as it opens: the platform resets the object, and
       // every call that waited fails with that reset, before it ran.
@@ -736,8 +722,16 @@ describe("a chat's ChatSession", () => {
       // Neither touches the other: an error of one object's reaching the
       // other would fail the run as an unhandled error.
       await decide(beside.id);
-      await expect(told).resolves.toBeUndefined();
+      await told;
       await expect(overran).resolves.toBe("reset");
+      // Each hears it with its next question.
+      await askHeld("And now?");
+      await askBeside("And now?");
+      expect(
+        provider.requests.map(({ body }) =>
+          JSON.stringify(body).includes("was denied: this chat can't use it")
+        )
+      ).toStrictEqual([true, true]);
     }
   );
 

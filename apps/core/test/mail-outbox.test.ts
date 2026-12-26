@@ -95,19 +95,18 @@ describe("the mail outbox", () => {
     const read = await runInDurableObject(store, (_instance, state) => {
       const { sql } = state.storage;
       const all = mailsByAbout(sql);
+      const exec = vi.spyOn(sql, "exec");
+      const own = mailAbout(sql, "oli");
+      const query = exec.mock.calls[0]?.[0] ?? "";
+      exec.mockRestore();
       const plan = sql
-        .exec<{ detail: string }>(
-          "EXPLAIN QUERY PLAN SELECT key FROM mail_outbox WHERE about = ?",
-          "oli"
-        )
+        .exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, "oli")
         .toArray()
         .map(({ detail }) => detail);
       return {
         whom: [...all.keys()].toSorted(),
         oli: all.get("oli")?.map(({ key }) => key),
-        sameAsOwn:
-          JSON.stringify(all.get("oli")) ===
-          JSON.stringify(mailAbout(sql, "oli")),
+        sameAsOwn: JSON.stringify(all.get("oli")) === JSON.stringify(own),
         indexed: plan.some((detail) => detail.includes("mail_outbox_about")),
       };
     });

@@ -1,6 +1,7 @@
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
@@ -45,9 +46,15 @@ watched();
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 90_000 };
 
-/** A request that offers any of the agent's tools besides code (agent-tools.ts). */
-const dedicated =
-  /"name":"(?<tool>createApp|readFile|writeFile|editFile|searchFiles|searchBrain|requestConnection|editWorkflow)"/u;
+/** The names of the tools a request offers the model. */
+const toolNamesIn = (body: unknown): string[] =>
+  z
+    .object({
+      tools: z.array(z.object({ name: z.string() })),
+    })
+    .parse(body)
+    .tools.map(({ name }) => name)
+    .toSorted();
 
 /** Saves `text` as the next version of `file`, as `by` does from a page. */
 const save = async (
@@ -148,7 +155,7 @@ describe("in a group chat", setUpTime, () => {
 
   it("gives the agent no way to act or hold a write, only to read", async () => {
     const actsWith = codeStep(
-      `return ["connectionsList", "appsList", "buildFiles", "connectorBuildList", "workflowsIndependent", "brainRecall", "knowledgeSearch"].filter((name) => { try { return tools[name] !== undefined; } catch { return false; } });`
+      "return ALL_TOOLS.map(({ name }) => name).toSorted();"
     );
     const ann = await member(
       idp,
@@ -165,25 +172,17 @@ describe("in a group chat", setUpTime, () => {
 
     const told = (index: number) =>
       JSON.stringify(ann.provider.requests[index]?.body ?? null);
-    // Neither has Knowledge, which no chat reads since the Brain replaced
-    // it: in private the agent's APIs, the Brain's with no grant, but
-    // building's (Apps, workflows and connectors), as she doesn't build;
-    // in the group none of them.
-    expect(told(1)).toContain(
-      sent([
-        "connectionsList",
-        "appsList",
-        "workflowsIndependent",
-        "brainRecall",
-      ])
-    );
-    expect(told(3)).toContain(sent([]));
-    // Nor any of the tools that write, ask for a connection or read the
-    // brain: each calls an API the group's chat doesn't have.
-    expect([dedicated.test(told(0)), dedicated.test(told(2))]).toStrictEqual([
-      true,
-      false,
-    ]);
+    // In the group its code reads what the chat is and the skills, no
+    // more, and no tool writes, asks for a connection or reads the Brain.
+    expect({
+      private: /"connectionsCall\\+"/u.test(told(1)),
+      group: told(3).includes(sent(["chatInfo", "skillsRead", "skillsSelect"])),
+      tools: toolNamesIn(ann.provider.requests[2]?.body),
+    }).toStrictEqual({
+      private: true,
+      group: true,
+      tools: ["codemode", "skillsRead", "skillsSelect"],
+    });
   });
 
   it("starts from the company's instruction files in a group, never a person's, the asker's own included, nor the first agent's, and adds her own in her direct message", async () => {

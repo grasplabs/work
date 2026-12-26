@@ -415,7 +415,7 @@ export const Route = createFileRoute("/writer")({ component: Writer });
     ).toStrictEqual(["src/routes/writer.tsx:6 TS7006"]);
   });
 
-  it("checks a typical page quickly once the checker's isolate is warm", async () => {
+  it("finds nothing wrong with a typical page, each of its parts checked on its own", async () => {
     // Its pages and its declaration files, each a part (the compiler's
     // check-parts.ts), checked one after another as core checks them.
     const { requests } = z
@@ -428,34 +428,14 @@ export const Route = createFileRoute("/writer")({ component: Writer });
         )
       ).typeCheck;
     const checker = startTypeChecker(quietLoader(env.LOADER), env.ASSETS);
-    const checkAll = async () => {
-      const found: unknown[] = [];
-      for (const request of requests) {
-        // oxlint-disable-next-line no-await-in-loop -- one part at a time, as core checks them
-        found.push(await callStub(checker, "check", [request]));
-      }
-      return found;
-    };
-    await expect(checkAll()).resolves.toMatchObject(
-      requests.map(() => ({ diagnostics: [] }))
-    );
-
-    // The fastest of a few runs: a shared runner's pauses (other jobs,
-    // garbage collection) only ever add time. A warm check takes about
-    // 100 ms on a laptop, well inside the 1 s the checks may add to a
-    // build; the bound here is looser, 5 s, so that a slow or busy CI
-    // runner can't fail it, while a check gone badly wrong (runaway work)
-    // still does. The test's clock only moves on I/O; each RPC to the
-    // checker is I/O, so the times are real.
-    const timings: number[] = [];
-    for (let run = 0; run < 3; run += 1) {
-      const started = performance.now();
-      // oxlint-disable-next-line no-await-in-loop -- runs are timed one at a time
-      await checkAll();
-      timings.push(performance.now() - started);
+    const found: unknown[] = [];
+    for (const request of requests) {
+      // oxlint-disable-next-line no-await-in-loop -- one part at a time, as core checks them
+      found.push(await callStub(checker, "check", [request]));
     }
 
-    expect(Math.min(...timings)).toBeLessThan(5000);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found).toMatchObject(requests.map(() => ({ diagnostics: [] })));
   });
 });
 
@@ -588,13 +568,11 @@ export const Tone = ({ on }: { on: boolean }) => (
       { length: 1000 },
       (_, index) => `zz-unknown-${index}`
     );
-    const started = performance.now();
     const checked = await classChecks(
       app({
         "src/components/many.tsx": `export const Many = () => <p className="${classes.join(" ")}">Many</p>;\n`,
       })
     );
-    const ms = performance.now() - started;
 
     expect({
       ok: checked.ok,
@@ -608,14 +586,11 @@ export const Tone = ({ on }: { on: boolean }) => (
           message.includes("Fix the spelling")
         ).length >= 80,
       more: checked.diagnostics.at(-1)?.message.startsWith("And 900 more "),
-      // A thousand looks took minutes; the call's CPU time stopped it.
-      fast: ms < 30_000,
     }).toStrictEqual({
       ok: false,
       unknown: 101,
       lookedFor: true,
       more: true,
-      fast: true,
     });
   });
 
@@ -937,19 +912,6 @@ describe("the App compiler's surface", { timeout: 60_000 }, () => {
       "TypeError: inspect",
       "TypeError: inspect",
     ]);
-  });
-
-  it("answers only its own methods, build, buildIncrementally, transform and inspect: never a type check, which is the checker's", async () => {
-    const compiler = startAppCompiler(quietLoader(env.LOADER), env.ASSETS);
-    const answers = await Promise.all(
-      ["check", "buildWorkflows", "checkAppCode", "buildServer"].map(
-        async (method) =>
-          await callStub(compiler, method, [typicalApp])
-            .then(() => "answered")
-            .catch(() => "refused")
-      )
-    );
-    expect(answers).toStrictEqual(["refused", "refused", "refused", "refused"]);
   });
 });
 

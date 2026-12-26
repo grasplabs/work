@@ -11,7 +11,7 @@ import { signedInApi } from "./sign-in.ts";
 // What a frame loads to run an App's pages, measured on the bytes it
 // gets: the route tree, the pages it routes and the kit's modules they
 // import, built by the real compiler from the real kit. Not the rest of
-// the kit, and never the compiler or what it checks with.
+// the kit.
 
 const idp = mockIdp();
 
@@ -206,7 +206,7 @@ describe("what an App's pages load", { timeout: 60_000 }, () => {
     );
   });
 
-  it("keeps a page within the entry budget, the compiler and its checks never in it", async () => {
+  it("keeps a page within the entry budget, what a heavy one imports paid for by that one alone", async () => {
     const { small, heavy } = await opened();
 
     const smallSize = await gzipSize(loaded(small));

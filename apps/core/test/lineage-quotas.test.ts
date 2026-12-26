@@ -288,10 +288,10 @@ describe("run lineage quotas", { timeout: 90_000 }, () => {
 
     expect({
       next: result,
-      usedAllItHeld: receipt?.used === receipt?.reserved,
+      receipt,
     }).toStrictEqual({
       next: { code: "workflow.lineage_limit", limit: "activeTime", max: 1000 },
-      usedAllItHeld: true,
+      receipt: { key: "died", settled: 1, reserved: 1500, used: 1500 },
     });
   });
 
