@@ -104,7 +104,9 @@ const handlers = () => {
   const poses: string[] = [];
   const notes: unknown[] = [];
   const parts: string[] = [];
+  const page = { reading: false };
   const on: LiveHandlers = {
+    reading: () => page.reading,
     segment: (segment) => {
       segments.push(segment);
     },
@@ -140,7 +142,7 @@ const handlers = () => {
       ends.push("failed");
     },
   };
-  return { on, segments, ends, poses, notes, parts };
+  return { on, segments, ends, poses, notes, parts, page };
 };
 
 /**
@@ -148,7 +150,7 @@ const handlers = () => {
  * `opening`: what the page was told, and the conversation's callbacks.
  */
 const joined = async (textOnly = false, opening?: AgentOpening) => {
-  const { on, segments, ends, poses, notes, parts } = handlers();
+  const { on, segments, ends, poses, notes, parts, page } = handlers();
   const { started, start } = faked();
   const live = await joinAgent(
     {
@@ -169,7 +171,7 @@ const joined = async (textOnly = false, opening?: AgentOpening) => {
   if (live === null || options === null) {
     throw new Error("not joined");
   }
-  return { live, options, started, segments, ends, poses, notes, parts };
+  return { live, options, started, segments, ends, poses, notes, parts, page };
 };
 
 /** The browser's audio, running from the start. */
@@ -369,6 +371,19 @@ const join = async (on = handlers().on) => {
   return live;
 };
 
+/** A conversation whose summary they changed, his answer to that no question, still up for them to read. */
+const changedSummary = async () => {
+  const talk = await joined();
+  talk.options.onMessage?.(lineOf("agent", "Hi Tim."));
+  talk.options.onMessage?.(lineOf("user", "I lead finance."));
+  await talk.options.clientTools?.[partFunction]?.({ part: "readback" });
+  talk.options.onMessage?.(lineOf("agent", summaryLine));
+  talk.options.onMessage?.(lineOf("user", "It's monthly, not weekly."));
+  talk.options.onMessage?.(lineOf("agent", "Got it, I've added that."));
+  talk.page.reading = true;
+  return talk;
+};
+
 describe("the live interview with the ElevenLabs agent", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -553,6 +568,27 @@ describe("the live interview with the ElevenLabs agent", () => {
       unanswered: unanswered.ends,
       corrected: corrected.ends,
     }).toStrictEqual({ unanswered: ["stopped"], corrected: ["stopped"] });
+  });
+
+  it("agrees nothing for them when the conversation ends on their silence over a summary they changed: paused when he hangs up, opened again when it dropped", async () => {
+    const heard = await changedSummary();
+    heard.options.onMessage?.(lineOf("user", "..."));
+    heard.options.onDisconnect?.({ reason: "agent" });
+    const unheard = await changedSummary();
+    const dropped = await changedSummary();
+    await vi.advanceTimersByTimeAsync(200_000);
+    unheard.options.onDisconnect?.({ reason: "agent" });
+    dropped.options.onDisconnect?.({
+      reason: "error",
+      message: "Connection lost",
+      context: new CloseEvent("close"),
+    });
+
+    expect([heard.ends, unheard.ends, dropped.ends]).toStrictEqual([
+      ["stopped"],
+      ["stopped"],
+      ["ended"],
+    ]);
   });
 
   it("pauses when they decline his opening question or agree only to stop", async () => {
@@ -792,6 +828,28 @@ describe("the live interview with the ElevenLabs agent", () => {
     quiet.options.onMessage?.(lineOf("user", "…"));
     expect(quiet.ends).toStrictEqual(["stopped"]);
     expect(quiet.segments.some((each) => each.from === "person")).toBeFalsy();
+  });
+
+  it("waits however long they read his summary, and counts the quiet from when they are done", async () => {
+    const { options, ends, page } = await joined();
+    options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await vi.advanceTimersByTimeAsync(100_000);
+    page.reading = true;
+    for (let turn = 0; turn < 4; turn += 1) {
+      options.onMessage?.(lineOf("user", "..."));
+    }
+    await vi.advanceTimersByTimeAsync(600_000);
+    const read = [...ends];
+    page.reading = false;
+    await vi.advanceTimersByTimeAsync(140_000);
+    const after = [...ends];
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect({ read, after, ends }).toStrictEqual({
+      read: [],
+      after: [],
+      ends: ["stopped"],
+    });
   });
 
   it("starts counting quiet turns afresh once they say something", async () => {
