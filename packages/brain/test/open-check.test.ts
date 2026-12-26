@@ -6,17 +6,18 @@
 // its person's erasure whole, until its storage is replaced: nothing is
 // filled in, and no call made again mends it.
 import type { Access, PersonReader } from "@grasp-os/brain/contract";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { fileGraceMs, storeUnsupported } from "../src/contract.ts";
-import type { Store } from "./export-reads.ts";
+import { shared } from "./entity-helpers.ts";
+import type { Store } from "./entity-helpers.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
 
@@ -81,18 +82,9 @@ const leftUnfilled = async (
     checked: state.storage.kv.get("brain.checked") !== undefined,
   }));
 
-const sha256 = async (text: string): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
 /** The record of `person`'s erasure moved back past the grace, as time passing would. */
 const aGraceLater = async (person: string): Promise<void> => {
-  const key = `people/${await sha256(person)}/erased`;
+  const key = `people/${await sha256Hex(person)}/erased`;
   const record = await env.BRAIN_OBJECTS.get(key);
   const { reason, at } = z
     .object({ reason: z.string(), at: z.number() })

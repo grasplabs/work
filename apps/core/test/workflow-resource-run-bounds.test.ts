@@ -27,6 +27,7 @@ import {
   start,
   ended,
   runColumn,
+  running,
   engineStatus,
   settledInEngine,
   waitingWorkflow,
@@ -58,17 +59,6 @@ const beforeEachBatch = (before: () => Promise<void>): Env => ({
     withSession: (constraint) => env.DB.withSession(constraint),
   },
 });
-
-/** Once run `runId`'s row says it is running, as the engine has it. */
-const running = async (runId: string): Promise<void> => {
-  await settledInEngine(runId);
-  await vi.waitFor(
-    async () => {
-      await expect(runColumn(runId, "status")).resolves.toBe("running");
-    },
-    { timeout: 10_000, interval: 50 }
-  );
-};
 
 /** Who the audit log has for each `action` of run `runId`. */
 const actorsOf = async (runId: string, action: string) => {

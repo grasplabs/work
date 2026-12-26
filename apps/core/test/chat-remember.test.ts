@@ -30,6 +30,7 @@ import {
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { platformOpenAiKey } from "./connect-providers.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import {
   answeringProvider,
@@ -267,7 +268,8 @@ describe("small models for chat memory and recall", () => {
     async () => {
       const { api, userId } = await signedInApi(idp, "admin");
       const workspaceId = personalWorkspaceId(userId);
-      const chat = await workspace(env, workspaceId).createChat(
+      const chat = await chatIn(
+        workspace(env, workspaceId),
         "Renouvellement",
         userId
       );
