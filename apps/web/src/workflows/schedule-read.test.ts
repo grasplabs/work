@@ -6,7 +6,7 @@ const week = (days: string) =>
   Array.from({ length: 7 }, (_, index) => days.includes(String(index)));
 
 describe("a schedule's week", () => {
-  it("reads the days and the time of the schedules the agent pages make", () => {
+  it("reads the days and the time of a schedule on days of the week", () => {
     expect([
       weekOf("0 9 * * 1-5"),
       weekOf("30 8 * * *"),
@@ -29,7 +29,7 @@ describe("a schedule's week", () => {
     expect(weekOf("0 9 * * 1,3,5-6")?.days).toStrictEqual(week("0245"));
   });
 
-  it("leaves any other schedule to be shown as its words", () => {
+  it("leaves any other schedule unread", () => {
     expect(
       [
         "0 * * * *",

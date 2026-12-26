@@ -110,7 +110,7 @@ export const budgetMinutes = 20;
  */
 export const timeUpSecondsLeft = 150;
 
-/** The most minutes a turn may say, as core reads them (`interviewTurnRequestSchema`). */
+/** The most minutes a turn may say, as core reads them (`voiceOpenSchema`). */
 const mostMinutes = 240;
 
 /**

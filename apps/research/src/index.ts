@@ -1,5 +1,6 @@
 import { staffOfToken } from "@grasp-os/shared/access-token";
 import { randomToken, sha256Hex } from "@grasp-os/shared/encoding";
+import { requestErrors } from "@grasp-os/shared/errors";
 import { strictTransportSecurity } from "@grasp-os/shared/http";
 import {
   labCommandSchema,
@@ -14,13 +15,13 @@ import { z } from "zod";
 
 import { interviewPath } from "../client/routes.ts";
 import { readUpload } from "./audio.ts";
+import type { InterviewLab, Participant } from "./interview-lab.ts";
 import { researchRoute } from "./routing.ts";
 import { readSecret } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { labSpeech, speechLineOf } from "./speech.ts";
-import type { InterviewLab, Participant } from "./store.ts";
 
-export { InterviewLab } from "./store.ts";
+export { InterviewLab } from "./interview-lab.ts";
 
 interface LabEnv extends Settings {
   LAB: DurableObjectNamespace<InterviewLab>;
@@ -86,7 +87,7 @@ interface Call {
 
 /** A JSON body no larger than `limit`: 413 past it, 400 if not JSON. */
 const jsonOf = async (request: Request, limit: number) => {
-  const body = await boundedText(request, limit);
+  const body = await boundedText(request.body, limit);
   if (body === undefined) {
     return refusal(413, "interview.invalid");
   }
@@ -168,7 +169,7 @@ const audio = async ({ request, lab }: Call, who: Participant) => {
 // The interview's guide: the lab charges the participant's budget, then
 // the voice provider says the line, cancelled with the request.
 const speech = async ({ request, env, lab }: Call, who: Participant) => {
-  const body = await boundedText(request, speechRequestMaxBytes);
+  const body = await boundedText(request.body, speechRequestMaxBytes);
   if (body === undefined) {
     return refusal(413, "interview.invalid");
   }
@@ -180,7 +181,7 @@ const speech = async ({ request, env, lab }: Call, who: Participant) => {
   const charged = await lab.chargeSpeech(who, line.text.length);
   return charged === 204
     ? await labSpeech(
-        body,
+        line,
         await readSecret(env.LAB_ELEVENLABS_KEY),
         request.signal
       )
@@ -343,6 +344,11 @@ export default {
       const code = interviewErrors.codeOf(error);
       if (code) {
         return refusal(403, code);
+      }
+      // A body that took too long to arrive (`boundedText`).
+      const late = requestErrors.codeOf(error);
+      if (late === "request.timeout") {
+        return refusal(408, late);
       }
       // What failed and where, never its message, which may hold what a
       // participant wrote and may run over several lines: only the

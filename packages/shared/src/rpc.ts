@@ -184,8 +184,8 @@ export interface SessionApi {
    * Everything that waits on the person, in one feed, each item with the
    * verdicts it takes: what the inbox shows.
    */
-  readonly teammates: TeammatesApi;
   readonly waiting: WaitingApi;
+  readonly teammates: TeammatesApi;
   /** The person's own Home: what they chose it shows and reads. */
   readonly home: HomeApi;
   /**

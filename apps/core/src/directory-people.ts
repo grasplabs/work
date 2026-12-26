@@ -44,6 +44,7 @@ import {
 import type { Placement } from "./directory-teams.ts";
 import {
   directoryKinds,
+  accountNaming,
   namingAccount,
   tieDirectoryPeople,
 } from "./directory-ties.ts";
@@ -113,7 +114,7 @@ import { connectionOf } from "./onboarding/directory.ts";
 //   a guest as; and kept only where a join placed them, which needs their
 //   row tied to them: the read writes none for an erased person.
 // - Someone made twice, or over someone who signed in or was removed:
-//   made only where no account names the ID (`namingAccount`), checked in
+//   made only where no account names the ID (`accountNaming`), checked in
 //   the statement; removal keeps accounts, so nobody removed comes back.
 // - Their first sign-in landing on someone else: they hold an account of
 //   the directory's own, by the provider's ID and the tenant read; their
@@ -129,7 +130,7 @@ const dayMs = 24 * 60 * 60 * 1000;
  * How long before a day has passed since the last read the next one
  * starts: the clock's quarter hour and its ten-minute lease, rounded up.
  * A group the daily read keeps proves its members for a reader list for a
- * day from the read (source-readers.ts `provedGroupsOf`, GRA-2146), so the
+ * day from the read (source-readers.ts `groupsHeldBy`, GRA-2146), so the
  * next read's rows land before that day is over.
  */
 const readAheadMs = 30 * 60 * 1000;
@@ -422,7 +423,7 @@ const apply = async (
   // to them, and the read writes none of someone erased.
   const makeable = sql`NOT EXISTS (
     SELECT 1 FROM ${accounts}
-    WHERE ${namingAccount(kind)} AND lower(${kind.signedInAs}) = value ->> 0
+    WHERE ${accountNaming(kind, sql`value ->> 0`)}
   )`;
   const making = placement.made.flatMap((value) =>
     madeMemberStatements(db, value, listed.tenant, makeable, now)
