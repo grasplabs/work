@@ -24,6 +24,7 @@ import {
   workflowVersions,
 } from "../src/workflow-versions.ts";
 import { definitionOf } from "./app-definitions.ts";
+import { aroundTrigger } from "./around-trigger.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
@@ -258,19 +259,12 @@ describe("reading a version", { timeout: 60_000 }, () => {
       async () => await releaseDefinitionOf(env, sealedWith("0".repeat(64)))
     );
     // As storage could, past the trigger that keeps a version's definition.
-    const trigger = await env.DB.prepare(
-      "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'app_versions_definition_immutable'"
-    ).first<{ sql: string }>();
-    if (trigger === null) {
-      throw new Error("No trigger app_versions_definition_immutable");
-    }
-    await env.DB.batch([
-      env.DB.prepare("DROP TRIGGER app_versions_definition_immutable"),
+    await aroundTrigger(
+      "app_versions_definition_immutable",
       env.DB.prepare(
         "UPDATE app_versions SET definition = ? WHERE app_id = ? AND version = 1"
-      ).bind(`${valid} `, app),
-      env.DB.prepare(trigger.sql),
-    ]);
+      ).bind(`${valid} `, app)
+    );
     await alteredVersion(workflow, "contract = contract || ' '", []);
 
     expect({ before, another, after: await reads() }).toStrictEqual({

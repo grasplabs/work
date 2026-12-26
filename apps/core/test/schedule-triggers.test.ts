@@ -1330,31 +1330,24 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
     });
   });
 
-  // Where core may have died in an earlier turn at an occurrence, and what
-  // may have changed since: each pair, the next turn ends where it should.
-  // Dying before the start, while sending it (before its receipt) or
-  // before recording a failure leaves nothing written; dying after the
-  // receipt leaves the occurrence started, not moved on. A version
-  // published meanwhile never starts it twice: the occurrence's key is
-  // the same whichever version it starts.
-  const crashes = [
-    { crash: "before the start", started: false },
-    { crash: "after the start was sent, before its receipt", started: false },
-    { crash: "after the receipt, before moving on", started: true },
-    { crash: "before a failure was recorded", started: false },
-  ] as const;
+  // Core died in an earlier turn at an occurrence, and something changed
+  // since. Dying before the start's receipt is written leaves nothing, so
+  // the occurrence isn't started; dying after it leaves the occurrence
+  // started, not moved on. A version published meanwhile never starts it
+  // twice: the occurrence's key is the same whichever version it starts.
   const changes = [
     "revoked",
     "disabled",
     "published",
     "run limit full",
   ] as const;
-  const pairs = crashes.flatMap(({ crash, started }) =>
-    changes.map((change) => ({ crash, started, change }))
-  );
+  const pairs = [
+    { left: "not started", started: false },
+    { left: "started but not moved on", started: true },
+  ].flatMap((state) => changes.map((change) => ({ ...state, change })));
 
   it.each(pairs)(
-    "end where they should when core died $crash and the trigger was then $change",
+    "end where they should when core died with the occurrence $left and the trigger was then $change",
     async ({ started, change }) => {
       const admin = await person("admin");
       const workflow = await reporting(admin);

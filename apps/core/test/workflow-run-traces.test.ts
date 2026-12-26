@@ -34,7 +34,7 @@ import {
   serving,
 } from "./sealed-run-harness.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { alteredVersion, publishDefinition } from "./workflow-publishing.ts";
 
 // A run laid over its version's diagram (resource-run-trace.ts): the
 // tasks its own journal reached, each step of them in order, with its loop
@@ -521,17 +521,9 @@ describe("a run's trace", () => {
       '"build":{"protocol":9,'
     );
     expect(manifest).not.toBe(row?.manifest);
-    await env.DB.batch([
-      env.DB.prepare(
-        "DROP TRIGGER workflow_resource_versions_immutable_update"
-      ),
-      env.DB.prepare(
-        "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
-      ).bind(manifest, await sha256Hex(manifest), workflow.id),
-      env.DB.prepare(
-        // Back as migration 0346 left it: only a version's label changes.
-        "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
-      ),
+    await alteredVersion(workflow.id, "manifest = ?, manifest_hash = ?", [
+      manifest,
+      await sha256Hex(manifest),
     ]);
     const counting = countingBuildLoads();
 
