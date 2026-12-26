@@ -32,6 +32,7 @@ import {
   limitMail,
   releaseRoster,
 } from "./mail-capture.ts";
+import { queued } from "./onboarding-state.ts";
 import { membershipWritten, steppedDb } from "./racing-db.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
@@ -495,7 +496,7 @@ describe("a guest signing in with a code", () => {
     const store = onboardingStore(env);
     // Stopped for the first mail, started again before the code.
     const mail = await captureMail(store, "E_ACCOUNT_SUSPENDED");
-    await store.sendMail({
+    await queued(store, {
       key: `note/stopped-${unique()}`,
       to: "oli@acme.test",
       about: null,
@@ -540,7 +541,7 @@ describe("a guest signing in with a code", () => {
     });
   });
 
-  it("sends one address at most its codes in six hours, more only once they have passed, and another address its own", async () => {
+  it("sends one address at most its codes in an hour, more only once it has passed, and another address its own", async () => {
     const mail = await mailbox();
     const { address } = await invited(idp);
     const other = await invited(idp);

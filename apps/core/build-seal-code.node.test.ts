@@ -55,7 +55,7 @@ describe("the version of core's seal code", () => {
     expect(sealCodeVersion(core)).toBe(sealCodeVersion());
   });
 
-  it("is another once code that decides a seal changes: how a page's build fails, the JSON a release is written in", () => {
+  it("is another once code that decides a seal changes: how a page's build fails, the JSON a release is written in, the definition it holds", () => {
     const pages = checkout();
     appendFileSync(path.join(pages, "src/builds.ts"), "\n// changed\n");
     const json = checkout();
@@ -64,9 +64,13 @@ describe("the version of core's seal code", () => {
       "\n// changed\n"
     );
 
+    const definition = checkout();
+    appendFileSync(path.join(definition, "src/versions.ts"), "\n// changed\n");
+
     expect({
       pages: sealCodeVersion(pages) === sealCodeVersion(),
       json: sealCodeVersion(json) === sealCodeVersion(),
-    }).toStrictEqual({ pages: false, json: false });
+      definition: sealCodeVersion(definition) === sealCodeVersion(),
+    }).toStrictEqual({ pages: false, json: false, definition: false });
   });
 });

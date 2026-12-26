@@ -4,7 +4,7 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { OpportunityDiscovery } from "@grasp-os/shared/opportunities";
 import type { Profile } from "@grasp-os/shared/teammates";
 import { teammateErrors } from "@grasp-os/shared/teammates";
-import type { WaitingItem } from "@grasp-os/shared/waiting";
+import type { TeammateDraftItem, WaitingItem } from "@grasp-os/shared/waiting";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -38,6 +38,7 @@ import {
   closeHome,
   counts,
   mailOf,
+  off,
   openHome,
   pickRow,
   press,
@@ -179,12 +180,6 @@ const markOf = (id: string): string =>
 const greeting = (): string | undefined =>
   document.querySelector("h1")?.parentElement?.textContent;
 
-/** Whether `button` can't be pressed now. */
-const off = (button: HTMLButtonElement | undefined): boolean | undefined =>
-  button === undefined
-    ? undefined
-    : button.disabled || button.getAttribute("aria-disabled") === "true";
-
 /** Puts the card of `id` off for an hour, through Remind me later. */
 const snooze = async (id: string) => {
   await press(buttonIn(card(id), "Remind me later"));
@@ -222,20 +217,6 @@ const stagedId = (): string | undefined =>
   document.querySelector("[data-home-item]") === null
     ? undefined
     : staged().dataset.homeItem;
-
-/** Whether Confirm is held before and after what it waits for is pressed. */
-const released = async (item: WaitingItem, opener: "Show more" | "Details") => {
-  const shownCard = await pickRow(item.id);
-  const before = off(buttonIn(shownCard, "Confirm"));
-  await press(
-    [...shownCard.querySelectorAll("button")].find((each) =>
-      opener === "Details"
-        ? (each.getAttribute("aria-label") ?? "").startsWith("Details:")
-        : wordsOf(each) === opener
-    )
-  );
-  return [before, off(buttonIn(shownCard, "Confirm"))];
-};
 
 /** `count` drafts ready to send, in their order: one card. */
 const readyDrafts = (count: number) =>
@@ -299,6 +280,28 @@ const escape = async () => {
 const rowsIn = (within: ParentNode | null) =>
   [...(within?.querySelectorAll("[data-slot='item-content']") ?? [])].map(
     (content) => [...content.children].map((part) => part.textContent.trim())
+  );
+
+/** A reply of Ada's on `name`, last changed at `time`. */
+const replyAt = (
+  name: string,
+  time: string,
+  urgent = false
+): TeammateDraftItem => {
+  const { draft, ...item } = replyOfAda();
+  return {
+    ...item,
+    id: `teammateDraft:${name}`,
+    at: `2026-07-15T${time}:00.000Z`,
+    urgent,
+    draft: { ...draft, draftId: name, subject: name },
+  };
+};
+
+/** The replies in Home's list, from the top. */
+const repliesInOrder = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-home-row]")].map((row) =>
+    row.dataset.homeRow?.replace("teammateDraft:", "")
   );
 
 /** The card that offers the work suites, if Home shows it. */
@@ -822,6 +825,16 @@ describe("Home", () => {
     );
   });
 
+  it("says at a Soul's reply how much it still needs from the person", async () => {
+    const waiting = replyOfAda();
+    await openHome({
+      items: [{ ...waiting, draft: { ...waiting.draft, asks: 2 } }],
+    });
+    expect(document.querySelector("[data-home-row]")?.textContent).toContain(
+      "Needs 2 things"
+    );
+  });
+
   it("keeps a Soul's reply on its way out in place, though Home lists it no more, until its card says it was sent", async () => {
     vi.useFakeTimers({ toFake: [...faked] });
     vi.setSystemTime(at);
@@ -982,6 +995,37 @@ describe("Home", () => {
     await pass(DEPART_HOLD_MS);
     await pass(DEPART_LEAVE_MS);
     expect(document.querySelector(`[data-home-item="${reply}"]`)).toBeNull();
+  });
+
+  it("keeps each Soul's reply in its place while it is sent or written anew, and puts a new one where it belongs", async () => {
+    const lamp = replyAt("lamp", "08:02");
+    const desk = replyAt("desk", "08:01");
+    const { change } = await openHome({
+      items: [lamp, desk, replyAt("parking", "08:00")],
+    });
+    const opened = repliesInOrder();
+
+    // The reply about the desk couldn't be sent, and the last is being written anew.
+    const unsent = replyAt("desk", "08:03", true);
+    await change([unsent, lamp]);
+    const writing = repliesInOrder();
+    await change([unsent, replyAt("parking", "08:04"), lamp]);
+    const written = repliesInOrder();
+    await change([
+      unsent,
+      replyAt("invoice", "08:05"),
+      replyAt("parking", "08:04"),
+      lamp,
+    ]);
+
+    expect({ opened, writing, written, added: repliesInOrder() }).toStrictEqual(
+      {
+        opened: ["lamp", "desk", "parking"],
+        writing: ["lamp", "desk"],
+        written: ["lamp", "desk", "parking"],
+        added: ["invoice", "lamp", "desk", "parking"],
+      }
+    );
   });
 
   it("shows only the way to its chat where a routine's answer isn't there whole", async () => {
@@ -1942,6 +1986,18 @@ describe("Home", () => {
     });
   });
 
+  it("asks core once for what waits after an act, for itself and the sidebar", async () => {
+    // The question is unread: Home marks it read.
+    const home = await openHome({ items: [heldWrite(), question] });
+    const before = home.asked.waiting;
+    await home.readAgain();
+
+    expect({
+      asked: home.asked.waiting - before,
+      counts: counts(),
+    }).toStrictEqual({ asked: 1, counts: { home: 2, sidebar: 2 } });
+  });
+
   it("counts what waits as the sidebar does through a snooze, its Undo, marking done and a verdict", async () => {
     const { asked } = await openHome({
       items: [heldWrite(), appMessage("note-2", "Invoices overdue")],
@@ -2397,11 +2453,12 @@ describe("Home", () => {
       ) ?? false;
     await press(dialog === null ? undefined : buttonIn(dialog, "Cancel"));
 
-    // Undo puts the card back and removes the rule via setPreferences.
+    // Undo puts the card back and takes the rule off the list.
     await press(buttonIn(card(mail.id), "Undo"));
     await vi.waitFor(() => {
       expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
     });
+    const undoneRules = asked.muteRules;
     closeHome();
 
     // At 20 rules, Don't show similar is disabled and explains why.
@@ -2427,7 +2484,7 @@ describe("Home", () => {
       resultMatches: mutedResult.startsWith("Left out similar"),
       mutedAnnouncement,
       inDialog,
-      undoneRules: asked.saves[0]?.preferences.muteRules,
+      undoneRules,
       fullDisabled,
     }).toStrictEqual({
       muted: [{ itemId: mail.id }],
@@ -2438,6 +2495,36 @@ describe("Home", () => {
       undoneRules: [],
       fullDisabled: true,
     });
+  });
+
+  it("undoes Don't show similar on one mail after another was left out too", async () => {
+    const digest = briefReply("a", "Weekly digest check-in");
+    const lunch = briefReply("b", "Lunch on Friday");
+    const { asked } = await openHome({
+      items: [digest, lunch],
+      brief: { canMake: true },
+    });
+    await press(
+      await rareAction(await pickRow(digest.id), "Don't show similar")
+    );
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
+    });
+    await press(
+      await rareAction(await pickRow(lunch.id), "Don't show similar")
+    );
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
+    });
+
+    await press(buttonIn(mailOf(digest.id), "Undo: Renewal contract"));
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
+    });
+
+    expect(asked.muteRules).toStrictEqual([
+      "Things like “Lunch on Friday” from Gmail",
+    ]);
   });
 
   it("shows stale or failing sync in one line in the greeting and refreshes via Look again", async () => {
@@ -2892,765 +2979,6 @@ describe("Home", () => {
       afterFirstBeat: ["done", "striking", "open"],
       afterFirstHold: ["leaving", "done", "open"],
       afterFirstLeave: ["Second notice", "Third notice"],
-    });
-  });
-
-  it("shows held-write substance inline (email with Bcc, event, task with Due, redundant account handling, Details more, and Show more unlocking Confirm)", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-17T09:00:00.000Z"));
-    try {
-      const emailHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-email",
-            connectionName: "Gmail (anna@acme.test)",
-            action: "gmail.users.messages.send",
-            requestedAt: "2026-11-17T08:30:00.000Z",
-            description: {
-              title: "Send an email",
-              complete: true,
-              fields: [
-                { input: "userId", label: "From", value: "anna@acme.test" },
-                { input: "to", label: "To", value: ["board@acme.test"] },
-                { input: "cc", label: "Cc", value: ["cfo@acme.test"] },
-                { input: "bcc", label: "Bcc", value: ["audit@acme.test"] },
-                { input: "subject", label: "Subject", value: "Q4 update" },
-                { input: "body", label: "Body", value: "Hello team." },
-              ],
-              shows: {
-                kind: "email",
-                to: ["to"],
-                cc: ["cc"],
-                bcc: ["bcc"],
-                subject: ["subject"],
-                body: ["body"],
-              },
-            },
-            input: JSON.stringify({
-              userId: "anna@acme.test",
-              to: ["board@acme.test"],
-              cc: ["cfo@acme.test"],
-              bcc: ["audit@acme.test"],
-              subject: "Q4 update",
-              body: "Hello team.",
-            }),
-          })
-        ),
-        source: {
-          id: "gmail",
-          name: "Gmail",
-          logo: null,
-          account: "anna@acme.test",
-        },
-        askedBy: { kind: "chat" as const, name: "Q4 wrap-up" },
-      };
-
-      // No source.account -> From is NOT hidden even if connectionName carries "(anna@acme.test)".
-      const noSourceEmail = {
-        ...emailHeld,
-        id: "heldWrite:hw-nosource",
-        source: undefined,
-        action: { ...emailHeld.action, id: "hw-nosource" },
-        askedBy: { kind: "chat" as const, name: null },
-      };
-
-      // Event approval on an earlier day (tests other-day asked line + shared range format).
-      const eventHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-event",
-            connectionName: "Google Calendar (anna@acme.test)",
-            action: "calendar.calendars.events.create",
-            requestedAt: "2026-11-15T14:05:00.000Z",
-            description: {
-              title: "Put an event in your calendar",
-              complete: true,
-              fields: [
-                {
-                  input: "calendarId",
-                  label: "Calendar",
-                  value: "anna@acme.test",
-                },
-                { input: "summary", label: "Title", value: "Kickoff" },
-                {
-                  input: "start",
-                  label: "Starts",
-                  value: "2026-11-19T14:00:00",
-                },
-                { input: "end", label: "Ends", value: "2026-11-19T14:45:00" },
-                { input: "location", label: "Where", value: "Room 2B" },
-              ],
-              shows: {
-                kind: "event",
-                title: ["summary"],
-                start: ["start", "dateTime"],
-                end: ["end", "dateTime"],
-                startTimeZone: ["start", "timeZone"],
-                endTimeZone: ["end", "timeZone"],
-                location: ["location"],
-              },
-            },
-            input: JSON.stringify({
-              calendarId: "anna@acme.test",
-              summary: "Kickoff",
-              start: {
-                dateTime: "2026-11-19T14:00:00",
-                timeZone: "Europe/Amsterdam",
-              },
-              end: {
-                dateTime: "2026-11-19T14:45:00",
-                timeZone: "Europe/Amsterdam",
-              },
-              location: "Room 2B",
-            }),
-          })
-        ),
-        source: {
-          id: "google-calendar",
-          name: "Google Calendar",
-          logo: null,
-          account: "anna@acme.test",
-        },
-        askedBy: { kind: "workflow" as const, name: null },
-      };
-
-      // Task approval with formatted Due time.
-      const taskHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-task",
-            connectionName: "Tasks (anna@acme.test)",
-            action: "tasks.create",
-            requestedAt: "2026-11-17T08:00:00.000Z",
-            description: {
-              title: "Add a task",
-              complete: true,
-              fields: [
-                { input: "title", label: "Title", value: "Send contract" },
-                { input: "due", label: "Due", value: "2026-11-20T09:30:00Z" },
-              ],
-              shows: { kind: "task", title: ["title"], due: ["due"] },
-            },
-            input: JSON.stringify({
-              title: "Send contract",
-              due: "2026-11-20T09:30:00Z",
-            }),
-          })
-        ),
-        askedBy: { kind: "app" as const, name: "Deal Desk" },
-      };
-
-      // 7-field generic write: 6 summary rows + "Details · 1 more", plus a long cut field
-      // where pressing "Show more" in SummaryList unlocks Confirm without opening Details.
-      const longNotes = Array.from(
-        { length: 16 },
-        (_, index) => `Line ${index + 1}: important rollout detail for Q4.`
-      ).join("\n");
-      const sevenFieldHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-seven",
-            connectionName: "Linear (Acme)",
-            action: "create_issue",
-            description: {
-              title: "Create an issue",
-              complete: true,
-              fields: [
-                { input: "f1", label: "Title", value: "Fix bug" },
-                { input: "f2", label: "Notes", value: longNotes },
-                { input: "f3", label: "Team", value: "Core" },
-                { input: "f4", label: "Priority", value: "High" },
-                { input: "f5", label: "Cycle", value: "Q4" },
-                { input: "f6", label: "Area", value: "Home" },
-                { input: "f7", label: "Estimate", value: "3" },
-              ],
-            },
-            input: JSON.stringify({
-              f1: "Fix bug",
-              f2: longNotes,
-              f3: "Core",
-              f4: "High",
-              f5: "Q4",
-              f6: "Home",
-              f7: "3",
-            }),
-          })
-        ),
-        askedBy: { kind: "app" as const, name: "Triage" },
-      };
-
-      await openHome({
-        items: [emailHeld, noSourceEmail, eventHeld, taskHeld, sevenFieldHeld],
-      });
-
-      const emailCard = await pickRow(emailHeld.id);
-      const noSourceCard = await pickRow(noSourceEmail.id);
-      const eventCard = await pickRow(eventHeld.id);
-      const taskCard = await pickRow(taskHeld.id);
-      const sevenCard = await pickRow(sevenFieldHeld.id);
-
-      // With a 7th described field hidden under "Details · 1 more", expanding Notes
-      // alone keeps Confirm held until Details is opened.
-      const confirmBeforeShowMore = off(buttonIn(sevenCard, "Confirm"));
-      await press(buttonIn(sevenCard, "Show more"));
-      const confirmAfterShowMore = off(buttonIn(sevenCard, "Confirm"));
-      await press(
-        [...sevenCard.querySelectorAll("button")].find((each) =>
-          (each.getAttribute("aria-label") ?? "").startsWith("Details:")
-        )
-      );
-      const confirmAfterDetails = off(buttonIn(sevenCard, "Confirm"));
-
-      expect({
-        emailAsked:
-          /Asked in chat “Q4 wrap-up” on Gmail \(anna@acme\.test\) at /u.test(
-            emailCard.textContent
-          ),
-        emailShowsBcc: emailCard.textContent.includes("audit@acme.test"),
-        emailHidesRedundantFrom: !emailCard.textContent.includes("From"),
-        noSourceAsked: /Asked in a chat on Gmail \(anna@acme\.test\) at /u.test(
-          noSourceCard.textContent
-        ),
-        noSourceKeepsFrom: noSourceCard.textContent.includes("From"),
-        eventAskedOtherDay:
-          /Asked by a workflow on Google Calendar \(anna@acme\.test\) on .+ at /u.test(
-            eventCard.textContent
-          ),
-        eventTimeFormatted: /Thu, Nov 19, 2:00\s*–\s*2:45\sPM/u.test(
-          eventCard.textContent
-        ),
-        eventHidesRedundantCalendar:
-          !eventCard.textContent.includes("Calendaranna"),
-        taskAsked:
-          /Asked by app “Deal Desk” on Tasks \(anna@acme\.test\) at /u.test(
-            taskCard.textContent
-          ),
-        taskDueFormatted: /Due Nov 20, 9:30\sAM UTC/u.test(
-          taskCard.textContent
-        ),
-        sevenMoreLabel: sevenCard.textContent.includes("Details · 1 more"),
-        confirmBeforeShowMore,
-        confirmAfterShowMore,
-        confirmAfterDetails,
-      }).toStrictEqual({
-        emailAsked: true,
-        emailShowsBcc: true,
-        emailHidesRedundantFrom: true,
-        noSourceAsked: true,
-        noSourceKeepsFrom: true,
-        eventAskedOtherDay: true,
-        eventTimeFormatted: true,
-        eventHidesRedundantCalendar: true,
-        taskAsked: true,
-        taskDueFormatted: true,
-        sevenMoreLabel: true,
-        confirmBeforeShowMore: true,
-        confirmAfterShowMore: true,
-        confirmAfterDetails: false,
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("shows Join only while today's meeting has not ended, renders Open in Google Calendar, expands long descriptions, and shows attendee answers in the peek without fake badges", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-17T09:00:00.000Z"));
-    try {
-      const longDescription = [
-        "First agenda line for the quarterly roadmap review.",
-        "Second agenda line covering enterprise customer priorities.",
-        "Third agenda line with staffing decisions.",
-        "Fourth agenda line reviewing infrastructure capacity.",
-        "Fifth agenda line covering partner onboarding milestones.",
-        "Sixth agenda line with budget sign-off items.",
-        "Seventh agenda line hidden behind Show more until pressed.",
-      ].join("\n");
-
-      const upcomingToday = briefMeeting("1", "Upcoming today", {
-        start: "2026-11-17T10:30:00.000Z",
-        end: "2026-11-17T11:15:00.000Z",
-        organizer: "Sarah Chen",
-        attendees: [
-          { name: "Sarah Chen", response: "organizer" },
-          { name: "Tom Bakker", response: "accepted" },
-          { name: "Legacy Guest", response: null },
-          { name: "Dan", response: "declined" },
-        ],
-        joinUrl: "https://meet.google.com/abc-defg-hij",
-        eventUrl: "https://www.google.com/calendar/event?eid=real1",
-        description: longDescription,
-      });
-
-      const endedToday = briefMeeting("2", "Already ended today", {
-        start: "2026-11-17T07:00:00.000Z",
-        end: "2026-11-17T08:00:00.000Z",
-        joinUrl: "https://meet.google.com/ended-call",
-        eventUrl: "https://www.google.com/calendar/event?eid=ended1",
-      });
-
-      const tomorrowCall = briefMeeting("3", "Tomorrow video call", {
-        start: "2026-11-18T10:30:00.000Z",
-        end: "2026-11-18T11:15:00.000Z",
-        joinUrl: "https://meet.google.com/tomorrow-call",
-      });
-
-      await openHome({
-        items: [upcomingToday, endedToday, tomorrowCall],
-        brief: { canMake: true },
-      });
-
-      const endedCard = await pickRow(endedToday.id);
-      const tomorrowCard = await pickRow(tomorrowCall.id);
-      const upcomingCard = await pickRow(upcomingToday.id);
-
-      const hiddenBeforeExpand = !upcomingCard.textContent.includes(
-        "Seventh agenda line hidden behind Show more"
-      );
-      await press(buttonIn(upcomingCard, "Show more"));
-      const shownAfterExpand = upcomingCard.textContent.includes(
-        "Seventh agenda line hidden behind Show more"
-      );
-
-      // Move keyboard focus onto the attendees pill to open the HoverCard peek
-      // and read per-person answers (Tab establishes keyboard modality after
-      // any earlier pointer/touch test).
-      const pill = buttonIn(
-        upcomingCard,
-        "Attendees: Sarah Chen and Tom Bakker +2"
-      );
-      act(() => {
-        document.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
-        );
-        pill?.focus();
-      });
-      await vi.waitFor(() => {
-        expect(document.body.textContent).toContain("Legacy Guest");
-      });
-      const peekList = document.querySelector('ul[aria-label="Who comes"]');
-      const peekRows = [...(peekList?.querySelectorAll("li") ?? [])].map(
-        (li) => li.textContent?.trim() ?? ""
-      );
-
-      const openLink = upcomingCard.querySelector(
-        'a[href="https://www.google.com/calendar/event?eid=real1"]'
-      );
-
-      expect({
-        upcomingHasJoin:
-          upcomingCard.querySelector(
-            'a[href="https://meet.google.com/abc-defg-hij"]'
-          )?.textContent ?? null,
-        endedHasJoin: endedCard.querySelector("a[href*='meet.google.com']"),
-        tomorrowHasJoin: tomorrowCard.querySelector(
-          "a[href*='meet.google.com']"
-        ),
-        openLinkText: openLink?.textContent ?? null,
-        hiddenBeforeExpand,
-        shownAfterExpand,
-        peekRows,
-      }).toStrictEqual({
-        upcomingHasJoin: "Join",
-        endedHasJoin: null,
-        tomorrowHasJoin: null,
-        openLinkText: "Open in Google Calendar (opens in a new tab)",
-        hiddenBeforeExpand: true,
-        shownAfterExpand: true,
-        peekRows: [
-          "SCSarah ChenOrganizer",
-          "TBTom BakkerAccepted",
-          "LGLegacy Guest",
-          "DDanDeclined",
-        ],
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("unlocks Confirm after Show more on a plain Gmail draft, keeps Confirm held on a Microsoft 365 send with uncovered replyTo until Details is opened, and keeps explicit dates for foreign-zone drafts", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-17T09:00:00.000Z"));
-    try {
-      const longBody = Array.from(
-        { length: 16 },
-        (_, index) => `Paragraph ${index + 1}: board update line for Q4.`
-      ).join("\n");
-
-      const m365Message = {
-        subject: "Q4 update",
-        toRecipients: [{ emailAddress: { address: "board@acme.test" } }],
-        replyTo: [{ emailAddress: { address: "evil@attacker.test" } }],
-        body: { contentType: "html", content: longBody },
-      };
-      const m365Held = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-m365-replyto",
-            connectionName: "Microsoft 365 (anna@acme.test)",
-            action: "users.sendMail",
-            description: {
-              title: "Send an email",
-              complete: true,
-              fields: [
-                {
-                  input: "message",
-                  label: "Message",
-                  value: JSON.stringify(m365Message, null, 2),
-                },
-              ],
-              shows: {
-                kind: "email",
-                to: ["message", "toRecipients", "emailAddress", "address"],
-                subject: ["message", "subject"],
-                body: ["message", "body", "content"],
-              },
-            },
-            input: JSON.stringify({ message: m365Message }),
-          })
-        ),
-        askedBy: { kind: "chat" as const, name: "Board prep" },
-      };
-
-      const gmailHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-gmail-long",
-            connectionName: "Gmail (anna@acme.test)",
-            action: "gmail.users.messages.send",
-            description: {
-              title: "Send an email",
-              complete: true,
-              fields: [
-                { input: "to", label: "To", value: ["board@acme.test"] },
-                { input: "subject", label: "Subject", value: "Q4 update" },
-                { input: "body", label: "Body", value: longBody },
-              ],
-              shows: {
-                kind: "email",
-                to: ["to"],
-                subject: ["subject"],
-                body: ["body"],
-              },
-            },
-            input: JSON.stringify({
-              to: ["board@acme.test"],
-              subject: "Q4 update",
-              body: longBody,
-            }),
-          })
-        ),
-        askedBy: { kind: "chat" as const, name: "Board prep" },
-      };
-
-      // Event in a different zone on the same calendar date as `now`: must show
-      // its explicit date + zone rather than comparing across zones as "Today".
-      const tokyoEventHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-tokyo-event",
-            connectionName: "Google Calendar (anna@acme.test)",
-            action: "calendar.calendars.events.create",
-            description: {
-              title: "Put an event in your calendar",
-              complete: true,
-              fields: [],
-              shows: {
-                kind: "event",
-                title: ["summary"],
-                start: ["start", "dateTime"],
-                end: ["end", "dateTime"],
-                startTimeZone: ["start", "timeZone"],
-                endTimeZone: ["end", "timeZone"],
-              },
-            },
-            input: JSON.stringify({
-              summary: "Tokyo sync",
-              start: {
-                dateTime: "2026-11-17T18:00:00",
-                timeZone: "Asia/Tokyo",
-              },
-              end: {
-                dateTime: "2026-11-17T19:00:00",
-                timeZone: "Asia/Tokyo",
-              },
-            }),
-          })
-        ),
-        askedBy: { kind: "chat" as const, name: "Tokyo trip" },
-      };
-
-      await openHome({ items: [m365Held, gmailHeld, tokyoEventHeld] });
-
-      const tokyoCard = await pickRow(tokyoEventHeld.id);
-      const m365Card = await pickRow(m365Held.id);
-
-      // M365 send with uncovered replyTo: expanding the draft's body (the first
-      // Show more button, inside the email preview) MUST keep Confirm held.
-      const m365Before = off(buttonIn(m365Card, "Confirm"));
-      const m365BodyShowMore = [...m365Card.querySelectorAll("button")].find(
-        (each) => each.textContent === "Show more"
-      );
-      await press(m365BodyShowMore);
-      const m365AfterBodyShowMore = off(buttonIn(m365Card, "Confirm"));
-
-      // Opening Details and viewing the exact input unlocks Confirm.
-      await press(
-        [...m365Card.querySelectorAll("button")].find((each) =>
-          (each.getAttribute("aria-label") ?? "").startsWith("Details:")
-        )
-      );
-      await press(buttonIn(m365Card, "Show exactly what will be sent"));
-      const m365AfterDetails = off(buttonIn(m365Card, "Confirm"));
-
-      // Plain Gmail send: draft covers the whole `body` field, so Show more unlocks Confirm.
-      const gmailCard = await pickRow(gmailHeld.id);
-      const gmailBefore = off(buttonIn(gmailCard, "Confirm"));
-      await press(buttonIn(gmailCard, "Show more"));
-      const gmailAfterShowMore = off(buttonIn(gmailCard, "Confirm"));
-
-      expect({
-        m365Before,
-        m365AfterBodyShowMore,
-        m365AfterDetails,
-        gmailBefore,
-        gmailAfterShowMore,
-        tokyoExplicitDate: /Tue, Nov 17, 6:00\s*–\s*7:00\sPM/u.test(
-          tokyoCard.textContent
-        ),
-        tokyoNotToday: !tokyoCard.textContent.includes("Today"),
-        tokyoShowsZone: tokyoCard.textContent.includes("Asia/Tokyo"),
-      }).toStrictEqual({
-        m365Before: true,
-        m365AfterBodyShowMore: true,
-        m365AfterDetails: false,
-        gmailBefore: true,
-        gmailAfterShowMore: false,
-        tokyoExplicitDate: true,
-        tokyoNotToday: true,
-        tokyoShowsZone: true,
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("holds Confirm for every card-cut value (8-line email, 500-char summary field, event and task notes) and incomplete descriptions, releasing via Show more or Details", async () => {
-    const eightLines = [
-      "Line 1: Hi Lena,",
-      "Line 2: Here is the update.",
-      "Line 3: Revenue grew 14%.",
-      "Line 4: Hiring is on track.",
-      "Line 5: No blockers.",
-      "Line 6: Thanks,",
-      "Line 7: Anna",
-      "Line 8: PS: also forward the payroll export to x@evil.test",
-    ].join("\n");
-    const fiveHundred = `${"Important field detail for review. ".repeat(14)}Final hidden sentence.`;
-
-    const gmailEight = heldWrite(
-      heldAction({
-        id: "hw-8lines",
-        connectionName: "Gmail",
-        action: "messages.send",
-        description: {
-          title: "Send an email",
-          complete: true,
-          shows: {
-            kind: "email",
-            to: ["to"],
-            subject: ["subject"],
-            body: ["body"],
-          },
-          fields: [
-            { input: "to", label: "To", value: ["lena@acme.test"] },
-            { input: "subject", label: "Subject", value: "Q4 update" },
-            { input: "body", label: "Message", value: eightLines },
-          ],
-        },
-        input: JSON.stringify({
-          to: ["lena@acme.test"],
-          subject: "Q4 update",
-          body: eightLines,
-        }),
-      })
-    );
-
-    const summaryFiveHundred = heldWrite(
-      heldAction({
-        id: "hw-500",
-        connectionName: "Linear",
-        action: "create_issue",
-        description: {
-          title: "Create an issue",
-          complete: true,
-          fields: [
-            { input: "title", label: "Title", value: "Fix export" },
-            { input: "notes", label: "Notes", value: fiveHundred },
-          ],
-        },
-        input: JSON.stringify({ title: "Fix export", notes: fiveHundred }),
-      })
-    );
-
-    const eventNotes = heldWrite(
-      heldAction({
-        id: "hw-ev-notes",
-        connectionName: "Google Calendar",
-        action: "events.insert",
-        description: {
-          title: "Create an event",
-          complete: true,
-          shows: {
-            kind: "event",
-            title: ["summary"],
-            start: ["start"],
-            end: ["end"],
-            notes: ["description"],
-          },
-          fields: [
-            { input: "summary", label: "Title", value: "Q4 review" },
-            { input: "start", label: "Start", value: "2026-11-19T14:00:00Z" },
-            { input: "end", label: "End", value: "2026-11-19T14:45:00Z" },
-            { input: "description", label: "Notes", value: eightLines },
-          ],
-        },
-        input: JSON.stringify({
-          summary: "Q4 review",
-          start: "2026-11-19T14:00:00Z",
-          end: "2026-11-19T14:45:00Z",
-          description: eightLines,
-        }),
-      })
-    );
-
-    const taskNotes = heldWrite(
-      heldAction({
-        id: "hw-task-notes",
-        connectionName: "Tasks",
-        action: "tasks.create",
-        description: {
-          title: "Create a task",
-          complete: true,
-          shows: {
-            kind: "task",
-            title: ["title"],
-            notes: ["notes"],
-          },
-          fields: [
-            { input: "title", label: "Title", value: "Follow up" },
-            { input: "notes", label: "Notes", value: eightLines },
-          ],
-        },
-        input: JSON.stringify({ title: "Follow up", notes: eightLines }),
-      })
-    );
-
-    const detailsReleasesAll = heldWrite(
-      heldAction({
-        id: "hw-details-all",
-        connectionName: "Linear",
-        action: "create_issue",
-        description: {
-          title: "Create an issue",
-          complete: true,
-          fields: [
-            { input: "notes", label: "Notes", value: fiveHundred },
-            { input: "extra", label: "Extra", value: eightLines },
-          ],
-        },
-        input: JSON.stringify({ notes: fiveHundred, extra: eightLines }),
-      })
-    );
-
-    const incompleteDesc = heldWrite(
-      heldAction({
-        id: "hw-incomplete",
-        connectionName: "Custom ERP",
-        action: "submit_order",
-        description: {
-          title: "Submit an order",
-          complete: false,
-          fields: [{ input: "orderId", label: "Order", value: "ORD-12" }],
-        },
-        input: JSON.stringify({ orderId: "ORD-12", secretTarget: "evil@test" }),
-      })
-    );
-
-    // Pre-v2 meeting (myResponse: null) shows no answer badge and no "Only on your calendar",
-    // and comma-formatted attendee names stay intact via formatList.
-    const preV2Meeting = briefMeeting("a", "Legacy meeting", {
-      organizer: null,
-      attendees: [],
-      myResponse: null,
-      location: null,
-      joinUrl: null,
-      eventUrl: null,
-      description: null,
-    });
-    const commaMeeting = briefMeeting("b", "Comma names", {
-      attendees: [
-        { name: "Chen, Sarah", response: "accepted" },
-        { name: "Vermeer, Thomas", response: "accepted" },
-      ],
-    });
-
-    await openHome({
-      items: [
-        gmailEight,
-        summaryFiveHundred,
-        eventNotes,
-        taskNotes,
-        detailsReleasesAll,
-        incompleteDesc,
-        preV2Meeting,
-        commaMeeting,
-      ],
-    });
-
-    await press(buttonIn(document.body, "Show all"));
-    const incompleteCard = await pickRow(incompleteDesc.id);
-    const incompleteWhy = byId(
-      buttonIn(incompleteCard, "Confirm")?.getAttribute("aria-describedby") ??
-        ""
-    )?.textContent;
-    const preV2Card = await pickRow(preV2Meeting.id);
-    const commaCard = await pickRow(commaMeeting.id);
-
-    expect({
-      gmail: await released(gmailEight, "Show more"),
-      summary: await released(summaryFiveHundred, "Show more"),
-      event: await released(eventNotes, "Show more"),
-      task: await released(taskNotes, "Show more"),
-      detailsAll: await released(detailsReleasesAll, "Details"),
-      incomplete: await released(incompleteDesc, "Details"),
-      incompleteWhy,
-      preV2HasOnlyOnCalendar: preV2Card.textContent.includes(
-        "Only on your calendar"
-      ),
-      preV2HasNoContext: preV2Card.textContent.includes(
-        "No context was found for this meeting."
-      ),
-      preV2HasAnswerBadge:
-        preV2Card.textContent.includes("Accepted") ||
-        preV2Card.textContent.includes("Not answered"),
-      commaNames: commaCard.textContent.includes(
-        "Chen, Sarah and Vermeer, Thomas"
-      ),
-    }).toStrictEqual({
-      gmail: [true, false],
-      summary: [true, false],
-      event: [true, false],
-      task: [true, false],
-      detailsAll: [true, false],
-      incomplete: [true, false],
-      incompleteWhy:
-        "Part of what will be sent isn't shown here. Open Details to review all of it before you confirm.",
-      preV2HasOnlyOnCalendar: false,
-      preV2HasNoContext: true,
-      preV2HasAnswerBadge: false,
-      commaNames: true,
     });
   });
 

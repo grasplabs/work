@@ -1,3 +1,4 @@
+import { isNameTyped } from "@grasp-os/shared/members";
 import type {
   Erasure,
   ErasureArea,
@@ -43,6 +44,7 @@ import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, EllipsisIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { announce } from "@grasp-os/ui/lib/utils";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -362,7 +364,9 @@ const EraseDialog = ({
   // A guest, who has no name, is confirmed by their address.
   const confirmed =
     preview !== undefined &&
-    typed === (preview.name === "" ? preview.email : preview.name);
+    (preview.name === ""
+      ? typed === preview.email
+      : isNameTyped(typed, preview.name));
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -474,7 +478,7 @@ const ReleaseAddressDialog = ({
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
   const [email, setEmail] = useState("");
-  const [answer, setAnswer] = useState<"released" | "not-theirs">();
+  const [answer, setAnswer] = useState<{ released: boolean; said: string }>();
   const formId = useId();
   const name = shownAs(person, t`Guest`);
   const release = async (): Promise<void> => {
@@ -482,7 +486,11 @@ const ReleaseAddressDialog = ({
       async (session) => await session.members.releaseAddress(email)
     );
     if (result !== undefined) {
-      setAnswer(result.released ? "released" : "not-theirs");
+      const said = result.released
+        ? t`The address can sign in again.`
+        : t`That address wasn’t kept out.`;
+      setAnswer({ released: result.released, said });
+      announce(said);
       await router.invalidate({ sync: true });
     }
   };
@@ -529,22 +537,16 @@ const ReleaseAddressDialog = ({
               </Field>
             </Form>
             {answer === undefined ? null : (
-              <output aria-live="polite">
-                <Text as="span" color="muted">
-                  {answer === "released"
-                    ? t`The address can sign in again.`
-                    : t`That address wasn’t kept out.`}
-                </Text>
-              </output>
+              <Text color="muted">{answer.said}</Text>
             )}
           </div>
         </DialogBody>
         <DialogFooter>
           <DialogClose>
-            {answer === "released" ? t`Close` : t`Cancel`}
+            {answer?.released === true ? t`Close` : t`Cancel`}
           </DialogClose>
           <Button
-            disabled={busy || answer === "released"}
+            disabled={busy || answer?.released === true}
             form={formId}
             type="submit"
           >
@@ -575,8 +577,15 @@ const Standing = ({ person }: { person: RemovedPerson }) => {
  * What can be done about someone an admin removed, in the people table's
  * last column: where an erasure stands once one started, and a menu to
  * erase them, follow the erasure, or release their address once erased.
+ * Grasp's staff (`staff`) never erase anyone, as core refuses them.
  */
-export const RemovedActions = ({ person }: { person: RemovedPerson }) => {
+export const RemovedActions = ({
+  person,
+  staff,
+}: {
+  person: RemovedPerson;
+  staff: boolean;
+}) => {
   const { t } = useLingui();
   const [open, setOpen] = useState<"erase" | "release">();
   const { erasure, email } = person;
@@ -588,12 +597,13 @@ export const RemovedActions = ({ person }: { person: RemovedPerson }) => {
       setOpen(undefined);
     }
   };
+  const erases = erasure === null && !staff;
   const erasing = erasure !== null && erasure.completedAt === null;
   const releasable = erasure?.completedAt !== null && person.addressKeptOut;
   return (
     <span {...stylex.props(styles.ends)}>
       <Standing person={person} />
-      {erasure !== null && !erasing && !releasable ? null : (
+      {erases || erasing || releasable ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -605,17 +615,15 @@ export const RemovedActions = ({ person }: { person: RemovedPerson }) => {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {erasure === null || erasing ? (
+            {erases || erasing ? (
               <DropdownMenuItem
-                {...(erasure === null ? { icon: TrashIcon } : {})}
+                {...(erases ? { icon: TrashIcon } : {})}
                 onSelect={() => {
                   setOpen("erase");
                 }}
-                {...(erasure === null
-                  ? { variant: "destructive" as const }
-                  : {})}
+                {...(erases ? { variant: "destructive" as const } : {})}
               >
-                {erasure === null ? t`Erase…` : t`Follow`}
+                {erases ? t`Erase…` : t`Follow`}
               </DropdownMenuItem>
             ) : null}
             {releasable ? (
@@ -629,7 +637,7 @@ export const RemovedActions = ({ person }: { person: RemovedPerson }) => {
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-      )}
+      ) : null}
       {open === "erase" ? (
         <EraseDialog onOpenChange={close} person={person} />
       ) : null}

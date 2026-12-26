@@ -156,15 +156,23 @@ describe(AnswerLinks, () => {
     );
     await press(button("Ann"));
     const mail = asked();
-    await press(button("Cancel"));
+    await press(button("Open mail app"));
     await press(button("the form"));
 
     expect({
-      mail: mail?.includes("mailto:ann@acme.test"),
+      mail:
+        mail?.includes("mailto:ann@acme.test") === true &&
+        !mail.includes("website"),
       // Named as the browser will go there.
       form: asked()?.includes("https://forms.example/leave"),
       opened,
-    }).toStrictEqual({ mail: true, form: true, opened: [] });
+    }).toStrictEqual({
+      mail: true,
+      form: true,
+      opened: [
+        { url: "mailto:ann@acme.test", features: "noopener,noreferrer" },
+      ],
+    });
   });
 
   it("names where a link leads as the browser will go there, a look-alike host as its punycode, and opens that", async () => {
@@ -267,6 +275,16 @@ describe(AnswerLinks, () => {
       words: ["A chart", "A logo"],
       asked: true,
     });
+  });
+
+  it("keeps the lines of a mail it shows", async () => {
+    await shown(
+      "I'd write:\n\n> Hi Priya,\n>\n> Yes, you can.\n>\n> Kind regards,\n> Femi"
+    );
+
+    const signed = [...document.querySelectorAll("blockquote p")].at(-1);
+    expect(signed?.querySelectorAll("br")).toHaveLength(1);
+    expect(signed?.textContent).toBe("Kind regards,Femi");
   });
 
   it("draws nothing of raw HTML", async () => {

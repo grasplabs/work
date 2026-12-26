@@ -382,11 +382,14 @@ const Held = ({
 /** One message of a chat with a Soul: its words in a bubble, and what can be done with it beside it. */
 export const TalkBubble = ({
   own = false,
+  speaker,
   actions,
   children,
 }: {
   /** The person's own, at the end of the line. */
   own?: boolean;
+  /** Whose it is where it isn't: their head, in the room before the line. */
+  speaker?: ReactNode;
   actions: TalkActions;
   children: ReactNode;
 }) => {
@@ -424,6 +427,7 @@ export const TalkBubble = ({
         talkMarker
       )}
     >
+      {speaker}
       <ContextMenu disabled={!touch || live || none} onOpenChange={opens}>
         <ContextMenuTrigger
           aria-label={t`Message actions`}

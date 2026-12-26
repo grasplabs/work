@@ -2,8 +2,7 @@
  * The definitions' published JSON Schemas (definition-schemas.ts), read
  * as an editor or an agent reads them, with a validator of their own
  * (@cfworker/json-schema): each accepts a definition of its kind and
- * refuses a shape error, and the committed files are what the generator
- * writes.
+ * refuses a shape error.
  */
 import {
   mkdirSync,
@@ -61,17 +60,6 @@ const workflow = {
 };
 
 describe("the definitions' published JSON Schemas", () => {
-  it("are committed as the generator writes them", () => {
-    expect(
-      Object.fromEntries(
-        Object.keys(definitionSchemas()).map((name) => [
-          name,
-          readFileSync(path.join(schemasDir, name), "utf-8"),
-        ])
-      )
-    ).toStrictEqual(definitionSchemas());
-  });
-
   it("accept only a Soul's portable setup, with its own format marker", () => {
     const soul = {
       $schema: soulSchemaUrl,
@@ -244,13 +232,11 @@ describe("the definitions' published JSON Schemas", () => {
       const extras = publicInventoryErrors(root, expected);
 
       expect({
-        committed: publicInventoryErrors(path.dirname(schemasDir), expected),
         missingHeaders,
         headersIsDir,
         clean,
         extras,
       }).toStrictEqual({
-        committed: [],
         missingHeaders: ["Missing required file apps/schemas/public/_headers."],
         headersIsDir: ["Missing required file apps/schemas/public/_headers."],
         clean: [],

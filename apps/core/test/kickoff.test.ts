@@ -5,6 +5,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { defaultModelOf } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { tookOf } from "../src/onboarding/took.ts";
+import { promptJsonOf } from "../src/prompt-text.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { signedInGuest } from "./guests.ts";
 import { mockIdp } from "./idp.ts";
@@ -118,6 +120,19 @@ const file = (name: string, text: string): KickoffInput => ({
   },
 });
 
+/** What its readings with `model` took so far, whatever the day. */
+const readings = async (model: string) => {
+  const took = { calls: 0, tokensIn: 0, tokensOut: 0 };
+  for (const each of await onboardingStore(env).usage()) {
+    if (each.purpose === "reading" && each.model === model) {
+      took.calls += each.calls;
+      took.tokensIn += each.tokensIn;
+      took.tokensOut += each.tokensOut;
+    }
+  }
+  return took;
+};
+
 describe("the kickoff", { timeout: 60_000 }, () => {
   // First in the file: no test has connected a provider yet.
   it("is not read while the company connected no AI provider", async () => {
@@ -133,7 +148,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
       [answer(reading)],
       async () => await staff.saveKickoff(pasted(dutch))
     );
-    const brief = await onboardingStore(env).kickoffBrief();
+    const brief = await onboardingStore(env).interviewBrief();
     const [request] = requests;
     const sent = JSON.stringify(request?.body);
     expect({
@@ -177,7 +192,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
         content: [
           {
             type: "text",
-            text: `<transcript>\n${dutch}\n</transcript>\n\nThis is the transcript of Grasp's first conversation with the company. Write down what it brought.`,
+            text: `<transcript>\n${promptJsonOf(dutch)}\n</transcript>\n\nThis is the transcript of Grasp's first conversation with the company. Write down what it brought.`,
           },
         ],
       },
@@ -194,6 +209,42 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     expect(
       requests.map(({ url }) => url.includes("api.openai.com"))
     ).toStrictEqual([true]);
+  });
+
+  it("counts its reading in the onboarding's own use, under the model that answered", async () => {
+    const before = await readings(testModel);
+    // The default model's provider refuses the key, so the next one reads.
+    await answering(
+      [{ status: 401 }, answer(reading)],
+      async () => await adminKickoff().saveKickoff(pasted(dutch)),
+      { models: [euModel, testModel] }
+    );
+    const after = await readings(testModel);
+    expect({
+      calls: after.calls - before.calls,
+      tokensIn: after.tokensIn - before.tokensIn,
+      tokensOut: after.tokensOut - before.tokensOut,
+    }).toStrictEqual({ calls: 1, tokensIn: 900, tokensOut: 300 });
+  });
+
+  it("counts a prompt's cached tokens apart from those read new, never twice", () => {
+    expect(
+      tookOf("reading", {
+        model: testModel,
+        usage: {
+          inputTokens: 1000,
+          cacheRead: 400,
+          cacheWrite: 100,
+          outputTokens: 50,
+        },
+      })
+    ).toStrictEqual({
+      purpose: "reading",
+      model: testModel,
+      tokensIn: 600,
+      tokensCached: 400,
+      tokensOut: 50,
+    });
   });
 
   it("gives both roles the organization's default, and none while it chose none", () => {
@@ -233,10 +284,10 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     const sent = JSON.stringify(requests[0]?.body);
     expect({
       file: view.transcript?.fileName,
-      timings: sent.includes("-->"),
+      timings: sent.includes("00:00:05.000"),
       speaker: sent.includes("Anna: Anna (COO)"),
       // A number said on its own line is something said, not a cue's number.
-      spoken: sent.includes(String.raw`\n12\n</transcript>`),
+      spoken: sent.includes(String.raw`\\n12\"\n</transcript>`),
       pdf: await outcome(staff.saveKickoff(file("kickoff.pdf", dutch))),
       short: await outcome(staff.saveKickoff(pasted("Hallo, dit is kort."))),
     }).toStrictEqual({
@@ -259,7 +310,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     const events = await auditedDuring(async () => {
       await staff.answerKickoff("languages", answered);
     });
-    const brief = await onboardingStore(env).kickoffBrief();
+    const brief = await onboardingStore(env).interviewBrief();
     const back = await staff.answerKickoff("languages", " ");
     expect({
       inBrief: brief.includes(answered),

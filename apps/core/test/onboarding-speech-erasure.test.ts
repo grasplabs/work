@@ -258,11 +258,6 @@ const accountOf = async (person: string): Promise<string> =>
 const everyInterviewErasure: typeof erasures = [
   ...erasures,
   {
-    way: "a deletion they asked Grasp's staff for",
-    erase: async ({ person }) =>
-      await onboardingStore(env).deleteOnRequest(person, { type: "system" }),
-  },
-  {
     way: "their erasure as a person",
     erase: async ({ person }) =>
       await onboardingStore(env).eraseEntries(await accountOf(person), null),

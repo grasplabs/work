@@ -359,6 +359,7 @@ const versionLineSchema = exportLineSchema.superRefine((line, context) => {
     text: line.text,
     access: line.access,
     ...(line.evidenceWeek === null ? {} : { evidenceWeek: line.evidenceWeek }),
+    ...(line.title === undefined ? {} : { title: line.title }),
     ...(line.thread === undefined ? {} : { thread: line.thread }),
   });
   if (
@@ -571,7 +572,7 @@ const restoreVersion = async (
   }
   const body = encoder.encode(line.text);
   const hash = await hashOf(body);
-  const chunks = line.indexed ? await prepareChunks(line.text) : [];
+  const chunks = line.indexed ? await prepareChunks(line.text, line.title) : [];
   if (isInDoubt(db, hash)) {
     throw new WorkError("failed");
   }
@@ -598,14 +599,15 @@ const restoreVersion = async (
     const readerSet = readerSetOf(db, line.access);
     const { row } = sql
       .exec<{ row: number }>(
-        `INSERT INTO source_versions (source, version, file, reader_set, added_at, evidence_week)
-        VALUES (?, ?, ?, ?, ?, ?) RETURNING row`,
+        `INSERT INTO source_versions (source, version, file, reader_set, added_at, evidence_week, title)
+        VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING row`,
         line.source,
         line.version,
         hash,
         readerSet,
         line.addedAt,
-        line.evidenceWeek
+        line.evidenceWeek,
+        line.title ?? null
       )
       .one();
     writeChunks(sql, row, readerSet, chunks);

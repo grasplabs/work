@@ -357,6 +357,16 @@ export const searchMatch = (
 };
 
 /**
+ * The records the entries of `search` that match (a bound parameter) are
+ * of, as a FROM: `hit` is the entry, with `columns` read of it.
+ */
+export const matchedRecords = (
+  search: PhysicalSearch,
+  ...columns: string[]
+): string =>
+  `(SELECT ${["rowid AS doc", ...columns].join(", ")} FROM ${search.name} WHERE ${search.name} MATCH ?) AS hit JOIN sdk_search_docs ON sdk_search_docs.doc = hit.doc JOIN sdk_records ON sdk_records.table_id = sdk_search_docs.doc_table AND sdk_records.record_id = sdk_search_docs.doc_record`;
+
+/**
  * How many entries of `search` `match` matches, counted up to one past the
  * scan bound and no further: a search past it is refused before anything
  * ranks its matches. With `rows` (a table's read rules as a condition on
@@ -373,7 +383,7 @@ export const requireSearchable = (
   const matched =
     rows === undefined
       ? `SELECT rowid FROM ${search.name} WHERE ${search.name} MATCH ?`
-      : `SELECT 1 FROM (SELECT rowid AS doc FROM ${search.name} WHERE ${search.name} MATCH ?) AS hit JOIN sdk_search_docs ON sdk_search_docs.doc = hit.doc JOIN sdk_records ON sdk_records.table_id = sdk_search_docs.doc_table AND sdk_records.record_id = sdk_search_docs.doc_record WHERE ${rows.sql}`;
+      : `SELECT 1 FROM ${matchedRecords(search)} WHERE ${rows.sql}`;
   const [row] = sql
     .exec<{ matches: number }>(
       `SELECT count(*) AS matches FROM (${matched} LIMIT ${queryMaxScannedEntries + 1})`,

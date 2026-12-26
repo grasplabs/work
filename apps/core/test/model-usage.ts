@@ -10,6 +10,7 @@ import {
   modelUsage,
   providerHealth,
 } from "../src/db/core/schema.ts";
+import { latestProvider } from "./model-provider.ts";
 
 // What the gateway recorded after each response (src/model-usage.ts), read
 // from core's D1 as the spend overview reads it. The gateway records in
@@ -115,6 +116,24 @@ export const answersRecorded = async (provider: {
     },
     { timeout: 5000, interval: 20 }
   );
+};
+
+/**
+ * The month an eval's model calls count in, whatever the clock says: a run
+ * across midnight at a month's end still reads one total.
+ */
+export const evalBudgetMonth = "2400-01";
+
+/**
+ * What an eval's model calls cost, in micros, once the gateway recorded
+ * every answer of the provider answering now (`answersRecorded`).
+ */
+export const charged = async (): Promise<number> => {
+  const provider = latestProvider();
+  if (provider !== undefined) {
+    await answersRecorded(provider);
+  }
+  return await spentMicros(evalBudgetMonth);
 };
 
 /** How each provider's requests fared last, by whose key. */

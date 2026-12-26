@@ -12,8 +12,7 @@ import {
   declaredBinding,
   declaredBindings,
   defaultBinding,
-  descriptorFromText,
-  schemaFromDescriptor,
+  readValueSchema,
   schemaHash,
   valueLimits,
 } from "@grasp-os/runtime/host";
@@ -28,6 +27,7 @@ import { fileErrors } from "@grasp-os/shared/app-files";
 import { appErrors } from "@grasp-os/shared/apps";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
+import { connectErrors } from "@grasp-os/shared/connect";
 import { deadline as timeLimit, whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { ErrorCategory } from "@grasp-os/shared/error-categories";
@@ -241,7 +241,7 @@ import type { WorkflowEventSends } from "./workflow-event-sends.ts";
 //   (`peopleAlias`, an alias no App can declare) goes through
 //   `Invocation.notifyPeople` alone, after the one gate (`admit`), which decides
 //   whom it reaches and holds the App's limits (app-notifications.ts); a
-//   call with none (a run's) is refused. A mutation's is
+//   call with none is refused. A mutation's is
 //   staged as an intent of its commit, in the commit's bound with its
 //   starts; an action's is keyed by its place among its sends, so a call
 //   made again under the same key tells nobody twice.
@@ -336,13 +336,8 @@ export interface Invocation {
   readonly observeCommit?: (generations: Record<string, number>) => void;
   /**
    * How core starts the workflows the App binds, for this call; none
-   * started without it. A workflow run's call (app-functions.ts,
-   * `runInvocationFor`) has none, so App code in a run's step starts nothing, now or after its
-   * commit (`permission.unavailable`): a start there would open a lineage of
-   * its own, past its run's nesting, descendant, active-time and host-call
-   * limits (GRA-669). Letting a run start one needs its root and depth
-   * carried to the start, `admitInLineage` as it is admitted, and its attempts
-   * counted on that root (quotas.ts).
+   * started without it. A workflow run's call of a mutation starts them
+   * too, on the App's own grants (workflows/app-calls.ts).
    */
   readonly workflows?: WorkflowStarts;
   /**
@@ -354,7 +349,7 @@ export interface Invocation {
   /**
    * How core tells people for this call (`ctx.notifyPeople`, of an action
    * or a mutation, app-notifications.ts); none
-   * told without it: a workflow run's call has none.
+   * told without it.
    */
   readonly notifyPeople?: PeopleNotifications;
   /**
@@ -502,7 +497,7 @@ const refusalKey = (version: number, refusal: UseRefusal): string =>
     refusal.errorCode,
   ]);
 
-/** What a refusal of a use carries for its evidence (`refusedUseOf`). */
+/** What a refusal of a use carries for its evidence (`refusedUses`). */
 type RefusedUse = Pick<UseRefusal, "use" | "reason">;
 
 /**
@@ -725,8 +720,7 @@ const compiledApps = new WeakMap<AppManifest, Compiled>();
 
 const schemaOfDescriptor = (
   descriptor: unknown
-): ValueSchema<unknown, unknown> =>
-  schemaFromDescriptor(JSON.stringify(descriptor));
+): ValueSchema<unknown, unknown> => readValueSchema(descriptor);
 
 /** The strict object of `fields`, as a descriptor. */
 const objectOf = (fields: Readonly<Record<string, unknown>>) => ({
@@ -1678,6 +1672,10 @@ const stagingFor = (
   };
   let refused: Error | undefined;
   const stage = async (request: unknown): Promise<unknown> => {
+    // One refused already fails the mutation: no more is validated or staged.
+    if (refused !== undefined) {
+      throw refused;
+    }
     const write = functionErrors.parse(
       "contract.invalid_write",
       writeRequestSchema,
@@ -1864,7 +1862,7 @@ const allowsBrain = (
 /**
  * Whether `args` is an AI request: the request, and the descriptor of the
  * value its answer must be, when it asks for one, which must read as one
- * (`descriptorFromText`, its bounds included).
+ * (`readValueSchema`, its bounds included).
  */
 const isAiRequest = (args: readonly Json[]): boolean => {
   const [request, output] = args;
@@ -1879,7 +1877,7 @@ const isAiRequest = (args: readonly Json[]): boolean => {
     return true;
   }
   try {
-    descriptorFromText(JSON.stringify(output));
+    readValueSchema(output);
     return true;
   } catch {
     throw functionErrors.create("contract.invalid_args");
@@ -2139,6 +2137,17 @@ const requireNotCancelled = (run: Run): void => {
 };
 
 /**
+ * Refuses, once `run`'s call is cancelled or past its deadline, what an
+ * action is about to send: asked again after the gate, which takes a while.
+ */
+const requireGoing = (run: Run): void => {
+  requireNotCancelled(run);
+  if (Date.now() >= run.invocation.deadline) {
+    throw hostError(functionErrors.create("function.deadline_exceeded"));
+  }
+};
+
+/**
  * Why `invocation` refuses what core bound nothing for: a permission
  * someone has to give (`permission.unavailable`), or, in an App's preview
  * of its draft, the preview's own limit (`limit`), which no setting lifts:
@@ -2169,7 +2178,9 @@ const resourceCall = async (
   run: Run,
   fn: FunctionManifest,
   request: { alias: unknown; method: unknown; args: unknown },
-  key: readonly string[]
+  key: readonly string[],
+  /** Runs the request itself as an effect under way (`runAction`). */
+  sending: <Answer>(work: () => Promise<Answer>) => Promise<Answer>
 ): Promise<Json> => {
   const { alias, method } = request;
   // Only an action reaches outside the App (its channel alone routes here,
@@ -2233,18 +2244,18 @@ const resourceCall = async (
   ) {
     throw unboundRefusal(run.invocation, "app.preview_no_sample");
   }
-  // Cancelled meanwhile: nothing is sent.
-  requireNotCancelled(run);
-  let answered: unknown;
-  try {
-    answered = await bound.call(method, args, {
-      requestId: run.invocation.requestId,
-      deadline: run.invocation.deadline,
-      idempotencyKey: key.join(":"),
-    });
-  } catch (error) {
-    throw providerFailure(error, run.invocation.requestId);
-  }
+  requireGoing(run);
+  const answered = await sending(async () => {
+    try {
+      return await bound.call(method, args, {
+        requestId: run.invocation.requestId,
+        deadline: run.invocation.deadline,
+        idempotencyKey: key.join(":"),
+      });
+    } catch (error) {
+      throw providerFailure(error, run.invocation.requestId);
+    }
+  });
   const result = jsonOf(answered);
   if (result === undefined || bytesOf(result) > resourceResultMaxBytes) {
     throw functionErrors.create("contract.invalid_permission_result");
@@ -2324,7 +2335,8 @@ const workflowStart = (
 /**
  * What a start's refusal becomes for App code, from an allow-list: the
  * workflow or its binding unavailable to the App, however (no binding,
- * no grant, a person who can't use the App now, a version gone) as
+ * no grant, a person who can't use the App now, a version gone, an app of
+ * its own that can't be reached) as
  * `permission.unavailable`, never saying which; input the bound version
  * doesn't take, or a file in it the start can't hand its run, as
  * `permission.invalid_args`; the person's live runs at
@@ -2360,7 +2372,10 @@ const startFailure = (error: unknown, requestId: string): Error => {
   ) {
     return hostError(functionErrors.create("permission.invalid_args"));
   }
-  if (code !== undefined) {
+  if (
+    code !== undefined ||
+    connectErrors.codeOf(error) === "connect.server_unavailable"
+  ) {
     return hostError(functionErrors.create("permission.unavailable"));
   }
   log.error("function.workflow_start_failed", {
@@ -2391,19 +2406,15 @@ const startCall = async (
   if (starts === undefined) {
     throw unboundRefusal(run.invocation);
   }
-  // Cancelled, or past its deadline, as the gate was read: nothing is
-  // started, and the start asks again just before it is admitted.
-  const requireGoing = (): void => {
-    requireNotCancelled(run);
-    if (Date.now() >= run.invocation.deadline) {
-      throw hostError(functionErrors.create("function.deadline_exceeded"));
-    }
-  };
-  requireGoing();
+  requireGoing(run);
   let handle: RunHandle;
   try {
     handle = await sending(
-      async () => await starts.start(alias, input, key.join(":"), requireGoing)
+      async () =>
+        // Asked again just before it is admitted.
+        await starts.start(alias, input, key.join(":"), () => {
+          requireGoing(run);
+        })
     );
   } catch (error) {
     throw startFailure(error, run.invocation.requestId);
@@ -2453,10 +2464,7 @@ const notifyPeopleCall = async (
   if (people === undefined) {
     throw unboundRefusal(run.invocation);
   }
-  requireNotCancelled(run);
-  if (Date.now() >= run.invocation.deadline) {
-    throw hostError(functionErrors.create("function.deadline_exceeded"));
-  }
+  requireGoing(run);
   const receipt = await sending(
     async () => await people.send(to, notification, key.join(":"))
   );
@@ -2814,8 +2822,8 @@ const trackedCalls = (
  * the sandbox limits CPU, not time, so a handler awaiting a long timer
  * would otherwise hold its call and channel open. Nested calls share their
  * caller's invocation, so they run to the same deadline. It stops waiting,
- * not the isolate: a busy loop runs on until the runtime's CPU limit ends
- * it, which plain workerd (on-prem) doesn't enforce (sandbox.ts, GRA-449).
+ * not the isolate: a busy loop runs on until the CPU limit ends it
+ * (sandbox.ts).
  */
 const untilDeadline = async <Answer>(
   work: Promise<Answer>,
@@ -4053,14 +4061,12 @@ const runAction = async (
       }
       requests += 1;
       const resourceKey = await derived("resource", requests);
-      return await effect(
-        async () =>
-          await resourceCall(
-            run,
-            fn,
-            { alias, method, args: callArgs },
-            resourceKey
-          )
+      return await resourceCall(
+        run,
+        fn,
+        { alias, method, args: callArgs },
+        resourceKey,
+        effect
       );
     },
     effectsInFlight: () => inFlight > 0,

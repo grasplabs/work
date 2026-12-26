@@ -3,7 +3,6 @@ import { v } from "@grasp-os/runtime/app";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { teamIdSchema } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { runFileContentPath } from "@grasp-os/shared/run-files";
 import type {
   WorkflowCandidateRun,
@@ -17,7 +16,6 @@ import { z } from "zod";
 
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
@@ -37,8 +35,6 @@ import {
   waitingDecisions,
 } from "../src/decisions/decisions.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { workflowFiles } from "../src/workflow-own.ts";
@@ -65,7 +61,8 @@ import { noProducers } from "./no-producers.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { outcome, routed, unique } from "./sign-in.ts";
-import { mailContract, servingMail } from "./workflow-calls.ts";
+import { newTeam } from "./teams.ts";
+import { granted, mailContract, servingMail } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // The Brain's entities for code (GRA-1837; the threat model is on the
@@ -90,29 +87,6 @@ const setUpTime = { timeout: 120_000 };
 
 type Member = Awaited<ReturnType<typeof person>>;
 
-const rolesOf = (by: Identity) => ({
-  app: async (named: string, role: "user" | "builder") =>
-    await appFor(env, by, named, role),
-  resource: async (
-    ref: Parameters<typeof requireResourceRole>[2],
-    needed: Parameters<typeof requireResourceRole>[3]
-  ) => {
-    await requireResourceRole(env, by, ref, needed);
-  },
-});
-
-/** A permission `by` asks for and `admin` grants, for App `version` if any. */
-const granted = async (
-  by: Identity,
-  admin: Identity,
-  request: PermissionRequest,
-  version: number | null = null
-): Promise<string> => {
-  const asked = await requestPermission(env, by, request, rolesOf(by));
-  await grantPermission(env, admin, asked.id, { version });
-  return asked.id;
-};
-
 /** A grant to read the Brain for `subject`, naming `teams` if any. */
 const brainGrant = (
   subject: PermissionRequest["subject"],
@@ -132,22 +106,6 @@ const brainGrant = (
 
 /** The shared store, as core reaches it. */
 const store = () => brainOf(inJurisdiction(env, env.BRAIN_STORE));
-
-/** A team of `members`, as core keeps one: its ID. */
-const teamOf = async (...members: Member[]): Promise<string> => {
-  const team = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO teams (id, name, organization_id, created_at) VALUES (?, 'Accounts', 'organization', ?)"
-    ).bind(team, Date.now()),
-    ...members.map((member) =>
-      env.DB.prepare(
-        "INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (?, ?, ?, ?)"
-      ).bind(crypto.randomUUID(), team, member.userId, Date.now())
-    ),
-  ]);
-  return team;
-};
 
 /** A source everyone in the company may read, saying `text`. */
 const sourceForEveryone = async (text: string): Promise<SourceRef> => {
@@ -421,7 +379,7 @@ describe("entities, as an App reads them", setUpTime, () => {
     const admin = await person("admin");
     const signedIn = await person("builder");
     // In a team of hers, as a request of hers signed in now names it.
-    const team = await teamOf(signedIn);
+    const team = await newTeam(signedIn.userId);
     const ada = { ...signedIn, teams: await teamsOf(env, signedIn.userId) };
     const app = await appOf(ada, admin, [team]);
     const name = `Teamco ${unique()}`;
@@ -805,7 +763,7 @@ describe("entities, as a workflow reads them", setUpTime, () => {
   it("keeps a card's own name with the run apart from its memories, and withholds a run whose related entity's naming source is narrowed to a team", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
-    const team = await teamOf(ada);
+    const team = await newTeam(ada.userId);
     const workflow = await entitiesWorkflow(ada, admin);
     // A project named only by a source that is later narrowed to a team,
     // which a customer's relation, from another source, points to.
@@ -909,7 +867,7 @@ describe("entities, as a workflow reads them", setUpTime, () => {
   it("keeps what made a found entity match with the run: a name another source gave, erased or narrowed to a team, withholds the run", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
-    const team = await teamOf(ada);
+    const team = await newTeam(ada.userId);
     const workflow = await entitiesWorkflow(ada, admin);
     // A customer named first by one source, and by a second name from
     // another: a find for the second name hands on the first.
@@ -1026,7 +984,7 @@ describe("entities, as a workflow reads them", setUpTime, () => {
   it("keeps what makes a memory confirmed: a rival it was confirmed over, no longer current and so on no page, narrowed to a team withholds the run", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
-    const team = await teamOf(ada);
+    const team = await newTeam(ada.userId);
     const workflow = await entitiesWorkflow(ada, admin);
     const name = `Confirmed ${unique()}`;
     const active = await sourceForEveryone(`${name} is active.`);

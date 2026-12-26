@@ -23,15 +23,14 @@ export interface Making {
   listen: (on: boolean) => void;
   think: (on: boolean) => void;
   say: (on: boolean) => void;
-  /** The words in this box go up into the light. */
-  take: (
-    box: { x: number; y: number; w: number; h: number },
-    text: string
-  ) => Promise<boolean>;
+  /** An answer was given: it grows by it. */
+  hears: () => void;
   grow: (answers: number, how: { design: Worn }) => Promise<boolean>;
   /** It hears its name, and opens its eyes. */
   name: (name: string) => Promise<boolean>;
   born: (how: { design: Worn; theme: "dark" | "light" }) => Promise<boolean>;
+  /** The end: Stephen is gone, and of whoever was born only the head is left, where it was. */
+  home: () => Promise<boolean>;
   stop: () => void;
 }
 

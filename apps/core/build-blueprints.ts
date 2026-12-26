@@ -113,16 +113,16 @@ export const digestModuleOf = (out: string): string =>
   out.replace(/\.js$/u, "-digest.js");
 
 /** Most permissions one built-in declares: each is one install statement. */
-export const declaredMaxPermissions = 16;
+const declaredMaxPermissions = 16;
 
 /**
  * Most workflows one built-in ships: each is a workflow its creator
  * creates and publishes as the copy is made, under their own quota.
  */
-export const declaredMaxWorkflows = 4;
+const declaredMaxWorkflows = 4;
 
 /** Most catalog contracts one built-in ships. */
-export const declaredMaxContracts = 8;
+const declaredMaxContracts = 8;
 
 /** A workflow as `blueprint.json` names it: its definition by its path. */
 const declaredWorkflowSchema = blueprintWorkflowSchema.extend({
