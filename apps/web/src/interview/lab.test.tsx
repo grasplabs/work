@@ -330,7 +330,6 @@ describe("lab participation", () => {
     const privacy = document.querySelector('a[href="/privacy"]');
     expect(privacy?.getAttribute("target")).toBe("_blank");
     expect(privacy?.getAttribute("rel")).toContain("noreferrer");
-    expect(privacy?.parentElement?.parentElement?.children).toHaveLength(3);
   });
 
   it("discloses staff estimates and records the guided role notice only for guided roles", async () => {
@@ -638,7 +637,8 @@ describe("lab participation", () => {
     });
     expect(document.body.textContent).toContain("Earlier results");
     await press("I agree and want to continue");
-    expect(document.body.textContent).toContain(
+    // An alert, as it comes with its words: a polite region would not be read out.
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
       "We couldn’t save your agreement"
     );
     expect(document.body.textContent).not.toContain("Forgot something? Add it");

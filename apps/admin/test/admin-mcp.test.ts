@@ -1,5 +1,3 @@
-import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
-import { ADMIN_TOOLS } from "@grasp-os/shared/admin/admin-tools";
 import { env, exports } from "cloudflare:workers";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -10,7 +8,7 @@ import { clients } from "../../deployer/src/db/schema.ts";
 import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
 import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
-import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
+import { readySnapshot, toldSnapshot } from "../../deployer/test/snapshots.ts";
 import { appKey, askedApps } from "../src/admin/integrations-asked.ts";
 import { adminMcp } from "../src/admin/mcp.ts";
 import { organizationsOf } from "../src/admin/views.ts";
@@ -57,20 +55,6 @@ const liveClient = async () => {
     signIn: null,
   });
   return { clientId, name: `Acme ${clientId}`, core };
-};
-
-/**
- * A company of which 85% is known, past the 80% it opens at, with
- * nothing signed yet: three things need Grasp (the go and both
- * agreements), as the overview page shows it.
- */
-const readySnapshot = (name: string): AdminSnapshot => {
-  const empty = emptyAdminSnapshot(name);
-  return {
-    ...empty,
-    kickoff: { at: empty.now, known: 0.5 },
-    gate: { ...empty.gate, known: 85, ready: true },
-  };
 };
 
 /** A JSON-RPC request of the MCP, as a client sends it. */
@@ -300,7 +284,15 @@ describe("the admin's MCP", () => {
         instructions: "string",
       },
       status: 200,
-      tools: ADMIN_TOOLS.map(({ name }) => name),
+      tools: [
+        "list_organizations",
+        "get_organization",
+        "brief",
+        "what_needs_grasp",
+        "compare_organizations",
+        "daily_digest",
+        "apps_asked",
+      ],
       readOnly: true,
       readers: [],
       audited: [],
@@ -496,7 +488,11 @@ describe("the admin's MCP", () => {
 
   it("names no person and gives a company's names only as data", async () => {
     const acme = await liveClient();
-    acme.core.admin = readySnapshot("Acme");
+    acme.core.admin = toldSnapshot("Acme", {
+      days: 14,
+      daysIn: 3,
+      leadTalked: true,
+    });
     const { answer } = await asStaff(
       rpc("tools/call", {
         name: "get_organization",
@@ -511,10 +507,15 @@ describe("the admin's MCP", () => {
       .parse(answer.result?.structuredContent?.names);
     expect({
       nameInText: text.includes("Acme"),
+      // Its team's lead and a member, whom its core names.
+      people: ["Lisa", "Tom"].filter((person) =>
+        JSON.stringify(answer.result).includes(person)
+      ),
       idInText: text.includes(acme.clientId),
       names: names.organizations,
     }).toStrictEqual({
       nameInText: false,
+      people: [],
       idInText: true,
       names: [{ id: acme.clientId, name: "Acme" }],
     });

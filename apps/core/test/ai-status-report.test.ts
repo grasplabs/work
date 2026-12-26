@@ -109,9 +109,9 @@ const heard = async (month: string, seconds: number): Promise<void> => {
     model: "mistral/voxtral-mini-transcribe-realtime-3",
     seconds,
     openMs: 60_000,
-    purpose: "onboarding.transcription",
-    trigger: { type: "system" },
-    work: { onboarding: true },
+    purpose: "chat.dictation",
+    trigger: newPerson(),
+    work: { platform: "dictation" },
   });
   await listening.heard(seconds, "answered");
 };
@@ -168,7 +168,7 @@ const organizationOf = async () => {
   const { providers } = aiStatusReportSchema.parse(
     JSON.parse(await reportText())
   );
-  return providers.filter(({ kind }) => kind === "organization");
+  return providers;
 };
 
 describe("the organization's AI, for the admin", () => {
@@ -183,6 +183,9 @@ describe("the organization's AI, for the admin", () => {
         keyChanger
       );
     }
+    // A call on Grasp's own key says nothing of the organization's AI. In a
+    // month the report doesn't show, so it isn't among what the others sum.
+    await said(monthBack(2));
     const none = await organizationOf();
 
     const key = `test-status-key-${crypto.randomUUID()}`;

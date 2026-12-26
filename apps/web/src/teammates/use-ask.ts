@@ -1,7 +1,7 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { useRef, useState } from "react";
 
 import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 
 /** One thing at a time asked of core about a draft, and why it was refused. */
@@ -21,7 +21,7 @@ export const useAsk = () => {
     under.current = true;
     setProblem(undefined);
     const answer = await run(work, (reason, error) => {
-      setProblem(here[codeOf(error) ?? ""] ?? reason);
+      setProblem(here[errorCodeOf(error) ?? ""] ?? reason);
     });
     under.current = false;
     return answer;

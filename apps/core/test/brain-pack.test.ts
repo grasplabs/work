@@ -10,10 +10,8 @@ import {
 } from "@grasp-os/brain/contract";
 import type { Access, Brain, NewMemory, Pack } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
-import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { organizationId } from "../src/auth/auth.ts";
 import {
   addSource,
   readSourceVersionAs,
@@ -25,10 +23,10 @@ import type {
   SourceReaders,
   SourceRef,
 } from "../src/brain/index.ts";
-import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInWithRole } from "./sign-in.ts";
+import { newTeam } from "./teams.ts";
 
 // The cited pack (GRA-1728), through core's `recallAs` into the Brain's
 // store. From the threat list on the issue: an exact ID or quoted phrase
@@ -62,27 +60,6 @@ const newSource = (): SourceRef => ({
 const person = async (): Promise<string> => {
   const { userId } = await signedInWithRole(idp, "user");
   return userId;
-};
-
-const teamOf = async (...members: string[]): Promise<string> => {
-  const teamId = crypto.randomUUID();
-  const db = drizzle(env.DB);
-  await db.insert(teams).values({
-    id: teamId,
-    name: `Team ${teamId}`,
-    organizationId,
-    createdAt: new Date(),
-  });
-  for (const userId of members) {
-    // oxlint-disable-next-line no-await-in-loop -- one member at a time
-    await db.insert(teamMembers).values({
-      id: crypto.randomUUID(),
-      teamId,
-      userId,
-      createdAt: new Date(),
-    });
-  }
-  return teamId;
 };
 
 const owner = (personId: string): SourceReaders => ({
@@ -385,7 +362,7 @@ describe("the cited pack", () => {
 
   it("finds a date from what the reader may read alone: as in a store where the hidden source doesn't exist", async () => {
     const [reader, holder] = await Promise.all([person(), person()]);
-    const holders = await teamOf(holder);
+    const holders = await newTeam(holder);
     const topic = word();
     await add(`${topic} is ours.`, owner(reader));
     // The hidden day is mentioned only in sources the reader may not
@@ -561,10 +538,10 @@ describe("the cited pack", () => {
 
   it("cites only versions the reader may read, current or as of a moment, each holding the item's text", async () => {
     const [reader, other] = await Promise.all([person(), person()]);
-    const together = await teamOf(reader, other);
+    const together = await newTeam(reader, other);
     // A team of the other alone: a source keeps its kind of readers, so
     // narrowing and widening stay among teams, in the shared store.
-    const theirs = await teamOf(other);
+    const theirs = await newTeam(other);
     const topic = word();
     // Rewritten: as of before the rewrite, the first text, cited as v1.
     const rewritten = await addAt(1, `${topic} first draft`, team(together));
@@ -748,7 +725,7 @@ const tokensOf = (pack: Pack): number =>
 describe("contested facts in a pack across stores", () => {
   it("packs every side of each store's contested fact or none, at every budget", async () => {
     const reader = await person();
-    const teamId = await teamOf(reader);
+    const teamId = await newTeam(reader);
     const name = `${word()} ${word()}`;
     const stores = inJurisdiction(env, env.BRAIN_STORE);
     await contested(

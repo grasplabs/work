@@ -34,16 +34,15 @@ import { invocationFor } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { callMaxNested } from "../src/call-limits.ts";
+import {
+  callMaxDepth,
+  callMaxNested,
+  callMaxResourceRequests,
+} from "../src/call-limits.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { appMembers } from "../src/db/core/schema.ts";
-import {
-  callMaxDepth,
-  callMaxResourceRequests,
-  hostFunctionCall,
-  useEvidenceWaitMs,
-} from "../src/function-host.ts";
+import { hostFunctionCall, useEvidenceWaitMs } from "../src/function-host.ts";
 import type {
   BoundResource,
   ProgressSink,
@@ -1017,6 +1016,45 @@ describe("composing the App's functions", () => {
   });
 });
 
+describe("a mutation's refused write", () => {
+  it("ends its staging: whatever its code writes after is refused as that one", async () => {
+    const fixture = await notes();
+    const attempts: unknown[] = [];
+    const result = await call(
+      fixture,
+      "mutation",
+      "notes.create",
+      { title: "x" },
+      {
+        run: misusing("notes.create", async (channel) => {
+          const insert = async (table: string) =>
+            await channel.write({
+              kind: "insert",
+              table,
+              fields: { title: "x" },
+            });
+          const id = await insert("notes");
+          for (const table of ["missing", "notes", "notes"]) {
+            try {
+              // oxlint-disable-next-line no-await-in-loop -- one after another
+              await insert(table);
+              attempts.push("staged");
+            } catch (error) {
+              attempts.push(error instanceof Error ? error.message : error);
+            }
+          }
+          return id;
+        }),
+      }
+    );
+    const unknownTable = "This store has no such table.";
+    expect({ code: codeOf(result), attempts }).toStrictEqual({
+      code: "data.unknown_table",
+      attempts: [unknownTable, unknownTable, unknownTable],
+    });
+  });
+});
+
 describe("an action's channel", () => {
   it("has no database, and calls only what the App registers and declares, as the kind it is", async () => {
     const fixture = await notes();
@@ -1410,6 +1448,28 @@ const cancellable = () => {
 };
 
 describe("what an action's invocation keeps", () => {
+  it("counts no effect for a request refused before it was sent", async () => {
+    const fixture = await notes();
+    let effects = 0;
+    const result = await call(
+      fixture,
+      "action",
+      "actions.sendMail",
+      { to: "ada@acme.test" },
+      {
+        // Core bound nothing for it.
+        resources: bindingsOf({}),
+        onEffect: () => {
+          effects += 1;
+        },
+      }
+    );
+    expect({ code: codeOf(result), effects }).toStrictEqual({
+      code: "permission.unavailable",
+      effects: 0,
+    });
+  });
+
   /** Mail refused for a busy model budget, before anything was sent. */
   const busy = bindingsOf({
     mail: bound("connectors", "microsoft-365.users@1", async () => {
@@ -1671,7 +1731,37 @@ describe("cancelling a streaming action", () => {
       { progress: sink, cancelled: signal, resources }
     );
     expect({ code: codeOf(result), sent }).toStrictEqual({
-      code: "function.outcome_unknown",
+      code: "function.cancelled",
+      sent: 0,
+    });
+  });
+
+  it("sends nothing, and says so, when its time ends before a resource request goes out", async () => {
+    const fixture = await notes();
+    let sent = 0;
+    const mailBound = bound("connectors", "microsoft-365.users@1", async () => {
+      sent += 1;
+      return await Promise.resolve({});
+    });
+    const within = 3000;
+    // Resolving the binding takes until the call's time is over.
+    let resolved: Promise<unknown> | undefined;
+    const resources: ResourceBindings = async (declaration, byDefault) => {
+      resolved = scheduler.wait(within);
+      await resolved;
+      return await bindingsOf({ mail: mailBound })(declaration, byDefault);
+    };
+    const result = await call(
+      fixture,
+      "action",
+      "actions.sendMail",
+      { to: "ada@acme.test" },
+      { resources, within }
+    );
+    await resolved;
+    await scheduler.wait(50);
+    expect({ code: codeOf(result), sent }).toStrictEqual({
+      code: "function.deadline_exceeded",
       sent: 0,
     });
   });

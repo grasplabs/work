@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { Card as DraftCard, Mailbox } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Input } from "@grasp-os/ui/components/input";
@@ -12,7 +13,7 @@ import { useRef, useState } from "react";
 
 import { copyTextLater } from "../copy.ts";
 import type { Session } from "../core.ts";
-import { codeOf, codeText } from "../error-words.ts";
+import { codeText } from "../error-words.ts";
 import { formatDay, formatList, formatPrice } from "../format.ts";
 import { layout, surface } from "../home/home-mail-styles.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
@@ -456,7 +457,7 @@ const useChecking = ({
     try {
       return await work();
     } catch (error) {
-      if (codeOf(error) !== "teammate.copied_by_other") {
+      if (errorCodeOf(error) !== "teammate.copied_by_other") {
         throw error;
       }
       const now = await session.teammates.draft({

@@ -41,7 +41,11 @@ import type { FieldTypes, Fragment } from "./store-expressions.ts";
 import { defaultIndexName } from "./store-indexes.ts";
 import type { PhysicalIndex } from "./store-indexes.ts";
 import { ruleSql } from "./store-rules.ts";
-import { requireSearchable, searchMatch } from "./store-search.ts";
+import {
+  matchedRecords,
+  requireSearchable,
+  searchMatch,
+} from "./store-search.ts";
 import type { PhysicalSearch } from "./store-search.ts";
 
 // How a business store answers a read (store-host.ts): a record by ID, or
@@ -118,12 +122,6 @@ import type { PhysicalSearch } from "./store-search.ts";
 //   scope for each invocation from its own records, never from what App
 //   code sends. That is a hard requirement on the function boundary
 //   (GRA-244).
-// - An older schema's access is the access a read under its hash gets: a
-//   table tightened from `appMembers` to `owner` in a newer schema is
-//   still read by members under the older hash. So the hash must be the
-//   consumer's own pinned manifest's (GRA-244), and a hash a newer
-//   access mode superseded must be retired once no consumer is pinned to
-//   it (GRA-1480); this store keeps every hash it was handed until then.
 
 /** A store's record of one schema: what reads pinned to it are checked by. */
 export interface PinnedSchema {
@@ -1519,22 +1517,25 @@ const requireRecordTerminal = (query: QueryRequest): void => {
   }
 };
 
-/** Two strings in code point order, as their UTF-8 bytes compare. */
-const compareCodePoints = (left: string, right: string): number => {
-  const leftPoints = left[Symbol.iterator]();
-  const rightPoints = right[Symbol.iterator]();
-  let one = leftPoints.next();
-  let other = rightPoints.next();
-  while (one.done !== true && other.done !== true) {
+/**
+ * Two strings in Unicode code point order, as SQLite orders text (by its
+ * UTF-8 bytes): not by UTF-16 code units, which put a character past
+ * U+FFFF (a surrogate pair) before U+E000 to U+FFFF.
+ */
+const byCodePoint = (left: string, right: string): number => {
+  const others = right[Symbol.iterator]();
+  for (const character of left) {
+    const other = others.next();
+    if (other.done === true) {
+      return 1;
+    }
     const difference =
-      (one.value.codePointAt(0) ?? 0) - (other.value.codePointAt(0) ?? 0);
+      (character.codePointAt(0) ?? 0) - (other.value.codePointAt(0) ?? 0);
     if (difference !== 0) {
       return difference;
     }
-    one = leftPoints.next();
-    other = rightPoints.next();
   }
-  return Number(one.done !== true) - Number(other.done !== true);
+  return others.next().done === true ? 0 : -1;
 };
 
 // Searches: a table's search index (store-search.ts), read in order of
@@ -1583,7 +1584,7 @@ const searchPast = (
   const score = typeof row.score === "number" ? row.score : Number.NaN;
   return (
     score > seek.score ||
-    (score === seek.score && compareCodePoints(row.record_id, seek.id) > 0)
+    (score === seek.score && byCodePoint(row.record_id, seek.id) > 0)
   );
 };
 
@@ -1608,7 +1609,7 @@ const searchSeekOf = (
   const scoped = scopeClause(table, scope);
   const [row] = sql
     .exec(
-      `SELECT hit.score AS score FROM (SELECT rowid AS doc, bm25(${search.name}) AS score FROM ${search.name} WHERE ${search.name} MATCH ?) AS hit JOIN sdk_search_docs ON sdk_search_docs.doc = hit.doc JOIN sdk_records ON sdk_records.table_id = sdk_search_docs.doc_table AND sdk_records.record_id = sdk_search_docs.doc_record WHERE sdk_records.table_id = ? AND record_id = ?${scoped.sql}`,
+      `SELECT hit.score AS score FROM ${matchedRecords(search, `bm25(${search.name}) AS score`)} WHERE sdk_records.table_id = ? AND record_id = ?${scoped.sql}`,
       match,
       table.tableId,
       anchor.id,
@@ -1660,7 +1661,7 @@ const searchPlan = (
   ];
   return {
     table,
-    statement: `SELECT ${columns.join(", ")} FROM (SELECT rowid AS doc, bm25(${search.name}) AS score FROM ${search.name} WHERE ${search.name} MATCH ?) AS hit JOIN sdk_search_docs ON sdk_search_docs.doc = hit.doc JOIN sdk_records ON sdk_records.table_id = sdk_search_docs.doc_table AND sdk_records.record_id = sdk_search_docs.doc_record WHERE ${where.join(" AND ")} ORDER BY hit.score, record_id LIMIT ${queryMaxScannedEntries + 1}`,
+    statement: `SELECT ${columns.join(", ")} FROM ${matchedRecords(search, `bm25(${search.name}) AS score`)} WHERE ${where.join(" AND ")} ORDER BY hit.score, record_id LIMIT ${queryMaxScannedEntries + 1}`,
     params: [
       ...(filter?.params ?? []),
       match,
@@ -1695,7 +1696,8 @@ const searchMatches = (
   const match = searchMatch(search, terms, scope.principal, table.ownerScoped);
   // Counted among the rows the caller may read, when rules or the owner
   // choose them: a count of every match would tell how often a word
-  // stands in rows they can't see.
+  // stands in rows they can't see. The owner too, by the record itself,
+  // whatever the index narrows to.
   const scoped = scopeTerms(table, scope);
   requireSearchable(
     sql.on(table.name),
@@ -1794,27 +1796,6 @@ const keyRank = (part: string | null): number => {
     return 2;
   }
   return part.startsWith('"') ? 4 : 3;
-};
-
-/**
- * Two strings in Unicode code point order, as SQLite orders text (by its
- * UTF-8 bytes): not by UTF-16 code units, which put a character past
- * U+FFFF (a surrogate pair) before U+E000 to U+FFFF.
- */
-const byCodePoint = (left: string, right: string): number => {
-  const others = right[Symbol.iterator]();
-  for (const character of left) {
-    const other = others.next();
-    if (other.done === true) {
-      return 1;
-    }
-    const difference =
-      (character.codePointAt(0) ?? 0) - (other.value.codePointAt(0) ?? 0);
-    if (difference !== 0) {
-      return difference;
-    }
-  }
-  return others.next().done === true ? 0 : -1;
 };
 
 /** Two keys' JSON texts, in order. */
@@ -2025,7 +2006,7 @@ const compareAnchorValues = (left: AnchorValue, right: AnchorValue): number => {
     return first - second;
   }
   if (typeof first === "string" && typeof second === "string") {
-    return compareCodePoints(first, second);
+    return byCodePoint(first, second);
   }
   return 0;
 };
@@ -2082,7 +2063,7 @@ const isPast = (
     }
   }
   if (order === 0) {
-    order = compareCodePoints(key.id, end.id);
+    order = byCodePoint(key.id, end.id);
   }
   return direction === "asc" ? order > 0 : order < 0;
 };
@@ -2374,7 +2355,7 @@ const runSearch = (
       return count;
     }
     case "paginate": {
-      // Pages carry cursors, which the host signs (`StoreHost.read`).
+      // Pages carry cursors, which the host makes (`StoreHost.read`).
       throw new Error("A page is read with `readPage`");
     }
     case "unique":
@@ -2498,7 +2479,7 @@ export const runQuery = (
       );
     }
     case "paginate": {
-      // Pages carry cursors, which the host signs (`StoreHost.read`).
+      // Pages carry cursors, which the host makes (`StoreHost.read`).
       throw new Error("A page is read with `readPage`");
     }
     default: {

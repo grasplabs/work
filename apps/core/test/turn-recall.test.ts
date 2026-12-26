@@ -94,6 +94,7 @@ import { answering, withListing, withEnv } from "./chat-env-faults.ts";
 import type { Call } from "./chat-env-faults.ts";
 import { heldCallsOf } from "./chat-follow.ts";
 import { heldMail, sendMailCode } from "./chat-scenarios.ts";
+import { consoleLines } from "./console-lines.ts";
 import { conversationSearch } from "./conversation-search.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
@@ -2226,30 +2227,20 @@ describe("the recall before a chat's question", setUpTime, () => {
     );
     chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
-    const logged = [
-      vi.spyOn(console, "log"),
-      vi.spyOn(console, "warn"),
-      vi.spyOn(console, "error"),
-    ];
-    try {
-      chat.provider.analysisReplies.push({
-        status: 500,
-        errorType: "api_error",
-      });
-      await chat.ask(`What about ${secret} closes?`);
-      chat.provider.analysisReplies.push(analysed(`${secret}\u0000`));
-      await chat.ask(`And ${secret} again?`);
-      const lines = JSON.stringify(logged.map((spy) => spy.mock.calls));
-      expect({
-        secret: lines.includes(secret),
-        failed: lines.includes("chat.recall_analysis_failed"),
-        unusable: lines.includes("chat.recall_analysis_unusable"),
-      }).toStrictEqual({ secret: false, failed: true, unusable: true });
-    } finally {
-      for (const spy of logged) {
-        spy.mockRestore();
-      }
-    }
+    const written = consoleLines();
+    chat.provider.analysisReplies.push({
+      status: 500,
+      errorType: "api_error",
+    });
+    await chat.ask(`What about ${secret} closes?`);
+    chat.provider.analysisReplies.push(analysed(`${secret}\u0000`));
+    await chat.ask(`And ${secret} again?`);
+    const lines = JSON.stringify(written);
+    expect({
+      secret: lines.includes(secret),
+      failed: lines.includes("chat.recall_analysis_failed"),
+      unusable: lines.includes("chat.recall_analysis_unusable"),
+    }).toStrictEqual({ secret: false, failed: true, unusable: true });
   });
 });
 

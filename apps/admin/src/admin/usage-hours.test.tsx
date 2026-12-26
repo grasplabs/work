@@ -267,7 +267,6 @@ describe("an organization's AI use and hours", () => {
         // The unpriced model's tokens are among the interviews'.
         has("1.5M input, 300K output tokens"),
       ],
-      toCome: has("This section isn’t in the admin yet."),
     }).toStrictEqual({
       workedOut: false,
       euros: true,
@@ -276,7 +275,6 @@ describe("an organization's AI use and hours", () => {
       tokens: "Tokens4M3.5M input, 500K output",
       voice: "Voice minutes2020 spoken, 0 transcribed",
       byUse: [true, true, false, true],
-      toCome: false,
     });
   });
 
@@ -473,9 +471,6 @@ describe("an organization's AI use and hours", () => {
       during: during.html.includes(
         "Team leads are interviewed first, and their teams follow the same day."
       ),
-      toCome: [before, during].some(({ html }) =>
-        html.includes("This section isn’t in the admin yet.")
-      ),
       // Before its interviews, its steps; during them, the interviews.
       ways: [
         before.main.includes(`href="${untold}/steps"`),
@@ -485,7 +480,6 @@ describe("an organization's AI use and hours", () => {
       none: [true, true],
       before: true,
       during: true,
-      toCome: false,
       ways: [true, true],
     });
   });

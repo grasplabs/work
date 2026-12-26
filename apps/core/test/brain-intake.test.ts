@@ -16,6 +16,7 @@ import {
   eachAloneInTheStore,
   interviewOf,
 } from "./interview-link.ts";
+import { sentFor } from "./onboarding-state.ts";
 import {
   agree,
   eightTeam,
@@ -129,6 +130,12 @@ const shownOf = (brain: Workspace, teamId: string) => {
 /** The types of `records`, each once, in order. */
 const typesOf = (records: readonly { type: string }[]): string[] =>
   [...new Set(records.map(({ type }) => type))].toSorted();
+
+/** The types of the records that rest on `person`'s interview. */
+const restsOn = async (person: string): Promise<string[]> => {
+  const sent = await sentFor(person);
+  return sent.map(({ type }) => type);
+};
 
 describe(
   "what the onboarding learned, in the brain",
@@ -257,10 +264,6 @@ describe(
       const workflow = brain.workflows.find(
         ({ teamId }) => teamId === ids.team
       );
-      const restsOn = async (person: string) => {
-        const sent = await store.sentFor(person);
-        return sent.map(({ type }) => type);
-      };
       expect({
         again,
         // Nothing held before changed, or went, but the earlier drawing:

@@ -5,7 +5,11 @@ import { z } from "zod";
 
 import { referred } from "../src/onboarding/referral.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { answering, eachAloneInTheStore } from "./interview-link.ts";
+import {
+  answering,
+  answeringWith,
+  eachAloneInTheStore,
+} from "./interview-link.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import {
   agree,
@@ -14,6 +18,7 @@ import {
   mapped,
   rosterOf,
   team,
+  turnOf,
 } from "./onboarding-team.ts";
 import type { Ids } from "./onboarding-team.ts";
 
@@ -38,6 +43,16 @@ const referralReply = (does: string, person: string) => ({
   inputTokens: 100,
   outputTokens: 20,
 });
+
+/** Whether the referral `person` made still waits for the model's reading. */
+const referralWaits = async (person: string): Promise<boolean> =>
+  await runInDurableObject(
+    onboardingStore(env),
+    (_store, { storage }) =>
+      storage.sql
+        .exec("SELECT person FROM referrals WHERE person = ?", person)
+        .toArray().length > 0
+  );
 
 /** The team's list again, with the people `coLeads` leading it beside its `lead`. */
 const ledBy = async (
@@ -147,24 +162,24 @@ describe("work someone says isn't theirs", () => {
 
     const after = await store.teamWorks(ids.team);
     const [maxContext, pimContext] = await Promise.all([
-      store.contextOf(ids.max),
-      store.contextOf(ids.pim),
+      turnOf(ids.max),
+      turnOf(ids.pim),
     ]);
     const entries = await onboardingLog("interview.referred", store);
     expect({
       read: requests.length,
       ticketsBy: after.find(({ id }) => id === tickets.id)?.doers.toSorted(),
       rotaBy: after.find(({ id }) => id === rota.id)?.doers.includes(ids.max),
-      maxAsked: maxContext?.work,
-      maxKnows: maxContext?.known.includes(
+      maxAsked: maxContext.work,
+      maxKnows: maxContext.known.includes(
         "said the work they were asked about is not theirs"
       ),
-      pimAsked: pimContext?.work,
+      pimAsked: pimContext.work,
       pimHearsMax: [
         "Pim handles the new tickets",
         "Max plans the rota",
         "not theirs",
-      ].filter((words) => (pimContext?.known ?? "").includes(words)),
+      ].filter((words) => pimContext.known.includes(words)),
       // The store is shared: only this test's Max counts.
       logged: entries.flatMap(({ about, named }) =>
         about === ids.max ? [named] : []
@@ -185,6 +200,11 @@ describe("work someone says isn't theirs", () => {
     const store = onboardingStore(env);
     const ids = await team(["lea", "max", "mia", "mo", "pim"]);
     await mapped(ids);
+    const works = await store.teamWorks(ids.team);
+    const rota = works.find(({ name }) => name === "planning the rota");
+    if (rota === undefined) {
+      throw new Error("Expected the team's map");
+    }
     // Lea moves the line her map's tickets came from to only counted anonymously.
     await agree(
       ids.lea,
@@ -202,11 +222,13 @@ describe("work someone says isn't theirs", () => {
       fact("x1", "who", "Pim handles the new tickets, not Max."),
       fact("x2", "work", "Max plans the rota with Lea."),
     ]);
+    const waited = await referralWaits(ids.max);
     const sent: string[] = [];
     for (let round = 0; round < 3; round += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one thing due at a time, as the alarm takes them
-      const { requests } = await answering(
-        [],
+      const { requests } = await answeringWith(
+        // Were Max's words read all the same, they would move Max to the rota.
+        () => referralReply(rota.id, ids.pim),
         async () => await store.drawNext()
       );
       // What each request told the model from the store: its messages, not
@@ -221,10 +243,17 @@ describe("work someone says isn't theirs", () => {
     }
     const entries = await onboardingLog("interview.referred", store);
     expect({
+      waited,
+      waits: await referralWaits(ids.max),
       named: sent.some((said) => mapWords.some((word) => said.includes(word))),
       // The store is shared: only this test's Max counts.
       referred: entries.filter(({ about }) => about === ids.max).length,
-    }).toStrictEqual({ named: false, referred: 0 });
+    }).toStrictEqual({
+      waited: true,
+      waits: false,
+      named: false,
+      referred: 0,
+    });
   });
 
   it("names nobody outside the work's team, nobody away, and nobody who already talked", () => {

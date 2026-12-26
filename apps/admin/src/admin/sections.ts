@@ -157,8 +157,6 @@ export const sectionWords: Record<
 const needSections: Record<Need["kind"], OrgSection> = {
   paused: "steps",
   transcript: "steps",
-  ask: "steps",
-  conflict: "steps",
   agreement: "details",
   lead: "interviews",
   quiet: "interviews",
@@ -169,7 +167,6 @@ const needSections: Record<Need["kind"], OrgSection> = {
   few: "workflows",
   overdue: "details",
   jobs: "setup",
-  read: "interviews",
 };
 
 export const needSection = (need: Pick<Need, "kind">): OrgSection =>

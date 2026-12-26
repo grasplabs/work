@@ -9,9 +9,8 @@
 //
 //   <AddConnection groups={groups} onConnect={async ({ provider, key, name }) => { await core.add(provider, key, name); }} />
 //
-// Its words are Lingui's (words.ts), any of them the host's own instead (`words`). The old
-// library's Add connection; Damsko has none (the rename map's "add-connection →
-// apps/web/src/settings/add-connection/"), so it is Settings' own, of Damsko's parts.
+// Its words are Lingui's (words.ts), any of them the host's own instead (`words`). Damsko
+// has none, so it is Settings' own, of Damsko's parts.
 
 import { Button } from "@grasp-os/ui/components/button";
 import {

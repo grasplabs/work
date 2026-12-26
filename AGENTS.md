@@ -128,6 +128,7 @@ Two design systems, one on each side of an App page's frame.
 - Alerts never name "the admin" as the actor.
 - The frontend speaks English, German, Dutch, Spanish and French through Lingui. Every new message needs all four translations in the same pull request; `apps/web/src/locales/locales.test.ts` fails on a missing message or a dropped placeholder.
 - Dutch and Spanish use the informal form ("je", "tú") in a businesslike tone. A few older strings still use "u" or "usted": fix them when you touch them.
+- German says "Sie" and French "vous". In the interviews, and in words the app offers a person to say to Grasp, German says "du".
 - JSX text in `<Trans>`; attributes and strings with `t` from `useLingui()`; outside components `msg`, read with `i18n._()` when rendering, never at module load.
 - Whole sentences only, never glued fragments. Counts go through `plural`; lists through `formatList` (`apps/web/src/format.ts`). Name placeholders after what they hold (`{date}`, not `{0}`).
 - Not translated: product and company names, people's names, what someone typed, core's own error messages, and text whose exact words are recorded.
@@ -144,7 +145,7 @@ Test what the code does, at real boundaries, never how it does it.
 - **Playwright for critical user journeys only**, with a trace as the artifact. **Unit tests only for pure logic**, in Node: in a package whose tests run in workerd (all but connect, for now), a file that needs nothing of workerd is named `*.node.test.ts` and runs in the root's `scripts` project; a new such package is added to that project's include in the root `vite.config.ts`. One whose subject is how the runtime behaves (streams, `fetch` and `Response`, cancellation) stays in workerd.
 - **Security-critical code starts from its threat model**: write the ways it can fail, attacks included, first.
 - **Durability is tested by breaking things**: kill a run mid-step, restart, replay, retry with the same idempotency key. Concurrency and recovery claims need a deterministic race or integration test through the real path.
-- **Tests are deterministic.** A test settles what it starts. No wall-clock assertions (pass a clock in) and no `Math.random`. A test that reaches a real network fails: core's chat scenario tests (`chat-scenarios-*.test.ts`) run behind `apps/core/test/network-guard.ts` and a scripted model (`test/model-provider.ts`).
+- **Tests are deterministic.** A test settles what it starts. No wall-clock assertions (pass a clock in) and no `Math.random`. A test that reaches a real network fails: core's chat scenario tests (`chat-scenarios-*.test.ts`) run behind `apps/core/test/network-guard.ts` and a scripted model (`test/model-provider.ts`), and connect's tests in workerd, but for the live ones, behind `apps/connect/test/network-guard.ts`.
 - **A retry is never the fix.** CI retries a failed test once (most Playwright projects twice) and `scripts/flaky-reporter.ts` names it: fix the flake.
 - No tautological, change-detector or absence tests. A bug fix extends the behaviour test that should have caught it; never a test named after a bug.
 - Keep suites flat, use async/await, never commit `.only` or `.skip`.

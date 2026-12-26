@@ -32,6 +32,7 @@ import {
 import type { ExpressionError } from "@grasp-os/runtime/check";
 
 import type { Diagnostic } from "./diagnostic.ts";
+import { lineStarts, positionsIn } from "./positions.ts";
 import { serverTarget, typeCheckRequest } from "./type-check.ts";
 import type { TypeCheckRequest } from "./type-check.ts";
 
@@ -121,9 +122,6 @@ type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string
 
 /** Type text on lines of its own, so nothing in it reaches past its parentheses. */
 const typeCode = (text: string): string => `(\n${text}\n)`;
-
-/** JavaScript's line terminators, as TypeScript counts lines. */
-const lineBreak = /\r\n?|[\n\u2028\u2029]/u;
 
 /**
  * Each UTF-16 unit that isn't a line terminator, to blank a comment and
@@ -297,24 +295,6 @@ const formsOf = (source: string): { plain: Form; wrapped: Form } => {
   };
 };
 
-/** An offset in `text` as a 1-based line and column. */
-const positionOf = (
-  text: string,
-  offset: number
-): { line: number; column: number } => {
-  const before = text.slice(0, offset).split(lineBreak);
-  return { line: before.length, column: (before.at(-1)?.length ?? 0) + 1 };
-};
-
-/** Where each line of `text` starts. */
-const lineStarts = (text: string): number[] => {
-  const starts = [0];
-  for (const found of text.matchAll(new RegExp(lineBreak.source, "gu"))) {
-    starts.push(found.index + found[0].length);
-  }
-  return starts;
-};
-
 const fromSubset = ({
   code,
   message,
@@ -346,8 +326,7 @@ interface Placed {
 
 /** Where offset `offset` of `form`'s code is in `source`. */
 const inSource = (form: Form, source: string, offset: number) =>
-  positionOf(
-    source,
+  positionsIn(source)(
     Math.min(
       offset - form.added.filter((at) => at < offset).length,
       source.length
@@ -486,7 +465,7 @@ type $Scope = (${scopeParameters}) => unknown;
         if (diagnostic.rule === refusedArgument && read !== undefined) {
           errors[wrapped.name]?.push({
             ...methodReadError(read.name),
-            ...positionOf(wrapped.source, read.property),
+            ...positionsIn(wrapped.source)(read.property),
           });
         }
       } else if (plain !== undefined) {

@@ -591,10 +591,6 @@ export const brainSent = sqliteTable(
 );
 
 /**
- * Drawings that failed and wait to be tried again: what (`team:<id>` or
- * `work:<id>`), how often it failed, and when it may be tried again (ISO 8601).
- */
-/**
  * Someone who said the work they were asked about isn't theirs and agreed
  * to it at the read-back (GRA-1285): who does what is put right from what
  * they agreed to (referral.ts), before work is drawn, then the row goes.
@@ -659,6 +655,10 @@ export const interviewReviews = sqliteTable("interview_reviews", {
   at: text().notNull(),
 });
 
+/**
+ * Drawings that failed and wait to be tried again: what (`team:<id>` or
+ * `work:<id>`), how often it failed, and when it may be tried again (ISO 8601).
+ */
 export const drawFailures = sqliteTable("draw_failures", {
   item: text().primaryKey(),
   tries: integer().notNull(),
@@ -687,10 +687,10 @@ export const usage = sqliteTable(
 /**
  * Seconds of voice said today (`/api/speech`, onboarding/speech.ts), by
  * whom they were said for: `link:<person>` for someone's interview link,
- * `admin:<user>` for an admin; and of what was heard
- * (onboarding/transcription.ts), `link:<person>:heard` and, for anyone
- * signed in, `user:<user>:heard`. Only today's are kept: each count
- * deletes the days before it.
+ * `admin:<user>` for an admin; and of what was heard,
+ * `link:<person>:heard` in their interview (onboarding/voice.ts) and
+ * `user:<user>:heard` as they dictate (onboarding/transcription.ts). Only
+ * today's are kept: each count deletes the days before it.
  */
 export const voiceUse = sqliteTable(
   "voice_use",

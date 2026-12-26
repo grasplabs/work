@@ -8,7 +8,7 @@ import { aiStatusReportSchema } from "../src/ai-status-report.ts";
 
 const row = (provider: string) => ({
   provider,
-  kind: "platform",
+  kind: "organization",
   lastOkAt: 1_700_000_000_000,
   lastFailedAt: null,
   lastFailure: null,

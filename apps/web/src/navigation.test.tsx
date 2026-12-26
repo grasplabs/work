@@ -366,18 +366,17 @@ const pointAt = (text: string): void => {
 };
 
 /**
- * Lets the links' wait before reading ahead (the router's 50 ms) run out,
- * and what it would start settle: a timer set after theirs, for longer,
- * fires after theirs.
+ * Rests the pointer on the link that says `text` until well past the
+ * links' wait before reading ahead (the router's 50 ms), on a clock of the
+ * test's own, and lets what that would start settle.
  */
-const pastReadAhead = async (): Promise<void> => {
+const restOn = async (text: string): Promise<void> => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  pointAt(text);
   await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, 100);
-    await promise;
+    await vi.advanceTimersByTimeAsync(1000);
   });
+  vi.useRealTimers();
   await settled();
 };
 
@@ -658,8 +657,7 @@ describe("going from page to page", () => {
     setActiveChat("chat-1", "chat");
     expire();
     // The shell sends a link's read to sign in again, which isn't read ahead.
-    pointAt("Apps");
-    await pastReadAhead();
+    await restOn("Apps");
     expect({
       asked,
       fetched: asks.mock.calls,
@@ -669,8 +667,7 @@ describe("going from page to page", () => {
 
   it("reads nothing ahead for Grasp's staff, whose every read core audits", async () => {
     const { asked } = await shown({ who: staff });
-    pointAt("Apps");
-    await pastReadAhead();
+    await restOn("Apps");
     expect(asked).toStrictEqual([]);
     // Opened, the page is read as it is for anyone.
     await openApps();

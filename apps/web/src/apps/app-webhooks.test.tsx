@@ -19,6 +19,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { press, typeInto } from "../test-dom.ts";
+import { wordsOf } from "../test-words.ts";
 import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
 
 // An App's Webhooks tab (app-webhooks.tsx), against core's
@@ -26,8 +28,6 @@ import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
 // workspace's admins, a new webhook's secret shown once, as core answers
 // it, and the deliveries a webhook missed. Core decides all of it again
 // (core's app-webhooks.test.ts); this is what the page offers.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
@@ -121,54 +121,11 @@ const shown = async (
   return { added };
 };
 
-/** The words a button shows now: its words at rest, or what it says while working, done or failed. */
-const shownWords = (each: Element): string => {
-  const copy = each.cloneNode(true);
-  if (!(copy instanceof Element)) {
-    return "";
-  }
-  for (const hidden of copy.querySelectorAll("[aria-hidden='true']")) {
-    hidden.remove();
-  }
-  return copy.textContent?.trim() ?? "";
-};
-
 /** The names of the buttons on the page, dialogs included, but the card's info mark. */
 const buttons = (): string[] =>
   [...document.querySelectorAll("button")]
     .filter((each) => each.getAttribute("aria-label") === null)
-    .map((each) => shownWords(each));
-
-/** Types `value` into `element`, as React hears a person type. */
-const type = async (element: HTMLInputElement, value: string) => {
-  await act(async () => {
-    const prototype = Reflect.getPrototypeOf(element) ?? {};
-    Reflect.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
-      element,
-      value
-    );
-    element.dispatchEvent(new Event("input", { bubbles: true }));
-    await Promise.resolve();
-  });
-};
-
-/** Presses the last button named `name` (a dialog's, over the page), and lets core answer. */
-const press = async (name: string): Promise<void> => {
-  const button = [...document.querySelectorAll("button")].findLast(
-    (each) => shownWords(each) === name
-  );
-  await act(async () => {
-    button?.click();
-    await Promise.resolve();
-  });
-  await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, 0);
-    await promise;
-  });
-};
+    .map((each) => wordsOf(each));
 
 /** The text of the row of webhook `id`, as the page shows it. */
 const rowOf = (id: string): string =>
@@ -231,7 +188,7 @@ describe(AppWebhooks, () => {
       throw new TypeError("Expected the address field");
     }
 
-    await type(address, " https://hooks.example.com/forms ");
+    await typeInto(address, " https://hooks.example.com/forms ");
     await press("Add webhook");
     const shownOnce = secretShown();
     const listFailed = document.body.textContent?.includes("Not loaded");
