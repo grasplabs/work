@@ -16,13 +16,13 @@ import {
   releaseDefinitionOf,
 } from "../src/versions.ts";
 import { loadRunVersion } from "../src/workflow-builds.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { liveInputsOf, workflowStartForm } from "../src/workflow-start-form.ts";
 import {
-  createWorkflowResource,
   versionContract,
   workflowVersion,
   workflowVersions,
-} from "../src/workflow-resources.ts";
-import { liveInputsOf, workflowStartForm } from "../src/workflow-start-form.ts";
+} from "../src/workflow-versions.ts";
 import { definitionOf } from "./app-definitions.ts";
 import { aroundTrigger } from "./around-trigger.ts";
 import { greetingOf } from "./json-workflow-apps.ts";

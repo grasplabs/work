@@ -9,7 +9,7 @@ import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { publish, restoreVersion } from "../src/publish.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { workflowKind, workflowVersion } from "../src/workflow-resources.ts";
+import { workflowKind, workflowVersion } from "../src/workflow-versions.ts";
 import { aroundTrigger } from "./around-trigger.ts";
 
 /**

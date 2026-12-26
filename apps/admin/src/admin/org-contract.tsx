@@ -2,9 +2,7 @@
  * An organization's Contract, a tab of its Details, set on the page as
  * the product sets one: the agreements that have to be in place before
  * anyone is interviewed, which staff change here until the team is told
- * (agreements.tsx), and billing. The agreements are core's own. Core
- * holds no contract's terms, so the tab shows none; the seats taken stand
- * with the members.
+ * (agreements.tsx), and billing. The agreements are core's own.
  *
  * Billing is Stripe's (src/billing/billing.ts): what is open or overdue,
  * what it paid last and when the next invoice comes as figures, how the
@@ -48,7 +46,7 @@ import type {
   BillingInvoice,
 } from "../billing/billing.ts";
 import { AgreementsAction } from "./agreements.tsx";
-import { moneyOf, stripeUnreadWords } from "./org-glance.ts";
+import { moneyOf, settledWords, stripeUnreadWords } from "./org-glance.ts";
 import { useOrganization } from "./organization.tsx";
 import { StripeLink } from "./stripe-link.tsx";
 import { addSecretStep, formatDate, money } from "./words.ts";
@@ -230,7 +228,7 @@ const billingLine = (billing: Billing): string => {
       if (open.count > 0) {
         return `${moneyOf(open.amount)} open, none overdue.`;
       }
-      return "All invoices paid.";
+      return settledWords(billing.account.invoices);
     }
     default: {
       return billing satisfies never;
@@ -391,13 +389,10 @@ const invoiceTones: Record<BillingInvoice["status"], BadgeVariant> = {
 /** The invoices as Stripe has them, the newest first. */
 const StripeInvoices = ({ account }: { account: BillingAccount }) => {
   const { invoices, open } = account;
-  let description = "No invoices in Stripe yet.";
-  if (invoices.length > 0) {
-    description =
-      open.count > 0
-        ? `Latest ${invoices.length} from Stripe. ${open.count} open.`
-        : `Latest ${invoices.length} from Stripe. All paid.`;
-  }
+  const description =
+    invoices.length === 0
+      ? settledWords(invoices)
+      : `Latest ${invoices.length} from Stripe. ${open.count > 0 ? `${open.count} open.` : settledWords(invoices)}`;
   return (
     <Part aria-labelledby="contract-invoices">
       <SectionHeader

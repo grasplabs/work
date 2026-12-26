@@ -2215,7 +2215,7 @@ describe("Settings › AI providers", () => {
   it("says nothing of Grasp's AI where the deployment doesn't offer it", async () => {
     const { api } = fakeAiProviders();
     await shown(api);
-    expect(text()).not.toContain("Your AI runs on");
+    expect(text()).not.toContain("Grasp AI");
     expect(document.querySelector('[aria-label="AI source"]')).toBeNull();
   });
 

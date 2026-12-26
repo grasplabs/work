@@ -29,7 +29,7 @@ import { filesOfObject, restoreInObject, whoOf } from "./object-drafts.ts";
 import type { Drafted, MadeLive } from "./object-drafts.ts";
 import { workflowDrafted } from "./workflow-editor.ts";
 import { workflowSteps } from "./workflow-publish.ts";
-import { workflowKind } from "./workflow-resources.ts";
+import { workflowKind } from "./workflow-versions.ts";
 
 // Publishing an App's or a workflow's draft, and restoring one of its
 // versions as the draft to publish again (GRA-1665), run by one of its
@@ -41,7 +41,7 @@ import { workflowKind } from "./workflow-resources.ts";
 // is its subject's own object's (draft-store.ts), which follows what was
 // made live itself (its generation fence). Each kind is defined
 // the same way: what drafts and versions read of it (its `DraftKind`, in
-// apps.ts and workflow-resources.ts) and how a draft of it is built and
+// apps.ts and workflow-versions.ts) and how a draft of it is built and
 // made live (its `PublishSteps`, in app-publish.ts and
 // workflow-publish.ts), both registered here (`kinds`). A version takes its label
 // (`YY.MM.N`) only in the batch that first makes it live, so a publish

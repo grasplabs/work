@@ -7,7 +7,6 @@ import {
   factsSaid,
   listenDays,
   tellingOf,
-  timelinesOf,
 } from "./onboarding-admin.ts";
 import type {
   Interview,
@@ -376,62 +375,6 @@ export const stephenOf = (view: OrgView): StephenStats => {
       };
     }),
   };
-};
-
-/** Something that happened with one person's link. */
-export type PersonEvent = { day: number } & (
-  | { what: "sent" | "opened" | "completed" | "expired" }
-  | { what: "reminded"; byHand: boolean }
-  | { what: "stopped"; phase: Phase }
-);
-
-/** One person's part in the interviews so far, in the order things happened; nothing before the team is told. */
-export const personLog = (view: OrgView, id: string): PersonEvent[] => {
-  const person = view.people.find((each) => each.person.id === id);
-  const timeline = timelinesOf(view.org).get(id);
-  if (!view.told || !person || !timeline) {
-    return [];
-  }
-  const events: PersonEvent[] = [];
-  const by = (day: number | null): day is number =>
-    day !== null && day <= view.day;
-  if (by(timeline.sent)) {
-    events.push({ what: "sent", day: timeline.sent });
-  }
-  if (by(timeline.opened)) {
-    events.push({ what: "opened", day: timeline.opened });
-  }
-  if (timeline.stopped && by(timeline.stopped.day)) {
-    events.push({
-      what: "stopped",
-      day: timeline.stopped.day,
-      phase: timeline.stopped.phase,
-    });
-  }
-  if (person.reminded !== null) {
-    events.push({
-      what: "reminded",
-      day: person.reminded,
-      byHand: person.byHand,
-    });
-  }
-  if (by(timeline.completed)) {
-    events.push({ what: "completed", day: timeline.completed });
-  } else if (view.closed) {
-    events.push({ what: "expired", day: listenDays(view.org) });
-  }
-  // Of what happened on the same day, in the order it can happen.
-  const order: PersonEvent["what"][] = [
-    "sent",
-    "opened",
-    "stopped",
-    "reminded",
-    "completed",
-    "expired",
-  ];
-  return events.toSorted(
-    (a, b) => a.day - b.day || order.indexOf(a.what) - order.indexOf(b.what)
-  );
 };
 
 /** One team as the company's own admin sees it: numbers. */

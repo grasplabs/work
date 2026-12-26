@@ -11,6 +11,12 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## Types an App never names are tidied
+
+Surface: 77c54844127b11b5
+
+- Existing calls need no edits.
+
 ## Number and date inputs never lose what a person typed
 
 Surface: f1a67f9aefdc98d0

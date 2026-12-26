@@ -1,10 +1,11 @@
 import { fromBase64Url, toBase64Url, toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 
-// Seals what connect must keep secret at rest (OAuth tokens, PKCE
-// verifiers) with AES-256-GCM under `TOKEN_ENCRYPTION_KEY`, a secret only
-// connect holds. What D1 stores is useless without it: a copy of the
-// database, or anything that reads it but isn't connect, learns nothing.
+// Seals what connect must keep secret at rest (tokens, AI keys, connectors'
+// client secrets, PKCE verifiers, chat secrets) with AES-256-GCM under
+// `TOKEN_ENCRYPTION_KEY`, a secret only connect holds. What D1 stores is
+// useless without it: a copy of the database, or anything that reads it
+// but isn't connect, learns nothing.
 //
 // Each sealed value names its key by a key ID (a hash of the key, never the
 // key), and is bound to what it belongs to (its context, such as the
@@ -13,9 +14,11 @@ import { log } from "@grasp-os/shared/log";
 //
 // Rotating the key: set the current key as `TOKEN_ENCRYPTION_KEY_PREVIOUS`
 // and a new one as `TOKEN_ENCRYPTION_KEY`. New values are sealed with the
-// new key, and the clock seals the stored ones again with it
-// (`resealTokens`, `resealFlows`); once no token (`key_id`) and no flow's
-// verifier is left under the previous key's ID, remove the previous key.
+// new key, and the clock seals the stored ones again with it: every kind
+// one of its `vault.` tasks names (src/clock.ts). A sign-in under way and a
+// chat's secret aren't sealed again: they end within fifteen minutes. So
+// remove the previous key once nothing in those tasks' tables is left
+// under its ID, and at the earliest fifteen minutes after the change.
 
 /** Most values of one kind the clock seals again per run. */
 export const resealBatchSize = 50;

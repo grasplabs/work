@@ -28,14 +28,16 @@ import {
 } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import {
-  workflowKind,
   createWorkflowResource,
   getWorkflowResource,
   listWorkflowResources,
-  starterDefinition,
-  workflowVersions,
 } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
+import {
+  workflowKind,
+  starterDefinition,
+  workflowVersions,
+} from "../src/workflow-versions.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { racingDb, setRole } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";

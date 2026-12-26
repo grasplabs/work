@@ -69,6 +69,41 @@ const peopleToPlace = (count: number): DirectoryPlacement => ({
   }),
 });
 
+/** The first `count` of those people, each still in Legal, which their department no longer fills. */
+const peopleToCheck = (count: number): DirectoryPlacement => ({
+  ...nobodyToPlace,
+  movers: peopleToPlace(count).unplaced.map((person) => ({
+    ...person,
+    department: "",
+    team: { id: "team-legal", name: "Legal" },
+  })),
+});
+
+/** The first `count` of those people, each kept out of Legal by hand; the first one kept in it. */
+const peoplePinned = (count: number): DirectoryPlacement => ({
+  ...nobodyToPlace,
+  pins: peopleToPlace(count).unplaced.map(({ userId, name, email }, at) => ({
+    userId,
+    name,
+    email,
+    team: { id: "team-legal", name: "Legal" },
+    kept: at === 0,
+    pinnedAt: "2026-10-01T09:00:00.000Z",
+  })),
+});
+
+/** `count` members of the organization, by name: "Person 001" first. */
+const manyMembers = (count: number): Member[] =>
+  Array.from({ length: count }, (_, at) => {
+    const number = String(at + 1).padStart(3, "0");
+    return {
+      ...ada,
+      userId: `person-${number}`,
+      name: `Person ${number}`,
+      email: `person-${number}@acme.test`,
+    };
+  });
+
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -94,8 +129,8 @@ const refusing = (code: string): string[] => {
 
 /**
  * The Teams tab on a core that lists `teams` (one team, Sales, that Ada
- * is in, unless given) and `placement` (nobody to place, unless given),
- * each read once `answered` resolves; read again after each change, so a
+ * is in, unless given), `placement` (nobody to place, unless given) and
+ * `members` (Ada alone, unless given), each read once `answered` resolves; read again after each change, so a
  * team added to `teams` meanwhile shows. Until
  * core answers, the tab stands as its route's pending view, which shows at
  * once (`defaultPendingMs` 0). `loaded` ends once the tab is read.
@@ -103,10 +138,12 @@ const refusing = (code: string): string[] => {
 const shown = ({
   teams = [{ id: "team-sales", name: "Sales", memberIds: ["ada"] }],
   placement = nobodyToPlace,
+  members = [ada],
   answered = Promise.resolve(true),
 }: {
   teams?: OrganizationTeam[];
   placement?: DirectoryPlacement;
+  members?: Member[];
   answered?: Promise<boolean>;
 } = {}) => {
   const session = {
@@ -115,7 +152,7 @@ const shown = ({
         await answered;
         return [...teams];
       },
-      list: async () => await Promise.resolve([ada]),
+      list: async () => await Promise.resolve(members),
       directoryPlacement: async () => await Promise.resolve({ ...placement }),
     },
   };
@@ -357,6 +394,114 @@ const toPlace = () => {
   };
 };
 
+/** One of the other sections as the page stands: who is listed, first and last, and the range said. */
+const listedIn = (title: string) => {
+  const list = found("ul", title);
+  const names = [...list.querySelectorAll('[data-slot="item-title"]')].map(
+    wordsOf
+  );
+  return {
+    listed: names.length,
+    first: names.at(0),
+    last: names.at(-1),
+    range:
+      list.closest("section")?.querySelector('nav [aria-live="polite"]')
+        ?.textContent ?? null,
+  };
+};
+
+/** Better Auth answering the next change once `refuse` is called: with a refusal. */
+const refusalHeld = () => {
+  const held = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", async () => await held.promise);
+  return async (): Promise<void> => {
+    await act(async () => {
+      held.resolve(
+        Response.json({ code: "REFUSED", message: "Refused." }, { status: 409 })
+      );
+      await held.promise;
+    });
+    await settled();
+  };
+};
+
+/** The name a row shows. */
+const nameIn = (row: Element | undefined): string | undefined =>
+  row?.querySelector('[data-slot="item-title"]')?.textContent;
+
+/** The people of the open team dialog as drawn: how many, first and last, and the place in the whole list the last one says. */
+const peopleDrawn = () => {
+  const rows = [
+    ...document.querySelectorAll('[aria-label="People to tick"] li'),
+  ];
+  const last = rows.at(-1);
+  return {
+    drawn: rows.length,
+    first: nameIn(rows[0]),
+    last: nameIn(last),
+    place: `${last?.getAttribute("aria-posinset")} of ${last?.getAttribute("aria-setsize")}`,
+  };
+};
+
+/** Types `words` in the open team dialog's search. */
+const searched = async (words: string): Promise<void> => {
+  const input = found('input[type="search"]', "Find people");
+  await act(async () => {
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, words);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Presses the checkbox of `name` in the open team dialog. */
+const ticked = async (name: string): Promise<void> => {
+  const row = [
+    ...document.querySelectorAll('[aria-label="People to tick"] li'),
+  ].find((each) => each.textContent?.includes(name));
+  const box = row?.querySelector<HTMLElement>('[role="checkbox"]');
+  if (box === null || box === undefined) {
+    throw new TypeError(`No checkbox for ${name}`);
+  }
+  await click(box);
+};
+
+/** Has the page scroll only when told: `reachEnd` brings the end of what is drawn near the view. */
+const scrolledByHand = () => {
+  const watching = new Set<() => void>();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      readonly #near: () => void;
+      constructor(heard: (entries: { isIntersecting: boolean }[]) => void) {
+        this.#near = () => {
+          // Away and then near in one go, as a busy page hears of them.
+          heard([{ isIntersecting: false }, { isIntersecting: true }]);
+        };
+      }
+      observe(): void {
+        watching.add(this.#near);
+      }
+      disconnect(): void {
+        watching.delete(this.#near);
+      }
+    }
+  );
+  return {
+    reachEnd: async () => {
+      act(() => {
+        for (const near of watching) {
+          near();
+        }
+      });
+      await settled();
+    },
+  };
+};
+
 /** Chooses Sales in the row of `name`. */
 const chooseSales = async (name: string): Promise<void> => {
   await click(found("button", `Team for ${name}`));
@@ -401,6 +546,7 @@ describe("Settings › Members › Teams", () => {
     });
     root = undefined;
     document.body.innerHTML = "";
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -465,6 +611,162 @@ describe("Settings › Members › Teams", () => {
       asked: ["/api/auth/organization/create-team"],
       dialog: false,
       listed: ["Sales", "Support"],
+    });
+  });
+
+  it("asks for the next team's name afresh after one was made, and after a refusal was cancelled", async () => {
+    const teams: OrganizationTeam[] = [];
+    await shownRead({ teams });
+    vi.stubGlobal("fetch", async () => {
+      teams.push({ id: "team-support", name: "Support", memberIds: [] });
+      return await Promise.resolve(Response.json({ id: "team-support" }));
+    });
+    const opened = async () => {
+      await click(found("button", "New team"));
+      return {
+        name: document.querySelector<HTMLInputElement>('[role="dialog"] input')
+          ?.value,
+        taken: dialogText("dialog").includes("There is a team with this name"),
+        refused: dialogText("dialog").includes("couldn't be created"),
+      };
+    };
+    await opened();
+    await typedName("Support");
+    await click(found("button", "Create team"));
+    const afterMade = await opened();
+    refusing("SOMETHING_ELSE");
+    await typedName("Legal");
+    await click(found("button", "Create team"));
+    await click(found("button", "Cancel"));
+
+    expect({ afterMade, afterRefused: await opened() }).toStrictEqual({
+      afterMade: { name: "", taken: false, refused: false },
+      afterRefused: { name: "", taken: false, refused: false },
+    });
+  });
+
+  it("keeps the dialog open for the next team when one asked for in a dialog closed since is made", async () => {
+    await shownRead();
+    const answered = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async () => await answered.promise);
+    await click(found("button", "New team"));
+    await typedName("Support");
+    await click(found("button", "Create team"));
+    await click(found("button", "Cancel"));
+    await click(found("button", "New team"));
+    await typedName("Legal");
+    await act(async () => {
+      answered.resolve(Response.json({ id: "team-support" }));
+      await answered.promise;
+    });
+    await settled();
+
+    expect(
+      document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value
+    ).toBe("Legal");
+  });
+
+  it("starts the next team's name afresh though the dialog it follows is still closing", async () => {
+    await shownRead();
+    // The dialog's way out, still playing.
+    vi.spyOn(Element.prototype, "getAnimations").mockReturnValue([
+      Object.assign(new Animation(), {
+        finished: Promise.withResolvers<Animation>().promise,
+      }),
+    ]);
+    await click(found("button", "New team"));
+    await typedName("Support");
+    await click(found("button", "Cancel"));
+    const closing = document.querySelectorAll('[role="dialog"]').length;
+    await click(found("button", "New team"));
+
+    expect({
+      closing,
+      name: document.querySelector<HTMLInputElement>('[role="dialog"] input')
+        ?.value,
+    }).toStrictEqual({ closing: 1, name: "" });
+  });
+
+  it("keeps a team's dialog open when another's, closed since, is saved", async () => {
+    await shownRead({
+      teams: [
+        { id: "team-sales", name: "Sales", memberIds: [] },
+        { id: "team-legal", name: "Legal", memberIds: [] },
+      ],
+    });
+    const answered = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async () => await answered.promise);
+    await click(found("button", "Sales"));
+    await typedName("Field sales");
+    await click(found("button", "Save changes"));
+    await click(found("button", "Cancel"));
+    await click(found("button", "Legal"));
+    await typedName("Lawyers");
+    await act(async () => {
+      answered.resolve(Response.json({ ok: true }));
+      await answered.promise;
+    });
+    await settled();
+
+    expect(
+      document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value
+    ).toBe("Lawyers");
+  });
+
+  it("leaves a team its new name when a colleague renamed it while the dialog was open", async () => {
+    const teams: OrganizationTeam[] = [
+      { id: "team-sales", name: "Sales", memberIds: ["ada"] },
+    ];
+    const { router } = await shownRead({ teams });
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await click(found("button", "Sales"));
+    // Typed and put back: not a change.
+    await typedName("Sale");
+    await typedName("Sales");
+    teams[0] = { id: "team-sales", name: "Field sales", memberIds: ["ada"] };
+    await act(async () => {
+      await router.invalidate({ sync: true });
+    });
+    const name = document.querySelector<HTMLInputElement>(
+      '[role="dialog"] input'
+    )?.value;
+    await click(found("button", "Save changes"));
+
+    expect({ name, asked }).toStrictEqual({ name: "Field sales", asked: [] });
+  });
+
+  it("changes only whom the person ticked, so someone a colleague added while the dialog was open stays", async () => {
+    const eva: Member = {
+      ...ada,
+      userId: "eva",
+      name: "Eva Jansen",
+      email: "eva@acme.test",
+    };
+    const teams: OrganizationTeam[] = [
+      { id: "team-sales", name: "Sales", memberIds: ["ada"] },
+    ];
+    const { router } = await shownRead({ teams, members: [ada, eva] });
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await click(found("button", "Sales"));
+    await typedName("Field sales");
+    teams[0] = { id: "team-sales", name: "Sales", memberIds: ["ada", "eva"] };
+    await act(async () => {
+      await router.invalidate({ sync: true });
+    });
+    const counted = dialogText("dialog").includes("2 people in the team");
+    await click(found("button", "Save changes"));
+
+    expect({ counted, asked }).toStrictEqual({
+      counted: true,
+      asked: ["/api/auth/organization/update-team"],
     });
   });
 
@@ -979,6 +1281,289 @@ describe("Settings › Members › Teams", () => {
       afterRefusal: ["Person 01 couldn't be added to the team. Try again."],
       returnedAlerts: [],
       returnedChosen: "Choose a team",
+    });
+  });
+
+  it("lists who doesn't match the directory, and who is placed by hand, twenty at a time", async () => {
+    await shownRead({
+      placement: {
+        unplaced: [],
+        movers: peopleToCheck(21).movers,
+        pins: peoplePinned(20).pins,
+      },
+    });
+    const mismatched = "Team doesn’t match the directory";
+    const first = listedIn(mismatched);
+    const next = found("button", "Next page");
+    next.focus();
+    await click(next);
+
+    expect({
+      first,
+      second: { ...listedIn(mismatched), focus: focusedWords() },
+      count: /\d+ to check/u.exec(document.body.textContent)?.[0],
+      fitting: listedIn("Placed by hand"),
+    }).toStrictEqual({
+      first: {
+        listed: 20,
+        first: "Person 01",
+        last: "Person 20",
+        range: "Showing 1 – 20 of 21 items",
+      },
+      second: {
+        listed: 1,
+        first: "Person 21",
+        last: "Person 21",
+        range: "Showing 21 – 21 of 21 items",
+        focus: "Next page",
+      },
+      count: "21 to check",
+      fitting: {
+        listed: 20,
+        first: "Person 01",
+        last: "Person 20",
+        range: null,
+      },
+    });
+  });
+
+  it("says a refused take-off and a refused add of one row on whatever page is open", async () => {
+    await shownRead({ placement: peopleToCheck(21) });
+    const row = found("button", "Team for Person 01").closest("li");
+    const refuse = refusalHeld();
+    await click(row?.querySelector<HTMLElement>("button") ?? document.body);
+    await chooseSales("Person 01");
+    await pressAdd("Person 01");
+    await click(found("button", "Next page"));
+    const waiting = alerts();
+    await refuse();
+    const elsewhere = alerts();
+    await click(found("button", "Previous page"));
+
+    const said = [
+      "Person 01 couldn't be taken off Legal. Try again.",
+      "Person 01 couldn't be added to the team. Try again.",
+    ];
+    expect({
+      waiting,
+      elsewhere,
+      back: alerts(),
+      chosen: wordsOf(found("button", "Team for Person 01")),
+    }).toStrictEqual({
+      waiting: [],
+      elsewhere: said.map((text) => `Person 01${text}`),
+      back: said,
+      chosen: "Sales",
+    });
+  });
+
+  it("says a refused take-off of someone placed by hand on whatever page is open, until it goes through", async () => {
+    const placement = peoplePinned(21);
+    await shownRead({ placement });
+    const refuse = refusalHeld();
+    await click(found("button", "Take off Legal"));
+    await click(found("button", "Next page"));
+    await refuse();
+    const elsewhere = { ...listedIn("Placed by hand"), alerts: alerts() };
+    await click(found("button", "Previous page"));
+    const back = alerts();
+    // Taken off this time: core then lists them as kept out.
+    vi.stubGlobal("fetch", async () => {
+      placement.pins = placement.pins.map((pin) => ({ ...pin, kept: false }));
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await click(found("button", "Take off Legal"));
+    await settled();
+
+    const said = "Person 01 couldn't be taken off Legal. Try again.";
+    expect({
+      elsewhere,
+      back,
+      after: {
+        alerts: alerts(),
+        release: wordsOf(
+          found(
+            "button",
+            "Let the directory decide whether Person 01 is in Legal"
+          )
+        ),
+      },
+    }).toStrictEqual({
+      elsewhere: {
+        listed: 1,
+        first: "Person 21",
+        last: "Person 21",
+        range: "Showing 21 – 21 of 21 items",
+        alerts: [`Person 01${said}`],
+      },
+      back: [said],
+      after: { alerts: [], release: "Let the directory decide" },
+    });
+  });
+
+  it("draws a long list of people to tick as it is scrolled, all of it in the end, the team's own first", async () => {
+    await shownRead({
+      members: manyMembers(120),
+      teams: [{ id: "team-sales", name: "Sales", memberIds: ["person-110"] }],
+    });
+    const { reachEnd } = scrolledByHand();
+    await click(found("button", "Sales"));
+    const opened = peopleDrawn();
+    await reachEnd();
+    const further = peopleDrawn();
+    await reachEnd();
+    const whole = peopleDrawn();
+    await reachEnd();
+
+    expect({ opened, further, whole, after: peopleDrawn() }).toStrictEqual({
+      opened: {
+        drawn: 50,
+        first: "Person 110",
+        last: "Person 049",
+        place: "50 of 120",
+      },
+      further: {
+        drawn: 100,
+        first: "Person 110",
+        last: "Person 099",
+        place: "100 of 120",
+      },
+      whole: {
+        drawn: 120,
+        first: "Person 110",
+        last: "Person 120",
+        place: "120 of 120",
+      },
+      after: {
+        drawn: 120,
+        first: "Person 110",
+        last: "Person 120",
+        place: "120 of 120",
+      },
+    });
+  });
+
+  it("finds, ticks and saves someone not drawn yet, and changes nobody else", async () => {
+    const members = manyMembers(120);
+    await shownRead({
+      members,
+      // Person 001 to Person 060: more than is drawn at first.
+      teams: [
+        {
+          id: "team-sales",
+          name: "Sales",
+          memberIds: members.slice(0, 60).map(({ userId }) => userId),
+        },
+      ],
+    });
+    const { reachEnd } = scrolledByHand();
+    const asked: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, { body }: { body: string }) => {
+      asked.push([url.split("/").at(-1), JSON.parse(body)]);
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await click(found("button", "Sales"));
+    await reachEnd();
+    await searched("person-117");
+    const search = peopleDrawn();
+    await ticked("Person 117");
+    await searched("");
+    const cleared = peopleDrawn();
+    await ticked("Person 002");
+    const counted = document.querySelector(
+      '[role="dialog"] [role="status"]'
+    )?.textContent;
+    await click(found("button", "Save changes"));
+
+    expect({ search, cleared, counted, asked }).toStrictEqual({
+      search: {
+        drawn: 1,
+        first: "Person 117",
+        last: "Person 117",
+        place: "1 of 1",
+      },
+      // From the start again, as a list just opened.
+      cleared: {
+        drawn: 50,
+        first: "Person 001",
+        last: "Person 050",
+        place: "50 of 120",
+      },
+      counted: "60 people in the team",
+      asked: [
+        ["add-team-member", { teamId: "team-sales", userId: "person-117" }],
+        ["remove-team-member", { teamId: "team-sales", userId: "person-002" }],
+      ],
+    });
+  });
+
+  it("keeps list semantics, draws more when keyboard focus nears the end, and scrolls back to the top on a new search", async () => {
+    await shownRead({
+      members: manyMembers(120),
+      teams: [{ id: "team-sales", name: "Sales", memberIds: [] }],
+    });
+    const { reachEnd } = scrolledByHand();
+    await click(found("button", "Sales"));
+    const list = document.querySelector(
+      '[aria-label="People to tick"] ul[role="list"]'
+    );
+    const viewport = document.querySelector<HTMLElement>(
+      '[aria-label="People to tick"]'
+    );
+    if (viewport === null) {
+      throw new TypeError("No people viewport");
+    }
+    // Focus near the end of the first 50 draws the next 50 without waiting on IntersectionObserver.
+    const row45 = [
+      ...document.querySelectorAll('[aria-label="People to tick"] li'),
+    ][44]?.querySelector<HTMLElement>('[role="checkbox"]');
+    if (row45 === undefined || row45 === null) {
+      throw new TypeError("No row 45 checkbox");
+    }
+    act(() => {
+      row45.focus();
+    });
+    await settled();
+    const afterFocus = peopleDrawn();
+
+    // Scroll down, then narrow with a search: returns to the top and the first 50 matches.
+    viewport.scrollTop = 500;
+    await searched("Person");
+    const afterSearch = {
+      ...peopleDrawn(),
+      scrollTop: viewport.scrollTop,
+    };
+
+    // Firing the same sentinel twice before commit still adds only one step.
+    await reachEnd();
+    const afterStep = peopleDrawn();
+
+    expect({
+      hasListRole: list !== null,
+      afterFocus,
+      afterSearch,
+      afterStep,
+    }).toStrictEqual({
+      hasListRole: true,
+      afterFocus: {
+        drawn: 100,
+        first: "Person 001",
+        last: "Person 100",
+        place: "100 of 120",
+      },
+      afterSearch: {
+        drawn: 50,
+        first: "Person 001",
+        last: "Person 050",
+        place: "50 of 120",
+        scrollTop: 0,
+      },
+      afterStep: {
+        drawn: 100,
+        first: "Person 001",
+        last: "Person 100",
+        place: "100 of 120",
+      },
     });
   });
 });

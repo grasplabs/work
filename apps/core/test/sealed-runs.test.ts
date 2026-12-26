@@ -20,19 +20,18 @@ import { z } from "zod";
 
 import { revokeBinding } from "../src/binding-approvals.ts";
 import { generatedModule } from "../src/workflow-builds.ts";
+import { startWorkflow } from "../src/workflow-starts.ts";
 import {
   exportedWorkflowVersion,
   versionContract,
   workflowVersions,
-} from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/workflow-versions.ts";
 import { runObjectOf } from "../src/workflows/engine.ts";
 import { cpuLimitKill } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
-import { sealedActivation } from "../src/workflows/resource-runs.ts";
+import { runActivation } from "../src/workflows/resource-runs.ts";
 import { modelSendsIn } from "../src/workflows/run-object.ts";
 import {
-  sealedRunFrom,
   sealedRunModules,
   sealedRunStart,
 } from "../src/workflows/sealed-run.ts";
@@ -227,7 +226,7 @@ const activationEngine = (
 
 /**
  * Runs one activation of run `runId` of its sealed build as its object
- * runs it (resource-runs.ts, `sealedActivation`): inside that object,
+ * runs it (resource-runs.ts, `runActivation`): inside that object,
  * keeping its sent calls and model calls in the object's own storage, on
  * `engine`, with the test's module `source` in place of the build's
  * generated one. What it answered, or the code it failed with.
@@ -240,19 +239,19 @@ const activated = async (
 ): Promise<unknown> =>
   await runInDurableObject(runObjectOf(env, runId), async (_object, state) => {
     const activation = await activationOf(runId);
-    const loaded = sealedRunFrom(activation.run);
-    const run =
-      maxModelCalls === undefined ? loaded : { ...loaded, maxModelCalls };
+    const { run } = activation;
     try {
-      return await sealedActivation(
+      return await runActivation(
         serving,
         engine.step,
         {
           leaseOf: engine.leaseOf,
           modelSends: modelSendsIn(state.storage.sql),
         },
-        { ...activation, run },
-        () => modulesOfTest(run, source)
+        maxModelCalls === undefined
+          ? activation
+          : { ...activation, run: { ...run, maxModelCalls } },
+        (sealed) => modulesOfTest(sealed, source)
       );
     } catch (error) {
       const code: unknown =
@@ -1052,7 +1051,7 @@ return { before, after: await late };
 });
 
 // A sealed run's activations as its object runs them (resource-runs.ts,
-// `sealedActivation`), from the threat model's "an effect repeated" and
+// `runActivation`), from the threat model's "an effect repeated" and
 // "a run past what it may spend": what the run's object keeps of its
 // calls outlives the activation that made them, so an activation evicted
 // mid-step, or a later one replaying its steps, neither sends a call tried

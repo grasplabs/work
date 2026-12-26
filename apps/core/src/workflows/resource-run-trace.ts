@@ -20,10 +20,8 @@ import { workflowStartReceipts } from "../db/core/schema.ts";
 import type { LoadedBuild } from "../workflow-builds.ts";
 import { loadWorkflowBuild } from "../workflow-builds.ts";
 import { checkedDocument } from "../workflow-diagram.ts";
-import {
-  requireWorkflowRole,
-  workflowDefinition,
-} from "../workflow-resources.ts";
+import { requireWorkflowRole } from "../workflow-resources.ts";
+import { workflowDefinition } from "../workflow-versions.ts";
 import { runEngine, runObjectOf } from "./engine.ts";
 import { waitKeyOf, waitStepPrefix } from "./host.ts";
 import { resourceRunFor } from "./resource-runs.ts";
