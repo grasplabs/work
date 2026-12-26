@@ -1,7 +1,7 @@
 // Grasp's voice: saying a line (speech synthesis) and hearing a person
 // (live transcription), each behind an interface so the provider behind it
 // can be swapped, as the on-prem profile swaps platform services. Core's
-// implementation goes through the model gateway (core's src/models.ts):
+// implementation goes through the model gateway (core's src/model-voice.ts):
 // what is said or heard is interview content, judged by the same rules as
 // any model call.
 //
