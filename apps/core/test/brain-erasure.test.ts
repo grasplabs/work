@@ -60,7 +60,6 @@ import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
 import { recallFrom } from "./recall-from.ts";
 import { signedInWithRole } from "./sign-in.ts";
-import { seededRandom } from "./statistics.ts";
 
 // Erasure (GRA-1729), through core's functions into the Brain's store and
 // its bucket. From the threat model on the issue: once an erasure returns
@@ -299,12 +298,14 @@ const putCodes = async (
   model: VectorModel,
   chunks: readonly ChunkRef[]
 ): Promise<void> => {
-  const next = seededRandom(1);
   await putVectorsIn(store(), {
     model,
-    vectors: chunks.map((chunk) => ({
+    vectors: chunks.map((chunk, at) => ({
       chunk,
-      vector: Array.from({ length: model.centre.length }, () => next() * 2 - 1),
+      // One of its own for each chunk, the same in every run.
+      vector: Array.from({ length: model.centre.length }, (_, dimension) =>
+        Math.sin((at + 1) * (dimension + 1))
+      ),
     })),
   });
 };
