@@ -670,7 +670,7 @@ msgstr "{count, plural, one {Eén actie draait mogelijk ook zonder een ja} other
 msgid "{count, plural, one {An answer won’t change what happens} other {# answers won’t change what happens}}"
 msgstr "{count, plural, one {Eén antwoord heeft geen invloed op het vervolg} other {# antwoorden hebben geen invloed op het vervolg}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{count, plural, one {Asked you a question} other {Asked you # questions}}"
 msgstr "{count, plural, one {Stelde je een vraag} other {Stelde je # vragen}}"
 
@@ -714,16 +714,16 @@ msgstr "{count, plural, one {Nog één keer} other {Nog maximaal # keer}}"
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Een webpagina op {where} openen} other {Webpagina's op {where} openen}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{count, plural, one {Read # file by itself} other {Read # files, each by itself}}"
 msgstr "{count, plural, one {# bestand apart gelezen} other {# bestanden gelezen, elk apart}}"
 
 #. Grasp reads the web pages it just found, before it answers; {first} and {second} are websites, such as nato.int, and # is how many more websites there are.
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "{count, plural, one {Reading {first}, {second} and # more} other {Reading {first}, {second} and # more}}"
 msgstr "{count, plural, one {{first}, {second} en nog # lezen} other {{first}, {second} en nog # lezen}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{count, plural, one {Reading # file by itself} other {Reading # files, each by itself}}"
 msgstr "{count, plural, one {Leest # bestand apart} other {Leest # bestanden, elk apart}}"
 
@@ -775,11 +775,11 @@ msgstr "{count, plural, one {# bestand uploaden} other {# bestanden uploaden}}"
 msgid "{count, plural, one {Used by # workflow} other {Used by # workflows}}"
 msgstr "{count, plural, one {Gebruikt door # workflow} other {Gebruikt door # workflows}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{count, plural, one {Writing # file} other {Writing # files}}"
 msgstr "{count, plural, one {# bestand schrijven} other {# bestanden schrijven}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{count, plural, one {Wrote # file} other {Wrote # files}}"
 msgstr "{count, plural, one {# bestand geschreven} other {# bestanden geschreven}}"
 
@@ -2027,7 +2027,7 @@ msgstr "{questions, plural, one {# vraag} other {# vragen}}"
 msgid "{quiet, plural, one {# quiet team} other {# quiet teams}}"
 msgstr "{quiet, plural, one {# stil team} other {# stille teams}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{read} of {count} files read"
 msgstr "{read} van {count} bestanden gelezen"
 
@@ -2571,7 +2571,7 @@ msgstr "<0>{label}</0>: {held}"
 msgid "<0><1>Connect your mailbox</1></0> to send this."
 msgstr "<0><1>Koppel je mailbox</1></0> om dit te versturen."
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "<0>Not sent.</0> {why}"
 msgstr "<0>Niet verstuurd.</0> {why}"
 
@@ -4571,7 +4571,7 @@ msgctxt "a sample answer in a test"
 msgid "Answer"
 msgstr "Antwoord"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Answer actions"
 msgstr "Acties bij het antwoord"
 
@@ -5215,7 +5215,7 @@ msgid "Ask about this"
 msgstr "Vraag hierover"
 
 #: src/chat/talk-bubble.tsx
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Ask again"
 msgstr "Opnieuw vragen"
 
@@ -5339,7 +5339,7 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Gevraagd"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asked {soul}"
 msgstr "{soul} gevraagd"
 
@@ -5431,7 +5431,7 @@ msgstr "Gevraagd om een app die nog niet wordt aangeboden"
 msgid "asked for by the agent, in their chat"
 msgstr "gevraagd door de agent, in hun chat"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "Asked from another chat"
 msgstr "Gevraagd vanuit een andere chat"
 
@@ -5479,7 +5479,7 @@ msgstr "De agent gevraagd een run te herstellen"
 msgid "Asked the Brain who knows about something"
 msgstr "Het Brein gevraagd wie ergens iets van weet"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asked to connect {binding}"
 msgstr "Gevraagd om {binding} te koppelen"
 
@@ -5503,11 +5503,11 @@ msgstr "Gevraagd een chat-appbericht te versturen, bewerken of verwijderen als d
 msgid "Asked to share a skill with the company"
 msgstr "Gevraagd een skill met het bedrijf te delen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asked what to keep"
 msgstr "Gevraagd wat onthouden moet worden"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asked you about {list}"
 msgstr "Vroeg je naar {list}"
 
@@ -5516,15 +5516,15 @@ msgstr "Vroeg je naar {list}"
 msgid "Asking"
 msgstr "Vragen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asking {soul}"
 msgstr "Vraagt het {soul}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asking to connect {binding}"
 msgstr "Vraagt om {binding} te koppelen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asking what to keep"
 msgstr "Vraagt wat onthouden moet worden"
 
@@ -6689,7 +6689,7 @@ msgstr "De AI-aanbieders gewijzigd"
 msgid "Changed the answer to: {question}"
 msgstr "Antwoord gewijzigd op: {question}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Changed the app's definition"
 msgstr "App-definitie gewijzigd"
 
@@ -6831,7 +6831,7 @@ msgstr "Bezig met wijzigen"
 msgid "Changing it here couldn't load. Reload the page to try again."
 msgstr "Wijzigen kon hier niet laden. Laad de pagina opnieuw om het nog eens te proberen."
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Changing the app's definition"
 msgstr "App-definitie wijzigen"
 
@@ -7017,11 +7017,11 @@ msgstr "Controleer je geluid"
 msgid "Check your topics and save again."
 msgstr "Controleer je onderwerpen en sla opnieuw op."
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checked {app} in the catalog"
 msgstr "{app} opgezocht in de catalogus"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checked a connected app"
 msgstr "Een gekoppelde app bekeken"
 
@@ -7029,15 +7029,15 @@ msgstr "Een gekoppelde app bekeken"
 msgid "Checked a run's call against its review"
 msgstr "De aanroep van een run getoetst aan de review"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checked connected apps"
 msgstr "Gekoppelde apps bekeken"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checked drafts"
 msgstr "Concepten bekeken"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checked routines"
 msgstr "Routines bekeken"
 
@@ -7049,19 +7049,19 @@ msgstr "De keten van het auditlogboek gecontroleerd"
 msgid "Checking"
 msgstr "Bezig met controleren"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checking {app} in the catalog"
 msgstr "{app} opzoeken in de catalogus"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checking a connected app"
 msgstr "Een gekoppelde app bekijken"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checking connected apps"
 msgstr "Gekoppelde apps bekijken"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checking drafts"
 msgstr "Concepten bekijken"
 
@@ -7073,7 +7073,7 @@ msgstr "Bezig met controleren…"
 msgid "Checking on your export…"
 msgstr "Je export wordt opgehaald…"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checking routines"
 msgstr "Routines bekijken"
 
@@ -8335,7 +8335,7 @@ msgstr "Alleen tekst kopiëren"
 msgid "Copy the address"
 msgstr "Adres kopiëren"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Copy the answer"
 msgstr "Antwoord kopiëren"
 
@@ -8692,7 +8692,7 @@ msgstr "Door jou gemaakt. Ook eigenaren en beheerders kunnen de toegang tot deze
 msgid "Created by you. It opens for you, the admins, and whoever it is shared with."
 msgstr "Door jou gemaakt. Het opent voor jou, de beheerders en iedereen met wie het gedeeld is."
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Created the app {name}"
 msgstr "De app {name} aangemaakt"
 
@@ -8700,7 +8700,7 @@ msgstr "De app {name} aangemaakt"
 msgid "Created the company's own connector"
 msgstr "De eigen connector van het bedrijf gemaakt"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Creating the app {name}"
 msgstr "De app {name} aanmaken"
 
@@ -10305,11 +10305,11 @@ msgstr "Eerder"
 msgid "Earlier agreements don’t grant training permission unless you explicitly chose it."
 msgstr "Eerdere afspraken geven geen toestemming voor training, tenzij je daar uitdrukkelijk voor hebt gekozen."
 
-#: src/chat/thread.tsx
+#: src/chat/thread-older.tsx
 msgid "Earlier messages"
 msgstr "Eerdere berichten"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-older.tsx
 msgid "Earlier messages didn't load. Try again"
 msgstr "Eerdere berichten zijn niet geladen. Probeer het opnieuw"
 
@@ -10320,7 +10320,7 @@ msgstr "Eerdere versies"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 #: src/teammates/details.tsx
 #: src/teammates/routines.tsx
 msgid "Edit"
@@ -10385,19 +10385,19 @@ msgstr "Je bericht aanpassen: {words}"
 msgid "Edit, personalize, and analyze interactive product demos"
 msgstr "Interactieve productdemo's bewerken, personaliseren en analyseren"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Edited {path}"
 msgstr "{path} bewerkt"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Edited a workflow"
 msgstr "Een workflow bewerkt"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Editing {path}"
 msgstr "{path} bewerken"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Editing a workflow"
 msgstr "Een workflow bewerken"
 
@@ -15896,7 +15896,7 @@ msgstr "{many} laden"
 msgid "Loading connectors"
 msgstr "Connectoren laden"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-older.tsx
 msgid "Loading earlier messages…"
 msgstr "Eerdere berichten laden…"
 
@@ -16175,7 +16175,7 @@ msgstr "De handmatig te verwijderen toegang bekeken"
 msgid "Looked at the uploads shared with a team or everyone"
 msgstr "Heeft de uploads bekeken die met een team of iedereen gedeeld zijn"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Looked at this chat"
 msgstr "Deze chat bekeken"
 
@@ -16183,7 +16183,7 @@ msgstr "Deze chat bekeken"
 msgid "Looked for an app's MCP server by its website"
 msgstr "Zocht de MCP-server van een app via de website"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Looked in the brain"
 msgstr "In het Brein gekeken"
 
@@ -18347,7 +18347,7 @@ msgstr "Draait niet altijd"
 msgid "not an email address"
 msgstr "geen e-mailadres"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "Not answered"
 msgstr "Niet beantwoord"
 
@@ -20847,7 +20847,7 @@ msgstr "Een beslissing voorbereid ter beoordeling"
 msgid "Prepared a Soul’s draft"
 msgstr "Concept van een Soul voorbereid"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Prepared custom MCP {name}"
 msgstr "Eigen MCP {name} voorbereid"
 
@@ -20855,7 +20855,7 @@ msgstr "Eigen MCP {name} voorbereid"
 msgid "Prepared on {date}"
 msgstr "Opgesteld op {date}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Preparing custom MCP {name}"
 msgstr "Eigen MCP {name} voorbereiden"
 
@@ -21061,7 +21061,7 @@ msgctxt "skills"
 msgid "Proposed"
 msgstr "Voorgesteld"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Proposed a routine"
 msgstr "Een routine voorgesteld"
 
@@ -21077,7 +21077,7 @@ msgstr "Voorgestelde instructies"
 msgid "Proposed packages"
 msgstr "Pakketten voorgesteld"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Proposing a routine"
 msgstr "Een routine voorstellen"
 
@@ -21284,7 +21284,7 @@ msgstr "Vragen"
 msgid "Questions Stephen couldn't answer"
 msgstr "Vragen die Stephen niet kon beantwoorden"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "Queued"
 msgstr "In de wachtrij"
 
@@ -21318,7 +21318,7 @@ msgctxt "words a workflow step is searched by, apart by spaces"
 msgid "raise error fail end"
 msgstr "fout mislukken afbreken einde stoppen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Ran a code step"
 msgstr "Codestap uitgevoerd"
 
@@ -21367,11 +21367,11 @@ msgstr "Lezen"
 msgid "Read “{asked}” as {item} {times}"
 msgstr "“{asked}” gelezen als {item} {times}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read {path}"
 msgstr "{path} gelezen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read {path} in the docs"
 msgstr "{path} in de docs gelezen"
 
@@ -21385,7 +21385,7 @@ msgstr "Lezen & vragen"
 msgid "Read & ask · {count} off"
 msgstr "Lezen & vragen · {count} uit"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read a draft"
 msgstr "Een concept gelezen"
 
@@ -21397,7 +21397,7 @@ msgstr "Een bestand lezen"
 msgid "Read a PDF or text file, or save text."
 msgstr "Een pdf of tekstbestand lezen, of tekst opslaan."
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read a skill"
 msgstr "Een skill gelezen"
 
@@ -21405,7 +21405,7 @@ msgstr "Een skill gelezen"
 msgid "Read a snapshot of the workspace"
 msgstr "Een momentopname van de werkruimte gelezen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read a web page"
 msgstr "Een webpagina gelezen"
 
@@ -21449,7 +21449,7 @@ msgstr "Entiteiten uit het Brein gelezen"
 msgid "Read everyone's calls of unknown outcome"
 msgstr "De aanroepen met onbekende uitkomst van iedereen gelezen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read files, each by itself"
 msgstr "Bestanden gelezen, elk apart"
 
@@ -21570,7 +21570,7 @@ msgstr "De mensen uit de directory gelezen"
 msgid "Read the HR system for the onboarding"
 msgstr "Het hr-systeem voor de onboarding gelezen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read the last answer"
 msgstr "Vorig antwoord gelezen"
 
@@ -21623,32 +21623,32 @@ msgstr "{name} lezen"
 msgid "Reading {names}"
 msgstr "Leest {names}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading {path}"
 msgstr "{path} lezen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading {path} in the docs"
 msgstr "{path} in de docs lezen"
 
 #. Grasp reads the web pages it just found, before it answers; {sources} is one website, or two as a list: nato.int and nos.nl.
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Reading {sources}"
 msgstr "{sources} lezen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading a draft"
 msgstr "Een concept lezen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading a skill"
 msgstr "Een skill lezen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading a web page"
 msgstr "Een webpagina lezen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading files, each by itself"
 msgstr "Leest bestanden, elk apart"
 
@@ -21664,7 +21664,7 @@ msgstr "Het lezen bleef mislukken, dus je triggers daar starten voorlopig niets 
 msgid "Reading the instructions…"
 msgstr "Instructies lezen…"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading the last answer"
 msgstr "Vorig antwoord lezen"
 
@@ -23218,7 +23218,7 @@ msgctxt "workflow status"
 msgid "Running"
 msgstr "Live"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Running a code step"
 msgstr "Voert een codestap uit"
 
@@ -23563,7 +23563,7 @@ msgstr "Opgeslagen resultaten"
 msgid "Saved the company's groups of teams"
 msgstr "De teamgroepen van het bedrijf opgeslagen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Saved to memory"
 msgstr "Opgeslagen in het geheugen"
 
@@ -23580,7 +23580,7 @@ msgctxt "a setting saving"
 msgid "Saving"
 msgstr "Opslaan"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Saving to memory"
 msgstr "Opslaan in het geheugen"
 
@@ -23975,7 +23975,7 @@ msgstr "Documenten en taken doorzoeken, schrijven en ordenen"
 msgid "Search, write, and organize the team's knowledge base"
 msgstr "De kennisbank van het team doorzoeken, aanvullen en ordenen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched connected apps"
 msgstr "In gekoppelde apps gezocht"
 
@@ -23983,7 +23983,7 @@ msgstr "In gekoppelde apps gezocht"
 msgid "Searched live, nothing kept."
 msgstr "Live doorzocht, niets bewaard."
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the app's files for {text}"
 msgstr "In de bestanden van de app gezocht naar {text}"
 
@@ -23991,19 +23991,19 @@ msgstr "In de bestanden van de app gezocht naar {text}"
 msgid "Searched the audit trail"
 msgstr "In het auditlogboek gezocht"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the brain"
 msgstr "In het Brein gezocht"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the brain for {query}"
 msgstr "In het Brein gezocht naar {query}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the brain for your question"
 msgstr "In het Brein gezocht naar je vraag"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the docs for {query}"
 msgstr "In de docs gezocht naar {query}"
 
@@ -24015,7 +24015,7 @@ msgstr "Gezocht in de eerste {count}. Toon meer om verder te zoeken."
 msgid "Searched the web"
 msgstr "Op internet gezocht"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the web for {query}"
 msgstr "Op internet gezocht naar {query}"
 
@@ -24024,23 +24024,23 @@ msgctxt "a list fetching results"
 msgid "Searching"
 msgstr "Zoeken"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching connected apps"
 msgstr "Zoekt in gekoppelde apps"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the app's files for {text}"
 msgstr "In de bestanden van de app zoeken naar {text}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the brain"
 msgstr "Zoekt in het Brein"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the brain for {query}"
 msgstr "Zoekt in het Brein naar {query}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the brain for your question"
 msgstr "Zoekt in het Brein naar je vraag"
 
@@ -24048,11 +24048,11 @@ msgstr "Zoekt in het Brein naar je vraag"
 msgid "Searching the Brain…"
 msgstr "Het Brein doorzoeken…"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the docs for {query}"
 msgstr "Zoekt in de docs naar {query}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the web for {query}"
 msgstr "Zoeken op internet naar {query}"
 
@@ -24298,7 +24298,7 @@ msgstr "Mail en berichten aan anderen sturen"
 msgid "Send message"
 msgstr "Bericht versturen"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "Send now"
 msgstr "Nu verzenden"
 
@@ -26568,7 +26568,7 @@ msgstr "Volgt het eerste pad dat past"
 msgid "Takes this path when"
 msgstr "Volgt dit pad als"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Taking a step"
 msgstr "Zet een stap"
 
@@ -27233,11 +27233,11 @@ msgid "The AI model won't answer this. Try asking it differently."
 msgstr "Het AI-model wil hier geen antwoord op geven. Vraag het eens anders."
 
 #: src/chat/chat-markdown.ts
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "The answer reached its length limit."
 msgstr "Het antwoord bereikte zijn maximale lengte."
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "The answer reached its length limit. A lower thinking level leaves more room."
 msgstr "Het antwoord bereikte zijn maximale lengte. Een lager denkniveau laat meer ruimte."
 
@@ -29319,7 +29319,7 @@ msgstr "Dit is een goed moment om me wat context te geven. Een procesbeschrijvin
 msgid "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again."
 msgstr "Dit is een oud Office-bestand. Sla het op als .docx, .xlsx of pdf en voeg het opnieuw toe."
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "This is answered once you decide on the change."
 msgstr "Dit wordt beantwoord zodra je over de wijziging hebt beslist."
 
@@ -30211,12 +30211,12 @@ msgctxt "a model's thinking, over"
 msgid "Thought"
 msgstr "Nagedacht"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgctxt "the model thought first"
 msgid "Thought"
 msgstr "Nagedacht"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Thought for {time}"
 msgstr "{time} nagedacht"
 
@@ -30504,7 +30504,7 @@ msgstr "Duurde {took}"
 msgid "Took a reply to a run's email"
 msgstr "Een antwoord op de e-mail van een run aangenomen"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Took a step"
 msgstr "Een stap gezet"
 
@@ -30736,7 +30736,8 @@ msgstr "Probeer een kleinere pdf met selecteerbare tekst, of gebruik een tekst-,
 #: src/chat/mention-panel.tsx
 #: src/chat/models-unavailable.tsx
 #: src/chat/note-card.tsx
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
+#: src/chat/thread-question.tsx
 #: src/connections/connection-tools.tsx
 #: src/connections/sync-places.tsx
 #: src/drafts/draft-history.tsx
@@ -31420,7 +31421,7 @@ msgid "Use your private link anytime to delete your interview. We keep no statis
 msgstr "Via je privélink kun je je interview altijd verwijderen. Dan bewaren we ook geen statistieken. Lees onze <0>privacypagina</0>."
 
 #. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Used {name}"
 msgstr "{name} gebruikt"
 
@@ -31428,7 +31429,7 @@ msgstr "{name} gebruikt"
 msgid "Used a connected tool"
 msgstr "Een gekoppelde tool gebruikt"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Used a connection"
 msgstr "Een verbinding gebruikt"
 
@@ -31436,11 +31437,11 @@ msgstr "Een verbinding gebruikt"
 msgid "Used a fallback model"
 msgstr "Een reservemodel gebruikt"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Used a workflow"
 msgstr "Een workflow gebruikt"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Used an app"
 msgstr "Een app gebruikt"
 
@@ -33530,11 +33531,11 @@ msgstr "Werken met projecten, taken en tijdregistraties"
 msgid "Work with records, tables, and automations"
 msgstr "Werken met records, tabellen en automatiseringen"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Worked"
 msgstr "Gewerkt"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Worked for {time}"
 msgstr "{time} gewerkt"
 
@@ -33826,11 +33827,11 @@ msgctxt "a text being written"
 msgid "Writing"
 msgstr "Bezig met schrijven"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Writing {file}"
 msgstr "{file} schrijven"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Writing a code step"
 msgstr "Schrijft een codestap"
 
@@ -33839,7 +33840,7 @@ msgid "Writing it down"
 msgstr "Wordt opgeschreven"
 
 #: src/chat/reply-card.tsx
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Writing the reply"
 msgstr "Het antwoord schrijven"
 
@@ -33870,11 +33871,11 @@ msgstr "Geschreven door {name}"
 msgid "Written in a document"
 msgstr "Geschreven in een document"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Wrote {file}"
 msgstr "{file} geschreven"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Wrote the reply"
 msgstr "Het antwoord geschreven"
 
@@ -34624,7 +34625,7 @@ msgstr "Het AI-account van je bedrijf heeft zijn limiet bereikt. Een beheerder k
 msgid "Your company's AI account is at its limit. Ask your IT team to raise it."
 msgstr "Het AI-account van je bedrijf heeft de limiet bereikt. Vraag je IT-team om die te verhogen."
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Your company's AI key was refused."
 msgstr "De AI-sleutel van je bedrijf is geweigerd."
 

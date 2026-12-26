@@ -13,7 +13,7 @@ import {
 } from "./follow-chat.ts";
 import type { ChatView } from "./follow-chat.ts";
 import { forgetStart } from "./pending-question.ts";
-import type { ThreadOlder } from "./thread.tsx";
+import type { ThreadOlder } from "./thread-older.tsx";
 
 // One watch per chat per tab, whoever shows it: the chat page and the chat
 // dock on every other page read the same chat from the same watch
