@@ -1,4 +1,3 @@
-import type { Entrance, SoulDesign } from "@grasp-os/souls/draw";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RefObject } from "react";
@@ -50,7 +49,7 @@ const inSight = (box: HTMLElement): boolean => {
   );
 };
 
-/** What each figure of the line in `scroller` takes part with, by its place, while they hug. */
+/** Whether they hug now, in the line in `scroller`. */
 export const useHug = (
   scroller: RefObject<HTMLElement | null>,
   {
@@ -61,15 +60,15 @@ export const useHug = (
   }: {
     /** Whose line it is. */
     you: string;
-    /** Those who may take part, Stephen too. */
-    souls: readonly { id: string; design: SoulDesign }[];
+    /** Those who stand in it, Stephen too. Who is asleep takes no part. */
+    souls: readonly { id: string; asleep: boolean }[];
     stephen: string;
     /** One of them is pointed at. */
     pointed: boolean;
   },
   by: Chance = chance
-): ReadonlyMap<string, Entrance> | undefined => {
-  const [entrances, setEntrances] = useState<ReadonlyMap<string, Entrance>>();
+): boolean => {
+  const [hugging, setHugging] = useState(false);
   const plain = usePlain();
   const still = useReducedMotion() || plain;
   const next = moment.useWord(you);
@@ -98,20 +97,25 @@ export const useHug = (
       return;
     }
     // Where it can't begin yet his moment stays, and he tries again the next time it is quiet.
+    const named = (sleeps: boolean) =>
+      new Set(
+        souls.filter(({ asleep }) => asleep === sleeps).map(({ id }) => id)
+      );
     hug.current = startHug(box, {
-      souls: new Map(souls.map(({ id, design }) => [id, design.soul])),
+      awake: named(false),
+      asleep: named(true),
       stephen,
       ended: () => {
         hug.current = null;
-        setEntrances(undefined);
+        setHugging(false);
       },
     });
     if (hug.current !== null) {
-      setEntrances(hug.current.entrances);
+      setHugging(true);
       keep(nextHug(by));
     }
   });
-  const nobody = souls.length < 2;
+  const nobody = souls.filter(({ asleep }) => !asleep).length < 2;
   useEffect(() => {
     if (still || nobody) {
       return () => {
@@ -153,5 +157,5 @@ export const useHug = (
       hug.current?.stop();
     };
   }, [by, still, nobody]);
-  return entrances;
+  return hugging;
 };

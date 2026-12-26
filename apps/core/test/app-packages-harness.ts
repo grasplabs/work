@@ -15,6 +15,7 @@ import {
   compiledPreview,
   sweepBuilds,
 } from "../src/builds.ts";
+import { checkedBuild } from "../src/draft-check-builds.ts";
 import { inspectDraft } from "../src/draft-references.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
 import { appPreview } from "../src/durable-objects.ts";
@@ -26,7 +27,6 @@ import {
 } from "../src/packages/files.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { savedBuild } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { previewsNoBuildReaches } from "./app-preview-harness.ts";
@@ -542,9 +542,9 @@ export const typeErrorsOf = async (
   };
 };
 
-/** `files`' pages as a draft's gate reports their build (save-builds.ts `savedBuild`). */
+/** `files`' pages as a draft's gate reports their build (draft-check-builds.ts `checkedBuild`). */
 export const pagesSaved = async (app: string, files: Record<string, string>) =>
-  await savedBuild(
+  await checkedBuild(
     "pages",
     { app: appIdSchema.parse(app), version: 0, files },
     buildFiles,

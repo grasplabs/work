@@ -11,8 +11,8 @@
  * (apps/core/src/on-prem/sandbox-host.ts) in a pool of workerd processes
  * and hands each call to an idle one, one call per process, so a kill ends
  * only that call. Core's own platform programs (the compiler, the type
- * checker, Ultracite: `programHeader`) and an App release's functions
- * (`releaseHeader`) are the exceptions, as hosted keeps them warm: a
+ * checker, Ultracite: `sandboxProgramHeader`) and an App release's functions
+ * (`sandboxReleaseHeader`) are the exceptions, as hosted keeps them warm: a
  * process that ran a program's or a release's call as asked is kept,
  * holding it loaded, for that program's or that owner's release's next
  * call alone, one at a time.
@@ -50,7 +50,7 @@
  *   nothing is killed without the process's own positive ID.
  * - A program's process carries something of one call into the next, or
  *   into untrusted code. Only a top-level session of a platform owner may
- *   name a program (`programHeader`), whose key names the program and its
+ *   name a program (`sandboxProgramHeader`), whose key names the program and its
  *   code's hash; its process serves that key's calls alone, never App code
  *   and never another program, which always get a fresh process. A call
  *   that core didn't say was over (`POST /end/<id>`, sent once it has the
@@ -66,7 +66,7 @@
  *   platform-sandbox.ts, `programKey`).
  * - An App's process carries something of one call into another App's,
  *   another kind's or another release's call. A top-level session may
- *   name the App release whose function it runs (`releaseHeader`): core's
+ *   name the App release whose function it runs (`sandboxReleaseHeader`): core's
  *   key of the isolate Cloudflare would keep warm for it (its App, what it
  *   runs for, its server code's and core's modules' hashes:
  *   apps/core/src/release-runner.ts `releaseKeyOf`). The supervisor keeps
@@ -205,19 +205,6 @@ export const nativeWorkerd = path.join(
   "node_modules/workerd/bin/workerd"
 );
 
-// The headers core speaks in, as core names them (apps/core/src/sandbox-headers.ts).
-export const deadlineHeader = sandboxDeadlineHeader;
-export const waitHeader = sandboxWaitHeader;
-export const cpuHeader = sandboxCpuHeader;
-export const memoryHeader = sandboxMemoryHeader;
-export const callIdHeader = sandboxCallIdHeader;
-export const ownerHeader = sandboxOwnerHeader;
-export const subOwnerHeader = sandboxSubOwnerHeader;
-export const parentHeader = sandboxParentHeader;
-export const programHeader = sandboxProgramHeader;
-export const releaseHeader = sandboxReleaseHeader;
-export const verdictHeader = sandboxVerdictHeader;
-
 /** Sent with a refusal of a call before it started (`sandboxUnstartedHeader`). */
 const unstarted = { [sandboxUnstartedHeader]: "1" };
 
@@ -255,7 +242,7 @@ export interface SandboxSupervisorOptions {
   /** The most resident memory a process may use during a call. */
   memoryLimitBytes?: number;
   /**
-   * The most a session may ask for (`memoryHeader`): core's platform code
+   * The most a session may ask for (`sandboxMemoryHeader`): core's platform code
    * (the page compiler, the bundler) needs more than App code.
    */
   maxMemoryLimitBytes?: number;
@@ -602,7 +589,7 @@ interface HostProcess {
   output: ProcessOutput;
   /**
    * The platform program it holds loaded, once a call of one ended well on
-   * it (`programHeader`): from then on it serves that program's calls
+   * it (`sandboxProgramHeader`): from then on it serves that program's calls
    * alone, never another program's or untrusted code.
    */
   program?: string;
@@ -822,7 +809,6 @@ const answerHead = async (
   return undefined;
 };
 
-/** `head` with `name: value` added as its last header, and its blank line. */
 /** Settles once `signal` aborts, at once if it has already. */
 const abortOf = async (signal: AbortSignal): Promise<void> => {
   if (!signal.aborted) {
@@ -912,6 +898,7 @@ const closeFrameWatcher = (onClose: () => void) => {
   };
 };
 
+/** `head` with `name: value` added as its last header, and its blank line. */
 const withHeader = (head: string, name: string, value: string): string =>
   `${head}\r\n${name}: ${value}\r\n\r\n`;
 
@@ -972,11 +959,11 @@ const ownerPattern = /^[A-Za-z0-9:_.-]{1,200}$/u;
 const placeOf = (owner: string, subOwner: string): string =>
   `${owner} ${subOwner}`;
 
-/** A platform program's key as core names one (`programHeader`). */
+/** A platform program's key as core names one (`sandboxProgramHeader`). */
 const programPattern = /^[A-Za-z0-9:_.-]{1,200}$/u;
 
 /**
- * The program a session names (`programHeader`): undefined for none, null
+ * The program a session names (`sandboxProgramHeader`): undefined for none, null
  * for one it may not name, as it is no key, or the session is a child or
  * not a platform owner's.
  */
@@ -986,7 +973,7 @@ const programOf = (
   parent: string | undefined,
   platformOwners: readonly string[]
 ): string | undefined | null => {
-  const named = request.headers[programHeader];
+  const named = request.headers[sandboxProgramHeader];
   if (named === undefined) {
     return undefined;
   }
@@ -1002,7 +989,7 @@ const programOf = (
 const releasePrefix = "release ";
 
 /**
- * The key a session names an App release by (`releaseHeader`), as the
+ * The key a session names an App release by (`sandboxReleaseHeader`), as the
  * supervisor keeps its process: undefined for none, null for one it may
  * not name, as it is no key or the session is a child (which runs on its
  * parent's reserve, never kept). Bound to the session's owner: the key
@@ -1014,7 +1001,7 @@ const releaseOf = (
   owner: string,
   parent: string | undefined
 ): string | undefined | null => {
-  const named = request.headers[releaseHeader];
+  const named = request.headers[sandboxReleaseHeader];
   if (named === undefined) {
     return undefined;
   }
@@ -1049,25 +1036,25 @@ const keptKeyOf = (
   if (named === null) {
     return [
       400,
-      `Only a platform owner's own session may name ${programHeader}.`,
+      `Only a platform owner's own session may name ${sandboxProgramHeader}.`,
     ];
   }
   const release = releaseOf(request, owner, parent);
   if (release === null || (release !== undefined && named !== undefined)) {
     return [
       400,
-      `Only a top-level session that names no program may name ${releaseHeader}.`,
+      `Only a top-level session that names no program may name ${sandboxReleaseHeader}.`,
     ];
   }
   return named ?? release;
 };
 
 /**
- * The sub-owner a session names (`subOwnerHeader`): undefined for none,
+ * The sub-owner a session names (`sandboxSubOwnerHeader`): undefined for none,
  * null for one that is no owner's name.
  */
 const subOwnerOf = (request: IncomingMessage): string | undefined | null => {
-  const named = request.headers[subOwnerHeader];
+  const named = request.headers[sandboxSubOwnerHeader];
   if (named === undefined) {
     return undefined;
   }
@@ -1389,16 +1376,17 @@ class SandboxPool {
     const settings = this.#settings;
     const deadlineMs = millisOf(
       request,
-      deadlineHeader,
+      sandboxDeadlineHeader,
       settings.maxDeadlineMs
     );
     const waitMs =
-      millisOf(request, waitHeader, settings.maxWaitMs) ?? settings.maxWaitMs;
+      millisOf(request, sandboxWaitHeader, settings.maxWaitMs) ??
+      settings.maxWaitMs;
     if (deadlineMs === undefined) {
       send(
         response,
         400,
-        refusal(`A call needs ${deadlineHeader}.`),
+        refusal(`A call needs ${sandboxDeadlineHeader}.`),
         unstarted
       );
       request.resume();
@@ -1655,7 +1643,7 @@ class SandboxPool {
     const { log } = this.#settings;
     const verdict = (kind: string, message: string): void => {
       log({ event: `sandbox.${kind}`, pid: host.pid });
-      send(response, 200, refusal(message), { [verdictHeader]: kind });
+      send(response, 200, refusal(message), { [sandboxVerdictHeader]: kind });
     };
     switch (ending.kind) {
       case "answered": {
@@ -1767,12 +1755,17 @@ class SandboxPool {
       refuse(503, "The sandbox is full.");
       return;
     }
-    const deadlineMs = millisOf(request, deadlineHeader, settings.maxSessionMs);
-    const cpuLimitMs = millisOf(request, cpuHeader, settings.maxCpuMs);
+    const deadlineMs = millisOf(
+      request,
+      sandboxDeadlineHeader,
+      settings.maxSessionMs
+    );
+    const cpuLimitMs = millisOf(request, sandboxCpuHeader, settings.maxCpuMs);
     const waitMs =
-      millisOf(request, waitHeader, settings.maxWaitMs) ?? settings.maxWaitMs;
-    const callId = request.headers[callIdHeader];
-    const owner = request.headers[ownerHeader];
+      millisOf(request, sandboxWaitHeader, settings.maxWaitMs) ??
+      settings.maxWaitMs;
+    const callId = request.headers[sandboxCallIdHeader];
+    const owner = request.headers[sandboxOwnerHeader];
     if (
       deadlineMs === undefined ||
       cpuLimitMs === undefined ||
@@ -1783,7 +1776,7 @@ class SandboxPool {
     ) {
       refuse(
         400,
-        `A session needs ${deadlineHeader}, ${cpuHeader}, ${callIdHeader} and ${ownerHeader}.`
+        `A session needs ${sandboxDeadlineHeader}, ${sandboxCpuHeader}, ${sandboxCallIdHeader} and ${sandboxOwnerHeader}.`
       );
       return;
     }
@@ -1794,7 +1787,7 @@ class SandboxPool {
     // own parent holds. Only a top-level session may be a parent: a child's
     // child is refused, so the pool runs at most twice its size. A parent
     // that isn't running gives nothing.
-    const parentOf = request.headers[parentHeader];
+    const parentOf = request.headers[sandboxParentHeader];
     const parentRefusal = this.#parentRefusal(parentOf);
     if (parentRefusal !== undefined) {
       refuse(...parentRefusal);
@@ -1856,7 +1849,7 @@ class SandboxPool {
 
   /**
    * The resident memory a session may use: what it asks for in MiB
-   * (`memoryHeader`), at most `maxMemoryLimitBytes`, for a top-level
+   * (`sandboxMemoryHeader`), at most `maxMemoryLimitBytes`, for a top-level
    * session of a platform owner; `memoryLimitBytes` for any other, or when
    * it asks for nothing.
    */
@@ -1867,7 +1860,7 @@ class SandboxPool {
   ): number {
     const { memoryLimitBytes, maxMemoryLimitBytes, platformOwners } =
       this.#settings;
-    const mib = Number(request.headers[memoryHeader]);
+    const mib = Number(request.headers[sandboxMemoryHeader]);
     return parent === undefined &&
       platformOwners.includes(owner) &&
       Number.isInteger(mib) &&
@@ -1908,7 +1901,7 @@ class SandboxPool {
     const settings = this.#settings;
     const subOwner = subOwnerOf(request);
     if (subOwner === null) {
-      refuse(400, `A session's ${subOwnerHeader} names no sub-owner.`);
+      refuse(400, `A session's ${sandboxSubOwnerHeader} names no sub-owner.`);
       return;
     }
     const parentEnded = (): boolean =>
@@ -2019,7 +2012,7 @@ class SandboxPool {
       orphaned: AbortSignal | undefined;
       /** Called once the session is over for core. */
       ended: () => void;
-      /** The platform program it runs, by its key, if it is one (`programHeader`). */
+      /** The platform program it runs, by its key, if it is one (`sandboxProgramHeader`). */
       program: string | undefined;
     }
   ): Promise<void> {
@@ -2127,7 +2120,9 @@ class SandboxPool {
       if (answered === undefined) {
         throw new Error("The sandbox process didn't answer the session.");
       }
-      client.write(withHeader(answered.head, cpuHeader, String(cpuLimitMs)));
+      client.write(
+        withHeader(answered.head, sandboxCpuHeader, String(cpuLimitMs))
+      );
       client.write(answered.rest);
       // Neither end is closed for the other: core's end stays open until
       // the session's verdict is kept, so core finds it when it asks.

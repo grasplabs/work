@@ -71,6 +71,10 @@ const gmailHost = "gmail.googleapis.com";
 const usersPath = "/gmail/v1/users/";
 const declaredType = "google-workspace/gmail";
 
+/** The bytes of `text` in UTF-8, a character each. */
+const utf8 = (text: string): string =>
+  String.fromCodePoint(...new TextEncoder().encode(text));
+
 /** Base64url, as Gmail sends a part's data. */
 const base64url = (text: string): string =>
   btoa(text).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
@@ -765,6 +769,10 @@ const fileOf = (contentType: string, bytes: string) => ({
 /** The `at`th PDF attached to message `id` (`message`). */
 const pdfOf = (id: string, at: number) =>
   fileOf("application/pdf", `%PDF-1.7 ${id} ${at}`);
+
+/** The path below the mailbox of the `at`th PDF attached to message `id` (`message`). */
+const attachmentBelow = (id: string, at: number) =>
+  `messages/${id}/attachments/${id}-attachment-${at}`;
 
 /** Gmail's requests since `before`: each one's path below the mailbox, and its query. */
 const gmailSince = (before: number) =>
@@ -1606,6 +1614,58 @@ describe("the grant the declared Gmail sync needs", () => {
     });
   });
 
+  it("reads each body as Gmail hands it over, in UTF-8 whatever charset it names or in that charset's own bytes", async () => {
+    const { connectionId, place } = await connected();
+    // The body's bytes, a character each, and the charset it names.
+    const bodies: Record<string, { charset: string; bytes: string }> = {
+      latin: { charset: "iso-8859-1", bytes: utf8("Café €5") },
+      japanese: { charset: "iso-2022-jp", bytes: utf8("請求書") },
+      latinRaw: { charset: "windows-1252", bytes: "Caf\u{E9} \u{80}5" },
+      japaneseRaw: {
+        charset: '"csISO2022JP"',
+        bytes: "\u{1B}$B@A5a=q\u{1B}(B",
+      },
+      utf16Raw: { charset: "utf-16le", bytes: "C\0a\0f\0e\0" },
+      unknown: { charset: "x-unknown", bytes: utf8("Café") },
+    };
+    const ids = Object.keys(bodies);
+    mail.listed = ids;
+    mail.messages = Object.fromEntries(
+      Object.entries(bodies).map(([id, { charset, bytes }]) => [
+        id,
+        message(id, {
+          body: {
+            mimeType: "text/plain",
+            headers: [
+              { name: "Content-Type", value: `text/plain; charset=${charset}` },
+            ],
+            body: { data: base64url(bytes), size: bytes.length },
+          },
+        }),
+      ])
+    );
+    await held(connectionId, place, ids);
+    const read = await contentOf(connectionId, place, ids);
+
+    expect(
+      typeof read === "string"
+        ? read
+        : Object.fromEntries(
+            read.contents.map(({ id, content }) => [
+              id,
+              content?.type === "text" && content.text.split("\n\n").at(-1),
+            ])
+          )
+    ).toStrictEqual({
+      latin: "Café €5",
+      japanese: "請求書",
+      latinRaw: "Café €5",
+      japaneseRaw: "請求書",
+      utf16Raw: "Cafe",
+      unknown: "Café",
+    });
+  });
+
   it("refreshes the message and its inbox and category facts when archived", async () => {
     const { connectionId, place } = await connected();
     mail.listed = ["m1"];
@@ -1760,6 +1820,88 @@ describe("a person's own mailbox's content", () => {
         "messages/bulky",
         "messages/text",
         "messages/last",
+      ],
+    });
+  });
+
+  it("reads a message once for all its items asked together, whether or not any of it is readable, and again in the next read", async () => {
+    const { connectionId, place } = await connected();
+    mail.messages = {
+      // With its own read and its text, 50 items in exactly a call's 50
+      // requests, only the message counted once.
+      full: message("full", { attached: 49 }),
+      binned: message("binned", { attached: 2, labelIds: ["TRASH"] }),
+      refused: message("refused", { attached: 2 }),
+      other: message("other", { attached: 1 }),
+    };
+    mail.refusals = {
+      "messages/refused": { status: 403, reason: "forbidden" },
+    };
+    const full = [
+      "full",
+      ...Array.from({ length: 49 }, (_, at) => `full/${at + 1}`),
+    ];
+    const mixed = [
+      "binned",
+      "binned/1",
+      "binned/2",
+      "refused/1",
+      "refused/2",
+      "other",
+      "other/1",
+      "full/1",
+    ];
+    await held(connectionId, place, [...new Set([...full, ...mixed])]);
+    const askedIn = async (ids: readonly string[]) => {
+      const before = sent.length;
+      const read = await contentOf(connectionId, place, ids);
+      return {
+        read: typeof read === "string" ? read : read.contents,
+        asked: askedSince(before),
+      };
+    };
+    const whole = await askedIn(full);
+    expect({
+      ...whole,
+      read: Array.isArray(whole.read)
+        ? whole.read.map(({ id, content }) => ({ id, content }))
+        : whole.read,
+    }).toStrictEqual({
+      read: full.map((id, at) => ({
+        id,
+        content: at === 0 ? textOf("full") : pdfOf("full", at),
+      })),
+      asked: [
+        "messages/full",
+        ...Array.from({ length: 49 }, (_, at) =>
+          attachmentBelow("full", at + 1)
+        ),
+      ],
+    });
+    const rest = await askedIn(mixed);
+    expect({
+      read: Array.isArray(rest.read)
+        ? rest.read.map(({ id, content }) => [id, content])
+        : rest.read,
+      asked: rest.asked,
+    }).toStrictEqual({
+      read: [
+        ["binned", null],
+        ["binned/1", null],
+        ["binned/2", null],
+        ["refused/1", null],
+        ["refused/2", null],
+        ["other", textOf("other")],
+        ["other/1", pdfOf("other", 1)],
+        ["full/1", pdfOf("full", 1)],
+      ],
+      asked: [
+        "messages/binned",
+        "messages/refused",
+        "messages/other",
+        attachmentBelow("other", 1),
+        "messages/full",
+        attachmentBelow("full", 1),
       ],
     });
   });

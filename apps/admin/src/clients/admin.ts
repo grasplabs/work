@@ -10,7 +10,7 @@
  *
  * Every client the admin knows is read, the live set from D1 each time,
  * so one added since shows up at once; a few at a time, as the grid reads
- * (src/live-reads.ts), each within the grid's deadline from when its own
+ * (`@grasp-os/shared/deployer/live-reads`), each within the grid's deadline from when its own
  * read starts, so one slow or failing core never holds up or fails the
  * others. A Worker request has only a few connections out at once and
  * queues the rest: read all at once, clients waiting in that queue would

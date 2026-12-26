@@ -1,9 +1,11 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import type { HomeSoul } from "@grasp-os/shared/home-preferences";
 import { blueprintIdSchema } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { isRudeName } from "@grasp-os/shared/soul-names";
 import {
   cleanTeammateText,
   soulDefinitionSchema,
@@ -30,7 +32,8 @@ import {
   outboxedEventWhere,
   storedEvent,
 } from "./audit-outbox.ts";
-import { memberMayAct } from "./auth/membership-sql.ts";
+import { erasureBegan, memberMayAct } from "./auth/membership-sql.ts";
+import type { Check, Pin } from "./company-evidence.ts";
 import {
   permissions,
   teammateDrafts,
@@ -51,6 +54,7 @@ export const refuse = (
     | "send_unknown"
     | "excluded"
     | "invalid"
+    | "address_refused"
     | "forbidden"
     | "not_found"
     | "copied_by_other"
@@ -76,18 +80,34 @@ export const digest = async (env: Env, values: unknown[]) =>
     )
   );
 export const eligible = (user: string | SQL, admin = false) =>
-  sql`(${memberMayAct(user, admin ? ["admin"] : undefined)} AND NOT EXISTS(SELECT 1 FROM person_erasures WHERE user_id=${user}))`;
+  sql`(${memberMayAct(user, admin ? ["admin"] : undefined)} AND NOT ${erasureBegan(user)})`;
 const allowed = sql`coalesce((select case when json_valid(value) then json_type(value,'$.on') is 'true' and (select count(*) from json_each(org_settings.value))=1 else 0 end from org_settings where kind='member_teammates'),1)`;
 const creation = (user: string) =>
   sql`(${eligible(user)} AND (${allowed} OR ${eligible(user, true)}))`;
-export const rightsOf = async (env: Env, user: string) => {
-  const row = await drizzle(env.DB).get<{ admin: number; allowed: number }>(
-    sql`select ${eligible(user, true)} as admin,${creation(user)} as allowed where ${eligible(user)}`
+/** What `user` may do, refused once they may not act; `known`: there is a `teammate`. */
+export const rightsOf = async (env: Env, user: string, teammate = "") => {
+  const row = await drizzle(env.DB).get<{
+    admin: number;
+    allowed: number;
+    known: number;
+  }>(
+    sql`select ${eligible(user, true)} as admin,${creation(user)} as allowed,exists(select 1 from teammates where id=${teammate} and state!='erased') as known where ${eligible(user)}`
   );
   if (row === undefined) {
     return refuse("forbidden");
   }
-  return { admin: !!row.admin, canCreate: !!row.allowed };
+  return {
+    admin: !!row.admin,
+    canCreate: !!row.allowed,
+    known: !!row.known,
+  };
+};
+/** Refuses who may not make a teammate of their own now. */
+export const requireCreator = async (env: Env, user: string): Promise<void> => {
+  const { canCreate } = await rightsOf(env, user);
+  if (!canCreate) {
+    refuse("forbidden");
+  }
 };
 /**
  * Whether `user` may read the playbook of the teammate `row`: its owner
@@ -188,6 +208,16 @@ export const names = sql`${ownerName},(select json_object('id',b.id,'description
 /** Whether a teammate's owner, where it has one, may act: while they are suspended nobody finds it. */
 const ownerActs = sql`(owner_id is null or ${eligible(sql`teammates.owner_id`)})`;
 /**
+ * The working teammates `user` owns that may write to people outside: those
+ * that write a reply on their own Home (home-soul.ts). Never one they are
+ * only the backup of, nor one for quotes or demos: Home puts no prices or free
+ * times under a reply.
+ */
+export const ownWritersOf = async (env: Env, user: string) =>
+  await drizzle(env.DB).all<HomeSoul & Pick<Row, "generation" | "role">>(
+    sql`select id "teammateId",name,hue,shape,role,generation from teammates where owner_id=${user} and ${working} and outside_mail='review' and starter='answers' order by lower(name),id`
+  );
+/**
  * Of `user`'s own teammates the working ones (`theirs`), as their page
  * lists them, and those of `ids` colleagues find now (`teammatesNow`). One
  * of a colleague's, whose backup `user` may be, is named with its owner.
@@ -228,10 +258,47 @@ export const teammatesNow = async (
   );
   return rows.map(publicOf);
 };
+export interface Edge {
+  formerAllowed?: boolean;
+  kind: "person" | "address";
+  lookup: string;
+}
+export const permitted = (id: string, edges: Edge[], active = true) =>
+  sql.join(
+    edges.map(({ kind, lookup, formerAllowed }) => {
+      const person =
+        active && formerAllowed !== true
+          ? eligible(lookup)
+          : sql`NOT ${erasureBegan(lookup)}`;
+      return sql`(not exists(select 1 from teammate_erasures where teammate_id=${id} and kind=${kind} and lookup=${lookup} and phase!='touched') and ${kind === "person" ? person : sql`not exists(select 1 from person_erasures where email_hash=${lookup})`})`;
+    }),
+    sql` and `
+  );
+/** Whom a draft is between: erasing one of them hides it. */
+export interface Parties {
+  author: string | null;
+  participant: string | null;
+  contact_hash: string | null;
+}
+export const edgesOf = (draft: Parties): Edge[] => [
+  ...(draft.author === null
+    ? []
+    : [{ kind: "person" as const, lookup: draft.author, formerAllowed: true }]),
+  ...(draft.participant === null
+    ? []
+    : [{ kind: "person" as const, lookup: draft.participant }]),
+  ...(draft.contact_hash === null
+    ? []
+    : [{ kind: "address" as const, lookup: draft.contact_hash }]),
+];
 /**
  * The teammate `key` names, for `user` with the right `need` to it.
  * `active`: only one that works now, refused while it is paused; with
- * `"others"`, its owner has it paused too.
+ * `"others"`, its owner has it paused too. `parties`: whom a draft of its is
+ * between, refused once one of them is erased, and with `acting` once one who
+ * takes part in it may no longer act. `gone` are those of `wrote`, whose work
+ * is in that draft, who were erased, also while the clean-up still has to
+ * take it.
  */
 export const live = async (
   env: Env,
@@ -244,7 +311,16 @@ export const live = async (
     | "manage"
     | "admin"
     | "public" = "public",
-  active: boolean | "others" = false
+  active: boolean | "others" = false,
+  {
+    parties,
+    acting,
+    wrote = [],
+  }: {
+    parties?: Parties;
+    acting?: boolean;
+    wrote?: (string | null | undefined)[];
+  } = {}
 ) => {
   // While its owner is suspended it does no work, and admins can still find
   // it a new one.
@@ -252,9 +328,14 @@ export const live = async (
     active === false && need !== "owner" && need !== "review"
       ? eligible(user, true)
       : sql`0`;
-  const row = await drizzle(env.DB).get<LiveRow>(
+  const edges = parties === undefined ? [] : edgesOf(parties);
+  const row = await drizzle(env.DB).get<
+    LiveRow & { stands: number; gone: string }
+  >(
     sql`select *,${names},${eligible(user, true)} as admin,
-      (select id from blueprints where teammate_id=teammates.id) blueprintId
+      (select id from blueprints where teammate_id=teammates.id) blueprintId,
+      ${edges.length === 0 ? sql`1` : permitted(key.teammateId, edges, acting)} as stands,
+      (select json_group_array(user_id) from person_erasures where user_id in (select value from json_each(${JSON.stringify(wrote)}))) as gone
       from teammates where id=${key.teammateId} and state!='erased' and ${eligible(user)} and (owner_id is null or ${eligible(sql`teammates.owner_id`)} or ${managed})`
   );
   if (row === undefined) {
@@ -283,7 +364,11 @@ export const live = async (
   ) {
     return refusePaused(row, user);
   }
-  return row;
+  if (!row.stands) {
+    return refuse("not_found");
+  }
+  const gone = z.array(z.string()).parse(JSON.parse(row.gone));
+  return { ...row, gone: new Set<string | null>(gone) };
 };
 export const profileOf = (row: LiveRow, user: string): Profile => {
   const owner = row.owner_id === user;
@@ -305,7 +390,7 @@ export const profileOf = (row: LiveRow, user: string): Profile => {
     rights.push("playbook");
   }
   if (owner) {
-    rights.push("savePlaybook", "eraseContact", "rehearse");
+    rights.push("savePlaybook", "learn", "eraseContact", "rehearse");
   }
   if (reviewsTeammate(row, user)) {
     rights.push("draft", "threads", "mailboxes");
@@ -341,11 +426,6 @@ export const eventFor = (
     },
     "core"
   );
-interface Edge {
-  formerAllowed?: boolean;
-  kind: "person" | "address";
-  lookup: string;
-}
 export const personEdges = async (env: Env, user: string): Promise<Edge[]> => {
   const email = await env.DB.prepare("select email from users where id=?")
     .bind(user)
@@ -358,34 +438,6 @@ export const personEdges = async (env: Env, user: string): Promise<Edge[]> => {
     { kind: "address", lookup: await emailHashOf(env, email) },
   ];
 };
-export const permitted = (id: string, edges: Edge[], active = true) =>
-  sql.join(
-    edges.map(({ kind, lookup, formerAllowed }) => {
-      const person =
-        active && formerAllowed !== true
-          ? eligible(lookup)
-          : sql`not exists(select 1 from person_erasures where user_id=${lookup})`;
-      return sql`(not exists(select 1 from teammate_erasures where teammate_id=${id} and kind=${kind} and lookup=${lookup} and phase!='touched') and ${kind === "person" ? person : sql`not exists(select 1 from person_erasures where email_hash=${lookup})`})`;
-    }),
-    sql` and `
-  );
-/** Whom a draft is between: erasing one of them hides it. */
-export interface Parties {
-  author: string | null;
-  participant: string | null;
-  contact_hash: string | null;
-}
-export const edgesOf = (draft: Parties): Edge[] => [
-  ...(draft.author === null
-    ? []
-    : [{ kind: "person" as const, lookup: draft.author, formerAllowed: true }]),
-  ...(draft.participant === null
-    ? []
-    : [{ kind: "person" as const, lookup: draft.participant }]),
-  ...(draft.contact_hash === null
-    ? []
-    : [{ kind: "address" as const, lookup: draft.contact_hash }]),
-];
 /** Names by id, of whoever may still act: a card names no one else. */
 export type People = ReadonlyMap<string, string>;
 export const personIn = (
@@ -427,6 +479,102 @@ export const workflowsShown = async (
   const unchecked = new Set<string>();
   const readable = await readableWorkflows(env, asked, user, unchecked);
   return { shown: [...readable.keys()], unchecked: unchecked.size > 0 };
+};
+/** Whether each of `people` may read now what `workflow` found: `unavailable` where connect can't say. */
+export const mayAllRead = async (
+  env: Env,
+  people: readonly string[],
+  workflow: string
+): Promise<Check> => {
+  const each = await Promise.all(
+    people.map(async (user) => await workflowsShown(env, user, [workflow]))
+  );
+  const not = each.filter(({ shown }) => shown.length === 0);
+  if (not.length === 0) {
+    return "current";
+  }
+  return not.every(({ unchecked }) => unchecked) ? "unavailable" : "changed";
+};
+/**
+ * Whether what is written now was told nothing of the workflow that `was`
+ * looked up. The text told of it is not gone on from then, or it says as true
+ * what nobody asked again; and a remark on that text may quote it, while
+ * nobody asks any more who may read that.
+ */
+export const lookupGone = (
+  was: { workflow: string } | undefined,
+  now: { workflow: string } | null | undefined
+): boolean => was !== undefined && was.workflow !== now?.workflow;
+/** What a list needs to decide whether `user` may see a draft's `asks`. */
+export interface AskCheck {
+  asks: number;
+  pins: readonly Pin[];
+  found: string | null;
+  readers: readonly string[];
+}
+/** How many things a draft to check still needs from who checks it, where any. */
+export const asksOf = (asks: number | undefined) =>
+  asks !== undefined && asks > 0 ? { asks } : {};
+/**
+ * How many things each draft still needs, only where `user` may read the
+ * proof it rests on: none whose writer was erased, whose Brain evidence is
+ * withheld/erased/unavailable, or whose lookup workflow they may not read.
+ */
+export const visibleAsks = async (
+  env: Env,
+  user: string,
+  rows: readonly { id: string; state: string; ask: AskCheck | null }[]
+): Promise<Map<string, number>> => {
+  const candidates = rows.filter(
+    (row): row is { id: string; state: string; ask: AskCheck } =>
+      row.state === "review" && row.ask !== null && row.ask.asks > 0
+  );
+  if (candidates.length === 0) {
+    return new Map();
+  }
+  const readers = [...new Set(candidates.flatMap(({ ask }) => ask.readers))];
+  const workflows = [
+    ...new Set(
+      candidates
+        .map(({ ask }) => ask.found)
+        .filter((id): id is string => id !== null)
+    ),
+  ];
+  const anyPins = candidates.some(({ ask }) => ask.pins.length > 0);
+  const [erased, shownWorkflows, evidence] = await Promise.all([
+    readers.length === 0
+      ? new Set<string>()
+      : drizzle(env.DB)
+          .all<{ id: string }>(
+            sql`select user_id id from person_erasures where user_id in (select value from json_each(${JSON.stringify(readers)}))`
+          )
+          .then((found) => new Set(found.map(({ id }) => id))),
+    workflowsShown(env, user, workflows),
+    anyPins
+      ? import("./company-evidence.ts").then(
+          async ({ verifyCompanyEvidenceOfEach }) =>
+            await verifyCompanyEvidenceOfEach(
+              env,
+              user,
+              candidates.map(({ ask }) => ask.pins)
+            )
+        )
+      : candidates.map((): Check => "current"),
+  ]);
+  const readable = new Set(shownWorkflows.shown);
+  const shown = new Map<string, number>();
+  for (const [at, { id, ask }] of candidates.entries()) {
+    const state = evidence[at];
+    if (
+      ask.readers.some((reader) => erased.has(reader)) ||
+      (ask.found !== null && !readable.has(ask.found)) ||
+      (state !== "current" && state !== "changed")
+    ) {
+      continue;
+    }
+    shown.set(id, ask.asks);
+  }
+  return shown;
 };
 /** Who copied it last, as a card shows it. */
 export const copyOf = (
@@ -484,7 +632,7 @@ export const standing = async (
     id: string;
     name: string;
   }>(
-    sql`select 'draft' what,value->>0 id,'' name from json_each(${edges}) where exists(select 1 from teammate_erasures where teammate_id=value->>1 and kind=value->>2 and lookup=value->>3 and phase!='touched') or (value->>2='person' and exists(select 1 from person_erasures where user_id=value->>3)) or (value->>2='address' and exists(select 1 from person_erasures where email_hash=value->>3))
+    sql`select 'draft' what,value->>0 id,'' name from json_each(${edges}) where exists(select 1 from teammate_erasures where teammate_id=value->>1 and kind=value->>2 and lookup=value->>3 and phase!='touched') or (value->>2='person' and ${erasureBegan(sql`value->>3`)}) or (value->>2='address' and exists(select 1 from person_erasures where email_hash=value->>3))
     union all select 'teammate',id,'' from teammates where id in (select value from json_each(${desks})) and ${reviewedBy(user)} and ${eligible(user)}
     union all select 'person',id,name from users where id in (select value from json_each(${asked})) and ${eligible(sql`users.id`)}`
   );
@@ -570,6 +718,20 @@ const setupFromBlueprint = async (env: Env, id: string): Promise<Setup> => {
   } = await readSoul(stored);
   return { ...setup, outsideMail: "off" };
 };
+/** The Soul `input` makes, `asked` as it stands: core writes its playbook where a person only answered a few questions. */
+const setupFrom = async (
+  env: Env,
+  by: Identity,
+  input: Input<"create"> | Input<"createFromBlueprint">,
+  asked: Setup,
+  key: string
+): Promise<Setup> => {
+  if ("blueprint" in input || input.fromAnswers === undefined) {
+    return asked;
+  }
+  const { madeFromAnswers } = await import("./soul-playbook.ts");
+  return await madeFromAnswers(env, by, input, key);
+};
 /**
  * Makes `by` the teammate `input` says, once by its key: asked again, the
  * same one answers. Refused (`teammate.conflict`) for a key that made
@@ -599,16 +761,16 @@ export const createProfile = async (
       return refuse("forbidden");
     }
     // A retry can still find its own desk after the edition was withdrawn.
-    const { setup, backup, available, detail } =
+    const { asked, backup, available, detail } =
       "blueprint" in input
         ? {
-            setup: await setupFromBlueprint(env, input.blueprint),
+            asked: await setupFromBlueprint(env, input.blueprint),
             backup: null,
             available: sql`exists(select 1 ${edition(input.blueprint)})`,
             detail: { blueprint: input.blueprint },
           }
         : {
-            setup: input,
+            asked: input,
             backup: input.backupId ?? null,
             available: sql`1`,
             detail: null,
@@ -616,6 +778,7 @@ export const createProfile = async (
     if (backup !== null && (backup === owner || owner !== by.userId)) {
       return refuse("forbidden");
     }
+    const setup = await setupFrom(env, by, input, asked, request);
     const id = teammateIdSchema.parse(`tm_${crypto.randomUUID()}`);
     const edges = [
       ...(await personEdges(env, owner)),
@@ -715,18 +878,12 @@ const handoverAt = (transfer: boolean, state: Row["state"]) => {
   }
   return state === "active" ? null : undefined;
 };
-const interruptedBy = (row: Row, profile: Profile, outsideMail: string) => {
-  if (
-    row.owner_id !== profile.ownerId ||
-    profile.state === "paused" ||
-    row.role !== profile.role
-  ) {
-    return "all";
-  }
-  return outsideMail !== row.outside_mail && outsideMail === "off"
-    ? "outside"
-    : null;
-};
+/**
+ * Whether what is being written has to begin again. One that may no longer
+ * go outside finds that out by itself (`#write`, teammate.ts).
+ */
+const interruptedBy = (row: Row, { ownerId, role, state }: Profile) =>
+  row.owner_id !== ownerId || row.role !== role || row.state !== state;
 /**
  * The edges of whom a change names, and of the owner it puts to work again:
  * someone suspended since they were named never keeps the others from pausing
@@ -772,6 +929,10 @@ export const changeProfile = async (
     "profile" in input
       ? input.profile
       : { ...row, outsideMail: row.outside_mail };
+  // The name it has already never keeps anybody from turning its mail off.
+  if (name !== row.name && isRudeName(name)) {
+    return refuse("invalid");
+  }
   if (
     (transfer && ownerId === row.owner_id) ||
     [
@@ -786,7 +947,7 @@ export const changeProfile = async (
       backupId === row.backup_id,
     ].every(Boolean)
   ) {
-    return { profile: profileOf(row, user), interrupt: null };
+    return { profile: profileOf(row, user), interrupt: false };
   }
   const edges = await newEdges(env, row, { ownerId, backupId, state });
   await checkAddresses(env, row.id, edges);
@@ -829,7 +990,7 @@ export const changeProfile = async (
     await live(env, user, { teammateId: row.id }),
     user
   );
-  return { profile, interrupt: interruptedBy(row, profile, outsideMail) };
+  return { profile, interrupt: interruptedBy(row, profile) };
 };
 export const eraseProfile = async (
   env: Env,
