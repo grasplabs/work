@@ -2039,7 +2039,9 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
       kind: "action",
     });
 
-    expect(reached.ok).toBeFalsy();
+    expect(reached.ok && reached.value).toContain(
+      "not permitted to access the internet"
+    );
   });
 
   it("are built on their last clean scan while it is under six hours old, asking neither malware source: both may be down", async () => {
