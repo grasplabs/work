@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { AgentConversation } from "../src/agent-conversation.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
   activeTurnIn,

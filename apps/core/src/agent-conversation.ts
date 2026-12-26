@@ -46,10 +46,9 @@ import type {
   CodeRunCall,
 } from "./agent-scope.ts";
 import type { CodeRunEnd, QuestionSubject } from "./agent.ts";
-import { drainObjectOutbox } from "./audit-outbox.ts";
+import { drainObjectOutbox } from "./audit/outbox.ts";
 import { memberRole } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
-import { doublingMs } from "./backoff.ts";
 import { eraseChat } from "./brain/origins.ts";
 import { heldWriteRefusal } from "./channels/stephen-rules.ts";
 import type { HeldWriteRefusal } from "./channels/stephen-rules.ts";
@@ -130,11 +129,9 @@ import type { ChatState } from "./chat-updates.ts";
 import { ChatWorkRecord } from "./chat-work.ts";
 import { codeRuntime } from "./code-mode.ts";
 import type { OutsideRead } from "./code-mode.ts";
-import type { CodeRunStatus } from "./code-run-statuses.ts";
 import migrations from "./db/chat/migrations/migrations.js";
 import { auditOutbox } from "./db/chat/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
-import { DeliveryMarks } from "./delivery-marks.ts";
 import { dropHeldStarts, withdrawHeldStarts } from "./held-starts.ts";
 import { heldStateOf } from "./held-steps.ts";
 import {
@@ -143,12 +140,15 @@ import {
   withheldDetail,
 } from "./history-access.ts";
 import type { HistoryCache } from "./history-access.ts";
-import { allInOrder } from "./in-order.ts";
-import { models } from "./models.ts";
-import type { AdmittedSession } from "./models.ts";
+import { models } from "./models/models.ts";
+import type { AdmittedSession } from "./models/models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { PendingWrite } from "./pending-write.ts";
 import type { PendingWriteRow } from "./pending-write.ts";
+import { doublingMs } from "./platform/backoff.ts";
+import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
+import { DeliveryMarks } from "./platform/delivery-marks.ts";
+import { allInOrder } from "./platform/in-order.ts";
 import { privateReadEntry } from "./private-reads.ts";
 import { forgettingSettledCalls } from "./settled-calls.ts";
 import { soulsOf } from "./teammate-access.ts";
@@ -519,7 +519,7 @@ export class AgentConversation {
 
   /**
    * What the object delivers outside it, a mark a destination
-   * (delivery-marks.ts): its own audit's, and its surface's (the list, a
+   * (platform/delivery-marks.ts): its own audit's, and its surface's (the list, a
    * chat app's posts).
    */
   readonly marks: DeliveryMarks;
@@ -2764,7 +2764,7 @@ export class AgentConversation {
    * then sets up the turn a restart cut short and resumes it, before any
    * call reaches pi (each waits on this open, `#harness`). The setup is
    * after the block, as admitting the turn's model reads core's database
-   * and the gateway's routes (models.ts): slow work the block would hold
+   * and the gateway's routes (models/models.ts): slow work the block would hold
    * every call to this object behind, and reset it past 30 s. A failure in the block is handed out of it, never
    * thrown in it, which would reset the object and lose what it wrote: the
    * count of failed opens, which the alarm backs off by (`#retry`), and

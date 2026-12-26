@@ -20,15 +20,19 @@ import type {
 } from "@grasp-os/shared/voice";
 import { z } from "zod";
 
+import { auditStaffRoute } from "../audit/staff-audit.ts";
 import { signInConfig } from "../auth/config.ts";
 import { identify } from "../auth/identity.ts";
-import { errorResponse } from "../errors.ts";
-import { models } from "../models.ts";
-import { platformAi } from "../platform-ai.ts";
-import { keepLine, keptLine, storedKeyOf } from "../speech-cache.ts";
-import type { SpokenKey } from "../speech-cache.ts";
-import { platformSpeech, speechModel } from "../speech.ts";
-import { auditStaffRoute } from "../staff-audit.ts";
+import { errorResponse } from "../http/errors.ts";
+import { models } from "../models/models.ts";
+import {
+  keepLine,
+  keptLine,
+  storedKeyOf,
+} from "../models/voice/speech-cache.ts";
+import type { SpokenKey } from "../models/voice/speech-cache.ts";
+import { platformSpeech, speechModel } from "../models/voice/speech.ts";
+import { platformAi } from "../platform/platform-ai.ts";
 import { fromOwnSite, interviewCaller } from "./interview-caller.ts";
 import {
   interviewHeaders,
@@ -60,7 +64,7 @@ import type { Took } from "./usage.ts";
 //   system, never in anyone's name, as the interview's turns are; the
 //   onboarding's own count, which only staff read, has it by purpose.
 // - Run up the bill: a line is at most `maxSpeechChars`; a line said
-//   before is answered from the cache, for nothing (speech-cache.ts); each
+//   before is answered from the cache, for nothing (models/voice/speech-cache.ts); each
 //   interview and each admin has seconds of voice a day (`voiceBudgets`);
 //   the router limits the endpoint per address, the store counts calls per
 //   interview, and the gateway's budgets hold too.
@@ -184,7 +188,7 @@ const forAdmin = async (
   if (person === undefined) {
     return refused(401, authErrors.create("auth.unauthenticated"), requestId);
   }
-  // A staff member's view is in the client's audit log (staff-audit.ts).
+  // A staff member's view is in the client's audit log (audit/staff-audit.ts).
   await auditStaffRoute(env, person, "onboarding.speech");
   if (!isAdmin(person.role)) {
     return refused(403, roleErrors.create("role.forbidden"), requestId);

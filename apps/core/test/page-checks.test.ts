@@ -12,7 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { buildPages } from "../src/builds.ts";
-import { callStub } from "../src/sandboxed.ts";
+import { callStub } from "../src/sandbox/sandboxed.ts";
 import { designCases, designFindings } from "./design-cases.ts";
 
 /** A typical page: a list with a filter, on the kit, with its own component. */

@@ -9,7 +9,7 @@ import { z } from "zod";
 import { AgentConversation } from "../src/agent-conversation.ts";
 import { soulsIn } from "../src/chat-teammate.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import {
   chatObjectOf,
   codeStep,

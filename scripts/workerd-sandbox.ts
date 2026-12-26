@@ -63,7 +63,7 @@
  *   together never pass the pool's places. Between two calls of one key it
  *   keeps the program's own module state, as a warm isolate on Cloudflare
  *   does, which keeps nothing of an App's input (apps/core/src/
- *   platform-sandbox.ts, `programKey`).
+ *   sandbox/platform-sandbox.ts, `programKey`).
  * - An App's process carries something of one call into another App's,
  *   another kind's or another release's call. A top-level session may
  *   name the App release whose function it runs (`sandboxReleaseHeader`): core's
@@ -100,7 +100,7 @@
  *
  * Every answer meant for the App's code is a 200 with a well-formed body:
  * any other status (its own refusals, a proxy's 504) is the sandbox being
- * unavailable to core (apps/core/src/sandboxed.ts), never the App's fault.
+ * unavailable to core (apps/core/src/sandbox/sandboxed.ts), never the App's fault.
  *
  * It serves core's package builder too (packages/builder, core's
  * `PACKAGE_BUILDER`), on a socket of its own in the same directory
@@ -160,7 +160,7 @@ import {
   sandboxUnstartedHeader,
   sandboxVerdictHeader,
   sandboxWaitHeader,
-} from "../apps/core/src/sandbox-headers.ts";
+} from "../apps/core/src/sandbox/headers.ts";
 import { npmRegistry, serveBuilder } from "../packages/builder/src/serve.ts";
 import type { ServedBuilder } from "../packages/builder/src/serve.ts";
 import { builderLimits } from "../packages/builder/src/settings.ts";
@@ -188,8 +188,11 @@ const capabilitySource = path.join(
   "apps/core/src/on-prem/sandbox-capability.ts"
 );
 const quietSource = path.join(repo, "packages/shared/src/quiet-isolate.ts");
-const callLimitsSource = path.join(repo, "apps/core/src/call-limits.ts");
-const headersSource = path.join(repo, "apps/core/src/sandbox-headers.ts");
+const callLimitsSource = path.join(
+  repo,
+  "apps/core/src/sandbox/call-limits.ts"
+);
+const headersSource = path.join(repo, "apps/core/src/sandbox/headers.ts");
 /** capnweb, as workerd loads it: one module importing only the runtime's. */
 const capnwebSource = path.join(
   repo,
@@ -478,8 +481,8 @@ const sandbox :Workerd.Worker = (
     (name = "on-prem/sandbox-session.ts", esModule = embed "sandbox-session.js"),
     (name = "on-prem/sandbox-capability.ts", esModule = embed "sandbox-capability.js"),
     (name = "on-prem/sandbox-settings.ts", esModule = embed "sandbox-settings.js"),
-    (name = "call-limits.ts", esModule = embed "call-limits.js"),
-    (name = "sandbox-headers.ts", esModule = embed "sandbox-headers.js"),
+    (name = "sandbox/call-limits.ts", esModule = embed "call-limits.js"),
+    (name = "sandbox/headers.ts", esModule = embed "sandbox-headers.js"),
     # workerd resolves a bare specifier beside its importer: capnweb, and
     # the quiet module from @grasp-os/shared (packages/shared/src).
     (name = "on-prem/capnweb", esModule = embed "capnweb.js"),
@@ -1733,7 +1736,7 @@ class SandboxPool {
   /**
    * One session, on a process of its own: core's WebSocket to the sandbox
    * host, for a call whose isolate reaches back into core through the
-   * capabilities core passes in it (apps/core/src/sandboxed.ts). The
+   * capabilities core passes in it (apps/core/src/sandbox/sandboxed.ts). The
    * supervisor relays its bytes and watches it as any call: its deadline,
    * memory and CPU-time budget. A session the App is blamed for leaves a
    * verdict under its call ID for core to ask.

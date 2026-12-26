@@ -7,7 +7,7 @@ import blueprintsDigest from "#blueprints-digest";
 
 import type { Builtins } from "./builtins.ts";
 import coreMigrations from "./db/core/migrations/meta/_journal.json" with { type: "json" };
-import { inJurisdiction } from "./durable-objects.ts";
+import { inJurisdiction } from "./platform/durable-objects.ts";
 import { releaseContracts } from "./release-contracts.ts";
 import { shippedSkills } from "./shipped-skills.ts";
 import type { ShippedSkill } from "./shipped-skills.ts";

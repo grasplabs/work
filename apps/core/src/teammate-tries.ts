@@ -1,9 +1,9 @@
 import { modelErrors } from "@grasp-os/shared/models";
 import { teammateErrors } from "@grasp-os/shared/teammates";
 
-import { doublingMs } from "./backoff.ts";
-import { whyFailed } from "./model-failures.ts";
-import type { WhyFailed } from "./model-failures.ts";
+import { whyFailed } from "./models/failures.ts";
+import type { WhyFailed } from "./models/failures.ts";
+import { doublingMs } from "./platform/backoff.ts";
 
 /** How often a draft is begun before it counts as one that can't be written. */
 export const triesMost = 5;

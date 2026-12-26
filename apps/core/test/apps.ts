@@ -28,9 +28,9 @@ import {
 } from "../src/apps.ts";
 import { appVersions } from "../src/db/core/schema.ts";
 import { filesOf } from "../src/drafts.ts";
-import { appPreview } from "../src/durable-objects.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 import { publish } from "../src/publish.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import {
   definitionInput,
   sourceParts,

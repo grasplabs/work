@@ -16,7 +16,7 @@ import { expect, onTestFinished, vi } from "vite-plus/test";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { banStatements } from "../src/auth/bans.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession } from "../src/durable-objects.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import { model } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import type { Idp } from "./idp.ts";
@@ -212,7 +212,7 @@ export const openTab = async (chats: Chats, chatId: string) => {
       Object.assign(
         // SAFETY: Cap'n Web answers core's call of the page's callback once
         // what it returns settles, and core hands the page its next update
-        // only after that answer (upstream.ts `deliver`): a promise the
+        // only after that answer (rpc/upstream.ts `deliver`): a promise the
         // test settles stands in for a page too busy to answer sooner.
         take as (update: ChatUpdate) => void,
         {

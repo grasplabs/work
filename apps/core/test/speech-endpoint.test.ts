@@ -7,10 +7,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { storedKeyOf } from "../src/models/voice/speech-cache.ts";
 import { voiceBudgets } from "../src/onboarding/speech.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { platformAi } from "../src/platform-ai.ts";
-import { storedKeyOf } from "../src/speech-cache.ts";
+import { platformAi } from "../src/platform/platform-ai.ts";
 import { secondsPerCharacter } from "./ai-providers-fake.ts";
 import { platformElevenLabsKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -27,7 +27,7 @@ import { routed, signedInWithRole, unique, uniqueLetters } from "./sign-in.ts";
 // The onboarding's lines said out loud (src/onboarding/speech.ts), over
 // the endpoint, as the page asks for them: in someone's interview, or
 // for an admin signed in. ElevenLabs, Grasp's own speech feature's
-// provider (src/platform-ai.ts), is the outside system: a fake
+// provider (src/platform/platform-ai.ts), is the outside system: a fake
 // behind connect's fetch, which says each character in 30 ms. Connect, the
 // store, the cache, the gateway's rules and its ledger are real. The ways
 // it can fail, tried here:

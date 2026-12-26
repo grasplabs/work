@@ -3,8 +3,8 @@ import type { PlatformCode } from "@grasp-os/compiler";
 import {
   PlatformBoundError,
   runPlatformCode,
-} from "../../src/platform-sandbox.ts";
-import { runInSession } from "../../src/sandbox-session.ts";
+} from "../../src/sandbox/platform-sandbox.ts";
+import { runInSession } from "../../src/sandbox/session.ts";
 
 // Platform programs on plain workerd (scripts/workerd-sandbox-programs.test.ts):
 // the same `runPlatformCode` core runs its compiler, type checker and

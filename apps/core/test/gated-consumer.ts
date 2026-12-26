@@ -1,6 +1,6 @@
 import { whenAborted } from "@grasp-os/shared/deadline";
 
-import type { OutboxConsumer } from "../src/outbox-delivery.ts";
+import type { OutboxConsumer } from "../src/platform/outbox-delivery.ts";
 
 /** How long a test waits on a hand-over it expects (`gatedConsumer`). */
 const enteredWithinMs = 5000;

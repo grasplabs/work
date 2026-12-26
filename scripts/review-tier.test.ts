@@ -135,13 +135,13 @@ describe("the Security floor", () => {
   it("marks server code that guards something as Security, by its name", () => {
     for (const filename of [
       "apps/core/src/permissions.ts",
-      "apps/core/src/sandbox-session.ts",
+      "apps/core/src/sandbox/session.ts",
       "apps/connect/src/tokens.ts",
       "apps/connect/src/oauth-client.ts",
       "apps/connect/src/egress.ts",
       "apps/connect/src/provider-rights.ts",
       "apps/core/src/knowledge/recall-grants.ts",
-      "apps/core/src/audit-chain.ts",
+      "apps/core/src/audit/chain.ts",
       "apps/deployer/src/deploy/sealed-secrets.ts",
       "packages/shared/src/permissions.ts",
       "packages/connectors/microsoft-365/src/oauth.ts",
@@ -168,7 +168,7 @@ describe("the Security floor", () => {
       "apps/core/src/sharing.ts",
       "apps/core/src/app-roles-sql.ts",
       "apps/core/src/binding-approvals.ts",
-      "apps/core/src/console-signed.ts",
+      "apps/core/src/http/console-signed.ts",
       "apps/core/src/brain/readers.ts",
     ]) {
       expect(assess([changed(filename, 1)]).security).toBeTruthy();

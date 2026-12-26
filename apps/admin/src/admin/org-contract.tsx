@@ -66,8 +66,8 @@ const notConnected = (name: string, secret: string): string =>
   `${name} is not connected yet. ${addSecretStep(secret)}`;
 
 /**
- * Examples only. Chat and small tasks use shared/ai-providers.ts (graspAi) and core/src/ai-model-choice.ts,
- * voice and mapping from core/src/platform-ai.ts. Hosting and billing
+ * Examples only. Chat and small tasks use shared/ai-providers.ts (graspAi) and core/src/models/ai-model-choice.ts,
+ * voice and mapping from core/src/platform/platform-ai.ts. Hosting and billing
  * use Cloudflare and Stripe respectively. No tenant-specific list is loaded.
  */
 const providerExamples = [

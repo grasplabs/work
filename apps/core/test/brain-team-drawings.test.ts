@@ -3,8 +3,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { recallPassagesAs } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import {
   accountOfPerson,

@@ -17,8 +17,8 @@ import {
   saveDraft,
 } from "../src/app-drafted.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { appPreview } from "../src/durable-objects.ts";
 import { fileOfObject, writeToObject } from "../src/object-drafts.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 import { gatedFilesDuring } from "./agent-builds-harness.ts";
 import type { FilesGate } from "./agent-builds-harness.ts";
 import { changesOf, testApp, withFiles } from "./app-definitions.ts";

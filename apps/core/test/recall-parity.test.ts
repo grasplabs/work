@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource } from "../src/brain/index.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import { adminCommands } from "./admin-command.ts";
 import {

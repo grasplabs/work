@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { erasureBegan, memberMayAct } from "./auth/membership-sql.ts";
 import {
   brainErasureForStaff,

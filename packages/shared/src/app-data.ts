@@ -22,7 +22,7 @@ export type RecordChangeOp = (typeof recordChangeOps)[number];
  * cascade of a deletion (in that commit or after it, as the store's
  * cascade job), or an import of a table's CSV. A schema applied as a
  * version is published keeps no change per record: a field it fills in
- * is one audit event (`app.data.filled`, core's store-host.ts), and a
+ * is one audit event (`app.data.filled`, core's data-stores/host.ts), and a
  * migration's transform never moves a field a row rule reads.
  */
 export const recordChangeSources = ["commit", "cascade", "import"] as const;

@@ -25,7 +25,7 @@ import {
   rememberAs,
 } from "../src/brain/index.ts";
 import { correctFor } from "../src/brain/memory-actions.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { eventsOf } from "./model-rules.ts";

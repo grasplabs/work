@@ -7,9 +7,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import type { OpenStore } from "../src/data-stores.ts";
-import type { SchemaIds } from "../src/schema-changes.ts";
-import type { SchemaApply } from "../src/store-host.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import type { SchemaApply } from "../src/data-stores/host.ts";
+import type { SchemaIds } from "../src/data-stores/schema-changes.ts";
 import {
   codeOf,
   commit,
@@ -22,7 +22,7 @@ import {
 import { manifestHash, newRecordId } from "./store-schemas.ts";
 
 // A version's schema applied to its App's store as it is published
-// (store-host.ts, `applySchema`; schema-changes.ts): diffed by the stable
+// (data-stores/host.ts, `applySchema`; data-stores/schema-changes.ts): diffed by the stable
 // IDs of the App's definition, then applied in one transaction. Each case
 // of its failure model, broken on purpose: a change that would lose data
 // or mix up records is refused and changes nothing.

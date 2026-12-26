@@ -3,7 +3,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
+import { auditedBatch, outboxed } from "../audit/outbox.ts";
 import type { CallingRun } from "./resource-authority.ts";
 
 // What every call a run's task makes leaves in the audit log

@@ -6,8 +6,8 @@ import { redact } from "@grasp-os/shared/redact";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { unseenShown, unseenShownIn } from "@grasp-os/shared/unseen-shown";
 
-import type { CodeRunStatus } from "./code-run-statuses.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
+import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
 
 // Code Mode's limits, and what the model reads of a run: the agent acts by
 // writing scripts against its capabilities (agent-capabilities.ts), which
@@ -80,7 +80,7 @@ export const resultLimits = {
  * date, and whether the runtime enforces the isolate's CPU limit. Only a
  * deployment that says `RUNTIME_PROFILE=cloudflare` is taken to, or one
  * that binds `SANDBOX_HOST`, whose supervisor ends a run past its CPU time
- * (sandbox-session.ts): anything else (unset, plain workerd in tests,
+ * (sandbox/session.ts): anything else (unset, plain workerd in tests,
  * local development, a typo) records `cpu_limit_unsupported`, so a record
  * never claims a limit nobody vouched for. On plain workerd without the
  * sandbox, a synchronous busy loop isn't even bounded by the wall clock:

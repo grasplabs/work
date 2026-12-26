@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { eraseSource } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { resolveUnknownOutcome } from "../src/unknown-outcomes.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";

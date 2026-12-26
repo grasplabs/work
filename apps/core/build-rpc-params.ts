@@ -1,13 +1,13 @@
 /**
  * Writes the names each method of core's RPC targets gives its parameters
- * (src/rpc-param-names.gen.ts), by its class, then the method: what a
- * staff member's view is audited by (src/staff-audit.ts, `namedBy`), which
+ * (src/rpc/rpc-param-names.gen.ts), by its class, then the method: what a
+ * staff member's view is audited by (src/audit/staff-audit.ts, `namedBy`), which
  * reads an ID only from a parameter named as one. Read from their source
  * with oxc's parser (oxc-parser), as the minified bundle renames every
  * parameter, so the function's own source can't say them at run time.
  * Core's `typegen` runs it, and CI refuses the file when it is stale.
  *
- * A target is a class that extends `CoreRpcTarget` (src/rpc-target.ts), or
+ * A target is a class that extends `CoreRpcTarget` (src/rpc/rpc-target.ts), or
  * a class that extends one. Its methods are the ones its prototype holds,
  * as `boundedRpcTarget` wraps them: not static ones, private ones (`#x`),
  * accessors or fields. A parameter is named by its identifier; one
@@ -28,7 +28,7 @@ import type {
 } from "oxc-parser";
 
 const source = path.join(import.meta.dirname, "src");
-const generatedFile = path.join(source, "rpc-param-names.gen.ts");
+const generatedFile = path.join(source, "rpc/rpc-param-names.gen.ts");
 
 /** The base every target extends, directly or through another target. */
 const base = "CoreRpcTarget";

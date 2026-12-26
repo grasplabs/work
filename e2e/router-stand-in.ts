@@ -5,7 +5,7 @@
  * adds it (apps/router), its host unchanged. Core runs the release's code,
  * which refuses any request without the secret: letting this machine's
  * requests through without one is a local stack's alone
- * (apps/core/src/router-secret.ts), and no release holds it.
+ * (apps/core/src/http/router-secret.ts), and no release holds it.
  *
  * It answers over HTTPS with HTTP/2, as Cloudflare answers a client's
  * origin, with the stack's own certificate (`originCertificate`,

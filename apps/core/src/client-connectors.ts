@@ -26,7 +26,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
@@ -37,10 +37,10 @@ import { eraseDraft } from "./draft-erasures.ts";
 import { targetTypes } from "./draft-store.ts";
 import type { ChatWriter, Live } from "./draft-store.ts";
 import type { DraftKind } from "./drafts.ts";
-import { connectorDraft } from "./durable-objects.ts";
 import { filesOfObject, writeToObject } from "./object-drafts.ts";
 import type { Drafted } from "./object-drafts.ts";
-import { pathCollisions } from "./path-collisions.ts";
+import { connectorDraft } from "./platform/durable-objects.ts";
+import { pathCollisions } from "./platform/path-collisions.ts";
 
 // A client's own connector, built in Grasp for a system no catalogue
 // connector covers, seen by that client alone. Its draft is kept in its

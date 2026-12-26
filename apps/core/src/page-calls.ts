@@ -40,15 +40,15 @@ import type {
 } from "./app-functions.ts";
 import type { FrameCaller } from "./app-hosts.ts";
 import { currentVersionOf } from "./apps.ts";
+import { routeMember } from "./audit/staff-audit.ts";
 import { admittedFrom, callerNow, readCall } from "./call-admission.ts";
 import type { AdmittedCall, CallRows } from "./call-admission.ts";
 import { callDraftOn } from "./draft-runs.ts";
-import { appPreview } from "./durable-objects.ts";
-import { errorResponse } from "./errors.ts";
+import { errorResponse } from "./http/errors.ts";
 import { requireDelivery, withDelivery } from "./page-delivery.ts";
 import type { DeliveryState, FrameRun } from "./page-delivery.ts";
+import { appPreview } from "./platform/durable-objects.ts";
 import { requireInForce } from "./release-in-force.ts";
-import { routeMember } from "./staff-audit.ts";
 
 // How a page calls its App's functions (spec 32.6). A running App's page
 // and a builder's preview of their draft both call over the frame's own
@@ -87,7 +87,7 @@ import { routeMember } from "./staff-audit.ts";
 // - A session that ended. The connection reads it again with a call
 //   once its reading is a few seconds old, at once when the person's
 //   object says it may have ended, and again before the answer goes back
-//   (rpc.ts, call-context.ts). Who they are now (a member and their role
+//   (rpc.ts, platform/call-context.ts). Who they are now (a member and their role
 //   and teams, or a guest) is read with the call's admission, in its own
 //   batch (`callerNow`), and a keyed action's answer goes out only on a
 //   reading made for it (`recheckCall`).
@@ -262,7 +262,7 @@ const admitMember = async (
     .catch((error: unknown) => ({ unread: error }));
   const rows = await readCall(env, userId, app, buildOf(run));
   // A staff member's ask is in the client's audit log, refused or
-  // not (staff-audit.ts).
+  // not (audit/staff-audit.ts).
   const person = await routeMember(
     env,
     callerNow(caller.person, rows),

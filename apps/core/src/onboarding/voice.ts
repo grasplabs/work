@@ -15,11 +15,11 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { companyNameOf } from "@grasp-os/shared/organization";
 import { z } from "zod";
 
-import { derivedHmacKey } from "../derived-keys.ts";
-import { models } from "../models.ts";
+import { models } from "../models/models.ts";
 import { readOrganization } from "../organization.ts";
-import { platformAi } from "../platform-ai.ts";
-import { usualHostsOf } from "../platform-hosts.ts";
+import { derivedHmacKey } from "../platform/derived-keys.ts";
+import { platformAi } from "../platform/platform-ai.ts";
+import { usualHostsOf } from "../platform/platform-hosts.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { LinkCaller } from "./store.ts";

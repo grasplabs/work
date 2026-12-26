@@ -13,6 +13,7 @@ import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 
+import { ObjectOutbox } from "./audit/object-outbox.ts";
 import migrations from "./db/draft-store/migrations/migrations.js";
 import {
   base,
@@ -22,7 +23,6 @@ import {
   draft,
 } from "./db/draft-store/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
-import { ObjectOutbox } from "./object-outbox.ts";
 
 // The draft of one App, workflow or client connector, kept in that
 // subject's own object (a workflow's and a connector's: subject-draft-object.ts):
@@ -441,7 +441,7 @@ export class DraftStore {
     subject: Subject,
     versions: Versions,
     revised: (revision: number) => void,
-    /** Sets its object's one alarm for the soonest of its duties (alarms.ts). */
+    /** Sets its object's one alarm for the soonest of its duties (platform/alarms.ts). */
     wake: () => void
   ) {
     migrateOnWake(ctx, migrations);
@@ -872,7 +872,7 @@ export class DraftStore {
     await this.#outbox.drain();
   }
 
-  /** Hands what the store audited to the log (object-outbox.ts): its object's alarm. */
+  /** Hands what the store audited to the log (audit/object-outbox.ts): its object's alarm. */
   async drainAudit(loneNotes: number): Promise<void> {
     await this.#outbox.drain(loneNotes);
   }

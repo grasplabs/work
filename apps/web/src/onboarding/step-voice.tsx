@@ -16,7 +16,7 @@ import { keptLinesKey, writeKept } from "./kept.ts";
 // on a step he answers what just happened on it: files dropped in, someone
 // marked as a lead, the message copied, something that went wrong. Each of
 // those is one of a few fixed lines, never words of the admin's own, so
-// each is made by the voice once and kept by core (speech-cache.ts): it is
+// each is made by the voice once and kept by core (models/voice/speech-cache.ts): it is
 // fetched ahead the moment the choice is made, and starts at once. An
 // answer waits for a natural break in what he is saying, a newer one
 // stands in for one not yet said, and one comes too soon after the last

@@ -18,7 +18,7 @@ import {
 } from "../src/home-skills.ts";
 import type { HomeSkill } from "../src/home-skills.ts";
 import { knowledgeRules } from "../src/knowledge-rules.ts";
-import { promptJsonOf } from "../src/prompt-text.ts";
+import { promptJsonOf } from "../src/models/prompt-text.ts";
 
 // Home's skills from their threat model: material in a prompt closes its
 // tag and speaks as instructions; a model's answer offers a tool its spoke

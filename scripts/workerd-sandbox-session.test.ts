@@ -26,7 +26,7 @@ import {
   sandboxOwnerHeader,
   sandboxParentHeader,
   sandboxWaitHeader,
-} from "../apps/core/src/sandbox-headers.ts";
+} from "../apps/core/src/sandbox/headers.ts";
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { runIn } from "./workerd-session-cases.ts";

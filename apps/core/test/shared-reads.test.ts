@@ -14,7 +14,7 @@ import {
 import type { SourceRef } from "../src/brain/index.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { ConnectionsRpc } from "../src/connections.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   claimSharedRead,
   completeOwedErasures,

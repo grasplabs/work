@@ -75,7 +75,7 @@ export const PRICES: Record<
   // An interview held as one live conversation with Grasp's ElevenLabs agent, billed by the
   // minute, listening, answering and speaking together: $0.10 on ElevenLabs's Creator and Pro
   // plans, $0.08 on Business (elevenlabs.io/pricing, November 2026). The gateway's rate (core's
-  // voice-models.ts), $0.10, in euros: an estimate until Grasp's own contract's rate is known.
+  // models/voice/voice-models.ts), $0.10, in euros: an estimate until Grasp's own contract's rate is known.
   conversation: { tokensIn: 0, tokensOut: 0, minute: 0.0925 },
   // Not known: its tokens count, its spend stays out of the total.
   other: { tokensIn: 0, tokensOut: 0, minute: 0 },

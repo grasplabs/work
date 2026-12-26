@@ -13,7 +13,7 @@ import {
   channelAccounts,
   channelLinks,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { slackPerson } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";

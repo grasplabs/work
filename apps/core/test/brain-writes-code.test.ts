@@ -22,7 +22,7 @@ import { readBackRelease } from "../src/app-releases.ts";
 import { eraseRemovedAppData, removeApp } from "../src/app-removal.ts";
 import { applyVersionSchema, resetAppData } from "../src/app-schema.ts";
 import { setArchived } from "../src/app-status.ts";
-import { uuidFromHash } from "../src/audit-outbox.ts";
+import { uuidFromHash } from "../src/audit/outbox.ts";
 import { appUsersReadBy, appWriteFor } from "../src/brain/app-write-gate.ts";
 import {
   codeCardAs,
@@ -32,10 +32,14 @@ import {
   recallAs,
 } from "../src/brain/index.ts";
 import { admitCall } from "../src/call-admission.ts";
-import { deleteStore, liveStoreOf, openStore } from "../src/data-stores.ts";
-import { appHost, inJurisdiction } from "../src/durable-objects.ts";
+import {
+  deleteStore,
+  liveStoreOf,
+  openStore,
+} from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
+import { appHost, inJurisdiction } from "../src/platform/durable-objects.ts";
 import { sweepReleases } from "../src/release-retention.ts";
-import { StoreHost } from "../src/store-host.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import {

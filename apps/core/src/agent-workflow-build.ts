@@ -59,9 +59,9 @@ import { requireTarget } from "./agent-targets.ts";
 import { appFor } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter } from "./draft-store.ts";
-import { conversation } from "./durable-objects.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";
+import { conversation } from "./platform/durable-objects.ts";
 import { teammatesNow } from "./teammate-access.ts";
 import { rankTools } from "./tool-search.ts";
 import {

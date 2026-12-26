@@ -62,9 +62,9 @@ import { uploadMaxBytes } from "@grasp-os/shared/uploads";
 import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
+import { CoreRpcTarget } from "../rpc/rpc-target.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
 import { intoMembersTeams, syncTeams } from "../staff-list-teams.ts";
 import { gateOpen, gateView, openAsFinished } from "./gate.ts";
 import { onboardingStore } from "./store-stub.ts";

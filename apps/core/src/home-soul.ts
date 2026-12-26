@@ -6,10 +6,10 @@ import { cleanTeammateText, teammateErrors } from "@grasp-os/shared/teammates";
 import type { Key } from "@grasp-os/shared/teammates";
 
 import type { Evidence } from "./company-evidence.ts";
-import { teammateObject, workspace } from "./durable-objects.ts";
 import type { KeptPrepared, Looked } from "./home-brief-cache.ts";
 import { homeSpendLimits, soulsShareOf } from "./home-spend.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { teammateObject, workspace } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import { live, refuse } from "./teammate-access.ts";
 import { targetOf } from "./teammate-input.ts";
 import type { Found } from "./teammate-lookup.ts";

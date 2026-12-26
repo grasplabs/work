@@ -19,22 +19,29 @@ import type {
 } from "@grasp-os/shared/voice";
 import type { z } from "zod";
 
+import { auditStaffRoute } from "../audit/staff-audit.ts";
 import { identify } from "../auth/identity.ts";
-import { errorResponse } from "../errors.ts";
-import { models } from "../models.ts";
-import type { Listening, ListeningCall, ListeningOutcome } from "../models.ts";
-import { isOwnOrigin } from "../own-origin.ts";
-import { sessionRecheckMs } from "../session-check.ts";
-import { auditStaffRoute } from "../staff-audit.ts";
-import { platformTranscription, transcriptionModel } from "../transcription.ts";
+import { errorResponse } from "../http/errors.ts";
+import { isOwnOrigin } from "../http/own-origin.ts";
+import { models } from "../models/models.ts";
+import type {
+  Listening,
+  ListeningCall,
+  ListeningOutcome,
+} from "../models/models.ts";
+import {
+  platformTranscription,
+  transcriptionModel,
+} from "../models/voice/transcription.ts";
+import { sessionRecheckMs } from "../rpc/session-check.ts";
 import { onboardingStore } from "./store-stub.ts";
 
 // `GET /api/transcription` (`@grasp-os/shared/voice`): what a member dictates
 // into the chat's composer (GRA-1998), written down as they say it. The page
 // streams its microphone to its own origin over a WebSocket, as `connect-src
 // 'self'` allows and nothing else; core relays it to live transcription behind
-// its interface (src/transcription.ts), which reaches the provider fixed in
-// src/platform-ai.ts, through connect with Grasp's own key. No provider token
+// its interface (src/models/voice/transcription.ts), which reaches the provider fixed in
+// src/platform/platform-ai.ts, through connect with Grasp's own key. No provider token
 // or host ever reaches the browser (GRA-361, A2).
 //
 // The socket's protocol, one session per socket:
@@ -79,7 +86,7 @@ import { onboardingStore } from "./store-stub.ts";
 //   `transcriptionOpened`), so sockets opened side by side share one budget;
 //   the router limits sockets opened per address (`VOICE_RATE_LIMIT`). The
 //   model gateway admits each socket as it opens, for the seconds it holds,
-//   before the upstream is opened (models.ts, `listen`), judged by the rules
+//   before the upstream is opened (models/models.ts, `listen`), judged by the rules
 //   as any model call; once it closed, it is charged the seconds it heard, and
 //   audited as a model call, never with anything heard.
 //
@@ -205,7 +212,7 @@ const forSignedIn = async (
   if (person === undefined) {
     return authErrors.create("auth.unauthenticated");
   }
-  // A staff member's view is in the client's audit log (staff-audit.ts).
+  // A staff member's view is in the client's audit log (audit/staff-audit.ts).
   await auditStaffRoute(env, person, "onboarding.transcription");
   // One budget a person, by their user ID, whatever their role.
   const { who, heard } = await onboardingStore(env).heardForUser(person.userId);

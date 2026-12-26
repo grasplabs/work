@@ -6,7 +6,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-import { auditedBatch } from "../audit-outbox.ts";
+import { auditedBatch } from "../audit/outbox.ts";
 import { accounts, auditOutbox, members, users } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";

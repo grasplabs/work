@@ -22,7 +22,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { listApps } from "./apps.ts";
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { nameableRole } from "./auth/identity.ts";
 import { observedRoutinesOf } from "./brain/index.ts";
 import type { SeenInTeam } from "./brain/index.ts";
@@ -37,7 +37,8 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { models } from "./models.ts";
+import { models } from "./models/models.ts";
+import { promptJsonOf } from "./models/prompt-text.ts";
 import type { OwnCount } from "./onboarding/brain-intake.ts";
 import type { Proposer } from "./onboarding/proposals.ts";
 import { drawingText } from "./onboarding/routine.ts";
@@ -46,7 +47,6 @@ import type { StandingDrawing } from "./onboarding/store.ts";
 import { workflowFeedback } from "./opportunity-feedback.ts";
 import { companyAdmin } from "./organization-admin.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
-import { promptJsonOf } from "./prompt-text.ts";
 import { withClassesOff } from "./tool-classes.ts";
 
 // Opportunities (GRA-1750): the Brain notices a team's routines (GRA-1749),

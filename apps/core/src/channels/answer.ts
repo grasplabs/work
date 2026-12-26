@@ -11,7 +11,7 @@ import { z } from "zod";
 import { channelThreadOf } from "../channel-threads.ts";
 import { keepAudience } from "../chat-audiences.ts";
 import type { ToolCall } from "../chat-tool-events.ts";
-import { channelConversation } from "../durable-objects.ts";
+import { channelConversation } from "../platform/durable-objects.ts";
 import { heldWritesCards } from "./cards.tsx";
 import {
   offerConnectOwn,
@@ -96,7 +96,7 @@ const modelLines: Partial<Readonly<Record<ModelErrorCode, RefusedLine>>> = {
 
 /**
  * The line for a turn that failed with the gateway's code `failure`
- * (models.ts `modelFailureOf`), other than that something went wrong.
+ * (models/models.ts `modelFailureOf`), other than that something went wrong.
  */
 export const lineForFailure = (
   failure: ModelErrorCode

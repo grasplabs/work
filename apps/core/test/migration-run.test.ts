@@ -15,7 +15,7 @@ import {
   transformBatchMaxRows,
 } from "../src/migration-run.ts";
 import type { TransformRow } from "../src/migration-run.ts";
-import { SandboxUnavailableError } from "../src/sandboxed.ts";
+import { SandboxUnavailableError } from "../src/sandbox/sandboxed.ts";
 import { sourceParts, testApp, withFiles } from "./app-definitions.ts";
 import type { TableSpec, TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";

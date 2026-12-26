@@ -11,7 +11,7 @@ import type { Pack, Reader, RecallRequest } from "@grasp-os/brain/contract";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { log } from "@grasp-os/shared/log";
 
-import { questionVectorOf } from "../embedder.ts";
+import { questionVectorOf } from "../models/embedder.ts";
 import { memoryPin, withheldSources } from "./access.ts";
 import { memberGroupsOf, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";

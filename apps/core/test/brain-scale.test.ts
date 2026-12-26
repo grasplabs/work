@@ -12,7 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { searchBrainBudget } from "../src/brain/search.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { killStore } from "./brain-store-copy.ts";
 import { resetStorage } from "./reset-storage.ts";
 import { percentile, seededRandom } from "./statistics.ts";

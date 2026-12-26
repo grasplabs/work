@@ -19,7 +19,7 @@
  * - Every class: a worker binds every Durable Object class core's
  *   wrangler.jsonc binds, as the bundle exports it, and wakes one object of
  *   each on plain workerd, where each loads its own code as its first
- *   object is made (apps/core/src/lazy-object.ts). Its test fails naming
+ *   object is made (apps/core/src/platform/lazy-object.ts). Its test fails naming
  *   every class whose object didn't come up, with what it answered: a
  *   class whose code fails to load, or that waits for ever as it loads.
  */

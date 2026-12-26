@@ -15,8 +15,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import {
   accessedManifest,
@@ -25,7 +25,7 @@ import {
   newRecordId,
 } from "./store-schemas.ts";
 
-// Full-text search of a business store (store-search.ts, store-queries.ts
+// Full-text search of a business store (data-stores/search.ts, data-stores/queries.ts
 // `searchMatches`), through core's way into a store and its Durable
 // Object, asked as App code asks it (`ctx.db.search`). The cases follow
 // the search's threat model: what a search finds and in which order, that

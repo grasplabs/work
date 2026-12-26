@@ -12,7 +12,7 @@ import {
   erasePerson,
 } from "../src/brain/index.ts";
 import { keepOwnStoreHealth } from "../src/brain/stores.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { answeringProvider } from "./model-provider.ts";

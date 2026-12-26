@@ -332,13 +332,13 @@ export const coreProject = (
             // (src/app.ts, test/page-client-load.test.ts).
             LIVE_READ_LIMITS: "50/300",
             // The gateway runs call the model through; tests fake the AI binding.
-            // Who core's mail is from (src/mail.ts); tests capture what
+            // Who core's mail is from (src/platform/mail.ts); tests capture what
             // the EMAIL binding is given (test/mail-capture.ts).
             MAIL_FROM: {
               name: "Stephen at Grasp",
               address: "onboarding@mail.grasp.test",
             },
-            // The address the organization receives mail at (src/mail.ts).
+            // The address the organization receives mail at (src/platform/mail.ts).
             MAIL_INBOX: testInbox,
             // workerd doesn't implement Durable Object jurisdictions.
             DURABLE_OBJECT_JURISDICTION: "none",
@@ -346,7 +346,7 @@ export const coreProject = (
             RUNTIME_PROFILE: "workerd",
             // No sandbox supervisor in tests but the on-prem project's: App
             // code is inspected in the test's own workerd, where a busy loop
-            // would hold it (src/sandboxed.ts). scripts/workerd-sandbox.test.ts
+            // would hold it (src/sandbox/sandboxed.ts). scripts/workerd-sandbox.test.ts
             // tests the supervisor on plain workerd. The on-prem project
             // accepts it too, for what no sandbox runs yet (the page
             // compiler, App tests, an App's server object): wherever one

@@ -12,9 +12,9 @@ import {
   listClientConnectors,
   readClientConnector,
 } from "./client-connectors.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
 
 // The company's own connectors over `/rpc` (`session.clientConnectors`),
 // for a member on their own session. Who they are comes from the session,

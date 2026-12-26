@@ -1,13 +1,16 @@
 // The Worker scripts/workerd-model-files.test.ts serves on plain workerd, as the
 // on-prem profile runs core: core's own copy of the model's files from the
-// release directory (src/embedder.ts) into the file-backed
+// release directory (src/models/embedder.ts) into the file-backed
 // bucket, and the embedder reading them there, on the embed package's tiny
 // fixture model in place of the real one.
 import { Embedder } from "@grasp-os/embed/embedder";
 import type { EmbedModel } from "@grasp-os/embed/model-files";
 
 import files from "../../../packages/embed/test/fixtures/files.json";
-import { ensureModelFilesFrom, holdsModelFiles } from "../src/embedder.ts";
+import {
+  ensureModelFilesFrom,
+  holdsModelFiles,
+} from "../src/models/embedder.ts";
 
 /** The fixture model, int8, as a release would name it. */
 export const fixtureModel: EmbedModel = {

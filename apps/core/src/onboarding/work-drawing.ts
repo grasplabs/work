@@ -14,8 +14,8 @@ import type { DrawnWork, Told } from "@grasp-os/shared/admin/org-record";
 import type { SettleChoice } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
-import { modelSettings, defaultModelOf, models } from "../models.ts";
-import { promptJsonOf } from "../prompt-text.ts";
+import { modelSettings, defaultModelOf, models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
 

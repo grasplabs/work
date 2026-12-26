@@ -30,7 +30,6 @@ import {
   removeSource,
 } from "../src/brain/index.ts";
 import { runSync } from "../src/brain/sync.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
   drainDueHomeBriefs,
@@ -43,7 +42,8 @@ import {
 import type { HomeBriefThreadDecision } from "../src/home-brief-cache.ts";
 import { daysAround, makeHomeBrief } from "../src/home-brief.ts";
 import type { MadeHomeBrief } from "../src/home-brief.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
 import { newTeam } from "./brain-leaks-harness.ts";

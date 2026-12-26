@@ -35,17 +35,18 @@ import { readDirectories } from "./directory-people.ts";
 import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
 import { eraseOwedDrafts } from "./draft-erasures.ts";
-import { objectEnv } from "./durable-objects.ts";
-import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
 import { drainDueHomeBriefs } from "./home-auto-refresh.ts";
 import { retryDisconnects } from "./members.ts";
-import { sweepModelUsage } from "./model-usage.ts";
+import { warmQuestionEmbedder } from "./models/embedder.ts";
+import { sweepModelUsage } from "./models/usage.ts";
+import { sweepSpokenLines } from "./models/voice/speech-cache.ts";
 import { settleOnboardingBrain } from "./onboarding/brain-bridge.ts";
 import { rescanPackages } from "./packages/rescan.ts";
 import { sweepPageFrames } from "./page-frame.ts";
 import { retryErasures } from "./person-erasure.ts";
 import { recordPlatformUpdateOnce } from "./platform-updates.ts";
+import { objectEnv } from "./platform/durable-objects.ts";
 import { sweepReleases } from "./release-retention.ts";
 import { completeOwedErasures } from "./shared-reads.ts";
 import { reconcileSkills } from "./skill-shares.ts";
@@ -53,7 +54,6 @@ import {
   readerGroupQueriesPerTick,
   readerGroupRequestsPerTick,
 } from "./source-readers.ts";
-import { sweepSpokenLines } from "./speech-cache.ts";
 import { workflowClocks, workflowTasks } from "./workflow-clock.ts";
 import { sweepCandidateRuns } from "./workflows/candidate-runs.ts";
 import { sweepConnectorTriggerHolds } from "./workflows/connector-triggers.ts";
@@ -310,7 +310,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   cleanup("pages.builds", sweepBuilds),
   cleanup("speech.spoken_lines", sweepSpokenLines),
   cleanup("apps.releases", sweepReleases),
-  // Model usage past its retention (src/model-usage.ts).
+  // Model usage past its retention (src/models/usage.ts).
   cleanup("models.usage", sweepModelUsage),
   cleanup("apps.test_fixtures", sweepTestFixtures),
 ];

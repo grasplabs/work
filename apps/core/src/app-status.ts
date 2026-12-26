@@ -14,7 +14,7 @@ import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { isStaffUser } from "./auth/identity.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
 import {

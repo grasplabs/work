@@ -56,8 +56,8 @@ import type { Given } from "./draft-facts.ts";
 import { readableSlots } from "./home-calls.ts";
 import { namesAppointment } from "./home-mail-facts.ts";
 import { ownWordsOf } from "./home-mail-text.ts";
-import { allInOrder } from "./in-order.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
+import { allInOrder } from "./platform/in-order.ts";
 import { lookupGone, mayAllRead, refuse } from "./teammate-access.ts";
 import type { Found, LookedUp } from "./teammate-lookup.ts";
 import {
@@ -1080,7 +1080,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const sources = sourcesOf(from);
   const effective = await effectiveWork(env, work, previous, found);
   const input = draftInput(effective, sources, zone, availability, offered);
-  const { models } = await import("./models.ts");
+  const { models } = await import("./models/models.ts");
   const supplied = givenIn(effective, evidence, found, input.context);
   const request = {
     system: systemFor(setup),

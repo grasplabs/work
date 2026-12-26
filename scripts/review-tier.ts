@@ -60,6 +60,9 @@ const securityPaths: readonly RegExp[] = [
   /^scripts\/(?:release\/|cf-deploy\.ts$|cf-worker\.ts$|wrangler-deploy|wrangler-config-rules\.ts$|workerd-connect-networks\.ts$|research-storage\.sh$|platform-names\.ts$|platform-artifact\.ts$|jsonc\.ts$|builder-smoke\.ts$|model-files\.ts$|github-setup\.ts$)/u,
   // What each Worker binds, and at which addresses it answers.
   /^apps\/[^/]+\/(?:wrangler\.jsonc|cloudflare\.config\.ts)$/u,
+  // Core's folders that guard, whatever a file in them is called: the audit
+  // log's chain, and what an App or a workflow may use.
+  /^apps\/core\/src\/(?:audit|bindings)\//u,
   // Guards whose names don't say so: where App code and pages run and what
   // they reach, which App an address is, what only one person may read, and
   // which servers and company networks connect may reach.

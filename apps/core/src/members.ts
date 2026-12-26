@@ -43,7 +43,7 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import {
   isRemoved,
   openInvitationAt,
@@ -79,7 +79,6 @@ import { directoryPlacementOf } from "./directory-placement.ts";
 import { directoryKinds } from "./directory-ties.ts";
 import { emailHashOf, erasedAddress } from "./erased-people.ts";
 import { guestsOf, inviteGuest } from "./guest-members.ts";
-import { identityChanged } from "./identity-changes.ts";
 import { stillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
 import {
@@ -88,9 +87,10 @@ import {
   releaseAddress,
   removedPeople,
 } from "./person-erasure.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { identityChanged } from "./rpc/identity-changes.ts";
+import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
 
 // Offboarding (threat model ID4): an admin removes someone from the
 // organization, or ends their sessions. Sessions are rows Better Auth reads

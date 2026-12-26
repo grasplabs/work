@@ -34,7 +34,6 @@ import type { HomeSkillCard } from "./brain/skill-selection.ts";
 import { companyDayOf } from "./company-day.ts";
 import { readCompanyEvidence, toldOf } from "./company-evidence.ts";
 import type { Evidence } from "./company-evidence.ts";
-import { workspace } from "./durable-objects.ts";
 import { companyEvidenceRead } from "./history-access.ts";
 import type { HomeCard, KeptPrepared } from "./home-brief-cache.ts";
 import {
@@ -92,7 +91,8 @@ import {
   homeModelCall,
   homeSpendLimits,
 } from "./home-spend.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 
 // What a mail card of a person's Home brief is prepared with: the reply in
 // their words, the options of a decision, why it matters, the follow-ups a

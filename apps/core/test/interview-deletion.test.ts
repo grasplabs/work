@@ -8,15 +8,15 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { platformAi } from "../src/platform-ai.ts";
 import {
   keepLine,
   keptLine,
   spokenKeepMs,
   sweepSpokenLines,
-} from "../src/speech-cache.ts";
-import type { SpokenKey } from "../src/speech-cache.ts";
+} from "../src/models/voice/speech-cache.ts";
+import type { SpokenKey } from "../src/models/voice/speech-cache.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { platformAi } from "../src/platform/platform-ai.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import {

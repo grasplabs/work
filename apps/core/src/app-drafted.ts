@@ -13,9 +13,9 @@ import { stagesSoFar } from "./build-stages.ts";
 import { apps, appVersions } from "./db/core/schema.ts";
 import type { DraftState, Live } from "./draft-store.ts";
 import type { DraftWriter } from "./drafts.ts";
-import { appPreview, callObject } from "./durable-objects.ts";
 import { stateOfObject, writeToObject } from "./object-drafts.ts";
 import type { DraftObject, Drafted } from "./object-drafts.ts";
+import { appPreview, callObject } from "./platform/durable-objects.ts";
 
 // Core's side of an App's draft, kept in the App's own object
 // (app-preview.ts, the store draft-store.ts): who may read or write it,

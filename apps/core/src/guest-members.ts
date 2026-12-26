@@ -11,7 +11,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { keepEvent, uuidFromHash } from "./audit-outbox.ts";
+import { keepEvent, uuidFromHash } from "./audit/outbox.ts";
 import {
   activeMember,
   notBanned,
@@ -29,7 +29,7 @@ import {
   users,
 } from "./db/core/schema.ts";
 import { emailHashOf, erasedAddress } from "./erased-people.ts";
-import { mailSends } from "./mail.ts";
+import { mailSends } from "./platform/mail.ts";
 
 // Guests (roles.ts `guestRole`, GRA-2235): someone outside the company an
 // admin or a builder invites by address, who signs in with a code mailed

@@ -26,7 +26,7 @@ import type {
 import { addressIn } from "./home-calls.ts";
 import { machineSender, needsNobody, requestTerms } from "./home-mail-text.ts";
 import { setAsideAmong } from "./home-set-aside.ts";
-import { inTurns } from "./in-turns.ts";
+import { inTurns } from "./platform/in-turns.ts";
 
 // What the person sent that is still open: a mail of their own that nobody
 // wrote after in its thread. The triage weighs each once (home-brief.ts),

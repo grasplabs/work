@@ -19,14 +19,14 @@ import {
   hasSources,
   unreadableBy,
 } from "./app-provenance.ts";
-import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "./audit/outbox.ts";
 import { activeMember } from "./auth/auth.ts";
 import type { Acting } from "./auth/identity.ts";
 import { teams, users, workflowResourceMembers } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
 import {
   shareReaders,
   memberEntry,

@@ -7,10 +7,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { appStoreFor, deleteStore, openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { storeClosingMs } from "../src/store-deletion.ts";
-import { StoreHost } from "../src/store-host.ts";
+import {
+  appStoreFor,
+  deleteStore,
+  openStore,
+} from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { storeClosingMs } from "../src/data-stores/deletion.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { allEvents } from "./audit-events.ts";
 import { seedResourceRun } from "./runs.ts";
@@ -24,8 +28,8 @@ import {
 } from "./store-schemas.ts";
 import { storedGrant } from "./stored-grants.ts";
 
-// An App's store's lifecycle (data-stores.ts, store-host.ts), from the
-// threat model in data-stores.ts: who may delete a store, that a store
+// An App's store's lifecycle (data-stores/data-stores.ts, data-stores/host.ts), from the
+// threat model in data-stores/data-stores.ts: who may delete a store, that a store
 // something still relies on can't be deleted, and that a deleted store
 // stays deleted. Each test makes its own people, Apps and stores.
 

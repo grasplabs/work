@@ -32,7 +32,7 @@ import { decidedAppRole, functionRoles, isOpenToUsers } from "./app-access.ts";
 import type { AppOpening } from "./app-access.ts";
 import { readerOf, sourcesOf, unreadableBy } from "./app-provenance.ts";
 import type { AppSources } from "./app-provenance.ts";
-import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedWhere } from "./audit/outbox.ts";
 import { activeMember, mayAct, organizationId } from "./auth/auth.ts";
 import { appUserOf } from "./auth/identity.ts";
 import {
@@ -47,8 +47,8 @@ import {
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { notificationWhere } from "./notifications.ts";
-import { defaultMaxAttempts } from "./outbox-delivery.ts";
-import type { OutboxEntry } from "./outbox-delivery.ts";
+import { defaultMaxAttempts } from "./platform/outbox-delivery.ts";
+import type { OutboxEntry } from "./platform/outbox-delivery.ts";
 import { requireInForce } from "./release-in-force.ts";
 import { requireAgentAllowed, requireLive } from "./workflow-start-intents.ts";
 import type { CallingAgent } from "./workflow-start-intents.ts";
@@ -89,7 +89,7 @@ import type { CallingAgent } from "./workflow-start-intents.ts";
 //   `app.notification.sent` event is written only with the rows its own
 //   attempt wrote, so it is logged once.
 // - A send after a mutation that didn't commit: it is an outbox entry
-//   written in its commit's transaction, or not at all (store-host.ts),
+//   written in its commit's transaction, or not at all (data-stores/host.ts),
 //   and is decided again as it is dispatched: the release not revoked, the
 //   person it acts for still in the App, an agent's permission on it still
 //   held. One refused then is settled undeliverable and audited.

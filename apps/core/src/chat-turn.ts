@@ -47,11 +47,11 @@ import { restsSchema } from "./chat-code-runs.ts";
 import type { TurnRequest, TurnStop } from "./chat-harness.ts";
 import { generatedTitle } from "./chat-titles.ts";
 import { companyDayZone } from "./company-day.ts";
-import { allInOrder } from "./in-order.ts";
 import { instructionFilesFor } from "./instruction-files.ts";
 import type { InstructionContext } from "./instruction-files.ts";
-import type { AdmittedSession } from "./models.ts";
-import { quotedPromptText } from "./prompt-text.ts";
+import type { AdmittedSession } from "./models/models.ts";
+import { quotedPromptText } from "./models/prompt-text.ts";
+import { allInOrder } from "./platform/in-order.ts";
 
 // A chat's turn as its own object takes it (chat-session.ts): the question
 // checked, what the model reads besides it, and the record of the turn

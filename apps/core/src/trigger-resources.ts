@@ -50,7 +50,7 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { servesRecordedBinding } from "./binding-approvals.ts";
 import { connectionAccessOf } from "./connection-owners.ts";

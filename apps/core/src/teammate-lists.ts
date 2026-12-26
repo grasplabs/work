@@ -5,7 +5,7 @@ import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { teammateObject } from "./durable-objects.ts";
+import { teammateObject } from "./platform/durable-objects.ts";
 import {
   asksOf,
   copyOf,

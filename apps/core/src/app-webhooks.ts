@@ -44,7 +44,7 @@ import {
   auditedBatch,
   outboxedIfChanged,
   outboxedWhere,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { actingNow } from "./auth/identity.ts";
 import {
   appFormSubmissions,
@@ -54,16 +54,16 @@ import {
 } from "./db/core/schema.ts";
 import { queriesPerInvocationMax } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { derivedHmacKey } from "./derived-keys.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { derivedHmacKey } from "./platform/derived-keys.ts";
 import {
   backoffMs,
   defaultBudgetMs,
   defaultMaxAttempts,
-} from "./outbox-delivery.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+} from "./platform/outbox-delivery.ts";
+import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
 
 // A company's webhooks for an App (GRA-1208): https URLs its builders give
 // it, which Grasp POSTs the App's events to (`form_sent`, `published`,
@@ -83,7 +83,7 @@ import type { SessionCheck } from "./session-check.ts";
 // - A forged delivery: each is signed, HMAC-SHA256 of its timestamp and
 //   body (`signedTextOf`) with the webhook's secret. The secret is made
 //   from the webhook's ID and a key of core's own (`webhookSecretOf`,
-//   derived-keys.ts), so it is never stored: shown once, to the builder
+//   platform/derived-keys.ts), so it is never stored: shown once, to the builder
 //   who added the webhook, and never again. Rotating the auth secret
 //   changes every webhook's secret.
 // - A delivery taken twice, or lost: its ID is its idempotency key, the
@@ -91,7 +91,7 @@ import type { SessionCheck } from "./session-check.ts";
 //   the audit event of a publish or version change, or the submission),
 //   and a drain holds a delivery under a lease while it sends it and
 //   settles it only while it still holds it. A failure is tried again,
-//   backing off as outbox-delivery.ts does, until `defaultMaxAttempts`;
+//   backing off as platform/outbox-delivery.ts does, until `defaultMaxAttempts`;
 //   then it is given up, audited.
 // - Two forms taken for one, or one told twice: a submission is all of
 //   who sent it, to which function, under which key, in which run

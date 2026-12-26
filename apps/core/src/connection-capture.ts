@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { keepAuditEvent } from "./audit-outbox.ts";
+import { keepAuditEvent } from "./audit/outbox.ts";
 import { addSource } from "./brain/index.ts";
 import type { SourceReaders, SourceRef } from "./brain/index.ts";
 import { captureGroupOf } from "./brain/origins.ts";

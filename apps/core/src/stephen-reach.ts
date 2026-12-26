@@ -22,7 +22,7 @@ import { asc, eq, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { stephenPlaces, stephenReach, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";

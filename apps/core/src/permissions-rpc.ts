@@ -16,9 +16,9 @@ import {
   requestPermission,
   revokePermission,
 } from "./permissions.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
 
 /**
  * A signed-in person's `permissions`. Each method takes what the client

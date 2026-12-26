@@ -63,7 +63,7 @@ const isIdentifier = (value: string): boolean =>
   value.length >= 12 && !/\s/u.test(value);
 
 /**
- * The record as the JSON export holds it (core's audit-rpc.ts
+ * The record as the JSON export holds it (core's audit/rpc.ts
  * `jsonRecord`): its event only as `eventJson`, the bytes that were
  * hashed, never read and written again, so a copy checks as the export
  * does.

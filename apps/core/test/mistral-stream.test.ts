@@ -2,7 +2,11 @@ import type { FetchFunction } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { adapterFor, isRouteApi, parseModelRef } from "../src/model-catalog.ts";
+import {
+  adapterFor,
+  isRouteApi,
+  parseModelRef,
+} from "../src/models/catalog.ts";
 import { completionReply } from "./brain-real-provider.ts";
 import { streamText } from "./provider-streams.ts";
 

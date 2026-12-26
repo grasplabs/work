@@ -14,7 +14,11 @@ import { ChatHarness } from "../src/chat-harness.ts";
 import { questionDataOf } from "../src/chat-shown.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { personOf } from "../src/connections.ts";
-import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
+import {
+  callObject,
+  chatSession,
+  workspace,
+} from "../src/platform/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import { adminCommands } from "./admin-command.ts";
 import {

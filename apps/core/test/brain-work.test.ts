@@ -36,9 +36,9 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { modelUsage } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { spendMonth } from "../src/model-spend.ts";
-import { providerHealthOf } from "../src/model-usage.ts";
+import { spendMonth } from "../src/models/spend.ts";
+import { providerHealthOf } from "../src/models/usage.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { aiProvidersControlUrl } from "./ai-providers-fake.ts";
 import type { PlannedReply } from "./ai-providers-fake.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";

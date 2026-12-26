@@ -9,8 +9,8 @@ import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
 import { findApp } from "../src/apps.ts";
-import { callMaxNested } from "../src/call-limits.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { callMaxNested } from "../src/sandbox/call-limits.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";

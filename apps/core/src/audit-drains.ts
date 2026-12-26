@@ -7,8 +7,8 @@ import {
   coreOutbox,
   drainLogged,
   drainMaxBatches,
-} from "./audit-outbox.ts";
-import type { Held, Outbox } from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
+import type { Held, Outbox } from "./audit/outbox.ts";
 import { recordCallEvents } from "./brain/call-events.ts";
 import { loneNotesPerDrain } from "./brain/handover-notes.ts";
 import {
@@ -20,7 +20,7 @@ import { noticeSources } from "./connector-source-notices.ts";
 import { forgetRemovedConnectors } from "./removed-connectors.ts";
 import { deleteKeptOfConnections } from "./workflows/event-waits.ts";
 
-// The drains that reach connect's outbox (audit-outbox.ts), each with
+// The drains that reach connect's outbox (audit/outbox.ts), each with
 // what must be done with connect's events before they leave it: open
 // Apps told to recheck access after a connection change, the captures
 // of every connection a disconnect stopped erased
@@ -30,7 +30,7 @@ import { deleteKeptOfConnections } from "./workflows/event-waits.ts";
 // a source it stopped reading concerns told
 // (connector-source-notices.ts). It is done by every drain of connect's
 // outbox, as connect says each once: a drain without it would lose what it
-// passed over. Apart from audit-outbox.ts, which core's Brain module
+// passed over. Apart from audit/outbox.ts, which core's Brain module
 // depends on through its own imports, so that module
 // never imports the Brain's.
 

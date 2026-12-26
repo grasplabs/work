@@ -23,7 +23,7 @@ import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { personOf, requireOfferedUse } from "./connections.ts";
 import { permissions, teammates } from "./db/core/schema.ts";

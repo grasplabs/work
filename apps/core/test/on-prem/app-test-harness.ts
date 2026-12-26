@@ -5,8 +5,8 @@ import { env } from "cloudflare:workers";
 
 import { createApp, findApp } from "../../src/apps.ts";
 import type { Acting } from "../../src/auth/identity.ts";
-import { noPlaceOf, runInSession } from "../../src/sandbox-session.ts";
-import { SandboxUnavailableError } from "../../src/sandboxed.ts";
+import { SandboxUnavailableError } from "../../src/sandbox/sandboxed.ts";
+import { noPlaceOf, runInSession } from "../../src/sandbox/session.ts";
 import { appOf, withFiles } from "../app-definitions.ts";
 import type { TestApp } from "../app-definitions.ts";
 import { commitDefined } from "../apps.ts";

@@ -5,12 +5,12 @@ import type { Identity } from "@grasp-os/shared/rpc";
 
 import { erasureBegan } from "./auth/membership-sql.ts";
 import { holds } from "./db/d1.ts";
-import { workspace } from "./durable-objects.ts";
 import { makeHomeBrief, pruneBriefStates } from "./home-brief.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeChoices } from "./home-choices.ts";
 import type { HomeCaller } from "./home-spend.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 
 // The one way a person's Home brief is made and kept, whoever asked: Look
 // again (home-rpc.ts `makeBrief`) and the background refresh

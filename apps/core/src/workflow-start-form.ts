@@ -19,7 +19,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { keepAuditEvent } from "./audit-outbox.ts";
+import { keepAuditEvent } from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { workflowResourceVersions } from "./db/core/schema.ts";
 import { stateOfObject } from "./object-drafts.ts";

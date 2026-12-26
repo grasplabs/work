@@ -46,10 +46,10 @@ import type { ChatTeammate } from "./chat-teammate.ts";
 import type { Question } from "./chat-turn.ts";
 import { codeLimits, resultLimits } from "./code-mode.ts";
 import type { OutsideRead } from "./code-mode.ts";
-import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { scriptCall } from "./codemode/sandbox-host.ts";
-import { viewingNoteStart } from "./prompt-cache.ts";
-import { quotedPromptText } from "./prompt-text.ts";
+import { viewingNoteStart } from "./models/prompt-cache.ts";
+import { quotedPromptText } from "./models/prompt-text.ts";
+import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
 
 // The chat agent's parts, which its pi-durable extension puts together
 // (chat-agent.ts): its instructions and the sections of its system prompt,
@@ -873,7 +873,7 @@ const guideIn = (name: string) => ({
  * what it says for a turn, or `null` where it doesn't apply: the one place
  * that decides what a turn is told. What every chat of a kind shares comes
  * first, pi's code mode at its end, where the gateway caches it apart
- * (prompt-cache.ts); what differs between chats comes after
+ * (models/prompt-cache.ts); what differs between chats comes after
  * (`ownSections`).
  */
 const promptSections: readonly {

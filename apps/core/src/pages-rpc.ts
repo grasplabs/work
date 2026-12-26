@@ -31,10 +31,7 @@ import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { openFrame, renewalFor, saveAddressOf } from "./app-hosts.ts";
 import { sealedPages } from "./app-releases.ts";
 import { appFor, listApps, usableApp } from "./apps.ts";
-import { appHost } from "./durable-objects.ts";
 import type { GuestRpc } from "./guest-access.ts";
-import { isStub } from "./page-callbacks.ts";
-import type { PageCallback } from "./page-callbacks.ts";
 import {
   deliveryOf,
   deliveryStateOf,
@@ -43,15 +40,18 @@ import {
 } from "./page-delivery.ts";
 import type { FrameBuild } from "./page-delivery.ts";
 import { pageLink } from "./page-links.ts";
+import { appHost } from "./platform/durable-objects.ts";
 import {
   QuerySubscriptions,
   hasRoleNow,
   pageReads,
 } from "./query-subscriptions.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
-import { Subscription } from "./subscription.ts";
+import { isStub } from "./rpc/page-callbacks.ts";
+import type { PageCallback } from "./rpc/page-callbacks.ts";
+import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { Subscription } from "./rpc/subscription.ts";
 import {
   confirmPageDecision,
   decidePageRun,

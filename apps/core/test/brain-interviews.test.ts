@@ -18,13 +18,13 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { producersOf } from "../src/brain/source-producers.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   addOwedInterviews,
   eraseOwedOnboardingSources,
 } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { retryErasures } from "../src/person-erasure.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { adminCommands } from "./admin-command.ts";
 import { withRemovalsRefused } from "./brain-erasures-failing.ts";
 import {

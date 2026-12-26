@@ -24,7 +24,7 @@ import {
   startBrainExport,
   workBrain,
 } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
 import type {
   ReadEntity,

@@ -17,7 +17,7 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import { codeStep, says, toolStep } from "./agent-chat.ts";
 import {
   markerWord,

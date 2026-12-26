@@ -42,7 +42,7 @@ import type { VerifiedRelease } from "./manifest-lib.ts";
 /**
  * The most JavaScript core may import as it starts, in bytes. Core's main
  * module exports each of its classes and handlers as a shell that loads
- * its code on first use (apps/core/src/index.ts, lazy-object.ts), so it
+ * its code on first use (apps/core/src/index.ts, platform/lazy-object.ts), so it
  * imports the shells alone: 6,067 bytes (December 2026, with Teammate),
  * against 6.9 MB when it imported every class and route. About 330 bytes
  * above that: room for two more shells, while a static import of any module
@@ -56,7 +56,7 @@ export const startupSizeBudget = 6400;
  * frontend's files, its page or a file its build named, in bytes: what it
  * imports as it starts, and what its fetch handler imports
  * (`staticFileModules`). Core answers those without its routes
- * (apps/core/src/entry.ts, frontend.ts), so a new copy of core answers the
+ * (apps/core/src/entry.ts, http/frontend.ts), so a new copy of core answers the
  * hundred-odd files of a first load without first loading the code of
  * every route: 633,852 bytes (December 2026), against 5.2 MB when every
  * request imported the routes. About 65 KB above that: room for what

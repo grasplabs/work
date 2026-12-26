@@ -13,7 +13,7 @@ import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import {
   apps,
   dependencyRequests,

@@ -15,7 +15,7 @@ import {
   outboxedEventWhere,
   outboxedEventWithDetailWhere,
   outboxedIfChanged,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { sweptBoth } from "./cleanup.ts";
 import type { Swept } from "./cleanup.ts";

@@ -24,20 +24,20 @@ import { z } from "zod";
 
 import type { FrameCaller } from "./app-hosts.ts";
 import { usableApp } from "./apps.ts";
+import { auditStaffRoute } from "./audit/staff-audit.ts";
 import { readCall } from "./call-admission.ts";
-import { appHost, appPreview } from "./durable-objects.ts";
-import { errorResponse } from "./errors.ts";
-import { isStub } from "./page-callbacks.ts";
+import { errorResponse } from "./http/errors.ts";
 import { buildOf, pageCall, statusOf } from "./page-calls.ts";
 import { requireDelivery } from "./page-delivery.ts";
 import type { FrameBuild, FrameRun } from "./page-delivery.ts";
 import { countedRequest } from "./pages-rpc.ts";
+import { appHost, appPreview } from "./platform/durable-objects.ts";
 import { QuerySubscriptions, pageReads } from "./query-subscriptions.ts";
-import { CoreRpcTarget, frameRpcAccounting } from "./rpc-target.ts";
 import { connectionAuthority, serveRpc } from "./rpc.ts";
-import type { SessionCheck } from "./session-check.ts";
-import { auditStaffRoute } from "./staff-audit.ts";
-import { Subscription } from "./subscription.ts";
+import { isStub } from "./rpc/page-callbacks.ts";
+import { CoreRpcTarget, frameRpcAccounting } from "./rpc/rpc-target.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { Subscription } from "./rpc/subscription.ts";
 
 // A frame's own connection to its App, at the App's own address
 // (app-hosts.ts, `pageLivePath`): the socket the runtime in the frame
@@ -173,7 +173,7 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
    * (call-admission.ts) are read together once the call counted against
    * the person's requests of the App's pages (`countedRequest`), and
    * nothing of the call runs until all three pass. A staff member's call is in the
-   * client's audit log by its App, as each is made (staff-audit.ts). A
+   * client's audit log by its App, as each is made (audit/staff-audit.ts). A
    * mutation's commit is answered once the frame shows it in every query
    * it follows that the commit changed (`QuerySubscriptions.settled`): a
    * page that awaits it never shows what was there before.
@@ -290,7 +290,7 @@ const closedSocket = (code: number, why: CodedError): Response => {
  * connection's is, and closed as one is when it ends, sized as the
  * frame's port to its page is (`frameRpcAccounting`), and kept by the
  * person's object apart from Grasp's own connections, so a frame's
- * sockets never push one of those out (person-connections.ts). Closed at
+ * sockets never push one of those out (rpc/person-connections.ts). Closed at
  * once, with a code the runtime reads, for a session gone (it renews its
  * cookie, then connects again), someone who may not use the App here,
  * a person past their requests of the App's pages (each connection is

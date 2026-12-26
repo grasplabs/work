@@ -8,12 +8,12 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
-import { keepAuditEvent } from "../audit-outbox.ts";
+import { keepAuditEvent } from "../audit/outbox.ts";
 import { users, verifications } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
-import { mailFlowOf, sendMail } from "../mail.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
+import { mailFlowOf, sendMail } from "../platform/mail.ts";
 import { guestNow } from "./membership-sql.ts";
 
 // A guest (roles.ts `guestRole`) signs in with a code mailed to them,

@@ -24,6 +24,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { mayReadWorkflowData } from "./app-provenance.ts";
 import type { Release } from "./app-releases.ts";
+import { answerSize, pageCut } from "./data-stores/page-splits.ts";
 import {
   appWorkflowBindings,
   workflowDecisions,
@@ -35,7 +36,6 @@ import {
   resourceDecisionPending,
   publishedDecision,
 } from "./decisions/decisions.ts";
-import { answerSize, pageCut } from "./page-splits.ts";
 import {
   checkedValue,
   followableOrigins,
@@ -252,7 +252,7 @@ const shows = (item: Json | undefined): item is Json => item !== undefined;
 
 /**
  * A page of runs or decisions with an end (`until`), cut as a store's
- * pages are (page-splits.ts): its rows (`shown`, read up to one past the
+ * pages are (data-stores/page-splits.ts): its rows (`shown`, read up to one past the
  * scan bound) and each one's item, if it shows one (`told`). Past the
  * bound, or past half an answer, or past twice its size, it answers its
  * first rows' items and says to split after the last of them, or after
@@ -755,7 +755,7 @@ const historyPage = async (
     return { items: rows, nextCursor: page.nextCursor, hasMore: page.hasMore };
   }
   // Given an end, a page answers it as its next cursor (`pageAnswer`),
-  // cut as any page with an end is (page-splits.ts): a span longer than
+  // cut as any page with an end is (data-stores/page-splits.ts): a span longer than
   // one page's reads reach holds only its entries up to where they
   // stopped, and says to split there, never leaving a gap; past half an
   // answer or twice its size, its first entries, split after them.

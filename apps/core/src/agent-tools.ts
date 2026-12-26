@@ -19,7 +19,7 @@ import { runRefusal } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
 import { describeRun, describeText, resultLimits } from "./code-mode.ts";
-import type { CodeRunStatus } from "./code-run-statuses.ts";
+import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
 
 // The chat's capabilities as pi tools (GRA-1470), one per capability
 // (agent-capabilities.ts), offered to whom it says (`callers`): a script

@@ -5,7 +5,7 @@
  *
  * Core opens a WebSocket per call through the supervisor
  * (scripts/workerd-sandbox.ts) and speaks capnweb over it
- * (apps/core/src/sandboxed.ts). workerd can't send a stub to another
+ * (apps/core/src/sandbox/sandboxed.ts). workerd can't send a stub to another
  * process, so the capabilities arrive here as capnweb stubs, and this
  * module hands the isolate a workerd RpcTarget for each, with only the
  * methods core named for it, every one forwarding to its stub. The isolate
@@ -44,11 +44,11 @@ import {
 } from "capnweb";
 import type { RpcTarget } from "cloudflare:workers";
 
-import { sessionMaxRuns } from "../call-limits.ts";
+import { sessionMaxRuns } from "../sandbox/call-limits.ts";
 import {
   sandboxProgramHeader,
   sandboxReleaseHeader,
-} from "../sandbox-headers.ts";
+} from "../sandbox/headers.ts";
 import {
   declaredMethodsOf,
   invoke,
@@ -527,7 +527,7 @@ class Session extends CapnwebTarget {
    * (the session's own call's isolate then kept warm, a nested call's not).
    */
   async run(call: unknown, stubs: unknown): Promise<unknown> {
-    // Never more than core lets one call run (call-limits.ts), retries
+    // Never more than core lets one call run (sandbox/call-limits.ts), retries
     // included, as a bound of its own: core refuses past it first.
     if (this.#runs >= sessionMaxRuns) {
       throw new Error("This session has run as many calls as one may.");

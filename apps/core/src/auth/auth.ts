@@ -43,7 +43,7 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import {
   accounts,
   invitations,
@@ -64,9 +64,9 @@ import {
   isErasedSubject,
   subjectsOf,
 } from "../erased-people.ts";
-import { identityChanged } from "../identity-changes.ts";
 import { mayComeIn, memberMayBeIn } from "../onboarding/gate.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
+import { identityChanged } from "../rpc/identity-changes.ts";
 import { keepSignInAddress } from "../source-readers.ts";
 import { staffAccessOn } from "../staff-access.ts";
 import { namedOnListUnmade } from "../staff-list-teams.ts";
@@ -1578,7 +1578,7 @@ const createAuth = (
         // Signing out (and any other session Better Auth ends): the open
         // connections of that person read their sessions again now, so
         // the tab signed out of closes in their other tabs too
-        // (identity-changes.ts).
+        // (rpc/identity-changes.ts).
         delete: {
           // oxlint-disable-next-line require-await
           after: async (session) => {
@@ -1693,7 +1693,7 @@ const createAuth = (
             );
           },
           // Their teams are part of who they are: their open connections
-          // answer with the new ones from the next call (identity-changes.ts).
+          // answer with the new ones from the next call (rpc/identity-changes.ts).
           // oxlint-disable-next-line require-await
           afterAddTeamMember: async ({ teamMember }) => {
             identityChanged(env, [teamMember.userId]);
@@ -1743,7 +1743,7 @@ const createAuth = (
               });
             }
             // Its members' teams change with it: read before it goes,
-            // told once it went (`afterDeleteTeam`, identity-changes.ts).
+            // told once it went (`afterDeleteTeam`, rpc/identity-changes.ts).
             leavingTeam.set(team.id, await teamMemberIds(env, team.id));
           },
           // A name the staff list gives a team it hasn't made yet stays its

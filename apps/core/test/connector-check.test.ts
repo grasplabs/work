@@ -12,8 +12,8 @@ import {
   checkConnectorMirror,
   generateConnectorTools,
 } from "../src/connector-check.ts";
-import { PlatformBoundError } from "../src/platform-sandbox.ts";
-import { inOrderReader } from "../src/sandbox-session.ts";
+import { PlatformBoundError } from "../src/sandbox/platform-sandbox.ts";
+import { inOrderReader } from "../src/sandbox/session.ts";
 import { recordedControlUrl } from "./connect-providers.ts";
 import { explodingTypes } from "./on-prem/builds-harness.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";

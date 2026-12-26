@@ -4,7 +4,7 @@ import { jsonOf } from "@grasp-os/shared/functions";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
-import { keepRecent } from "../keep-recent.ts";
+import { keepRecent } from "../platform/keep-recent.ts";
 
 // A host catalog connector operation described by its connector's own JSON
 // Schemas (GRA-982), not an SDK value descriptor: a native connector's

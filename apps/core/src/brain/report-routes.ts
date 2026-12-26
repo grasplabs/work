@@ -22,10 +22,10 @@ import { log } from "@grasp-os/shared/log";
 import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
 import { organizationId } from "../auth/auth.ts";
-import { adminAsked } from "../console-signed.ts";
 import { personErasureAreas } from "../db/core/schema.ts";
+import { adminAsked } from "../http/console-signed.ts";
 import { brainErasureAreas } from "../person-erasure-inventory.ts";
 import {
   actOnBrainForStaff,
@@ -41,7 +41,7 @@ import { syncForStaff } from "./sync.ts";
 //
 // - Anyone but the admin reading it or acting: only a request signed for
 //   its own purpose (a read's, an action's) with this client's key gets
-//   in (console-signed.ts), so a session, a link or the admin's key for
+//   in (http/console-signed.ts), so a session, a link or the admin's key for
 //   anything else, a read's included for an action, opens nothing.
 // - A read the company can't see: `admin.brain.read` is written before
 //   the overview is even read; a log that can't take it reads nothing.

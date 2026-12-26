@@ -34,7 +34,7 @@ import {
   outboxed,
   outboxedEventWithDetailWhere,
   outboxedIfChanged,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   workflowResourceLifecycles,

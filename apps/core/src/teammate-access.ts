@@ -31,7 +31,7 @@ import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { erasureBegan, memberMayAct } from "./auth/membership-sql.ts";
 import type { Check, Pin } from "./company-evidence.ts";
 import {
@@ -41,9 +41,9 @@ import {
   teammates,
 } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { derivedHmacKey } from "./derived-keys.ts";
-import { teammateObject } from "./durable-objects.ts";
 import { emailHashOf, emailKeyVersion } from "./erased-people.ts";
+import { derivedHmacKey } from "./platform/derived-keys.ts";
+import { teammateObject } from "./platform/durable-objects.ts";
 import { outdated } from "./versions.ts";
 import { workflowRoleSql } from "./workflow-roles.ts";
 

@@ -1,7 +1,7 @@
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 
-import { callSandboxed } from "../../src/sandboxed.ts";
-import type { SandboxedEnv } from "../../src/sandboxed.ts";
+import { callSandboxed } from "../../src/sandbox/sandboxed.ts";
+import type { SandboxedEnv } from "../../src/sandbox/sandboxed.ts";
 import type { Host } from "./core-loader-console-host.ts";
 import { isMode, isObjectCase } from "./core-loader-console-host.ts";
 

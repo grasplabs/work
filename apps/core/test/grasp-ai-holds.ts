@@ -1,4 +1,4 @@
-// Taking a hold on Grasp AI's monthly limit (src/model-meter.ts,
+// Taking a hold on Grasp AI's monthly limit (src/models/meter.ts,
 // `reserveRequest`) waits on the database: what happens in that wait.
 
 /** `real`, which runs `then` once it took a request's hold, before it says so. */

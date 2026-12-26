@@ -1,9 +1,9 @@
 import { speechPath } from "@grasp-os/shared/voice";
 import { env } from "cloudflare:workers";
 
-import { platformAi } from "../src/platform-ai.ts";
-import { keptLine } from "../src/speech-cache.ts";
-import { speechModel } from "../src/speech.ts";
+import { keptLine } from "../src/models/voice/speech-cache.ts";
+import { speechModel } from "../src/models/voice/speech.ts";
+import { platformAi } from "../src/platform/platform-ai.ts";
 import { routed } from "./sign-in.ts";
 
 // The interviewer's voice as the pages ask for it (GRA-1897): through the

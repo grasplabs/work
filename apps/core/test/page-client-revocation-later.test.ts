@@ -3,9 +3,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { appFollowUrl } from "../src/app-followers.ts";
-import { appHost } from "../src/durable-objects.ts";
+import { appHost } from "../src/platform/durable-objects.ts";
 import { appFollowWaitMs } from "../src/query-subscriptions.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { newTeam } from "./admin-teams.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { apiOf, referenceTo } from "./notes-client-app.ts";
@@ -131,7 +131,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const demotedFrame = await enteredFrame(
       await demoted.api.pages.open(opened.app)
     );
-    // The pause before core opens the socket again (upstream.ts), its
+    // The pause before core opens the socket again (rpc/upstream.ts), its
     // jitter's draw fixed at none: the test waits on no draw.
     const { draw } = reopenJitter;
     reopenJitter.draw = () => 0;

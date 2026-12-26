@@ -40,7 +40,7 @@ import {
   auditedBatch,
   outboxedEventWithDetailWhere,
   outboxedIfChanged,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import {
   activeMember,
   erasureBegan,

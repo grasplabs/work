@@ -491,7 +491,7 @@ export const runFrame = <Bundle extends FrameCode>(
   // before the page hears `ready`, or after), a link to a part of it
   // (WebKit fires one), or the page sending its frame to another address,
   // which the sandbox allows (Grasp's policy keeps it to the Apps'
-  // addresses, core's security-headers.ts), where nothing of ours runs,
+  // addresses, core's http/security-headers.ts), where nothing of ours runs,
   // whatever it says. A browser doesn't say which, so the page asks the
   // frame at each: only the document it started answers (core's
   // page-frame.ts), and a frame that doesn't in a stage's time is

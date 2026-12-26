@@ -11,9 +11,9 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { clock, clockStarter } from "../src/clock-start.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { questionEmbedderOf } from "../src/embedder.ts";
 import worker from "../src/index.ts";
+import { questionEmbedderOf } from "../src/models/embedder.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { WorkflowClock, workflowClocks } from "../src/workflow-clock.ts";
 import { everyTaskClock } from "./brain-held.ts";
 import { deliver, invoiceMail } from "./email-triggers.ts";

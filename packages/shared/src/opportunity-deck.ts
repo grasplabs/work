@@ -17,7 +17,7 @@ import { mapSlideKinds } from "./opportunity-map.ts";
 // What can go wrong, and what stops it:
 //
 // - Someone but the admin asking: only a request signed with this
-//   company's own key for this purpose is taken (core's console-signed.ts),
+//   company's own key for this purpose is taken (core's http/console-signed.ts),
 //   as for the kickoff (admin-kickoff.ts).
 // - Grasp acting where the company keeps its staff out: core checks the
 //   company's Grasp staff access as the deck is asked for, again as the

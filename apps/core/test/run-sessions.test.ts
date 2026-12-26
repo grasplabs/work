@@ -8,9 +8,9 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { inTurn, maxQueuedPerRun } from "../src/run-sessions.ts";
+import { inTurn, maxQueuedPerRun } from "../src/sandbox/run-sessions.ts";
 
-// A run's App calls take their turns one at a time (run-sessions.ts): a
+// A run's App calls take their turns one at a time (sandbox/run-sessions.ts): a
 // call that gave up waiting never lets the next one run beside one still
 // running, and one whose request was cancelled holds up the run's later
 // calls no longer than its own time. A cancelled request never goes on

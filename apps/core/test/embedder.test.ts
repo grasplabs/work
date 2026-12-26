@@ -10,17 +10,17 @@ import {
   embedInProcess,
   putTestModel,
 } from "../../../packages/embed/test/test-models.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   embedInBulk,
   holdsModelFiles,
   questionEmbedderOf,
   questionVectorOf,
   warmQuestionEmbedder,
-} from "../src/embedder.ts";
+} from "../src/models/embedder.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { objectIn } from "./loaded-object.ts";
 
-// Core's embedder (src/embedder.ts): the Embedder class bound as EMBEDDER,
+// Core's embedder (src/models/embedder.ts): the Embedder class bound as EMBEDDER,
 // reading the model's files from MODEL_FILES, and what the probe asks of
 // that bucket. The model itself is the embed package's to test
 // (packages/embed); the files' way in is the admin's deploy's and the

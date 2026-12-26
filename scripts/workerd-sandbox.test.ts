@@ -34,7 +34,7 @@ import {
   sandboxUnstartedHeader,
   sandboxVerdictHeader,
   sandboxWaitHeader,
-} from "../apps/core/src/sandbox-headers.ts";
+} from "../apps/core/src/sandbox/headers.ts";
 import { npmRegistryOrigin } from "../packages/shared/src/dependencies.ts";
 import { packageBuilderContract } from "../packages/shared/src/packages.ts";
 import { platformLimits } from "../packages/shared/src/platform-limits.ts";

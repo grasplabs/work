@@ -3,10 +3,10 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { defaultModelOf } from "../src/models.ts";
+import { defaultModelOf } from "../src/models/models.ts";
+import { promptJsonOf } from "../src/models/prompt-text.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { tookOf } from "../src/onboarding/took.ts";
-import { promptJsonOf } from "../src/prompt-text.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { signedInGuest } from "./guests.ts";
 import { mockIdp } from "./idp.ts";

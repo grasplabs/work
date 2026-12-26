@@ -7,10 +7,10 @@ import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change"
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { recordResponse } from "../src/model-usage.ts";
-import { models } from "../src/models.ts";
-import { platformAi } from "../src/platform-ai.ts";
-import { platformSpeech } from "../src/speech.ts";
+import { models } from "../src/models/models.ts";
+import { recordResponse } from "../src/models/usage.ts";
+import { platformSpeech } from "../src/models/voice/speech.ts";
+import { platformAi } from "../src/platform/platform-ai.ts";
 import { signerFor } from "./admin-signing.ts";
 import { mockIdp } from "./idp.ts";
 import {

@@ -57,7 +57,7 @@ import {
   auditedBatch,
   outboxedEventWhere,
   uuidFromHash,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { providerIds, signInConfig } from "../auth/config.ts";
 import { erasureBegan, mayAct, memberMayAct } from "../auth/membership-sql.ts";
 import { connectionAccessOf } from "../connection-owners.ts";
@@ -78,13 +78,13 @@ import {
 import { inList } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import type { InsertedRow } from "../db/insert-where.ts";
-import { workspace } from "../durable-objects.ts";
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hiddenAmong } from "../hidden-connectors.ts";
 import { hasMailHistory, mailBodyMax } from "../home-mail-text.ts";
 import { nativeBrainSyncs } from "../native-tool-classes.gen.ts";
-import { logErasureOwed } from "../owed-erasures.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { logErasureOwed } from "../platform/owed-erasures.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { brainCallsPerTick } from "../shared-reads.ts";
 import { inDomains, plainPrincipalOf } from "../source-readers.ts";
 import {

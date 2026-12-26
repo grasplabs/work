@@ -89,7 +89,8 @@ import {
   auditedBatch,
   keepAuditEvent,
   outboxedIfChanged,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
+import { routeMember } from "./audit/staff-audit.ts";
 import { providerIds, signInConfig } from "./auth/config.ts";
 import { identify, memberOf as memberOfUser } from "./auth/identity.ts";
 import { eraseCaptures } from "./brain/origins.ts";
@@ -104,28 +105,31 @@ import {
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { connectorBuildSchema } from "./connector-build.ts";
-import { adminReaches } from "./console-signed.ts";
 import { accounts, hiddenConnectors, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { errorResponse } from "./errors.ts";
 import { entryKey, hiddenAmong, hiddenEntries } from "./hidden-connectors.ts";
-import { memberNamesOf } from "./member-names.ts";
-import { nativeTenants } from "./native-tool-classes.gen.ts";
+import { adminReaches } from "./http/console-signed.ts";
+import { errorResponse } from "./http/errors.ts";
 import {
   relayedAuthorizationUrl,
   startOAuthConnection,
-} from "./oauth-relay.ts";
+} from "./http/oauth-relay.ts";
+import { memberNamesOf } from "./member-names.ts";
+import { nativeTenants } from "./native-tool-classes.gen.ts";
 import {
   requireStillAdmin,
   stillAdmin,
   stillAdminSql,
 } from "./organization-admin.ts";
-import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { SandboxUnavailableError } from "./sandboxed.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import {
+  PlatformBoundError,
+  platformRunner,
+} from "./sandbox/platform-sandbox.ts";
+import { SandboxUnavailableError } from "./sandbox/sandboxed.ts";
 import { pointSharedMailbox, readSharedMailboxes } from "./shared-mailboxes.ts";
 import {
   closeOnDisconnect,
@@ -136,7 +140,6 @@ import {
   claimConnectedTokens,
   rememberPersonalAccount,
 } from "./source-readers.ts";
-import { routeMember } from "./staff-audit.ts";
 import {
   readStephenReach,
   setStephenPlace,
@@ -1677,7 +1680,7 @@ export const handleConnectionCallback = async (
     return failed("connection.flow_invalid");
   }
   // A staff member's ask is in the client's audit log, refused or
-  // not (staff-audit.ts).
+  // not (audit/staff-audit.ts).
   const identity = await routeMember(
     env,
     await identify(env, request.headers),
@@ -1809,7 +1812,7 @@ export const catalogLogoResponse = async (
     return notFound();
   }
   // A staff member's ask is in the client's audit log, refused or
-  // not (staff-audit.ts).
+  // not (audit/staff-audit.ts).
   const person = await routeMember(
     env,
     await identify(env, request.headers),

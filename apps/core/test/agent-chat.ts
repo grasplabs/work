@@ -41,18 +41,18 @@ import { turnStopError } from "../src/chat-turn.ts";
 import type { AskedQuestion } from "../src/chat-turn.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { memberOf } from "../src/connections.ts";
+import { declinePendingAction } from "../src/pending-actions.ts";
 import {
   channelConversation,
   chatSession,
   conversation,
   workspace,
-} from "../src/durable-objects.ts";
-import { declinePendingAction } from "../src/pending-actions.ts";
+} from "../src/platform/durable-objects.ts";
 import {
   channelWorkspaceId,
   isChannelWorkspace,
   personOfWorkspace,
-} from "../src/personal-workspace.ts";
+} from "../src/platform/personal-workspace.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
 import { chatIn } from "./contexts.ts";

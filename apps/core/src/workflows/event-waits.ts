@@ -25,7 +25,7 @@ import {
   outboxedEventWhere,
   storedEvent,
   uuidFromHash,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { sharedAudienceSql } from "../connection-audiences.ts";
 import {
   auditOutbox,
@@ -47,8 +47,8 @@ import {
   statementsWithin,
 } from "../db/d1.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
 import { matchHashOf } from "./event-matches.ts";
 import {
@@ -1306,7 +1306,7 @@ type Routed = "taken" | "kept" | "unkept" | "retry" | "stale" | "conflict";
 //   check, its keys (a personal one's owner's erasure read twice), its
 //   keeping and its read back, a full origin's count, and the waits
 //   found; and the audit of a full origin, whose drain soon runs in the
-//   same invocation (audit-outbox.ts `drainSoon`): `drainQueries` (3);
+//   same invocation (audit/outbox.ts `drainSoon`): `drainQueries` (3);
 // - each hand-off to a waiting run: `handOffQueries` (8): the run read,
 //   what its binding requires read, its admission and its take recorded,
 //   or a refusal's audit and its wait's removal; and its audit's drain;

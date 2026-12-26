@@ -14,8 +14,8 @@ import {
   deleteClientConnector,
 } from "../src/client-connectors.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { connectorDraft } from "../src/durable-objects.ts";
 import { writeToObject } from "../src/object-drafts.ts";
+import { connectorDraft } from "../src/platform/durable-objects.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";

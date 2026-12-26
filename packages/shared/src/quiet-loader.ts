@@ -19,7 +19,7 @@ import { plainDataBounds } from "./value-bounds.ts";
 // by whoever reads those logs. Connect loads a connector's isolate for every
 // native action call, on either profile (apps/connect/src/connectors.ts).
 // Core loads isolates itself off Cloudflare only with
-// `SANDBOX_IN_PROCESS=unbounded` (apps/core/src/sandboxed.ts), which is for
+// `SANDBOX_IN_PROCESS=unbounded` (apps/core/src/sandbox/sandboxed.ts), which is for
 // tests and local development, but nothing stops a deployment setting it.
 //
 // So every isolate core or connect loads goes through `quietLoader`: its

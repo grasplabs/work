@@ -21,7 +21,7 @@ import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { SQLWrapper, SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { keepAuditEvent } from "./audit-outbox.ts";
+import { keepAuditEvent } from "./audit/outbox.ts";
 import { activeMember, guestNow, mayAct, organizationId } from "./auth/auth.ts";
 import { placeholderDomain, realEmail } from "./auth/directory-members.ts";
 import { members, teamMembers, teams, users } from "./db/core/schema.ts";

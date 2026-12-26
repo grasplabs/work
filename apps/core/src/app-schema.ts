@@ -13,12 +13,16 @@ import { migrationErrors } from "@grasp-os/shared/stores";
 
 import type { Release } from "./app-releases.ts";
 import { changeEntry, editableApp, findApp, releaseIdsOf } from "./apps.ts";
-import { appendAuditEvent } from "./audit-outbox.ts";
-import { liveStoreOf, openStore, resetAppStore } from "./data-stores.ts";
+import { appendAuditEvent } from "./audit/outbox.ts";
+import {
+  liveStoreOf,
+  openStore,
+  resetAppStore,
+} from "./data-stores/data-stores.ts";
+import { publishSettleMs } from "./data-stores/host.ts";
+import type { AppliedSchema, SchemaApply } from "./data-stores/host.ts";
 import { runMigrations } from "./migration-run.ts";
 import { requireStillAdmin } from "./organization-admin.ts";
-import { publishSettleMs } from "./store-host.ts";
-import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 
 // A version's schema applied to its App's store as the version is made
 // current by a publish (apps.ts, `activateVersion`): the
@@ -27,7 +31,7 @@ import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 // store (migration-run.ts); then the store diffs the version's schema
 // against what it holds, by the stable IDs of the version's own
 // definition (apps.ts), and applies it with that output in one transaction
-// (store-host.ts, `applySchema`). A failure anywhere changes nothing.
+// (data-stores/host.ts, `applySchema`). A failure anywhere changes nothing.
 //
 // What can go wrong, and how each is closed:
 //
@@ -38,7 +42,7 @@ import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 //   not current in core: one whose publish stopped between its apply and
 //   its batch, or is making it current just now. The store goes over it
 //   only once it stood its settle window as this publish began
-//   (store-host.ts, `publishSettleMs`), the one case timing decides.
+//   (data-stores/host.ts, `publishSettleMs`), the one case timing decides.
 // - Two publishes at once: the store's state is read as the migration
 //   begins (`beginMigration`), core's current version after it, which must
 //   still be the publish's base (`draft.conflict`), and the store applies
@@ -63,7 +67,7 @@ import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 //   the version it holds. Publishing the same changes again finishes it,
 //   as a new version (or that version restored from History and
 //   published, once its draft was discarded): once the stranded schema
-//   has stood its settle window (store-host.ts, `publishSettleMs`), the
+//   has stood its settle window (data-stores/host.ts, `publishSettleMs`), the
 //   store takes the new version's schema over it, the same one.
 // - An older version restored and published after a schema change: its
 //   schema is applied like any other. Fields and tables it leaves out keep
@@ -201,7 +205,7 @@ const recordUnfinished = async (
 
 /**
  * Clears the schema the first publish of version `version` of App `app`
- * applied at `appliedAt` from its store (store-host.ts, `clearSchema`):
+ * applied at `appliedAt` from its store (data-stores/host.ts, `clearSchema`):
  * only while nothing was applied since and the store holds no records.
  */
 const clearFirstSchema = async (
@@ -296,7 +300,7 @@ export const unfinishedPublish = async (
 /**
  * Resets App `app`'s data for `by` and applies its current version's
  * schema to the empty store, in the store's one transaction
- * (data-stores.ts, `resetAppStore`; store-host.ts, `resetData`): a schema
+ * (data-stores/data-stores.ts, `resetAppStore`; data-stores/host.ts, `resetData`): a schema
  * that can't be applied leaves the data as it was, so the App is never
  * left without one. The store's state is read first, then the version
  * current, and the reset goes only over that state: a publish that

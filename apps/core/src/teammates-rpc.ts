@@ -13,11 +13,11 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { teammateObject } from "./durable-objects.ts";
+import { teammateObject } from "./platform/durable-objects.ts";
 import { RoutinesRpc } from "./routines-rpc.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
 import {
   checkAddresses,
   createProfile,

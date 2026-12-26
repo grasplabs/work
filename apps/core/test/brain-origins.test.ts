@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { addSource, recallAs } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { runSource, uploadSource } from "../src/brain/origins.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { sweepRunDetails } from "../src/workflows/retention.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";

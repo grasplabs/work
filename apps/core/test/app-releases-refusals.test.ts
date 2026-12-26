@@ -13,7 +13,7 @@ import {
   nextVersion,
 } from "../src/apps.ts";
 import { inspectAppCode } from "../src/builds.ts";
-import { deleteStore, openStore } from "../src/data-stores.ts";
+import { deleteStore, openStore } from "../src/data-stores/data-stores.ts";
 import { filesOf } from "../src/drafts.ts";
 import {
   changesOf,

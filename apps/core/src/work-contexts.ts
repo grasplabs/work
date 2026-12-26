@@ -5,13 +5,13 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { chatAgentId } from "./agent-scope.ts";
 import { apps, workflowResourceRuns } from "./db/core/schema.ts";
-import { conversation } from "./durable-objects.ts";
+import { conversation } from "./platform/durable-objects.ts";
 
 // Where an App, agent or workflow works (`WorkContext`): a chat, an App,
 // or a run of an independent workflow. The host sets it, like the
 // authority, and core checks it wherever it lets work out of core: where
 // it makes the capability for connect (bindings.ts), in the model
-// gateway (model-rules.ts), and before a held action is shown as safe to
+// gateway (models/rules.ts), and before a held action is shown as safe to
 // confirm (pending-actions.ts). Each kind is its own work's alone: a chat
 // its agent's, an App its own, a run its workflow's.
 

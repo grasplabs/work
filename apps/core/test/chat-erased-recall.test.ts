@@ -25,14 +25,14 @@ import { channelThreadsOf } from "../src/channel-threads.ts";
 import { ChatTranscript } from "../src/chat-transcript.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
+import { brainVersionRead } from "../src/history-access.ts";
 import {
   channelConversation,
   chatSession,
   inJurisdiction,
   workspace,
-} from "../src/durable-objects.ts";
-import { brainVersionRead } from "../src/history-access.ts";
-import { personOfWorkspace } from "../src/personal-workspace.ts";
+} from "../src/platform/durable-objects.ts";
+import { personOfWorkspace } from "../src/platform/personal-workspace.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
   activeTurnIn,

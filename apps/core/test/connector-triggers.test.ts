@@ -18,7 +18,6 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { noticeSources } from "../src/connector-source-notices.ts";
-import { teammateObject } from "../src/durable-objects.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import {
   listNotifications,
@@ -30,7 +29,8 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { createProfile } from "../src/teammate-access.ts";
 import { draftsShown, waitingDrafts } from "../src/teammate-lists.ts";
 import {

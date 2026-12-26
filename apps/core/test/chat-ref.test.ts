@@ -10,9 +10,9 @@ import { keepAudience } from "../src/chat-audiences.ts";
 import type { chatRequests, decideInChat } from "../src/chat-connections.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import type { dependencyRequests, permissions } from "../src/db/core/schema.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
 import type { dropHeldStarts } from "../src/held-starts.ts";
 import type { chatPackageRequests } from "../src/packages/requests.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import {
   askIn,
   codeStep,

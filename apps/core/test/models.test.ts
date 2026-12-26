@@ -11,11 +11,11 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { aiModelsKind } from "../src/ai-model-choice.ts";
-import { spendMonth } from "../src/model-spend.ts";
-import { modelFailureOf, models } from "../src/models.ts";
-import type { ModelCall } from "../src/models.ts";
-import { platformAi } from "../src/platform-ai.ts";
+import { aiModelsKind } from "../src/models/ai-model-choice.ts";
+import { modelFailureOf, models } from "../src/models/models.ts";
+import type { ModelCall } from "../src/models/models.ts";
+import { spendMonth } from "../src/models/spend.ts";
+import { platformAi } from "../src/platform/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";
 import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";

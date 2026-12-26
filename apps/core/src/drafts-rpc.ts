@@ -21,7 +21,6 @@ import { writeAppDraft } from "./app-review.ts";
 import { writeConnectorDraft } from "./client-connectors.ts";
 import { draftToldSchema } from "./draft-followers.ts";
 import type { PreviewTold } from "./draft-followers.ts";
-import { draftFollowed } from "./durable-objects.ts";
 import {
   checkpointsOfObject,
   discardInObject,
@@ -29,7 +28,7 @@ import {
   filesOfObject,
   restoreInObject,
 } from "./object-drafts.ts";
-import { PageFollows } from "./page-follows.ts";
+import { draftFollowed } from "./platform/durable-objects.ts";
 import {
   check as checkDraft,
   draftKinds,
@@ -38,10 +37,11 @@ import {
   publish,
   subjectOf,
 } from "./publish.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
-import type { Subscription } from "./subscription.ts";
+import { PageFollows } from "./rpc/page-follows.ts";
+import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import type { Subscription } from "./rpc/subscription.ts";
 
 // A signed-in person's `drafts` (GRA-1665): each App's, workflow's and
 // client connector's one draft (drafts.ts), which every builder of it and
@@ -132,7 +132,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
    * Whether the person behind the connection may still `may` `subject`
    * (build it: `readable`; preview it: `editable`), by who they are now:
    * the connection's latest reading of them, at most `sessionRecheckMs`
-   * old (session-check.ts), as its calls read it, never the identity a
+   * old (rpc/session-check.ts), as its calls read it, never the identity a
    * follow began with. So a role lowered or a team left reaches a follow's
    * next push as it reaches the next call. False once they may not, or
    * their session ended; a reading that failed for any other reason is
@@ -268,7 +268,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
    * Follows the draft for one page: `onTold` hears its revision after
    * each write, whoever made it, and, with `builds`, each build of an
    * App's preview (draft-followers.ts), over a socket to the draft's
-   * object that hibernates with it (upstream.ts). Only while the person
+   * object that hibernates with it (rpc/upstream.ts). Only while the person
    * builds the subject, checked as they are now before each push reaches
    * the page (`#mayNow`; `#previewOf` for a build): once they don't, the
    * push is refused and the follow ends. Counts as one of the

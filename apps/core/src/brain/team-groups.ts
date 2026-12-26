@@ -14,10 +14,10 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedWhere } from "../audit-outbox.ts";
+import { auditedBatch, outboxedWhere } from "../audit/outbox.ts";
 import { brainTeamGroupSaves, brainTeamGroups } from "../db/core/schema.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
-import { defaultModelOf, modelSettings, models } from "../models.ts";
+import { defaultModelOf, modelSettings, models } from "../models/models.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
 
 // The company's own groups of teams (GRA-1273): the brain's regions, the

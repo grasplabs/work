@@ -28,7 +28,7 @@ export const localAppsOrigin = (core: string): string =>
 
 /**
  * The one address the tests' organization receives mail at, its
- * `MAIL_INBOX` (src/mail.ts): mail for an email trigger or a run's reply
+ * `MAIL_INBOX` (src/platform/mail.ts): mail for an email trigger or a run's reply
  * adds `+` and a tag (@grasp-os/shared/inbound-mail).
  */
 export const testInbox = "acme@inbound.grasp.test";

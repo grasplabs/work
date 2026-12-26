@@ -17,7 +17,7 @@ import type { TurnBuilds } from "./asks-to-build.ts";
 // question these rules read wrong costs tokens or a step, never what the
 // agent may or can do.
 //
-// First-turn guides belong in the prefix chats share (prompt-cache.ts).
+// First-turn guides belong in the prefix chats share (models/prompt-cache.ts).
 // Later guides go at the end of the system prompt. That preserves the
 // cached system prefix. Providers that put the whole system prompt before
 // the conversation still have to read the messages again.

@@ -42,7 +42,7 @@ import { adminSummaryResponse } from "./admin-summary.ts";
 import { aiStatusReportResponse } from "./ai-status-report.ts";
 import { appHostResponse } from "./app-hosts.ts";
 import { appPictureResponse } from "./app-pictures.ts";
-import { auditExportResponse } from "./audit-rpc.ts";
+import { auditExportResponse } from "./audit/rpc.ts";
 import { authBasePath } from "./auth/auth.ts";
 import { handleAuthRequest } from "./auth/routes.ts";
 import {
@@ -62,9 +62,10 @@ import {
   handleConnectionCallback,
   isCatalogLogoPath,
 } from "./connections.ts";
-import { errorReportResponse } from "./error-reports.ts";
-import { errorResponse } from "./errors.ts";
-import { frontendResponse } from "./frontend.ts";
+import { errorReportResponse } from "./http/error-reports.ts";
+import { errorResponse } from "./http/errors.ts";
+import { frontendResponse } from "./http/frontend.ts";
+import { webIconResponse } from "./http/web-icons.ts";
 import { mailIngressResponse } from "./mail-ingress.ts";
 import { leaveResponse } from "./onboarding/leave.ts";
 import { speechResponse } from "./onboarding/speech.ts";
@@ -75,7 +76,6 @@ import {
   connectVersionResponse,
   provisionProbeResponse,
 } from "./provision-probe.ts";
-import { webIconResponse } from "./web-icons.ts";
 import {
   runFileResponse,
   runFileRouteOf,

@@ -1,4 +1,4 @@
-// Content Security Policies core sends (apps/core/src/security-headers.ts),
+// Content Security Policies core sends (apps/core/src/http/security-headers.ts),
 // here so the frontend's dev server sends the frontend's too
 // (apps/web/vite.config.ts), and a fault it refuses shows in development.
 

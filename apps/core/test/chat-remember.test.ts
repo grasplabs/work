@@ -16,7 +16,7 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource, eraseSource, rememberAs } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import {
   callTool,
   chatOf,

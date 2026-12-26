@@ -3,7 +3,7 @@ import { errorName } from "@grasp-os/shared/log";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import type { Held } from "./audit-outbox.ts";
+import type { Held } from "./audit/outbox.ts";
 import { appIntegrations, hiddenConnectors } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 

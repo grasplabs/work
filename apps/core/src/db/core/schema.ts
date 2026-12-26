@@ -915,7 +915,7 @@ export const ssoProviders = sqliteTable("sso_providers", {
 /**
  * Audit events of changes to this database that haven't reached the audit
  * log yet. Each is written in the same batch as its change, so a change is
- * never kept without its event; `src/audit-outbox.ts` appends them to the
+ * never kept without its event; `src/audit/outbox.ts` appends them to the
  * log and removes them. `event` is the event as JSON.
  */
 export const auditOutbox = sqliteTable("audit_outbox", {
@@ -929,7 +929,7 @@ export const auditOutbox = sqliteTable("audit_outbox", {
  * `refused` (not an event to the release that drained it, or over the size
  * cap) or `conflict` (the log holds its ID with other content, a bug or a
  * forgery). Kept as they were, for someone to look at; the chain records
- * each with an `audit.gap` naming its ID and reason (src/audit-outbox.ts in
+ * each with an `audit.gap` naming its ID and reason (src/audit/outbox.ts in
  * core). A store retrying its handover checks the ID and bytes here
  * so a row already set aside stays out of the outbox.
  */
@@ -943,7 +943,7 @@ export const auditOutboxRejected = sqliteTable(
     reason: text({ enum: auditRejectReasons }).notNull(),
     /**
      * When the row was stored in the outbox; for one another store handed
-     * over (an App's store's, file-host.ts), when that store kept it.
+     * over (an App's store's, data-stores/file-host.ts), when that store kept it.
      */
     createdAt: timestamp("created_at").notNull(),
     rejectedAt: timestamp("rejected_at").notNull(),
@@ -1729,7 +1729,7 @@ export const sdkResourceBindings = sqliteTable(
  * schema it binds. Routing, not a grant:
  * whoever calls is authorized on every call. Also how a store finds the
  * releases that still rely on it: it can't be deleted while one does
- * (data-stores.ts), and retention deletes a release's row here with it.
+ * (data-stores/data-stores.ts), and retention deletes a release's row here with it.
  */
 export const appReleaseStores = sqliteTable(
   "app_release_stores",
@@ -1742,7 +1742,7 @@ export const appReleaseStores = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.appId, table.version] }),
-    // The releases that rely on a store (data-stores.ts `boundSql`).
+    // The releases that rely on a store (data-stores/data-stores.ts `boundSql`).
     index("app_release_stores_store_idx").on(table.storeId),
   ]
 );
@@ -1750,7 +1750,7 @@ export const appReleaseStores = sqliteTable(
 /**
  * The one store of each App of spec 8's layout, keyed by the App: created
  * by the host when it first seals a version of the App that needs one
- * (data-stores.ts, `appStoreFor`), in the batch that lists it in the
+ * (data-stores/data-stores.ts, `appStoreFor`), in the batch that lists it in the
  * inventory, and bound to every later version, so the App's data outlives
  * its versions. A store ID enters here only as it is minted, so no store
  * ever serves a second App. Never chosen by a request.
@@ -3526,9 +3526,9 @@ export const homeBriefDue = sqliteTable(
 
 /**
  * The deployment's stores, one per App (`app_default_stores`,
- * src/data-stores.ts): an inventory, never a copy of their records. Each
+ * src/data-stores/data-stores.ts): an inventory, never a copy of their records. Each
  * store's records, receipts and outbox live in its own Durable Object
- * (src/data-store.ts), named by this ID, which the host mints and which no
+ * (src/data-stores/data-store.ts), named by this ID, which the host mints and which no
  * App, workflow or run ID becomes. A deleted store
  * keeps its row, with `deleted_at` set, and is never served again.
  */
@@ -3546,7 +3546,7 @@ export const businessStores = sqliteTable("business_stores", {
    * When a deletion of the store began, if one is in flight: set before
    * its object is closed, only while no sealed release binds the store,
    * and while set (for `storeClosingMs`) no seal binds it and no version
-   * bound to it is made current (data-stores.ts, app-releases.ts,
+   * bound to it is made current (data-stores/data-stores.ts, app-releases.ts,
    * apps.ts). Cleared, by its owner alone, if the close is refused; a
    * deletion finished sets `deletedAt`.
    */
@@ -5312,7 +5312,7 @@ export const modelUsage = sqliteTable(
     /**
      * What the call was for, as its `model.call` audit event says
      * (`brain.recall_analysis`, say): the Brain's spend by purpose is read
-     * from it (model-spend.ts `brainSpendByPurpose`). Nullable only as the
+     * from it (models/spend.ts `brainSpendByPurpose`). Nullable only as the
      * column was added: every row the gateway writes names it.
      */
     purpose: text(),
@@ -5439,9 +5439,9 @@ export const chatTurns = sqliteTable(
 
 /**
  * How each provider's requests on the organization's own keys fared last,
- * noted after each response in the batch that records it (src/model-usage.ts): when one
+ * noted after each response in the batch that records it (src/models/usage.ts): when one
  * last worked, and when one last failed and how, never what it carried.
- * What an admin reads as a provider's status (src/ai-providers.ts).
+ * What an admin reads as a provider's status (src/models/ai-providers.ts).
  */
 export const providerHealth = sqliteTable(
   "provider_health",
@@ -5680,8 +5680,8 @@ export const personalAccounts = sqliteTable(
 );
 
 /**
- * A member's Personal AI toggle and default model (personal-ai.ts,
- * personal-ai-rpc.ts). Connect owns their keys; core owns whether Personal AI
+ * A member's Personal AI toggle and default model (models/personal-ai.ts,
+ * models/personal-ai-rpc.ts). Connect owns their keys; core owns whether Personal AI
  * is active for their private web chats and which of their connected models
  * is their default. Erased with their identity (person-erasure.ts).
  */

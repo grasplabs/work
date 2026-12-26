@@ -13,13 +13,13 @@ import { newWebSocketRpcSession } from "capnweb";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { serveRpc, toClientError } from "../src/rpc.ts";
 import {
   browserMessageSize,
   coreRpcAccounting,
   isolateRpcHeld,
   signedOutRpcAccounting,
-} from "../src/rpc-target.ts";
-import { serveRpc, toClientError } from "../src/rpc.ts";
+} from "../src/rpc/rpc-target.ts";
 import { mockIdp } from "./idp.ts";
 import { closeWhenTestEnds } from "./open-sockets.ts";
 import { clientOrigin } from "./sign-in-config.ts";

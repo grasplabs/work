@@ -2,7 +2,7 @@
  * A Worker of its own that `workerd test` runs, bundled and minified as
  * core is (scripts/workerd-minified-checks.ts): a real RPC target's method
  * is called as a staff member's session would call it, and the view its
- * session check would audit (`staffViewOf`, src/staff-audit.ts) must name
+ * session check would audit (`staffViewOf`, src/audit/staff-audit.ts) must name
  * the target's surface by its class (`namespaceOf`) and the ID its
  * parameter is named for. A bundle that renamed the class or lost the
  * parameter's name would audit the view under another surface, or with no
@@ -10,10 +10,10 @@
  */
 import type { Identity } from "@grasp-os/shared/rpc";
 
+import { staffViewOf } from "./src/audit/staff-audit.ts";
+import type { StaffView } from "./src/audit/staff-audit.ts";
 import { BrainSourcesRpc } from "./src/brain/sources-rpc.ts";
-import { currentCall } from "./src/call-context.ts";
-import { staffViewOf } from "./src/staff-audit.ts";
-import type { StaffView } from "./src/staff-audit.ts";
+import { currentCall } from "./src/platform/call-context.ts";
 
 const uploadId = "00000000-0000-4000-8000-000000000001";
 

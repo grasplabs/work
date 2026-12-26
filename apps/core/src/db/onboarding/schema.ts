@@ -737,7 +737,7 @@ export const voiceConversations = sqliteTable(
 );
 
 /**
- * The voice's lines still to be taken out of the cache (speech-cache.ts),
+ * The voice's lines still to be taken out of the cache (models/voice/speech-cache.ts),
  * by their stored keys (`storedKeyOf`): hashes, never what was said. Each
  * goes once the cache confirms it; the alarm tries what is left again
  * until none is (GRA-329). `queued` counts each time a key is queued
@@ -750,7 +750,7 @@ export const linesToForget = sqliteTable("forget_lines", {
 });
 
 /**
- * The voice cache's key (speech-cache.ts `storedKeyOf`: a hash, never the
+ * The voice cache's key (models/voice/speech-cache.ts `storedKeyOf`: a hash, never the
  * words) of every text the voice was asked to say for someone, as it was
  * asked (GRA-1897): `who` as the voice counts them (`link:<person>` for an
  * interview, `admin:<user>` for an admin's onboarding). What erasing
@@ -767,7 +767,7 @@ export const spokenKeys = sqliteTable(
 );
 
 /**
- * Mail the onboarding sends (mail-outbox.ts), each once, by its key: a mail
+ * Mail the onboarding sends (platform/mail-outbox.ts), each once, by its key: a mail
  * queued again under a key it holds already is not sent again. A mail with
  * someone's link names whose (`fill`) and holds a slot for it, filled in
  * only as it is sent, so no link goes to someone no longer on the list.

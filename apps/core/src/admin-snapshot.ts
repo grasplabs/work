@@ -19,15 +19,15 @@ import { failingTasks } from "@grasp-os/workerflow/clock";
 import type { ClockTaskState } from "@grasp-os/workerflow/clock";
 
 import { adminIntegrationsOf } from "./admin-integrations.ts";
-import { appendAuditEvent } from "./audit-outbox.ts";
+import { appendAuditEvent } from "./audit/outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { appsAsked } from "./catalog-requests.ts";
 import { stephenSignalsOf } from "./channels/signals.ts";
 import { clock } from "./clock-start.ts";
-import { adminAsked } from "./console-signed.ts";
-import { graspAiForAdmin } from "./grasp-ai.ts";
+import { adminAsked } from "./http/console-signed.ts";
 import { membersOf } from "./members.ts";
+import { graspAiForAdmin } from "./models/grasp-ai.ts";
 import { gateView } from "./onboarding/gate.ts";
 import { closesOn, talkingMs } from "./onboarding/rules.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
@@ -42,7 +42,7 @@ import { soulSignalsOf } from "./teammate-signals.ts";
 // - Anyone but Grasp's staff reading it: a member, an admin of the
 //   company, someone with an interview link, or anyone else. It isn't
 //   behind `/rpc` or any session: only the admin's signed request reads
-//   it (console-signed.ts), with a key derived for this purpose alone from
+//   it (http/console-signed.ts), with a key derived for this purpose alone from
 //   this client's admin call secret, so a session cookie or a link opens
 //   nothing, and the admin's key for another client signs nothing here.
 // - A read the company can't see: every read is in its audit log, by the

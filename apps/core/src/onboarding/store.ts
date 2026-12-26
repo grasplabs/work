@@ -161,6 +161,7 @@ import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { ObjectOutbox } from "../audit/object-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
 import { handOverProducers } from "../brain/handover-notes.ts";
 import { companyNameIn } from "../company-name.ts";
@@ -212,13 +213,14 @@ import {
   settledWorks,
   works,
 } from "../db/onboarding/schema.ts";
-import { CoreObject, withOwnObject } from "../durable-objects.ts";
 import {
   emailHashOf,
   erasedEmailsAmong,
   isErasedEmail,
   normalizedEmail,
 } from "../erased-people.ts";
+import { forgetStored } from "../models/voice/speech-cache.ts";
+import { CoreObject, withOwnObject } from "../platform/durable-objects.ts";
 import {
   deliverMail,
   dropMailAbout,
@@ -228,11 +230,14 @@ import {
   releaseHeld,
   queueAgain,
   queueMail,
-} from "../mail-outbox.ts";
-import type { MailState } from "../mail-outbox.ts";
-import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
-import { ObjectOutbox } from "../object-outbox.ts";
-import { forgetStored } from "../speech-cache.ts";
+} from "../platform/mail-outbox.ts";
+import type { MailState } from "../platform/mail-outbox.ts";
+import {
+  mailDomain,
+  mailFlowOf,
+  mailSends,
+  sendMail,
+} from "../platform/mail.ts";
 import {
   checkedOwnCounts,
   intakeIds,
@@ -339,7 +344,7 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 //   kept from it (shared/interview-speech.ts). A drawing or an intake under way when
 //   it goes is thrown away, or what it noted forgotten, as it ends.
 // - A mail going twice, or a link to someone gone from the list: mail goes
-//   through the outbox (mail-outbox.ts), once by its key, the link filled
+//   through the outbox (platform/mail-outbox.ts), once by its key, the link filled
 //   in only as the mail is sent. Each link goes by email on its day, and
 //   one reminder after `remindAfterWorkingDays`; the admin's update twice
 //   a week holds the admin's own numbers, never a name (mail-text.ts).
@@ -397,7 +402,7 @@ const deckAsksKey = "opportunity_deck_asks";
 
 /**
  * The day's mail limit the gateway last said it held the outbox's mail to
- * (mail.ts, `capped`), for the admin's notice; absent while it said none.
+ * (platform/mail.ts, `capped`), for the admin's notice; absent while it said none.
  */
 const mailLimitKey = "mail_limit";
 
@@ -1735,7 +1740,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Notes whether the deployment's mail goes out, as a send just said
-   * (mail.ts, `mailFlowOf`): the outbox's, and a guest's sign-in code,
+   * (platform/mail.ts, `mailFlowOf`): the outbox's, and a guest's sign-in code,
    * which core sends at once.
    */
   noteMailFlow(flowing: boolean): void {
@@ -5180,7 +5185,7 @@ export class Onboarding extends CoreObject {
         const roster = this.#roster();
         if (out !== undefined && roster !== null && plan !== null) {
           // Queued now, marked as the link it carries: a mail waits a day
-          // at most from when it is queued (mail-outbox.ts).
+          // at most from when it is queued (platform/mail-outbox.ts).
           this.#queuePersonMail(
             { roster, plan, said, person, sentAt: out.sentAt },
             "link",
@@ -5618,7 +5623,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Notes that the voice was asked to say, for `who`, the text whose cache
-   * key is `stored` (speech-cache.ts `storedKeyOf`: a hash, never the
+   * key is `stored` (models/voice/speech-cache.ts `storedKeyOf`: a hash, never the
    * words): what erasing anything of theirs takes out of the cache, as
    * said, a sentence or a story at a time (GRA-1897). Only for a line
    * that may be said (`sayable`): one past the day's budget is said only
@@ -5741,7 +5746,7 @@ export class Onboarding extends CoreObject {
    * charged given back to `who`'s budget on the day it was held
    * (`transcriptionOpened`). Charged is what it heard in whole seconds,
    * rounded up, as the model gateway charges and audits each socket
-   * (models.ts `chargedSeconds`), and a second at least: every socket
+   * (models/models.ts `chargedSeconds`), and a second at least: every socket
    * opened may be an upstream session and a model call in the audit log
    * however little it heard, so opening and closing them runs out of the
    * day's budget too, after as many sockets as it has seconds.
@@ -13331,7 +13336,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Most stored lines one try takes out of the cache: each is a line's
-   * folder, listed before its objects go (speech-cache.ts).
+   * folder, listed before its objects go (models/voice/speech-cache.ts).
    */
   static readonly #linesPerTry = 100;
 

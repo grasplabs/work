@@ -25,7 +25,7 @@ import {
   personErasures,
 } from "./db/core/schema.ts";
 import { value } from "./db/insert-where.ts";
-import type { OutboxEntry } from "./outbox-delivery.ts";
+import type { OutboxEntry } from "./platform/outbox-delivery.ts";
 
 // Queuing an App's events for its webhooks (app-webhooks.ts has the threat
 // model): from the batch of a publish or a version made current, and after

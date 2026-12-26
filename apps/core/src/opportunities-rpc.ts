@@ -33,9 +33,9 @@ import {
   withdrawAssessment,
   workflowOutcome,
 } from "./opportunity-workflows.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
 
 // Opportunities over `/rpc` (`session.opportunities`, GRA-1750): for
 // admins alone (opportunities.ts), as the signed-in person.

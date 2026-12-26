@@ -10,12 +10,12 @@ import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
+import { routeMember } from "../audit/staff-audit.ts";
 import { organizationId } from "../auth/auth.ts";
 import { identify } from "../auth/identity.ts";
-import { errorResponse } from "../errors.ts";
-import { isOwnOrigin } from "../own-origin.ts";
-import { routeMember } from "../staff-audit.ts";
+import { errorResponse } from "../http/errors.ts";
+import { isOwnOrigin } from "../http/own-origin.ts";
 import {
   brainExportFile,
   brainExportStatus,

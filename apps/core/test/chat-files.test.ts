@@ -17,7 +17,7 @@ import { z } from "zod";
 import { picturesPerRequestMaxBytes } from "../src/chat-agent.ts";
 import { withFileText } from "../src/chat-files.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import {
   codeResults,
   codeStep,

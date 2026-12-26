@@ -2,7 +2,7 @@ import type { AdminSoulSignals } from "@grasp-os/shared/admin-snapshot";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { teammateObject } from "./durable-objects.ts";
+import { teammateObject } from "./platform/durable-objects.ts";
 import { erasing } from "./teammate-access.ts";
 
 // How the company's teammates fare, for Grasp's admin to show on the

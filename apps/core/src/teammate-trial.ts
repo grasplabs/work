@@ -22,8 +22,8 @@ import {
 import { addressIn, homeReachOf } from "./home-calls.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import { ownWordsOf, redactMail } from "./home-mail-text.ts";
-import { inTurns } from "./in-turns.ts";
-import { models } from "./models.ts";
+import { models } from "./models/models.ts";
+import { inTurns } from "./platform/in-turns.ts";
 import { refuse, requireCreator } from "./teammate-access.ts";
 import { targetOf } from "./teammate-input.ts";
 

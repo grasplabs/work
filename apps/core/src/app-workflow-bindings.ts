@@ -27,13 +27,13 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { Release } from "./app-releases.ts";
 import { appFor } from "./apps.ts";
-import { outboxedWhere } from "./audit-outbox.ts";
+import { outboxedWhere } from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { boundWorkflowsOf, versionEventContract } from "./bound-workflows.ts";
 import type { VersionEventContract } from "./bound-workflows.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { appHost } from "./durable-objects.ts";
+import { appHost } from "./platform/durable-objects.ts";
 import { liveWorkflow, requireWorkflowRole } from "./workflow-resources.ts";
 import { startWorkflow } from "./workflow-starts.ts";
 import type { StartingAgent, StartOptions } from "./workflow-starts.ts";

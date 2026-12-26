@@ -20,14 +20,14 @@ import {
   rememberAs,
 } from "../src/brain/index.ts";
 import type { PinnedMemory } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   brainReadsAreCompanyWide,
   erasedSources,
   readableSources,
   encodeBrainPin,
 } from "../src/history-access.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   chatObjectOf,
   chatOf,

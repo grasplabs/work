@@ -5,9 +5,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { modelUsage } from "../src/db/core/schema.ts";
-import { monthSpend } from "../src/model-spend.ts";
-import { defaultModelOf, models, modelSettings } from "../src/models.ts";
-import type { ModelCall, ModelsNow } from "../src/models.ts";
+import { defaultModelOf, models, modelSettings } from "../src/models/models.ts";
+import type { ModelCall, ModelsNow } from "../src/models/models.ts";
+import { monthSpend } from "../src/models/spend.ts";
 import { mockIdp } from "./idp.ts";
 import {
   askingTasks,

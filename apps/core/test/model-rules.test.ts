@@ -1,7 +1,7 @@
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ModelCall } from "../src/models.ts";
+import type { ModelCall } from "../src/models/models.ts";
 import { mockIdp } from "./idp.ts";
 import { anthropic, withRules, eventsOf, callsInAnApp } from "./model-rules.ts";
 import { outcome } from "./sign-in.ts";

@@ -29,9 +29,9 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { brainRecords } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { embedderModel } from "../src/embedder.ts";
-import { models } from "../src/models.ts";
+import { embedderModel } from "../src/models/embedder.ts";
+import { models } from "../src/models/models.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { signerFor } from "./admin-signing.ts";
 import { chatOf, returnedOf, says, toolResults } from "./agent-chat.ts";
 import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";

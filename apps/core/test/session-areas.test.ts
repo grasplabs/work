@@ -4,7 +4,6 @@ import { RpcPromise, newWebSocketRpcSession } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { coreRpcAccounting, CoreRpcTarget } from "../src/rpc-target.ts";
 import {
   browserApi,
   reconnectCloseCode,
@@ -12,6 +11,7 @@ import {
   sessionEndedCloseCode,
   sessionExpiredCloseCode,
 } from "../src/rpc.ts";
+import { coreRpcAccounting, CoreRpcTarget } from "../src/rpc/rpc-target.ts";
 import { sessionAreas, SessionRpc } from "../src/session-rpc.ts";
 import { mockIdp } from "./idp.ts";
 import { closeWhenTestEnds } from "./open-sockets.ts";

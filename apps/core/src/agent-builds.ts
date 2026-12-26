@@ -111,23 +111,30 @@ import {
 } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
-import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
 import { timedStage, withStages } from "./build-stages.ts";
 import { codeLimits } from "./code-mode.ts";
-import { liveStoreOf, openStore } from "./data-stores.ts";
+import { liveStoreOf, openStore } from "./data-stores/data-stores.ts";
 import { callDraft, draftRelease, draftRunOf } from "./draft-runs.ts";
 import type { DraftRun } from "./draft-runs.ts";
 import type { DraftFile, DraftState } from "./draft-store.ts";
 import { changesAnything, filesOf } from "./drafts.ts";
 import type { DraftWriter } from "./drafts.ts";
-import { appPreview, brokeOnTheWay, conversation } from "./durable-objects.ts";
 import { fileOfObject } from "./object-drafts.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
 import { countedRequest } from "./pages-rpc.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";
-import type { AppAnswer } from "./plain-data.ts";
-import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
+import {
+  appPreview,
+  brokeOnTheWay,
+  conversation,
+} from "./platform/durable-objects.ts";
+import type { AppAnswer } from "./platform/plain-data.ts";
+import { batchesOf, callSplitting, ultraciteBatch } from "./sandbox/batches.ts";
+import {
+  PlatformBoundError,
+  platformRunner,
+} from "./sandbox/platform-sandbox.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Building Apps from a chat: `await tools.buildWrite({ app, changes, revision })`. The
@@ -937,7 +944,7 @@ export const draftDefinitions = async (
   }
   // An answer belongs to the version it is committed with: what that
   // version's move gives the records that don't fit it, used once, as
-  // the store applies it (store-host.ts, `applySchema`).
+  // the store applies it (data-stores/host.ts, `applySchema`).
   return {
     draft,
     files,

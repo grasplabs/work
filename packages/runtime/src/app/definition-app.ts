@@ -253,7 +253,7 @@ const manifestOf = (definition: AppDefinition): AppManifest =>
 
 /**
  * The manifest of what a definition declares, with no functions: what its
- * schema plans compare (core's schema-changes.ts). Throws the builders' errors for
+ * schema plans compare (core's data-stores/schema-changes.ts). Throws the builders' errors for
  * a definition that isn't coherent.
  */
 export const definitionManifest = (definition: AppDefinition): AppManifest =>

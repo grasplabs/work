@@ -5,7 +5,7 @@ import { adminCallSecret } from "./test-env.ts";
 
 /**
  * Signs bodies as Grasp's admin signs its calls to core for `purpose`
- * (src/console-signed.ts), or as whoever holds `secret` would: the deployer
+ * (src/http/console-signed.ts), or as whoever holds `secret` would: the deployer
  * signs its probes from the auth secret.
  */
 export const signerFor =

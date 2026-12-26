@@ -42,8 +42,8 @@ import {
   sharedReadHashOf,
 } from "../src/connection-capture-key.ts";
 import { captureRead, captureRunRead } from "../src/connection-capture.ts";
-import { workspace } from "../src/durable-objects.ts";
 import { instructionFilesFor } from "../src/instruction-files.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import { askIn, says } from "./agent-chat.ts";
 import { published } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";

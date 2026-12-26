@@ -31,8 +31,12 @@ import type { FormSubmission } from "./app-webhook-queue.ts";
 import { currentVersionOf } from "./apps.ts";
 import { actionInvocations } from "./db/core/schema.ts";
 import { draftRunOf, invokeDraftAction } from "./draft-runs.ts";
-import { appHost, CoreObject, inJurisdiction } from "./durable-objects.ts";
 import { nothingSentCodes } from "./function-host.ts";
+import {
+  appHost,
+  CoreObject,
+  inJurisdiction,
+} from "./platform/durable-objects.ts";
 import { requireInForce } from "./release-in-force.ts";
 
 // One foreground action's invocation, in a Durable Object of its own,

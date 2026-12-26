@@ -9,7 +9,7 @@ import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   interviewRpcAccounting,
   signedOutRpcAccounting,
-} from "../src/rpc-target.ts";
+} from "../src/rpc/rpc-target.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { interviewOf, signedInAs } from "./interview-link.ts";

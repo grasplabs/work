@@ -10,7 +10,7 @@ import { stepsOpenText } from "../src/agent-task.ts";
 import { piTablePrefix } from "../src/chat-entries.ts";
 import { openViewer } from "../src/chat-shown.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import {
   codeStep,
   model,
@@ -846,7 +846,7 @@ describe("many files judged by the same questions", slow, () => {
     const tab = await openTab(chats, chatId);
     await settled(tab);
     files = await attachedBy(ann, chatId);
-    // A call's three minutes (`defaultTimeoutMs` in models.ts), which end
+    // A call's three minutes (`defaultTimeoutMs` in models/models.ts), which end
     // when the test says so rather than by the clock.
     const timesUp: (() => void)[] = [];
     const { setTimeout: later } = globalThis;

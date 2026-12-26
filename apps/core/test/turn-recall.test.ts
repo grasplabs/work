@@ -55,9 +55,9 @@ import {
   teamMembers,
   teams,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { encodeBrainPin } from "../src/history-access.ts";
-import { channelWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { channelWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   analysisPurpose,
   recallTimeoutReason,

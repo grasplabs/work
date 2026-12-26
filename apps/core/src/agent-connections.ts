@@ -79,9 +79,12 @@ import {
   keepsOutputOf,
 } from "./connection-capture.ts";
 import { connectionAccessOf, connectionOwnersOf } from "./connection-owners.ts";
-import { channelConversation, conversation } from "./durable-objects.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { grantedPermissions } from "./permissions.ts";
+import {
+  channelConversation,
+  conversation,
+} from "./platform/durable-objects.ts";
 import { markPrivateRead } from "./private-reads.ts";
 import { mailboxesFor } from "./shared-mailboxes.ts";
 import { requireActs } from "./stephen-reach.ts";

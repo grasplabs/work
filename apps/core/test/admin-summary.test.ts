@@ -19,8 +19,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { auditLog } from "../src/audit-log.ts";
-import { outboxedEvent } from "../src/audit-outbox.ts";
+import { auditLog } from "../src/audit/log.ts";
+import { outboxedEvent } from "../src/audit/outbox.ts";
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { signerFor } from "./admin-signing.ts";

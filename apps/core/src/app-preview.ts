@@ -20,7 +20,6 @@ import type { PageProblem, ServerLog } from "@grasp-os/shared/pages";
 import { dataErrors, migrationErrors } from "@grasp-os/shared/stores";
 import { z } from "zod";
 
-import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
 import { gate, GateStore, refusalOf } from "./app-gate.ts";
 import type { GateAnswer, GateFrame, GateRun } from "./app-gate.ts";
@@ -36,8 +35,9 @@ import {
   emptyThrowawayStore,
   keepThrowawayStore,
   throwawayStore,
-} from "./data-stores.ts";
-import type { OpenStore } from "./data-stores.ts";
+} from "./data-stores/data-stores.ts";
+import type { OpenStore } from "./data-stores/data-stores.ts";
+import type { SchemaIds } from "./data-stores/schema-changes.ts";
 import { DraftFollowers } from "./draft-followers.ts";
 import type { PreviewTold } from "./draft-followers.ts";
 import { draftBuildRun, releaseOfRun, testSchemaOf } from "./draft-runs.ts";
@@ -57,11 +57,6 @@ import type {
   Writer,
 } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
-import {
-  CoreObject,
-  inJurisdiction,
-  withOwnObject,
-} from "./durable-objects.ts";
 import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { latestApproval } from "./packages/approvals.ts";
@@ -86,15 +81,20 @@ import {
   packageAssetNames,
 } from "./page-frame.ts";
 import type { GoneFile } from "./page-frame.ts";
-import type { AppAnswer } from "./plain-data.ts";
+import { wakeFor } from "./platform/alarms.ts";
+import {
+  CoreObject,
+  inJurisdiction,
+  withOwnObject,
+} from "./platform/durable-objects.ts";
+import type { AppAnswer } from "./platform/plain-data.ts";
 import { buildFailed, refreshOf } from "./preview-build.ts";
 import { PreviewReports } from "./preview-reports.ts";
 import type { Reports } from "./preview-reports.ts";
 import { PreviewResults } from "./preview-results.ts";
 import type { PreviewResult } from "./preview-results.ts";
 import { bundlesRevoked } from "./release-in-force.ts";
-import type { SchemaIds } from "./schema-changes.ts";
-import { watcherHandlers } from "./socket-watchers.ts";
+import { watcherHandlers } from "./rpc/socket-watchers.ts";
 
 // One App's preview of its draft (GRA-1665), named by the App's ID: one
 // object per App, shared by everyone who builds it. The draft runs on the
@@ -350,7 +350,7 @@ interface WrittenStages {
 export class AppPreview extends CoreObject {
   /**
    * The env of the object's own work: in it, this object is reached in
-   * process, never through a stub (durable-objects.ts `withOwnObject`),
+   * process, never through a stub (platform/durable-objects.ts `withOwnObject`),
    * as its builds reach it for the App's packages (`packageModules`).
    */
   readonly #env = withOwnObject(this.env, this.ctx, this);
@@ -648,7 +648,7 @@ export class AppPreview extends CoreObject {
    * unless their deletes failed lately (`deleteRetryMs`): an alarm of the
    * audit's tries them no sooner; and hands what the draft audited to the
    * log, while any is left. Each sets the alarm again for what it has
-   * left (`#deleteDue`, object-outbox.ts `drain`).
+   * left (`#deleteDue`, audit/object-outbox.ts `drain`).
    */
   override async alarm(): Promise<void> {
     if (Date.now() >= this.#deleteRetryAt) {

@@ -970,7 +970,7 @@ const fontFile = /url\((?<file>\.\/[^)]+\.woff2)\)/u;
 /**
  * The theme's font (the stylesheet's `@import` of a fontsource package),
  * as an App page's frame can load it: its policy takes fonts only as
- * `data:` URLs (`font-src data:`, core's security-headers.ts), so each
+ * `data:` URLs (`font-src data:`, core's http/security-headers.ts), so each
  * file goes into the CSS. Only the Latin face, the one variable file that
  * covers the five languages Grasp speaks: every face would be in every
  * page's CSS, whatever its text, where a site's browser fetches a face's

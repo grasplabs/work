@@ -8,7 +8,7 @@ import {
   suiteCapability,
 } from "../../src/app-tests.ts";
 import { releaseIdsOf } from "../../src/apps.ts";
-import { runInSession } from "../../src/sandbox-session.ts";
+import { runInSession } from "../../src/sandbox/session.ts";
 import {
   activation,
   appWith,

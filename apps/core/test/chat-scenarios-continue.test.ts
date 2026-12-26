@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession } from "../src/durable-objects.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import {
   codeStep,
   model,

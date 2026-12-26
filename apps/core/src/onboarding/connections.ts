@@ -5,7 +5,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 
 import { signInConfig } from "../auth/config.ts";
 import { onOrigin, personOf, tenantOf } from "../connections.ts";
-import { startOAuthConnection } from "../oauth-relay.ts";
+import { startOAuthConnection } from "../http/oauth-relay.ts";
 import {
   classesOnIn,
   consentAsked,

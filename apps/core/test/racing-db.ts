@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 
-import { isDrainQuery } from "../src/audit-outbox.ts";
+import { isDrainQuery } from "../src/audit/outbox.ts";
 
 /** SQL that only reads. */
 const readsOnly = /^\s*select\b/iu;
@@ -144,7 +144,7 @@ export const steppedDb = (steps: [RegExp, Step][]): D1Database =>
     },
   });
 
-/** What the audit log does in the background: core's drain, and its own look at who was erased (audit-log.ts). */
+/** What the audit log does in the background: core's drain, and its own look at who was erased (audit/log.ts). */
 const isAudits = (query: string): boolean =>
   isDrainQuery(query) || query.startsWith("SELECT user_id AS userId FROM");
 

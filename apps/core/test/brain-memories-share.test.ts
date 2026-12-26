@@ -16,7 +16,7 @@ import { organizationId } from "../src/auth/auth.ts";
 import { recallAs, rememberAs, unpublishAs } from "../src/brain/index.ts";
 import type { Remembered } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { mockIdp } from "./idp.ts";
 import { eventsOf } from "./model-rules.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";

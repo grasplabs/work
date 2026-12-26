@@ -21,7 +21,7 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import { mayReadWorkflowData, readableWorkflows } from "./app-provenance.ts";
-import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedWhere } from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   runChatSources,

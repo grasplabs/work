@@ -11,9 +11,9 @@ import {
   keepEvent,
   outboxedEvent,
   uuidFromHash,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { appDefaultStores, apps } from "../db/core/schema.ts";
-import { appHost } from "../durable-objects.ts";
+import { appHost } from "../platform/durable-objects.ts";
 import { landed } from "./audited.ts";
 import { eraseWriter } from "./index.ts";
 
@@ -27,7 +27,7 @@ import { eraseWriter } from "./index.ts";
 //
 // - A store's deletion is one change (`app-store-deleted:<store>`, a
 //   store's id is never minted again), erased before core's inventory
-//   marks the store deleted (store-deletion.ts), which the store's alarm
+//   marks the store deleted (data-stores/deletion.ts), which the store's alarm
 //   repeats until it lands: so the deletion never reads as done before
 //   the memories are gone.
 // - A reset is one change per request. A store holds its input gate
@@ -113,7 +113,7 @@ export const eraseResetMemories = async (
 
 /**
  * Erases what the App whose store `store` is remembered, as its deletion
- * by `actor` (store-deletion.ts): one change for the store. Nothing for a
+ * by `actor` (data-stores/deletion.ts): one change for the store. Nothing for a
  * store no App holds.
  */
 export const eraseDeletedStoresMemories = async (

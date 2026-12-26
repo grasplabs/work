@@ -19,7 +19,7 @@ import { membersAmong, nameableRoleOf } from "./auth/identity.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { eventSources, permissions, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { modelSettings, usableAnswerTokens } from "./models.ts";
+import { modelSettings, usableAnswerTokens } from "./models/models.ts";
 import { targetKindOf } from "./resource-adapter.ts";
 import type {
   AppTargetKind,
@@ -562,7 +562,7 @@ export const longestAsk = ({
  * serving the declared contract, or a model the deployment allows, which
  * can then give the declaration's longest request (`longestAsk`), by the
  * gateway's measure (`binding.model_too_small`): otherwise every such
- * request would be refused at run time (models.ts). What it serves now;
+ * request would be refused at run time (models/models.ts). What it serves now;
  * `unchecked` when a read's `asks` ran out first.
  */
 export const appTargetServes = async (

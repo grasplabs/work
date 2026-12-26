@@ -12,8 +12,8 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
-import type { OutboxEnv } from "../audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "../audit/outbox.ts";
+import type { OutboxEnv } from "../audit/outbox.ts";
 import { dependencyRequests } from "../db/core/schema.ts";
 import type { MalwareFound } from "./malware.ts";
 

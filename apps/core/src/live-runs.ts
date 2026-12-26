@@ -6,7 +6,7 @@ import { inList } from "./db/d1.ts";
 
 // Which workflow runs are still live, for whatever keeps something for as
 // long as a run lives: the receipts of record saves (knowledge/
-// receipts.ts) and of store mutations (data-store.ts), which a run
+// receipts.ts) and of store mutations (data-stores/data-store.ts), which a run
 // leaves.
 
 /** The runs of `runIds` that are live: started and not yet ended. */

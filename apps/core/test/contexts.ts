@@ -10,8 +10,8 @@ import { env } from "cloudflare:workers";
 
 import { bindingsFor } from "../src/bindings.ts";
 import type { ConnectionBinding } from "../src/connection-binding.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 
 /** A new chat `title` of `personId`'s in their workspace `stub`. */
 export const chatIn = async (

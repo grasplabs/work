@@ -8,8 +8,8 @@ import { WorkflowRun } from "@grasp-os/workerflow/run";
 import type { RunNotification } from "@grasp-os/workerflow/run";
 import { z } from "zod";
 
-import { objectEnv, withOwnObject } from "../durable-objects.ts";
-import { watcherHandlers } from "../socket-watchers.ts";
+import { objectEnv, withOwnObject } from "../platform/durable-objects.ts";
+import { watcherHandlers } from "../rpc/socket-watchers.ts";
 import { projectCandidateRun } from "./candidate-runs.ts";
 import { runPinned } from "./dispatcher.ts";
 import { pinOf } from "./engine.ts";
@@ -266,7 +266,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
           return null;
         }
         // Its own work reaches the object in process, never through a
-        // stub of itself (durable-objects.ts `withOwnObject`): any call a
+        // stub of itself (platform/durable-objects.ts `withOwnObject`): any call a
         // run's code makes to its own object, a later one included, runs
         // in process rather than failing as a call to itself would.
         return await runPinned(
