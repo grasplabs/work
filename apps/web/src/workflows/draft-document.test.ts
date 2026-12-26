@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  pointerOf,
+  StepEditError,
   documentOf,
   isStepId,
   newStepId,
@@ -8,6 +10,7 @@ import {
   stepRecordAt,
 } from "./draft-document.ts";
 import { source } from "./workflow-edit-harness.ts";
+import { stepIdsWithin } from "./workflow-edit.ts";
 
 describe("step IDs", () => {
   it("allows what the format allows", () => {
@@ -60,5 +63,17 @@ describe(stepRecordAt, () => {
     expect(stepRecordAt(source, "/steps/1/then")).toBeUndefined();
     expect(stepRecordAt(source, "/bindings")).toBeUndefined();
     expect(stepRecordAt("nope", "/steps/0")).toBeUndefined();
+  });
+});
+
+describe(pointerOf, () => {
+  it("finds it wherever it now stands, and refuses one that is gone", () => {
+    expect([
+      pointerOf(source, "lookup"),
+      pointerOf(source, "summary"),
+      pointerOf(source, "notify"),
+    ]).toStrictEqual(["/steps/0", "/steps/1/then/0", "/steps/2/try/0"]);
+    expect(() => pointerOf(source, "gone")).toThrow(StepEditError);
+    expect(stepIdsWithin(source, "check")).toStrictEqual(["check", "summary"]);
   });
 });

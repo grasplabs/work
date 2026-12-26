@@ -3,9 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 /* oxlint-disable unicorn/no-thenable -- an if step's list is its then */
 import {
+  pointerOf,
   StepEditError,
   documentOf,
-  pointerOf,
   stepIdsOf,
   topSteps,
 } from "./draft-document.ts";
@@ -486,18 +486,6 @@ describe("duplicating a step", () => {
     expect(at(made, "steps", 1, "do", 2, "condition", "$expr")).toBe(
       `({ ...ask2, x: 1 }).x && [...ask2.list].length > 0 && /ask/u.test(args.ask) /* ask */ && args.list.some((ask) => ask)`
     );
-  });
-});
-
-describe(stepIdsWithin, () => {
-  it("finds it wherever it now stands, and refuses one that is gone", () => {
-    expect([
-      pointerOf(source, "lookup"),
-      pointerOf(source, "summary"),
-      pointerOf(source, "notify"),
-    ]).toStrictEqual(["/steps/0", "/steps/1/then/0", "/steps/2/try/0"]);
-    expect(() => pointerOf(source, "gone")).toThrow(StepEditError);
-    expect(stepIdsWithin(source, "check")).toStrictEqual(["check", "summary"]);
   });
 });
 
