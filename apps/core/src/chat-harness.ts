@@ -50,14 +50,13 @@ import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type {
   ChatWaitingOf,
-  ChatFile,
-  KeptChatMake,
   ChatPartial,
   ChatReading,
-  ChatPictureType,
   ChatQueued,
   ChatStop,
 } from "@grasp-os/shared/chat";
+import type { ChatFile, ChatPictureType } from "@grasp-os/shared/chat-files";
+import type { KeptChatMake } from "@grasp-os/shared/chat-plans";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";

@@ -15,7 +15,6 @@ import {
   brainReportPath,
 } from "@grasp-os/shared/brain-report";
 import { channelPlatformOf } from "@grasp-os/shared/channels";
-import { webIconPath } from "@grasp-os/shared/chat";
 import {
   connectionCallbackPath,
   connectorClientMetadataPath,
@@ -33,6 +32,7 @@ import {
 } from "@grasp-os/shared/provision-probe";
 import { boundedBytes } from "@grasp-os/shared/request-body";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
+import { webIconPath } from "@grasp-os/shared/web-sources";
 
 import { adminCommandResponse } from "./admin-command.ts";
 import { adminDeckResponse } from "./admin-deck.ts";

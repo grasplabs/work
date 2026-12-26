@@ -1,9 +1,9 @@
 import type { FrameCall } from "@grasp-os/runtime/page";
-import type { PreviewBundle, PreviewRefresh } from "@grasp-os/shared/chat";
 import type { DraftTold } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { pageLimits } from "@grasp-os/shared/page-limits";
 import type { AppVersionPush, PageBundle } from "@grasp-os/shared/pages";
+import type { PreviewBundle, PreviewRefresh } from "@grasp-os/shared/previews";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";

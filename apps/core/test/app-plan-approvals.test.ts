@@ -1,10 +1,10 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type {
-  ChatAppPlanned,
   ChatMessage,
   ChatPlanStanding,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import type { ChatAppPlanned } from "@grasp-os/shared/chat-plans";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatSubject } from "@grasp-os/shared/subject";

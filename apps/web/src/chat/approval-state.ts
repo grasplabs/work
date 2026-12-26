@@ -1,11 +1,10 @@
 import { waitingOf } from "@grasp-os/shared/chat";
+import type { ChatWaits, ChatWaitsPart } from "@grasp-os/shared/chat";
 import type {
   ChatHeldDecision,
   ChatHeldStep,
-  ChatWaits,
-  ChatWaitsPart,
   HeldAppCall,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-held";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { expectedMessageOf } from "@grasp-os/shared/errors";
 import { editedInput } from "@grasp-os/shared/held-edits";

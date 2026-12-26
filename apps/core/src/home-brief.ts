@@ -5,7 +5,6 @@ import type {
   HtmlElement,
   HtmlNode,
 } from "@grasp-os/runtime/connector/formats";
-import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homeBriefFormat,
@@ -35,6 +34,7 @@ import { modelErrors } from "@grasp-os/shared/models";
 import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SyncAbout } from "@grasp-os/shared/sync";
+import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { and, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";

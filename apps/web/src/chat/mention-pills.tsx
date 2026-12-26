@@ -1,5 +1,8 @@
 import { faceFrom, firstAgentId, paletteOfFace } from "@grasp-os/shared/agents";
-import type { ShownMentionKind, ShownMention } from "@grasp-os/shared/chat";
+import type {
+  ShownMentionKind,
+  ShownMention,
+} from "@grasp-os/shared/chat-mentions";
 import { catalogLogoUrl } from "@grasp-os/shared/connect";
 import {
   AppWindowIcon,

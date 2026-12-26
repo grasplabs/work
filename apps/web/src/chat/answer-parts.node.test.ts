@@ -1,8 +1,5 @@
-import type {
-  ChatMessage,
-  ChatPartial,
-  ChatToolCall,
-} from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatPartial } from "@grasp-os/shared/chat";
+import type { ChatToolCall } from "@grasp-os/shared/chat-tools";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

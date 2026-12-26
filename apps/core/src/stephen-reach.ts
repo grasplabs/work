@@ -1,6 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
-import { chatPlatformSchema } from "@grasp-os/shared/chat";
+import { chatPlatformSchema } from "@grasp-os/shared/chat-platforms";
 import {
   connectionErrors,
   toolClassAudienceSchema,

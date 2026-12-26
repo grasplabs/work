@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import type { BusinessProcess } from "./business-processes.ts";
-import { askLine } from "./chat.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { EventSourcesApi } from "./event-sources.ts";
 import { resourceAliasPattern } from "./function-limits.ts";
@@ -17,6 +16,7 @@ import { platformLimits } from "./platform-limits.ts";
 import type { RunFileListing } from "./run-files.ts";
 import { isEventType } from "./sealed-builds.ts";
 import type { MemberRole, SubjectMembersApi } from "./subject-members.ts";
+import { askLine } from "./visible-text.ts";
 import type {
   PreparedWorkflowAction,
   WorkflowAction,

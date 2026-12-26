@@ -4,8 +4,8 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import {
   chatSecretInputSchema,
   chatSecretRequestSchema,
-} from "@grasp-os/shared/chat";
-import type { ChatSecretInput } from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-asks";
+import type { ChatSecretInput } from "@grasp-os/shared/chat-asks";
 import { canConnect, connectionErrors } from "@grasp-os/shared/connect";
 import { z } from "zod";
 

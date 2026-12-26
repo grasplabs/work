@@ -1,8 +1,8 @@
-import { shownVisibly } from "@grasp-os/shared/chat";
 import type {
   ActionDescription,
   PendingAction,
 } from "@grasp-os/shared/connect";
+import { shownVisibly } from "@grasp-os/shared/visible-text";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";

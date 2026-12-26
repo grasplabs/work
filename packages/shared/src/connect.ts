@@ -9,7 +9,8 @@ import type {
   WebOpenRequest,
   WebSearchRequest,
 } from "./capability.ts";
-import { chatPlatformSchema, chatSecretInputSchema, askLine } from "./chat.ts";
+import { chatSecretInputSchema } from "./chat-asks.ts";
+import { chatPlatformSchema } from "./chat-platforms.ts";
 import {
   companyToolClasses,
   companyToolClassSchema,
@@ -38,6 +39,7 @@ import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
 import { isRoutingHeader } from "./request-headers.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
+import { askLine } from "./visible-text.ts";
 import { eventTypeSchema, recordsChangedSchema } from "./workflows.ts";
 
 export {

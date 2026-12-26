@@ -2,7 +2,7 @@ import type {
   ChatMention,
   MentionableConnector,
   MentionablePerson,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-mentions";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { memberErrors } from "@grasp-os/shared/members";
 import { isAdmin, roleSchema } from "@grasp-os/shared/roles";

@@ -8,7 +8,7 @@ import {
   signWebIcon,
   webIconUrlMaxLength,
 } from "@grasp-os/shared/capability";
-import { webIconTokenSchema } from "@grasp-os/shared/chat";
+import { webIconTokenSchema } from "@grasp-os/shared/web-sources";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 

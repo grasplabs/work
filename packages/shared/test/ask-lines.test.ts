@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { chatAskSchema, isOneEmoji } from "../src/chat.ts";
+import { chatAskSchema } from "../src/chat-asks.ts";
+import { isOneEmoji } from "../src/visible-text.ts";
 import { workflowTitleSchema } from "../src/workflow-resources.ts";
 
-// A question the agent asks (chat.ts `askLine`): one line of text a person
+// A question the agent asks (visible-text.ts `askLine`): one line of text a person
 // sees as it is. Standard emoji are text people read, selectors and joiners
 // included; a character drawn as nothing outside one is refused.
 
@@ -130,7 +131,7 @@ describe("a question's line where the runtime can't build the emoji pattern", ()
       })
     );
     vi.resetModules();
-    const { chatAskSchema: older } = await import("../src/chat.ts");
+    const { chatAskSchema: older } = await import("../src/chat-asks.ts");
     const takenThere = (question: string): boolean =>
       older.safeParse({
         questions: [

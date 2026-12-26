@@ -4,7 +4,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import type { Message } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { JsonObject, ToolRegistration } from "@earendil-works/pi-durable";
-import { definitionToolNames } from "@grasp-os/shared/chat";
+import { definitionToolNames } from "@grasp-os/shared/chat-tools";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { z } from "zod";
 

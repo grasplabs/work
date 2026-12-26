@@ -1,5 +1,4 @@
 import { skillNeedsOf } from "@grasp-os/brain/skill-needs";
-import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import {
@@ -26,6 +25,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { nameOfDomain } from "@grasp-os/shared/organization";
 import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { z } from "zod";
 
 import { ownSyncedReaderAs } from "./brain/index.ts";

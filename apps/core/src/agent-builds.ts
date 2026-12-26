@@ -40,10 +40,7 @@ import type {
 } from "@grasp-os/shared/apps";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
-import type {
-  definitionToolNames,
-  PreviewProblem,
-} from "@grasp-os/shared/chat";
+import type { definitionToolNames } from "@grasp-os/shared/chat-tools";
 import type { DefinitionPlan } from "@grasp-os/shared/data-model";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { ResolvedDependencyRequest } from "@grasp-os/shared/dependencies";
@@ -60,6 +57,7 @@ import { pageErrors } from "@grasp-os/shared/pages";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import type { PreviewProblem } from "@grasp-os/shared/previews";
 import { z } from "zod";
 
 import { defineCapability } from "./agent-capabilities.ts";

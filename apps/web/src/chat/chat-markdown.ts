@@ -1,9 +1,9 @@
 import type {
-  ChatDocumentWritten,
   ChatMessage,
   ChatPartial,
   ChatProvenance,
 } from "@grasp-os/shared/chat";
+import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 

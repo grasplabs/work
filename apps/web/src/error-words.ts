@@ -4,7 +4,7 @@ import {
   chatFilesPerQuestionMax,
   chatPictureMaxBytes,
   chatPictureMaxPixels,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-files";
 import {
   connectorExistsSchema,
   urlConnectorIdSchema,

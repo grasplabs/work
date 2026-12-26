@@ -1,4 +1,3 @@
-import { shownVisibly } from "@grasp-os/shared/chat";
 import { actionShowsSchema } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import {
@@ -8,6 +7,7 @@ import {
   recipientShape,
 } from "@grasp-os/shared/held-edits";
 import { isRecord } from "@grasp-os/shared/json";
+import { shownVisibly } from "@grasp-os/shared/visible-text";
 
 import { toolWords } from "../connections/tool-choices.ts";
 

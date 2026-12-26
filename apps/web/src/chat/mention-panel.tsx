@@ -1,4 +1,4 @@
-import type { ChatMentionKind } from "@grasp-os/shared/chat";
+import type { ChatMentionKind } from "@grasp-os/shared/chat-mentions";
 import { Button } from "@grasp-os/ui/components/button";
 import { Tabs, TabsList, TabsTrigger } from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";

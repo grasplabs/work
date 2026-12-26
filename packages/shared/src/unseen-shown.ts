@@ -1,4 +1,8 @@
-import { codePointEscape, escapeStart, unseenCharacter } from "./chat.ts";
+import {
+  codePointEscape,
+  escapeStart,
+  unseenCharacter,
+} from "./visible-text.ts";
 
 // What a model reads of text someone else may have written: what a code
 // run hands the chat's model, and its person is shown of the same step

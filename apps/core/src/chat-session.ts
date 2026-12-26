@@ -1,22 +1,21 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
+import { seedTitleOf } from "@grasp-os/shared/chat";
 import type {
-  ChatFile,
   ChatMessage,
   ChatMode,
-  ChatPictureType,
-  ChatPlan,
-  ChatPlanApproval,
   ChatSearchSnippet,
   ChatRating,
   ChatStop,
-  ChatToolEvent,
   ChatUpdate,
   ChatWaiting,
   ChatWaitingKind,
   ChatWaits,
 } from "@grasp-os/shared/chat";
+import { isChatPictureType } from "@grasp-os/shared/chat-files";
+import type { ChatFile, ChatPictureType } from "@grasp-os/shared/chat-files";
+import type { ChatPlan, ChatPlanApproval } from "@grasp-os/shared/chat-plans";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import type { SealedChatSecret } from "@grasp-os/shared/connect";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -223,7 +222,7 @@ const followRetryMostMs = 5000;
 
 /**
  * Most of a follow's first frame the calls of the chat's code take, in
- * characters of JSON (each a few hundred: no content, chat.ts
+ * characters of JSON (each a few hundred: no content, chat-tools.ts
  * `ChatToolEvent`): the newest kept, as they go with the steps a page
  * shows first. Past it, a step of the chat's earliest shows no calls.
  */

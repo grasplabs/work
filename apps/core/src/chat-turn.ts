@@ -1,15 +1,11 @@
 import { heldNothing } from "@grasp-os/brain/skill-needs";
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  chatFilesPerQuestionMax,
-  chatMentionsMax,
-  seedTitleOf,
-} from "@grasp-os/shared/chat";
-import type {
-  ChatChannel,
-  KeptChatMake,
-  ChatStop,
-} from "@grasp-os/shared/chat";
+import { seedTitleOf } from "@grasp-os/shared/chat";
+import type { ChatStop } from "@grasp-os/shared/chat";
+import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat-files";
+import { chatMentionsMax } from "@grasp-os/shared/chat-mentions";
+import type { KeptChatMake } from "@grasp-os/shared/chat-plans";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";

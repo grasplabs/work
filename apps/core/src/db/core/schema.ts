@@ -5,7 +5,7 @@ import type { AppWebhookEvent } from "@grasp-os/shared/app-webhooks";
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import { auditRejectReasons } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import type { ChatFileType } from "@grasp-os/shared/chat";
+import type { ChatFileType } from "@grasp-os/shared/chat-files";
 import { soulSchemaUrl } from "@grasp-os/shared/definition-formats";
 import { modelRoles } from "@grasp-os/shared/deployment-config";
 import type {

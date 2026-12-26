@@ -1,8 +1,8 @@
 import changelog from "@grasp-os/app-kit/CHANGELOG.md";
 import { GraspClient } from "@grasp-os/runtime/host";
-import type { PreviewBundle } from "@grasp-os/shared/chat";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppVersionPush } from "@grasp-os/shared/pages";
+import type { PreviewBundle } from "@grasp-os/shared/previews";
 import {
   evictDurableObject,
   runDurableObjectAlarm,

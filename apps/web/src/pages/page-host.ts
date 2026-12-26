@@ -1,5 +1,4 @@
 import type { LinkDecision } from "@grasp-os/shared/app-links";
-import type { PreviewAt } from "@grasp-os/shared/chat";
 import { decisionErrors } from "@grasp-os/shared/decisions";
 import { authErrors } from "@grasp-os/shared/errors";
 import { outOfForce } from "@grasp-os/shared/in-force";
@@ -10,6 +9,7 @@ import type {
   PageDelivery,
   PreviewStart,
 } from "@grasp-os/shared/pages";
+import type { PreviewAt } from "@grasp-os/shared/previews";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { reconnectDelay, wait as pauseFor } from "../core.ts";

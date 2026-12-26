@@ -10,7 +10,7 @@ import type {
   CapabilityClaims,
   HeldBinding,
 } from "@grasp-os/shared/capability";
-import type { ChatPlatform } from "@grasp-os/shared/chat";
+import type { ChatPlatform } from "@grasp-os/shared/chat-platforms";
 import {
   appDropRequestSchema,
   bindingDropRequestSchema,

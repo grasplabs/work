@@ -1,8 +1,8 @@
-import type { PreviewProblem } from "@grasp-os/shared/chat";
 import { isDraftFault } from "@grasp-os/shared/functions";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import { isOutOfReach } from "@grasp-os/shared/preview-reach";
+import type { PreviewProblem } from "@grasp-os/shared/previews";
 
 // What an App's preview of its draft ran into (app-preview.ts), for the
 // next check of the draft by any builder's agent (agent-builds.ts): a

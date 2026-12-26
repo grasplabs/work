@@ -1,6 +1,6 @@
-import type { PreviewAt } from "@grasp-os/shared/chat";
 import { portTransport } from "@grasp-os/shared/page-port";
 import type { PageProblem } from "@grasp-os/shared/pages";
+import type { PreviewAt } from "@grasp-os/shared/previews";
 import { RpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
 
