@@ -497,7 +497,7 @@ const ModelMenuItems = ({
  * quiet trigger with the model's short name, whose menu lists the models,
  * each with its maker's mark; one that thinks opens its levels beside it
  * (`ThinkingModel`), one that doesn't is a plain choice. When both Personal
- * AI and Organization AI models are available, renders two clear sections so
+ * AI and the company's AI models are available, renders two clear sections so
  * the user can switch per message without ambiguity.
  */
 const ModelPicker = ({
@@ -562,8 +562,8 @@ const ModelPicker = ({
     name = t`${shown} (My AI)`;
     triggerText = t`${shown} · My AI`;
   } else if (activeCredential === "organization") {
-    name = t`${shown} (Workspace AI)`;
-    triggerText = t`${shown} · Workspace`;
+    name = t`${shown} (your company’s AI)`;
+    triggerText = t`${shown} · Company`;
   }
   return (
     <DropdownMenu onOpenChange={setOpen} open={open}>
@@ -624,7 +624,7 @@ const ModelPicker = ({
                   : null
               }
             >
-              <DropdownMenuLabel>{t`Workspace AI`}</DropdownMenuLabel>
+              <DropdownMenuLabel>{t`Your company’s AI`}</DropdownMenuLabel>
               <ModelMenuItems
                 activeCredential={activeCredential}
                 activeModel={model}

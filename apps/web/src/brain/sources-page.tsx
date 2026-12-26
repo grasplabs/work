@@ -376,7 +376,7 @@ const useProducerLabel = () => {
         context: "a source of the Brain",
       }),
       record: t({
-        message: "Organization record",
+        message: "Company record",
         context: "a source of the Brain",
       }),
       roster: t({

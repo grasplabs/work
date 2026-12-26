@@ -85,7 +85,7 @@ const MailHeldNotices = ({ held }: { held: MailHeld | null }) => {
       <PageBanner cause="interviews-mail-limit" shows={held?.kind === "limit"}>
         {limit === undefined
           ? t`Today’s email limit is reached. The rest go out over the coming days.`
-          : t`Today’s email limit is reached. Grasp sends up to ${limit} emails a day for your organization. The rest go out over the coming days.`}
+          : t`Today’s email limit is reached. Grasp sends up to ${limit} emails a day for your company. The rest go out over the coming days.`}
       </PageBanner>
     </>
   );
@@ -114,9 +114,9 @@ const Notices = ({ view }: { view: OnboardingView }) => {
         variant="warning"
       >
         {plural(waiting, {
-          one: "# person waits for you to confirm the organization before their link can go out.",
+          one: "# person waits for you to confirm the company before their link can go out.",
           other:
-            "# people wait for you to confirm the organization before their links can go out.",
+            "# people wait for you to confirm the company before their links can go out.",
         })}
       </PageBanner>
     </>

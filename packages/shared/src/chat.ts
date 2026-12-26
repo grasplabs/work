@@ -1445,7 +1445,7 @@ export interface ChatBuild {
   /** One of `ChatsApi.offered()`'s models, as a question names it. */
   model: string;
   effort?: ModelEffort;
-  /** Explicit payer when switching between Personal AI and Organization AI in chat. */
+  /** Explicit payer when switching between Personal AI and the company's AI in chat. */
   credential?: ChatQuestionCredential;
 }
 
@@ -1460,7 +1460,7 @@ export interface ChatPlanApproval {
   /** One of `ChatsApi.offered()`'s models, as a question names it. */
   model: string;
   effort?: ModelEffort;
-  /** Explicit payer when switching between Personal AI and Organization AI in chat. */
+  /** Explicit payer when switching between Personal AI and the company's AI in chat. */
   credential?: ChatQuestionCredential;
 }
 
@@ -2086,7 +2086,7 @@ export interface ChatQuestion {
   /**
    * Explicit payer when a person with Personal AI enabled picks a Personal
    * or Organization model directly in chat. Omitted defaults to Personal AI
-   * when active, otherwise Organization AI. Never falls back across payers.
+   * when active, otherwise the company's AI. Never falls back across payers.
    */
   credential?: ChatQuestionCredential;
   /**

@@ -137,14 +137,14 @@ const useAiWords = (
     if (source === "own") {
       body = disabled;
     } else if (grasp.available) {
-      body = t`Your organization uses Grasp AI.`;
+      body = t`Your company uses Grasp AI.`;
     }
     return { body, spoken: body };
   }
   if (grasp.available) {
     return {
-      body: t`Choose who provides AI for your organization.`,
-      spoken: `${because} ${t`Grasp AI is ready right away. For Organization AI, enter your company’s provider key.`}`,
+      body: t`Choose who provides AI for your company.`,
+      spoken: `${because} ${t`Grasp AI is ready right away. For Company AI, enter your company’s provider key.`}`,
     };
   }
   if (ai.ready) {

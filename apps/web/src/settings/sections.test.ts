@@ -53,7 +53,7 @@ describe("Settings sections", () => {
     ).toStrictEqual(["account"]);
   });
 
-  it("lists Personal AI for eligible members and Organization AI for admins", () => {
+  it("lists Personal AI for eligible members and Company AI for admins", () => {
     expect(ids({ role: "user", personalAvailable: true })).toContain(
       "personal-ai"
     );

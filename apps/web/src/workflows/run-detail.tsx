@@ -403,7 +403,7 @@ export const RunResultView = ({
   // of one that is gone (a run cancelled, or kept past its retention).
   return seesResult ? null : (
     <Text color="muted" size="sm">
-      {t`Only the person it ran for and the organization's admins see what it returned or why it failed.`}
+      {t`Only the person it ran for and the company's admins see what it returned or why it failed.`}
     </Text>
   );
 };

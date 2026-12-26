@@ -28,7 +28,7 @@ import {
 } from "./organization-admin.ts";
 import { routeMember } from "./staff-audit.ts";
 
-// The organization's logo (Settings › Workspace), shown in its sidebar.
+// The organization's logo (Settings › Company), shown in its sidebar.
 //
 // How it can go wrong, and what stops it:
 // - Someone other than the organization's admins sets or removes it: a

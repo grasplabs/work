@@ -977,17 +977,17 @@ const NativeConnect = ({
     }
     if (address !== undefined) {
       return t({
-        message: `Grasp reaches it through your company network at ${address}. It is connected once, for everyone: your organization uses it through the permissions you grant.`,
+        message: `Grasp reaches it through your company network at ${address}. It is connected once, for everyone: your company uses it through the permissions you grant.`,
         comment:
           "{address} is the server's address inside the company's network, e.g. http://10.0.0.8:8080.",
       });
     }
     if (login !== undefined) {
-      return t`Sign in with the ${app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant.`;
+      return t`Sign in with the ${app} account Grasp should use. It is connected once, for everyone: your company uses it through the permissions you grant.`;
     }
     if (withKey && integration.source === "native") {
       return sharedOnly === true
-        ? t`Connect it with a key from ${app}. It is connected once, for everyone: your organization uses it through the permissions you grant.`
+        ? t`Connect it with a key from ${app}. It is connected once, for everyone: your company uses it through the permissions you grant.`
         : t`Connect it with a key from ${app}. Grasp keeps the access in your deployment and uses it only for what you allow.`;
     }
     return withKey

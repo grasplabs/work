@@ -397,7 +397,7 @@ const RolesButton = () => {
           <div>
             <dt {...stylex.props(styles.roleName)}>{t`Guest`}</dt>
             <dd {...stylex.props(styles.roleText)}>
-              {t`People outside your organization, invited to what is shared with them. They reach nothing else.`}
+              {t`People outside your company, invited to what is shared with them. They reach nothing else.`}
             </dd>
           </div>
         </dl>
