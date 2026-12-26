@@ -231,8 +231,8 @@ export const receiptScopeSchema = z.strictObject({
 });
 
 /**
- * A receipt's key, as core makes it from the caller's idempotency key
- * (`submissionKey`): its parts, such as a workflow step's key and the
+ * A receipt's key, as core makes it from the caller's idempotency
+ * key: its parts, such as a workflow step's key and the
  * caller's key under it.
  */
 const receiptKeySchema = z.array(identifierSchema).min(1).max(4);
