@@ -961,7 +961,7 @@ export const opinionCandidates = sqliteTable(
  * (`team:<id>`, a team's candidates; `merge`, the company's merge), so an
  * input that didn't change asks no model again. A hash over people's
  * lines and ids: it goes whenever what it was taken over loses one of
- * them (the store's `#forgetOpinionsOf`), and all of it once the company
+ * them (`OnboardingOpinions.forget`), and all of it once the company
  * can have no opinions.
  */
 export const opinionInputs = sqliteTable("opinion_inputs", {

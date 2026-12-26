@@ -52,13 +52,10 @@ import { intakeIds, ownId } from "../onboarding/brain-intake.ts";
 import type { CompanyTeam } from "../onboarding/company-teams.ts";
 import { kickoffSaid } from "../onboarding/kickoff-company.ts";
 import type { CompanyKickoff } from "../onboarding/kickoff-company.ts";
+import type { StandingOpinion } from "../onboarding/opinions.ts";
 import { mondayOf } from "../onboarding/rules.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
-import type {
-  StandingClaim,
-  StandingDrawing,
-  StandingOpinion,
-} from "../onboarding/store.ts";
+import type { StandingClaim, StandingDrawing } from "../onboarding/store.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
