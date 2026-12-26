@@ -1,8 +1,10 @@
 // Routines seen in activity (routines-observed.ts, GRA-1764), at the
 // store's own boundary. A whole sequence needs five distinct teammates
-// in the events that still stand at each read.
+// in the events that still stand: a deleted one is gone at the next read,
+// a new one shows within the hour.
+import { eventsKeptMs } from "@grasp-os/brain/contract";
 import type { NewEvent, ObservedRoutine } from "@grasp-os/brain/contract";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { shared } from "./entity-helpers.ts";
 
@@ -63,7 +65,20 @@ const dealThenMail = (start: number, gap = 1): Taken[] => [
   { system: "mail", step: "mail.send", writes: true, hour: start + gap },
 ];
 
-/** `people` new people of `team`, each taking `steps(person)`. */
+/**
+ * Has the next read work the routines out anew, within the hour an answer
+ * stands: a deleted event drops it, here one of a team of its own.
+ */
+const readAnew = async (): Promise<void> => {
+  const team = `team:${crypto.randomUUID()}`;
+  await shared().addEvents({
+    keyId,
+    events: trail(team, personTag(), dealThenMail(0)),
+  });
+  await shared().retireEventTeams([team]);
+};
+
+/** `people` new people of `team`, each taking `steps(person)`, seen by the next read. */
 const peopleTake = async (
   team: string,
   people: number,
@@ -74,6 +89,7 @@ const peopleTake = async (
     keyId,
     events: tags.flatMap((who, person) => trail(team, who, steps(person))),
   });
+  await readAnew();
   return tags;
 };
 
@@ -103,6 +119,10 @@ const dealMailAndUpdate = (start: number, gap = 1) => [
 ];
 
 describe("routines seen in activity", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("applies the requested minimum to paths, repeats and writes", async () => {
     const team = `team:${crypto.randomUUID()}`;
     await peopleTake(team, 2, () => [...dealThenMail(0), ...dealThenMail(10)]);
@@ -540,6 +560,32 @@ describe("routines seen in activity", () => {
     ]);
   });
 
+  it("answer as of the last read for an hour, then with what came since", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const team = `team:${crypto.randomUUID()}`;
+    await readAnew();
+    const first = await routinesOf(team);
+    await shared().addEvents({
+      keyId,
+      events: Array.from({ length: 5 }, personTag).flatMap((who) =>
+        trail(team, who, dealThenMail(0))
+      ),
+    });
+    vi.advanceTimersByTime(hourMs - 1);
+    const withinTheHour = await routinesOf(team);
+    vi.advanceTimersByTime(1);
+
+    expect({
+      first,
+      withinTheHour,
+      after: stepsOf(await routinesOf(team)),
+    }).toStrictEqual({
+      first: [],
+      withinTheHour: [],
+      after: [["deals.read", "mail.send"]],
+    });
+  });
+
   it("fall at the next read once a person's erasure leaves four, and name no one", async () => {
     const team = `team:${crypto.randomUUID()}`;
     const tags = await peopleTake(team, 5, () => dealThenMail(0));
@@ -551,5 +597,35 @@ describe("routines seen in activity", () => {
       namesNoOne: tags.every((who) => !JSON.stringify(before).includes(who)),
       after: await routinesOf(team),
     }).toStrictEqual({ shown: 1, namesNoOne: true, after: [] });
+  });
+
+  it("fall at the next read once their events expire", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: base + eventsKeptMs });
+    const team = `team:${crypto.randomUUID()}`;
+    await peopleTake(team, 5, () => dealThenMail(0));
+    const before = await routinesOf(team);
+    // Well within the hour an answer stands.
+    vi.advanceTimersByTime(hourMs / 2);
+    await shared().expireEvents();
+
+    expect({
+      shown: before.length,
+      after: await routinesOf(team),
+    }).toStrictEqual({ shown: 1, after: [] });
+  });
+
+  it("fall at the next read once the host's key changes", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    await peopleTake(team, 5, () => dealThenMail(0));
+    const before = await routinesOf(team);
+    await shared().addEvents({
+      keyId: "b".repeat(64),
+      events: trail(team, personTag(), dealThenMail(0)),
+    });
+
+    expect({
+      shown: before.length,
+      after: await routinesOf(team),
+    }).toStrictEqual({ shown: 1, after: [] });
   });
 });

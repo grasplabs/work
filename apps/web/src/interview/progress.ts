@@ -132,11 +132,23 @@ export const leftFor = (progress: InterviewProgress): InterviewProgress =>
     ? { ...progress, person: "incomplete" }
     : progress;
 
-/** Back on the link after stopping. */
-export const resumed = (progress: InterviewProgress): InterviewProgress =>
-  progress.person === "incomplete"
-    ? { ...progress, person: "progress" }
+/**
+ * Back on the link after stopping. Completed with something core doesn't
+ * hold as agreed to (the page closed, or its connection dropped, before
+ * that reached core), it is stopped where it was before they agreed: summed
+ * up, to agree to (page.tsx `atEnd`).
+ */
+export const resumed = (progress: InterviewProgress): InterviewProgress => {
+  if (progress.person === "incomplete") {
+    return { ...progress, person: "progress" };
+  }
+  const unagreed = progress.facts.some(
+    ({ agreed, out }) => agreed !== true && out !== true
+  );
+  return progress.person === "completed" && unagreed
+    ? { ...progress, person: "incomplete", phase: "readback", adding: false }
     : progress;
+};
 
 /** One more line in the conversation, as long as the interview holds more. */
 export const withLine = (

@@ -2534,14 +2534,13 @@ describe("exports and restores", () => {
   // change keys and the write stamp in an export, and back. The threat
   // model is on GRA-1840; each test names the threats it holds.
   describe("memories in a company's export", () => {
-    it("rebuilds evidence from format 8 after titled passages change boundaries", async () => {
+    it("rebuilds the place of a quote no export holds, in passages cut by the title they had", async () => {
       await putBack(shared(), emptyShared);
       const group = unique();
       const access = team(group);
       const reader = readerOf(unique(), [group]);
       const title = "Brief";
-      const passage = "# Terms\n\nAcme words";
-      const text = `${title}\n\n${passage}`;
+      const text = `${title}\n\n# Terms\n\nAcme words`;
       const earlier = unique();
       const recent = unique();
       for (const source of [earlier, recent]) {
@@ -2584,9 +2583,9 @@ describe("exports and restores", () => {
       );
       expect.soft(rows).toStrictEqual(
         [earlier, recent].map(() => ({
-          chunk_position: 1,
-          quote_start: passage.indexOf("words"),
-          quote_end: passage.length,
+          chunk_position: 0,
+          quote_start: text.indexOf("words"),
+          quote_end: text.length,
         }))
       );
       const finding = await shared().find({
@@ -2601,7 +2600,7 @@ describe("exports and restores", () => {
       );
       expect(queries).toHaveLength(1);
       expect(contexts).toStrictEqual(
-        [earlier, recent].map(() => ({ position: 1, text: passage }))
+        [earlier, recent].map(() => ({ position: 0, text }))
       );
     });
 

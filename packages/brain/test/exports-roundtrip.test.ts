@@ -644,6 +644,45 @@ describe("a company's export, round trip", () => {
     });
   });
 
+  it("finds a document's later passages by its title after its readers change and after a restore", async () => {
+    await restore(shared(), empty);
+    const access: Access = { kind: "audience", group: "company" };
+    const terms = "The notice period is sixty days.";
+    const { source } = await shared().addSource({
+      source: "contract",
+      change: "1",
+      title: "Rotterdam depot",
+      text: `${"Shipping details. ".repeat(90)}\n\n${terms}`,
+      access: { kind: "audience", group: "team:one" },
+    });
+    const found = async () => {
+      const { items } = await shared().recall({
+        reader: { person: "reader", groups: ["company"] },
+        question: "Rotterdam depot",
+        budget: { tokens: 2000 },
+      });
+      return items.some(({ text }) => text === terms);
+    };
+
+    await shared().changeReaders({ source, change: "2", access });
+    const shareChanged = await found();
+    const { id } = await shared().startExport("test");
+    const exported = await exportSettled(shared, id);
+    const restored = await restoredAfterLoss(shared, id, empty);
+
+    expect({
+      shareChanged,
+      exported,
+      restored,
+      afterRestore: await found(),
+    }).toStrictEqual({
+      shareChanged: true,
+      exported: "done",
+      restored: "done",
+      afterRestore: true,
+    });
+  });
+
   it("erases a restored source and an added one again when an older copy of the store comes back, keeping what was not erased across a restart", async () => {
     await restore(shared(), empty);
     const access: Access = { kind: "audience", group: "company" };

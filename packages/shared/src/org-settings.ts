@@ -54,7 +54,9 @@ export const billingSettingsSchema = z.strictObject({
   emailReceipts: z.boolean(),
 });
 export type BillingSettings = z.output<typeof billingSettingsSchema>;
-export type BillingSettingsInput = z.input<typeof billingSettingsSchema>;
+
+/** The billing details a change names; the others stay as they are. */
+export type BillingChange = Partial<BillingSettings>;
 
 /** Billing until an admin sets it: nothing on file, no emails. */
 export const noBilling: BillingSettings = {
@@ -118,6 +120,10 @@ export interface MemberTeammatesSettings {
   on: boolean;
 }
 
+export const memberTeammatesSettingsSchema = z.strictObject({
+  on: z.boolean(),
+});
+
 /**
  * Whether Grasp's staff may sign in (core's staff-access.ts): on until an
  * admin turns it off. While on, they sign in as admins, each thing they
@@ -167,10 +173,11 @@ export interface OrgSettingsApi {
   /** Billing as Grasp keeps it. Admins, Grasp staff included. */
   billing: () => Promise<BillingSettings>;
   /**
-   * Replaces the billing details and emails. Admins, Grasp staff
-   * included; audited when something changed.
+   * Changes the billing details and emails `change` names, and leaves the
+   * others as another admin may have changed them meanwhile. Admins, Grasp
+   * staff included; audited when something changed.
    */
-  updateBilling: (billing: BillingSettingsInput) => Promise<BillingSettings>;
+  updateBilling: (change: BillingChange) => Promise<BillingSettings>;
   /**
    * How people sign in, as the deployment sets it up, never a secret.
    * Admins, Grasp staff included; not a setting anyone changes here.

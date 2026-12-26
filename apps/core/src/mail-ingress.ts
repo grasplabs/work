@@ -5,7 +5,7 @@ import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
 import { log } from "@grasp-os/shared/log";
 import {
   mailFromHeader,
-  mailIngressMaxBytes,
+  inboundMailMaxBytes,
   mailIngressMaxSkewMs,
   mailRejectedStatus,
   mailSentAtHeader,
@@ -70,15 +70,19 @@ const forbidden = (requestId: string, reason: Refusal): Response => {
   );
 };
 
+/** Core's answer to a message it refuses for good, with why. */
+const bounced = (reason: string): Response =>
+  Response.json({ reason }, { status: mailRejectedStatus });
+
 /**
- * Core's answer to signed `mail` that isn't for the organization's inbox
- * (`mailInbox`), with or without a tag; undefined when it is. Signed by
- * the router isn't sorted right by it: a wrong entry in its map would
- * bring another organization's mail here. Such mail bounces, as sent
- * again it would only come back here; without an inbox of its own, core
- * takes none for now.
+ * Core's answer to signed `mail` that is too large, or isn't for the
+ * organization's inbox (`mailInbox`), with or without a tag; undefined for
+ * mail core takes. Signed by the router isn't sorted right by it: a wrong
+ * entry in its map would bring another organization's mail here. Such
+ * mail bounces, as sent again it would only come back here; without an
+ * inbox of its own, core takes none for now.
  */
-const misrouted = (
+const refusalOf = (
   env: Env,
   mail: SignedMail,
   requestId: string
@@ -88,17 +92,23 @@ const misrouted = (
     return forbidden(requestId, "not_configured");
   }
   if (inboundRecipientOf(mail.to)?.inbox === inbox) {
-    return undefined;
+    if (mail.size <= inboundMailMaxBytes) {
+      return undefined;
+    }
+    log.warn("mail.ingress_refused", {
+      reason: "too_large",
+      requestId,
+      message: mail.sha256,
+      size: mail.size,
+    });
+    return bounced("The message is too large.");
   }
   log.warn("mail.ingress_refused", {
     reason: "foreign_recipient",
     requestId,
     message: mail.sha256,
   });
-  return Response.json(
-    { reason: "No such address." },
-    { status: mailRejectedStatus }
-  );
+  return bounced("No such address.");
 };
 
 /** Whether any of core's router secrets signed `mail` as `signature`. */
@@ -168,12 +178,12 @@ export const mailIngressResponse = async (
   if (!(await signedByRouter(env, mail, signature))) {
     return forbidden(requestId, "bad_signature");
   }
-  const refused = misrouted(env, mail, requestId);
+  const refused = refusalOf(env, mail, requestId);
   if (refused !== undefined) {
     return refused;
   }
   // The signed size bounds the read; the bytes must be the signed ones.
-  const raw = await readAtMost(body, Math.min(size, mailIngressMaxBytes));
+  const raw = await readAtMost(body, size);
   if (
     raw === undefined ||
     raw.byteLength !== size ||
@@ -202,8 +212,5 @@ export const mailIngressResponse = async (
   });
   return outcome.rejected === undefined
     ? new Response(null, { status: 202 })
-    : Response.json(
-        { reason: outcome.rejected },
-        { status: mailRejectedStatus }
-      );
+    : bounced(outcome.rejected);
 };

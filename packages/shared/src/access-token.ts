@@ -84,6 +84,8 @@ const keySetSchema = z.object({
  */
 const fetchKeys = async (issuer: string): Promise<JSONWebKeySet> => {
   const response = await fetch(`${issuer}/cdn-cgi/access/certs`, {
+    // Only the team's own address says which keys are its own.
+    redirect: "manual",
     signal: AbortSignal.timeout(keysTimeoutMs),
   });
   if (!response.ok) {
