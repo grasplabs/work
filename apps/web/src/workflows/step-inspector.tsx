@@ -63,6 +63,7 @@ import { formatList } from "../format.ts";
 import { isAddress } from "../home/home-recipients.ts";
 import { Unsaved, stepPlace, useAutosave } from "./autosave.tsx";
 import type { Outcome } from "./autosave.tsx";
+import { useStartWords } from "./canvas/edge-cards.tsx";
 import { useSoulLine, useStepLine, useWayWords } from "./canvas/kind-words.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepApp, StepCatalog } from "./canvas/step-app.tsx";
@@ -74,7 +75,6 @@ import {
   stepName,
   stepTitle,
 } from "./canvas/step-words.ts";
-import { useStartWords } from "./canvas/workflow-canvas.tsx";
 import { conditionIn } from "./conditions.ts";
 import { awaitedOf } from "./event-field.tsx";
 import { AddButton, Missing } from "./field-parts.tsx";

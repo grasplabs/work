@@ -64,7 +64,7 @@ import {
 } from "./autosave.tsx";
 import type { HeldPlace, Keeper } from "./autosave.tsx";
 import { typedIn } from "./canvas/canvas-behaviour.ts";
-import { choiceOf, ruleKey } from "./canvas/canvas-layout.ts";
+import { choiceOf, ruleKey, END_ID, START_ID } from "./canvas/canvas-layout.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepCatalog } from "./canvas/step-app.tsx";
 import { stepDeciders, stepSummaries } from "./canvas/step-summaries.ts";
@@ -75,13 +75,9 @@ import {
   isNamed,
   pathName,
   recordName,
-} from "./canvas/step-words.ts";
-import {
-  END_ID,
-  START_ID,
   stepName,
-  WorkflowCanvas,
-} from "./canvas/workflow-canvas.tsx";
+} from "./canvas/step-words.ts";
+import { WorkflowCanvas } from "./canvas/workflow-canvas.tsx";
 import { withEarlyEnds } from "./early-ends.ts";
 import type { CanvasAsk } from "./page-search.ts";
 import type { RunFace } from "./start-run.tsx";
@@ -175,7 +171,7 @@ const styles = stylex.create({
   // gap between them, so the two corners run round one middle.
   flow: {
     "--damsko-radius-shape": "round",
-    // A block of steps; its cards take theirs from it (workflow-canvas.tsx).
+    // A block of steps; its cards take theirs from it (canvas/canvas.styles.ts).
     "--damsko-radius-2xl": "20px",
     // A panel, a menu and a field.
     "--damsko-radius-xl": "12px",
