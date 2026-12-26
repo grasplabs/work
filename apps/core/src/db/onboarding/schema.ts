@@ -14,6 +14,8 @@ import {
   text,
 } from "drizzle-orm/sqlite-core";
 
+export { auditOutbox } from "../object-outbox.ts";
+
 /**
  * The onboarding as a whole, one row: the plan, the agreements, and
  * whether Grasp paused the interviews. A plan, once saved, is what links
@@ -733,17 +735,6 @@ export const voiceConversations = sqliteTable(
   },
   (table) => [index("voice_conversations_who").on(table.who)]
 );
-
-/**
- * Audit events of changes here, each stored in the same transaction as its
- * change, until the object has delivered it to the audit log
- * (`drainObjectOutbox` in audit-outbox.ts).
- */
-export const auditOutbox = sqliteTable("audit_outbox", {
-  id: text().primaryKey(),
-  event: text().notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-});
 
 /**
  * The voice's lines still to be taken out of the cache (speech-cache.ts),

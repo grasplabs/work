@@ -110,6 +110,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/combobox.tsx",
+    "reason": "A long list draws its first 50 rows as it opens, and the rest, 50 at a time, as the reader scrolls near them or the highlight comes to one, as UI SDK's virtualized lists do (items as data, onHighlight, each row's index). The room of rows not drawn is held as tall and as wide as they will be. Drawing a thousand people at once froze the page as the list opened.",
+    "since": "2026-12-25"
+  },
+  {
     "path": "src/components/command.stylex.ts",
     "reason": "Its list marker goes: a Command's rows take the regular weight of every menu's rows on their own, so they no longer read from the list whether one of them is the open one.",
     "since": "2026-12-14"

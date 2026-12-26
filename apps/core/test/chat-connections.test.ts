@@ -14,6 +14,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource } from "../src/brain/index.ts";
+import { revokeChatPermissions } from "../src/chat-connections.ts";
 import { askedKeyPrefix, routineKeyPrefix } from "../src/chat-entries.ts";
 import { ChatsRpc } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
@@ -39,7 +40,7 @@ import {
   returnedText,
   setObjectEnv,
 } from "./agent-chat.ts";
-import { grantReviewed, requestGranted } from "./apps.ts";
+import { grantReviewed, racingDb, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import {
   connectionRequestsOf,
@@ -1430,12 +1431,65 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       granted: await statusOf(id),
       kept: await statusOf(kept),
     }).toStrictEqual({ granted: "revoked", kept: "active" });
+    // Names what its grant's event did, and nothing a private request may say.
     const events = await permissionEvents(id, 3);
-    expect(events.at(-1)).toMatchObject({
+    const [granted, revoked] = events.slice(-2);
+    expect(revoked).toMatchObject({
       action: "permission.revoked",
       actor: { type: "person", userId: person.userId },
-      detail: { chat: chat.id, why: "chat_deleted" },
+      detail: {
+        connectionId: mine.id,
+        actions: granted?.detail.actions,
+        binding: null,
+        workspace: personalWorkspaceId(person.userId),
+        chat: chat.id,
+        why: "chat_deleted",
+      },
     });
+  });
+
+  it("goes with its chat even when it lands as the chat's others are revoked, recorded without what it says", async () => {
+    const chat = {
+      workspaceId: personalWorkspaceId(crypto.randomUUID()),
+      chatId: chatIdSchema.parse(crypto.randomUUID()),
+    };
+    const [granted, late] = [crypto.randomUUID(), crypto.randomUUID()];
+    const add = async (id: string, status: "active" | "requested") => {
+      await env.DB.prepare(
+        "INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, resource, actions, binding, reason, status, requested_by, requested_at, workspace_id, chat_id) VALUES (?1, 'agent', 'agent', 'connection', 'mail', 'private', '[\"mail.search\"]', 'PRIVATE_' || ?1, 'private', ?2, 'someone', 1, ?3, ?4)"
+      )
+        .bind(id, status, chat.workspaceId, chat.chatId)
+        .run();
+    };
+    await add(granted, "active");
+    const racing = racingDb(async () => {
+      await add(late, "requested");
+    }, /insert into "audit_outbox"/iu);
+
+    await revokeChatPermissions(
+      { ...env, DB: racing },
+      { chat },
+      { userId: null, actor: { type: "system" } },
+      "chat_deleted"
+    );
+
+    for (const id of [granted, late]) {
+      // oxlint-disable-next-line no-await-in-loop -- one permission at a time
+      await expect(statusOf(id)).resolves.toBe("revoked");
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const [event] = await permissionEvents(id, 1);
+      expect(event?.detail).toStrictEqual({
+        subjectType: "agent",
+        subjectId: "agent",
+        objectType: "connection",
+        connectionId: "mail",
+        actions: "mail.search",
+        binding: null,
+        workspace: chat.workspaceId,
+        chat: chat.chatId,
+        why: "chat_deleted",
+      });
+    }
   });
 
   it("waits in few cards, asked for all at once, and what was turned down isn't asked for again", async () => {

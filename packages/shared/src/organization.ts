@@ -3,14 +3,6 @@ import { z } from "zod";
 import { defineErrorFamily } from "./errors.ts";
 import { isTimeZone } from "./workflows.ts";
 
-/**
- * Where a deployment keeps its data. Every one is created in the EU
- * jurisdiction (R2 `jurisdiction`, Durable Object `jurisdiction("eu")`,
- * D1 location), so it is the one region there is.
- */
-export const dataRegionSchema = z.enum(["eu"]);
-export type DataRegion = z.infer<typeof dataRegionSchema>;
-
 /** The organization's name: what people call it in Grasp. */
 export const organizationNameSchema = z
   .string()
@@ -82,8 +74,12 @@ export interface Organization {
   name: string;
   /** The time zone the organization works in, `UTC` until an admin sets one. */
   timeZone: string;
-  /** Where its data lives, from the deployment. */
-  dataRegion: DataRegion;
+  /**
+   * Where its data is kept: the EU where the deployment was created in
+   * Cloudflare's EU jurisdiction, null where it promises no region (staff
+   * chose none, or it runs on the company's own servers).
+   */
+  dataRegion: "eu" | null;
   /** The email domains people sign in with, from the deployment's config. */
   signInDomains: string[];
   /**

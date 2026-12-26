@@ -2,11 +2,15 @@ import { z } from "zod";
 
 import { connectionAudienceSchema, connectionPersonSchema } from "./connect.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { syncItemLimits, syncResponses } from "./sync-limits.ts";
+import {
+  isSyncCursor,
+  isSyncPlace,
+  syncItemLimits,
+  syncResponses,
+} from "./sync-limits.ts";
 
 /** What kind of thing an item is. */
 export const syncItemKindSchema = z.enum(["mail", "file", "event"]);
-export type SyncItemKind = z.infer<typeof syncItemKindSchema>;
 
 /** A provider's ID of an item, an account, a group or a domain. */
 const sourceIdSchema = z.string().min(1).max(syncItemLimits.idLength);
@@ -156,49 +160,18 @@ export const syncItemSchema = z.discriminatedUnion("gone", [
 ]);
 export type SyncItem = z.infer<typeof syncItemSchema>;
 
-/**
- * Longest cursor: a position goes into a request's URL, and connect's
- * places' cursors have the same bound (`placesLimits.cursorLength`).
- */
-const cursorMaxLength = 2048;
-
-/**
- * A cursor: a provider's position (a history ID, a page token, a sync
- * token), as the connector writes it, never a link. Its alphabet has no
- * `/`, `?`, `#`, `%` or `:`, so it can't name a host, a path or a query of
- * its own; the connector builds every request itself.
- */
+/** A cursor (`isSyncCursor`). */
 export const syncCursorSchema = z
   .string()
-  .max(cursorMaxLength)
-  .regex(/^[\w.~=+!*-]+$/u, "Not a position");
-
-/**
- * One path segment's characters: none that can step out of it, and no
- * control character (`\p{Cc}`).
- */
-const placePattern = /^[^/\\?#%;:\p{Cc}]+$/u;
+  .refine(isSyncCursor, "Not a position");
 
 /** A sync's name (`feed`), as a connector's manifest names it. */
 export const syncFeedSchema = z
   .string()
   .regex(/^[a-z][a-z\d-]{0,63}$/u, "Not a sync's name");
 
-/**
- * A place a sync reads of the connection's own account, as its connector
- * lists it (a mail folder's ID): one path segment, nothing that can step
- * out of one (`/ \ ? # % ; :` or a control character, `.` or `..`), and
- * never `own`, which names the whole account.
- */
-export const syncPlaceSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .regex(placePattern, "Not a place")
-  .refine(
-    (place) => place !== "." && place !== ".." && place !== "own",
-    "Not a place"
-  );
+/** A place a sync reads (`isSyncPlace`). */
+export const syncPlaceSchema = z.string().refine(isSyncPlace, "Not a place");
 
 /**
  * Places of a sync to read, each its own source with its own cursor, and
@@ -224,7 +197,6 @@ export const syncChoiceSchema = z.strictObject({
   title: z.string(),
   within: z.string().nullable(),
 });
-export type SyncChoice = z.infer<typeof syncChoiceSchema>;
 
 /**
  * The places a sync of a shared connection can read (`places: "picked"`),
@@ -234,7 +206,6 @@ export const syncChoicesSchema = z.strictObject({
   choices: z.array(syncChoiceSchema),
   cursor: syncCursorSchema.nullable(),
 });
-export type SyncChoices = z.infer<typeof syncChoicesSchema>;
 
 /** What core asks connect for: the places of one connection's sync. */
 export const syncPlacesRequestSchema = z.strictObject({
@@ -269,7 +240,6 @@ export type SyncContentRequest = z.input<typeof syncContentRequestSchema>;
 export const syncWithholdRequestSchema = syncContentRequestSchema.extend({
   sequence: z.number().int().nonnegative(),
 });
-export type SyncWithholdRequest = z.input<typeof syncWithholdRequestSchema>;
 
 /**
  * A sync's places of a shared connection, for its admin to pick from: as
@@ -323,9 +293,6 @@ export const syncPlaceChoicesRequestSchema = z.strictObject({
   feed: syncFeedSchema.optional(),
   cursor: syncCursorSchema.nullable(),
 });
-export type SyncPlaceChoicesRequest = z.input<
-  typeof syncPlaceChoicesRequestSchema
->;
 
 /** What core asks connect for: the admin `person` picks a sync's places. */
 export const pickSyncPlacesSchema = z.strictObject({

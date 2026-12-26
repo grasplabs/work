@@ -1680,17 +1680,6 @@ export const resourceRunFor = async (
   };
 };
 
-/** `actor`'s terminate of run `row`, as audited, the row then `status`. */
-const terminatedEntry = (
-  actor: AuditActor,
-  row: RunRow,
-  status: WorkflowRunStatus
-): AuditEntry => ({
-  ...runEntry(row, "workflow.run.terminated"),
-  actor,
-  detail: { ...runEntry(row, "workflow.run.terminated").detail, status },
-});
-
 /**
  * Cancels run `row` while it is still `starting`, the engine yet to
  * confirm it, so core's to end: its row first, audited with it, before
@@ -1704,6 +1693,7 @@ const cancelStarting = async (
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
   const now = new Date();
+  const entry = runEntry(row, "workflow.run.terminated");
   const [cancelled] = await auditedBatch(env, db, [
     db
       .update(workflowResourceRuns)
@@ -1720,7 +1710,13 @@ const cancelStarting = async (
       )
       .returning({ id: workflowResourceRuns.id }),
     ...(audited
-      ? [outboxedIfChanged(db, terminatedEntry(actor, row, "cancelled"))]
+      ? [
+          outboxedIfChanged(db, {
+            ...entry,
+            actor,
+            detail: { ...entry.detail, status: "cancelled" },
+          }),
+        ]
       : []),
     owedTermination(db, row.id, "cancelled", now),
   ]);
@@ -1782,6 +1778,19 @@ export const stopResourceRun = async (
     }
     return;
   }
+  // Audited as asked, under whoever asked, before the engine hears of it:
+  // whatever fails from here on, the log says who stopped the run. The end
+  // is audited as it is projected (`workflow.run.cancelled`). A page's
+  // cancel is audited as its receipt settles.
+  if (audited) {
+    const db = drizzle(env.DB);
+    await auditedBatch(env, db, [
+      outboxed(db, {
+        ...runEntry(row, "workflow.run.stop_requested"),
+        actor,
+      }),
+    ]);
+  }
   // First, in the run's object, the stop's record (run-object.ts,
   // `markStopped`): from then on no attempt of the run holds, so none of
   // its calls is taken, and should the engine refuse the terminate below,
@@ -1800,23 +1809,10 @@ export const stopResourceRun = async (
       runId: row.id,
       ...errorFields(error),
     });
-    // Nothing terminated yet: the stop is audited as asked, under whoever
-    // asked, and the termination as it happens, when the object ends the
-    // run and its end is told (`workflow.run.cancelled`). A page's
-    // cancel is audited as its receipt settles.
-    if (audited) {
-      const db = drizzle(env.DB);
-      await auditedBatch(env, db, [
-        outboxed(db, {
-          ...runEntry(row, "workflow.run.stop_requested"),
-          actor,
-        }),
-      ]);
-    }
     return;
   }
-  // The engine took the terminate: audited below whatever this lookup
-  // does, the row left to the end's notification if it can't be read.
+  // The engine took the terminate: the row is left to the end's
+  // notification if this lookup can't be read.
   let live: Awaited<ReturnType<ReturnType<typeof runEngine>["status"]>>;
   try {
     live = await runEngine(env).status(row.id);
@@ -1837,18 +1833,6 @@ export const stopResourceRun = async (
       at: Date.now(),
     });
   }
-  if (!audited) {
-    return;
-  }
-  const now = await runOf(env, row.id);
-  // The engine took it: audited under whoever asked, with the status the
-  // row has now. The engine tells the run's projection of the termination
-  // as it happens, so the row may say cancelled before the statement above
-  // does.
-  const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    outboxed(db, terminatedEntry(actor, row, now?.status ?? row.status)),
-  ]);
 };
 
 /**
@@ -1859,11 +1843,57 @@ export const stopResourceRun = async (
 export const stopRetryMs = 5 * 60 * 1000;
 
 /**
- * That run's stop is due, as SQL: never asked, or asked longer than
- * `stopRetryMs` ago and still not ended.
+ * That run's stop is due, as SQL: still not ended, and never asked, or
+ * asked longer than `stopRetryMs` ago.
  */
-const stopDue = (): SQL =>
-  sql`(${workflowResourceRuns.stopRequestedAt} IS NULL OR ${workflowResourceRuns.stopRequestedAt} <= ${Date.now() - stopRetryMs})`;
+const stopDue = (): SQL | undefined =>
+  and(
+    inArray(workflowResourceRuns.status, unended),
+    or(
+      isNull(workflowResourceRuns.stopRequestedAt),
+      lte(
+        workflowResourceRuns.stopRequestedAt,
+        new Date(Date.now() - stopRetryMs)
+      )
+    )
+  );
+
+/**
+ * Claims run `id`'s stop, if it is due, for the pass that asks: a later
+ * pass, or another's, never asks it again meanwhile. When it was claimed,
+ * or `undefined` when there is nothing to stop.
+ */
+const claimStop = async (env: Env, id: string): Promise<Date | undefined> => {
+  const claimedAt = new Date();
+  const [claimed] = await drizzle(env.DB)
+    .update(workflowResourceRuns)
+    .set({ stopRequestedAt: claimedAt })
+    .where(and(eq(workflowResourceRuns.id, id), stopDue()))
+    .returning({ id: workflowResourceRuns.id });
+  return claimed === undefined ? undefined : claimedAt;
+};
+
+/**
+ * Lets go of the stop of run `id` claimed at `claimedAt`, which failed, so
+ * the next pass asks it: never of a later pass's that took the run since,
+ * nor of a run that ended meanwhile, which takes no more writes.
+ */
+const releaseStop = async (
+  env: Env,
+  id: string,
+  claimedAt: Date
+): Promise<void> => {
+  await drizzle(env.DB)
+    .update(workflowResourceRuns)
+    .set({ stopRequestedAt: null })
+    .where(
+      and(
+        eq(workflowResourceRuns.id, id),
+        inArray(workflowResourceRuns.status, unended),
+        eq(workflowResourceRuns.stopRequestedAt, claimedAt)
+      )
+    );
+};
 
 /**
  * Stops the unfinished runs of independent workflows that App `app`'s
@@ -1894,7 +1924,6 @@ export const stopRunsStartedBy = async (
       and(
         eq(workflowStartReceipts.invokerType, "app"),
         eq(workflowStartReceipts.invokerId, app),
-        inArray(workflowResourceRuns.status, unended),
         stopDue(),
         lte(workflowResourceRuns.createdAt, before),
         sql`EXISTS (SELECT 1 FROM apps WHERE apps.id = ${app} AND apps.archived_at IS NOT NULL)`
@@ -1904,16 +1933,8 @@ export const stopRunsStartedBy = async (
     .limit(limit);
   const failed = await Promise.all(
     rows.map(async ({ run }): Promise<boolean> => {
-      const db = drizzle(env.DB);
-      // Claimed first: a later pass, or another archive's, never asks it
-      // again, nor audits a second stop, while the engine ends it.
-      const claimedAt = new Date();
-      const [claimed] = await db
-        .update(workflowResourceRuns)
-        .set({ stopRequestedAt: claimedAt })
-        .where(and(eq(workflowResourceRuns.id, run.id), stopDue()))
-        .returning({ id: workflowResourceRuns.id });
-      if (claimed === undefined) {
+      const claimedAt = await claimStop(env, run.id);
+      if (claimedAt === undefined) {
         return false;
       }
       try {
@@ -1925,17 +1946,7 @@ export const stopRunsStartedBy = async (
           appId: app,
           ...errorFields(error),
         });
-        // Asked again by the next pass: only this claim is let go of, never
-        // a later pass's that took the run since.
-        await db
-          .update(workflowResourceRuns)
-          .set({ stopRequestedAt: null })
-          .where(
-            and(
-              eq(workflowResourceRuns.id, run.id),
-              eq(workflowResourceRuns.stopRequestedAt, claimedAt)
-            )
-          );
+        await releaseStop(env, run.id, claimedAt);
         return true;
       }
     })
@@ -1964,35 +1975,32 @@ export const stopRunsFor = async (
   personId: string
 ): Promise<{ asked: number; unasked: number }> => {
   const db = drizzle(env.DB);
-  const ofTheirs = and(
-    eq(workflowResourceRuns.principalId, personId),
-    inArray(workflowResourceRuns.status, unended)
-  );
   const rows = await db
     .select()
     .from(workflowResourceRuns)
-    .where(and(ofTheirs, stopDue()))
+    .where(and(eq(workflowResourceRuns.principalId, personId), stopDue()))
     .orderBy(asc(workflowResourceRuns.createdAt), asc(workflowResourceRuns.id));
   let asked = 0;
   for (const run of rows) {
-    const claimedAt = new Date();
     // oxlint-disable-next-line no-await-in-loop -- one run at a time
-    const [claimed] = await db
-      .update(workflowResourceRuns)
-      .set({ stopRequestedAt: claimedAt })
-      .where(and(eq(workflowResourceRuns.id, run.id), stopDue()))
-      .returning({ id: workflowResourceRuns.id });
-    if (claimed === undefined) {
+    const claimedAt = await claimStop(env, run.id);
+    if (claimedAt === undefined) {
       continue;
     }
     try {
       // oxlint-disable-next-line no-await-in-loop -- one run at a time
       await stopResourceRun(env, actor, run);
+      // Only on a run still going: one that ended needs no stop.
       // oxlint-disable-next-line no-await-in-loop -- one run at a time
       await db
         .update(workflowResourceRuns)
         .set({ stopTakenAt: new Date() })
-        .where(eq(workflowResourceRuns.id, run.id));
+        .where(
+          and(
+            eq(workflowResourceRuns.id, run.id),
+            inArray(workflowResourceRuns.status, unended)
+          )
+        );
       asked += 1;
     } catch (error) {
       log.error("workflow.erasure_stop_failed", {
@@ -2000,21 +2008,19 @@ export const stopRunsFor = async (
         ...errorFields(error),
       });
       // oxlint-disable-next-line no-await-in-loop -- one run at a time
-      await db
-        .update(workflowResourceRuns)
-        .set({ stopRequestedAt: null })
-        .where(
-          and(
-            eq(workflowResourceRuns.id, run.id),
-            eq(workflowResourceRuns.stopRequestedAt, claimedAt)
-          )
-        );
+      await releaseStop(env, run.id, claimedAt);
     }
   }
   const [left] = await db
     .select({ count: sql<number>`count(*)` })
     .from(workflowResourceRuns)
-    .where(and(ofTheirs, isNull(workflowResourceRuns.stopTakenAt)));
+    .where(
+      and(
+        eq(workflowResourceRuns.principalId, personId),
+        inArray(workflowResourceRuns.status, unended),
+        isNull(workflowResourceRuns.stopTakenAt)
+      )
+    );
   return { asked, unasked: left?.count ?? 0 };
 };
 

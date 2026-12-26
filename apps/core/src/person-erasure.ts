@@ -6,7 +6,7 @@ import {
   storeIdSchema,
 } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { memberErrors } from "@grasp-os/shared/members";
+import { isNameTyped, memberErrors } from "@grasp-os/shared/members";
 import type {
   Erasure,
   ErasureArea,
@@ -36,12 +36,7 @@ import { dropOwnAgentsOf } from "./agent-builder.ts";
 import { dropAgentWakesFor } from "./agent-wakes.ts";
 import { auditLog } from "./audit-log.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import {
-  activeMember,
-  isRemoved,
-  removedSql,
-  removedUser,
-} from "./auth/auth.ts";
+import { isRemoved, removedSql, removedUser } from "./auth/auth.ts";
 import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { isStaffUser } from "./auth/identity.ts";
@@ -124,7 +119,7 @@ import { dropHeldStarts } from "./held-starts.ts";
 import { identityChanged } from "./identity-changes.ts";
 import { eraseOnboardingAccount } from "./onboarding/brain-bridge.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
-import { companyAdmin } from "./organization-admin.ts";
+import { companyAdmin, stillAdminSql } from "./organization-admin.ts";
 import { brainErasureAreas } from "./person-erasure-inventory.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
@@ -142,8 +137,8 @@ import { erasedChatPin } from "./workflows/run-evidence.ts";
 //   their personal connections, so erasing is a second, deliberate step on
 //   someone already out.
 // - Never the wrong person: the admin sees who it is first (`erasurePreview`)
-//   and confirms with their name exactly as it stands now, so a stale ID or
-//   a mix-up of two people is refused before anything changes.
+//   and confirms with their name as it stands now (`isNameTyped`), so a stale
+//   ID or a mix-up of two people is refused before anything changes.
 // - Their name and ID stay, everything else of theirs goes (Nick's D1:
 //   "user can be deleted but it should still show the name of the person,
 //   so its still traceable"): `users` keeps both and nothing else, so every
@@ -1245,8 +1240,8 @@ const addressKeptOut = async (env: Env, userId: string): Promise<boolean> => {
 };
 
 /**
- * Whether `typed` confirms erasing `person` (`userId`): their name exactly
- * as it stands. A guest has no name (guest-members.ts), so their address
+ * Whether `typed` confirms erasing `person` (`userId`): their name as it
+ * stands (`isNameTyped`). A guest has no name (guest-members.ts), so their address
  * confirms them, never kept: as `users` has it until their erasure is
  * recorded, then by the keyed hash the erasure keeps of it
  * (`emailHashOf`), since the erasure rewrites `users.email`, so asking
@@ -1264,7 +1259,7 @@ const confirms = async (
     return false;
   }
   if (person.name !== "") {
-    return typed === person.name;
+    return isNameTyped(typed, person.name);
   }
   const [recorded] = await drizzle(env.DB)
     .select({ hash: personErasures.emailHash })
@@ -1311,8 +1306,8 @@ export const erasurePreview = async (
 
 /**
  * Erases the removed person `userId`, as one of the client's own admins
- * asked, never Grasp's staff, confirming them by `name` exactly as it
- * stands now (a guest, who has no name, by their address): records the
+ * asked, never Grasp's staff, confirming them by `name` as it stands now
+ * (`isNameTyped`; a guest, who has no name, by their address): records the
  * erasure and each of its areas pending, once, while the admin still is
  * one and the person is still removed, then runs it (`runErasure`). Asking
  * again only runs what is still pending, and answers where it stands.
@@ -1442,9 +1437,7 @@ const releaseOnTheList = async (
     db
       .select({ userId: users.id })
       .from(users)
-      .where(
-        and(eq(users.id, by.userId), activeMember(env, by.userId, ["admin"]))
-      ),
+      .where(and(eq(users.id, by.userId), stillAdminSql(env, by))),
     db
       .select({ userId: personErasureAreas.userId })
       .from(personErasureAreas)
@@ -1505,7 +1498,7 @@ export const releaseAddress = async (
         and(
           eq(personErasures.userId, erased.userId),
           erasedAddress(hash),
-          activeMember(env, by.userId, ["admin"]),
+          stillAdminSql(env, by),
           stepsDone
         )
       )
