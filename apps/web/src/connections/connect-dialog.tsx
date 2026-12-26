@@ -144,6 +144,9 @@ const styles = stylex.create({
   },
 });
 
+/** What the page that opened the dialog keeps once its sign-in starts (ConnectDialog's `onLeaving`). */
+const Leaving = createContext<(() => Promise<void>) | undefined>(undefined);
+
 /**
  * Starting the sign-in at core, which answers with the provider's address
  * to send the browser to. "Try again" starts another attempt while one is
@@ -154,9 +157,6 @@ const styles = stylex.create({
  * dialog has its own; otherwise it is said in the page's words for its
  * code.
  */
-/** What the page that opened the dialog keeps once its sign-in starts (ConnectDialog's `onLeaving`). */
-const Leaving = createContext<(() => Promise<void>) | undefined>(undefined);
-
 const useSignInStart = () => {
   const core = useCore();
   const leaving = use(Leaving);

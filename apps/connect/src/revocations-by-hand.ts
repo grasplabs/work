@@ -6,7 +6,7 @@ import {
 } from "@grasp-os/shared/connect";
 import type { RevocationByHand } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { mapConcurrently } from "@grasp-os/shared/release";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, asc, eq, gt, gte, lt, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -19,7 +19,11 @@ import {
 } from "./db/schema.ts";
 import { shownConnection } from "./pending.ts";
 import { providerFor } from "./providers.ts";
-import { grantHeldAgain, stuckAttempts } from "./revocations.ts";
+import {
+  connectedAgain,
+  grantHeldAgain,
+  stuckAttempts,
+} from "./revocations.ts";
 
 // The revokes at a provider connect couldn't make, for the company's
 // admins to make by hand (GRA-1197): one still retried but stuck past
@@ -230,7 +234,15 @@ export const revocationsByHand = async (
           .orderBy(asc(givenUpRevocations.owedAt), asc(givenUpRevocations.id))
           .limit(revocationsListed),
       ({ ended }) => ({ at: ended.owedAt, id: ended.id }),
-      async ({ connection }) => !(await grantHeldAgain(env, connection))
+      // Tokens that didn't open can't be told from the ones its account
+      // holds now, so while that is connected its grant may be in use.
+      async ({ ended, connection }) => {
+        const live =
+          ended.reason === "unreadable"
+            ? await connectedAgain(env, connection)
+            : [];
+        return live.length === 0 && !(await grantHeldAgain(env, connection));
+      }
     ),
   ]);
 
@@ -260,7 +272,7 @@ export const revocationsByHand = async (
     .slice(0, revocationsListed);
 };
 
-/** Forgets the given-up revokes no longer listed. The cron trigger calls it. */
+/** Forgets the given-up revokes no longer listed. The clock calls it. */
 export const pruneGivenUpRevocations = async (env: Env): Promise<void> => {
   await drizzle(env.DB)
     .delete(givenUpRevocations)

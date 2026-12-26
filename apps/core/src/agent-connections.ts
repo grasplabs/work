@@ -71,6 +71,7 @@ import {
 } from "./chat-connections.ts";
 import type { AskedConnection } from "./chat-connections.ts";
 import { withFileText } from "./chat-files.ts";
+import { endOfCompanyDay } from "./company-day.ts";
 import { connectionAudienceOf, sharedFor } from "./connection-audiences.ts";
 import {
   captureConsentOf,
@@ -79,7 +80,6 @@ import {
 } from "./connection-capture.ts";
 import { connectionAccessOf, connectionOwnersOf } from "./connection-owners.ts";
 import { channelConversation, conversation } from "./durable-objects.ts";
-import { endOfCompanyDay } from "./organization.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { markPrivateRead } from "./private-reads.ts";

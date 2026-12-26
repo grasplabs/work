@@ -13,21 +13,25 @@ import {
 } from "../src/trigger-resources.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import {
+  deleteWorkflowResource,
+  releaseWorkflowName,
+} from "../src/workflow-deletion.ts";
+import {
   shareWorkflowResource,
   unshareWorkflowResource,
   workflowMembers,
 } from "../src/workflow-members.ts";
 import {
   createWorkflowResource,
-  deleteWorkflowResource,
   getWorkflowResource,
   listWorkflowResources,
-  releaseWorkflowName,
   setWorkflowProcess,
   setWorkflowTitle,
+} from "../src/workflow-resources.ts";
+import {
   workflowDefinition,
   workflowVersions,
-} from "../src/workflow-resources.ts";
+} from "../src/workflow-versions.ts";
 import { standInBinding } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
@@ -943,12 +947,16 @@ describe("stored versions", () => {
     )
       .bind(altered.id)
       .run();
+    const listed = await workflowVersions(env, ada, altered.id);
     expect({
       definition: await outcome(workflowDefinition(env, ada, child.id, 1)),
-      altered: await outcome(workflowVersions(env, ada, altered.id)),
+      altered: listed.map(({ refused, build }) => ({
+        refused: refused?.code,
+        build,
+      })),
     }).toStrictEqual({
       definition: "workflow.version_corrupt",
-      altered: "workflow.version_corrupt",
+      altered: [{ refused: "workflow.version_corrupt", build: null }],
     });
   });
 

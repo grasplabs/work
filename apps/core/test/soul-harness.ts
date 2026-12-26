@@ -9,7 +9,6 @@ import { z } from "zod";
 
 import { newTeam } from "./admin-teams.ts";
 import { add } from "./brain-leaks-harness.ts";
-import { modelStrings } from "./brain-stub-model.ts";
 import { soulCases, soulPlaybook } from "./fixtures/soul-cases.ts";
 import type { SoulCase } from "./fixtures/soul-cases.ts";
 import { stephenDocuments } from "./fixtures/stephen-world.ts";
@@ -17,6 +16,7 @@ import type { Idp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, testModel } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
+import { modelStrings } from "./model-requests.ts";
 import { openRpc, signedInApi } from "./sign-in.ts";
 import { brokenSoulRules, soulFails, standing } from "./soul-rules.ts";
 import type { SoulObservation } from "./soul-rules.ts";

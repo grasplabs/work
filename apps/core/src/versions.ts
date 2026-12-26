@@ -1,5 +1,8 @@
+import { ValueDefinitionError } from "@grasp-os/runtime/app";
+import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { definitionText, readDefinition } from "@grasp-os/runtime/definition";
 import type { AppDefinition } from "@grasp-os/runtime/definition";
+import { descriptorFromText } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import type { ReleaseManifest } from "@grasp-os/shared/app-releases";
 import { appErrors, appVersionSchema } from "@grasp-os/shared/apps";
@@ -20,7 +23,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appVersions, workflowResourceVersions } from "./db/core/schema.ts";
-import { keepRecent } from "./keep-recent.ts";
+import { keepRecent, readRecent } from "./keep-recent.ts";
 import {
   buildOf,
   requireManifestFormat,
@@ -70,9 +73,8 @@ const keptMax = 16;
 const keptByHash = <Read>(): ((hash: string, read: () => Read) => Read) => {
   const kept = new Map<string, Read>();
   return (hash, read) => {
-    const warm = kept.get(hash);
+    const warm = readRecent(kept, hash);
     if (warm !== undefined) {
-      keepRecent(kept, keptMax, hash, warm);
       return warm;
     }
     const fresh = deepFreeze(read());
@@ -257,8 +259,8 @@ export const releaseDefinitionOf = async (
 export type WorkflowVersionRow = typeof workflowResourceVersions.$inferSelect;
 
 /** A workflow's version, read (`readWorkflowVersion`). */
-export interface WorkflowVersionRead<Row = WorkflowVersionRow> {
-  row: Row;
+export interface WorkflowVersionRead {
+  row: WorkflowVersionRow;
   /** Its definition, exactly as published. */
   definition: string;
   /** Its definition, parsed and checked as this release reads one. */
@@ -283,23 +285,22 @@ const corrupt = (
   return workflowResourceErrors.create("workflow.version_corrupt");
 };
 
-/** What of a workflow's version its definition is read from. */
-type DefinitionRow = Pick<
+/** What of a workflow's version its manifest is read from. */
+type ManifestRow = Pick<
   WorkflowVersionRow,
-  | "workflowResourceId"
-  | "version"
-  | "definition"
-  | "definitionHash"
-  | "manifest"
-  | "manifestHash"
+  "workflowResourceId" | "version" | "manifest" | "manifestHash"
 >;
+
+/** What of a workflow's version its definition is read from. */
+type DefinitionRow = ManifestRow &
+  Pick<WorkflowVersionRow, "definition" | "definitionHash">;
 
 /**
  * `row`'s manifest as JSON, once checked against its hash
  * (`workflow.version_corrupt` otherwise) and of this Grasp's format
  * (`version.outdated` otherwise).
  */
-const currentManifest = async (row: DefinitionRow): Promise<unknown> => {
+const currentManifest = async (row: ManifestRow): Promise<unknown> => {
   if ((await sha256Hex(row.manifest)) !== row.manifestHash) {
     throw corrupt(row, "manifest");
   }
@@ -312,6 +313,21 @@ const currentManifest = async (row: DefinitionRow): Promise<unknown> => {
   }
   requireManifestFormat(read);
   return read;
+};
+
+/**
+ * The build `row`, a workflow's version, seals, by its manifest and seal
+ * alone, each checked as `readWorkflowRow` checks them: what a listing
+ * reads of a workflow's older versions, whose definitions it neither shows
+ * nor runs. A definition that is damaged, or that this release can't read,
+ * is refused where it is read.
+ */
+export const readWorkflowBuild = async (
+  row: ManifestRow & Pick<WorkflowVersionRow, "sealId">
+): Promise<SealedBuild> => {
+  await currentManifest(row);
+  requireSeal(row.sealId);
+  return buildOf(row.manifest);
 };
 
 /** The workflow definitions versions store, as checked (`keptByHash`). */
@@ -347,7 +363,7 @@ const definitionCheck = (row: DefinitionRow): CheckResult =>
   });
 
 /**
- * A version's contract, as stored (workflow-resources.ts writes it): the
+ * A version's contract, as stored (workflow-versions.ts writes it): the
  * SDK descriptors of what a run takes (`args`) and answers (`returns`),
  * its parameters' descriptors, labels and sensitivity, and its listen
  * tasks, by task ID, each with the event binding it listens through and
@@ -372,14 +388,29 @@ const storedContractSchema = z.strictObject({
 });
 export type StoredContract = z.infer<typeof storedContractSchema>;
 
+/**
+ * The input descriptor a workflow's version stores as `text`:
+ * `version.outdated` for one this release can't read, which an earlier one
+ * stored.
+ */
+export const storedInput = (text: string): ValueDescriptor => {
+  try {
+    return descriptorFromText(text);
+  } catch (error) {
+    throw error instanceof ValueDefinitionError ? outdated() : error;
+  }
+};
+
 /** The workflow contracts versions store, as read (`keptByHash`). */
 const workflowContracts = keptByHash<StoredContract>();
 
 /**
  * The contract `row`, a workflow's version, stores, checked against its
  * hash (`workflow.version_corrupt` otherwise) and parsed once per isolate
- * (`workflowContracts`): what a start, a form and an App binding the
- * workflow read of it (workflow-resources.ts `versionContract`).
+ * (`workflowContracts`); `version.outdated` for one of another shape. A run
+ * under way reads it so; a start, a form and an App binding the workflow
+ * read it through `versionContract` (workflow-versions.ts), which checks
+ * its input too.
  */
 export const readContract = async (
   row: Pick<
@@ -390,9 +421,13 @@ export const readContract = async (
   if ((await sha256Hex(row.contract)) !== row.contractHash) {
     throw corrupt(row, "contract");
   }
-  return workflowContracts(row.contractHash, () =>
-    storedContractSchema.parse(JSON.parse(row.contract))
-  );
+  return workflowContracts(row.contractHash, () => {
+    try {
+      return storedContractSchema.parse(JSON.parse(row.contract));
+    } catch {
+      throw outdated();
+    }
+  });
 };
 
 /**
@@ -402,11 +437,9 @@ export const readContract = async (
  * definition and build parsed (`version.outdated` for what an earlier
  * Grasp stored).
  */
-export const readWorkflowRow = async <
-  Row extends DefinitionRow & Pick<WorkflowVersionRow, "sealId">,
->(
-  row: Row
-): Promise<WorkflowVersionRead<Row>> => {
+export const readWorkflowRow = async (
+  row: WorkflowVersionRow
+): Promise<WorkflowVersionRead> => {
   await requireHashed(row);
   requireSeal(row.sealId);
   const result = definitionCheck(row);

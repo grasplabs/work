@@ -242,9 +242,7 @@ const waitingOnCore = (traffic: Traffic | undefined): boolean => {
 
 /**
  * How long a step's way on may take to come on the page's clock: its
- * line's reading time, or with the voice on and never heard that and
- * 3.5 s more (apps/web/src/onboarding/setup-parts.tsx's `explainedWait`),
- * for the longest line with room to spare.
+ * line's reading time, for the longest line with room to spare.
  */
 const wayOnMs = 30_000;
 
@@ -252,8 +250,7 @@ const wayOnMs = 30_000;
  * Goes on the page's clock a second at a time until `ready` passes, for at
  * most `withinMs` of it, then fails as `ready` last did. A line read
  * silently, and the way on after it, wait the time it takes to read the
- * line on the page's clock (apps/web/src/voice/voice.ts's `hold`,
- * apps/web/src/onboarding/setup-parts.tsx's `explainedWait`): over a
+ * line on the page's clock (apps/web/src/voice/voice.ts's `hold`): over a
  * minute of a walkthrough's steps in real time. With Playwright's clock
  * (`installReadingClock` before the page loads) a test reads them at
  * once. Only that wait goes faster, still bounded as a real wait was:

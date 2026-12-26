@@ -195,7 +195,7 @@ describe("how an organization's Brain is doing", () => {
         "Replaying after restore The Brain rejects all requests until ledger replay finishes"
       ),
       paused: text.includes(
-        "Since 10 min ago: the model provider is rate-limiting requests. Next retry in 5 min."
+        "Since 10 minutes ago: the model provider is rate-limiting requests. Next retry in 5 minutes."
       ),
     }).toStrictEqual({ near: true, ledger: true, paused: true });
   });
@@ -398,11 +398,11 @@ describe("how an organization's Brain is doing", () => {
     const label = "Queueing passages for embedding";
     const row = html.slice(
       html.indexOf(label),
-      html.indexOf("</div>", html.indexOf("Failed 5 min ago"))
+      html.indexOf("</div>", html.indexOf("Failed 5 minutes ago"))
     );
 
     expect({
-      shown: textOf(row).includes(`${label} Failed 5 min ago`),
+      shown: textOf(row).includes(`${label} Failed 5 minutes ago`),
       amber: row.includes(amber),
     }).toStrictEqual({ shown: true, amber: true });
   });
@@ -812,16 +812,16 @@ describe("how an organization's Brain is doing", () => {
       needSomeone: text.includes("Needs attention"),
       count: text.includes("4 of 5"),
       failing: text.includes(
-        "google · drive 1b2c3d4e5f60 · Initial listing 0 Never sync.provider_failed 5 min ago Failing"
+        "google · drive 1b2c3d4e5f60 · Initial listing 0 Never sync.provider_failed 5 minutes ago Failing"
       ),
       behind: text.includes(
-        "google · calendar 2c3d4e5f6071 · Following changes 1,200 2 min ago None Behind since 2 hours ago Relist overdue"
+        "google · calendar 2c3d4e5f6071 · Following changes 1,200 2 minutes ago None Behind since 2 hours ago Relist overdue"
       ),
       unreachable: text.includes(
-        "microsoft · libraries 3d4e5f607182 · Following changes 1,200 2 min ago None Unknown: connect didn’t answer"
+        "microsoft · libraries 3d4e5f607182 · Following changes 1,200 2 minutes ago None Unknown: connect didn’t answer"
       ),
       notRead: text.includes(
-        "microsoft · mail 4e5f60718293 · Following changes 1,200 2 min ago None Not read by connect"
+        "microsoft · mail 4e5f60718293 · Following changes 1,200 2 minutes ago None Not read by connect"
       ),
       // The fine one after them, folded under Details.
       fineLast: text.indexOf("0a1b2c3d4e5f") > text.indexOf("4e5f60718293"),
@@ -916,7 +916,7 @@ describe("how an organization's Brain is doing", () => {
     expect({
       rest: textOf(diagnosticsOf(html)).includes("Words 40 0"),
       upkeep: textOf(upkeepPartOf(html)).includes(
-        "Verifying memories against sources Timed out 5 min ago"
+        "Verifying memories against sources Timed out 5 minutes ago"
       ),
     }).toStrictEqual({ rest: true, upkeep: true });
   });

@@ -350,7 +350,7 @@ describe("an organization's Setup", () => {
     }
     const lines = sections.map(textOf);
     const expected = [
-      "Organization providerOpenAI connected · working · last used 5 min ago",
+      "Organization providerOpenAI connected · working · last used 5 minutes ago",
       "Organization providerOpenAI connected · refusing the key since ",
       "Organization providerOpenAI connected · not answering since ",
       "Organization providerOpenAI connected · limiting requests since ",

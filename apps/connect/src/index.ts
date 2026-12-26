@@ -96,7 +96,7 @@ import type {
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
 import type { HrConnection, HrRead } from "@grasp-os/shared/hr";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { errorFields, log, withoutQueryValues } from "@grasp-os/shared/log";
 import type {
   NpmAdvisories,
   NpmMalwareReports,
@@ -107,19 +107,20 @@ import type {
   SyncPlaceChoices,
   SyncPlaces,
 } from "@grasp-os/shared/sync";
-import type { ClockRegistration } from "@grasp-os/workerflow/clock";
+import type {
+  ClockRegistration,
+  ClockTaskState,
+} from "@grasp-os/workerflow/clock";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
+import { checkAiProviderKey } from "./ai-key-check.ts";
 import {
   aiProviderRoutes,
-  checkAiProviderKey,
   listAiProviderKeys,
-  modelFetch,
-  modelSocket,
   removeAiProviderKey,
   saveAiProviderKey,
   updateAiProviderKey,
-} from "./ai-providers.ts";
+} from "./ai-provider-keys.ts";
 import { ackAuditEvents, auditCall, takeAuditEvents } from "./audit.ts";
 import type { CallOutcome, CallRecord } from "./audit.ts";
 import {
@@ -203,6 +204,7 @@ import {
   keepToolList,
   offeredConnectorTools,
 } from "./mcp-connectors.ts";
+import { modelFetch, modelSocket } from "./model-transport.ts";
 import { npmAdvisories, npmMalwareReports, npmMetadata } from "./npm.ts";
 import {
   abandonFlow,
@@ -382,18 +384,26 @@ const unknownOutcome = (details?: ErrorPayload["details"]): Error =>
 const codeOf = (error: unknown): string | undefined =>
   connectErrors.codeOf(error) ?? capabilityErrors.codeOf(error);
 
+export { Clock } from "./clock.ts";
+export { SyncIndex } from "./sync-index.ts";
+
 /**
  * The connector layer. Every external call from agents, Apps and the
  * knowledge indexer passes through here: scoped, approved, logged.
  *
  * Only core reaches it, over its service binding; it has no route and no
- * public address. Even so it trusts no call on its own: each one carries a
- * capability core made for exactly that call, and connect checks it first.
- * Every call goes into the audit log, refused ones too.
+ * public address. Even so a call of a connector's tool (reading how a held
+ * one ended and resolving one of unknown outcome too), a model or a web
+ * search isn't trusted for that: it carries a capability or grant core
+ * signed for exactly that, checked first; a web source's icon is served
+ * only by an address core signed. The rest (connecting,
+ * disconnecting, keys, admins' settings, and what core itself reads or
+ * sends: the directory, HR, documents, syncs, chat platforms, webhooks)
+ * takes core's word that it may, for who asks where someone does, and for
+ * their role where connect checks it; who may change the organization's AI keys
+ * is core's check alone. Every tool call goes into the audit log, a refused
+ * one too.
  */
-export { Clock } from "./clock.ts";
-export { SyncIndex } from "./sync-index.ts";
-
 export default class Connect
   extends WorkerEntrypoint<Env>
   implements ConnectApi
@@ -401,7 +411,7 @@ export default class Connect
   /**
    * Connect's health, and the one model request that can't go over RPC: a
    * realtime WebSocket core's gateway decided, to the provider's own URL
-   * with its grant (`modelSocket`, src/ai-providers.ts).
+   * with its grant (`modelSocket`, src/model-transport.ts).
    */
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.has(aiGrantHeader)) {
@@ -428,6 +438,13 @@ export default class Connect
     using registration = await clock(this.env).ensureRegistered();
     const { armed, tasks } = registration;
     return { armed, tasks };
+  }
+
+  /** The tasks connect's clock runs, as they stand, for core's report of the ones that fail. */
+  async clockTasks(): Promise<ClockTaskState[]> {
+    // As data, as `ensureClock` hands on its answer.
+    using tasks = await clock(this.env).tasks();
+    return tasks.map((task) => ({ ...task }));
   }
 
   /**
@@ -488,8 +505,8 @@ export default class Connect
     return await syncBrainDelta(this.env, request);
   }
 
-  async brainSyncStates(): Promise<BrainSyncState[]> {
-    return await brainSyncStates(this.env);
+  async brainSyncStates(connections?: unknown): Promise<BrainSyncState[]> {
+    return await brainSyncStates(this.env, connections);
   }
 
   async takeBrainPages(): Promise<OutboxedConnectorEvent[]> {
@@ -799,9 +816,10 @@ export default class Connect
     return await webhookPost(this.env, post);
   }
 
-  // AI providers (src/ai-providers.ts): organization and personal keys,
-  // sealed here and never answered back, and every model request core's
-  // gateway decided, sent on with the credential its grant names.
+  // AI providers: organization and personal keys, sealed here and never
+  // answered back (src/ai-provider-keys.ts), and every model request
+  // core's gateway decided, sent on with the credential its grant names
+  // (src/model-transport.ts).
 
   async checkAiProviderKey(
     scope: unknown,
@@ -814,7 +832,7 @@ export default class Connect
     scope: unknown,
     request: unknown,
     by: unknown,
-    replaces?: unknown
+    replaces: unknown
   ): Promise<AiProviderKey> {
     return await saveAiProviderKey(this.env, scope, request, by, replaces);
   }
@@ -1386,9 +1404,10 @@ export default class Connect
         mailbox: progress.mailbox,
         ...versionAudited(progress),
       });
+      // The runtime logs what leaves connect uncaught: never the call's input.
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(lost ? undefined : detailsOf(error))
-        : error;
+        : withoutQueryValues(error);
     }
     // Nothing is returned, or stored for a repeat, that the audit log
     // doesn't have: a side effect's answer is stored with its events. If

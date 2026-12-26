@@ -33,6 +33,7 @@ import {
   changeEntry,
   deleteOtherBlueprintTrees,
   editableApp,
+  stillEditableSql,
   storeBlueprintTree,
   storedVersion,
   storeTree,
@@ -52,6 +53,7 @@ import {
   blueprints,
   permissions,
 } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import {
   declarableOf,
   declaredRequests,
@@ -64,12 +66,10 @@ import type { SessionCheck } from "./session-check.ts";
 import { readAppVersion, readStored } from "./versions.ts";
 import type { AppVersionRow } from "./versions.ts";
 import { ensureReleaseContract } from "./workflow-catalog.ts";
+import { deleteWorkflowResource } from "./workflow-deletion.ts";
 import { workflowSteps } from "./workflow-publish.ts";
-import {
-  createWorkflowResource,
-  definitionProblems,
-  deleteWorkflowResource,
-} from "./workflow-resources.ts";
+import { createWorkflowResource } from "./workflow-resources.ts";
+import { definitionProblems } from "./workflow-versions.ts";
 
 // Blueprints: code to create Apps from, each its own record. A builder of
 // an App marks one of its versions as a blueprint, which whoever has a
@@ -392,22 +392,26 @@ export const markBlueprint = async (
   // deleted: nothing is copied, so marking and unmarking leave nothing
   // behind in storage.
   await auditedBatch(env, db, [
-    db
-      .insert(blueprints)
-      .values({
+    insertWhere(
+      db,
+      blueprints,
+      {
         id,
         name: found.name,
         description: found.description,
         tree: row.tree,
         definition: definitionText(definition),
+        definitionHash: null,
+        teammateId: null,
         appId: found.id,
         version: row.version,
         permissions: await declarableOf(env, found.id),
         workflows: [],
         markedBy: by.userId,
         markedAt: new Date(),
-      })
-      .onConflictDoNothing(),
+      },
+      stillEditableSql(env, found.id, by)
+    ).onConflictDoNothing(),
     outboxedIfChanged(
       db,
       changeEntry(by, "app.blueprint.marked", found.id, {
@@ -417,8 +421,10 @@ export const markBlueprint = async (
     ),
   ]);
   const stored = await marked();
-  // Unmarked since the batch above.
+  // Unmarked since the batch above, or never marked: archived, or their
+  // role taken away, since it was read.
   if (!stored) {
+    await editableApp(env, await actingNow(env, by), found.id);
     throw appErrors.create("app.conflict");
   }
   return toBlueprint(appData(stored));
@@ -444,8 +450,17 @@ export const unmarkBlueprint = async (
   }
   const found = await editableApp(env, by, row.appId);
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db.delete(blueprints).where(and(appKind, eq(blueprints.id, row.id))),
+  const [unmarked] = await auditedBatch(env, db, [
+    db
+      .delete(blueprints)
+      .where(
+        and(
+          appKind,
+          eq(blueprints.id, row.id),
+          stillEditableSql(env, found.id, by)
+        )
+      )
+      .returning({ id: blueprints.id }),
     outboxedIfChanged(
       db,
       changeEntry(by, "app.blueprint.unmarked", found.id, {
@@ -454,6 +469,10 @@ export const unmarkBlueprint = async (
       })
     ),
   ]);
+  if (unmarked.length === 0) {
+    // Archived, or their role taken away, since it was read.
+    await editableApp(env, await actingNow(env, by), found.id);
+  }
 };
 
 /**

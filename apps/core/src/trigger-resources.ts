@@ -69,7 +69,7 @@ import { inList, notNullFailed } from "./db/d1.ts";
 import { triggerWorkflowNoticed } from "./notifications.ts";
 import { triggerRequests } from "./permissions.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
+import { requireWorkflowRole, workflowRoles } from "./workflow-resources.ts";
 import { draftInput } from "./workflow-start-form.ts";
 import { acceptedInput, liveVersionOf } from "./workflow-starts.ts";
 import {
@@ -802,10 +802,60 @@ export const listConnectionEvents = async (
 };
 
 /**
+ * Which of `triggers` `by` may manage (see, disable or delete), by ID:
+ * those they own, all of them for an admin, and those that start a
+ * workflow they build, so no trigger keeps a workflow's builders from
+ * stopping it.
+ */
+const managedOf = async (
+  env: Env,
+  by: Acting,
+  triggers: readonly { id: string; owner: string; workflowId: string }[]
+): Promise<Set<string>> => {
+  const known = (owner: string): boolean =>
+    owner === by.userId || isAdmin(by.role);
+  const roles = await workflowRoles(
+    env,
+    by,
+    triggers.flatMap(({ owner, workflowId }) =>
+      known(owner) ? [] : [workflowId]
+    )
+  );
+  return new Set(
+    triggers.flatMap(({ id, owner, workflowId }) =>
+      known(owner) || roles.get(workflowId) === "builder" ? [id] : []
+    )
+  );
+};
+
+/** Which of the live triggers `ids` `by` may manage (`managedOf`), for a whole listing at once. */
+export const managedTriggers = async (
+  env: Env,
+  by: Acting,
+  ids: readonly string[]
+): Promise<Set<string>> => {
+  if (ids.length === 0) {
+    return new Set();
+  }
+  const live = await drizzle(env.DB)
+    .select({
+      id: triggerResources.id,
+      owner: triggerResources.ownerId,
+      workflowId: triggerResources.workflowResourceId,
+    })
+    .from(triggerResources)
+    .where(
+      and(
+        inList(triggerResources.id, [...new Set(ids)]),
+        isNull(triggerResources.deletedAt)
+      )
+    );
+  return await managedOf(env, by, live);
+};
+
+/**
  * The live trigger `id`, if `by` may act on it as `as` says: to `manage`
- * it (see it, disable or delete it), its owner, an admin, or a builder of
- * the workflow it starts, so no trigger keeps a workflow's builders from
- * stopping it; to `own` it (enable it again), its owner alone, whose
+ * it, as `managedOf` says; to `own` it (enable it again), its owner alone, whose
  * person it acts for, and only while they still build the workflow, read
  * now, as creating one needs: an owner demoted or unshared can't undo a
  * builder's disable. Anyone else gets `workflow.trigger_unavailable`, as
@@ -848,21 +898,12 @@ export const requireTriggerManager = async (
     await requireWorkflowRole(env, by, row.workflowId, "builder");
     return { id: parsed.data, ...row };
   }
-  if (row.owner === by.userId) {
-    return { id: parsed.data, ...row };
+  const trigger = { id: parsed.data, ...row };
+  const managed = await managedOf(env, by, [trigger]);
+  if (!managed.has(trigger.id)) {
+    throw unavailable();
   }
-  if (isAdmin(by.role)) {
-    return { id: parsed.data, ...row };
-  }
-  try {
-    await requireWorkflowRole(env, by, row.workflowId, "builder");
-  } catch (error) {
-    if (isExpectedError(error)) {
-      throw unavailable();
-    }
-    throw error;
-  }
-  return { id: parsed.data, ...row };
+  return trigger;
 };
 
 /** Trigger `id`'s schedule, if it has one. */
@@ -1703,6 +1744,7 @@ export const triggerArrivals = async (
     db
       .select({
         at: holds.heldSince,
+        heldFor: holds.heldFor,
         settled: holds.settled,
         reason: holds.settledReason,
       })
@@ -1728,11 +1770,15 @@ export const triggerArrivals = async (
       outcome: "started" as const,
       reason: null,
     })),
-    ...held.map(({ at, settled, reason }) => ({
-      at,
-      outcome: settled ?? ("waiting" as const),
-      reason,
-    })),
+    ...held.map(({ at, heldFor, settled, reason }) =>
+      settled === "refused"
+        ? { at, outcome: settled, reason }
+        : {
+            at,
+            outcome: settled ?? ("waiting" as const),
+            reason: heldFor === null ? null : ("cannot_start" as const),
+          }
+    ),
   ]
     .toSorted((one, other) => other.at.getTime() - one.at.getTime())
     .slice(0, arrivalsListed.most)

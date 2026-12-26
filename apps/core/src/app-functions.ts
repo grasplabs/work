@@ -910,7 +910,7 @@ const invokedCall = async (
   }
 };
 
-/** A workflow reference's queries only a page reads (`FunctionCallOptions.page`). */
+/** A workflow reference's queries only a page reads (`callPageFunction`). */
 const isPageOnlyQuery = (name: WorkflowQueryName): boolean =>
   name === "run" || name === "canStart";
 
