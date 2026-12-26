@@ -412,7 +412,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
 
   /**
    * Notes, durably, whether a draft's test run now waits for something it
-   * simulates (host.ts, `HostHooks.simulatedWait`). The wait may suspend
+   * simulates (run-kind.ts, `HostHooks.simulatedWait`). The wait may suspend
    * the run, and its clock moves only then, never under an activation,
    * whose lease the run's time measures: so the object's next alarm, which
    * comes at once (`extraAlarm`), passes it, whatever died in between.

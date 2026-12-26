@@ -2169,10 +2169,10 @@ const refuse = async (
 /**
  * Refuses a call on Grasp's AI past its month's limit, audited. It fails
  * as a provider limiting requests does, which billed nothing: a workflow
- * run waits and tries again (workflows/host.ts), and goes on once the
+ * run waits and tries again (workflows/step-waits.ts), and goes on once the
  * organization's AI answers, on its own key or in the next month, for
  * as long as a step waits for its AI at all (`aiKeyHoldMsOf`,
- * workflows/host.ts): past that the step fails.
+ * workflows/step-waits.ts): past that the step fails.
  */
 const dispatchError = async (
   { env, call, ref, billed }: Route,
@@ -2820,7 +2820,7 @@ const provablyUnbilled = (
 
 /**
  * The failure of a call whose provider showed `trouble`, naming it and
- * the provider, so a workflow run can wait for it (workflows/host.ts),
+ * the provider, so a workflow run can wait for it (workflows/step-waits.ts),
  * with the wait a rate limit asked for, where it did, and whether it
  * provably billed nothing (`provablyUnbilled`), so a call tried once may
  * be run again.

@@ -16,12 +16,12 @@ import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { eventTypeKey } from "../src/workflows/event-envelopes.ts";
-import { RunHost, waitStepPrefix } from "../src/workflows/host.ts";
-import type { HostHooks, RunStep } from "../src/workflows/host.ts";
+import { RunHost } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
 import { admitRunEvent } from "../src/workflows/run-events.ts";
 import type { RunEventDelivery } from "../src/workflows/run-events.ts";
+import type { HostHooks, RunStep } from "../src/workflows/run-kind.ts";
 import {
   attemptHostMethods,
   loadSealedIsolate,
@@ -37,6 +37,7 @@ import type {
   HostedSealedRun,
   SealedRunKind,
 } from "../src/workflows/sealed-run.ts";
+import { waitStepPrefix } from "../src/workflows/step-waits.ts";
 import { endLiveResourceRuns, objectSchema } from "./json-workflow-apps.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus, runObject } from "./runs.ts";

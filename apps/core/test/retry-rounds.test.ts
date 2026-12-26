@@ -6,8 +6,8 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import { historyTeller } from "../src/workflows/history.ts";
-import { waitKeyOf, waitStep } from "../src/workflows/host.ts";
 import { traceReading } from "../src/workflows/resource-run-trace.ts";
+import { waitKeyOf, waitStep } from "../src/workflows/step-waits.ts";
 
 // How a run's history and its trace read the steps the run host runs a
 // step again in under its catch's retry policy (host.ts, `#retried`):

@@ -4,7 +4,7 @@
  * lease holding while the function runs (`leases`) unless the test takes
  * it away, as the engine does once it gives up on the attempt.
  */
-import type { HostHooks, RunStep } from "../src/workflows/host.ts";
+import type { HostHooks, RunStep } from "../src/workflows/run-kind.ts";
 
 export const engineOfTest = (): {
   step: RunStep;

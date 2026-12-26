@@ -62,27 +62,7 @@ import {
   takeFixtureDecision,
 } from "./fixture-decisions.ts";
 import type { FixtureDecisionRun } from "./fixture-decisions.ts";
-import {
-  forIsolate,
-  isCoreMarker,
-  settle,
-  staleAttempt,
-  unbilledAiWaitOf,
-} from "./host.ts";
-import type {
-  DecisionsKept,
-  DecisionWait,
-  EventWaitPlan,
-  HostControls,
-  HostedRun,
-  HostStepUse,
-  RetryDecision,
-  RetryOffer,
-  RunKind,
-  StepAttempt,
-  StepLimits,
-  WaitLength,
-} from "./host.ts";
+import { forIsolate, settle, staleAttempt } from "./host.ts";
 import type { AttemptAdmission } from "./quotas.ts";
 import { requireCallAuthority, runAuthority } from "./resource-authority.ts";
 import type { CallingRun } from "./resource-authority.ts";
@@ -111,9 +91,24 @@ import {
   requireOwnEvidenceReadable,
 } from "./resource-reads.ts";
 import { inboxOf } from "./run-inboxes.ts";
+import type {
+  DecisionsKept,
+  DecisionWait,
+  EventWaitPlan,
+  HostControls,
+  HostedRun,
+  HostStepUse,
+  RetryDecision,
+  RetryOffer,
+  RunKind,
+  StepAttempt,
+  StepLimits,
+  WaitLength,
+} from "./run-kind.ts";
 import { sealedMainModules } from "./sealed-isolate.ts";
 import type { Settled, StepError } from "./sealed-isolate.ts";
 import { engineStepOf } from "./sealed-steps.ts";
+import { isCoreMarker, unbilledAiWaitOf } from "./step-waits.ts";
 import { tookNothing } from "./teammate-calls.ts";
 
 // What a run of a sealed build of a generated JSON workflow may do on the
@@ -366,7 +361,7 @@ import { tookNothing } from "./teammate-calls.ts";
 //   past it here got past the SDK), no marker of core's in it
 //   (`#stateChecked`); anything else is tampering: the host holds them to
 //   the build, never to the isolate. It is written only as the host
-//   records the step (host.ts, `RunKind.stepRecording`): after the host's
+//   records the step (run-kind.ts, `RunKind.stepRecording`): after the host's
 //   last check of the attempt, its lease held, so never by an attempt
 //   that failed, was refused, caught or held, nor by a failed retry
 //   round. It writes under the step's idempotency key, the same on every
@@ -3011,7 +3006,7 @@ class SealedRun implements SealedRunKind {
           return await makeCall(this.#env, calling, task.id, built, effect);
         } catch (error) {
           // Its connection paused, or its vendor asking to wait: the step
-          // waits that long before it runs again (host.ts,
+          // waits that long before it runs again (step-waits.ts,
           // `throttledMarker`), a wait the isolate never hears of. It is
           // this failure's own: an attempt makes its call once (`#called`),
           // and settles with the host's own failure of it, whatever its
