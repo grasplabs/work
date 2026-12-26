@@ -26,11 +26,11 @@ import { stateOfObject } from "./object-drafts.ts";
 import { organizationPeopleAndTeams } from "./sharing.ts";
 import { isOutdated, storedInput } from "./versions.ts";
 import { draftedAt, liveOf } from "./workflow-editor.ts";
+import { requireWorkflowRole } from "./workflow-resources.ts";
 import {
-  requireWorkflowRole,
   versionContract,
   workflowDraftDefinition,
-} from "./workflow-resources.ts";
+} from "./workflow-versions.ts";
 
 // What a person needs to start an independent workflow by hand from its
 // page (GRA-1305): the version a start would run, and the JSON Schema its
