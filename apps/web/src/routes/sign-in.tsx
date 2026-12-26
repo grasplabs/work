@@ -18,6 +18,7 @@ import {
   MicrosoftLogo,
 } from "../connections/brand-logos.ts";
 import { forgetTyped, loadCoreStatus } from "../core-connection.ts";
+import { deadline } from "../core.ts";
 import { LanguageButton } from "../frame/language-button.tsx";
 import { OnboardingFrame } from "../frame/onboarding-frame.tsx";
 import {
@@ -26,7 +27,7 @@ import {
 } from "../frame/sign-in/sign-in.tsx";
 import type { SignInNotice } from "../frame/sign-in/sign-in.tsx";
 import { useLeave } from "../frame/sign-in/use-leave.ts";
-import { GuestCodeSignIn, NothingShared } from "../guest-sign-in.tsx";
+import { GuestCodeSignIn } from "../guest-sign-in.tsx";
 import { signInErrorMessage, signInErrorSearch } from "../sign-in-errors.ts";
 
 // Where the product sends whoever isn't signed in (routes/_shell.tsx),
@@ -58,7 +59,7 @@ const unsafeInPath = /[\u0000- \u007F\\]/u;
  * address (`//evil.test`) and never this page, which would send a signed-in
  * person round in circles. Anyone can put anything in a link.
  */
-const returnPathOf = (value: unknown): string =>
+const safeReturnPath = (value: unknown): string =>
   typeof value === "string" &&
   value.startsWith("/") &&
   !value.startsWith("//") &&
@@ -67,43 +68,28 @@ const returnPathOf = (value: unknown): string =>
     ? value
     : "/";
 
-/**
- * A session core made that is no member's, as Better Auth tells it: for
- * someone's interview alone (GRA-1790), or a guest's (GRA-2235).
- */
-const otherSessionSchema = z.object({
-  session: z
-    .object({
-      interview: z.boolean().optional(),
-      guest: z.boolean().optional(),
-    })
-    .loose(),
-  user: z.object({ email: z.string() }).loose(),
+/** A session core made for someone's interview alone, as Better Auth tells it (GRA-1790). */
+const interviewSessionSchema = z.object({
+  session: z.object({ interview: z.literal(true) }),
 });
 
 /**
- * Whom this browser is signed in for, when not a member. While the gate is
- * closed, someone an interview went to who signed in here gets a session
- * for their interview alone: they go to it, rather than asked to sign in
- * again and again. A guest is told nothing is shared with them yet.
+ * Whether this browser is signed in for an interview alone. While the gate
+ * is closed, someone an interview went to who signed in here gets such a
+ * session: they go to it, rather than asked to sign in again and again.
+ * Not told within a few seconds, the page shows its ways in.
  */
-const otherSession = async (): Promise<{
-  interviewOnly: boolean;
-  guest: string | null;
-}> => {
+const isInterviewOnly = async (): Promise<boolean> => {
   try {
-    const response = await fetch("/api/auth/get-session");
-    const body: unknown = response.ok ? await response.json() : null;
-    const parsed = otherSessionSchema.safeParse(body);
-    return {
-      interviewOnly: parsed.success && parsed.data.session.interview === true,
-      guest:
-        parsed.success && parsed.data.session.guest === true
-          ? parsed.data.user.email
-          : null,
-    };
+    const response = await fetch("/api/auth/get-session", {
+      signal: deadline(),
+    });
+    return (
+      response.ok &&
+      interviewSessionSchema.safeParse(await response.json()).success
+    );
   } catch {
-    return { interviewOnly: false, guest: null };
+    return false;
   }
 };
 
@@ -214,22 +200,12 @@ const WaysIn = ({
 
 /**
  * Signing in: the ways in (`WaysIn`), or, for a guest from outside the
- * company, an emailed code (guest-sign-in.tsx), or a guest signed in with
- * nothing of theirs to see yet.
+ * company, an emailed code (guest-sign-in.tsx).
  */
 const SignIn = () => {
-  const { connected, signInOptions, guestSignIn, guest } =
-    Route.useLoaderData();
+  const { connected, signInOptions, guestSignIn } = Route.useLoaderData();
   const { error, returnTo, by } = Route.useSearch();
-  const { core } = Route.useRouteContext();
   const navigate = Route.useNavigate();
-  if (guest !== null) {
-    return (
-      <OnboardingFrame>
-        <NothingShared core={core} email={guest} />
-      </OnboardingFrame>
-    );
-  }
   // The code is a way in only where Grasp sends email: elsewhere the ways in.
   if (by === "code" && connected && guestSignIn) {
     return (
@@ -239,6 +215,7 @@ const SignIn = () => {
           <Trans>Sign in to Grasp</Trans>
         </h1>
         <GuestCodeSignIn
+          returnTo={returnTo}
           onBack={() => {
             void navigate({ search: { returnTo } });
           }}
@@ -262,7 +239,7 @@ export const Route = createFileRoute("/sign-in")({
   validateSearch: (
     search: Record<string, unknown>
   ): { returnTo: string; error?: string; by?: "code" | "staff" } => ({
-    returnTo: returnPathOf(search.returnTo),
+    returnTo: safeReturnPath(search.returnTo),
     ...(search.by === "code" || search.by === "staff" ? { by: search.by } : {}),
     ...signInErrorSearch(search),
   }),
@@ -279,21 +256,17 @@ export const Route = createFileRoute("/sign-in")({
         ...(isInterviewPagePath(targetPath) ? { reloadDocument: true } : {}),
       });
     }
-    const other = await otherSession();
-    // Signed in for an interview alone, or as a guest: someone the
-    // connection answers as nobody, whose typed text this browser never
-    // keeps, so nobody else's stays (core-connection.ts `forgetTyped`, as
-    // an interview's own sign-in does).
-    if (other.interviewOnly || other.guest !== null) {
+    if (status.connected && (await isInterviewOnly())) {
+      // Someone the connection answers as nobody, whose typed text this
+      // browser never keeps, so nobody else's stays (core-connection.ts
+      // `forgetTyped`, as an interview's own sign-in does).
       forgetTyped();
-    }
-    // Their interview is all they may open: the page loads anew there,
-    // outside the app (lean-pages.ts).
-    if (other.interviewOnly) {
+      // Their interview is all they may open: the page loads anew there,
+      // outside the app (lean-pages.ts).
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ href: interviewPagePath, reloadDocument: true });
     }
-    return { ...status, guest: other.guest };
+    return status;
   },
   component: SignIn,
 });

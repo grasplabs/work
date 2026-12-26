@@ -30,7 +30,8 @@ import { auditStaffRoute } from "../staff-audit.ts";
 import { platformTranscription, transcriptionModel } from "../transcription.ts";
 import { interviewCaller, sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
-import type { Took, TranscriptionSessionNote } from "./store.ts";
+import type { TranscriptionSessionNote } from "./store.ts";
+import type { Took } from "./usage.ts";
 
 // `GET /api/transcription` (`@grasp-os/shared/voice`): what someone says
 // on the onboarding's pages, or dictates into the chat's composer
