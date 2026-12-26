@@ -68,7 +68,7 @@ import {
   ProvisionOperationError,
   provisionOf,
   stepReached,
-} from "./operation.ts";
+} from "./operation/state.ts";
 import { clientHostingOf } from "./organization.ts";
 import { PlacementError, placeAndProvision } from "./placement.ts";
 

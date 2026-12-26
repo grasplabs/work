@@ -6,8 +6,8 @@ import { useLingui } from "@lingui/react";
 // Telling apart people of the same name, wherever people are listed by
 // name: someone whose name another person on the page shares is told
 // apart by the end of their ID. Core tells anyone but an admin no more of
-// a person than their name and ID (app-members.ts `shareCandidates`,
-// workflow-share-candidates.ts): their address, role and teams aren't
+// a person than their name and ID (app-members.ts `candidates`,
+// workflow-members.ts `candidates`): their address, role and teams aren't
 // theirs to read. The ID is already what a share names, so its end says
 // nothing new, and it is the same for that person in every list, for
 // admins too, and over time, unlike a count ("Eva (2)") that shifts as

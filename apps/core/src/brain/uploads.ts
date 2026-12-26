@@ -54,6 +54,7 @@ import { inList } from "../db/d1.ts";
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hasText, signatures } from "../files/upload-checks.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
+import { logErasureOwed } from "../owed-erasures.ts";
 import { landed } from "./audited.ts";
 import {
   addSource,
@@ -61,6 +62,7 @@ import {
   readSourceVersionAs,
   removeSource,
   sourceTextProblem,
+  isBrainRestoring,
 } from "./index.ts";
 import type { SourceReaders, SourceVersionRef } from "./index.ts";
 import { uploadSource } from "./origins.ts";
@@ -896,20 +898,21 @@ const removeUpload = async (
 /**
  * Completes every removal still owed (`completeRemoval`), oldest first,
  * each on its own: one that fails is logged with its upload's id and its
- * error's name, and the run goes on to the rest, so it never holds up a
- * newer one; it is tried again at the clock's next run. The clock runs it
- * each minute. Unbounded, as `retryErasures` beside it: what is owed is
- * only a removal whose completion failed, and a run that overlaps the next
- * (or starts over after an interruption) repeats nothing, as a completion
- * is safe to repeat and stores its one event once.
+ * error's name (`logErasureOwed`), and the run goes on to the rest, so it never
+ * holds up a newer one; it is tried again at the clock's next run. The clock
+ * runs it each minute. Unbounded, as `retryErasures` beside it: what is owed is
+ * only a removal whose completion failed, and a run that overlaps the next (or
+ * starts over after an interruption) repeats nothing, as a completion is safe
+ * to repeat and stores its one event once. Answers how many failed.
  */
-export const completeOwedRemovals = async (env: Env): Promise<void> => {
+export const completeOwedRemovals = async (env: Env): Promise<number> => {
   const owed = await drizzle(env.DB)
     .select()
     .from(brainUploads)
     // As the partial index on owed removals is written, so it is used.
     .where(sql.raw("removal_owed = 1"))
     .orderBy(asc(brainUploads.removedAt));
+  let failed = 0;
   for (const row of owed) {
     if (row.removedAt === null) {
       continue;
@@ -918,12 +921,15 @@ export const completeOwedRemovals = async (env: Env): Promise<void> => {
       // oxlint-disable-next-line no-await-in-loop -- one removal at a time
       await completeRemoval(env, { ...row, removedAt: row.removedAt });
     } catch (error) {
-      log.warn("brain.upload.removal_owed", {
+      // A restore of the Brain is a wait, not a failure.
+      failed += isBrainRestoring(error) ? 0 : 1;
+      logErasureOwed("brain.upload.removal_owed", row.removedAt, {
         uploadId: row.id,
         errorName: errorName(error),
       });
     }
   }
+  return failed;
 };
 
 /**

@@ -79,6 +79,14 @@ const admin: Identity = {
 /** One of Grasp's staff, in a client's Grasp. */
 const staff: Identity = { ...admin, userId: "staff-1", staff: true };
 
+/** Someone from outside the company, whom Apps are shared with. */
+const guest: Identity = {
+  ...admin,
+  userId: "guest-1",
+  role: "user",
+  guest: true,
+};
+
 /** An unread question in the inbox, which showing it marks read. */
 const feed: WaitingFeed = {
   readAt: at,
@@ -160,7 +168,13 @@ const shown = async ({
   who = admin,
   failing = [],
   held = [],
-}: { who?: Identity; failing?: string[]; held?: string[] } = {}) => {
+  from = "/",
+}: {
+  who?: Identity;
+  failing?: string[];
+  held?: string[];
+  from?: string;
+} = {}) => {
   const asked: string[] = [];
   const toFail = new Set(failing);
   const gates = new Map(
@@ -172,6 +186,7 @@ const shown = async ({
     "notifications.markRead": () => null,
     "onboarding.behind": () => true,
     "workflows.activity": () => null,
+    "connections.start": () => ({ url: "https://microsoft.test/sign-in" }),
   };
   // Who is signed in, and each call of a page, noted; one the test
   // doesn't answer is refused.
@@ -266,13 +281,26 @@ const shown = async ({
     placed(auditRoute, "/settings/audit", shell),
     placed(connectMicrosoftRoute, "/connect-microsoft", shell),
   ];
+  // Where a guest goes, outside the shell.
+  const guests = ["/guest", "/apps/$app/full/$"].map((path) =>
+    createRoute({
+      getParentRoute: () => top,
+      path,
+      component: () => <p>For a guest</p>,
+    })
+  );
+  const inApp = createRoute({
+    getParentRoute: () => shell,
+    path: "/apps/$app/pages/$",
+  });
   const signIn = placed(signInRoute, "/sign-in", top);
   const router = createRouter({
     routeTree: top.addChildren([
-      shell.addChildren([start, runs, log, ...pages]),
+      shell.addChildren([start, runs, log, inApp, ...pages]),
       signIn,
+      ...guests,
     ]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({ initialEntries: [from] }),
     // As the app's router has them (app-routes.tsx).
     context: {
       core,
@@ -581,6 +609,47 @@ describe("going from page to page", () => {
     });
     expect(asked).toContain("waiting.list");
   });
+
+  it("opens the App a guest came for full page, and what is shared with them for any other page", async () => {
+    const app = "/apps/00000000-0000-4000-8000-000000000001";
+    const { router } = await shown({ who: guest, from: "/apps" });
+    const others = router.state.location.pathname;
+    await act(async () => {
+      await router.navigate({ href: `${app}/pages/notes?tab=2` });
+    });
+
+    expect({ others, app: router.state.location.href }).toStrictEqual({
+      others: "/guest",
+      app: `${app}/full/notes?tab=2`,
+    });
+  });
+
+  it.each([
+    { stays: true, went: [["https://microsoft.test/sign-in"]] },
+    { stays: false, went: [] },
+  ])(
+    "leaves for Microsoft in the page's place, only for someone still there (stays: $stays)",
+    async ({ stays, went }) => {
+      const replaced = vi
+        .spyOn(window.location, "replace")
+        .mockImplementation(() => {
+          // Never leaves the test's page.
+        });
+      const { asked, letGo } = await shown({ held: ["connections.start"] });
+      await open("Connect Microsoft 365");
+      await vi.waitFor(() => {
+        expect(asked).toContain("connections.start");
+      });
+      if (!stays) {
+        await openApps();
+      }
+      act(() => {
+        letGo("connections.start");
+      });
+      await settled();
+      expect(replaced.mock.calls).toStrictEqual(went);
+    }
+  );
 
   it("forgets no chat and asks nothing as a link is pointed at once the session ran out", async () => {
     const asks = vi.spyOn(globalThis, "fetch");

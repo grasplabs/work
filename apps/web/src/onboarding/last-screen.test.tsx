@@ -97,7 +97,6 @@ const data: SetupData = {
   documents: [],
   directory: null,
   suites: [],
-  sendingDomain: "mail.example.test",
   onGo: true,
   choices: noChoices,
   signIn: ["microsoft"],

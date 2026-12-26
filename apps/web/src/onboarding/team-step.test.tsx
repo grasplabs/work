@@ -90,7 +90,6 @@ const data: SetupData = {
   view,
   links: [],
   documents: [],
-  sendingDomain: "mail.example.test",
   onGo: false,
   directory: null,
   suites: [],
@@ -200,13 +199,11 @@ const shown = async (
           go={() => {}}
           message={null}
           onMessage={() => {}}
-          onSettle={() => {}}
           onward={async () => {
             onwards += 1;
             await Promise.resolve();
           }}
           path={steps}
-          settled={[]}
           step={step}
           today={on}
         />

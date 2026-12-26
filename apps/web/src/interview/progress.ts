@@ -110,7 +110,7 @@ export const budgetMinutes = 20;
  */
 export const timeUpSecondsLeft = 150;
 
-/** The most minutes a turn may say, as core reads them (`interviewTurnRequestSchema`). */
+/** The most minutes a turn may say, as core reads them (`voiceOpenSchema`). */
 const mostMinutes = 240;
 
 /**
@@ -132,11 +132,26 @@ export const leftFor = (progress: InterviewProgress): InterviewProgress =>
     ? { ...progress, person: "incomplete" }
     : progress;
 
-/** Back on the link after stopping. */
-export const resumed = (progress: InterviewProgress): InterviewProgress =>
-  progress.person === "incomplete"
-    ? { ...progress, person: "progress" }
+/**
+ * Back on the link after stopping. Completed with something core doesn't
+ * hold as agreed to (the page closed, or its connection dropped, before
+ * that reached core), it is stopped where it was before they agreed: summed
+ * up, to agree to (page.tsx `atEnd`).
+ */
+export const resumed = (progress: InterviewProgress): InterviewProgress => {
+  if (progress.person === "incomplete") {
+    return { ...progress, person: "progress" };
+  }
+  const unagreed = progress.facts.some(
+    ({ agreed, out }) => agreed !== true && out !== true
+  );
+  return progress.person === "completed" && unagreed
+    ? { ...progress, person: "incomplete", phase: "readback", adding: false }
     : progress;
+};
+
+/** `text` as long as core keeps a line: a save with a longer one is refused, for good. */
+const lineOf = (text: string): string => text.slice(0, interviewLimits.line);
 
 /** One more line in the conversation, as long as the interview holds more. */
 export const withLine = (
@@ -145,7 +160,10 @@ export const withLine = (
 ): InterviewProgress =>
   progress.lines.length >= interviewLimits.lines
     ? progress
-    : { ...progress, lines: [...progress.lines, line] };
+    : {
+        ...progress,
+        lines: [...progress.lines, { ...line, text: lineOf(line.text) }],
+      };
 
 /**
  * A line heard in a live session (live.ts): the agent hears an answer in
@@ -354,10 +372,11 @@ export const withLineText = (
       return line;
     }
     const { marks, ...rest } = line;
+    const now = { ...rest, text: lineOf(text) };
     const kept = (marks ?? []).filter(
-      ({ quote }) => spanOf(text, quote) !== null
+      ({ quote }) => spanOf(now.text, quote) !== null
     );
-    return kept.length > 0 ? { ...rest, text, marks: kept } : { ...rest, text };
+    return kept.length > 0 ? { ...now, marks: kept } : now;
   }),
 });
 
