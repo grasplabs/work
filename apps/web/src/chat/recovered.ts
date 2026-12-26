@@ -1,6 +1,6 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
 
-import { turnsOf } from "./turns.ts";
+import { stepsOf, turnsOf } from "./turns.ts";
 
 // Which of the agent's failed steps it recovered from (thread.tsx): a step
 // that failed is recovered once a later step of the same turn did the same
@@ -44,22 +44,14 @@ export const recoveredSteps = (
     );
   const recovered = new Set<string>();
   for (const { replies } of turnsOf(messages)) {
-    // Each step of the turn, in the order it was taken: a reply's tool
-    // calls before each of its code steps, then those after its last.
-    const steps = replies.flatMap((reply) =>
-      [...reply.code, undefined].flatMap((code, before) => [
-        ...reply.tools
-          .filter(({ codeBefore }) =>
-            code === undefined ? codeBefore >= before : codeBefore === before
-          )
-          .map(({ callId, tool, input }) => ({
-            callId,
-            target: targetOf(tool, input),
-          })),
-        ...(code === undefined
-          ? []
-          : [{ callId: code.callId, target: targetOf("codemode", {}) }]),
-      ])
+    // Each step of the turn, in the order it was taken.
+    const steps = replies.flatMap(stepsOf).map((step) =>
+      step.kind === "code"
+        ? { callId: step.code.callId, target: targetOf("codemode", {}) }
+        : {
+            callId: step.call.callId,
+            target: targetOf(step.call.tool, step.call.input),
+          }
     );
     for (const [at, step] of steps.entries()) {
       if (
