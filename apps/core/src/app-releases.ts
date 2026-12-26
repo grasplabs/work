@@ -872,7 +872,7 @@ const verifiedCold = new WeakSet<Release>();
  * Whether the load that answered `release` had to verify it (or wait on
  * its verifying) rather than find it verified: one that may have taken
  * seconds, which a call admitted before it checks its start again for
- * (call-admission.ts `rolesAtStart`).
+ * (call-admission.ts `rolesAdmitted`).
  */
 export const verifiedNow = (release: Release): boolean =>
   verifiedCold.has(release);

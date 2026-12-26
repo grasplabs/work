@@ -1070,7 +1070,7 @@ export class Workspace extends CoreObject {
    * otherwise: `deleted` once the chat is gone or someone else's, or the
    * message isn't one of its answers; `no_text` for a turn with no words
    * of theirs before its answer (files alone). Only a turn of a chat
-   * whose turns go to the Brain was noted (`handsTurnsOver`), and what
+   * whose turns go to the Brain was noted, and what
    * decides that never changes.
    */
   async turnForBrain(

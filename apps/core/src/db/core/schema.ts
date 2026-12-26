@@ -839,7 +839,7 @@ export const directoryGroupMembers = sqliteTable(
     /**
      * When the read that last listed them in the group started: a proof
      * of the group for a reader list counts a day from it
-     * (source-readers.ts `provedGroupsOf`). 0 proves nothing.
+     * (source-readers.ts `groupsHeldBy`). 0 proves nothing.
      */
     readAt: timestamp("read_at")
       .notNull()
@@ -1948,8 +1948,8 @@ export const bindingApprovals = sqliteTable(
      * connection's owner, once they consented to this approval's use of
      * their connection's events, and when. Their consent is to this
      * approval alone: a new one has none. Only it lets connect listen
-     * there and core keep what it hears (workflows/event-waits.ts
-     * `consentedSql`); set today only when the owner approves it themself
+     * there and core keep what it hears (workflows/kept-events.ts
+     * `consented`); set today only when the owner approves it themself
      * (binding-approvals.ts `approveBinding`). Null for every other
      * approval.
      */
@@ -3017,8 +3017,9 @@ export const brainSyncDisconnects = sqliteTable(
 );
 
 /**
- * The company's agents an admin made or changed (agents.ts): one row per
- * agent, by the ID its permissions, audit events and instruction file name.
+ * The company's agents an admin once made or changed, records only now
+ * (agents.ts): one row per agent, by the ID its permissions, audit events
+ * and instruction file name.
  * `face` is its look, `orb-<palette>`; `job` one line on what it is
  * for (what an agent is told is its instruction file in the Brain,
  * instruction-files.ts); `modelRole` the role it asks the gateway for, or
@@ -3031,13 +3032,11 @@ export const agents = sqliteTable(
     id: text().primaryKey(),
     name: text().notNull(),
     /**
-     * The name as two agents may not share it (`agentNameKey`): folded
-     * by core, since SQLite's `lower` folds ASCII letters alone. Written
-     * with every name.
+     * The name as two agents could not share it: core folded it, since
+     * SQLite's `lower` folds ASCII letters alone.
      */
     nameKey: text("name_key"),
-    // Only ever `orb-<palette>`: every write is checked against
-    // `agentInputSchema`, and migration 0353 gave each older look one.
+    // Only ever `orb-<palette>`: migration 0353 gave each older look one.
     face: text().$type<AgentFace>().notNull(),
     job: text().notNull(),
     modelRole: text("model_role", { enum: modelRoles }),
@@ -3057,8 +3056,8 @@ export const agents = sqliteTable(
      */
     ownerId: text("owner_id"),
     /**
-     * When its owner offered a person's own agent to the company, for its
-     * admins to take on (agent-builder.ts, `adoptAgent`); null for none.
+     * When its owner offered a person's own agent to the company; null
+     * for none.
      */
     offeredAt: timestamp("offered_at"),
     madeBy: text("made_by").notNull(),
@@ -3647,7 +3646,7 @@ export const workflowResources = sqliteTable(
       .on(table.name)
       .where(sql`name_released_at IS NULL`),
     // Every read by name, released holders' included
-    // (`requireUnreleasedVersion`, `releaseWorkflowName`): the partial
+    // (`firstFreeVersion`, `releaseWorkflowName`): the partial
     // index above serves only those that say `name_released_at IS NULL`.
     index("workflow_resources_name_released").on(
       table.name,
