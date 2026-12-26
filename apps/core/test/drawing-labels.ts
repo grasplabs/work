@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -9,8 +10,19 @@ import type { ProviderReply } from "./model-provider.ts";
 // puts each id the label the prompt gave that person, found by what they
 // agreed to, as a model reading the prompt would name them.
 
-/** The marker the drawing's prompt lists people's facts after. */
-const tellersMarker = "What each person who does it agreed to:";
+/** A drawing's brief, as its prompt gives it between `<data>` and `</data>`. */
+const drawingBriefSchema = z.object({
+  other_teams: z.array(z.string()),
+  lead: z.array(z.string()),
+  people: z.array(
+    z.object({
+      id: z.string(),
+      asked_about: z.string().optional(),
+      agreed_to: z.array(z.object({ tag: z.string(), record: z.string() })),
+    })
+  ),
+});
+type DrawingBrief = z.output<typeof drawingBriefSchema>;
 
 /** Every string in a request's body. */
 const stringsOf = (value: unknown): string[] => {
@@ -25,23 +37,25 @@ const stringsOf = (value: unknown): string[] => {
     : [];
 };
 
-/** Each label in a drawing's prompt, with the fact lines listed under it, sorted. */
-const blocksOf = (prompt: string): Map<string, string> => {
-  const blocks = new Map<string, string>();
-  const [, listed = ""] = prompt.split(tellersMarker);
-  for (const block of listed.split("\n## ").slice(1)) {
-    const [heading = "", ...lines] = block.split("\n");
-    const label = heading.split(",")[0]?.trim() ?? "";
-    blocks.set(
-      label,
-      lines
-        .filter((line) => line.startsWith("- "))
-        .toSorted()
-        .join("\n")
+/** The brief in a drawing's request; none in any other. */
+export const drawingBriefIn = (body: unknown): DrawingBrief | undefined => {
+  for (const text of stringsOf(body)) {
+    const data = /^<data>\n(?<data>.*)\n<\/data>$/u.exec(text)?.groups?.data;
+    const brief = drawingBriefSchema.safeParse(
+      data === undefined ? undefined : JSON.parse(data)
     );
+    if (brief.success) {
+      return brief.data;
+    }
   }
-  return blocks;
+  return undefined;
 };
+
+/** Facts as one text, whatever their order. */
+const factsAs = (facts: readonly { tag: string; record: string }[]): string =>
+  JSON.stringify(
+    facts.map(({ tag, record }) => `${tag}: ${record}`).toSorted()
+  );
 
 /**
  * The label the prompt gave `person`, by what they agreed to, of those not
@@ -49,7 +63,7 @@ const blocksOf = (prompt: string): Map<string, string> => {
  * none when it gave them none.
  */
 const labelOf = async (
-  blocks: ReadonlyMap<string, string>,
+  people: DrawingBrief["people"],
   person: string,
   taken: ReadonlySet<string>
 ): Promise<string | undefined> => {
@@ -57,13 +71,10 @@ const labelOf = async (
   if (input === null) {
     return undefined;
   }
-  const lines = input.facts
-    .map(({ tag, record }) => `- (${tag}) ${record}`)
-    .toSorted()
-    .join("\n");
-  return [...blocks].find(
-    ([label, listed]) => listed === lines && !taken.has(label)
-  )?.[0];
+  const agreed = factsAs(input.facts);
+  return people.find(
+    ({ id, agreed_to: told }) => factsAs(told) === agreed && !taken.has(id)
+  )?.id;
 };
 
 /** The people a drawing's answer names: in its `…by` lists and its numbers' `person`. */
@@ -90,17 +101,16 @@ export const relabelled = async (
   if (reply === undefined || !("text" in reply)) {
     return reply;
   }
-  const prompt = stringsOf(body).find((text) => text.includes(tellersMarker));
-  if (prompt === undefined) {
+  const brief = drawingBriefIn(body);
+  if (brief === undefined) {
     return reply;
   }
-  const blocks = blocksOf(prompt);
   const ids = peopleIn(JSON.parse(reply.text));
   let { text } = reply;
   const taken = new Set<string>();
   for (const id of new Set(ids)) {
     // oxlint-disable-next-line no-await-in-loop -- one person at a time
-    const label = await labelOf(blocks, id, taken);
+    const label = await labelOf(brief.people, id, taken);
     if (label !== undefined) {
       taken.add(label);
       text = text.replaceAll(`"${id}"`, `"${label}"`);

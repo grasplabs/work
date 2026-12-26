@@ -105,7 +105,6 @@ export const homeCardTypeSchema = z.enum([
   "needs_decision",
   "needs_action",
 ]);
-export type HomeCardType = z.infer<typeof homeCardTypeSchema>;
 
 /** What a card came from: a mail thread. */
 export const homeTriageSourceSchema = z.strictObject({
@@ -169,13 +168,6 @@ export const homeTriageCardSchema = z
     }
   });
 export type HomeTriageCard = z.infer<typeof homeTriageCardSchema>;
-
-/** A triage: the cards that need the person, and the open cards a change resolved. */
-export const homeTriageOutputSchema = z.strictObject({
-  cards: z.array(homeTriageCardSchema).max(50),
-  resolvesCardIds: z.array(homeRefSchema).max(50).default([]),
-});
-export type HomeTriageOutput = z.infer<typeof homeTriageOutputSchema>;
 
 /** An opt-in action a draft offers, through a spoke's tool. */
 export const homeFollowUpActionSchema = z.strictObject({
@@ -267,9 +259,9 @@ const draftRules: readonly DraftRule[] = [
         "confidence",
         "A sure draft leaves no gap and asks nothing",
       ]),
-      medium: when((drafted && !gaps) || draft.missingDetail === null, [
+      medium: when(draft.missingDetail === null, [
         "missingDetail",
-        "A fairly sure draft names the missing details and marks gaps in its text",
+        "A fairly sure draft asks for what is missing",
       ]),
       low: when(draft.clarifyPrompt === null || drafted, [
         "clarifyPrompt",

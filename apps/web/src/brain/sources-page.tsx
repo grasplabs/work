@@ -121,7 +121,7 @@ import { PagePanel } from "../frame/page-panel.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
-import { StephenEmpty } from "../souls/stephen-empty.tsx";
+import { EmptySoul } from "../souls/empty-soul.tsx";
 import { useCore } from "../use-core.ts";
 import { brainStyles } from "./brain-styles.ts";
 import { given } from "./brain.ts";
@@ -1025,16 +1025,20 @@ const useSearch = () => {
   const [result, setResult] = useState<Read<BrainSearchPack>>();
   const ask = () => {
     const words = question.trim();
-    // One search at a time, so answers can't arrive out of order.
+    // Not asked while another is searched.
     if (words === "" || result?.state === "loading") {
       return;
     }
+    const pending: Read<BrainSearchPack> = { state: "loading" };
     setAsked(words);
-    setResult({ state: "loading" });
+    setResult(pending);
     void (async () => {
-      setResult(
-        await readFrom(core, async (sources) => await sources.search(words))
+      const answer = await readFrom(
+        core,
+        async (sources) => await sources.search(words)
       );
+      // Cleared meanwhile, or another asked since: its answer is dropped.
+      setResult((now) => (now === pending ? answer : now));
     })();
   };
   const clear = () => {
@@ -2182,7 +2186,7 @@ const ShelfEmpty = ({ shelf }: { shelf: Shelf }) => {
   return (
     <Empty>
       <EmptyHeader>
-        <StephenEmpty />
+        <EmptySoul mood="nothing" />
         <EmptyTitle level={2}>{words.title}</EmptyTitle>
         <EmptyDescription>{words.description}</EmptyDescription>
       </EmptyHeader>
@@ -2689,7 +2693,7 @@ export const SourcesPage = ({
             ) : null}
             {current.state === "loading" ? <PageSkeletonCards /> : null}
             {empty ? <ShelfEmpty shelf={shelf} /> : null}
-            {current.state !== "loading" && !empty && rows.length > 0 ? (
+            {current.state !== "loading" && !empty ? (
               <ShelfList
                 more={more}
                 next={next}

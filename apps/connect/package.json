@@ -23,6 +23,7 @@
     "@grasp-os/shared": "workspace:*",
     "@grasp-os/workerflow": "workspace:*",
     "drizzle-orm": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
     "tldts": "catalog:",
     "zod": "catalog:"
   },
@@ -32,6 +33,7 @@
     "@grasp-os/connector-microsoft-365": "workspace:*",
     "@grasp-os/sdk": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:",
+    "@types/mdast": "catalog:",
     "drizzle-kit": "catalog:",
     "fflate": "catalog:",
     "miniflare": "catalog:",

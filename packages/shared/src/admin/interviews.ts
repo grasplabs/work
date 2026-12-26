@@ -88,19 +88,6 @@ export const VOICE_TAGS = [
 ] as const;
 export type VoiceTag = (typeof VOICE_TAGS)[number];
 
-/** A question is one sentence of at most this many words. */
-export const QUESTION_WORDS = 15;
-
-/** How many words the last sentence of a line has: the question Stephen ends on. */
-export const questionWords = (line: string): number => {
-  const last =
-    line
-      .trim()
-      .split(/(?<=[.?!…])\s+/u)
-      .at(-1) ?? "";
-  return last.split(/\s+/u).filter(Boolean).length;
-};
-
 /**
  * Where someone invited stands. Everyone has exactly one of these. Nobody has to say no: whoever
  * does not want to talk closes the link, and stays at opened.

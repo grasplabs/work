@@ -94,6 +94,53 @@ export const hasNodeModules = (settings: {
 const timerNames = '["setTimeout", "setInterval", "setImmediate"]';
 
 /**
+ * Source that makes a context quiet (`quietContext`): what the code hands
+ * its `waitUntil` never rejects unseen, and what its
+ * `blockConcurrencyWhile` callback throws becomes a constant. For a module
+ * that kept `apply`, `get`, `bind`, `resolve`, `then`, `Proxy` and
+ * `recordOf` as the isolate loaded.
+ */
+export const quietContextSource = `const swallowed = () => undefined;
+// What a \`blockConcurrencyWhile\` callback's throw becomes: the object
+// still breaks, but workerd logs this, never the code's own message.
+const blockedError = new Error("A blockConcurrencyWhile callback threw.");
+const blocked = () => {
+  throw blockedError;
+};
+// Its value crosses back boxed: a record with no prototype has no \`then\`
+// for the runtime to read as it settles the callback's promise.
+const unboxed = (box) => box.value;
+const blockedWhile = (block, target) => (callback) =>
+  apply(then, apply(block, target, [
+    async () => {
+      try {
+        return recordOf(["value", await apply(callback, undefined, [])]);
+      } catch {
+        return blocked();
+      }
+    },
+  ]), [unboxed]);
+const quietContext = (ctx) => {
+  if (ctx === null || typeof ctx !== "object") {
+    return ctx;
+  }
+  return new Proxy(ctx, recordOf([
+    "get",
+    (target, property) => {
+      const value = get(target, property, target);
+      if (property === "waitUntil" && typeof value === "function") {
+        return (promise) => apply(value, target, [apply(then, resolve(promise), [undefined, swallowed])]);
+      }
+      if (property === "blockConcurrencyWhile" && typeof value === "function") {
+        return blockedWhile(value, target);
+      }
+      return typeof value === "function" ? apply(bind, value, [target]) : value;
+    },
+  ]));
+};
+`;
+
+/**
  * What both quiet modules do besides the console, so workerd served
  * `--verbose` reports nothing of what the isolate's code leaves uncaught
  * (see GRA-939 for what it still can):
@@ -121,51 +168,28 @@ ${options.nodejsCompat === true ? 'import quietNodeTimers from "node:timers";\n'
   // own code can replace one, and every record it hands the runtime (a
   // descriptor, a Proxy's handler) has no prototype: nothing the code puts
   // on \`Object.prototype\` or a built-in later is read by it (GRA-939).
-  source: `const quietApply = Reflect.apply;
-const quietGet = Reflect.get;
-const quietDefine = Reflect.defineProperty;
-const quietCreate = Object.create;
-const quietBind = Function.prototype.bind;
-const quietResolve = Promise.resolve.bind(Promise);
-const quietThen = Promise.prototype.then;
+  source: `const apply = Reflect.apply;
+const get = Reflect.get;
+const define = Reflect.defineProperty;
+const create = Object.create;
+const bind = Function.prototype.bind;
+const resolve = Promise.resolve.bind(Promise);
+const then = Promise.prototype.then;
+const { Proxy } = globalThis;
 const quietPrevent = Event.prototype.preventDefault;
 const quietListen = globalThis.addEventListener;
-const quietRecord = (entries) => {
-  const record = quietCreate(null);
+const recordOf = (entries) => {
+  const record = create(null);
   for (let index = 0; index < entries.length; index += 2) {
     record[entries[index]] = entries[index + 1];
   }
   return record;
 };
-const quietSwallowed = () => undefined;
-// What a \`blockConcurrencyWhile\` callback's throw becomes: the object
-// still breaks, but workerd logs this, never the code's own message. Its
-// value crosses back boxed, in a record with no \`then\` for the runtime
-// to read as it settles the callback's promise.
-const quietBlockedError = new Error("A blockConcurrencyWhile callback threw.");
-const quietBlocked = () => {
-  throw quietBlockedError;
-};
-const quietUnboxed = (box) => box.value;
-const quietBlockedWhile = (block, target) => (callback) =>
-  quietApply(
-    quietThen,
-    quietApply(block, target, [
-      async () => {
-        try {
-          return quietRecord(["value", await quietApply(callback, undefined, [])]);
-        } catch {
-          return quietBlocked();
-        }
-      },
-    ]),
-    [quietUnboxed]
-  );
 const caught = (callback) =>
   typeof callback === "function"
     ? function (...args) {
         try {
-          return quietApply(callback, this, args);
+          return apply(callback, this, args);
         } catch {
           return undefined;
         }
@@ -179,62 +203,41 @@ const quietTimers = (timers) => {
         if (args.length > 0) {
           args[0] = caught(args[0]);
         }
-        return quietApply(timer, this, args);
+        return apply(timer, this, args);
       };
     }
   }
 };
 quietTimers(globalThis);
-${options.nodejsCompat === true ? "quietTimers(quietNodeTimers);\n" : ""}const quietContext = (ctx) =>
-  ctx === null || typeof ctx !== "object"
-    ? ctx
-    : new Proxy(
-        ctx,
-        quietRecord([
-          "get",
-          (target, property) => {
-            const value = quietGet(target, property, target);
-            if (property === "waitUntil" && typeof value === "function") {
-              return (promise) =>
-                quietApply(value, target, [
-                  quietApply(quietThen, quietResolve(promise), [undefined, quietSwallowed]),
-                ]);
-            }
-            if (property === "blockConcurrencyWhile" && typeof value === "function") {
-              return quietBlockedWhile(value, target);
-            }
-            return typeof value === "function" ? quietApply(quietBind, value, [target]) : value;
-          },
-        ])
-      );
-// An entrypoint's or a Durable Object's constructor sets its context: it
+${options.nodejsCompat === true ? "quietTimers(quietNodeTimers);\n" : ""}
+${quietContextSource}// An entrypoint's or a Durable Object's constructor sets its context: it
 // takes the quiet one. Not configurable, so the isolate's code can't put
 // an accessor of its own in its place.
 for (const quietBase of [QuietEntrypoint, QuietObject]) {
-  quietDefine(
+  define(
     quietBase.prototype,
     "ctx",
-    quietRecord([
+    recordOf([
       "configurable",
       false,
       "get",
       () => undefined,
       "set",
       function (ctx) {
-        quietDefine(
+        define(
           this,
           "ctx",
-          quietRecord(["configurable", true, "enumerable", true, "writable", true, "value", quietContext(ctx)])
+          recordOf(["configurable", true, "enumerable", true, "writable", true, "value", quietContext(ctx)])
         );
       },
     ])
   );
 }
 const quietUnhandled = (event) => {
-  quietApply(quietPrevent, event, []);
+  apply(quietPrevent, event, []);
 };
-quietApply(quietListen, globalThis, ["unhandledrejection", quietUnhandled]);
-quietApply(quietListen, globalThis, ["error", quietUnhandled]);
+apply(quietListen, globalThis, ["unhandledrejection", quietUnhandled]);
+apply(quietListen, globalThis, ["error", quietUnhandled]);
 `,
 });
 
@@ -254,15 +257,15 @@ ${errors.source}`;
 const lineTerminator = /[\r\n\u2028\u2029]/u;
 
 /**
- * A module name in `dir` none of `modules` has, from `name`: `name` itself
- * when it is free, otherwise with a number before its extension. The
- * host's own modules go there, so they never take an App's module's place,
- * and none of the App's takes theirs.
+ * A module name in `dir` (the top, unless said) none of `modules` has, from
+ * `name`: `name` itself when it is free, otherwise with a number before its
+ * extension. The host's own modules go there, so they never take an App's
+ * module's place, and none of the App's takes theirs.
  */
-const freeName = (
+export const freeName = (
   modules: Readonly<Record<string, unknown>>,
-  dir: string,
-  name: string
+  name: string,
+  dir = ""
 ): string => {
   const stem = name.replace(/\.js$/u, "");
   let candidate = name;
@@ -306,7 +309,7 @@ export const quietModules = <Module>(
   // other (an import resolves against the importer's own name), under a
   // name none of the isolate's modules has.
   const dir = dirOf(mainModule);
-  const quiet = freeName(modules, dir, quietModule);
+  const quiet = freeName(modules, quietModule, dir);
   return {
     ...modules,
     [mainModule]: `${hashbang}import ${JSON.stringify(`./${quiet}`)};\n${rest}`,

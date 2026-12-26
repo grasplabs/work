@@ -307,11 +307,6 @@ export const staffSnapshotOf = (
     known: snapshot.gate.known,
     paused: snapshot.paused,
     reviews: snapshot.reviews,
-    unknown: {
-      contract: snapshot.contract === null,
-      // Core sends the work as it draws it, none before a lead named any.
-      works: false,
-    },
   };
 };
 
@@ -327,7 +322,11 @@ export const adminOrgOf = (
 ): { org: Org; state: OrgState } => {
   const read = orgOfSnapshot(staffSnapshotOf(snapshot, client));
   // Core says no language Stephen speaks there: the profile's stand-in is not one.
-  const org: Org = { ...read, stephen: { ...read.stephen, languages: [] } };
+  const org: Org = {
+    ...read,
+    stephen: { ...read.stephen, languages: [] },
+    connections: snapshot.integrations?.connected ?? null,
+  };
   const { works, setup } = snapshot;
   return {
     org,

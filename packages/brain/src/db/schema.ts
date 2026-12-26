@@ -92,6 +92,12 @@ export const sourceVersions = sqliteTable(
     source: text().notNull(),
     version: integer().notNull(),
     evidenceWeek: text("evidence_week"),
+    /**
+     * The title its producer gave with the text, which every passage's
+     * context names (chunks.ts): kept, so a version made of this one's text
+     * (other readers, a restore) is cut and found the same. Null for none.
+     */
+    title: text(),
     file: text()
       .notNull()
       .references(() => files.hash),

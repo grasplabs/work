@@ -4,28 +4,17 @@ import type {
   MemberRole,
   Contact,
   ContactRole,
-  Contract,
-  Integration,
   Member,
   Org,
   OrgState,
   OrgView,
 } from "./onboarding-admin.ts";
-import { daysBetween } from "./org-record.ts";
 
 /**
  * The company behind an onboarding, as Grasp keeps it: its own details, who Grasp deals with
- * there, the contract and the agreements that go with it, who is invited into its platform, and
- * what it connected. Each is the organization's own, with what a person at Grasp changed here on
- * top. Days are ISO dates; `today` is always given, so the same day gives the same answer. Pure.
+ * there, the agreements it signs, and who is invited into its platform. Each is the
+ * organization's own, with what a person at Grasp changed here on top. Days are ISO dates. Pure.
  */
-
-/** The ISO day `days` after `day`. */
-export const addDays = (day: string, days: number): string => {
-  const date = new Date(`${day}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-};
 
 /** The ISO day `months` after `day`; a day the month does not have becomes its last. */
 export const addMonths = (day: string, months: number): string => {
@@ -57,81 +46,6 @@ export const contactsOf = (
     own[contact.role] = contact;
   }
   return { ...own, ...state.contacts };
-};
-
-/** From this many days before a contract ends, Grasp wants to know what follows it. */
-export const ENDING_DAYS = 60;
-
-/** The contract as it stands, with what follows from its dates. */
-export interface ContractView extends Contract {
-  /** Its term has started and has not ended. */
-  running: boolean;
-  /** Days until it ends; negative once it has. */
-  daysLeft: number;
-  /** The last day notice can be given, when it carries on by itself. */
-  noticeBy: string | null;
-  /** It ends soon, and nothing is agreed for after. */
-  ending: boolean;
-}
-
-export const contractOf = (
-  org: Org,
-  state: OrgState,
-  today: string
-): ContractView => {
-  const contract: Contract = { ...org.contract, ...state.contract };
-  const signed = contract.status === "signed";
-  const daysLeft = daysBetween(today, contract.until);
-  return {
-    ...contract,
-    running: signed && contract.from <= today && today <= contract.until,
-    daysLeft,
-    noticeBy: contract.renews
-      ? addMonths(contract.until, -contract.notice)
-      : null,
-    ending:
-      signed && !contract.renews && daysLeft >= 0 && daysLeft <= ENDING_DAYS,
-  };
-};
-
-/** VAT on what Grasp bills, as a share of the fee. */
-export const VAT = 0.21;
-
-/** An invoice is paid within this many days. */
-const PAID_AFTER = 14;
-
-/** One invoice for a month of the contract, VAT included. */
-export interface AdminInvoice {
-  number: string;
-  date: string;
-  amount: number;
-  status: "paid" | "due";
-}
-
-/** The invoices a signed contract has brought so far, the newest first: one a month, from the day it starts. */
-export const invoicesOf = (
-  org: Org,
-  contract: ContractView,
-  today: string
-): AdminInvoice[] => {
-  if (contract.status !== "signed") {
-    return [];
-  }
-  const prefix = org.id.slice(0, 5).toUpperCase();
-  const invoices: AdminInvoice[] = [];
-  for (let month = 0; ; month += 1) {
-    const date = addMonths(contract.from, month);
-    if (date > today || date > contract.until) {
-      break;
-    }
-    invoices.push({
-      number: `${prefix}-${String(month + 1).padStart(4, "0")}`,
-      date,
-      amount: Math.round(contract.fee * (1 + VAT) * 100) / 100,
-      status: daysBetween(date, today) >= PAID_AFTER ? "paid" : "due",
-    });
-  }
-  return invoices.toReversed();
 };
 
 /** The agreements that have to be in place before anyone is invited. */
@@ -226,42 +140,4 @@ export const membersOf = (
         resent: state.resent[member.id] ?? null,
       };
     });
-};
-
-/** How many of the seats the contract gives are taken: everyone invited whose access was not taken away. */
-export const seatsOf = (
-  members: MemberView[],
-  contract: Contract
-): { used: number; of: number } => ({
-  used: members.filter((member) => member.state !== "removed").length,
-  of: contract.seats,
-});
-
-export interface IntegrationView extends Integration {
-  /** The day Grasp asked the company's admin to sign in again; none while nobody asked. */
-  asked: string | null;
-}
-
-/**
- * What the company has connected by `asOf`. The sign-in comes first, in its own onboarding; its HR
- * platform, its documents, Pulse and its apps follow once it has named its team leads.
- */
-export const integrationsOf = (
-  view: OrgView,
-  asOf: string
-): IntegrationView[] => {
-  const { org, state } = view;
-  if (state.client === "none") {
-    return [];
-  }
-  const further = state.client === "leads" || state.client === "told";
-  return org.integrations
-    .filter(
-      (integration) =>
-        (integration.kind === "signIn" || further) && integration.since <= asOf
-    )
-    .map((integration) => ({
-      ...integration,
-      asked: state.asked[integration.id] ?? null,
-    }));
 };

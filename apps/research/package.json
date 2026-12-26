@@ -10,6 +10,7 @@
     "typegen": "wrangler types --include-runtime=false --strict-vars=false"
   },
   "dependencies": {
+    "@grasp-os/mail": "workspace:*",
     "@grasp-os/shared": "workspace:*",
     "@grasp-os/ui": "workspace:*",
     "@lingui/core": "catalog:",

@@ -323,12 +323,10 @@ export const adminSuggestedServerSchema = z.object({
   address: z.string(),
   suggestedAt: isoTime,
 });
-export type AdminSuggestedServer = z.output<typeof adminSuggestedServerSchema>;
 
 /** What core doesn't hold yet: null. */
 const notYetHeld = z.null();
 
-/** Everything Grasp's admin reads of one client. */
 /**
  * How Stephen fared in the chat apps over a window (core's
  * src/channels/signals.ts), every platform together: counts and answer
@@ -348,7 +346,7 @@ export const adminStephenSignalsSchema = z.object({
   busy: z.int().nonnegative(),
   /** Answers or lines the platform didn't take. */
   sendFailed: z.int().nonnegative(),
-  /** Of those, the ones the platform refused with 403: the app uninstalled. */
+  /** Of those, the ones the platform refused as the app was uninstalled. */
   uninstalled: z.int().nonnegative(),
   /**
    * Answer times, from the person's message to the answer posted, in
@@ -412,7 +410,6 @@ export const adminGraspAiModelSchema = z.object({
   /** Where its calls run, in plain words. */
   whereItRuns: z.string(),
 });
-export type AdminGraspAiModel = z.output<typeof adminGraspAiModelSchema>;
 
 /** Grasp's AI for the company, as staff set it and as it runs now. */
 export const adminGraspAiSchema = z.object({
@@ -464,6 +461,7 @@ export const adminGraspAiSchema = z.object({
 });
 export type AdminGraspAi = z.output<typeof adminGraspAiSchema>;
 
+/** Everything Grasp's admin reads of one client. */
 export const adminSnapshotSchema = z.object({
   /** Core's clock when it answered: what the admin counts days to. */
   now: isoTime,
@@ -565,8 +563,8 @@ export const adminSnapshotSchema = z.object({
    */
   integrations: adminIntegrationsSchema.nullable(),
   /**
-   * The apps the company asked Grasp to add, oldest first: what Grasp's
-   * admin lists as apps asked for.
+   * The latest apps the company asked Grasp to add, oldest of them first:
+   * what Grasp's admin lists as apps asked for.
    */
   asked: z.array(adminAppAskedSchema),
   /**
