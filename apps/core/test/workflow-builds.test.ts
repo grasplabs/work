@@ -1,6 +1,5 @@
 import { isRetryableCode } from "@grasp-os/shared/functions";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
-import type { Role } from "@grasp-os/shared/roles";
 import type { WorkflowResourceVersion } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
@@ -15,7 +14,7 @@ import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { versionContract, workflowSource } from "../src/workflow-versions.ts";
 import { lostAnswerDb, racingDb } from "./apps.ts";
 import { recordedQueries } from "./query-plans.ts";
-import { artifactKey } from "./sealed-apps.ts";
+import { artifactKey, person } from "./sealed-apps.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
@@ -25,20 +24,6 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // SDK alone, the same program always has the same identity, a build is
 // what its version names or nothing, and what the generator doesn't lower
 // is said, never approximated.
-
-/** A builder of the organization, as their session has them. */
-const builder = async (role: Role = "builder"): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
 
 const objectSchema = (fields: Record<string, unknown>) => ({
   kind: "object",
@@ -188,7 +173,7 @@ const expressionDefinition = (name: string) =>
 
 describe("JSON workflow builds", () => {
   it("seals SDK TypeScript that runs each step in the definition's order, and exports it", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const { workflow, version } = await published(
       by,
       definitionOf({ $expr: "params.greeting" }, [
@@ -241,7 +226,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("writes the definition's text into the code only as literals", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const hostile = [
       '"); globalThis.escaped = true; ("',
       `\`\${globalThis}\` */ // \\ ${lineSeparators} </script>`,
@@ -277,7 +262,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("gives definitions that lower to the same program one executable identity", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
     const publish = async (steps: unknown[]) =>
       await publishDefinition(
@@ -301,7 +286,7 @@ describe("JSON workflow builds", () => {
 
   it("loads the pinned executable and output together and rechecks both pins on resume", async () => {
     const { workflow, version } = await published(
-      await builder(),
+      await person("builder"),
       definitionOf("done")
     );
     const pin = {
@@ -330,7 +315,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("refuses a build whose sealed bytes changed in storage", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const { workflow } = await published(by, definitionOf("done"));
     const artifacts = await sealedArtifacts(workflow.id, 1);
     const generated = artifacts.find(({ path }) => path === generatedPath);
@@ -344,7 +329,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("answers the next load of a build whose first load was cancelled mid-read", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const { workflow } = await published(by, definitionOf("done"));
     // R2 that never answers a read: as the first load's request was
     // cancelled while it read, which workerd never settles.
@@ -391,7 +376,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("verifies a build anew after a load of it failed, keeping no failure", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const { workflow, version } = await published(by, definitionOf("done"));
     const artifacts = await sealedArtifacts(workflow.id, 1);
     const generated = artifacts.find(({ path }) => path === generatedPath);
@@ -420,7 +405,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("keeps a version whose publishing batch committed though its answer was lost, through a sweep", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
     const lost = await outcome(
       publishDefinition(
@@ -442,7 +427,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("keeps a version's build through the release retention sweep", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const { workflow } = await published(by, definitionOf("done"));
     const year = 365 * 86_400_000;
     // Well past every grace: an artifact nothing references would go.
@@ -460,7 +445,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("refuses an expression that reads a sensitive parameter, or all of them", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const problemsOf = async (status: string) => {
       const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
       const error = await refusal(
@@ -491,7 +476,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("refuses a publication whose build outlasts the build wait, or dies, as one to try again", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
     const hungTargets: string[] = [];
     const diedTargets: string[] = [];
@@ -538,7 +523,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("refuses a publication whose expression check outlasts the build wait, dies or crashes, as one to try again, and keeps none of it", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
     const hung = checkerThat(
       async () =>
@@ -594,7 +579,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("never caches a build the sandbox host stopped: one to try again, never a failed build", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
     const request = definitionOf(`stopped ${unique()}`);
     // A sandbox host whose supervisor stops every call at its CPU bound.
@@ -651,7 +636,7 @@ describe("JSON workflow builds", () => {
 
   it("gives back what a publication that lost its race referenced, but what the winner names", async () => {
     const since = Date.now();
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
     const raced: Env = {
       ...env,
@@ -675,7 +660,7 @@ describe("JSON workflow builds", () => {
 
   it("gives back only its own references when its upload fails as another publication of the version goes on", async () => {
     const since = Date.now();
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
     // Sealed artifacts fail to store for this publication alone.
     const failingFiles = new Proxy(env.FILES, {
@@ -727,7 +712,7 @@ describe("JSON workflow builds", () => {
   });
 
   it("gives nothing back until every upload of a build has settled, one failing first", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
     const uploads = { failed: false, running: 0, runningAtEnd: -1 };
     // The first sealed artifact fails at once; the others take a while.
@@ -772,7 +757,7 @@ describe("JSON workflow builds", () => {
 
   it("gives back what a publication referenced when storing its bytes fails, so only a saved version's stay referenced", async () => {
     const since = Date.now();
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
     const failingFiles = new Proxy(env.FILES, {
       get: (target, property) => {
