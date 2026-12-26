@@ -38,6 +38,7 @@ const sidebarNames: Partial<Record<Need["kind"], string>> = {
   split: "Review scope",
   few: "Few interviews",
   short: "Below threshold",
+  jobs: "Jobs failing",
 };
 const setupSection: OrgSection = "setup";
 

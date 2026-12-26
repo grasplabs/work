@@ -1,4 +1,4 @@
-import type { AdminConnection } from "../admin-snapshot.ts";
+import type { AdminConnection, AdminFailingJob } from "../admin-snapshot.ts";
 import type { ReviewTotals } from "../interview-review.ts";
 import type { InterviewFact, InterviewLine } from "./interview-turn.ts";
 import {
@@ -458,6 +458,8 @@ export interface RealHappened {
    * save what they said, as its core holds them. None where nothing pauses them.
    */
   paused?: boolean;
+  /** Its background jobs that don't do their work (`StaffSnapshot.failingJobs`). */
+  failingJobs?: AdminFailingJob[];
 }
 
 /**
@@ -1019,6 +1021,8 @@ export type Need =
   | { kind: "go"; percent: number; threshold: number }
   /** The interviews are over and too little is known: Grasp decides whether to open anyway. */
   | { kind: "short"; percent: number; threshold: number }
+  /** Background jobs of its platform keep failing, or don't run on time. */
+  | { kind: "jobs"; jobs: AdminFailingJob[] }
   /**
    * Invoices past their due date and not paid, as Stripe has them: how
    * many, what they come to together (in `currency`'s units, not cents),
