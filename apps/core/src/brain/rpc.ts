@@ -84,7 +84,7 @@ import {
   stepsOf,
 } from "./records.ts";
 import type { ForTeam, HeldRecords, OnboardingHeld } from "./records.ts";
-import { takesBrainSync } from "./sync.ts";
+import { takesBrainSync } from "./sync/taken.ts";
 import { saveTeamGroups, teamGroupsOf } from "./team-groups.ts";
 import { askMorePeople, workKnowledge } from "./work-rpc.ts";
 

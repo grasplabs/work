@@ -29,7 +29,7 @@ import {
   rememberAs,
   removeSource,
 } from "../src/brain/index.ts";
-import { runSync } from "../src/brain/sync.ts";
+import { runSync } from "../src/brain/sync/index.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
@@ -146,7 +146,7 @@ const worksIn = async (timeZone: string): Promise<void> => {
 
 /**
  * Keeps an item a personal sync of `connectionId` read for `personId`, with
- * the facts it read with it, as brain/sync.ts adds one: in their own store,
+ * the facts it read with it, as brain/sync/ adds one: in their own store,
  * in the connection's group. Its key.
  */
 const synced = async (

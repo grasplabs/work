@@ -4123,7 +4123,7 @@ export interface ConnectApi
   /**
    * Where each source of the Brain's stands, in one call
    * (`BrainSyncState`): of every connection, for the staff's view of the
-   * Brain (core's brain/sync.ts `syncForStaff`), or of `connections`
+   * Brain (core's brain/sync/staff-view.ts `syncForStaff`), or of `connections`
    * alone, for their owner's Home. Never a workflow's source, nor one of
    * a disconnected connection.
    */

@@ -81,7 +81,14 @@ export const brainModules = {
   // core's addSource, changes its readers with changeSourceReaders and
   // erases it with eraseSource and eraseOwnGroup, on the clock and the
   // disconnect drain, and hands nothing of the Brain on.
-  "apps/core/src/brain/sync.ts": "core",
+  "apps/core/src/brain/sync/adding.ts": "core",
+  "apps/core/src/brain/sync/applying.ts": "core",
+  "apps/core/src/brain/sync/disconnects.ts": "core",
+  "apps/core/src/brain/sync/dropped-places.ts": "core",
+  "apps/core/src/brain/sync/items.ts": "core",
+  "apps/core/src/brain/sync/keys.ts": "core",
+  "apps/core/src/brain/sync/leaving.ts": "core",
+  "apps/core/src/brain/sync/placement.ts": "core",
   // A person's Home brief: reads what their chosen connections' syncs
   // kept with core's ownSyncedReaderAs, whose probe holds what it
   // returns, and hands it on only to the model call made for them and the
