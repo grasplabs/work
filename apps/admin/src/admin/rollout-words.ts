@@ -15,7 +15,7 @@ import type {
 } from "@grasp-os/shared/deployer/rollout";
 
 import { formatTime } from "./format.ts";
-import { plural } from "./words.ts";
+import { capitalized, plural } from "./words.ts";
 
 const minuteMs = 60_000;
 
@@ -178,7 +178,7 @@ const leftOutWords = (rollout: RolloutProgress, now: Date): string => {
     return "";
   }
   const sentence = parts.join(", ");
-  return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`;
+  return `${capitalized(sentence)}.`;
 };
 
 /** What a rollout's line says first, when it's more than going: done, or halted. Empty while it runs. */

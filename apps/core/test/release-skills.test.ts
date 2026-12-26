@@ -1,4 +1,4 @@
-import { skillNeedsOf } from "@grasp-os/brain/skill-needs";
+import { homeSkillMetaOf, skillNeedsOf } from "@grasp-os/brain/skill-needs";
 import { skillBodyOf, skillCardOf } from "@grasp-os/brain/skills";
 import { isNeverTool } from "@grasp-os/runtime/connector";
 import { describe, expect, it } from "vite-plus/test";
@@ -28,6 +28,9 @@ const shippedNames: ReadonlySet<string> = new Set(
  * stands (code, prose, quotes), but a shipped skill's name.
  */
 const toolsNamedIn = (text: string, prefixes: readonly string[]): string[] => {
+  if (prefixes.length === 0) {
+    return [];
+  }
   // A prefix is letters, digits, hyphens and dots (connector-tools.ts): a
   // dot alone is more to a pattern than itself.
   const led = prefixes.map((prefix) => prefix.replaceAll(".", "[.]")).join("|");
@@ -77,31 +80,39 @@ describe("the skills this release ships", () => {
   it("name a connector's tools only where they require its connection, only tools it serves, and none Grasp never runs", () => {
     const named = releaseSkills.map(({ name, text }) => {
       const needs = skillNeedsOf(text);
+      const home = homeSkillMetaOf(text);
       const required = needs?.connections ?? [];
+      const declared = [
+        ...(needs?.tools ?? []),
+        ...(home?.readTools ?? []),
+        ...(home?.writeTools ?? []),
+      ];
       const toolsOf = Object.entries(servedTools).map(([provider, served]) => ({
         provider,
         served,
         tools: [
           ...new Set([
             ...toolsNamedIn(skillBodyOf(text), served.prefixes),
-            ...(needs?.tools ?? []).filter((tool) =>
-              served.prefixes.some((prefix) => tool.startsWith(prefix))
+            ...declared.filter((tool) =>
+              served.prefixes.length === 0
+                ? required.includes(provider) && served.tools.includes(tool)
+                : served.prefixes.some((prefix) => tool.startsWith(prefix))
             ),
           ]),
         ],
       }));
       const all = toolsOf.flatMap(({ tools }) => tools);
       // With the tools of every connection it requires known, each tool it
-      // requires is one of theirs, however it is spelled. An unknown one's
-      // tools can't be told from a misspelling, nor can a tool required with no
-      // connection, which may be any.
+      // requires or declares for Home is one of theirs, however it is
+      // spelled. An unknown one's tools can't be told from a misspelling,
+      // nor can a tool required with no connection, which may be any.
       const listed = new Set(
         required.flatMap((provider) => servedTools[provider]?.tools ?? [])
       );
       const misspelled =
         required.length > 0 &&
         required.every((provider) => Object.hasOwn(servedTools, provider))
-          ? (needs?.tools ?? []).filter((tool) => !listed.has(tool))
+          ? declared.filter((tool) => !listed.has(tool))
           : [];
       return {
         name,
@@ -118,7 +129,7 @@ describe("the skills this release ships", () => {
         ),
         misspelled,
         // What it requires counts too, of whatever server.
-        never: [...new Set([...all, ...(needs?.tools ?? [])])].filter((tool) =>
+        never: [...new Set([...all, ...declared])].filter((tool) =>
           isNeverTool(tool)
         ),
       };

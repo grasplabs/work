@@ -1,3 +1,4 @@
+import { Toaster } from "@grasp-os/ui/components/toast";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
@@ -10,7 +11,8 @@ import { PreviewFrame } from "../pages/page-frame.tsx";
 // new tab over the workspace's preview links here, at the route it had
 // open. As the App full page (apps.$app.full.tsx): its routes sit in the
 // address, all under this one (apps.$app.draft.$.tsx draws nothing of
-// its own, so moving between them keeps the frame), keyed by App, taking
+// its own, so moving between them keeps the frame), keyed by App, with a
+// Toaster of its own for what the page says of a save, taking
 // each write of the draft as the workspace's does. Core opens a preview
 // to the App's builders alone, and anyone may type this address: only once
 // core gave the person the draft does the page speak to them as its
@@ -42,6 +44,7 @@ const DraftPage = () => {
         ownPath={address.own}
         told={told}
       />
+      <Toaster />
     </main>
   );
 };

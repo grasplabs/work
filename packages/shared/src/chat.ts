@@ -12,6 +12,7 @@ import type {
 import type { DependencyRequest } from "./dependencies.ts";
 import { heldEditsSchema } from "./held-edits.ts";
 import type { HeldStart } from "./held-starts.ts";
+import { sha256Schema } from "./ids.ts";
 import { lazy } from "./lazy.ts";
 import type {
   ChatQuestionCredential,
@@ -2223,7 +2224,7 @@ export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
     id: z.uuid(),
     decision: z.literal("approve"),
     /** The input they were shown, as connect hashed it. */
-    inputHash: z.string().regex(/^[0-9a-f]{64}$/u),
+    inputHash: sha256Schema,
     /** The fields they changed on its card, which run in its place. */
     edits: heldEditsSchema.optional(),
   }),

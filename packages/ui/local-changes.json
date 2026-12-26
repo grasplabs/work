@@ -410,6 +410,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/tabs.tsx",
+    "reason": "A row fades at a side only when a tab stands beyond it, not for the row's own padding, so the last tab scrolled into view shows its ×.",
+    "since": "2026-12-24"
+  },
+  {
     "path": "src/components/theme-toggle.tsx",
     "reason": "Update the stale comment above iconXs that still referred to Button's squircle corner.",
     "since": "2026-12-13"
@@ -433,6 +438,11 @@
     "path": "src/components/trace.tsx",
     "reason": "The line joining a step's mark to the next is one hairline in the border's ink, the same under every step, rather than a column of square dots that turns to muted ink once the step is done: under an answer the steps read as quiet reasoning, and the line is there to be felt more than seen.",
     "since": "2026-12-12"
+  },
+  {
+    "path": "src/components/tree-view.tsx",
+    "reason": "The filter opens a branch whose own words match when something in it matches too, so no match stays hidden in a folded branch.",
+    "since": "2026-12-24"
   },
   {
     "path": "src/lib/i18n.tsx",

@@ -3,9 +3,10 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
 
+import { erasureBegan } from "./auth/membership-sql.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
-import { erasedSql, makeHomeBrief, pruneBriefStates } from "./home-brief.ts";
+import { makeHomeBrief, pruneBriefStates } from "./home-brief.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeChoices } from "./home-choices.ts";
 import type { HomeCaller } from "./home-spend.ts";
@@ -32,7 +33,7 @@ export const unlessErased = async (
 ): Promise<void> => {
   let erased: boolean | undefined;
   try {
-    erased = await holds(env, erasedSql(userId));
+    erased = await holds(env, erasureBegan(userId));
   } finally {
     if (erased === true) {
       await ownOf(env, userId).forgetHome(userId, ["preferences", "brief"]);

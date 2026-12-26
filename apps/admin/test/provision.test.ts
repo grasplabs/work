@@ -200,11 +200,7 @@ describe("adding a client", () => {
   });
 
   it("records it being provisioned with no account of its own, audited, as staff add it", async () => {
-    const companyId = crypto.randomUUID();
-    const input = {
-      ...inputOf(),
-      attioCompanyId: companyId.toUpperCase(),
-    };
+    const input = inputOf();
 
     // Nowhere to place it: only what adding it records.
     const result = await withoutStage(
@@ -215,11 +211,6 @@ describe("adding a client", () => {
     );
 
     const row = await clientRow(input.clientId);
-    const link = await adminDb
-      .select({ attio: orgLinks.attioCompanyId })
-      .from(orgLinks)
-      .where(eq(orgLinks.clientId, input.clientId))
-      .get();
     const recordedSignIn: unknown = JSON.parse(row?.signIn ?? "null");
     expect({
       result,
@@ -227,7 +218,6 @@ describe("adding a client", () => {
         name: row?.name,
         status: row?.status,
         channel: row?.channel,
-        attio: link?.attio,
         createdBy: row?.createdBy,
         signIn: recordedSignIn,
       },
@@ -238,11 +228,10 @@ describe("adding a client", () => {
         name: "Acme",
         status: "provisioning",
         channel: "stable",
-        attio: companyId,
         createdBy: staff.email,
         signIn,
       },
-      audited: ["client.create", "client.attio_company"],
+      audited: ["client.create"],
     });
   });
 
@@ -266,10 +255,25 @@ describe("adding a client", () => {
         .select()
         .from(orgLinks)
         .where(eq(orgLinks.clientId, input.clientId)),
+      audited: await actions(input.clientId),
     }).toStrictEqual({
       result: { clientId: input.clientId, refused: null },
       links: [],
+      audited: ["client.create", "client.links_cleared"],
     });
+  });
+
+  it("records no links cleared for an id whose links staff took away before", async () => {
+    const input = inputOf();
+    await adminDb.insert(orgLinks).values({ clientId: input.clientId });
+
+    await withoutStage(
+      async () => await callServerFn(startClient, input, { email: staff.email })
+    );
+
+    await expect(actions(input.clientId)).resolves.toStrictEqual([
+      "client.create",
+    ]);
   });
 
   it("says it's added and being set up, and what to check, when the links left for its id can't be cleared", async () => {
@@ -452,20 +456,12 @@ describe("adding a client", () => {
       ),
       reserved,
       admins,
-      attio: await codeOf(
-        callServerFn(
-          startClient,
-          { ...input, attioCompanyId: "Noordkade Finance" },
-          { email: staff.email }
-        )
-      ),
       row: await clientRow(input.clientId),
       audited: await actions(input.clientId),
     }).toStrictEqual({
       domain: "domain_not_set",
       reserved: { refused: "invalid_command" },
       admins: { refused: "invalid_command" },
-      attio: "thrown",
       row: undefined,
       audited: [],
     });

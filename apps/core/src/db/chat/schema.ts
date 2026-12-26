@@ -28,6 +28,8 @@ import {
 import { codeRunStatuses } from "../../code-run-statuses.ts";
 import type { OutsideTextNote } from "../../outside-text.ts";
 
+export { auditOutbox } from "../object-outbox.ts";
+
 /** What an approved plan's build asks the chat's agent, as its person approved it. */
 export interface PlanQuestion {
   text: string;
@@ -79,18 +81,6 @@ export const files = sqliteTable(
   },
   (table) => [index("files_created").on(table.createdAt, table.id)]
 );
-
-/**
- * Audit events of changes to the chat made here (a file attached or
- * removed), each stored in the same transaction as its change, until the
- * object has delivered it to the audit log (`drainObjectOutbox` in
- * audit-outbox.ts): the same shape as every object's outbox.
- */
-export const auditOutbox = sqliteTable("audit_outbox", {
-  id: text().primaryKey(),
-  event: text().notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-});
 
 /**
  * Writes to an App that the chat's agent asked for after the chat used

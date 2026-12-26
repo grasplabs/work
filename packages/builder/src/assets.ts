@@ -110,7 +110,8 @@ export const fileTypeError = (
     : undefined;
 };
 
-const sha256Of = (bytes: Uint8Array | string): string =>
+/** The SHA-256 of `bytes` or text, as lowercase hex. */
+export const sha256Of = (bytes: Uint8Array | string): string =>
   createHash("sha256").update(bytes).digest("hex");
 
 /**

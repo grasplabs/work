@@ -4,12 +4,9 @@ import { useLingui } from "@lingui/react/macro";
 import { useEffect, useSyncExternalStore } from "react";
 
 import {
-  applyAccent,
-  applyTheme,
+  applyChoicesOf,
   chooseTheme,
   onResolvedThemeChange,
-  readAccent,
-  readTheme,
   resolvedTheme,
 } from "./theme.ts";
 
@@ -30,10 +27,8 @@ export const LightDarkButton = ({
   const shown = useSyncExternalStore(onResolvedThemeChange, () =>
     resolvedTheme(owner)
   );
-  // What theme.js painted first was whoever was here last; this is theirs.
   useEffect(() => {
-    applyTheme(readTheme(owner));
-    applyAccent(readAccent(owner));
+    applyChoicesOf(owner);
   }, [owner]);
   const dark = shown === "dark";
   const label = dark ? t`Switch to light` : t`Switch to dark`;

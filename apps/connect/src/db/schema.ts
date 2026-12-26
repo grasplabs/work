@@ -574,17 +574,17 @@ export const idempotentCalls = sqliteTable(
     /**
      * When the call now under way, or last under way, claimed the key: the
      * first claim, or a recovery's retake. A claim older than the claim
-     * timeout no longer runs, so its call may be recovered. A row from
-     * before this column counts as claimed long ago, which it was.
+     * timeout no longer runs, so its call may be recovered.
      */
     claimedAt: timestamp("claimed_at")
       .notNull()
       .default(sql`0`),
     /**
-     * The native connector build (`name@version+<code hash>`) that first
-     * claimed the key; null for a remote server's call. A call is recovered
-     * only by the build that made it: another may tag, find or repeat
-     * differently, whether or not its version was bumped.
+     * The native connector build (its name and code's hash, or a client
+     * connector's version) that first claimed the key; null for a remote
+     * server's call. A call is recovered only by the build that made it:
+     * another may tag, find or repeat differently, whether or not its
+     * version was bumped.
      */
     connectorVersion: text("connector_version"),
     /**
@@ -611,9 +611,7 @@ export const idempotentCalls = sqliteTable(
      * outcome goes on after this one, with `created_at` (its cursor). Never
      * a row number, which would tell how many calls anyone made in between,
      * and which the database may renumber. Empty only on a declined row,
-     * which no list shows. Not backfilled: nothing with this table is
-     * released (a hard cut), so no deployment holds rows from before it
-     * that a list would show.
+     * which no list shows.
      */
     listId: text("list_id").notNull().default(""),
   },
@@ -628,7 +626,6 @@ export const idempotentCalls = sqliteTable(
         table.idempotencyKey,
       ],
     }),
-    index("idempotent_calls_created_idx").on(table.createdAt),
     // How a held action ended, found by the key connect made for it.
     index("idempotent_calls_key_idx").on(table.idempotencyKey),
     // A person's calls of unknown outcome, listed and waited on.
@@ -642,8 +639,16 @@ export const idempotentCalls = sqliteTable(
       table.createdAt,
       table.listId
     ),
-    // The inputs past retention, swept on every claim: only the rows that
-    // still keep one, never every old row.
+    // Everyone's calls that may be of unknown outcome, in an admin's list's
+    // order.
+    index("idempotent_calls_unsettled_idx")
+      .on(table.createdAt, table.listId)
+      .where(sql`${table.state} IN ('unknown', 'running')`),
+    // The answers and inputs past retention, swept on every claim: only
+    // the rows that still keep one, never every old row.
+    index("idempotent_calls_kept_output_idx")
+      .on(table.state, table.createdAt)
+      .where(sql`${table.output} IS NOT NULL`),
     index("idempotent_calls_kept_input_idx")
       .on(table.createdAt)
       .where(sql`${table.input} IS NOT NULL`),
@@ -893,9 +898,10 @@ export const brainListedPlaces = sqliteTable(
  * still valid because it was asked to connect again (`needs_reauth`). The
  * row holds its own sealed copy of the tokens to revoke with (sealed for
  * the connection, as `connection_tokens` are), so the connection's tokens
- * go as ever and nothing calls with these: only the cron trigger opens
- * them, to revoke (`retryRevocations`, src/revocations.ts). A connection
- * can owe more than one: the grant asked again for, then the one that
+ * go as ever and nothing calls with these: they are opened to revoke with,
+ * by the clock or an erasure (src/revocations.ts), to see whether a
+ * connection holds the same token again, and to be sealed under a new key.
+ * A connection can owe more than one: the grant asked again for, then the one that
  * replaced it. `attempts` counts the failed tries, each waiting longer,
  * until `retry_at`.
  */
@@ -1144,8 +1150,8 @@ export const erasedPeople = sqliteTable("erased_people", {
 });
 
 /**
- * Organization and personal AI provider keys (ai-providers.ts), sealed with
- * the vault, bound to their ID, scope, owner, revision, provider, base URL
+ * Organization and personal AI provider keys (ai-provider-keys.ts), sealed
+ * with the vault, bound to their ID, scope, owner, revision, provider, base URL
  * and output token limit: a key moved to another row, owner, revision or
  * destination doesn't open. At most one key per first-party provider per
  * scope and owner; multiple OpenAI-compatible endpoints are allowed, each
@@ -1203,7 +1209,7 @@ export const chatSecrets = sqliteTable(
     sealed: text("sealed").notNull(),
     mask: text("mask").notNull(),
     status: text("status", {
-      enum: ["sealed", "redeemed", "expired"],
+      enum: ["sealed", "redeemed"],
     }).notNull(),
     expiresAt: timestamp("expires_at").notNull(),
     createdAt: timestamp("created_at").notNull(),

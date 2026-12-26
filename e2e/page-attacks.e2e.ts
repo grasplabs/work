@@ -949,6 +949,8 @@ test("a page makes no document of its own and reaches no network, WebRTC or a na
     contextualFragment: "refused: TypeError",
     setHTMLUnsafe: "refused: TypeError",
     linkMarkup: "refused: TypeError",
+    // Those a browser has besides these, however new, aren't there to call.
+    otherMarkupMethods: "all refused",
     // The rest the frame's bootstrap refuses, by what was made.
     prefix: "refused: NotSupportedError",
     convertedTwice: "made: no realm",
@@ -971,6 +973,7 @@ test("a page makes no document of its own and reaches no network, WebRTC or a na
     prefetch: "refused: NotSupportedError",
     linkAttribute: "refused: NotSupportedError",
     linkAttributeNode: "refused: NotSupportedError",
+    anchorAttributeNode: "#part",
     linkArrayPrototype: "no address",
     documentLink: "none",
     // A message from any source but the page or the frame itself is

@@ -61,13 +61,14 @@ const Waiting = ({
   );
   const ready = drafts.filter(isReady).map(({ draftId }) => draftId);
   const [draft] = ready;
+  const count = ready.length;
   return draft === undefined ? null : (
     <Link
       search={{ item, draft }}
       to="/teammates"
       {...stylex.props(styles.line, focusRing)}
     >
-      {plural(ready.length, {
+      {plural(count, {
         one: "# reply is ready for you to check",
         other: "# replies are ready for you to check",
       })}

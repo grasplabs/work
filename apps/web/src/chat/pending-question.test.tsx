@@ -10,6 +10,8 @@ import {
 } from "vite-plus/test";
 
 import { forgetTyped } from "../core-connection.ts";
+import { keepStill } from "../souls/kept-stills.ts";
+import { withRoomFor } from "../test-storage.ts";
 import { forgetChat } from "./active-chat.ts";
 import { startOf, startRefused } from "./chat-starts.ts";
 import {
@@ -188,6 +190,20 @@ describe("a question core didn't take", () => {
     expect(questionsIn("chat-ada")).toStrictEqual([
       { ...question, owner: "", state: refusal },
     ]);
+  });
+
+  it("takes the room of the pictures of Souls where storage is full, and comes back after a reload", () => {
+    keepStill("ada-open-28", "data:image/png;base64,AA", true);
+    const full = vi
+      .spyOn(globalThis, "localStorage", "get")
+      .mockReturnValue(withRoomFor(1, localStorage));
+    askQuestion(pending);
+    settleQuestion(pending, refusal);
+    full.mockRestore();
+
+    reloaded("ada");
+
+    expect(questionsIn("chat-1")).toMatchObject([{ text: "Yes" }]);
   });
 
   it("that carried files comes back as its words alone, to be taken back but not sent again without them", () => {
