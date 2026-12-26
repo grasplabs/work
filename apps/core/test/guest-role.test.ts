@@ -15,11 +15,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { recallAs } from "../src/brain/index.ts";
 import { newTeam } from "./admin-teams.ts";
+import { signedInGuest } from "./guests.ts";
 import { mockIdp } from "./idp.ts";
 import { interviewOf, openedFor } from "./interview-link.ts";
-import { clientOrigin } from "./sign-in-config.ts";
+import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
 import {
   callAuth,
+  entraPerson,
   openRpc,
   outcome,
   routed,
@@ -31,7 +33,6 @@ import {
 
 // A guest (GRA-2235): someone outside the company, holding a membership
 // of the deployment's organization in Better Auth with the role `guest`.
-// Nothing makes one yet, so these tests turn a member into one by hand.
 // From the threat model, the ways a guest could reach the company, tried
 // here:
 //
@@ -47,23 +48,14 @@ import {
 
 const idp = mockIdp();
 
-/** Makes the member `userId` a guest, as nothing in the product does yet. */
+/**
+ * Makes `userId` a guest by hand, for someone who has a user already:
+ * their address can't be invited (guest-members.ts).
+ */
 const makeGuest = async (userId: string): Promise<void> => {
-  // Nameless, as guest-members.ts makes a guest.
-  await env.DB.batch([
-    env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?").bind(
-      guestRole,
-      userId
-    ),
-    env.DB.prepare("UPDATE users SET name = '' WHERE id = ?").bind(userId),
-  ]);
-};
-
-/** Someone signed in as a member, made a guest since. */
-const signedInGuest = async () => {
-  const guest = await signedInWithRole(idp, "user");
-  await makeGuest(guest.userId);
-  return guest;
+  await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
+    .bind(guestRole, userId)
+    .run();
 };
 
 /** `userId`'s membership role now; null for none. */
@@ -163,7 +155,7 @@ describe("a guest", { timeout: 60_000 }, () => {
   it("is answered as nobody signed in by every route but those open to guests, and refused by Better Auth's organization routes", async () => {
     const member = await signedInWithRole(idp, "user");
     const admin = await signedInWithRole(idp, "admin");
-    const guest = await signedInGuest();
+    const guest = await signedInGuest(idp);
 
     const [nobody, asGuest, asMember] = [
       await routeAnswers(),
@@ -195,7 +187,7 @@ describe("a guest", { timeout: 60_000 }, () => {
   });
 
   it("is refused a member's area from its first call, made before the area loaded, as after, and answered from the first call where it is open to them", async () => {
-    const guest = await signedInGuest();
+    const guest = await signedInGuest(idp);
     const { core } = await openRpc(guest.session);
     using api = core.authenticate();
 
@@ -213,7 +205,7 @@ describe("a guest", { timeout: 60_000 }, () => {
   it("is offered to share an App with only as a guest, and never put in a team", async () => {
     const owner = await signedInApi(idp, "admin");
     const colleague = await signedInWithRole(idp, "user");
-    const guest = await signedInGuest();
+    const guest = await signedInGuest(idp);
     const { id: app } = await owner.api.apps.create({ name: "Shared" });
 
     const offered = await owner.api.apps.members.candidates(app);
@@ -239,7 +231,7 @@ describe("a guest", { timeout: 60_000 }, () => {
       inTeams,
     }).toStrictEqual({
       colleague: { id: colleague.userId, name: colleague.person.name },
-      guest: { id: guest.userId, name: guest.person.email, guest: true },
+      guest: { id: guest.userId, name: guest.address, guest: true },
       added: 403,
       inTeams: 0,
     });
@@ -247,7 +239,7 @@ describe("a guest", { timeout: 60_000 }, () => {
 
   it("is named to no member by Better Auth's own lists of the organization", async () => {
     const member = await signedInWithRole(idp, "user");
-    const guest = await signedInGuest();
+    const guest = await signedInGuest(idp);
 
     const lists = await Promise.all(
       ["/organization/list-members", "/organization/get-full-organization"].map(
@@ -260,16 +252,14 @@ describe("a guest", { timeout: 60_000 }, () => {
 
     expect(
       lists.filter(
-        (text) =>
-          text.includes(guest.userId) ||
-          text.includes(String(guest.person.email))
+        (text) => text.includes(guest.userId) || text.includes(guest.address)
       )
     ).toStrictEqual([]);
   });
 
   it("reads nothing of the Brain", async () => {
     const member = await signedInApi(idp, "user");
-    const guest = await signedInGuest();
+    const guest = await signedInGuest(idp);
     const { core } = await openRpc(guest.session);
     const guestApi = core.authenticate();
 
@@ -313,7 +303,7 @@ describe("a guest", { timeout: 60_000 }, () => {
   it("stays a guest through the members settings' role change, and is made no member by it", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInWithRole(idp, "user");
-    const guest = await signedInGuest();
+    const guest = await signedInGuest(idp);
 
     const [raised, lowered] = [
       await outcome(admin.api.members.setRole(guest.userId, "admin")),
@@ -340,20 +330,41 @@ describe("a guest", { timeout: 60_000 }, () => {
     });
   });
 
-  it("stays a guest through a sign-in with the company's IdP, which gives them no session", async () => {
-    const guest = await signedInGuest();
+  it("stays a guest through a sign-in at the company's IdP with the address they were invited by, which gives them no session", async () => {
+    const guest = await signedInGuest(idp);
 
-    const again = await signIn(idp, "microsoft", guest.person);
+    const atIdp = await signIn(
+      idp,
+      "microsoft",
+      entraPerson(acmeTenant, undefined, { email: guest.address })
+    );
+
+    expect({
+      location: atIdp.location,
+      session: atIdp.session,
+      role: await roleOf(guest.userId),
+    }).toStrictEqual({
+      location: "/?error=account+not+linked",
+      session: undefined,
+      role: guestRole,
+    });
+  });
+
+  it("stays a guest through a sign-in at the company's IdP even with an account there, which gives them no session", async () => {
+    const member = await signedInWithRole(idp, "user");
+    await makeGuest(member.userId);
+
+    const again = await signIn(idp, "microsoft", member.person);
 
     expect({
       session: again.session,
-      role: await roleOf(guest.userId),
+      role: await roleOf(member.userId),
     }).toStrictEqual({ session: undefined, role: guestRole });
   });
 
   it("is removed as any member is", async () => {
     const admin = await signedInApi(idp, "admin");
-    const guest = await signedInGuest();
+    const guest = await signedInGuest(idp);
 
     await admin.api.members.remove(guest.userId);
 

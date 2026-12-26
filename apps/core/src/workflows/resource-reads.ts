@@ -497,20 +497,6 @@ export const isEvidenceRefusal = (error: unknown): boolean => {
 };
 
 /**
- * The same check for a run that ended, before what it returned or why it
- * failed is shown to anyone (resource-runs.ts `resultOf`, and a test
- * run's: candidate-runs.ts `candidateRunFor`): its record
- * holds what it recalled, so once the company may no longer read that,
- * the record is withheld as `brain.revoked`, its status and times shown.
- */
-export const requireEndedRunEvidenceReadable = async (
-  env: Env,
-  run: Pick<CallingRun, "runId" | "workflowId" | "principal">
-): Promise<void> => {
-  await requireOwnEvidenceReadable(env, run);
-};
-
-/**
  * Of `runs`, each with the state it froze as it started (`stateHash`,
  * null: none), those without the runs that set its keys recorded
  * (`runStateWriters`), for a reader of what it returned or why it failed:
@@ -566,16 +552,16 @@ const writersUnrecorded = async (
 
 /**
  * Whether run `run` may still read what it read
- * (`requireEndedRunEvidenceReadable`): false once refused as
- * `brain.revoked`, for a reader that leaves what it holds out (its files,
- * listed or downloaded). Any other failure throws.
+ * (`requireOwnEvidenceReadable`): false once refused as `brain.revoked`,
+ * for a reader that leaves what it holds out (its files, listed or
+ * downloaded). Any other failure throws.
  */
 export const runEvidenceHolds = async (
   env: Env,
   run: Pick<CallingRun, "runId" | "workflowId" | "principal">
 ): Promise<boolean> => {
   try {
-    await requireEndedRunEvidenceReadable(env, run);
+    await requireOwnEvidenceReadable(env, run);
     return true;
   } catch (error) {
     if (workflowResourceErrors.codeOf(error) !== "brain.revoked") {
@@ -586,89 +572,91 @@ export const runEvidenceHolds = async (
 };
 
 /**
- * Whether what ended run `run`, which froze as it started the state
- * `stateHash` names, returned or why it failed is withheld as
- * `brain.revoked`: the runs that set that state weren't recorded
- * (`writersUnrecorded`), or it may no longer read what it read
- * (`runEvidenceHolds`), its writers' evidence included. For the readers of
- * a run's and a test run's result (resource-runs.ts `resultOf`,
- * candidate-runs.ts `candidateRunFor`). Any other failure throws.
+ * Whether the evidence of each of `runs` is refused (`brain.revoked`: the
+ * run may no longer read what it read), by run ID, or why its check
+ * failed. Checked together (`evidenceChecked`); a run whose check failed
+ * there is checked again alone, so another run's failure in the same check
+ * (one bad row of the same person or chat) never counts against it, and
+ * its own failure is its alone. A check that fails whole, the evidence not
+ * read at all, throws. Without `grants`, what they read alone, not the
+ * grants it came through (`copiesEvidence`). Given `read`, every check, a
+ * run's check alone included, holds to what it read (`EvidenceRead`).
  */
-export const endedRunResultWithheld = async (
+const evidenceRefused = async (
   env: Env,
-  run: Pick<CallingRun, "runId" | "workflowId" | "principal">,
-  stateHash: string | null
-): Promise<boolean> => {
-  const { unrecorded, failed } = await writersUnrecorded(env, [
-    { runId: run.runId, stateHash },
-  ]);
-  if (failed.has(run.runId)) {
-    throw failed.get(run.runId);
-  }
-  return unrecorded.has(run.runId) || !(await runEvidenceHolds(env, run));
+  runs: readonly EvidenceRun[],
+  options: { grants?: boolean; read?: EvidenceRead } = {}
+): Promise<Map<string, PromiseSettledResult<boolean>>> => {
+  const { grants = true, read } = options;
+  const { refused, failed } = await evidenceChecked(env, runs, grants, read);
+  const each = await Promise.all(
+    runs.map(async (run): Promise<[string, PromiseSettledResult<boolean>]> => {
+      const { runId } = run;
+      if (refused.has(runId) || !failed.has(runId)) {
+        return [runId, { status: "fulfilled", value: refused.has(runId) }];
+      }
+      let reason = failed.get(runId);
+      if (runs.length > 1) {
+        try {
+          const alone = await evidenceRefused(env, [run], options);
+          const state = alone.get(runId);
+          if (state !== undefined) {
+            return [runId, state];
+          }
+        } catch (error) {
+          reason = error;
+        }
+      }
+      return [runId, { status: "rejected", reason }];
+    })
+  );
+  return new Map(each);
 };
 
 /**
- * `endedRunResultWithheld` for each of `runs` at once, by run ID: whether
- * what it returned or why it failed is withheld, or why its check failed,
- * which a later check may settle. Their evidence is checked together; a
- * run whose check failed there is checked again alone, so another run's
- * failure in the same check (one bad row of the same person or chat)
- * never counts against it, and its own failure is its alone. A check
- * that fails whole, the evidence not read at all, throws.
+ * Whether what each of ended `runs`, which froze as it started the state
+ * `stateHash` names, returned or why it failed is withheld as
+ * `brain.revoked`, by run ID, or why its check failed, which a later check
+ * may settle: the runs that set that state weren't recorded
+ * (`writersUnrecorded`), or it may no longer read what it read
+ * (`evidenceRefused`), its writers' evidence included. Its record holds
+ * what it recalled, so once the company may no longer read that, it is
+ * withheld, its status and times shown. For the readers of a run's and a
+ * test run's result (resource-runs.ts `resultOf`, candidate-runs.ts
+ * `candidateRunFor`).
  */
 export const endedRunsResultWithheld = async (
   env: Env,
   runs: readonly (EvidenceRun & { stateHash: string | null })[]
 ): Promise<Map<string, PromiseSettledResult<boolean>>> => {
   const { unrecorded, failed } = await writersUnrecorded(env, runs);
-  /** Whether each of `some` is withheld, each failed one checked again alone if `again`. */
-  const withheld = async (
-    some: readonly EvidenceRun[],
-    again: boolean
-  ): Promise<[string, PromiseSettledResult<boolean>][]> => {
-    const checked = await evidenceChecked(env, some, true);
-    const each = await Promise.all(
-      some.map(
-        async (run): Promise<[string, PromiseSettledResult<boolean>][]> => {
-          if (checked.refused.has(run.runId)) {
-            return [[run.runId, { status: "fulfilled", value: true }]];
-          }
-          if (!checked.failed.has(run.runId)) {
-            return [[run.runId, { status: "fulfilled", value: false }]];
-          }
-          if (!again) {
-            return [
-              [
-                run.runId,
-                { status: "rejected", reason: checked.failed.get(run.runId) },
-              ],
-            ];
-          }
-          try {
-            return await withheld([run], false);
-          } catch (error) {
-            return [[run.runId, { status: "rejected", reason: error }]];
-          }
-        }
-      )
-    );
-    return each.flat();
-  };
   const rest = runs.filter(
     ({ runId }) => !unrecorded.has(runId) && !failed.has(runId)
   );
-  const states = new Map(
-    rest.length === 0 ? [] : await withheld(rest, rest.length > 1)
-  );
-  for (const { runId } of runs) {
-    if (unrecorded.has(runId)) {
-      states.set(runId, { status: "fulfilled", value: true });
-    } else if (failed.has(runId)) {
-      states.set(runId, { status: "rejected", reason: failed.get(runId) });
-    }
+  const states =
+    rest.length === 0
+      ? new Map<string, PromiseSettledResult<boolean>>()
+      : await evidenceRefused(env, rest);
+  for (const runId of unrecorded) {
+    states.set(runId, { status: "fulfilled", value: true });
+  }
+  for (const [runId, reason] of failed) {
+    states.set(runId, { status: "rejected", reason });
   }
   return states;
+};
+
+/** `endedRunsResultWithheld` for one run. A check that failed throws. */
+export const endedRunResultWithheld = async (
+  env: Env,
+  run: EvidenceRun & { stateHash: string | null }
+): Promise<boolean> => {
+  const states = await endedRunsResultWithheld(env, [run]);
+  const state = states.get(run.runId);
+  if (state?.status === "rejected") {
+    throw state.reason;
+  }
+  return state?.value !== false;
 };
 
 /**
@@ -690,50 +678,32 @@ const unchecked = (runId: string, error: unknown): EvidenceState => {
 };
 
 /**
- * How the evidence of each of `runs` stands (`EvidenceState`), by run ID,
- * checked together (`evidenceChecked`), for a reader that shows what each
- * holds only while it holds (what a run's decisions ask: decisions.ts). A
- * run whose check failed otherwise is checked again alone, so another
- * run's failure in the same check never counts against it; one whose own
- * check fails is unchecked, logged, and so is every run when the evidence
- * can't be read at all. Without `grants`, what they read alone, not the
- * grants it came through (`copiesEvidence`). Given `read`, every check,
- * a run's check alone included, holds to what it read (`EvidenceRead`).
+ * How the evidence of each of `runs` stands (`EvidenceState`), by run ID
+ * (`evidenceRefused`), for a reader that shows what each holds only while
+ * it holds (what a run's decisions ask: decisions.ts). One whose own check
+ * fails is unchecked, logged, and so is every run when the evidence can't
+ * be read at all.
  */
 const checkedRunsEvidence = async (
   env: Env,
   runs: readonly EvidenceRun[],
-  { grants = true, read }: { grants?: boolean; read?: EvidenceRead } = {}
+  options?: { grants?: boolean; read?: EvidenceRead }
 ): Promise<Map<string, EvidenceState>> => {
   const unique = [...new Map(runs.map((run) => [run.runId, run])).values()];
-  /** How `some` stand, each failed one checked again alone if `again`. */
-  const states = async (
-    some: readonly EvidenceRun[],
-    again: boolean
-  ): Promise<[string, EvidenceState][]> => {
-    let checked: Checked;
-    try {
-      checked = await evidenceChecked(env, some, grants, read);
-    } catch (error) {
-      return some.map(({ runId }) => [runId, unchecked(runId, error)]);
-    }
-    const each = await Promise.all(
-      some.map(async (run): Promise<[string, EvidenceState][]> => {
-        const failure = checked.failed.get(run.runId);
-        if (checked.refused.has(run.runId)) {
-          return [[run.runId, "refused"]];
-        }
-        if (failure === undefined) {
-          return [[run.runId, "holds"]];
-        }
-        return again
-          ? await states([run], false)
-          : [[run.runId, unchecked(run.runId, failure)]];
-      })
-    );
-    return each.flat();
-  };
-  return new Map(await states(unique, unique.length > 1));
+  let states: Map<string, PromiseSettledResult<boolean>>;
+  try {
+    states = await evidenceRefused(env, unique, options);
+  } catch (error) {
+    return new Map(unique.map(({ runId }) => [runId, unchecked(runId, error)]));
+  }
+  return new Map(
+    [...states].map(([runId, state]) => {
+      if (state.status === "rejected") {
+        return [runId, unchecked(runId, state.reason)];
+      }
+      return [runId, state.value ? "refused" : "holds"];
+    })
+  );
 };
 
 /** Check the reader once before listing a workflow's files. Only the
@@ -927,7 +897,7 @@ export const callRunsEvidence = async (
 };
 
 /**
- * `requireEndedRunEvidenceReadable` for the run that made a call
+ * `requireOwnEvidenceReadable` for the run that made a call
  * (`callRunOf`), before what it sent may go out again (an unknown outcome
  * said not to have happened): a run with no row is refused.
  */

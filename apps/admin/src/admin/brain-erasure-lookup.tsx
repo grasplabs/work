@@ -49,8 +49,6 @@ const answerWords: Readonly<
 > = {
   erasing:
     "In progress. The erasure is recorded and still being written to the ledger or deleted.",
-  skipped:
-    "Not completed and will not retry. Erasure of this person from the Brain was recorded as skipped. Escalate to engineering.",
   unavailable:
     "The Brain cannot read its erasure ledger right now or is replaying it after a restore. Try again shortly.",
   not_answered: "The organization's workspace did not respond. Try again.",
@@ -58,7 +56,6 @@ const answerWords: Readonly<
 
 /** The answers that say something is wrong: not a yes, a no, or not finished yet. */
 const wrongStates = new Set<BrainErasureResult["state"]>([
-  "skipped",
   "unavailable",
   "not_answered",
 ]);

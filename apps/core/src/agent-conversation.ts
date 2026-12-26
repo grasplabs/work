@@ -13,7 +13,7 @@ import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
 import type {
   ChatChannel,
   ChatHeldStep,
-  ChatMake,
+  KeptChatMake,
   ChatProvenance,
   ChatStop,
   ChatToolEvent,
@@ -314,7 +314,9 @@ const turnRecordPrefix = "turnRecord:";
 /**
  * How often a turn record is tried before it is given up, once each time
  * the outbox drains: from the alarm alone, backing off as the outbox does
- * (`auditRetryMs`, doubling to `auditRetryMostMs`), about two hours.
+ * (`auditRetryMs`, doubling to `auditRetryMostMs`), about two hours. Each
+ * try of the chat's erasure counts as well, so a record that can't be
+ * written never keeps a chat from being erased.
  */
 const turnRecordTriesMost = 16;
 
@@ -2519,7 +2521,7 @@ export class AgentConversation {
       // oxlint-disable-next-line no-await-in-loop -- one write after another
       const written = await recordTurn(this.#env, record);
       // Erased while the write waited: its storage is gone, and stays so.
-      if (this.erased()) {
+      if (this.#ctx.storage.kv.get(erasedKey) === true) {
         continue;
       }
       if (written) {
@@ -2542,9 +2544,16 @@ export class AgentConversation {
   /**
    * Delivers the outbox's events and writes the turn records it keeps,
    * now, in the background; while any are left (the log or core's
-   * database out of reach), the alarm tries again, later each time.
+   * database out of reach), the alarm tries again, later each time. Due
+   * as the change is stored, and the alarm set, so an object that
+   * restarts before delivering delivers at its alarm. Not once erased:
+   * its erase delivers what is left, and a mark would outlive it.
    */
   deliverAudit(): void {
+    if (!this.erased()) {
+      this.marks.due(auditDestination, Date.now() + auditRetryMs);
+      this.#ctx.waitUntil(this.armChores());
+    }
     this.#ctx.waitUntil(this.#drainAudit());
   }
 
@@ -3670,7 +3679,7 @@ export class AgentConversation {
    * had one made or worked on one, and a Soul no more once it made one, so
    * its agent isn't told to make one again.
    */
-  #stillMakes(make: ChatMake | null): ChatMake | null {
+  #stillMakes(make: KeptChatMake | null): KeptChatMake | null {
     if (make?.kind === "soul") {
       return soulsMadeIn(this.#ctx.storage.kv).size === 0 ? make : null;
     }
@@ -4397,14 +4406,16 @@ export class AgentConversation {
     // Nothing of a pi that failed writes after the storage is gone; one
     // that never closes resets the object, and the erase is asked again.
     await this.#closedOrReset();
-    // Every event of the chat is in the log before its outbox goes, and
-    // its files' bytes go before their records: refused while either
+    // Every event of the chat is in the log before its outbox goes, its
+    // turns' records in core's database, as what they spent outlives the
+    // chat, and its files' bytes go before their records: refused while one
     // can't, for its deletion to try again.
-    if ((await drainObjectOutbox(this.#env, this.#ctx.storage.sql, 0)) > 0) {
+    const left =
+      (await drainObjectOutbox(this.#env, this.#ctx.storage.sql, 0)) +
+      (await this.#writeTurnRecords());
+    if (left > 0) {
       throw internalErrors.create("internal.unexpected");
     }
-    // Its turns' records once more: what they spent outlives the chat.
-    await this.#writeTurnRecords();
     await this.#surface.erasing();
     await this.#ctx.storage.deleteAlarm();
     await this.#ctx.storage.deleteAll();

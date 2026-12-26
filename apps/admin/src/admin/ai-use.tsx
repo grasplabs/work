@@ -20,6 +20,7 @@ import {
   MODEL_NAMES,
   MODELS,
   PURPOSES,
+  tookAny,
   usageIn,
 } from "@grasp-os/shared/admin/admin-usage";
 import type {
@@ -210,10 +211,6 @@ const modelWords: Record<Model, string> = {
   conversation: "Stephen’s live interviews",
   other: MODEL_NAMES.other,
 };
-
-/** Whether a use took anything at all: tokens, minutes or money. */
-const taken = (use: Use): boolean =>
-  use.tokensIn + use.tokensOut + use.spoken + use.heard + use.spend > 0;
 
 /** What `each` of `items` comes to, together. */
 const sumOf = <Each,>(items: readonly Each[], each: (item: Each) => number) =>
@@ -512,7 +509,7 @@ const WhichModel = ({ period }: { period: UsePeriod }) => {
       modelParts.findIndex((part) => part.members.includes(model))
     );
   const purposes = PURPOSES.filter((purpose) =>
-    taken(period.purposes[purpose])
+    tookAny(period.purposes[purpose])
   );
   return (
     <ItemGroup aria-labelledby="which-model" separated>
@@ -527,7 +524,7 @@ const WhichModel = ({ period }: { period: UsePeriod }) => {
           <Item key={purpose}>
             <ItemContent>
               <ItemTitle>{purposeWords[purpose]}</ItemTitle>
-              {of > 0 && taken(period.matrix[purpose].other) ? (
+              {of > 0 && tookAny(period.matrix[purpose].other) ? (
                 <ItemDescription>
                   Partial cost. Some models have no price.
                 </ItemDescription>
@@ -580,7 +577,9 @@ const WhichModel = ({ period }: { period: UsePeriod }) => {
  * a model without a price says so rather than costing nothing.
  */
 const ByModel = ({ period }: { period: UsePeriod }) => {
-  const models = MODELS.filter((model) => taken(period.models[model])).toSorted(
+  const models = MODELS.filter((model) =>
+    tookAny(period.models[model])
+  ).toSorted(
     (one, other) => period.models[other].spend - period.models[one].spend
   );
   const total = period.total.spend;
@@ -734,9 +733,9 @@ const Spend = ({
   const shown = month ?? view.asOf.slice(0, 7);
   const selected = usageIn(usage, shown);
   const inMonth = selected.total;
-  const partial = taken(selected.models.other);
-  const partialTotal = taken(usage.models.other);
-  const priorPartial = taken(usageIn(usage, monthBefore(shown)).models.other);
+  const partial = tookAny(selected.models.other);
+  const partialTotal = tookAny(usage.models.other);
+  const priorPartial = tookAny(usageIn(usage, monthBefore(shown)).models.other);
   const first = usage.months[0]?.month;
   const since = first === undefined ? undefined : `Since ${formatMonth(first)}`;
   const comparison = priorPartial
@@ -786,13 +785,13 @@ const Took = ({ period, scope }: { period: UsePeriod; scope: string }) => {
   return (
     <Part aria-labelledby="which-model">
       <SectionHeader
-        description={`Tokens, voice minutes, and estimated cost by activity and model ${scope}.${taken(period.models.other) ? " Cost shares exclude unpriced usage." : ""}`}
+        description={`Tokens, voice minutes, and estimated cost by activity and model ${scope}.${tookAny(period.models.other) ? " Cost shares exclude unpriced usage." : ""}`}
         id="which-model"
         size="sm"
         title="Usage breakdown"
         variant="group"
       />
-      {taken(period.total) ? (
+      {tookAny(period.total) ? (
         <div {...stylex.props(styles.took)}>
           <StatGroup aria-label={`Usage summary ${scope}`} columns={2}>
             <Stat
@@ -831,7 +830,7 @@ const Used = () => {
   const month = period === allMonths ? null : period;
   const monthly = month === null && usage.months.length > 1;
   const now = usageIn(usage, month);
-  const partial = taken(now.models.other);
+  const partial = tookAny(now.models.other);
   // Day by day: the month picked, or the one month there is.
   const daily = month ?? usage.months[0]?.month ?? view.asOf.slice(0, 7);
 
@@ -913,7 +912,7 @@ export const AiUse = ({
         </Alert>
       )}
       {/* Nothing used is nothing counted: a model without a price adds tokens but no spend, and its use still shows. */}
-      {taken(view.usage.total) ? <Used /> : <NothingUsed />}
+      {tookAny(view.usage.total) ? <Used /> : <NothingUsed />}
       <OrganizationPlatformSpend status={aiStatus} />
     </div>
   );
