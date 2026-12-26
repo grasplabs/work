@@ -1406,7 +1406,7 @@ describe("what reading memories costs", () => {
         ]
       );
       // One of the team's first: a second set the reader may read adds its
-      // own seeks, once.
+      // own seeks, once. The rest are the company's, as what is walked.
       await add(
         stub,
         group,
@@ -1422,7 +1422,7 @@ describe("what reading memories costs", () => {
       const [alone, ...grown] = await rowsAsUnrelatedGrow(
         stub,
         rowsReadBy,
-        group,
+        "company",
         ask
       );
       const { memories } = await ask();

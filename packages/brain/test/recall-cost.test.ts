@@ -60,8 +60,8 @@ const countedStore = async () => {
   return { stub, rowsReadBy };
 };
 
-// Groups only one person is in: the shared store keeps nothing one
-// person's alone.
+// A team only one person is in, as the shared store keeps nothing one
+// person's alone, and the company every member is in.
 const reader: PersonReader = {
   person: "reader",
   groups: ["team:reader", "company"],
