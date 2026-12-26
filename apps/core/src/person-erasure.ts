@@ -77,6 +77,7 @@ import {
   signInAddresses,
   stephenRequestCards,
   stephenRequests,
+  forgottenCaptures,
   skillDecisions,
   skillDeletions,
   skillShares,
@@ -89,8 +90,6 @@ import {
   brainSyncPicks,
   brainSyncSequences,
   brainSyncSources,
-  captureConsents,
-  captureGenerations,
   runChatSources,
   runStateWriters,
   verifications,
@@ -801,7 +800,7 @@ const connect: ErasureStep = {
     // batch, the last page applied at each of their places, the places
     // their own accounts list (a mailbox's folders), the rows of what
     // their own store held, which is erased whole, and the captures they
-    // forgot with their choices to keep them again: nothing kept of their own outlives them. Rows of what a
+    // forgot: nothing kept of their own outlives them. Rows of what a
     // connection of theirs put in the shared store stay for its
     // disconnect's drain, which erases those keys by them and then
     // deletes every row of the connection.
@@ -826,9 +825,8 @@ const connect: ErasureStep = {
       db.delete(brainSyncPicks).where(eq(brainSyncPicks.personId, userId)),
       db.delete(brainSyncSources).where(eq(brainSyncSources.personId, userId)),
       db
-        .delete(captureGenerations)
-        .where(eq(captureGenerations.personId, userId)),
-      db.delete(captureConsents).where(eq(captureConsents.personId, userId)),
+        .delete(forgottenCaptures)
+        .where(eq(forgottenCaptures.personId, userId)),
       completed(db, userId, "connect", noneKeptOf(userId)),
     ]);
   },
