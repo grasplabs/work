@@ -426,6 +426,11 @@ test("a person comes back to a chat that answered while they were away, sees its
     messages.getByText(modelScripts.answersAtLength.opener)
   ).toBeInViewport();
   await expect(messages.getByText(monthEndCloseFirst)).toBeInViewport();
+  // Its words can be asked about, as in a chat opened at its end.
+  await messages.getByText(monthEndCloseFirst).click({ clickCount: 3 });
+  await expect(
+    page.getByRole("button", { name: "Ask about this" })
+  ).toBeVisible();
 
   // Read now, on core: back on Chat's start, the row has no dot, and its
   // title is in the sections' weight again.

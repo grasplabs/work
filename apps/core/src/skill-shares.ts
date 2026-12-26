@@ -37,7 +37,11 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/membership-sql.ts";
+import {
+  activeMember,
+  erasureBegan,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import {
   addOwnSkill,
   audienceKeyOf,
@@ -52,7 +56,6 @@ import {
 } from "./brain/index.ts";
 import type { SkillAudience, SkillCardAt } from "./brain/index.ts";
 import {
-  personErasures,
   skillDecisions,
   skillDeletions,
   skillShares,
@@ -131,8 +134,7 @@ const stillHere = (
   env: Pick<Env, "SIGN_IN">,
   personId: string
 ) => sql`${activeMember(env, personId)}
-  AND NOT EXISTS (SELECT 1 FROM ${personErasures}
-    WHERE ${personErasures.userId} = ${personId})`;
+  AND NOT ${erasureBegan(personId)}`;
 
 /** The company, as an audience is stored (`audienceKeyOf`). */
 const companyKey = audienceKeyOf({ kind: "company" });

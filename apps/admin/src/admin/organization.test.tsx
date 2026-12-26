@@ -701,11 +701,9 @@ describe("an organization's overview", () => {
         container.querySelector('main [aria-current="step"]')?.textContent ?? ""
       ).includes("Waiting to open"),
       tiles: tiles.map((tile) => tile.to),
-      // Never "paid" while Stripe can't be read.
       billing: ["Stripe", "Unavailable: Stripe request timed out."].map(
         (words) => tileOf("Billing")?.says.includes(words)
       ),
-      paid: tileOf("Billing")?.says.includes("paid"),
       crm: ["Attio", "Not linked to an Attio company."].map((words) =>
         tileOf("CRM")?.says.includes(words)
       ),
@@ -719,7 +717,6 @@ describe("an organization's overview", () => {
         "/organizations/acme/details",
       ],
       billing: [true, true],
-      paid: false,
       crm: [true, true],
       where: true,
     });

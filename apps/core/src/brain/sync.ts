@@ -59,7 +59,7 @@ import {
   uuidFromHash,
 } from "../audit-outbox.ts";
 import { providerIds, signInConfig } from "../auth/config.ts";
-import { mayAct, memberMayAct } from "../auth/membership-sql.ts";
+import { erasureBegan, mayAct, memberMayAct } from "../auth/membership-sql.ts";
 import { connectionAccessOf } from "../connection-owners.ts";
 import {
   accounts,
@@ -72,7 +72,6 @@ import {
   connectionBrainErasures,
   homeBriefDue,
   notifications,
-  personErasures,
   personalAccounts,
   users,
 } from "../db/core/schema.ts";
@@ -86,11 +85,7 @@ import { hasMailHistory, mailBodyMax } from "../home-mail-text.ts";
 import { nativeBrainSyncs } from "../native-tool-classes.gen.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { brainCallsPerTick } from "../shared-reads.ts";
-import {
-  erasureBegan,
-  inDomains,
-  plainPrincipalOf,
-} from "../source-readers.ts";
+import { inDomains, plainPrincipalOf } from "../source-readers.ts";
 import {
   addSource,
   changeSourceReaders,
@@ -1068,7 +1063,7 @@ const verifiedOwnerOf = async (
           new Date(Date.now() - readerProofMaxAgeMs)
         ),
         memberMayAct(users.id),
-        sql`NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${users.id})`
+        sql`NOT ${erasureBegan(users.id)}`
       )
     )
     .groupBy(accounts.userId)
@@ -1387,7 +1382,7 @@ const marksHomeDue = (applying: Applying, now: number) => {
       outbox,
       homeBriefDue,
       { userId: source.personId, dueAt: at, markedAt: at },
-      sql`changes() > 0 AND EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${source.personId}) AND NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${source.personId})`
+      sql`changes() > 0 AND EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${source.personId}) AND NOT ${erasureBegan(source.personId)}`
     ).onConflictDoUpdate({
       target: homeBriefDue.userId,
       set: {
