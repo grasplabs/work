@@ -72,7 +72,7 @@ const all = "all";
  * What `promise` settles to, once it has; what it settled to before
  * while a newer one is on its way, so a refresh never empties the page.
  */
-const useSettled = <T,>(promise: Promise<T>): T | undefined => {
+const useLastSettled = <T,>(promise: Promise<T>): T | undefined => {
   const [settled, setSettled] = useState<T>();
   useEffect(() => {
     let current = true;
@@ -406,7 +406,7 @@ const useTitle = (): string => {
 
 const WorkflowRuns = () => {
   const page = Route.useLoaderData();
-  const activity = useSettled(page.activity);
+  const activity = useLastSettled(page.activity);
   const summary =
     activity?.state === "ready" && activity.data !== null ? (
       <RunsSummary activity={activity.data} />

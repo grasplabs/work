@@ -10,7 +10,7 @@ import {
   aiStatusReportRequestSchema,
 } from "@grasp-os/shared/ai-status-report";
 import type {
-  AiProviderStatus,
+  AiProviderCallStatus,
   AiStatusReport,
   PlatformMonthSpend,
 } from "@grasp-os/shared/ai-status-report";
@@ -44,9 +44,9 @@ import type { ProviderHealth } from "./model-usage.ts";
 const statusOf = (
   health: readonly ProviderHealth[],
   provider: AiProviderId,
-  kind: AiProviderStatus["kind"],
+  kind: AiProviderCallStatus["kind"],
   liveCompatible?: ReadonlySet<string>
-): AiProviderStatus => {
+): AiProviderCallStatus => {
   const matches = health.filter((row) => {
     if (row.credential !== kind) {
       return false;

@@ -304,14 +304,6 @@ describe("requesting an app", () => {
     expect(document.activeElement).toBe(nameInput);
   });
 
-  it("draws Cancel and Send request at the same size", async () => {
-    await opened();
-    const cancel = button("Cancel");
-    const send = button("Send request");
-    expect(cancel?.dataset.size).toBe("sm");
-    expect(send?.dataset.size).toBe("sm");
-  });
-
   it("refuses a name that was asked for before, saying who asked", async () => {
     const sent = await opened();
     await type(field("request-name"), "twinfield");

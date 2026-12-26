@@ -11,41 +11,48 @@ import { transform } from "lightningcss";
  * out, by Lightning CSS, the parser Vite and Tailwind build with: `0.35s`,
  * `calc(2*200ms)` and `calc(1s - 700ms)` come to one time. One that comes
  * to no time of its own, such as `calc(var(--strength)*400ms)`, can't be
- * read, and says so.
+ * read, and says so. So is a duration a style writes out
+ * (`transitionDuration: "240ms, 0.1s"`).
  */
 export const LIMIT_MS = 300;
 
 const tailwindDuration = /(?:^|[\s:])duration-(?<ms>\d+)(?=\s|$)/gu;
 const tailwindArbitrary = /(?:^|[\s:])duration-\[(?<value>[^\]\s]+)\]/gu;
 const loops = /\banimate-(?:spin|pulse|ping|bounce|caret-blink)\b/u;
-/** One time, as Lightning CSS writes a duration it has worked out. */
-const oneTime = /transition-duration:(?<value>\d*\.?\d+)(?<unit>ms|s)\}/u;
+/** The durations Lightning CSS has worked out, as it writes them. */
+const workedOut = /transition-duration:(?<values>[^}]*)\}/u;
+const oneTime = /^(?<value>\d*\.?\d+)(?<unit>ms|s)$/u;
 
-/** What a class list's duration comes to: a time in ms, or a value that comes to no time. */
+/** What a written duration comes to: a time in ms, or a value that comes to no time. */
 export type Duration = { ms: number } | { unread: string };
 
 /**
- * An arbitrary value as a duration: Tailwind writes a space as `_`, and
- * Lightning CSS works the value out as a browser would.
+ * The durations `css` comes to, worked out as a browser would; `css`
+ * itself, unread, if any of them comes to no time.
  */
-const resolved = (value: string): Duration => {
-  const css = value.replaceAll("_", " ");
+const resolved = (css: string): Duration[] => {
   try {
     const { code } = transform({
       filename: "duration.css",
       code: Buffer.from(`a{transition-duration:${css}}`),
       minify: true,
     });
-    const groups = oneTime.exec(code.toString())?.groups;
-    if (groups?.value !== undefined && groups.unit !== undefined) {
-      const ms = Number(groups.value) * (groups.unit === "s" ? 1000 : 1);
-      return { ms: Math.round(ms) };
+    const values = workedOut.exec(code.toString())?.groups?.values ?? "";
+    const times = values.split(",").map((each) => oneTime.exec(each)?.groups);
+    if (times.every((time) => time !== undefined)) {
+      return times.map(({ value, unit }) => ({
+        ms: Math.round(Number(value) * (unit === "s" ? 1000 : 1)),
+      }));
     }
   } catch {
     // Not CSS at all: no time either.
   }
-  return { unread: value };
+  return [{ unread: css }];
 };
+
+/** Whether a duration is over the limit, or comes to no time. */
+const isSlow = (each: Duration): boolean =>
+  !("ms" in each) || each.ms > LIMIT_MS;
 
 /**
  * The first duration a class list sets that is over the limit, or that
@@ -59,12 +66,17 @@ export const findSlowClass = (classes: string): Duration | undefined => {
     ...[...classes.matchAll(tailwindDuration)].map((match) => ({
       ms: Number(match.groups?.ms),
     })),
-    ...[...classes.matchAll(tailwindArbitrary)].map((match) =>
-      resolved(match.groups?.value ?? "")
+    // Tailwind writes a space as `_`.
+    ...[...classes.matchAll(tailwindArbitrary)].flatMap((match) =>
+      resolved((match.groups?.value ?? "").replaceAll("_", " "))
     ),
   ];
-  return found.find((each) => !("ms" in each) || each.ms > LIMIT_MS);
+  return found.find(isSlow);
 };
+
+/** The first of a style's durations that is over the limit, or comes to no time, if any. */
+export const findSlowStyle = (value: string): Duration | undefined =>
+  resolved(value).find(isSlow);
 
 /** The unit a number of a motion option is in: Motion's are seconds, the Web Animations API's milliseconds. */
 export type MotionUnit = "s" | "ms";

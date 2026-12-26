@@ -10,31 +10,12 @@ import type {
 } from "@grasp-os/shared/ai-providers";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 
+import { agoWords } from "./words.ts";
+
 /** A provider's name for people, from its id as the core sent it: the id itself for one this admin doesn't know. */
 export const providerName = (provider: string): string => {
   const known = aiProviderIdSchema.safeParse(provider);
   return known.success ? aiProviders[known.data].label : provider;
-};
-
-const minuteMs = 60 * 1000;
-const hourMs = 60 * minuteMs;
-const dayMs = 24 * hourMs;
-
-/** How long before `now` `at` was, in a few words: "5 min ago". */
-export const agoWords = (at: number, now: number): string => {
-  const since = Math.max(0, now - at);
-  if (since < minuteMs) {
-    return "just now";
-  }
-  if (since < hourMs) {
-    return `${String(Math.floor(since / minuteMs))} min ago`;
-  }
-  if (since < dayMs) {
-    const hours = Math.floor(since / hourMs);
-    return `${String(hours)} ${hours === 1 ? "hour" : "hours"} ago`;
-  }
-  const days = Math.floor(since / dayMs);
-  return `${String(days)} ${days === 1 ? "day" : "days"} ago`;
 };
 
 /** When `at` was, in UTC: "14:02" today, "29 Oct, 14:02" before. */
@@ -65,7 +46,7 @@ const troubleWords: Readonly<Record<ProviderTrouble, string>> = {
 /**
  * The client's own AI in one plain line, from what its core reported
  * (`null`: it couldn't be asked), by its organization's default provider:
- * "OpenAI connected · working · last used 5 min ago", "OpenAI connected ·
+ * "OpenAI connected · working · last used 5 minutes ago", "OpenAI connected ·
  * refusing the key since 14:02 UTC" (or "not answering", "limiting
  * requests": what was seen, never a guess at why) from the first such
  * failure after the last call that worked, "OpenAI connected · not used

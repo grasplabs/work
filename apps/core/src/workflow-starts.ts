@@ -61,15 +61,12 @@ import { releaseRevocationSql } from "./release-in-force.ts";
 import { readWorkflowRow } from "./versions.ts";
 import { frozenParams } from "./workflow-params.ts";
 import { isPaused } from "./workflow-pause.ts";
-import {
-  versionBindingsOf,
-  checkedContract,
-  requireWorkflowRole,
-} from "./workflow-resources.ts";
-import type { VersionContract } from "./workflow-resources.ts";
+import { requireWorkflowRole } from "./workflow-resources.ts";
 import { workflowRoleSql } from "./workflow-roles.ts";
 import { sourceAudienceHolds } from "./workflow-source-access.ts";
 import { readableStateOf } from "./workflow-state.ts";
+import { versionBindingsOf, checkedContract } from "./workflow-versions.ts";
+import type { VersionContract } from "./workflow-versions.ts";
 import { acceptedBy } from "./workflows/accepted-values.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
 import { triggeredAccountClaimed } from "./workflows/quotas.ts";
@@ -79,9 +76,8 @@ import { runAdmitted, startResourceRun } from "./workflows/resource-runs.ts";
 import { tellQueryFollowers } from "./workflows/run-changes.ts";
 import { pinsAdmitted, runEvidenceMaxRows } from "./workflows/run-evidence.ts";
 import type { ChatPins } from "./workflows/run-evidence.ts";
-import { startFilesDropped } from "./workflows/run-files.ts";
 import { inboxesAdmitted } from "./workflows/run-inboxes.ts";
-import { handFiles } from "./workflows/start-files.ts";
+import { handFiles, startFilesDropped } from "./workflows/start-files.ts";
 import type { StartFiles } from "./workflows/start-files.ts";
 import { snapshotFrom, snapshotStored } from "./workflows/state-snapshots.ts";
 import type { StateSnapshot } from "./workflows/state-snapshots.ts";
@@ -358,7 +354,10 @@ export const coreStartKey = (
 
 // An App dispatch can outlive its lease. Only the reconciled intent
 // records its outcome, since a later hand-over can still admit the start.
-type RefusalAudit = "start" | "intent";
+// An event `held` for a refusal had its refused start audited already, and
+// is tried again until it starts, is refused for good or is dropped, which
+// its trigger audits (workflows/connector-triggers.ts).
+type RefusalAudit = "start" | "intent" | "held";
 
 /** Records a refused start of `workflowId` as `actor`'s, and why. */
 export const refusalWriter =
@@ -367,7 +366,7 @@ export const refusalWriter =
     detail: Record<string, AuditDetailValue>,
     reason: string
   ): Promise<void> => {
-    if (audit === "intent") {
+    if (audit !== "start") {
       return;
     }
     const db = drizzle(env.DB);
@@ -1171,7 +1170,7 @@ export interface StartOptions {
    * decide again.
    */
   lastDecision?: boolean;
-  /** Whose audit event a refusal is: the start's own, unless it is an intent's. */
+  /** Whose audit event a refusal is: the start's own, an intent's or a held event's. */
   refusalAudit?: RefusalAudit;
 }
 
@@ -1191,9 +1190,10 @@ export interface StartOptions {
  * for a workflow that doesn't exist), `workflow.version_not_found`,
  * `workflow.start_invalid`, `workflow.trigger_unavailable`,
  * `workflow.binding_unapproved`, `connect.server_unavailable`,
- * `workflow.params_invalid` or `workflow.start_denied`, audited by the intent for a committed App start,
- * otherwise by `workflow.start.refused` (a stale one only on its
- * `lastDecision`). A new start is admitted only
+ * `workflow.params_invalid` or `workflow.start_denied`, audited as
+ * `refusalAudit` says: by the intent for a committed App start, by its
+ * trigger for an event held already, otherwise by `workflow.start.refused`
+ * (a stale one only on its `lastDecision`). A new start is admitted only
  * while it still holds (`admitWorkflowStart`).
  */
 export const decideWorkflowStart = async (

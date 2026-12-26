@@ -17,6 +17,7 @@ import { interviews } from "./db/schema.ts";
 import {
   contactExpiresAt,
   contactWindowMs,
+  eraseContact,
   rowOf,
   rowRevision,
   shownDelivery,
@@ -109,6 +110,20 @@ export class InterviewStore {
       .where(eq(interviews.id, id))
       .get();
     return row && recordOf(row);
+  }
+
+  /** The interview `id` until it expires, without contact details once due. */
+  live(id: string): StudyInterview | undefined {
+    const record = this.read(id);
+    const now = Date.now();
+    // Never serve contact details while their erasure alarm is delayed.
+    if (record) {
+      const due = contactExpiresAt(record);
+      if (due !== null && due <= now) {
+        eraseContact(record);
+      }
+    }
+    return record && record.expiresAt > now ? record : undefined;
   }
 
   /** Writes all of `record`, a new one last in the order issued. */

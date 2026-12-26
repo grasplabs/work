@@ -2,7 +2,6 @@ import { maxWaits } from "@grasp-os/runtime/host";
 import type { BoundWorkflow } from "@grasp-os/runtime/host";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { coreStepPrefix } from "@grasp-os/shared/workflows";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -17,7 +16,7 @@ import {
 } from "../decisions/decisions.ts";
 import { loadWorkflowBuild } from "../workflow-builds.ts";
 import { runObjectOf } from "./engine.ts";
-import { waitKeyOf } from "./host.ts";
+import { waitKeyOf, waitStepOf } from "./host.ts";
 import { sealedStepOf } from "./sealed-steps.ts";
 import type { SealedSteps } from "./sealed-steps.ts";
 
@@ -61,24 +60,6 @@ import type { SealedSteps } from "./sealed-steps.ts";
 const decisionWaitSchema = z
   .looseObject({ kind: z.literal("decision"), id: z.string() })
   .transform((wait) => ({ id: wait.id, wait }));
-
-/** The prefix of core's own steps of a wait (host.ts, `waitStepPrefix`). */
-const waitPrefix = `${coreStepPrefix.replaceAll("$", "\\$")}wait:`;
-
-/**
- * One of core's own steps a run waits in while it holds a step for load
- * or for the time its call named (host.ts, `#waitBefore`): a round's
- * sleep (`<round>`). Anchored at the end, so the round's other steps
- * (`:run`, the step running again) are not the hold: a retry of one is a
- * retry (`retryOf`).
- */
-const holdStep = new RegExp(
-  `^${waitPrefix}(?<key>[0-9a-f]{16}):(?<kind>busy|throttled):\\d+$`,
-  "u"
-);
-
-/** Any of core's own steps of a wait, by the key of the step it is of. */
-const coreWaitStep = new RegExp(`^${waitPrefix}(?<key>[0-9a-f]{16}):`, "u");
 
 /** What each kind of hold is, as a page reads it. */
 const holds = {
@@ -131,7 +112,7 @@ export interface WaitContext {
   /**
    * For a run on the run host, the task of each of its journal's steps by
    * the key core names its own steps of it by (`waitKeyOf`): read only
-   * while it waits in one of those a task's (`keyedWait`).
+   * while it waits in one of those a task's (`waitStepOf`).
    */
   readonly keyed?: ReadonlyMap<string, string>;
 }
@@ -244,18 +225,22 @@ const coreWaitsOf = (
   if (wait.openedAt === null) {
     return [];
   }
-  const hold = holdStep.exec(wait.name)?.groups;
-  if (
-    hold?.key !== undefined &&
-    (hold.kind === "busy" || hold.kind === "throttled")
-  ) {
-    return [holdWait(hold.kind, wait, taskOf?.(hold.key) ?? "$run")];
-  }
-  const key = coreWaitStep.exec(wait.name)?.groups?.key;
-  if (wait.type !== "retry" || key === undefined || wait.deadline === null) {
+  const step = waitStepOf(wait.name);
+  if (step === undefined) {
     return [];
   }
-  const task = taskOf?.(key);
+  const task = taskOf?.(step.key);
+  // A round's sleep alone: its other steps (its step running again) are
+  // not the hold, and a retry of one is a retry.
+  if (
+    (step.kind === "busy" || step.kind === "throttled") &&
+    step.part === undefined
+  ) {
+    return [holdWait(step.kind, wait, task ?? "$run")];
+  }
+  if (wait.type !== "retry" || wait.deadline === null) {
+    return [];
+  }
   return [
     task === undefined
       ? retryWait(wait, "$run", "Retrying a step")
@@ -264,31 +249,19 @@ const coreWaitsOf = (
 };
 
 /**
- * One of core's own steps of a task's step on the run host, by that
- * step's key (`waitKeyOf`): a catch's retry's decision, backoff or run
- * again (`retry:<round>:…`, host.ts, `#retried`), or a decision's wait
- * again (`again:<round>`, `waitForDecision`).
- */
-const keyedWait = new RegExp(
-  `^${waitPrefix}(?<key>[0-9a-f]{16}):(?:retry:[1-9]\\d*:(?<retry>decide|wait|run)|again:[1-9]\\d*)$`,
-  "u"
-);
-
-/**
  * The waits one pending wait of core's own steps of a task's step on the
- * run host is (`keyedWait`), of the task `context.keyed` names by its
- * key: a retry, its backoff's included, of the run if no task has that
- * key; a decision's wait again.
+ * run host is, of the task `context.keyed` names by its key: a catch's
+ * retry (host.ts, `#retried`), its backoff's included, of the run if no
+ * task has that key; a decision's wait again (`waitForDecision`).
  */
 const keyedWaitsOf = (
   wait: Pending,
-  key: string,
-  retry: string | undefined,
+  { key, kind, part }: NonNullable<ReturnType<typeof waitStepOf>>,
   context: WaitContext
 ): Json[] => {
   const id = context.keyed?.get(key);
   const task = id === undefined ? undefined : context.tasks.get(id);
-  if (retry === undefined) {
+  if (kind === "again") {
     return id === undefined ||
       task === undefined ||
       wait.type !== "waitForEvent"
@@ -296,7 +269,7 @@ const keyedWaitsOf = (
       : decisionOf(wait, id, task, context);
   }
   const retrying =
-    wait.type === "retry" || (wait.type === "sleep" && retry === "wait");
+    wait.type === "retry" || (wait.type === "sleep" && part === "wait");
   if (!retrying || wait.deadline === null) {
     return [];
   }
@@ -320,9 +293,9 @@ const sealedWaitsOf = (
   if (wait.openedAt === null) {
     return [];
   }
-  const keyed = keyedWait.exec(wait.name)?.groups;
-  if (keyed?.key !== undefined) {
-    return keyedWaitsOf(wait, keyed.key, keyed.retry, context);
+  const keyed = waitStepOf(wait.name);
+  if (keyed?.kind === "retry" || keyed?.kind === "again") {
+    return keyedWaitsOf(wait, keyed, context);
   }
   const step = sealedStepOf(wait.name, steps);
   const task = step === undefined ? undefined : context.tasks.get(step.task);
@@ -390,12 +363,6 @@ const sealedTasks = async (
   }
 };
 
-/** A catch's retry's run again of a step, by the step's key (host.ts). */
-const retryRun = new RegExp(
-  `^${waitPrefix}(?<key>[0-9a-f]{16}):retry:[1-9]\\d*:run$`,
-  "u"
-);
-
 /**
  * Scan the journal in order until every pending wait has its task.
  * A retry has a key of its own and refers to its parent by the parent's
@@ -409,11 +376,11 @@ export const tasksByKey = async (
   const remaining = new Set(pendingKeys);
   const keyed = new Map<string, string>();
   for (const name of names) {
-    const retried = retryRun.exec(name)?.groups?.key;
+    const wait = waitStepOf(name);
     const task =
-      retried === undefined
-        ? sealedStepOf(name, steps)?.task
-        : keyed.get(retried);
+      wait?.kind === "retry" && wait.part === "run"
+        ? keyed.get(wait.key)
+        : sealedStepOf(name, steps)?.task;
     if (task !== undefined) {
       // oxlint-disable-next-line no-await-in-loop -- a digest each, of names alone
       const key = await waitKeyOf(name);
@@ -436,7 +403,7 @@ const keyedTasks = async (
 ): Promise<ReadonlyMap<string, string> | undefined> => {
   const keys = new Set<string>();
   for (const wait of pending) {
-    const key = coreWaitStep.exec(wait.name)?.groups?.key;
+    const key = waitStepOf(wait.name)?.key;
     if (key !== undefined) {
       keys.add(key);
     }

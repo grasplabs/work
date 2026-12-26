@@ -6,10 +6,11 @@ import { identifierSchema } from "./ids.ts";
 
 // The AI providers an organization can reach its models through, one list
 // for core and connect. Core's model gateway decides, meters and audits
-// every call (apps/core/src/models.ts); connect holds the credentials and
-// makes the provider's HTTP call (apps/connect/src/ai-providers.ts). Keys
-// belong to a person or organization (sealed in connect), or to Grasp
-// for platform features (connect Worker secrets, named here).
+// every call (apps/core/src/models.ts); connect holds the credentials
+// (apps/connect/src/ai-provider-keys.ts) and makes the provider's HTTP
+// call (apps/connect/src/model-transport.ts). Keys belong to a person
+// or organization (sealed in connect), or to Grasp for platform features
+// (connect Worker secrets, named here).
 //
 // A model is named `<provider>/<model>`, by the provider's catalog in pi
 // (`anthropic/claude-sonnet-5-5`, `openai/gpt-5.4`,
@@ -509,14 +510,6 @@ export const aiRefusals = [
 ] as const;
 export type AiRefusal = (typeof aiRefusals)[number];
 
-/** Whose key a request uses. */
-export const aiCredentialSourceSchema = z.enum([
-  "organization",
-  "personal",
-  "platform",
-]);
-export type AiCredentialSource = z.infer<typeof aiCredentialSourceSchema>;
-
 /** The most characters a key may have. */
 export const aiKeyMaxLength = 512;
 
@@ -1007,10 +1000,6 @@ export interface AiProvidersApi {
   setSource: (source: AiSource) => Promise<void>;
 }
 
-/** A key core hands connect to keep, for an organization or a person. */
-export const aiProviderKeySaveSchema = aiProviderAddSchema;
-export type AiProviderKeySave = AiProviderAdd;
-
 /** Why connect refused to keep a key. */
 export const aiKeyErrors = defineErrorFamily({
   "ai_key.invalid": "This isn't a valid key for this AI provider.",
@@ -1050,20 +1039,20 @@ export interface AiProviderConnectApi {
    */
   checkAiProviderKey: (
     scope: AiProviderScope,
-    request: AiProviderKeySave
+    request: AiProviderAdd
   ) => Promise<AiProviderKeyCheck>;
   /**
    * Seals and keeps a key for `scope`, replacing the matching provider (or
    * matching custom endpoint `id`), and records it for the audit log in the
-   * same write, in `by`'s name. With `replaces` (`AiProviderKeyCheck`), only
-   * over that revision, or over none: a key saved or removed since stays as
-   * it is (`ai_key.changed`).
+   * same write, in `by`'s name. Only over the revision `replaces` names
+   * (`AiProviderKeyCheck`), or over none: a key saved or removed since stays
+   * as it is (`ai_key.changed`).
    */
   saveAiProviderKey: (
     scope: AiProviderScope,
-    request: AiProviderKeySave,
+    request: AiProviderAdd,
     by: AuditActor,
-    replaces?: string | null
+    replaces: string | null
   ) => Promise<AiProviderKey>;
   /**
    * Updates an OpenAI-compatible endpoint's label or output limit without

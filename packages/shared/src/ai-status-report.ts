@@ -34,7 +34,7 @@ export const aiStatusReportRequestSchema = z.strictObject({
 const at = z.int().min(0).nullable();
 
 /** How one provider's calls last fared, by whose key. */
-export const aiProviderStatusSchema = z.strictObject({
+export const aiProviderCallStatusSchema = z.strictObject({
   /**
    * Its id. One this admin doesn't know, from a newer core (the admin and
    * the cores deploy on their own), reads as its id, never as a known one
@@ -61,7 +61,7 @@ export const aiProviderStatusSchema = z.strictObject({
   failingClass: z.enum(providerTroubles).nullable(),
   failingSince: at,
 });
-export type AiProviderStatus = z.infer<typeof aiProviderStatusSchema>;
+export type AiProviderCallStatus = z.infer<typeof aiProviderCallStatusSchema>;
 
 /**
  * What one model cost for one of Grasp's own features in a month, on
@@ -92,7 +92,7 @@ export const aiStatusReportSchema = z.strictObject({
    * default model's provider first, whether or not a call reached it yet;
    * then every provider Grasp's own key was used with (`platform`).
    */
-  providers: z.array(aiProviderStatusSchema).max(16),
+  providers: z.array(aiProviderCallStatusSchema).max(16),
   /** What Grasp's own features cost on its keys, this month and last. */
   platformSpend: z.strictObject({
     thisMonth: platformMonthSpendSchema,

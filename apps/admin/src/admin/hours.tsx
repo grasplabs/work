@@ -1,20 +1,16 @@
 import type { WorkHours } from "@grasp-os/shared/admin/admin-usage";
 /**
- * The hours in the work that is known, and what the workflows free of
- * them, ported from the prototype (grasplabs/prototype
- * `components/admin/org-value.tsx`). The hours come from what the people
- * who do the work said in their interviews: how many they handle a week
- * and how long a normal one takes, averaged over those who gave both and
- * counted for everyone who does it (`valueOf`). Work nobody gave both
- * numbers for has no hours, never zero.
+ * The hours in the work that is known, ported from the prototype
+ * (grasplabs/prototype `components/admin/org-value.tsx`). The hours come
+ * from what the people who do the work said in their interviews: how many
+ * they handle a week and how long a normal one takes, averaged over those
+ * who gave both and counted for everyone who does it (`valueOf`). Work
+ * nobody gave both numbers for has no hours, never zero.
  *
- * The page: the hours in short (in the work with numbers, how much of
- * the work has them, and what workflows free once any run), where the
- * hours are, piece by piece, and every piece of work with its hours,
- * what they rest on and how far it is known, each leading to the
- * company's workflows. What an hour is worth in euros is not here: no
- * company's Grasp sends its hourly cost, and a value worked out at a
- * stand-in rate would be one nobody measured.
+ * The page: the hours in short (in the work with numbers, and how much
+ * of the work has them), where the hours are, piece by piece, and every
+ * piece of work with its hours, what they rest on and how far it is
+ * known, each leading to the company's workflows.
  *
  * Before there is any work: why none is known yet, and the way to where
  * the hours will come from.
@@ -112,14 +108,13 @@ const NoneYet = () => {
   );
 };
 
-/** The hours in short: in the work with numbers, the work without, and what workflows free once any run. */
+/** The hours in short: in the work with numbers, and the work without. */
 const Summary = () => {
   const { view } = useOrganization();
   const { value } = view;
   const total = value.works.length;
-  const running = value.live + value.designs > 0;
   return (
-    <StatGroup aria-label="Weekly hours summary" columns={running ? 4 : 2}>
+    <StatGroup aria-label="Weekly hours summary" columns={2}>
       {value.counted === 0 ? (
         <MissingFigure
           label="Hours per week"
@@ -145,20 +140,6 @@ const Summary = () => {
           value.unknown > 0 && value.counted === 0 ? "warning" : "default"
         }
       />
-      {running ? (
-        <Stat
-          change={`${value.live} live ${plural(value.live, "workflow", "workflows")} (measured)`}
-          label="Freed per week"
-          value={value.live === 0 ? "None yet" : hoursOf(value.freed)}
-        />
-      ) : null}
-      {running ? (
-        <Stat
-          change={`${value.designs} in design (estimated)`}
-          label="Expected freed per week"
-          value={value.designs === 0 ? "None" : hoursOf(value.expected)}
-        />
-      ) : null}
     </StatGroup>
   );
 };
@@ -290,14 +271,6 @@ const ByWork = () => {
 /** An organization's hours: what is known of them, or why none are yet. */
 export const Hours = () => {
   const { view } = useOrganization();
-  if (view.unknown.works) {
-    return (
-      <EmptyPart>
-        Time estimates are not available yet because this organization’s release
-        does not map workflows from interviews.
-      </EmptyPart>
-    );
-  }
   if (view.value.works.length === 0) {
     return <NoneYet />;
   }

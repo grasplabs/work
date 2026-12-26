@@ -688,7 +688,12 @@ const fromBase64 = (text: Node | undefined): ArrayBuffer => {
   } catch {
     throw corrupt("bytes whose base64 doesn't read");
   }
-  return Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0).buffer;
+  // A loop: `Uint8Array.from` with a callback takes some 30 times as long.
+  const bytes = new Uint8Array(binary.length);
+  for (let at = 0; at < binary.length; at += 1) {
+    bytes[at] = binary.codePointAt(at) ?? 0;
+  }
+  return bytes.buffer;
 };
 
 const isCount = (value: Node | undefined): value is number =>

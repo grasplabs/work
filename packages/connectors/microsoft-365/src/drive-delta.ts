@@ -1,4 +1,15 @@
-import { toBase64, ToolError, v } from "@grasp-os/sdk/connector";
+import {
+  codeOf,
+  contentBytes,
+  fileContentBytes,
+  isPathSegment,
+  maxReadBytes,
+  restart,
+  syncPageLimits,
+  toBase64,
+  ToolError,
+  v,
+} from "@grasp-os/sdk/connector";
 import type {
   Api,
   brainItem,
@@ -43,29 +54,6 @@ import { graphHost } from "./graph.ts";
 // `{item}` to the IDs asked for; an item Graph says is now in another
 // drive, or in none, has no content here, never another drive's bytes.
 
-/**
- * Every request one call of the connector may send (connect's
- * `connectorIsolateRequests`): a content read counts its own.
- */
-export const requestsPerRead = 50;
-
-/**
- * The largest file whose content is read: what a tool reads
- * (`maxReadBytes`), as the native sync of libraries it replaced read,
- * so no file has content that it hadn't before.
- */
-const maxFileBytes = 4 * 1024 * 1024;
-
-/**
- * The content one read answers together, as JSON (`syncPageLimits
- * .contentBytes`): a file that would take it past this is left for the
- * Brain to ask for again.
- */
-const maxReadBytes = 8 * 1024 * 1024;
-
-/** What a file's content takes as JSON besides its base64: its ID, type, keys. */
-const contentOverheadBytes = 1024;
-
 /** The content type of a file Graph names none for. */
 const unknownType = "application/octet-stream";
 
@@ -89,9 +77,6 @@ const Item = v.object({
 
 const itemFields = "size,file,remoteItem,deleted,parentReference";
 
-/** An ID a path can carry as `{item}`: the egress's own rule for a segment. */
-export const itemId = v.string().segment();
-
 /**
  * A drive whose files' content a sync reads: its ID, which an item must
  * name to be its own; the routes of an item and of its download, each
@@ -104,14 +89,6 @@ export interface DriveFiles {
   routes: { item: string; content: string };
   path: Readonly<Record<string, string>>;
 }
-
-/** Starts a new listing: the checkpoint isn't one to go on from. */
-export const restart = (why: string): ToolError =>
-  new ToolError(why, { code: "restart" });
-
-/** The code of a ToolError, if `error` is one. */
-export const codeOf = (error: unknown): string | undefined =>
-  error instanceof ToolError ? error.details?.code : undefined;
 
 /** Graph refused this item. A 401 fails the whole read, as does a throttle. */
 export const itemForbidden = (error: unknown): boolean =>
@@ -739,9 +716,6 @@ export const drivePage = async (
   return await changed(api, feed, position.changes);
 };
 
-/** Base64's length for `size` bytes. */
-const base64Length = (size: number): number => Math.ceil(size / 3) * 4;
-
 /** A file's item, as its read found it. */
 type FoundItem = Infer<typeof Item>;
 
@@ -781,7 +755,7 @@ const downloadOf = async (
       path: { ...drive.path, item: id },
       as: "bytes",
     });
-    return bytes.byteLength > maxFileBytes ? null : bytes;
+    return bytes.byteLength > maxReadBytes ? null : bytes;
   } catch (error) {
     if (unavailableIn(drive, error)) {
       return "unavailable";
@@ -812,7 +786,7 @@ const fileMetadata = async (api: Api, drive: DriveFiles, id: string) => {
     return {
       version,
       size,
-      readable: size > 0 && size <= maxFileBytes,
+      readable: size > 0 && size <= maxReadBytes,
       contentType: item.file?.mimeType ?? unknownType,
     };
   } catch (error) {
@@ -829,7 +803,7 @@ const fileMetadata = async (api: Api, drive: DriveFiles, id: string) => {
 /**
  * The content of the file `id` of `drive`, or null where none is
  * readable (an ID no path can carry, not a file, a shortcut, deleted, in
- * another drive or in none, empty, past `maxFileBytes` as Graph says or
+ * another drive or in none, empty, past `maxReadBytes` as Graph says or
  * as connect's egress finds, one Graph no longer has, or one whose
  * download it refuses); "later" where it would take the read past `room`
  * bytes or past `deadline`; and the requests it took. A 403 or 404 during
@@ -848,8 +822,7 @@ const contentOf = async (
   unavailable?: true;
   requests: number;
 }> => {
-  const named = itemId["~standard"].validate(id);
-  if (named instanceof Promise || named.issues !== undefined) {
+  if (!isPathSegment(id)) {
     return { content: null, requests: 0 };
   }
   const item = await fileMetadata(api, drive, id);
@@ -860,10 +833,7 @@ const contentOf = async (
     return { content: null, requests: 1 };
   }
   const { version } = item;
-  if (
-    base64Length(item.size) + contentOverheadBytes > room ||
-    Date.now() >= deadline
-  ) {
+  if (fileContentBytes(item.size) > room || Date.now() >= deadline) {
     return { content: "later", requests: 1 };
   }
   const bytes = await downloadOf(api, drive, id);
@@ -874,7 +844,7 @@ const contentOf = async (
     return { content: null, requests: 2 };
   }
   // Larger than Graph said: left for a read with room for it.
-  if (base64Length(bytes.byteLength) + contentOverheadBytes > room) {
+  if (fileContentBytes(bytes.byteLength) > room) {
     return { content: "later", requests: 2 };
   }
   // OneDrive routes each version to its own readers. Confirm the file is
@@ -935,12 +905,12 @@ export const driveContent = async (
   const read: BrainContent[] = [];
   const requestsPerFile = drive.perFileSharing ? 3 : 2;
   let left = requests;
-  let room = maxReadBytes;
+  let room = syncPageLimits.contentBytes;
   for (const id of ids) {
     if (
       Date.now() >= deadline ||
       left < requestsPerFile ||
-      room <= contentOverheadBytes
+      room < contentBytes(null)
     ) {
       break;
     }
@@ -957,10 +927,7 @@ export const driveContent = async (
       ...(each.unavailable === true ? { unavailable: true } : {}),
     });
     left -= each.requests;
-    room -=
-      each.content?.type === "file"
-        ? each.content.base64.length + contentOverheadBytes
-        : contentOverheadBytes;
+    room -= contentBytes(each.content);
   }
   return read;
 };
