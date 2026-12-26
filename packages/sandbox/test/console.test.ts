@@ -3,7 +3,7 @@
  * nothing, as on Cloudflare, where a Loader isolate's output is dropped.
  *
  * - Through the supervisor, run on its own as on-prem runs it
- *   (src/supervisor.ts), with its output, the deployment's logs, read: a
+ *   (src/main.ts), with its output, the deployment's logs, read: a
  *   stand-in core (apps/core/test/workerd/isolate-console-worker.ts) runs
  *   an isolate each way core runs one there, as a call and as a session.
  *   Each logs what it holds every way it can and answers with it; the

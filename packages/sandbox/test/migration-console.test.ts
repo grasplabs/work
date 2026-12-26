@@ -3,7 +3,7 @@
  * sandbox, on plain workerd: a stand-in core (apps/core/test/workerd/
  * migration-console-worker.ts) runs a batch in the isolate core runs it in,
  * with `SANDBOX_HOST` bound to the supervisor, run on its own as on-prem
- * runs it (src/supervisor.ts). Its processes print an isolate's console to
+ * runs it (src/main.ts). Its processes print an isolate's console to
  * the supervisor's own output, the deployment's logs, so that is what is
  * read here: no record value may reach it. Since GRA-776 the sandbox host
  * silences every isolate, so another isolate's log doesn't reach it

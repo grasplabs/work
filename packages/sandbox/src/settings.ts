@@ -8,7 +8,7 @@ import type { UsageProbe } from "./usage.ts";
 
 /** What the supervisor is told; every field but `workerd` has a default. */
 export interface SandboxSupervisorOptions {
-  /** The workerd binary: {@link nativeWorkerd} for this repo's. */
+  /** The workerd binary: `nativeWorkerd` (host-files.ts) for this repo's. */
   workerd: string;
   /** Where to make the supervisor's private directory; the OS's temporary one by default. */
   parent?: string;
@@ -157,8 +157,8 @@ const defaults = {
    * cgroup must leave room for. An App release's kept process takes a
    * place the same way, at most `releaseMaxRssBytes`. Beside the pool's
    * places, `processes` fresh processes always wait, unloaded
-   * (`#topUp`): up to twice `processes` workerd at rest, every place kept,
-   * and three times with as many child sessions running.
+   * (processes.ts, `topUp`): up to twice `processes` workerd at rest,
+   * every place kept, and three times with as many child sessions running.
    */
   maxMemoryLimitBytes: 1024 * MIB,
   platformOwners: defaultPlatformOwners,

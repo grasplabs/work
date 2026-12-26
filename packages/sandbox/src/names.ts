@@ -85,7 +85,7 @@ export const keptKind = (key: string): "program" | "release" =>
   isRelease(key) ? "release" : "program";
 
 /**
- * What a session's process is kept for, if anything (`#programs`): core's
+ * What a session's process is kept for, if anything (processes.ts): core's
  * own program, by its key, for a top-level session of a platform owner
  * only, never App code's (`programOf`); or the owner's App release, by its
  * key, for a top-level session that names no program (`releaseOf`). Why

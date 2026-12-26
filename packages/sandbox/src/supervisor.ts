@@ -81,8 +81,8 @@
  *   a call left it past `releaseMaxRssBytes`, after `releaseIdleMs` idle,
  *   and at once should what a call left running use more than
  *   `releaseIdleCpuMs` of CPU time, or more memory than a call may, while
- *   it waits (`#watchIdle`), where no call's bounds watch it. It holds a
- *   place of the pool as a program's process does, given up for a call
+ *   it waits (processes.ts, `#watchIdle`), where no call's bounds watch
+ *   it. It holds a place of the pool as a program's process does, given up for a call
  *   that needs one, oldest first.
  * - The supervisor goes away. Its processes are killed on its exit, and on
  *   SIGTERM or SIGINT when run on its own (`node packages/sandbox/src/main.ts`).
@@ -247,8 +247,8 @@ export const startSandboxSupervisor = async (
   );
   // What may hold a connection at once, with C = processes + maxWaiting:
   // - calls and sessions, running or waiting for a process, their owner's
-  //   room or their parent's child place: at most C (`#full`), one
-  //   connection each;
+  //   room or their parent's child place: at most C (pool.ts, `#full`),
+  //   one connection each;
   // - core's word on each of them: one `/end`, `/cancel` or `/verdict` (the
   //   last after a kill, once the session's own is gone) at a time, as
   //   core asks one after the other for a call: at most C more;
