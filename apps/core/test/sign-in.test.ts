@@ -913,6 +913,7 @@ describe("Grasp staff access", () => {
     const { api: admin } = await signedInApi(idp, "admin");
     await keepStaffOut(admin);
     const finished = await finishSignIn(callback, { cookie: started.cookie });
+    expect(errorOf(finished.headers.get("location"))).toBe("staff_access_off");
     expect(finished.headers.getSetCookie().join(",")).not.toContain(
       `${sessionCookieName}=`
     );
