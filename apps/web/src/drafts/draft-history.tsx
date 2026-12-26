@@ -74,7 +74,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
-import { isConflict, publishFailureText, settled } from "./publish-errors.ts";
+import { askCore, isConflict, publishFailureText } from "./publish-errors.ts";
 import { hasChanges, noChatWork, useDraft } from "./use-draft.ts";
 
 // The history of an App or a workflow, in its settings, as two lists with
@@ -156,7 +156,7 @@ export const useDraftChange = (subject: Subject, onChanged?: () => void) => {
     setBusy(true);
     setFailure(undefined);
     const { revision } = asked;
-    const done = await settled(core, async (session) => {
+    const done = await askCore(core, async (session) => {
       if (asked.kind === "restore") {
         await session.drafts.restore(subject, asked.number, revision);
       } else if (asked.kind === "version") {
@@ -343,7 +343,7 @@ const useCheckpoints = (subject: Subject, revision: number) => {
   useEffect(() => {
     let current = true;
     const load = async (): Promise<void> => {
-      const found = await settled(core, async (session) => {
+      const found = await askCore(core, async (session) => {
         const [page, people] = await Promise.all([
           session.drafts.checkpoints({ kind, id }),
           readPeople(session),
@@ -393,7 +393,7 @@ const useCheckpoints = (subject: Subject, revision: number) => {
       return;
     }
     setReading(key);
-    const found = await settled(
+    const found = await askCore(
       core,
       async (session) => await session.drafts.checkpoints({ kind, id }, oldest)
     );

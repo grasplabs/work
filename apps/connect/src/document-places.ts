@@ -25,7 +25,9 @@ import { z } from "zod";
 import { connections } from "./db/schema.ts";
 import {
   SourceError,
+  answered,
   bytesFromProvider,
+  bytesOf,
   pausedFor,
   readFromProvider,
   requestBudget,
@@ -406,8 +408,9 @@ const graphItems = async (
   let next: string | null = null;
   if (nextLink !== undefined) {
     // Only the position is taken from Graph's link, never the link.
-    const link = new URL(nextLink);
-    next = link.host === graphHost ? link.searchParams.get("$skiptoken") : null;
+    const link = URL.parse(nextLink);
+    next =
+      link?.host === graphHost ? link.searchParams.get("$skiptoken") : null;
     if (next === null || next === "") {
       throw placeErrors.create("place.provider_failed");
     }
@@ -481,10 +484,14 @@ const sharePointBytes = async (
   ) {
     throw placeErrors.create("place.provider_failed");
   }
-  const response = await fetch(url, {
-    redirect: "manual",
-    signal: AbortSignal.timeout(downloadTimeoutMs),
-  });
+  const response = await answered(
+    "SharePoint",
+    async () =>
+      await fetch(url, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(downloadTimeoutMs),
+      })
+  );
   if (!response.ok) {
     // Microsoft names a rate limit by its status and headers alone.
     const paused = await pausedFor("SharePoint", access, response, false);
@@ -498,11 +505,14 @@ const sharePointBytes = async (
   if (Number(response.headers.get("content-length") ?? 0) > uploadMaxBytes) {
     throw placeErrors.create("place.too_large");
   }
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength > uploadMaxBytes) {
+  const bytes = await answered(
+    "SharePoint",
+    async () => await bytesOf(response, uploadMaxBytes, downloadTimeoutMs)
+  );
+  if (bytes === undefined) {
     throw placeErrors.create("place.too_large");
   }
-  return new Uint8Array(bytes);
+  return bytes;
 };
 
 /** A picked file of a place at Graph: its metadata first, then its bytes. */
@@ -663,7 +673,7 @@ const accessOf = async (
 
 /** The provider's refusal or failure, as the place's error. */
 const readFailure = (error: unknown): unknown => {
-  if (error instanceof z.ZodError || error instanceof TypeError) {
+  if (error instanceof z.ZodError) {
     return placeErrors.create("place.provider_failed");
   }
   if (!(error instanceof SourceError)) {

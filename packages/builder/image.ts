@@ -14,20 +14,18 @@
  */
 import {
   cpSync,
-  existsSync,
   mkdirSync,
   readdirSync,
-  realpathSync,
   rmSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 
 import { build } from "rolldown";
 
+import { folderOf } from "./src/installed.ts";
 import { shimFolderName } from "./src/plugin.ts";
 
 const here = import.meta.dirname;
@@ -58,23 +56,6 @@ writeFileSync(
   path.join(out, "package.json"),
   `${JSON.stringify({ type: "module" })}\n`
 );
-
-/**
- * Package `name`'s folder, as `from` finds it: in the folders Node looks
- * in for it, as one whose exports name no package.json (Lightning CSS)
- * can't be resolved by that.
- */
-const folderOf = (from: string, name: string): string => {
-  const found = (
-    createRequire(path.join(from, "package.json")).resolve.paths(name) ?? []
-  )
-    .map((folder) => path.join(folder, name))
-    .find((folder) => existsSync(path.join(folder, "package.json")));
-  if (found === undefined) {
-    throw new Error(`${name} isn't installed`);
-  }
-  return realpathSync(found);
-};
 
 const rolldown = folderOf(here, "rolldown");
 const lightningcss = folderOf(here, "lightningcss");

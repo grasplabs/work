@@ -86,8 +86,9 @@ import { AppBuilding } from "./app-building/app-building.tsx";
 import { loadAppCode } from "./app-code-load.ts";
 import { AppDataModel } from "./app-data-model.tsx";
 import { AppData } from "./app-data.tsx";
+import { Read } from "./app-read.tsx";
 import { sharesApp } from "./app-role.ts";
-import { AppSettings, Read } from "./app-settings.tsx";
+import { AppSettings } from "./app-settings.tsx";
 import { AppStart } from "./app-start.tsx";
 import { useStatusMove } from "./app-status.tsx";
 import { DraftPreview, DraftPreviewLoading } from "./draft-preview.tsx";
@@ -1259,10 +1260,6 @@ const usePageLinked = (app: string): string | undefined => {
   });
 };
 
-/**
- * The workspace with the App's chat (`chatId`, once found) beside it, and
- * the App's draft previewed.
- */
 const isPagelessDraft = ({
   app,
   theirs,
@@ -1427,6 +1424,7 @@ const useFrameHelp = ({
       };
 };
 
+/** The workspace with the App's chat beside it, and the App's draft previewed. */
 const Building = ({
   app,
   back,

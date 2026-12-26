@@ -446,7 +446,7 @@ export interface WorkflowTriggersApi {
    * `triggerEventsBinding`), which wait for an admin; all audited.
    * Deleting the trigger revokes them.
    */
-  create: (input: unknown) => Promise<CreatedWorkflowTrigger>;
+  create: (input: unknown) => Promise<WorkflowTrigger>;
   /**
    * Replaces trigger `id`'s configuration with `config`, the whole of it,
    * in its kind's schema (`WorkflowTrigger.config`), for its owner while
@@ -467,6 +467,3 @@ export interface WorkflowTriggersApi {
   /** Deletes trigger `id`, for whoever may disable it; audited. */
   delete: (id: string) => Promise<void>;
 }
-
-/** A trigger as it was created. */
-export type CreatedWorkflowTrigger = WorkflowTrigger;

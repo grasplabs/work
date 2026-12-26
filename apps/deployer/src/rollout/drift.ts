@@ -27,7 +27,7 @@ import { coreAddressOf } from "../deploy/core-address.ts";
 import type { ClientDispatcher } from "../deploy/core-address.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { answeringVersion } from "../deploy/router.ts";
-import { clientAuthSecret } from "../deploy/secrets.ts";
+import { clientAuthSecret, liveGeneration } from "../deploy/secrets.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { clientInventory } from "../hosting/inventory.ts";
 import { connectVersionOf } from "../hosting/probe.ts";
@@ -49,7 +49,7 @@ const severity: readonly ClientDriftState[] = [
 export interface HealthReads {
   /**
    * The dispatch namespace the router binds (`DISPATCHER`): core is asked
-   * through it, never over the internet (src/core-address.ts).
+   * through it, never over the internet (`@grasp-os/shared/deployer/core-address`).
    * Without it, every Worker is `unknown`.
    */
   dispatcher: ClientDispatcher | undefined;
@@ -210,6 +210,7 @@ export const driftOf = async (
     .select({
       pinnedReleaseId: clients.pinnedReleaseId,
       generation: clients.generation,
+      rotationLiveAt: clients.rotationLiveAt,
     })
     .from(clients)
     .innerJoin(clientPlacements, eq(clientPlacements.clientId, clients.id))
@@ -244,6 +245,9 @@ export const driftOf = async (
   const read = [...recorded, ...unrecorded].filter(({ worker }) =>
     Object.hasOwn(namespaceReads, worker)
   );
+  // A rotation waits for the next deploy: until then core takes only the
+  // secrets of the generation before it.
+  const generation = liveGeneration(client);
   const origin = await coreOriginOf(db, clientId);
   const coreScript = recorded.find(
     ({ worker }) => worker === "core"
@@ -259,7 +263,7 @@ export const driftOf = async (
           { worker, scriptName, versionId },
           core,
           health,
-          { clientId, generation: client.generation }
+          { clientId, generation }
         );
       } catch (error) {
         log.warn("drift.unread", {
