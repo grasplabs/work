@@ -175,7 +175,7 @@ catalog:
   webvtt-parser: 2.2.0
   # Whether a proposed package's peer version meets the range it states
   # (core's src/dependencies/peers.ts): npm's own range rules.
-  semver: 7.8.5
+  semver: 7.8.6
   "@types/semver": 7.8.0
   # Calendar arithmetic for the dates a memory names ("next Friday"), in
   # the Brain (packages/brain extraction): the Temporal standard,
@@ -189,18 +189,19 @@ catalog:
   zod: 4.6.7
   # The types of Standard Schema, which the SDK's value schemas implement.
   "@standard-schema/spec": 1.1.0
-  # JSON Schema 2020-12 in workerd (MIT): only the Open Workflow profile's
-  # tests use it, to check accepted definitions against the vendored upstream
-  # schema. Nothing ships a general JSON Schema validator.
+  # JSON Schema in workerd (MIT): the admin's MCP server checks tool calls
+  # with it (apps/admin/src/admin/mcp.ts), and tests check the published
+  # definition schemas (scripts/definition-schemas.test.ts) and a client's
+  # Teams manifest.
   "@cfworker/json-schema": 4.1.1
 
   # Identity, agents, connections
   # Better Auth's core, for its IP normalisation in the router; same release
   # as better-auth.
-  "@better-auth/core": 1.7.14
+  "@better-auth/core": 1.7.31
   # Patched to keep the IdP's keys between sign-ins (patchedDependencies
   # below): a new release takes the patch along until it does so itself.
-  "@better-auth/sso": 1.7.14
+  "@better-auth/sso": 1.7.31
   "@earendil-works/pi-ai": 1.6.1
   # The registrable domain of a URL-made connector's server host, from the
   # Public Suffix List's ICANN section (connect's logo-domain.ts).
@@ -221,7 +222,7 @@ catalog:
   # input.
   "@earendil-works/pi-schema": 1.6.1
   "@modelcontextprotocol/sdk": 1.32.2
-  better-auth: 1.7.14
+  better-auth: 1.7.31
   # The admin's Cloudflare Access check, and the sign-in broker's ID
   # tokens and sealed codes (apps/router).
   jose: 6.2.12
@@ -407,5 +408,5 @@ peerDependencyRules:
 patchedDependencies:
   # Keeps the IdP's keys between sign-ins (the patch says why). Filed
   # upstream: https://github.com/better-auth/better-auth/issues/13071
-  "@better-auth/sso@1.7.14": patches/@better-auth__sso@1.7.14.patch
+  "@better-auth/sso@1.7.31": patches/@better-auth__sso@1.7.31.patch
   esbuild-wasm@0.28.2: patches/esbuild-wasm@0.28.2.patch
