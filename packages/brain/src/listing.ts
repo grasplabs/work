@@ -30,33 +30,41 @@ import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 
 /**
  * `?1` the prefixes (JSON), `?2` the reader's person, `?3` their groups
- * (JSON), `?4` and `?5` the time (ms) and key a page starts after, or
- * null, `?6` the most rows, `?7` the most characters of an opening, `?8`
- * the sources withheld by the host (JSON or null), `?9` saved versions
- * alone: the current versions the reader may read whose source starts with a
- * prefix, newest first, then by key. A source's versions are counted among
- * those the reader may read.
+ * (JSON), `?4` and `?5` the time (ms) and key a page starts after, `?6` the
+ * most rows, `?7` the most characters of an opening, `?8` the sources
+ * withheld by the host (JSON or null), `?9` saved versions alone: the
+ * current versions the reader may read whose source starts with a prefix,
+ * newest first, then by key. A source's versions are counted among those
+ * the reader may read.
+ *
+ * Each set of readers gives a page of its own newest, walked from the
+ * page's place on `source_versions_reader_set_added_idx`, and the newest of
+ * those are the page: a reader of everything reads a page of each set, not
+ * everything.
  */
 const sourcesSql = `
 WITH ${readableSql},
 listed AS (
-  SELECT current_versions.source AS source, source_versions.row AS row,
-    source_versions.version AS version, source_versions.added_at AS added_at,
-    source_versions.reader_set AS reader_set
-  FROM current_versions
-  JOIN source_versions ON source_versions.row = current_versions.version_row
-  WHERE source_versions.reader_set IN (SELECT reader_set FROM readable)
-    AND source_versions.row NOT IN (SELECT version_row FROM erasing_versions)
-    AND (?9 = 0 OR current_versions.saved_version = source_versions.version)
-    AND (?8 IS NULL OR current_versions.source NOT IN (${withheldSourcesSql(8)}))
-    AND EXISTS (
-      SELECT 1 FROM json_each(?1) AS prefix
-      WHERE substr(current_versions.source, 1, length(prefix.value)) = prefix.value
-    )
-    AND (?4 IS NULL
-      OR source_versions.added_at < ?4
-      OR (source_versions.added_at = ?4 AND current_versions.source < ?5))
-  ORDER BY source_versions.added_at DESC, current_versions.source DESC
+  SELECT source_versions.source AS source, source_versions.row AS row,
+    source_versions.version AS version, source_versions.added_at AS added_at
+  FROM readable
+  CROSS JOIN source_versions ON source_versions.row IN (
+    SELECT newest.row
+    FROM source_versions AS newest
+    CROSS JOIN current_versions ON current_versions.version_row = newest.row
+    WHERE newest.reader_set = readable.reader_set
+      AND (newest.added_at, newest.source) < (?4, ?5)
+      AND newest.row NOT IN (SELECT version_row FROM erasing_versions)
+      AND (?9 = 0 OR current_versions.saved_version = newest.version)
+      AND (?8 IS NULL OR newest.source NOT IN (${withheldSourcesSql(8)}))
+      AND EXISTS (
+        SELECT 1 FROM json_each(?1) AS prefix
+        WHERE substr(newest.source, 1, length(prefix.value)) = prefix.value
+      )
+    ORDER BY newest.added_at DESC, newest.source DESC
+    LIMIT ?6
+  )
+  ORDER BY source_versions.added_at DESC, source_versions.source DESC
   LIMIT ?6
 )
 SELECT listed.source AS source, listed.version AS version,
@@ -104,8 +112,9 @@ export const listSources = (
       JSON.stringify(prefixes),
       reader.person,
       JSON.stringify(reader.groups),
-      after?.addedAt.getTime() ?? null,
-      after?.source ?? null,
+      // The first page starts after a time no source has.
+      after?.addedAt.getTime() ?? Number.MAX_SAFE_INTEGER,
+      after?.source ?? "",
       // One more than the page, to tell whether more follow.
       limit + 1,
       openingMaxLength,

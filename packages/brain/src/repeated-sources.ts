@@ -41,7 +41,9 @@ coded AS (
     row_number() OVER (PARTITION BY e.file ORDER BY e.added_at DESC, e.source DESC, v.model DESC) AS copy
   FROM appearances AS e
   JOIN chunks AS c ON c.version_row = e.row AND c.position = 0
-  JOIN vector_codes AS v ON v.chunk = c.row AND v.reader_set = e.reader_set
+  -- The plus keeps SQLite to the chunk's own code: by the set alone it
+  -- would walk every code the person has, once for each request.
+  JOIN vector_codes AS v ON v.chunk = c.row AND +v.reader_set = e.reader_set
   JOIN vector_models AS m ON m.id = v.model
   WHERE NOT EXISTS (SELECT 1 FROM chunks WHERE version_row = e.row AND position = 1)
     AND length(c.text) >= 20
