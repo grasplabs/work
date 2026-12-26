@@ -192,18 +192,20 @@ describe("the secrets core checks signed requests against", () => {
     }).toStrictEqual({ whileRotating: true, afterwards: false, next: true });
   });
 
-  it("refuses every admin call on a core with no admin call secret, as one on its own premises has", async () => {
-    const withoutAdmin: Env = { ...env, ADMIN_CALL_SECRET: "" };
-
-    await expect(
-      takes(
-        adminSummaryPath,
-        adminSummaryPurpose,
-        adminCallSecret(),
-        withoutAdmin
-      )
-    ).resolves.toBeFalsy();
-  });
+  it.each(adminCalls)(
+    "refuses the admin's call to %s on a core with no admin call secret, as one on its own premises, or an empty one",
+    async (path, purpose) => {
+      const { ADMIN_CALL_SECRET: _secret, ...unset } = env;
+      // Signed from the empty secret, which anyone could.
+      expect({
+        unset: await takes(path, purpose, "", unset),
+        empty: await takes(path, purpose, "", {
+          ...env,
+          ADMIN_CALL_SECRET: "",
+        }),
+      }).toStrictEqual({ unset: false, empty: false });
+    }
+  );
 });
 
 describe("the company's staff access switch", () => {

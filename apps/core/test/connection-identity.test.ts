@@ -333,7 +333,6 @@ describe("an open connection, as an admin changes who its person is", () => {
   });
 
   it("answers as a lowered role, and with a team left, once its reading is a few seconds old, the telling lost", async () => {
-    const admin = await signedInApi(idp, "builder");
     const member = await signedInApi(idp, "builder");
     const team = await newTeam(await signedInApi(idp, "admin"), [member]);
     await untilConnected(member.userId, 1);
@@ -358,11 +357,9 @@ describe("an open connection, as an admin changes who its person is", () => {
     expect({
       within: { role: within.role, teams: within.teams.length },
       after: await member.api.whoami(),
-      admin: admin.userId === member.userId,
     }).toMatchObject({
       within: { role: "builder", teams: 1 },
       after: { role: "user", teams: [] },
-      admin: false,
     });
   });
 
@@ -417,7 +414,18 @@ describe("an open connection, as an admin changes who its person is", () => {
     await builder.api.chats.watch(chat.id, null, (update) => {
       chats.push(update);
     });
+    /** Tells the draft's followers it is at `revision`, as a change landing does. */
+    const tellDraft = async (revision: number): Promise<void> => {
+      await runInDurableObject(
+        appPreview(env, appIdSchema.parse(app)),
+        (_instance, state) => {
+          new DraftFollowers(state).tell(revision);
+        }
+      );
+    };
+    await tellDraft(98);
     await vi.waitFor(() => {
+      expect(drafts).toContain(98);
       expect(chats.length).toBeGreaterThan(0);
     });
     vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
@@ -433,12 +441,7 @@ describe("an open connection, as an admin changes who its person is", () => {
 
     // The draft is written and the chat's agent starts working: both
     // would be pushed.
-    await runInDurableObject(
-      appPreview(env, appIdSchema.parse(app)),
-      (_instance, state) => {
-        new DraftFollowers(state).tell(99);
-      }
-    );
+    await tellDraft(99);
     await runInDurableObject(
       workspace(env, personalWorkspaceId(builder.userId)),
       (instance) => {
@@ -453,7 +456,9 @@ describe("an open connection, as an admin changes who its person is", () => {
         );
       }
     );
-    await scheduler.wait(500);
+    // The first push reads the session and finds it gone; nothing can
+    // reach the page once its connection closed.
+    await expect(builder.closed).resolves.toBe(sessionEndedCloseCode);
 
     expect({ drafts: drafts.length, chats: chats.length }).toStrictEqual(seen);
   });
