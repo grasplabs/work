@@ -19,7 +19,7 @@ import { rateLimitBlockMs } from "./cloudflare/api.ts";
 import { errorCode, DeployError } from "./deploy/errors.ts";
 import { passes, rateLimitedPrefix } from "./failure-kind.ts";
 import { InventoryError } from "./hosting/inventory.ts";
-import { ProvisionOperationError } from "./hosting/operation.ts";
+import { ProvisionOperationError } from "./hosting/operation/state.ts";
 
 /** Quick steps: a few API calls or a row. */
 export const quickStep = {

@@ -51,7 +51,7 @@ export type RunStatus = InstanceStatus["status"] | "starting" | "gone";
 
 /**
  * What a client's status and its one operation mean together, worked out
- * once (apps/deployer/src/hosting/operation.ts, `operationStateOf`): every
+ * once (apps/deployer/src/hosting/operation/state.ts, `operationStateOf`): every
  * view of it reads this, and none works it out again.
  */
 export interface OperationState {
@@ -189,7 +189,7 @@ export interface ProvisioningProgress {
   hostname: string | null;
   /**
    * Whether it's provisioned again after it was live (taken back;
-   * apps/deployer/src/hosting/operation.ts, `hasBeenLive`), not set up.
+   * apps/deployer/src/hosting/operation/state.ts, `hasBeenLive`), not set up.
    */
   returning: boolean;
   lines: ProgressLine[];
