@@ -5,7 +5,7 @@ import {
   urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
 import type { ConnectorRequest } from "@grasp-os/shared/connect";
-import { mapConcurrently } from "@grasp-os/shared/release";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

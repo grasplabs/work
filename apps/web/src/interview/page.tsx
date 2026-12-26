@@ -207,8 +207,14 @@ const deletable = (
   if (research !== null) {
     return (progress.told || research.agreed) && !withdrawn;
   }
+  // Completed as core opened it, though something in it is still to agree to (`resumed`).
+  const wasCompleted =
+    session.progress?.person === "completed" && !progress.adding;
   return (
-    (progress.person === "completed" || session.closed || withdrawn) &&
+    (progress.person === "completed" ||
+      wasCompleted ||
+      session.closed ||
+      withdrawn) &&
     progress.lines.length > 0
   );
 };
@@ -692,10 +698,10 @@ const Failed = ({ message }: { message: string | null }) => (
 /**
  * They pause: the clock stops with them, and what is away from here is not interview time. It moves
  * on only as far as the conversation went on (`clocked`): a time it was held is added once, as the
- * loop stops (`stopLoop`).
+ * loop stops (`stopLoop`). One that is stopped already stands still: opening it paused saves nothing.
  */
 const pauseNow = (): void => {
-  update((was) => leftFor(clocked(was)));
+  update((was) => (was.person === "incomplete" ? was : leftFor(clocked(was))));
   keepNow(inLab());
 };
 
@@ -1211,6 +1217,10 @@ const ResearchPause = ({
   const progress = useProgress();
   const { t } = useLingui();
   const next = useNextCall();
+  const research = useResearch();
+  // Adding to an interview from before takes an agreement of its own, asked on his thanks (closed.tsx).
+  const mayGoOn =
+    next !== "ended" && next !== "failed" && research?.agreeToAdd === undefined;
   const connecting = useVoiceConnecting();
   // A manual pause during the last readback must offer the same finish as a reload.
   const canFinish =
@@ -1240,13 +1250,13 @@ const ResearchPause = ({
         <Words live title={t`Interview paused`} line={line()} />
       )}
       <Actions>
-        {next === "ended" || next === "failed" ? null : (
+        {mayGoOn ? (
           <Button
             disabled={connecting || next === "waiting"}
             onClick={onContinue}
             size="lg"
           >{t`Continue`}</Button>
-        )}
+        ) : null}
         {canFinish ? (
           <Button
             disabled={connecting || next === "waiting"}

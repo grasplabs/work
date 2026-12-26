@@ -211,7 +211,7 @@ const setUpWords: Readonly<Record<AddedKind, MessageDescriptor>> = {
 
 /**
  * What a run asks for as it starts, by the version `read` asks of; undefined
- * when it can't be read, which the form says, to read it again.
+ * when it can't be read, which the page says, to read it again.
  */
 export const startFormOf = async (
   read: () => Promise<WorkflowStartForm>
@@ -1030,8 +1030,10 @@ const StartFields = ({
 /** What a form is told of the workflow its trigger starts. */
 export interface FormOf extends ConnectionsRead {
   workflow: string;
-  /** What a run asks for; undefined when it couldn't be read. */
+  /** What a run asks for, as last read; undefined when it never could be. */
   form: WorkflowStartForm | undefined;
+  /** Whether it couldn't be read the last time, so it may have changed: nothing is saved then. */
+  formUnread: boolean;
   /** Whose that is: the live version's, or the draft's before the first is published. */
   of: "live" | "draft";
   /** Whether the draft asks for something else than the live version. */
@@ -1159,6 +1161,7 @@ export const TriggerForm = ({
   told: {
     workflow,
     form,
+    formUnread,
     of,
     ahead,
     connections,
@@ -1168,7 +1171,7 @@ export const TriggerForm = ({
   },
   onSaved,
   onBack,
-  onReadAgain,
+  stale,
   onEditFields,
   onTakeIn,
 }: {
@@ -1177,10 +1180,11 @@ export const TriggerForm = ({
   editing?: { trigger: WorkflowTrigger; what: string };
   making: ReturnType<typeof useTriggerDraft>;
   told: FormOf;
+  /** Whether what starts the workflow is still to be read again, after a change or a read that failed: nothing is saved then. */
+  stale: boolean;
   /** Once core answered, `saved` when it made the change. */
   onSaved: (saved: boolean) => void;
   onBack: () => void;
-  onReadAgain: () => void;
   /** Goes to where the workflow's fields themselves are changed; none where that isn't here. */
   onEditFields: (() => void) | undefined;
   /** Has a draft that takes in nothing take in what an email brings; none where it isn't changed from here. */
@@ -1198,7 +1202,8 @@ export const TriggerForm = ({
 
   const given = givenOf(kind, form, making, editing?.trigger);
   // A webhook's event is its run's starting information as it is.
-  const unread = kind !== "webhook" && form === undefined;
+  // After a save that failed it is read again first: it may have been made.
+  const unread = stale || (kind !== "webhook" && formUnread);
   // One being changed keeps its connection, whatever there is to choose.
   const lacking =
     kind === "connector" && given.kept === undefined
@@ -1312,15 +1317,7 @@ export const TriggerForm = ({
         />
       </div>
       {fields[kind]}
-      {unread ? (
-        <span {...stylex.props(styles.line)}>
-          <ErrorText>{t`Grasp couldn't read what this workflow needs to start.`}</ErrorText>
-          <Button onClick={onReadAgain} size="xs" variant="outline">
-            {t`Try again`}
-          </Button>
-        </span>
-      ) : null}
-      {unread || takeIn !== undefined ? null : (
+      {form === undefined || takeIn !== undefined ? null : (
         <StartFields
           about={
             ahead

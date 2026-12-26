@@ -16,7 +16,7 @@ A connector is separate from a Grasp App.
 
 Prefer these options in order.
 
-1. **The vendor's MCP server.** An admin can add the server by URL in Integrations, or a built-in connector can declare it with `defineConnector`. Grasp discovers tools from the server, keeps their names and classifies them with its tool rules. See [Vendor MCP servers](#vendor-mcp-servers).
+1. **The vendor's MCP server.** An admin can add the server by URL in Connectors, or a built-in connector can declare it with `defineConnector`. Grasp discovers tools from the server, keeps their names and classifies them with its tool rules. See [Vendor MCP servers](#vendor-mcp-servers).
 2. **An OpenAPI-generated connector.** When the vendor publishes an OpenAPI 3.x or Swagger 2.0 spec, generate tools with `scripts/connector-openapi.ts` (or in Grasp chat from an uploaded spec for a client connector). See [Generating tools from OpenAPI](#generating-tools-from-openapi).
 3. **Hand-written tools** on `@grasp-os/sdk/connector`, covered across the rest of this guide.
 
@@ -73,7 +73,7 @@ For a connector with its own tools, declare `hosts`, `auth` and `tools`. Optiona
 
 ### Catalog and logos
 
-Every built-in connector requires a `catalog` entry that controls how people find it in Integrations. Omit `catalog` on client connectors built in Grasp.
+Every built-in connector requires a `catalog` entry that controls how people find it in Connectors. Omit `catalog` on client connectors built in Grasp.
 
 - `category` sets the primary filter, such as `"Projects and tasks"`.
 - `tags` optionally lists search terms, such as `["Issue tracking", "Engineering"]`.
@@ -81,7 +81,7 @@ Every built-in connector requires a `catalog` entry that controls how people fin
 
 Store `logo.png` (up to 40 KiB) in the built-in connector's directory. Grasp ships it with the web app. A built-in connector without one shows the first letter of its name. For a vendor MCP server, logo lookup defaults to the public registrable domain of `mcp.url`. Set optional top-level `domain` to a bare brand domain (such as `"linear.app"`) when the brand differs from the MCP host. Grasp uses `domain` only to fetch the logo through Logo.dev. It grants no network access and does not affect sign-in.
 
-For a URL-added MCP server, Connect fetches the logo server-side through Logo.dev when a key is configured, sending only the public registrable domain without tenant subdomains, paths or queries. Company-network servers and private domains are never sent to Logo.dev. If no logo is available, Integrations shows the first letter of the connector's name.
+For a URL-added MCP server, Connect fetches the logo server-side through Logo.dev when a key is configured, sending only the public registrable domain without tenant subdomains, paths or queries. Company-network servers and private domains are never sent to Logo.dev. If no logo is available, Connectors shows the first letter of the connector's name.
 
 ### Declaring API tools
 
@@ -208,15 +208,7 @@ Keep registered tool names stable because grants, workflows, App bindings and sa
 
 Release connectors (such as Google Workspace and Microsoft 365) use `(ctx, args)` for tools, events and syncs. Client connectors use the same `(ctx, args)` signature for tools and cannot declare events or syncs.
 
-| Before | Current SDK |
-| --- | --- |
-| Connector `name` (stable ID) and `title` (display name) | `id` and `name`, respectively |
-| `catalog.group` and `catalog.categories` | `catalog.category` and `catalog.tags` |
-| Tool `handler(args, api, call)` | `handler({ api, call }, args)` |
-| Event `poll({ args, cursor }, api)` | `handler({ api, cursor }, args)` |
-| Sync `read({ args, checkpoint, mode }, api)` | `handler({ api, checkpoint, mode }, args)` |
-
-Auxiliary callbacks keep their direct `api` parameter. That includes write recovery `find(args, api, call)`, sign-in `addresses.handler(api)`, place listing `list({ cursor, deadline, requests }, api)` and content reads `read({ ids, args, deadline }, api)`.
+Auxiliary callbacks take `api` directly: write recovery `find(args, api, call)`, sign-in `addresses.handler(api)`, place listing `list({ cursor, deadline, requests }, api)` and content reads `read({ ids, args, deadline }, api)`.
 
 Before publishing or proposing a new version, check every operation used by existing Apps and workflows. Preserve argument and result shapes, routes, resource bindings and access requirements, and review OAuth scopes and vendor behavior separately because matching schemas alone do not guarantee compatibility.
 
@@ -714,7 +706,7 @@ Use host templates in `hosts` when each connection targets a different vendor su
 
 Connector code never sees the concrete host. Routes reference the template, Connect substitutes it on egress, and raw `fetch` uses `.invalid` placeholders (`company.acme-billing.test.invalid`, `host.invalid`). Resolved hosts are sealed with the credential, so moving to another host requires a separate connection.
 
-- For `apiKey`, `fields` and `login`, the admin enters a bare lowercase DNS hostname (punycode `xn--` for IDNs) in the Integrations form. IPs, schemes, ports, paths, non-matching suffixes, private networks, cloud metadata addresses, address-carrying wildcard DNS and Grasp's own hosts are refused at connect time and re-checked on every request.
+- For `apiKey`, `fields` and `login`, the admin enters a bare lowercase DNS hostname (punycode `xn--` for IDNs) in the Connectors form. IPs, schemes, ports, paths, non-matching suffixes, private networks, cloud metadata addresses, address-carrying wildcard DNS and Grasp's own hosts are refused at connect time and re-checked on every request.
 - For `oauth2`, `hostsFrom` maps each template to a JSON Pointer in the token response (pointing to a host or HTTPS origin), and account verification must use `account` lookup rather than `idToken`.
 
 ```ts company.ts
@@ -1005,7 +997,7 @@ To add many vendor MCP servers at once, list one per line with tab-separated col
 LOGO_DEV_SECRET_KEY=… node scripts/catalog-add.ts apps.tsv
 ```
 
-The command checks each server like `connector-entry-check.ts`, without a credential. It adds only servers that the check says connect in one click (`registration: "dcr"`) and are not yet in the catalog. For each one it writes the entry, the Logo.dev logo when usable, and the contract lines in `apps/connect/contracts.txt`. Logos that are too small, far from square, nearly empty, one colour, or light on a transparent ground are skipped, and the connector shows its letter mark instead. If Logo.dev does not answer for a server, that server is not added and the command exits with an error. Run it again later to add the rest. The command prints one table row per server. Outside the repo it writes the same table as Markdown, to paste into the pull request description, and an HTML page that shows each new logo on the light ground Grasp draws it on, for review. New connectors have no tagline, so Integrations describes them by their category.
+The command checks each server like `connector-entry-check.ts`, without a credential. It adds only servers that the check says connect in one click (`registration: "dcr"`) and are not yet in the catalog. For each one it writes the entry, the Logo.dev logo when usable, and the contract lines in `apps/connect/contracts.txt`. Logos that are too small, far from square, nearly empty, one colour, or light on a transparent ground are skipped, and the connector shows its letter mark instead. If Logo.dev does not answer for a server, that server is not added and the command exits with an error. Run it again later to add the rest. The command prints one table row per server. Outside the repo it writes the same table as Markdown, to paste into the pull request description, and an HTML page that shows each new logo on the light ground Grasp draws it on, for review. New connectors have no tagline, so Connectors describes them by their category.
 
 The entry check judges a server's tools only when it can read them. It refuses a server with a catch-all tool (one that does whatever its input says, such as any action or API path) until a person has judged it, and one whose every tool Grasp refuses. A server that asks for a sign-in lists its tools only to a signed-in client, so the table marks those entries "not read: needs a sign-in", and the Markdown table lists them under a heading of their own. Before the pull request merges, run the entry check once for each of them with `MCP_CHECK_TOKEN` set to a token from a test account.
 

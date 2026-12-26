@@ -1,38 +1,41 @@
-/**
- * A request or response body as text, read no further than `maxBytes`: `undefined`
- * when it is longer, by its declared `Content-Length` before anything is
- * read, or else as it streams in, the stream cancelled there. A body that
- * declares no length is never held whole before it is measured.
- */
+import { readAtMost, readDeadlineMs } from "./http.ts";
 
+// Reading a request's or an answer's body without trusting its size.
+
+/**
+ * A body as text, read no further than `max` bytes: undefined
+ * past them, whatever its `content-length` said, or didn't. Refuses with
+ * `request.timeout` once it has taken longer than `deadlineMs` to arrive
+ * (`readAtMost`): a client can't hold a request open by sending slowly.
+ */
 export const boundedText = async (
-  request: Request | Response,
-  maxBytes: number
+  body: ReadableStream<Uint8Array> | null,
+  max: number,
+  deadlineMs = readDeadlineMs
 ): Promise<string | undefined> => {
-  if (Number(request.headers.get("content-length") ?? "0") > maxBytes) {
-    await request.body?.cancel();
-    return undefined;
-  }
-  if (request.body === null) {
+  if (body === null) {
     return "";
   }
-  const reader: ReadableStreamDefaultReader<unknown> = request.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- a stream reads in order
-    const { done, value } = await reader.read();
-    if (done) {
-      return text + decoder.decode();
-    }
-    // The body must be bytes; anything else has no length to count.
-    bytes += value instanceof Uint8Array ? value.byteLength : 0;
-    if (!(value instanceof Uint8Array) || bytes > maxBytes) {
-      // oxlint-disable-next-line no-await-in-loop -- the last step
-      await reader.cancel();
-      return undefined;
-    }
-    text += decoder.decode(value, { stream: true });
+  const bytes = await readAtMost(body, max, deadlineMs);
+  return bytes === undefined ? undefined : new TextDecoder().decode(bytes);
+};
+
+/**
+ * A body as bytes, read no further than `max` bytes: undefined
+ * past them, as `boundedText`.
+ */
+export const boundedBytes = async (
+  body: ReadableStream<Uint8Array> | null,
+  max: number,
+  deadlineMs = readDeadlineMs
+): Promise<Uint8Array<ArrayBuffer> | undefined> =>
+  body === null ? new Uint8Array() : await readAtMost(body, max, deadlineMs);
+
+/** `text` as JSON, or undefined when it isn't. */
+export const jsonOf = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
 };
