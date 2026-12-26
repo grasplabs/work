@@ -70,7 +70,9 @@ export default coreProject(
     include: [
       "test/brain-eval.test.ts",
       // These relevance checks are specific to the shipped model.
-      ...(modelDirectory === "" ? ["test/brain-eval-turns.test.ts"] : []),
+      ...(modelDirectory === ""
+        ? ["test/brain-eval-turns.test.ts", "test/brain-eval-journeys.test.ts"]
+        : []),
     ],
     // It times each recall: nothing else runs beside it.
     fileParallelism: false,
