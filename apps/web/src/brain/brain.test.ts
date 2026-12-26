@@ -760,7 +760,7 @@ describe("a brain of a deployment that holds nothing yet", () => {
   // As core's `brain.read` gives it before any onboarding or records:
   // no kickoff (a vision page without a source), no teams, no records.
   const empty: Workspace = {
-    company: { name: "Company", sector: "", people: 0 },
+    company: { name: "Organization", sector: "", people: 0 },
     vision: {
       ambition: "",
       whyNow: "",
@@ -818,7 +818,7 @@ describe("a brain of the onboarding alone, as core reads it for an admin", () =>
   // its team's stakeholder interview, a document shared and the tools it
   // names, nothing said in any of them.
   const onboarding: Workspace = {
-    company: { name: "Company", sector: "An accounting firm.", people: 3 },
+    company: { name: "Organization", sector: "An accounting firm.", people: 3 },
     vision: {
       ambition: "Every client gets their numbers within a week.",
       whyNow: "Copying invoices by hand.",

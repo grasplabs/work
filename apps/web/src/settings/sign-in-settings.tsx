@@ -21,7 +21,7 @@ import { controlStyles } from "./styles.ts";
 
 // Settings › Company › Sign-in, for admins: how the organization's
 // people sign in, as Grasp set it up for the deployment
-// (`orgSettings.signIn`), as one row of the Organization card. Microsoft
+// (`orgSettings.signIn`), as one row of the Company card. Microsoft
 // 365 or Google Workspace stands in a field that only reads, whose
 // accounts it takes (the organization's own tenant or Workspace) under
 // its name, and, only when it is missing, that the sign-in page

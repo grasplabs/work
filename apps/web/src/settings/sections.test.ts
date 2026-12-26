@@ -80,7 +80,7 @@ describe("Settings sections", () => {
     });
   });
 
-  it("lists Chat apps under Workspace for admins", () => {
+  it("lists Chat apps under Company for admins", () => {
     const workspace = groupedSectionsFor({ role: "admin" }).find(
       ({ group }) => group.id === "workspace"
     );

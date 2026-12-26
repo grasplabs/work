@@ -34572,7 +34572,7 @@ msgstr "Ihr Unternehmen"
 #: src/teammates/soul-page.tsx
 msgctxt "on a Soul's page"
 msgid "Your company"
-msgstr "Ihre Firma"
+msgstr "Ihr Unternehmen"
 
 #: src/interview/start.tsx
 msgctxt "the person interviewed"

@@ -86,7 +86,7 @@ const slow = (
  * Settings, on `start`, beside the app's pages: Profile and Security,
  * sections that show at once; Teams and Apps, which read before they show
  * until their gate opens, each with its skeleton (`data-skeleton`);
- * Workspace, whose read fails; Billing, which leads on to Profile.
+ * Company, whose read fails; Billing, which leads on to Profile.
  */
 const settingsOn = async (start: string) => {
   const gates = {

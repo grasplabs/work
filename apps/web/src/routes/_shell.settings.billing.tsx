@@ -22,7 +22,7 @@ import { useSavedSwitch } from "../use-saved-switch.ts";
 
 // Settings → Billing, for admins: the billing details as a card at its
 // head (settings/billing-card.tsx), their form in a dialog from its one
-// button; the plan, with the way to what AI costs (on Company AI, not
+// button; the plan, with the way to what AI costs (on AI & spend, not
 // repeated here); and which billing emails go out. Core keeps the
 // billing details (`orgSettings.billing()`), which the organization's
 // admins change here: the details with the form's Save, and each email's
