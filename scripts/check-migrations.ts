@@ -26,6 +26,7 @@ import path from "node:path";
 
 import { platformDatabaseName, stages } from "@grasp-os/shared/names";
 
+import { fileAt } from "./git-file.ts";
 import { checkDatabase, journalErrors } from "./migration-safety.ts";
 import {
   namesKey,
@@ -35,8 +36,17 @@ import {
 } from "./removed-databases.ts";
 import type { BranchView } from "./removed-databases.ts";
 
+/** What git prints, a path outside ASCII in it as it is, not quoted. */
 const git = (...args: string[]): string =>
-  execFileSync("git", args, { encoding: "utf-8" });
+  execFileSync("git", ["-c", "core.quotePath=false", ...args], {
+    encoding: "utf-8",
+  });
+
+/** The paths `command` lists, each as it is whatever it holds: quoted, no check would find its file. */
+const pathsOf = (command: string, ...args: string[]): string[] =>
+  git(command, "-z", ...args)
+    .split("\0")
+    .filter(Boolean);
 
 interface Journal {
   entries: { idx: number; when: number; tag: string }[];
@@ -58,11 +68,8 @@ const readJournal = (file: string, text: string): Journal => {
 
 /** The journal as main has it, or undefined when main has none yet. */
 const mainJournal = (file: string): Journal | undefined => {
-  try {
-    return readJournal(file, git("show", `origin/main:${file}`));
-  } catch {
-    return undefined;
-  }
+  const text = fileAt("origin/main", file);
+  return text === undefined ? undefined : readJournal(file, text);
 };
 
 const errors: string[] = [];
@@ -74,18 +81,6 @@ const base = git("merge-base", "origin/main", "HEAD").trim();
 const changedHere = (file: string): boolean =>
   git("diff", "--name-only", base, "--", file).trim() !== "";
 
-/** `file` as `ref` has it; none where it has no such file. */
-const fileAt = (ref: string, file: string): string | undefined => {
-  try {
-    return execFileSync("git", ["show", `${ref}:${file}`], {
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  } catch {
-    return undefined;
-  }
-};
-
 /** What every `wrangler.jsonc` deletes and applies at `ref`. */
 const storageAt = (ref: string, configs: readonly string[]) =>
   configs.map((file) => storageOf(file, fileAt(ref, file)));
@@ -94,9 +89,9 @@ const storageAt = (ref: string, configs: readonly string[]) =>
 const wranglerConfigs = [
   ...new Set(
     [base, "HEAD"].flatMap((ref) =>
-      git("ls-tree", "-r", "--name-only", ref)
-        .split("\n")
-        .filter((file) => file.endsWith("wrangler.jsonc"))
+      pathsOf("ls-tree", "-r", "--name-only", ref).filter((file) =>
+        file.endsWith("wrangler.jsonc")
+      )
     )
   ),
 ];
@@ -149,9 +144,7 @@ const branchView: BranchView = {
   ),
   replacedMigrationDirs: replaced,
   deleted: new Set(
-    git("diff", "--name-only", "--find-renames", "--diff-filter=D", base)
-      .split("\n")
-      .filter(Boolean)
+    pathsOf("diff", "--name-only", "--find-renames", "--diff-filter=D", base)
   ),
   hasTree: (dir) => git("ls-tree", "HEAD", "--", dir).trim() !== "",
   configNames: (text) => {
@@ -167,9 +160,12 @@ const branchView: BranchView = {
         "*package.json"
       );
       return true;
-    } catch {
-      // `git grep` exits 1 when nothing matches.
-      return false;
+    } catch (error) {
+      // `git grep` exits 1 when nothing matches, and otherwise couldn't look.
+      if (error instanceof Error && Reflect.get(error, "status") === 1) {
+        return false;
+      }
+      throw error;
     }
   },
 };
@@ -224,9 +220,7 @@ const countAtBase = (dir: string): number => {
   return atBase === undefined ? 0 : readJournal(dir, atBase).entries.length;
 };
 
-const journals = git("ls-files", "*/migrations/meta/_journal.json")
-  .split("\n")
-  .filter(Boolean);
+const journals = pathsOf("ls-files", "*/migrations/meta/_journal.json");
 for (const file of journals) {
   const { entries } = readJournal(file, readFileSync(file, "utf-8"));
   // Objects record each applied migration by index and tag, so the entries
@@ -301,15 +295,14 @@ const journalDirs = new Set(
 );
 // A migration folder without a journal would ship its SQL unchecked.
 const sqlDirs = new Set(
-  git(
+  pathsOf(
     "ls-files",
     "--cached",
     "--others",
     "--exclude-standard",
     ":(glob)**/src/db/**/migrations/*.sql"
   )
-    .split("\n")
-    .filter((file) => file !== "" && existsSync(file))
+    .filter((file) => existsSync(file))
     .map((file) => path.dirname(file))
 );
 for (const dir of sqlDirs) {

@@ -1,5 +1,4 @@
-import { isAdmin } from "@grasp-os/shared/roles";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
 import type { Session } from "../core.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -31,12 +30,6 @@ const ChatAppsPending = () => (
 );
 
 export const Route = createFileRoute("/_shell/settings/chat-apps")({
-  beforeLoad: ({ context: { identity } }) => {
-    if (!isAdmin(identity.role)) {
-      // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/settings/profile", replace: true });
-    }
-  },
   pendingComponent: ChatAppsPending,
   errorComponent: SettingsError,
   component: ChatApps,

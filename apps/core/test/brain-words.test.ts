@@ -15,6 +15,7 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
+import { killStore } from "./brain-store-copy.ts";
 import { mockIdp } from "./idp.ts";
 import { noProducers } from "./no-producers.ts";
 import { signedInWithRole, uniqueWord } from "./sign-in.ts";
@@ -455,17 +456,6 @@ const ticksUntilRebuilt = async (most = 100): Promise<number> => {
     await tick();
   }
   return Number.POSITIVE_INFINITY;
-};
-
-/** Kills the store, as a crash or a restart would. */
-const killStore = async (): Promise<void> => {
-  try {
-    await runInDurableObject(store(), (_instance, state) => {
-      state.abort("Killed by the test");
-    });
-  } catch {
-    // The kill ends the call it was made in.
-  }
 };
 
 describe(

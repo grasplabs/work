@@ -19,6 +19,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ComponentType, ReactNode } from "react";
 
+import { formatList } from "../format.ts";
 import { fieldLabel } from "../inbox/json-fields.tsx";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
 import { kindIconOf, Mark, toneOf } from "./canvas/step-mark.tsx";
@@ -174,11 +175,13 @@ const useGlance = (people: PeopleAndTeams | null) => {
   const eventWords = useEventWords();
   const answers = useApprovalWords();
   const words = (held: unknown): string =>
-    wordsIn(held, {
-      yesNo: (yes) => (yes ? t`Yes` : t`No`),
-      number: (number) => numberText(number, i18n.locale),
-      whom: (key) => nameOf(key) ?? unnamed(key),
-    }).join(", ");
+    formatList(
+      wordsIn(held, {
+        yesNo: (yes) => (yes ? t`Yes` : t`No`),
+        number: (number) => numberText(number, i18n.locale),
+        whom: (key) => nameOf(key) ?? unnamed(key),
+      })
+    );
   return (part: TestPart, draft: SampleDraft): string | undefined => {
     const read = sampleOf(part.shape, draft);
     if (!read.ok) {

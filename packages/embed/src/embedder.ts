@@ -46,6 +46,7 @@
  * an object by name: questions go to their own (`questionEmbedder`), so a
  * question never waits behind bulk work or another object's first load.
  */
+import { toHex } from "@grasp-os/shared/encoding";
 import { DurableObject } from "cloudflare:workers";
 
 import wasm from "./embed.wasm";
@@ -54,7 +55,6 @@ import type { FileBytes, Kernel, RowFormat } from "./engine.ts";
 import { HashingReader } from "./hashing-reader.ts";
 import {
   ModelFilesError,
-  hex,
   modelFileKey,
   modelIdentity,
   readTokensHeader,
@@ -810,7 +810,7 @@ export class Embedder extends DurableObject<EmbedderEnv> {
       // rejects with no one waiting for it.
       await hash.close();
     }
-    return inParts && hex(await digest.digest) === sha256;
+    return inParts && toHex(new Uint8Array(await digest.digest)) === sha256;
   }
 
   /**

@@ -39,6 +39,7 @@ import { BackPill } from "../frame/back-pill.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { useSavedSwitch } from "../use-saved-switch.ts";
 import { useAppActions } from "./app-actions.tsx";
 import { useAppOf } from "./app-of.tsx";
 import { ConnectedButton } from "./app/connected-button.tsx";
@@ -60,7 +61,6 @@ import {
 import { useConnectionTools } from "./connection-tools.tsx";
 import { ConnectorHero } from "./connector-hero.tsx";
 import { ConnectorFacts, useConnectorMeta } from "./connector-information.tsx";
-import { FollowLinks } from "./follow-links.tsx";
 import { isTurnedOff } from "./integration-facts.ts";
 import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
@@ -503,25 +503,24 @@ export const IntegrationAppPage = ({
   const member = waitsForAdmin(integration, identity);
   // Whether the app is offered: the organization's admins choose.
   const offers = integration.listed && isAdmin(identity.role);
-  const changeOffered = (offered: boolean): void => {
-    if (busy) {
-      return;
-    }
-    void change(
-      async (session) => {
-        await session.connections.setOffered(
-          integration.source,
-          integration.id,
-          offered
-        );
-      },
-      (reason) => {
-        toast.error(reason);
-      }
-    );
-  };
+  const offer = useSavedSwitch(
+    integration.offered,
+    async (offered) =>
+      await change(
+        async (session) => {
+          await session.connections.setOffered(
+            integration.source,
+            integration.id,
+            offered
+          );
+        },
+        (reason) => {
+          toast.error(reason);
+        }
+      )
+  );
   return (
-    <FollowLinks>
+    <>
       <AppPage
         about={
           <>
@@ -600,8 +599,9 @@ export const IntegrationAppPage = ({
         member={member}
         {...(offers
           ? {
-              offered: integration.offered,
-              onOfferedChange: changeOffered,
+              offered: offer.checked,
+              onOfferedChange: offer.onCheckedChange,
+              offerBusy: busy,
               membersConnect: membersConnect(integration),
             }
           : {})}
@@ -609,6 +609,6 @@ export const IntegrationAppPage = ({
         {children}
       </AppPage>
       {dialogs}
-    </FollowLinks>
+    </>
   );
 };

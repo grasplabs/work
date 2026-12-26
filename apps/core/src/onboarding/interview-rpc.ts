@@ -1,4 +1,5 @@
 import {
+  approvalOf,
   approvedFactsSchema,
   interviewErrors,
   interviewFeedbackSchema,
@@ -84,7 +85,7 @@ import { closeVoice, openVoice } from "./voice.ts";
 //
 // - Recording or a model before they agreed to take part (T1): `participate`
 //   keeps the notice they read, its purpose and audience; every turn, story
-//   and live transcription is refused without it (the store's
+//   and live conversation is refused without it (the store's
 //   `#participating`).
 // - An edited fact keeping its approval (T2): `approve` names each fact's
 //   revision, a hash of exactly what was read back and kept; only a fact
@@ -197,13 +198,33 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
 
   async save(save: InterviewSave): Promise<InterviewSaved> {
     const { account } = await this.#caller();
-    const { version, progress, page } = parsed(interviewSaveSchema, save);
+    const {
+      version,
+      progress,
+      page,
+      agreed = [],
+    } = parsed(interviewSaveSchema, save);
     const result = await onboardingStore(this.#env).saveInterview(
       account,
       version,
       progress,
       page
     );
+    await this.#settled(result);
+    const saved = valueOf(result);
+    // Of a save it refused, nothing is approved.
+    const facts = saved.saved ? await approvalOf(progress, agreed) : [];
+    if (facts.length > 0) {
+      await this.#approved(account, facts);
+    }
+    return saved;
+  }
+
+  async #approved(
+    account: string,
+    facts: ApprovedFact[]
+  ): Promise<InterviewApproval> {
+    const result = await onboardingStore(this.#env).approve(account, facts);
     await this.#settled(result);
     return valueOf(result);
   }
@@ -228,10 +249,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
 
   async approve(facts: ApprovedFact[]): Promise<InterviewApproval> {
     const { account } = await this.#caller();
-    const approved = parsed(approvedFactsSchema, facts);
-    const result = await onboardingStore(this.#env).approve(account, approved);
-    await this.#settled(result);
-    return valueOf(result);
+    return await this.#approved(account, parsed(approvedFactsSchema, facts));
   }
 
   async withdraw(): Promise<InterviewWithdrawal> {

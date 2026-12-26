@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { packageSchemaUrl } from "./definition-formats.ts";
 import { resourceAliasPattern } from "./function-limits.ts";
+import { sha256Schema } from "./ids.ts";
 import {
   catalogBindingKinds,
   workflowNamePattern,
@@ -25,12 +26,11 @@ export const definitionPackageMaxWorkflows = 64;
 /** The most bytes of text one package holds (16 MiB). */
 export const definitionPackageMaxBytes = 16 * 1024 * 1024;
 
-const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 const aliasSchema = z.string().regex(resourceAliasPattern);
 
 /**
- * A workflow version's key in a package: `workspace/<name>/<version>`, the
- * contract key definitions bind it by, its contract's semantic version.
+ * A workflow version's key in a package: `workspace/<name>/<version>`, with
+ * its contract's semantic version.
  */
 const workflowKeySchema = z
   .string()

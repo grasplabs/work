@@ -59,6 +59,7 @@ import {
 } from "./app-preview-harness.ts";
 import type { Person } from "./app-preview-harness.ts";
 import { commitApp, release } from "./apps.ts";
+import { aroundTrigger } from "./around-trigger.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { referenceTo } from "./notes-client-app.ts";
@@ -91,20 +92,13 @@ mockIdpWith(idp);
  * (`apps_current_published`), which is made again as it was.
  */
 const forcedLive = async (app: string, version: number): Promise<void> => {
-  const trigger = await env.DB.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'apps_current_published'"
-  ).first<{ sql: string }>();
-  if (trigger === null) {
-    throw new Error("No trigger apps_current_published");
-  }
-  await env.DB.batch([
-    env.DB.prepare("DROP TRIGGER apps_current_published"),
+  await aroundTrigger(
+    "apps_current_published",
     env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
       version,
       app
-    ),
-    env.DB.prepare(trigger.sql),
-  ]);
+    )
+  );
 };
 
 describe("previewing an App's draft", { timeout: 120_000 }, () => {
