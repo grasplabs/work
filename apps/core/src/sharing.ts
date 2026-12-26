@@ -21,7 +21,7 @@ import { inList } from "./db/d1.ts";
 
 // Sharing a resource with people and teams of the organization, the same
 // for every kind that is shared (Apps, app-members.ts; workflows,
-// workflow-resources.ts): who a member row is, who is still a member, whom a
+// workflow-members.ts): who a member row is, who is still a member, whom a
 // resource can be shared with, and what the audit log records. Each kind
 // keeps its own table of members, with a `member_type` and a `member_id`
 // column.

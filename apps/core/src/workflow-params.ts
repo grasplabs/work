@@ -18,7 +18,11 @@ import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { workflowResourceParams, workflowResources } from "./db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
+import {
+  requireStillBuilds,
+  requireWorkflowRole,
+} from "./workflow-resources.ts";
+import { stillBuildsWorkflow } from "./workflow-roles.ts";
 import { versionContract } from "./workflow-versions.ts";
 import type { VersionContract } from "./workflow-versions.ts";
 
@@ -370,11 +374,13 @@ export const setWorkflowParams = async (
       db.insert(workflowResourceParams).values({
         // Only while the revision read is still in force, and the version
         // the values were checked against still the current one, the
-        // workflow live: otherwise NULL, which fails the batch.
+        // workflow live and `by` still its builder: otherwise NULL, which
+        // fails the batch.
         workflowResourceId: sql`(SELECT id FROM workflow_resources
           WHERE id = ${workflow.id} AND deleted_at IS NULL
             AND config_revision = ${expectedRevision}
-            AND current_version IS ${workflow.currentVersion})`,
+            AND current_version IS ${workflow.currentVersion}
+            AND ${stillBuildsWorkflow(env, by.userId, workflow.id)})`,
         revision,
         values: saved,
         setBy: by.userId,
@@ -405,6 +411,7 @@ export const setWorkflowParams = async (
       notNullFailed(error, "workflow_resource_params.workflow_resource_id") ||
       isUniqueViolation(error)
     ) {
+      await requireStillBuilds(env, by, workflow.id);
       throw workflowResourceErrors.create("workflow.params_conflict");
     }
     throw error;

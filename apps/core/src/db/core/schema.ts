@@ -3752,7 +3752,7 @@ export const workflowResourceVersions = sqliteTable(
 );
 
 /**
- * Whom each workflow is shared with (src/workflow-resources.ts): a person
+ * Whom each workflow is shared with (src/workflow-members.ts): a person
  * (`member_type` `person`, `member_id` their user ID) or a team, in role
  * `user` or `builder`.
  * Sharing again changes the role; unsharing deletes the row; who did

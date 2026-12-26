@@ -35,6 +35,8 @@ import {
   outboxedEventWithDetailWhere,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
+import { activeMember } from "./auth/auth.ts";
+import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   workflowResourceLifecycles,
@@ -45,6 +47,7 @@ import {
 import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { ceilingOf, roleFromMembers, rowsOf } from "./sharing.ts";
+import { stillBuildsWorkflow } from "./workflow-roles.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
 
 // Independent workflows (platform specification 3, 13.2, 15, 16 and 24):
@@ -75,6 +78,12 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   capped by their organization role (a `user` never builds), as for
 //   Apps (app-access.ts). Anyone else gets `workflow.resource_unavailable`,
 //   the same as for a workflow that doesn't exist.
+// - A role taken away while a call runs. A call reads who asks once, as it
+//   begins, so each change of a workflow or its triggers holds the right
+//   again in the statement that makes it (workflow-roles.ts,
+//   `stillBuildsWorkflow`): whoever was demoted, unshared or removed since
+//   changes and records nothing, and is refused as they would be now
+//   (`requireStillBuilds`).
 
 /**
  * Moves workflow `id`'s policy generation on, for a batch that changes who
@@ -263,7 +272,8 @@ export const liveWorkflow = async (
  * more: a workflow they have no role in is `workflow.resource_unavailable`,
  * as one that doesn't exist; too low a role is `role.forbidden`. Whom it
  * is shared with is read now; `by`'s role and teams are their identity as
- * read for this call.
+ * read for this call, so a write it lets in holds the right itself
+ * (`stillBuildsWorkflow`).
  */
 export const requireWorkflowRole = async (
   env: Env,
@@ -283,6 +293,19 @@ export const requireWorkflowRole = async (
     throw roleErrors.create("role.forbidden");
   }
   return { ...workflow, role };
+};
+
+/**
+ * After a builder's write to workflow `id` changed nothing: refuses `by`
+ * as any call of theirs is refused now, if that was because they no
+ * longer build it (`stillBuildsWorkflow`) or it is gone.
+ */
+export const requireStillBuilds = async (
+  env: Env,
+  by: Acting,
+  id: string
+): Promise<void> => {
+  await requireWorkflowRole(env, await actingNow(env, by), id, "builder");
 };
 
 const resourceOf = (
@@ -427,10 +450,11 @@ export const createWorkflowResource = async (
   try {
     await auditedBatch(env, db, [
       db.insert(workflowResources).values({
-        // Only while `by` is under the cap, counted in this statement:
-        // otherwise NULL, which fails the batch.
+        // Only while `by` still builds and is under the cap, both read in
+        // this statement: otherwise NULL, which fails the batch.
         id: sql`(SELECT ${id} WHERE (SELECT COUNT(*) FROM workflow_resources
-          WHERE owner_id = ${by.userId}) < ${cap})`,
+          WHERE owner_id = ${by.userId}) < ${cap}
+            AND ${activeMember(env, by.userId, ["builder", "admin"])})`,
         name: parsed,
         title: given,
         ownerId: by.userId,
@@ -446,6 +470,7 @@ export const createWorkflowResource = async (
     ]);
   } catch (error) {
     if (notNullFailed(error, "workflow_resources.id")) {
+      requireBuilder(await actingNow(env, by));
       return await refuse("workflow.resource_limit");
     }
     if (isUniqueViolation(error)) {
@@ -491,8 +516,8 @@ export const getWorkflowResource = async (
  * builders, as its business process is set: it names nobody and grants
  * nothing, and `name`, which everything references, stays. The change and
  * its audit event are one batch, the event stored first, while the title
- * before is there to read; setting what is set, or one of a workflow
- * deleted meanwhile, changes and records nothing. The event has the title
+ * before is there to read; setting what is set changes and records
+ * nothing. The event has the title
  * and the one before, as the business
  * process's has: everyone with a role reads a title in place of the name,
  * and two workflows may share one, so what it was called when is on
@@ -509,10 +534,11 @@ export const setWorkflowTitle = async (
   const changes = and(
     eq(workflowResources.id, workflow.id),
     isNull(workflowResources.deletedAt),
-    sql`${workflowResources.title} IS NOT ${title}`
+    sql`${workflowResources.title} IS NOT ${title}`,
+    stillBuildsWorkflow(env, by.userId, workflow.id)
   );
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const [, written] = await auditedBatch(env, db, [
     outboxedEventWithDetailWhere(
       db,
       createAuditEvent(
@@ -532,6 +558,9 @@ export const setWorkflowTitle = async (
     ),
     db.update(workflowResources).set({ title }).where(changes),
   ]);
+  if (written.meta.changes === 0) {
+    await requireStillBuilds(env, by, workflow.id);
+  }
   return await getWorkflowResource(env, by, workflow.id);
 };
 
@@ -539,8 +568,7 @@ export const setWorkflowTitle = async (
  * Sets the business process workflow `id` serves to `input`
  * (`businessProcessSchema`), or clears it with null, for its builders. The
  * change and its audit event are one batch, as a title's are
- * (`setWorkflowTitle`); setting what is set, or one of a workflow deleted
- * meanwhile, changes and records nothing.
+ * (`setWorkflowTitle`); setting what is set changes and records nothing.
  */
 export const setWorkflowProcess = async (
   env: Env,
@@ -557,13 +585,11 @@ export const setWorkflowProcess = async (
   const processes = workflowResourceProcesses;
   const before = sql`(SELECT ${processes.process} FROM ${processes}
     WHERE ${processes.workflowResourceId} = ${workflow.id})`;
-  const changes = sql`${before} IS NOT ${process} AND EXISTS (
-    SELECT 1 FROM ${workflowResources}
-    WHERE ${workflowResources.id} = ${workflow.id}
-      AND ${workflowResources.deletedAt} IS NULL)`;
+  const changes = sql`${before} IS NOT ${process}
+    AND ${stillBuildsWorkflow(env, by.userId, workflow.id)}`;
   const set = { setBy: by.userId, setAt: new Date() };
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const [, written] = await auditedBatch(env, db, [
     outboxedEventWithDetailWhere(
       db,
       createAuditEvent(
@@ -587,6 +613,9 @@ export const setWorkflowProcess = async (
           set: { ...set, process },
         }),
   ]);
+  if (written.meta.changes === 0) {
+    await requireStillBuilds(env, by, workflow.id);
+  }
   return await getWorkflowResource(env, by, workflow.id);
 };
 
@@ -676,17 +705,21 @@ export const setWorkflowAskable = async (
   id: unknown,
   askable: unknown
 ): Promise<void> => {
-  const workflow = await requireWorkflowRole(env, by, id, "user");
-  if (workflow.owner !== by.userId) {
-    throw roleErrors.create("role.forbidden");
-  }
+  const requireOwner = async (person: Acting): Promise<LiveWorkflow> => {
+    const owned = await requireWorkflowRole(env, person, id, "user");
+    if (owned.owner !== person.userId) {
+      throw roleErrors.create("role.forbidden");
+    }
+    return owned;
+  };
+  const workflow = await requireOwner(by);
   const allowed = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     z.boolean(),
     askable
   );
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const [written] = await auditedBatch(env, db, [
     db
       .update(workflowResources)
       .set({ askable: allowed })
@@ -694,7 +727,9 @@ export const setWorkflowAskable = async (
         and(
           eq(workflowResources.id, workflow.id),
           isNull(workflowResources.deletedAt),
-          ne(workflowResources.askable, allowed)
+          ne(workflowResources.askable, allowed),
+          // Who owns it never changes: its owner may, while they may act.
+          activeMember(env, by.userId)
         )
       ),
     outboxedIfChanged(
@@ -704,4 +739,7 @@ export const setWorkflowAskable = async (
       })
     ),
   ]);
+  if (written.meta.changes === 0) {
+    await requireOwner(await actingNow(env, by));
+  }
 };
