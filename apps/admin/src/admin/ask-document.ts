@@ -7,7 +7,7 @@
 import { adminDocument } from "@grasp-os/shared/admin/admin-tools";
 
 import type { ListedAdmin } from "../clients/admin.ts";
-import { appsAsked } from "./integrations-asked.ts";
+import { askedAppsForTools } from "./apps-asked.ts";
 import { organizationsOf, unansweredNote } from "./views.ts";
 
 /**
@@ -24,7 +24,7 @@ export const documentOf = (
     view === null ? [] : [view]
   );
   const unanswered = organizations.length - views.length;
-  const document = adminDocument(views, today, appsAsked(admins));
+  const document = adminDocument(views, today, askedAppsForTools(admins));
   return unanswered === 0
     ? document
     : `${document}\n\n${unansweredNote(unanswered)}`;

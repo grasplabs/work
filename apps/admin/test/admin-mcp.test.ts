@@ -9,7 +9,7 @@ import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
 import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import { readySnapshot, toldSnapshot } from "../../deployer/test/snapshots.ts";
-import { appKey, askedApps } from "../src/admin/integrations-asked.ts";
+import { appKey, askedApps } from "../src/admin/apps-asked.ts";
 import { adminMcp } from "../src/admin/mcp.ts";
 import { organizationsOf } from "../src/admin/views.ts";
 import { fetchClientAdmins } from "../src/clients/org-functions.ts";

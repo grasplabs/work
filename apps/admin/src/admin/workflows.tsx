@@ -20,7 +20,7 @@ import {
   workflowListOf,
 } from "@grasp-os/shared/admin/admin-workflows";
 import type {
-  Standing,
+  WorkflowStanding,
   WorkflowRow,
 } from "@grasp-os/shared/admin/admin-workflows";
 import {
@@ -141,7 +141,7 @@ const all = "all";
 const FILTER_FROM = 5;
 
 /** Each standing in words, as the figures, the list and its filter say it. */
-const standingWords: Record<Standing, string> = {
+const workflowStandingWords: Record<WorkflowStanding, string> = {
   known: "Complete",
   nearly: "Nearly complete",
   mapping: "Still mapping",
@@ -149,7 +149,7 @@ const standingWords: Record<Standing, string> = {
 };
 
 /** Each standing as a Badge: green once known, amber while it waits on a difference. */
-const standingTones: Record<Standing, BadgeVariant> = {
+const workflowStandingTones: Record<WorkflowStanding, BadgeVariant> = {
   known: "success",
   nearly: "info",
   mapping: "default",
@@ -157,7 +157,7 @@ const standingTones: Record<Standing, BadgeVariant> = {
 };
 
 /** What each standing's figure says under it. */
-const standingLines: Record<Standing, string> = {
+const workflowStandingLines: Record<WorkflowStanding, string> = {
   known: "Mapping finished",
   nearly: "New details taper off",
   mapping: "Gathering details",
@@ -421,8 +421,10 @@ interface WorkLine {
 const StageBadge = ({ line }: { line: WorkLine }) => {
   const { work, standing } = line.row;
   return (
-    <Badge variant={work.byHand ? "success" : standingTones[standing]}>
-      {work.byHand ? "Marked complete by Grasp" : standingWords[standing]}
+    <Badge variant={work.byHand ? "success" : workflowStandingTones[standing]}>
+      {work.byHand
+        ? "Marked complete by Grasp"
+        : workflowStandingWords[standing]}
     </Badge>
   );
 };
@@ -496,15 +498,15 @@ const Figures = ({
   counts,
   total,
 }: {
-  counts: Record<Standing, number>;
+  counts: Record<WorkflowStanding, number>;
   total: number;
 }) => (
   <StatGroup aria-label={`Status across all ${total} workflows`} columns={4}>
     {STANDINGS.toReversed().map((standing) => (
       <Stat
-        change={standingLines[standing]}
+        change={workflowStandingLines[standing]}
         key={standing}
-        label={standingWords[standing]}
+        label={workflowStandingWords[standing]}
         value={of(counts[standing], total)}
         variant={
           standing === "blocked" && counts.blocked > 0 ? "warning" : "default"
@@ -533,7 +535,7 @@ export const OrgWorkflows = ({
   clientId: string;
 }) => {
   const [team, setTeam] = useState<string>(all);
-  const [standing, setStanding] = useState<Standing | typeof all>(all);
+  const [standing, setStanding] = useState<WorkflowStanding | typeof all>(all);
   const [query, setQuery] = useState("");
   const [rulesOpen, setRulesOpen] = useState(false);
 
@@ -574,7 +576,7 @@ export const OrgWorkflows = ({
     { value: all, label: `All ${rows.length}` },
     ...STANDINGS.filter((each) => list.counts[each] > 0).map((each) => ({
       value: each,
-      label: `${standingWords[each]} ${list.counts[each]}`,
+      label: `${workflowStandingWords[each]} ${list.counts[each]}`,
     })),
   ];
   const narrowed = team !== all || standing !== all || query.trim() !== "";

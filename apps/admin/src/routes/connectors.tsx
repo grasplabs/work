@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { AppsAsked } from "../admin/integrations.tsx";
+import { AppsAsked } from "../admin/apps-asked.tsx";
 import { loadEveryAdmin } from "../admin/org-loads.ts";
 import { freshMs } from "../admin/org-reads.ts";
 
@@ -14,7 +14,7 @@ const Integrations = () => {
   return <AppsAsked admins={admins} open={Route.useSearch().app} />;
 };
 
-/** The apps the companies asked Grasp to add (src/admin/integrations.tsx). */
+/** The apps the companies asked Grasp to add (src/admin/apps-asked.tsx). */
 export const Route = createFileRoute("/connectors")({
   validateSearch: (search: Record<string, unknown>): IntegrationsSearch =>
     typeof search.app === "string" && search.app !== ""

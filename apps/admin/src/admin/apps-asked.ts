@@ -80,7 +80,7 @@ export const askedApps = (admins: readonly ListedAdmin[]): AskedApp[] => {
  * different things. An app is known by an id that says nothing a company
  * wrote, `asked-<n>`; its name, as a company wrote it, is data beside it.
  */
-export const appsAsked = (admins: readonly ListedAdmin[]): ToolApp[] =>
+export const askedAppsForTools = (admins: readonly ListedAdmin[]): ToolApp[] =>
   askedApps(admins).map((app, index) => ({
     id: `asked-${index + 1}`,
     app: app.name,

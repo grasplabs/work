@@ -21,7 +21,7 @@ import {
   aiStatusOf,
   emptyAdminSnapshot,
 } from "../../deployer/test/snapshots.ts";
-import { needsOf } from "../src/admin/setup-status.tsx";
+import { setupNeedsOf } from "../src/admin/setup-status.tsx";
 import { mockCloudflare } from "./cloudflare.ts";
 import { setupPage } from "./setup-page.ts";
 
@@ -239,7 +239,7 @@ describe("an organization's Setup", () => {
       const setup = await getClientSetup(env, acme.clientId, readAt);
       return setup === null
         ? []
-        : needsOf(setup)
+        : setupNeedsOf(setup)
             .map(({ kind }) => kind)
             .filter((kind) => kind === "deploy");
     };
