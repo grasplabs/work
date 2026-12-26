@@ -110,7 +110,11 @@ export const transcriptIds = {
  * every occurrence of a recurring meeting shares one, so the earlier
  * occurrence's is listed too, first.
  */
-export const reviewTranscripts = [
+export const reviewTranscripts: {
+  id: string;
+  meetingId: string;
+  createdDateTime: string;
+}[] = [
   {
     id: transcriptIds.reviewEarlier,
     meetingId: meetingIds.review,

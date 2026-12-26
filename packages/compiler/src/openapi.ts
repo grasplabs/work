@@ -23,6 +23,7 @@ import {
 } from "@grasp-os/runtime/connector/names";
 import type { HttpMethod, Segment } from "@grasp-os/runtime/connector/names";
 import type { SpecList, ToolReach } from "@grasp-os/shared/connect";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isRecord } from "@grasp-os/shared/json";
 
 import { documentOf, SpecError } from "./openapi-document.ts";
@@ -192,16 +193,6 @@ const oneLine = (value: unknown): string =>
   (text(value) ?? "").replaceAll(/\s+/gu, " ").trim();
 
 const quoted = (value: string): string => JSON.stringify(truncate(value));
-
-const sha256 = async (input: string): Promise<string> => {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(input)
-  );
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-};
 
 const serverVariable = /\{(?<name>[^{}]*)\}/gu;
 
@@ -1309,7 +1300,7 @@ export const readSpec = async (
     skipped
   );
   return {
-    sha256: await sha256(input),
+    sha256: await sha256Hex(input),
     host,
     base,
     auth:

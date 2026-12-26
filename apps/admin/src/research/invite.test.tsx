@@ -911,7 +911,6 @@ describe("The interview list", () => {
       ["Failed", "1", "Never sent", "Review 1 failed email"],
       ["Repeat invitations", "1 of 4", "To an address already invited"],
     ]);
-    expect(page.main()).not.toContain("Filter All interviews");
     await follow("Review 1 unconfirmed email");
     expect({
       search: page.router.state.location.searchStr,

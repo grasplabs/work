@@ -108,7 +108,7 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   await page.mouse.up();
   await asking.getByRole("button", { name: "Delete it" }).click();
   await expect(
-    page.getByText("Deleted. Nothing you said is kept.")
+    page.getByRole("heading", { name: "Deleted. Nothing you said is kept." })
   ).toBeVisible();
 
   // Nothing of it is kept in core, nor on the page opened again.

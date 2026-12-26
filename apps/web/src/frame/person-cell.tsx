@@ -3,10 +3,9 @@ import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 // A person in a table's cell: their face, their name and a muted second
-// line (their email), the table's words. The old library's DataTablePerson;
-// Damsko's DataTable has none (the rename map's "DataTablePerson →
-// apps/web/src/frame/person-cell.tsx"); while the table loads, its
-// column's `meta.skeleton: "person"` draws the same shape waiting.
+// line (their email), the table's words. Damsko's DataTable has none; while the table
+// loads, its column's `meta.skeleton: "person"` draws the same shape
+// waiting.
 
 const styles = stylex.create({
   person: {
