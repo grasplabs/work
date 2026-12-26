@@ -1405,10 +1405,14 @@ describe("what reading memories costs", () => {
           fact("c", `${other} pays on time`),
         ]
       );
-      // A hundred others first: a seek of the last rows of an index reads
-      // one row more, once, when any follow them, and a chat's walk seeks
-      // some 20 times (measured: 91 rows more, and none from then on).
-      await unrelated(stub, group, 100);
+      // One of the team's first: a second set the reader may read adds its
+      // own seeks, once.
+      await add(
+        stub,
+        group,
+        [{ key: "u", kind: "person", names: [word()] }],
+        [fact("u", "unrelated")]
+      );
       const ask = async () =>
         await asked(stub, {
           question: name,

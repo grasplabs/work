@@ -37,9 +37,9 @@ import { drawsOf } from "./seeded-draws.ts";
 // the reader's own groups' codes already.
 //
 // So each way, of a search and of a chat's turn, reads the same rows
-// beside 1,400 and 5,000 hidden chunks, of 7 and 25 other groups, as
-// beside 200 of one, every chunk holding the question's words, stop words,
-// ID and date: within `seekMargin` rows, what an index seek touches more
+// beside 1,201 and 4,801 hidden chunks, of 7 and 25 other groups, as
+// beside one, every chunk holding the question's words, stop words, ID and
+// date: within `seekMargin` rows, what an index seek touches more
 // as the trees grow deeper (measured: none). A way that lists hidden
 // chunks again (an index asked outside the reader's blocks, a join that
 // scans the chunks) reads a row or more for each, thousands here, and
@@ -77,13 +77,14 @@ const someoneElse = (index: number): Access => ({
   group: `team:someone-${index}`,
 });
 
-/** Passages in each hidden source. */
+/** Passages in each hidden source but the first. */
 const hiddenPassages = 200;
 
 /**
  * How many hidden sources the store holds as each way is measured, from
- * one: a seek of the last rows of an index reads one row more, once, when
- * any follow them.
+ * one, of a single passage: the first hidden chunk has the seeks beside it
+ * read a few rows more, once. More beside the first measure would hide a
+ * way that lists hidden chunks up to a cap.
  */
 const hiddenSizes = [1, 7, 25];
 
@@ -213,15 +214,16 @@ describe("what a recall reads of what the reader may not read", () => {
         const hidden: ChunkRef[] = [];
         for (; held < size; held += 1) {
           const source = `upload:hidden-${held}`;
+          const passages = held === 0 ? 1 : hiddenPassages;
           // oxlint-disable-next-line no-await-in-loop -- one add at a time
           const { version } = await stub.addSource({
             source,
             change: crypto.randomUUID(),
-            text: passagesOf(hiddenPassages),
+            text: passagesOf(passages),
             access: someoneElse(held),
           });
           hidden.push(
-            ...Array.from({ length: hiddenPassages }, (_, position) => ({
+            ...Array.from({ length: passages }, (_, position) => ({
               source,
               version,
               position,
