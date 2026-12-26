@@ -1,4 +1,4 @@
-import { log } from "@grasp-os/shared/log";
+import { errorFields, log } from "@grasp-os/shared/log";
 
 import { teammateObject } from "./durable-objects.ts";
 
@@ -28,10 +28,13 @@ const handoff = async (env: Env, job: Pending, now: number) => {
       teammateObject(env, id).cleanup(job),
       timeout.promise,
     ]);
-  } catch {
+  } catch (error) {
     delay = [5000, 15_000, 45_000][attempts] ?? 60_000;
     if (attempts >= 4) {
-      log.error("teammate.cleanup_failed", { teammateId: id });
+      log.error("teammate.cleanup_failed", {
+        teammateId: id,
+        ...errorFields(error),
+      });
     }
   } finally {
     clearTimeout(timer);
