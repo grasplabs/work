@@ -5,13 +5,10 @@
  * `account-words.ts`): an overview first, then the company itself, its
  * onboarding, how it uses the platform, and the record of it all.
  *
- * And where each section's figures come from (as the prototype's
- * `lib/admin-sources.ts` had it under each title), read off what the
- * company's core answered: its own Grasp for what it holds, this admin
- * for its platform, Grasp's Stripe for its billing once it is linked to a
- * customer there, and for what core doesn't hold yet (its contacts, its
- * contract, its drawn work, its integrations) the outside system that
- * brings it, not read yet.
+ * And where each section's figures come from, read off what the company's
+ * core answered: its own Grasp for what it holds, this admin for its
+ * platform, Grasp's Attio for its CRM record and Grasp's Stripe for its
+ * billing, once each is linked there.
  */
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
@@ -95,7 +92,7 @@ export const sectionWords: Record<
   overview: { title: "Overview", about: "", icon: LayoutDashboardIcon },
   details: {
     title: "Details",
-    about: "Review contacts, legal details, contract terms and members.",
+    about: "Review contacts, legal details, agreements, billing and members.",
     icon: BuildingIcon,
   },
   steps: {
@@ -170,11 +167,7 @@ const needSections: Record<Need["kind"], OrgSection> = {
   blocked: "workflows",
   split: "workflows",
   few: "workflows",
-  contract: "details",
-  ending: "details",
   overdue: "details",
-  signin: "integrations",
-  budget: "usage",
   read: "interviews",
 };
 
@@ -190,10 +183,7 @@ export const needWhere = (
 ): { section: OrgSection; search: { tab: "contract" } | undefined } => ({
   section: needSection(need),
   search:
-    need.kind === "agreement" ||
-    need.kind === "contract" ||
-    need.kind === "ending" ||
-    need.kind === "overdue"
+    need.kind === "agreement" || need.kind === "overdue"
       ? { tab: "contract" }
       : undefined,
 });

@@ -110,6 +110,25 @@ describe("Interview lab progress", () => {
     ]);
   });
 
+  it("approves what a kept save says they agreed to, and nothing of one it refuses", async () => {
+    const state = participating();
+    await saveProgress(state, { version: 0, progress, agreed: [fact.id] }, 900);
+    await saveProgress(
+      state,
+      { version: 0, progress, agreed: [fact.id, other.id] },
+      950
+    );
+    expect({
+      version: state.version,
+      agreed: state.progress?.facts.map((item) => item.agreed),
+      receipts: Object.values(state.receipts),
+    }).toStrictEqual({
+      version: 1,
+      agreed: [true, undefined],
+      receipts: [new Date(900).toISOString()],
+    });
+  });
+
   it("invalidates a pending grade when a pin changes eligibility without changing the receipt", async () => {
     const state = participating();
     await saveProgress(state, { version: 0, progress }, 900);

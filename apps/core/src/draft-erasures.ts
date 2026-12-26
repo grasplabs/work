@@ -12,6 +12,7 @@ import {
   connectorDraft,
   draftWatch,
 } from "./durable-objects.ts";
+import { erasureOverdue } from "./owed-erasures.ts";
 
 // Erasing the draft of a removed App, a deleted workflow or a deleted
 // client connector, kept in the subject's own object (draft-store.ts),
@@ -108,9 +109,6 @@ const erasable: Record<SubjectKind, Erasable> = {
 /** Most gone subjects of each kind one sweep erases the draft of. */
 const draftErasuresPerSweep = 50;
 
-/** How long an erasure may stay owed before it is logged as an error. */
-const draftErasureOverdueMs = 24 * 60 * 60 * 1000;
-
 /**
  * Erases gone subject `id`'s draft in its object, and records it erased.
  * Thrown when its object couldn't: it stays owed, for the clock.
@@ -150,11 +148,7 @@ export const eraseOwedDrafts = async (env: Env): Promise<void> => {
         await eraseDraft(env, kind, id);
       } catch (error) {
         const fields = { kind, id, ...errorFields(error) };
-        if (
-          triedAt !== null &&
-          goneAt !== null &&
-          Date.now() - goneAt.getTime() > draftErasureOverdueMs
-        ) {
+        if (triedAt !== null && goneAt !== null && erasureOverdue(goneAt)) {
           log.error("draft.erasure_overdue", fields);
         } else {
           log.warn("draft.unerased", fields);

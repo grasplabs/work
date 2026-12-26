@@ -13,7 +13,7 @@ import {
   onboardingIsBehind,
 } from "../landing.ts";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
-import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
+import { returnPathFrom, signInErrorSearch } from "../sign-in-errors.ts";
 import { useReread } from "../use-reread.ts";
 
 // Brain › Interviews' page (brain/interviews.tsx) alone, for the company's
@@ -70,7 +70,7 @@ export const Route = createFileRoute("/onboarding/interviews")({
       throw redirect({
         to: "/sign-in",
         search: {
-          returnTo: returnPathOf(location.pathname, location.searchStr),
+          returnTo: returnPathFrom(location.pathname, location.searchStr),
           ...signInErrorSearch(location.search),
         },
       });

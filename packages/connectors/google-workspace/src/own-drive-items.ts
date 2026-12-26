@@ -20,9 +20,8 @@ import { nextOf, userinfoHost } from "./google.ts";
 
 // A person's own Drive as the Brain's items (GRA-2311), on the declared
 // sync: every file they own in My Drive, then what changed and what went
-// away, each file's content read by its ID when the Brain asks for it. It
-// replaced the native sync of the same name, whose files core kept under
-// the same IDs (Drive's own). Core puts a file shared with others in its
+// away, each file's content read by its ID when the Brain asks for it.
+// An item's ID is Drive's own. Core puts a file shared with others in its
 // shared store for exactly those its readers name, and one only its owner
 // may open, or whose readers are null, in its owner's own store.
 //
@@ -43,9 +42,8 @@ import { nextOf, userinfoHost } from "./google.ts";
 // connection's own sign-in took its account from, and only while Google
 // says it verified it (`email_verified`); every page reads it beside its
 // files, and passes none on without it. And whoever the file is shared
-// with, as the native sync said (drive-readers.ts): its permissions, which
-// Drive gives with each file
-// listed or changed, and under a folder with limited access only those
+// with (drive-readers.ts): its permissions, which Drive gives with each
+// file listed or changed, and under a folder with limited access only those
 // added on the file itself. A file the person shared stays findable by
 // those they shared it with.
 //
@@ -81,17 +79,11 @@ import { nextOf, userinfoHost } from "./google.ts";
 // page gave. A file that moved on since the page was read gives no
 // content; the change feed brings its newer version with its readers.
 //
-// Where it differs from the native sync it replaced, each on purpose:
-// - The owner is always a reader, and a file shared only on itself has
-//   its readers whatever the folders above it: the native sync gave such
-//   a file none where it couldn't read its folders up to the root. Its
-//   folders come from their listing, which holds what the account owns or
-//   was shared, where the native sync read each by its ID: a folder the
-//   listing leaves out gives the files under it that may inherit no
-//   readers.
-// - When it changed is when the file last changed (`modifiedTime`), in a
-//   listing and in changes alike: the native sync's change was the
-//   change's time, which a sharing change moves too.
+// The folders come from their listing, which holds what the account owns
+// or was shared: a folder it leaves out gives the files under it that may
+// inherit no readers. When a file changed is its `modifiedTime`, in a
+// listing and in changes alike, never the change's own time, which a
+// sharing change moves too.
 //
 // Content is read by ID (drive-content.ts `scopeContent`), whose `{item}`
 // connect's egress binds to the IDs asked for: each file's metadata
@@ -288,7 +280,7 @@ const folderTreeOf = async (api: Api): Promise<FolderTree | null> => {
 };
 
 /**
- * Who may open `file`, as the native sync said (drive-readers.ts), and
+ * Who may open `file` (drive-readers.ts), and
  * its owner always: null where it can't be worked out whole, never a
  * guess. Where every permission that names anyone is the owner's or was
  * added on the file itself, the readers are the same under every chain

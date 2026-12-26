@@ -25,7 +25,7 @@ import type { ThreadOlder } from "./thread.tsx";
 // result's stand-in too). Forgotten with the person's other chats when
 // they sign out (active-chat.ts).
 
-/** A chat as the tab follows it, and why following it stopped, if it did. */
+/** A chat as the tab follows it, and why it can't be followed, if it can't. */
 export interface FollowedChat {
   view: ChatView;
   failure: string | undefined;
@@ -295,6 +295,8 @@ const subscribe = (
           changed(started, {
             ...started.state,
             view: applyUpdate(from, update),
+            // Core was out of reach, and answers now.
+            failure: undefined,
           });
         },
         (failure, gone) => {

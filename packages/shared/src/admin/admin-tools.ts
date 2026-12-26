@@ -3,21 +3,10 @@ import { ADMIN_PHASES, brainOf, healthOf, phaseOf } from "./admin-health.ts";
 import type { AdminPhase, HealthSignal } from "./admin-health.ts";
 import { askedBy, sortAsked } from "./admin-integrations.ts";
 import type { AskedApp } from "./admin-integrations.ts";
-import {
-  driftOf,
-  errorRateOf,
-  needsOf,
-  releaseOf,
-  CHANNEL_NAMES,
-  standingOf,
-} from "./admin-platform.ts";
-import type { Platform, Release } from "./admin-platform.ts";
-import { ADMIN_SOURCES } from "./admin-sources.ts";
-import type { AdminSource } from "./admin-sources.ts";
 import { byUrgency } from "./admin-view.ts";
 import type { AdminView } from "./admin-view.ts";
+import { listenDays } from "./onboarding-admin.ts";
 import type { KnowledgeSource, Need, Stage } from "./onboarding-admin.ts";
-import { LISTEN_DAYS } from "./onboarding.ts";
 
 /**
  * Grasp's admin as tools: what every chat about Grasp's companies can ask, whether it is the
@@ -62,15 +51,7 @@ const NOTHING = {
   additionalProperties: false,
 } as const;
 
-export const MEASURES = [
-  "known",
-  "talked",
-  "ai",
-  "freed",
-  "value",
-  "fees",
-  "needs",
-] as const;
+export const MEASURES = ["known", "talked", "ai", "needs"] as const;
 export type Measure = (typeof MEASURES)[number];
 
 export const ADMIN_TOOLS = [
@@ -78,7 +59,7 @@ export const ADMIN_TOOLS = [
     name: "list_organizations",
     title: "Organizations",
     description:
-      "Every company with Grasp: its phase, how much Grasp knows, its contract, its AI use this month and how many things need Grasp there. Optionally only one phase.",
+      "Every company with Grasp: its phase, how much Grasp knows, its AI use this month and how many things need Grasp there. Optionally only one phase.",
     inputSchema: {
       type: "object",
       properties: {
@@ -97,7 +78,7 @@ export const ADMIN_TOOLS = [
     name: "get_organization",
     title: "One organization",
     description:
-      "Everything the admin has on one company, in numbers: where it stands, its health, its teams, its contract, AI use, hours, and what needs Grasp there. Never what anyone said.",
+      "Everything the admin has on one company, in numbers: where it stands, its health, its teams, its shared connections, AI use, hours, and what needs Grasp there. Never what anyone said.",
     inputSchema: {
       type: "object",
       properties: { organization: ORGANIZATION },
@@ -131,7 +112,7 @@ export const ADMIN_TOOLS = [
     name: "compare_organizations",
     title: "Compare organizations",
     description:
-      "Every company ranked by one measure: known (share of what Grasp needs), talked (share of people asked who finished their interview), ai (euros of AI this month), freed (hours a week freed), value (what those hours are worth a month), fees (euros a month under contract), needs (things waiting for Grasp).",
+      "Every company ranked by one measure: known (share of what Grasp needs), talked (share of people asked who finished their interview), ai (euros of AI this month), needs (things waiting for Grasp).",
     inputSchema: {
       type: "object",
       properties: { measure: { type: "string", enum: [...MEASURES] } },
@@ -153,22 +134,6 @@ export const ADMIN_TOOLS = [
     title: "Apps asked for",
     description:
       "The apps the companies asked Grasp to add that its catalog does not have, once each: which companies asked for each, and when.",
-    inputSchema: NOTHING,
-    annotations: READS,
-  },
-  {
-    name: "platforms",
-    title: "Every company’s platform",
-    description:
-      "Every company’s own Grasp as the console runs it: how it stands, its channel (Edge, Beta or Stable) and release, whether it runs what the console made live, yesterday’s requests and errors, and what needs a look; then the release going out now.",
-    inputSchema: NOTHING,
-    annotations: READS,
-  },
-  {
-    name: "sources",
-    title: "Sources",
-    description:
-      "The systems the admin reads (Grasp’s console, Attio, Stripe): which are connected and which are still to come.",
     inputSchema: NOTHING,
     annotations: READS,
   },
@@ -197,7 +162,7 @@ const fail = (text: string): AdminToolAnswer => ({ text, failed: true });
 
 const PHASE: Record<AdminPhase, string> = {
   start: "Starting: first conversation and research",
-  agreements: "Agreements and connecting the sign-in",
+  agreements: "Agreements and naming the team leads",
   interviews: "Interviews",
   ready: "Ready for Grasp’s go",
   open: "Open: the company works in Grasp",
@@ -207,8 +172,8 @@ const STAGE: Record<Stage, string> = {
   conversation: "First conversation",
   research: "Research",
   agreed: "Agreements",
-  connected: "Sign-in connected",
-  leads: "Team leads",
+  connected: "Naming the team leads",
+  leads: "Interviewing the team leads",
   interviews: "Interviews",
   open: "Grasp opens",
 };
@@ -232,8 +197,6 @@ const AGREEMENT: Record<Extract<Need, { kind: "agreement" }>["what"], string> =
       "The works council has not said yes yet: nobody is invited until it does.",
   };
 
-const euros = (value: number) =>
-  `€${Math.round(value).toLocaleString("en-GB")}`;
 const euroCents = (value: number) =>
   `€${value.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 /** An amount in a currency Stripe names, such as `eur`. */
@@ -264,8 +227,6 @@ export interface Names {
   teams: Map<string, { organization: string; id: string; name: string }>;
   /** By organization id and work id. */
   works: Map<string, { organization: string; id: string; name: string }>;
-  /** A company's integrations (apps it connected), by organization id and integration id. */
-  integrations: Map<string, { organization: string; id: string; name: string }>;
   /** Apps asked for, by their id. */
   apps: Map<string, string>;
 }
@@ -274,7 +235,6 @@ export const newNames = (): Names => ({
   organizations: new Map(),
   teams: new Map(),
   works: new Map(),
-  integrations: new Map(),
   apps: new Map(),
 });
 
@@ -319,21 +279,6 @@ const workRef = (
   return `work ${work.id}`;
 };
 
-/** An app a company connected, as an answer's text names it: by its id. */
-const integrationRef = (
-  names: Names,
-  view: AdminView,
-  integration: { id: string; name: string }
-): string => {
-  const organization = view.org.id;
-  names.integrations.set(`${organization}/${integration.id}`, {
-    organization,
-    id: integration.id,
-    name: integration.name,
-  });
-  return `connector ${integration.id}`;
-};
-
 /** `names` as an answer's structured content gives them. */
 export const namesData = (names: Names) => ({
   organizations: [...names.organizations].map(([id, each]) => ({
@@ -342,55 +287,8 @@ export const namesData = (names: Names) => ({
   })),
   teams: [...names.teams.values()],
   works: [...names.works.values()],
-  integrations: [...names.integrations.values()],
   apps: [...names.apps].map(([id, name]) => ({ id, name })),
 });
-
-type AccountNeed = Extract<
-  Need,
-  { kind: "contract" | "ending" | "signin" | "budget" | "overdue" }
->;
-
-const ACCOUNT_NEEDS: ReadonlySet<Need["kind"]> = new Set([
-  "contract",
-  "ending",
-  "signin",
-  "budget",
-  "overdue",
-]);
-
-const isAccountNeed = (need: Need): need is AccountNeed =>
-  ACCOUNT_NEEDS.has(need.kind);
-
-/** What the account, rather than the onboarding, needs from Grasp. */
-const accountNeedText = (
-  need: AccountNeed,
-  view: AdminView,
-  names: Names
-): string => {
-  switch (need.kind) {
-    case "contract": {
-      return given(need.sent)
-        ? `The contract was sent on ${need.sent} and is not signed.`
-        : "The contract is still being written.";
-    }
-    case "ending": {
-      return `The contract ends on ${need.until}, in ${need.days} days, with nothing agreed after it.`;
-    }
-    case "signin": {
-      return `${integrationRef(names, view, need.integration)} stopped working until someone at the company signs in again.`;
-    }
-    case "budget": {
-      return `More AI than the contract covers in ${need.month}: ${euros(need.spend)} against ${euros(need.included)}.`;
-    }
-    case "overdue": {
-      return `${many(need.count, "invoice is", "invoices are")} overdue in Stripe, ${money(need.amount, need.currency)} in all, the oldest due on ${need.since}.`;
-    }
-    default: {
-      return need satisfies never;
-    }
-  }
-};
 
 /** What needs Grasp, in one sentence a model can say on: ids and roles, never a name. */
 export const needText = (
@@ -398,10 +296,10 @@ export const needText = (
   view: AdminView,
   names: Names = newNames()
 ): string => {
-  if (isAccountNeed(need)) {
-    return accountNeedText(need, view, names);
-  }
   switch (need.kind) {
+    case "overdue": {
+      return `${many(need.count, "invoice is", "invoices are")} overdue in Stripe, ${money(need.amount, need.currency)} in all, the oldest due on ${need.since}.`;
+    }
     case "paused": {
       return "Grasp paused the interviews: nobody can open or finish theirs until Grasp resumes them.";
     }
@@ -452,12 +350,13 @@ export const needText = (
 
 const interviewsText = (
   signal: Extract<HealthSignal, { area: "interviews" }>,
-  level: string
+  level: string,
+  days: number
 ): string => {
   if (!signal.told) {
     return "interviews not started";
   }
-  const day = signal.closed ? "closed" : `day ${signal.day} of ${LISTEN_DAYS}`;
+  const day = signal.closed ? "closed" : `day ${signal.day} of ${days}`;
   const quiet =
     signal.quiet > 0
       ? `, ${signal.quiet} teams waiting on a lead or gone quiet`
@@ -465,34 +364,22 @@ const interviewsText = (
   return `interviews ${level} (${signal.talked} of ${signal.asked} talked, ${day}${quiet})`;
 };
 
-const workflowsText = (
-  signal: Extract<HealthSignal, { area: "workflows" }>,
-  level: string
-): string => {
-  if (!signal.open) {
-    return `workflows ${level} (${signal.known} of ${signal.of} known)`;
-  }
-  const stuck = signal.stuck > 0 ? `, ${signal.stuck} connections stopped` : "";
-  return `workflows ${level} (${signal.live} live, ${signal.designs} on their way${stuck})`;
-};
-
-const healthText = (signal: HealthSignal): string => {
+const healthText = (signal: HealthSignal, days: number): string => {
   const level = signal.level === "none" ? "not yet" : signal.level;
   switch (signal.area) {
     case "connections": {
-      return `connections ${level} (${signal.connected} connected, ${signal.stopped} stopped${signal.signIn ? "" : ", sign-in not connected"})`;
+      return signal.connected === null
+        ? `shared connections not known now`
+        : `shared connections ${level} (${signal.connected} connected, ${signal.stopped} stopped)`;
     }
     case "interviews": {
-      return interviewsText(signal, level);
+      return interviewsText(signal, level, days);
     }
     case "brain": {
       return `brain ${level} (${signal.percent}% known, opens at ${signal.threshold}%, ${signal.covered} of ${signal.teams} teams heard)`;
     }
     case "workflows": {
-      return workflowsText(signal, level);
-    }
-    case "account": {
-      return `account ${level}${signal.needs.length > 0 ? ` (${signal.needs.join(", ")})` : ""}`;
+      return `workflows ${level} (${signal.known} of ${signal.of} known)`;
     }
     default: {
       return signal satisfies never;
@@ -500,35 +387,28 @@ const healthText = (signal: HealthSignal): string => {
   }
 };
 
-/** The contract in a few words, for the list of every organization. */
-const dealOf = ({ contract }: AdminView): string => {
-  if (contract.status === "signed") {
-    return `${contract.plan}, ${euros(contract.fee)} a month`;
-  }
-  return contract.status === "sent"
-    ? "contract sent, not signed"
-    : "contract being written";
-};
-
 /** One organization in a line: for lists. */
 const lineOf = (view: AdminView, names: Names): string =>
-  `- ${orgRef(names, view)}: ${PHASE[phaseOf(view)]}; ${view.knowledge.percent}% known; ${dealOf(view)}; AI this month ${euroCents(view.usage.thisMonth.spend)}; ${view.needs.length} things need Grasp`;
+  `- ${orgRef(names, view)}: ${PHASE[phaseOf(view)]}; ${view.knowledge.percent}% known; AI this month ${euroCents(view.usage.thisMonth.spend)}; ${view.needs.length} things need Grasp`;
 
-/** The contract as one organization's summary says it. */
-const contractText = ({ contract }: AdminView): string => {
-  if (contract.status === "signed") {
-    return `Contract: ${contract.plan}, ${euros(contract.fee)} a month before VAT, from ${contract.from} until ${contract.until}${contract.renews ? ", renews" : ""}. AI covered: ${euros(contract.aiIncluded)} a month.`;
+/** Its shared connections by app, those that stopped marked so. */
+const connectorsText = ({ org }: AdminView): string => {
+  if (org.connections === null) {
+    return "not known now";
   }
-  const where =
-    contract.status === "sent"
-      ? `sent on ${contract.sent ?? "an unknown day"}, not signed`
-      : "being written";
-  return `Contract: ${where}.`;
+  return (
+    org.connections
+      .map(
+        ({ provider, state }) =>
+          `connector ${provider}${state === "again" ? " (stopped)" : ""}`
+      )
+      .join(", ") || "none"
+  );
 };
 
 const hoursText = ({ value }: AdminView): string =>
   value.counted > 0
-    ? `Hours: ${hours(value.hours)} a week in the work whose numbers are known (${value.unknown} pieces of work without numbers). Freed: ${hours(value.freed)} a week, worth ${euros(value.value)} a month; expected from designs: ${hours(value.expected)} a week.`
+    ? `Hours: ${hours(value.hours)} a week in the work whose numbers are known (${value.unknown} pieces of work without numbers).`
     : "Hours: nobody gave numbers yet.";
 
 /** Everything on one organization as text: what `get_organization` answers and the chat reads. */
@@ -537,22 +417,16 @@ export const summaryOf = (
   names: Names = newNames()
 ): string => {
   const brain = brainOf(view);
-  const integrations =
-    view.integrations
-      .map(
-        (each) =>
-          `${integrationRef(names, view, each)}${each.again ? " (stopped)" : ""}`
-      )
-      .join(", ") || "none";
   const lines = [
     `## Organization ${orgRef(names, view)}`,
     `Phase: ${PHASE[phaseOf(view)]}. Step: ${STAGE[view.stage]}. Counted up to ${view.asOf}.`,
     `Known: ${view.knowledge.percent}% of what Grasp needs; it opens at ${view.knowledge.threshold}%.`,
-    contractText(view),
-    `Members: ${view.seats.used} of ${view.seats.of} seats. Connectors: ${integrations}.`,
+    `Members: ${view.members.length}. Shared connectors: ${connectorsText(view)}.`,
     `AI: ${euroCents(view.usage.thisMonth.spend)} this month, ${euroCents(view.usage.total.spend)} in all.`,
     hoursText(view),
-    `Health: ${healthOf(view).map(healthText).join("; ")}.`,
+    `Health: ${healthOf(view)
+      .map((signal) => healthText(signal, listenDays(view.org)))
+      .join("; ")}.`,
     "",
     "Teams (agreed interviews of people asked; pieces of work known of all):",
     ...brain.teams.map(
@@ -603,20 +477,15 @@ export const briefText = (
       `Next steps (${STAGE[brief.stage]}): ${brief.next.length} still to do; open the organization's overview for each.`
     );
   }
-  if (view.open) {
+  if (brief.opportunities.length > 0) {
     lines.push(
       "",
-      `Since it opened: ${hours(brief.freed)} hours a week freed, worth ${euros(brief.value)} a month.`
+      "The work with the most hours:",
+      ...brief.opportunities.map(
+        (each) =>
+          `- ${workRef(names, view, each)}: ${hours(each.hours)} hours a week`
+      )
     );
-    if (brief.opportunities.length > 0) {
-      lines.push(
-        "Where Grasp could do more:",
-        ...brief.opportunities.map(
-          (each) =>
-            `- ${workRef(names, view, each)}: ${hours(each.hours)} hours a week by hand, no workflow yet`
-        )
-      );
-    }
   }
   return lines.join("\n");
 };
@@ -688,54 +557,15 @@ export const askedLine = (
   return `- app ${app.id}: asked for by ${asked.join("; ")}.`;
 };
 
-/** What the admin holds about every company's own platform: none until the admin reads it. */
-export interface Fleet {
-  platforms: { org: string; platform: Platform }[];
-  releases: Release[];
-}
-
-export const NO_FLEET: Fleet = { platforms: [], releases: [] };
-
-/** One company's platform in a line, as a model reads it. */
-const platformLine = (
-  org: string,
-  platform: Platform,
-  fleet: Fleet,
-  views: readonly AdminView[],
-  names: Names
-): string => {
-  const name = nameOf(views, org, names);
-  if (platform.status === "none") {
-    return `- ${name}: not set up yet.`;
-  }
-  const rate = errorRateOf(platform);
-  const errors = rate === null ? "no" : `${Math.round(rate * 1000) / 10}%`;
-  const needs = needsOf(platform).map((need) => need.kind);
-  const look = needs.length > 0 ? `; needs a look: ${needs.join(", ")}` : "";
-  const pinned = given(platform.pinned) ? " (pinned)" : "";
-  return `- ${name}: ${standingOf(platform)}; on ${CHANNEL_NAMES[platform.channel]}; runs ${releaseOf(platform) ?? "nothing yet"}${pinned}; ${driftOf(platform).replace("_", " ")}; ${platform.usage.days.at(-1)?.requests ?? 0} requests yesterday, ${errors} errors${look}.`;
-};
-
-/** Every company's platform, a line each. */
-const fleetLines = (
-  fleet: Fleet,
-  views: readonly AdminView[],
-  names: Names
-): string[] =>
-  fleet.platforms.map((each) =>
-    platformLine(each.org, each.platform, fleet, views, names)
-  );
-
 /**
  * Everything the admin's chat reads before it answers: the digest, then
- * every organization, then the apps the companies asked for and every
- * company's platform, by ids; then the names they stand for, as data.
+ * every organization, then the apps the companies asked for, by ids; then
+ * the names they stand for, as data.
  */
 export const adminDocument = (
   views: readonly AdminView[],
   today: string,
-  apps: readonly AskedApp[] = [],
-  fleet: Fleet = NO_FLEET
+  apps: readonly AskedApp[] = []
 ): string => {
   const names = newNames();
   const asked =
@@ -746,14 +576,6 @@ export const adminDocument = (
           "",
         ]
       : [];
-  const platforms =
-    fleet.platforms.length > 0
-      ? [
-          "Every company’s own platform:",
-          ...fleetLines(fleet, views, names),
-          "",
-        ]
-      : [];
   const text = [
     digestOf(views, today, names),
     "",
@@ -761,7 +583,6 @@ export const adminDocument = (
       .map((view) => summaryOf(view, names))
       .flatMap((summary) => [summary, ""]),
     ...asked,
-    ...platforms,
   ];
   return [
     ...text,
@@ -815,15 +636,6 @@ const measureOf = (view: AdminView, measure: Measure): number => {
     case "ai": {
       return view.usage.thisMonth.spend;
     }
-    case "freed": {
-      return view.value.freed;
-    }
-    case "value": {
-      return view.value.value;
-    }
-    case "fees": {
-      return view.contract.running ? view.contract.fee : 0;
-    }
     case "needs": {
       return view.needs.length;
     }
@@ -837,29 +649,15 @@ const SHOWN: Record<Measure, (value: number) => string> = {
   known: (value) => `${value}%`,
   talked: (value) => `${value}%`,
   ai: euroCents,
-  freed: (value) => `${hours(value)} hours a week`,
-  value: (value) => `${euros(value)} a month`,
-  fees: (value) => `${euros(value)} a month`,
   needs: String,
 };
 
-const sourceLine = (source: AdminSource): string => {
-  const state = source.state === "live" ? "connected" : "still to connect";
-  const way = source.direction === "in" ? "brings" : "gives";
-  const tools =
-    source.tools.length > 0
-      ? `; through its MCP tools ${source.tools.join(", ")}`
-      : "";
-  return `- ${source.id}: ${state}; ${way} ${source.reads.join(", ")}${tools}`;
-};
-
-/** What every tool answers from: the organizations as the admin has them on their day, the apps asked for and every company's platform. */
+/** What every tool answers from: the organizations as the admin has them on their day and the apps asked for. */
 interface Asked {
   input: Record<string, unknown>;
   views: readonly AdminView[];
   today: string;
   apps: readonly AskedApp[];
-  fleet: Fleet;
   /** What the answer's text names by id, kept for its structured content. */
   names: Names;
 }
@@ -956,28 +754,6 @@ const ANSWERS: Record<AdminToolName, (asked: Asked) => AdminToolAnswer> = {
       },
     };
   },
-  platforms: ({ views, fleet, names }) => {
-    if (fleet.platforms.length === 0) {
-      return {
-        text: "The admin does not read the console yet, so it knows no company’s platform.",
-      };
-    }
-    return {
-      text: fleetLines(fleet, views, names).join("\n"),
-      structured: {
-        platforms: fleet.platforms.map(({ org, platform }) => ({
-          organization: org,
-          standing: standingOf(platform),
-          channel: platform.channel,
-          release: releaseOf(platform),
-          pinned: platform.pinned,
-          drift: driftOf(platform),
-          needs: needsOf(platform).map((need) => need.kind),
-        })),
-      },
-    };
-  },
-  sources: () => ({ text: ADMIN_SOURCES.map(sourceLine).join("\n") }),
 };
 
 const isToolName = (name: string): name is AdminToolName =>
@@ -988,7 +764,6 @@ const anyName = (names: Names): boolean =>
   names.organizations.size +
     names.teams.size +
     names.works.size +
-    names.integrations.size +
     names.apps.size >
   0;
 
@@ -1002,14 +777,13 @@ export const callAdminTool = (
   input: Record<string, unknown>,
   views: readonly AdminView[],
   today: string,
-  apps: readonly AskedApp[] = [],
-  fleet: Fleet = NO_FLEET
+  apps: readonly AskedApp[] = []
 ): AdminToolAnswer => {
   if (!isToolName(name)) {
     return fail(`There is no tool ${name}.`);
   }
   const names = newNames();
-  const answer = ANSWERS[name]({ input, views, today, apps, fleet, names });
+  const answer = ANSWERS[name]({ input, views, today, apps, names });
   return anyName(names)
     ? {
         ...answer,

@@ -1,6 +1,5 @@
 import type { AnyBinding } from "@grasp-os/runtime/app";
 import { actionBinding } from "@grasp-os/runtime/host";
-import { versionErrors } from "@grasp-os/shared/app-releases";
 import {
   bindingErrors,
   bindingSubjectSchema,
@@ -13,8 +12,10 @@ import type {
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import type { CodedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { outOfForce } from "@grasp-os/shared/in-force";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -524,15 +525,14 @@ const appBrainTargets = async (
 };
 
 /**
- * Release errors that mean an App's current version isn't in force to
- * serve requests right now, so its waiting bindings are skipped rather
- * than hiding unrelated subjects' approvals in the Inbox.
+ * Whether an App's live release can't be loaded, whoever asks and however
+ * often: out of force, not sealed, or its stored files damaged. Its waiting
+ * bindings are then left out, rather than hide everyone else's approvals
+ * in the Inbox.
  */
-const releaseUnavailableCodes = new Set([
-  "version.revoked",
-  "version.not_sealed",
-  "version.outdated",
-]);
+const cannotLoad = (error: unknown): error is CodedError =>
+  isExpectedError(error) &&
+  (outOfForce(error.code) || error.code.startsWith("version."));
 
 /**
  * The offers for App `app`'s waiting bindings of its live `release`, each
@@ -675,8 +675,7 @@ const waitingAsks = async (
  * targets core offers for it; every kind offered targets when
  * `everyKind`. Only the subjects that wait are offered anything, each
  * read at once, of what `org` read once for them all. An App whose
- * current release isn't in force (revoked, unsealed, outdated) is
- * skipped so it never hides unrelated approvals.
+ * current release can't be loaded (`cannotLoad`) is left out.
  */
 const pendingOf = async (
   env: Env,
@@ -706,8 +705,14 @@ const pendingOf = async (
         try {
           release = await loadRelease(env, appId, version);
         } catch (error) {
-          const code = versionErrors.codeOf(error);
-          if (code !== undefined && releaseUnavailableCodes.has(code)) {
+          if (cannotLoad(error)) {
+            if (!outOfForce(error.code)) {
+              log.warn("binding.release_unloadable", {
+                app: appId,
+                version,
+                code: error.code,
+              });
+            }
             return null;
           }
           throw error;
