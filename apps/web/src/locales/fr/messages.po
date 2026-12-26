@@ -2212,7 +2212,7 @@ msgstr "{statements, plural, one {# affirmation} other {# affirmations}}"
 
 #: src/brain/forget.tsx
 msgid "{statements, plural, one {# thing that was said in it goes with it.} other {# things that were said in it go with it.}}"
-msgstr ""
+msgstr "{statements, plural, one {# chose qui y a été dite part avec.} other {# choses qui y ont été dites partent avec.}}"
 
 #: src/brain/brain.ts
 msgid "{status, select, drawn {{workflow} (drawn)} designed {{workflow} (designed)} testing {{workflow} (testing)} other {{workflow} (running)}}"

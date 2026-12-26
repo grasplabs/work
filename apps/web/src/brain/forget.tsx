@@ -252,12 +252,11 @@ export const ForgetProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const what = asking?.what ?? "";
-  /** What was said in a source, which goes with it. */
-  const said =
+  /** How many things were said in a source, which go with it. */
+  const statements =
     asking !== null && "source" in asking.target
-      ? (asking.preview?.statements ?? [])
-      : [];
-  const statements = said.length;
+      ? (asking.preview?.statements.length ?? 0)
+      : 0;
   return (
     // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
     <ForgetContext value={ask}>
