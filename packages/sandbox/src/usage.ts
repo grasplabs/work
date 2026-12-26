@@ -1,5 +1,5 @@
 /**
- * What a sandbox process uses, as the supervisor (workerd-sandbox.ts) reads
+ * What a sandbox process uses, as the supervisor (supervisor.ts) reads
  * it while a call runs: its resident memory and its CPU time, so it can end
  * a call that passes either bound. One rule throughout: a reading is
  * `gone` only once the process's exit is confirmed; anything else that

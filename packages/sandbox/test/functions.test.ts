@@ -2,9 +2,9 @@
  * An App's functions on the on-prem sandbox, on plain workerd: a stand-in
  * core (apps/core/test/workerd/functions-worker.ts) runs a release's
  * functions with the same runner core does, with `SANDBOX_HOST` bound to
- * the supervisor (workerd-sandbox.ts), so each call runs in a session.
+ * the supervisor (src/supervisor.ts), so each call runs in a session.
  * Functions that spin until their CPU time is spent are
- * workerd-sandbox-functions-cpu.test.ts, apart so their waits run on a
+ * functions-cpu.test.ts, apart so their waits run on a
  * worker and shard of their own.
  */
 import { setTimeout as sleep } from "node:timers/promises";
@@ -13,10 +13,11 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+import { serveStandIn } from "../../../scripts/workerd-stand-in.ts";
+import { cleanUp } from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
 
 /**
  * A call's wall-clock cap: its deadline unless a test gives it another, a

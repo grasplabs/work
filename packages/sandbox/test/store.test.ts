@@ -1,5 +1,5 @@
 /**
- * App package files on the on-prem sandbox (sandbox-store.ts): core
+ * App package files on the on-prem sandbox (src/store.ts): core
  * stores each file once on the supervisor, by its SHA-256, and a call
  * names its files, which the supervisor links into the folder of the
  * call's own process. A stand-in core (apps/core/test/workerd/
@@ -33,13 +33,14 @@ import {
   sandboxDeadlineHeader,
   sandboxOwnerHeader,
   sandboxWaitHeader,
-} from "../apps/core/src/sandbox-headers.ts";
-import { maxFileBytes, sha256Pattern, storeBytes } from "./sandbox-store.ts";
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { runIn } from "./workerd-session-cases.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+} from "../../../apps/core/src/sandbox-headers.ts";
+import { serveStandIn } from "../../../scripts/workerd-stand-in.ts";
+import { cleanUp } from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import { maxFileBytes, sha256Pattern, storeBytes } from "../src/store.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
+import { runIn } from "./session-cases.ts";
 
 /** A package file as large as one may be, all of its bytes `mark`. */
 const fileOf = (mark: number): { sha256: string; bytes: Buffer } => {

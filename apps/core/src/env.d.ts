@@ -104,7 +104,7 @@ interface __BaseEnv_Env {
    */
   CLIENT_ID?: string;
   /**
-   * On-prem only: the sandbox supervisor (scripts/workerd-sandbox.ts), as an
+   * On-prem only: the sandbox supervisor (packages/sandbox), as an
    * external service, where untrusted isolates run in workerd processes of
    * their own with a deadline (src/sandboxed.ts). Plain workerd enforces no
    * CPU limit. Unbound, core loads them itself only on Cloudflare, or where

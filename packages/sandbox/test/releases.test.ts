@@ -1,6 +1,6 @@
 /**
  * An App release's functions on the on-prem sandbox, on plain workerd: the
- * supervisor (workerd-sandbox.ts) keeps a process that holds an owner's
+ * supervisor (src/supervisor.ts) keeps a process that holds an owner's
  * release loaded for that release's next call, as Cloudflare keeps its
  * isolate warm, never for another App, another release, a program or a
  * child session; and lets it go once a call on it crashed, was stopped
@@ -16,13 +16,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type {
-  SandboxSupervisor,
-  SandboxSupervisorOptions,
-} from "./workerd-sandbox.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+import { serveStandIn } from "../../../scripts/workerd-stand-in.ts";
+import { cleanUp } from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import type { SandboxSupervisorOptions } from "../src/settings.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
 
 const servedSchema = z.object({
   status: z.literal("ok"),

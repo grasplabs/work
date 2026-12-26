@@ -2,10 +2,10 @@
  * Sessions on the on-prem sandbox, on plain workerd: a stand-in core
  * (apps/core/test/workerd/session-worker.ts) runs the same `runInSession`
  * core runs, with `SANDBOX_HOST` bound to the supervisor
- * (workerd-sandbox.ts). No Wrangler dev server, no Miniflare.
+ * (src/supervisor.ts). No Wrangler dev server, no Miniflare.
  *
  * Each owner's share of the pool, and the sessions that wait for their
- * owner's room; workerd-sandbox-session-pool.test.ts has the rest of the
+ * owner's room; session-pool.test.ts has the rest of the
  * pool, apart so each owner's waits run on a worker of their own.
  */
 import { connect } from "node:net";
@@ -18,12 +18,13 @@ import {
   sandboxDeadlineHeader,
   sandboxOwnerHeader,
   sandboxWaitHeader,
-} from "../apps/core/src/sandbox-headers.ts";
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { runIn } from "./workerd-session-cases.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+} from "../../../apps/core/src/sandbox-headers.ts";
+import { serveStandIn } from "../../../scripts/workerd-stand-in.ts";
+import { cleanUp } from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
+import { runIn } from "./session-cases.ts";
 
 describe("a session on the on-prem sandbox", () => {
   let supervisor: SandboxSupervisor;

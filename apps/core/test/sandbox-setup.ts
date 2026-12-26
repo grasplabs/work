@@ -1,11 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import {
-  nativeWorkerd,
-  startSandboxSupervisor,
-} from "../../../scripts/workerd-sandbox.ts";
-import type { SandboxSupervisor } from "../../../scripts/workerd-sandbox.ts";
+import { nativeWorkerd } from "../../../packages/sandbox/src/host-files.ts";
+import { startSandboxSupervisor } from "../../../packages/sandbox/src/supervisor.ts";
+import type { SandboxSupervisor } from "../../../packages/sandbox/src/supervisor.ts";
 import { npmRegistryUrl } from "./package-builder-service.ts";
 import { testRun } from "./test-run.ts";
 

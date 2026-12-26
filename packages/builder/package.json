@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./protocol": "./src/protocol.ts",
+    "./serve": "./src/serve.ts",
     "./server": "./src/server.ts",
     "./settings": "./src/settings.ts"
   },

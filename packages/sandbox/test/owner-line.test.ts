@@ -2,7 +2,7 @@
  * An owner's line on the on-prem sandbox, on plain workerd: sessions of
  * one owner past its share of the pool wait for a place in the order they
  * came, each up to its own wait, and are refused at once only past the
- * line's bound (workerd-sandbox.ts `#ownerRoom`). Sessions opened as core
+ * line's bound (src/owner-places.ts). Sessions opened as core
  * opens them, each held while its socket is open.
  */
 import { once } from "node:events";
@@ -17,10 +17,11 @@ import {
   sandboxDeadlineHeader,
   sandboxOwnerHeader,
   sandboxWaitHeader,
-} from "../apps/core/src/sandbox-headers.ts";
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+} from "../../../apps/core/src/sandbox-headers.ts";
+import { cleanUp } from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
 
 /** A session asked for: how it was answered, once it is, and how its caller leaves. */
 interface Asked {

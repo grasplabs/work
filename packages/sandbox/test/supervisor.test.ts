@@ -1,10 +1,10 @@
 /**
- * The on-prem sandbox's supervisor (workerd-sandbox.ts) on plain workerd,
+ * The on-prem sandbox's supervisor (src/supervisor.ts) on plain workerd,
  * called directly on its socket, as core calls it: its own bounds. No
  * Wrangler dev server, no Miniflare: plain workerd enforces no CPU limit,
  * so only the supervisor bounds a busy loop. A seal's inspection and a
  * migration's transform through it, in a stand-in core, are
- * workerd-sandbox-inspection.test.ts, apart so the two can run on
+ * inspection.test.ts, apart so the two can run on
  * different workers and shards.
  */
 import { execFileSync, spawn } from "node:child_process";
@@ -28,24 +28,23 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { isolateSettings } from "../apps/core/src/on-prem/sandbox-settings.ts";
+import { isolateSettings } from "../../../apps/core/src/on-prem/sandbox-settings.ts";
 import {
   sandboxDeadlineHeader,
   sandboxUnstartedHeader,
   sandboxVerdictHeader,
   sandboxWaitHeader,
-} from "../apps/core/src/sandbox-headers.ts";
-import { npmRegistryOrigin } from "../packages/shared/src/dependencies.ts";
-import { packageBuilderContract } from "../packages/shared/src/packages.ts";
-import { platformLimits } from "../packages/shared/src/platform-limits.ts";
-import { isolateBase } from "../packages/shared/src/runtime.ts";
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type {
-  SandboxSupervisor,
-  SandboxSupervisorOptions,
-} from "./workerd-sandbox.ts";
-import { smokeConfig } from "./workerd-smoke-config.ts";
-import { cleanUp, tempDir } from "./workerd-test-server.ts";
+} from "../../../apps/core/src/sandbox-headers.ts";
+import { smokeConfig } from "../../../scripts/workerd-smoke-config.ts";
+import { cleanUp, tempDir } from "../../../scripts/workerd-test-server.ts";
+import { npmRegistryOrigin } from "../../shared/src/dependencies.ts";
+import { packageBuilderContract } from "../../shared/src/packages.ts";
+import { platformLimits } from "../../shared/src/platform-limits.ts";
+import { isolateBase } from "../../shared/src/runtime.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import type { SandboxSupervisorOptions } from "../src/settings.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
 
 const quiet: SandboxSupervisorOptions["log"] = () => {};
 
@@ -893,7 +892,8 @@ describe("the sandbox supervisor", () => {
       const parent = path.join(tempDir(), "parent.mjs");
       writeFileSync(
         parent,
-        `import { nativeWorkerd, startSandboxSupervisor } from ${JSON.stringify(path.join(import.meta.dirname, "workerd-sandbox.ts"))};
+        `import { nativeWorkerd } from ${JSON.stringify(path.join(import.meta.dirname, "../src/host-files.ts"))};
+import { startSandboxSupervisor } from ${JSON.stringify(path.join(import.meta.dirname, "../src/supervisor.ts"))};
 ${ownHandler ? `process.on(${JSON.stringify(signal)}, () => { setTimeout(() => process.exit(7), 100); });` : ""}
 const supervisor = await startSandboxSupervisor({ workerd: nativeWorkerd, processes: 1, log: () => undefined });
 process.stdout.write(JSON.stringify({ pids: supervisor.pids() }) + "\\n");
@@ -928,7 +928,7 @@ setInterval(() => undefined, 1000);
     writeFileSync(
       parent,
       `import { request } from "node:http";
-import { startSandboxSupervisor } from ${JSON.stringify(path.join(import.meta.dirname, "workerd-sandbox.ts"))};
+import { startSandboxSupervisor } from ${JSON.stringify(path.join(import.meta.dirname, "../src/supervisor.ts"))};
 const supervisor = await startSandboxSupervisor({ workerd: ${JSON.stringify(droppingHost())}, processes: 1, log: () => undefined });
 // A call its host drops: the supervisor waits for that process to go.
 const call = request({ socketPath: supervisor.socket, path: "/call", method: "POST", headers: { ${JSON.stringify(sandboxDeadlineHeader)}: "20000" } });
@@ -990,7 +990,7 @@ process.stdout.write("stopped\\n");
         spawn(
           process.execPath,
           [
-            path.join(import.meta.dirname, "workerd-sandbox.ts"),
+            path.join(import.meta.dirname, "../src/main.ts"),
             `--processes=${processes}`,
           ],
           { stdio: ["ignore", "ignore", "pipe"] }
@@ -1014,7 +1014,7 @@ process.stdout.write("stopped\\n");
         spawn(
           process.execPath,
           [
-            path.join(import.meta.dirname, "workerd-sandbox.ts"),
+            path.join(import.meta.dirname, "../src/main.ts"),
             "--processes",
             "1",
             "--builder-dir",
@@ -1045,7 +1045,7 @@ process.stdout.write("stopped\\n");
       spawn(
         process.execPath,
         [
-          path.join(import.meta.dirname, "workerd-sandbox.ts"),
+          path.join(import.meta.dirname, "../src/main.ts"),
           "--processes",
           "1",
           "--builder-dir",
@@ -1100,7 +1100,7 @@ process.stdout.write("stopped\\n");
       spawn(
         process.execPath,
         [
-          path.join(import.meta.dirname, "workerd-sandbox.ts"),
+          path.join(import.meta.dirname, "../src/main.ts"),
           "--processes",
           "1",
           "--packages-url",

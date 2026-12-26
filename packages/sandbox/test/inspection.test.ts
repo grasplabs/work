@@ -3,10 +3,10 @@
  * on plain workerd: the same `inspected` and `transformBatch` core runs
  * (apps/core/test/workerd/inspection-worker.ts), in a workerd of its own
  * standing in for core, with `SANDBOX_HOST` bound to the supervisor
- * (workerd-sandbox.ts) as on-prem binds it. No Wrangler dev server, no
+ * (src/supervisor.ts) as on-prem binds it. No Wrangler dev server, no
  * Miniflare: plain workerd enforces no CPU limit, so only the supervisor
  * bounds a busy loop. The supervisor's own bounds, called directly on its
- * socket, are workerd-sandbox.test.ts, apart so the two can run on
+ * socket, are supervisor.test.ts, apart so the two can run on
  * different workers and shards.
  */
 import { execFileSync } from "node:child_process";
@@ -19,14 +19,17 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type {
-  SandboxSupervisor,
-  SandboxSupervisorOptions,
-} from "./workerd-sandbox.ts";
-import { cleanUp, serveOnWorkerd, tempDir } from "./workerd-test-server.ts";
+import {
+  cleanUp,
+  serveOnWorkerd,
+  tempDir,
+} from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import type { SandboxSupervisorOptions } from "../src/settings.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
 
-const repo = path.join(import.meta.dirname, "..");
+const repo = path.join(import.meta.dirname, "../../..");
 const core = path.join(repo, "apps/core");
 
 /** The deadline the stand-in core gives each call: short, so the test is. */

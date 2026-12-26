@@ -33,9 +33,9 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+import { nativeWorkerd } from "../../packages/sandbox/src/host-files.ts";
 import { freePort } from "../free-port.ts";
 import { median } from "../median.ts";
-import { nativeWorkerd } from "../workerd-sandbox.ts";
 import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
 
 /**

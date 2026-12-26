@@ -1,5 +1,5 @@
 /**
- * The App package files the sandbox's calls load (workerd-sandbox.ts),
+ * The App package files the sandbox's calls load (supervisor.ts),
  * kept by the supervisor in a folder of its own directory (mode 0700, so
  * no other user on the host reads them), each named by its bytes' SHA-256
  * and checked against it as it is written: core sends only the files the
@@ -23,6 +23,8 @@ import path from "node:path";
 import { Transform } from "node:stream";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+
+import { z } from "zod";
 
 /**
  * The most bytes the store keeps: 256 MiB. A call's package files are at
@@ -289,3 +291,11 @@ export class PackageStore {
     return this.#bytes + size <= storeBytes;
   }
 }
+
+const sha256Schema = z.string().regex(sha256Pattern);
+
+/** `POST /files`: the package files core means to load, to learn which the store lacks. */
+export const filesAsked = z.array(z.object({ sha256: sha256Schema }));
+
+/** `POST /link/<id>`: the package files a session's next call loads. */
+export const filesLinked = z.array(sha256Schema);

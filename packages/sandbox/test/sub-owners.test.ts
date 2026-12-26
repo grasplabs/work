@@ -1,6 +1,6 @@
 /**
  * Sub-owners on the on-prem sandbox, on plain workerd: the supervisor
- * (workerd-sandbox.ts) holds one sub-owner of an owner (an App's builds,
+ * (src/supervisor.ts) holds one sub-owner of an owner (an App's builds,
  * of `platform:builder`) to part of that owner's share, places and waiting
  * room both, so another sub-owner always finds one or the other. Sessions
  * opened as core opens them, each held while its socket is open.
@@ -18,10 +18,11 @@ import {
   sandboxOwnerHeader,
   sandboxSubOwnerHeader,
   sandboxWaitHeader,
-} from "../apps/core/src/sandbox-headers.ts";
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+} from "../../../apps/core/src/sandbox-headers.ts";
+import { cleanUp } from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
 
 /** How long a refusal at once may take. */
 const AT_ONCE_MS = 1000;

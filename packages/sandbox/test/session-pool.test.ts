@@ -2,13 +2,13 @@
  * Sessions on the on-prem sandbox, on plain workerd: a stand-in core
  * (apps/core/test/workerd/session-worker.ts) runs the same `runInSession`
  * core runs, with `SANDBOX_HOST` bound to the supervisor
- * (workerd-sandbox.ts), and passes capabilities of its own into isolates
+ * (src/supervisor.ts), and passes capabilities of its own into isolates
  * that reach back through them. No Wrangler dev server, no Miniflare.
  *
  * Cancelled and crowded calls, a sandbox that never answers or doesn't
  * bound CPU time, and one that is gone; each owner's share of the pool is
- * workerd-sandbox-session-owners.test.ts, and
- * workerd-sandbox-session.test.ts has the rest.
+ * session-owners.test.ts, and
+ * session.test.ts has the rest.
  */
 import { once } from "node:events";
 import type { Server, Socket } from "node:net";
@@ -17,11 +17,12 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { runIn } from "./workerd-session-cases.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp, tempDir } from "./workerd-test-server.ts";
+import { serveStandIn } from "../../../scripts/workerd-stand-in.ts";
+import { cleanUp, tempDir } from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
+import { runIn } from "./session-cases.ts";
 
 describe("a session on the on-prem sandbox", () => {
   let supervisor: SandboxSupervisor;

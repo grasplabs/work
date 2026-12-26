@@ -2,11 +2,11 @@
  * Sessions on the on-prem sandbox, on plain workerd: a stand-in core
  * (apps/core/test/workerd/session-worker.ts) runs the same `runInSession`
  * core runs, with `SANDBOX_HOST` bound to the supervisor
- * (workerd-sandbox.ts), and passes capabilities of its own into isolates
+ * (src/supervisor.ts), and passes capabilities of its own into isolates
  * that reach back through them. No Wrangler dev server, no Miniflare.
  *
  * Sessions whose process is slow to start or to exit, crashes, resets its
- * connection or runs out of memory; workerd-sandbox-session.test.ts has
+ * connection or runs out of memory; session.test.ts has
  * the rest of a session's life, apart so the two can run on different
  * workers and shards.
  */
@@ -26,12 +26,13 @@ import {
   sandboxOwnerHeader,
   sandboxParentHeader,
   sandboxWaitHeader,
-} from "../apps/core/src/sandbox-headers.ts";
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { outcomeSchema, runIn } from "./workerd-session-cases.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp, tempDir } from "./workerd-test-server.ts";
+} from "../../../apps/core/src/sandbox-headers.ts";
+import { serveStandIn } from "../../../scripts/workerd-stand-in.ts";
+import { cleanUp, tempDir } from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
+import { outcomeSchema, runIn } from "./session-cases.ts";
 
 describe("a session on the on-prem sandbox", () => {
   let supervisor: SandboxSupervisor;

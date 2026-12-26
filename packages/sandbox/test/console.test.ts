@@ -3,7 +3,7 @@
  * nothing, as on Cloudflare, where a Loader isolate's output is dropped.
  *
  * - Through the supervisor, run on its own as on-prem runs it
- *   (workerd-sandbox.ts), with its output, the deployment's logs, read: a
+ *   (src/supervisor.ts), with its output, the deployment's logs, read: a
  *   stand-in core (apps/core/test/workerd/isolate-console-worker.ts) runs
  *   an isolate each way core runs one there, as a call and as a session.
  *   Each logs what it holds every way it can and answers with it; the
@@ -25,9 +25,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { bundle, serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp, serveOnWorkerd, tempDir } from "./workerd-test-server.ts";
-import type { Served } from "./workerd-test-server.ts";
+import { bundle, serveStandIn } from "../../../scripts/workerd-stand-in.ts";
+import {
+  cleanUp,
+  serveOnWorkerd,
+  tempDir,
+} from "../../../scripts/workerd-test-server.ts";
+import type { Served } from "../../../scripts/workerd-test-server.ts";
 
 /** How long the supervisor may take to say where it listens. */
 const START_MS = 30_000;
@@ -35,7 +39,7 @@ const START_MS = 30_000;
 /** How long an isolate's last output may take to come through. */
 const SETTLE_MS = 500;
 
-const supervisorScript = path.join(import.meta.dirname, "workerd-sandbox.ts");
+const supervisorScript = path.join(import.meta.dirname, "../src/main.ts");
 
 const listeningSchema = z.object({
   event: z.literal("sandbox.listening"),
