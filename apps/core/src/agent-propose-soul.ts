@@ -1,11 +1,16 @@
 import { defineTool } from "@earendil-works/pi-durable";
 import { obj, oneOf, str } from "@earendil-works/pi-schema";
-import { soulProposalSchema, teammateErrors } from "@grasp-os/shared/teammates";
+import {
+  soulProposalSchema,
+  teammateErrors,
+  trialDays,
+} from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
 import { proposeSoulName } from "./agent-messages.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { resultLimits } from "./code-mode.ts";
+import { kindsOfWork, playbookGuide } from "./soul-playbook.ts";
 import { rightsOf } from "./teammate-access.ts";
 
 // A new Soul, made by asking for one in a chat of one's own in Grasp. The
@@ -45,13 +50,11 @@ const parameters = obj({
     description: "Its job in a few words.",
   }),
   starter: oneOf(["answers", "quotes", "demos"], {
-    description:
-      "`quotes`: prices from a price list. `demos`: replies that offer free times. `answers`: any other reply.",
+    description: kindsOfWork,
   }),
   playbook: str({
     maxLength: 20_000,
-    description:
-      "How it works: what to do, the tone, what always goes in, what it never promises, when it asks first. In the person's language and, where you can, their own words. Facts only as they said or gave them, never a customer's details or a password. First what always counts: six to twelve rules, a line each, one idea in each. Where one kind of request goes its own way, end with a part for each: a line `## Use when ` and that request, then how; a small Soul needs none. What it should know of the company goes under a line `## Good to know`, a line each: `- Who buys from us: garden centres`, with nothing after the colon where they didn't say.",
+    description: playbookGuide,
   }),
 });
 
@@ -62,8 +65,7 @@ export const proposeSoulTool = (env: Env, scope: Omit<AgentScope, "runId">) =>
     // The model's own: a script never calls it.
     callers: ["model"],
     outputLimits: resultLimits,
-    description:
-      "Proposes a Soul: a colleague of the person's own, who drafts one kind of reply for them to check and whom they can talk with. Use it when they want someone to take such work over. Ask one question, about what you can't go on without. Then propose it, filled in as far as you can tell: they correct that rather than answer more. It is shown whole, on a card, and Grasp makes it once they say yes there. To change it, propose it again, whole. Call it on its own, as the last thing in your response.",
+    description: `Proposes a Soul: a colleague of the person's own, who drafts one kind of reply for them to check and whom they can talk with. Use it when they want someone to take such work over. First look at what is there already: what the company knows of this work, its skill for it, how the person answered such mail where a connected app shows it, only mail from more than ${trialDays} days ago: they can try the Soul on the newer ones. Then ask at most one question, about what you can't find and can't go on without. Then propose it, whole: what they said, what you found and how such work is done well, and a blank for what nobody knows. They correct that rather than answer more. Say in a sentence what you filled in yourself. It is shown whole, on a card, and Grasp makes it once they say yes there. To change it, propose it again, whole. Call it on its own, as the last thing in your response.`,
     parameters,
     prepareArguments: (args) => {
       const soul = soulProposalSchema.safeParse(args);
@@ -103,4 +105,4 @@ export const proposeSoulTool = (env: Env, scope: Omit<AgentScope, "runId">) =>
 
 /** What the agent is told once its person said yes to the Soul it proposed. */
 export const soulMadeNote =
-  "The person said yes to the Soul you proposed: Grasp made it, and it is theirs. Don't propose it again. Its name, look and way of working change on its own page under Souls, not here. Propose another only when they ask for another. From here on you speak as the Grasp assistant, never as that Soul: they talk with it in its own chat.";
+  "The person said yes to the Soul you proposed: Grasp made it, and it is theirs. Don't propose it again. Its name, look and way of working change on its own page under Souls, not here. Propose another only when they ask for another. From here on you speak as Stephen, never as that Soul: they talk with it in its own chat.";

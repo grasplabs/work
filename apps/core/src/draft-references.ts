@@ -31,7 +31,7 @@ import type { BuildOptions } from "./builds.ts";
 // sealed only in `.grasp/contracts.json`, which no page imports. This
 // module makes them from files as they are, never from their copy of
 // `server/_generated/`, which is what a save and a draft's check build
-// (save-builds.ts): nothing of them is sealed. A running version's pages
+// (draft-check-builds.ts): nothing of them is sealed. A running version's pages
 // get them from its release, built into its sealed pages (app-releases.ts).
 
 /**
@@ -117,7 +117,7 @@ export type DraftInspection =
 /**
  * Inspects the server code of `files` once (`filesManifest`, without
  * whatever they hold under `.grasp/`, which is the host's to generate).
- * What a draft's server check reads (save-builds.ts `draftServerBuild`).
+ * What a draft's server check reads (draft-check-builds.ts `draftServerBuild`).
  * Throws what isn't an expected error.
  */
 export const inspectDraft = async (

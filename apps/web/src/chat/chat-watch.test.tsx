@@ -8,6 +8,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -19,6 +20,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { settled } from "../test-dom.ts";
 import { starting, startTried } from "./chat-starts.ts";
 import { isLive, readOlder, readWhole, useFollowedChat } from "./chat-watch.ts";
@@ -57,6 +59,11 @@ const LiveView = () => {
   return isLive(chat) ? "live" : "not live";
 };
 
+/** Why the chat can't be followed, in words. */
+const FailureView = () => (
+  <p>{useFollowedChat(shownChat).failure ?? "no failure"}</p>
+);
+
 /** Which views show the chat now. */
 let views: string[] = [];
 const listeners = new Set<() => void>();
@@ -88,7 +95,7 @@ const showViews = async (next: string[]) => {
 };
 
 /** The views, as `component` draws them, against a core whose chats are `chats`. */
-const opened = async (chats: object, component = Page) => {
+const opened = async (chats: object, component: () => ReactNode = Page) => {
   const core = {
     withSession: async <T,>(
       run: (session: { chats: object }) => Promise<T>
@@ -353,6 +360,42 @@ describe("a chat shown twice from one watch", () => {
       kept: "not live",
       back: "live",
       failed: "not live",
+    });
+  });
+
+  it("is live again once core answers a chat it couldn't be reached for", async () => {
+    shownChat = crypto.randomUUID();
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    onTestFinished(() => {
+      random.mockRestore();
+    });
+    const answers = Promise.withResolvers<true>();
+    let tries = 0;
+    const chats = {
+      watch: async (
+        _chatId: string,
+        _after: number | null,
+        onUpdate: (update: ChatUpdate) => void
+      ) => {
+        tries += 1;
+        if (tries === 1) {
+          throw new CoreTimeoutError(timeoutMs);
+        }
+        await answers.promise;
+        onUpdate(pageUpdate([1, 2], false));
+        return await Promise.withResolvers<never>().promise;
+      },
+    };
+    views = ["first"];
+    await opened(chats, FailureView);
+    await vi.waitFor(() => {
+      expect(document.body.textContent).not.toBe("no failure");
+    });
+    await textAfter(() => {
+      answers.resolve(true);
+    });
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toBe("no failure");
     });
   });
 

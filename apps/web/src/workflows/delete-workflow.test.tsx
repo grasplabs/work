@@ -182,7 +182,7 @@ describe("deleting a workflow from its page", () => {
 
   it("says what core refuses, releasing nothing and staying on the page", async () => {
     const bound =
-      "This workflow can't be deleted: another workflow or a trigger still uses it.";
+      "This workflow can't be deleted: a trigger, an App or a run still uses it.";
     const { asked, at } = await shown("builder", true, { delete: bound });
     await press("Delete");
     await tickRelease();
@@ -201,7 +201,7 @@ describe("deleting a workflow from its page", () => {
 
   it("says the workflow is gone but its name isn't free when core refuses the release", async () => {
     const pinned =
-      "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.";
+      "This name is still used by a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.";
     const { at } = await shown("builder", true, { release: pinned });
     await press("Delete");
     await tickRelease();

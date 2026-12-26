@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { Route as noteRoute } from "../routes/_shell.brain.$noteId.tsx";
 import { press, typeInto } from "../test-dom.ts";
 import { buildBrain } from "./brain.ts";
+import { ForgetProvider } from "./forget.tsx";
 import { GoalsEditor } from "./goals-editor.tsx";
 import { testWorkspace } from "./test-workspace.ts";
 
@@ -300,7 +301,11 @@ const notePageFor = async (
       state: "ready" as const,
       data: { workspace, brain: buildBrain(workspace) },
     }),
-    component: Outlet,
+    component: () => (
+      <ForgetProvider>
+        <Outlet />
+      </ForgetProvider>
+    ),
   });
   const placedAt = {
     id: "/$noteId",
