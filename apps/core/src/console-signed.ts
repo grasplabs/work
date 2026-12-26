@@ -1,3 +1,4 @@
+import { fromHex } from "@grasp-os/shared/encoding";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { readAtMost } from "@grasp-os/shared/http";
 import { log } from "@grasp-os/shared/log";
@@ -36,17 +37,8 @@ type ConsoleRefusal =
   | "invalid"
   | "stale";
 
-/** Signatures: 32 bytes as lowercase hex. */
-const signaturePattern = /^[0-9a-f]{64}$/u;
-
-/** Two hex characters at a time. */
-const hexPair = /../gu;
-
-/** `hex`, lowercase hex characters, as bytes. */
-const hexBytes = (hex: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(hex.match(hexPair) ?? [], (pair) =>
-    Number.parseInt(pair, 16)
-  );
+/** How long a signature is: an HMAC-SHA-256, sent as lowercase hex. */
+const signatureBytes = 32;
 
 /** What a signed request is checked for. */
 interface Signed<T> {
@@ -75,8 +67,10 @@ const signedWith = async <T extends { sentAt: string } | { issuedAt: string }>(
   if (body === undefined) {
     return "too_large";
   }
-  const signature = request.headers.get(platformUpdateSignatureHeader) ?? "";
-  if (!signaturePattern.test(signature)) {
+  const signature = fromHex(
+    request.headers.get(platformUpdateSignatureHeader) ?? ""
+  );
+  if (signature?.length !== signatureBytes) {
     return "unsigned";
   }
   const keys = await Promise.all(
@@ -87,8 +81,7 @@ const signedWith = async <T extends { sentAt: string } | { issuedAt: string }>(
   // `verify` compares in constant time.
   const verified = await Promise.all(
     keys.map(
-      async (key) =>
-        await crypto.subtle.verify("HMAC", key, hexBytes(signature), body)
+      async (key) => await crypto.subtle.verify("HMAC", key, signature, body)
     )
   );
   if (!verified.includes(true)) {

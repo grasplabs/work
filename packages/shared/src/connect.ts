@@ -1145,7 +1145,7 @@ export type Disconnect = z.input<typeof disconnectSchema>;
 /**
  * How long a person has to finish an OAuth flow at the provider. Core also
  * keeps retrying a removed person's disconnect this long after the
- * removal, for a flow that was already finishing when it ran.
+ * removal, for a connection being made with a key when it ran.
  */
 export const oauthFlowLifetimeMs = 10 * 60 * 1000;
 
@@ -1294,7 +1294,7 @@ export interface OrganizationConnection {
 
 /** A connection as core lists it to people: who connected it, by name too. */
 export interface ListedConnection extends ConnectionSummary {
-  /** `connectedBy`'s name, while core knows them. */
+  /** `connectedBy`'s name, while they are a member. */
   connectedByName: string | null;
   /**
    * The Brain may keep some of what agents read for the person through
@@ -4099,8 +4099,8 @@ export interface ConnectApi
    * `connections` for the Brain, and only there: starts a source of each
    * where connect's rules let it (a sync of the whole connection, or a
    * place an admin picked on a shared one), stops every other Brain source
-   * in the call's ID range and polls once in due order after the last
-   * range. Core names every connection and sync in that range,
+   * in the call's ID range and polls the sources due, each once, after
+   * the last range. Core names every connection and sync in that range,
    * so one it no longer names stops at this call, its pages waiting in
    * the outbox with it, as each place core names
    * as dropped does. Never a workflow's source, nor its events. Answers

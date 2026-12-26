@@ -594,8 +594,9 @@ describe("removing a member, while their OAuth flows are open", () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
     await admin.api.members.remove(person.userId);
-    // A flow already past its spending when the removal ran, finishing
-    // after it: connect itself doesn't know who is a member.
+    // A connection that lands after the removal's disconnect, as one being
+    // made with a key can. Made here with a flow started after it: connect
+    // itself doesn't know who is a member.
     const owner = {
       ...asConnectPerson(person, "user"),
       accounts: [

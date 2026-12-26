@@ -28,7 +28,7 @@ import {
 
 import { leaveInterview } from "./api.ts";
 import { secondsLeft } from "./countdown.tsx";
-import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
+import { holdSession, progressNow, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
@@ -169,7 +169,7 @@ const opened = async (
     configurable: true,
     value: { hasBeenActive, isActive: false },
   });
-  holdInterview({ kind: "own", version: 1, progress });
+  holdSession({ ...session, progress });
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
     getParentRoute: () => rootRoute,
@@ -260,6 +260,27 @@ describe("opening a spoken interview again before anything was pressed", () => {
       thanked: document.body.textContent?.includes("Thank you, Oli.") ?? false,
       pausedAgain: button("Continue") !== undefined,
     }).toStrictEqual({ thanked: true, pausedAgain: false });
+  });
+
+  it("asks again for what core holds as not agreed to in a completed interview, saving nothing until I’m done, and offers to delete it", async () => {
+    await opened({ ...atItsEnd, person: "completed" }, false);
+    const onOpening = {
+      asked: askedNames(asked),
+      // "Hold to delete my interview".
+      deletes:
+        document.querySelector('button[aria-label$="delete my interview"]') !==
+        null,
+    };
+    await press("I’m done");
+    expect({
+      onOpening,
+      after: askedNames(asked),
+      thanked: document.body.textContent?.includes("Thank you, Oli.") ?? false,
+    }).toStrictEqual({
+      onOpening: { asked: [], deletes: true },
+      after: ["save", "approve"],
+      thanked: true,
+    });
   });
 
   it("asks core once to keep that they take part, though Let’s start is pressed twice at once", async () => {
