@@ -176,6 +176,37 @@ const countingBuildLoads = (fault?: Error) => {
   };
 };
 
+/** The environment, counting how often the engine is asked a run's status, which holds what it returned. */
+const countingStatuses = () => {
+  let statuses = 0;
+  const runs = new Proxy(env.WORKFLOW_RUNS, {
+    get: (target, key): unknown => {
+      if (key === "get") {
+        return (id: DurableObjectId) => {
+          const run = target.get(id);
+          return new Proxy(run, {
+            get: (stub, method): unknown => {
+              if (method === "status") {
+                statuses += 1;
+              }
+              return Reflect.get(stub, method, stub);
+            },
+          });
+        };
+      }
+      const member: unknown = Reflect.get(target, key);
+      return typeof member === "function" ? member.bind(target) : member;
+    },
+  });
+  return {
+    env: new Proxy(env, {
+      get: (target, key): unknown =>
+        key === "WORKFLOW_RUNS" ? runs : Reflect.get(target, key),
+    }),
+    statuses: () => statuses,
+  };
+};
+
 /** A trace's steps: each one's task, state and failure's code. */
 const shown = (trace: WorkflowRunTrace) =>
   trace.steps.map(({ task, state, errorCode }) => ({ task, state, errorCode }));
@@ -403,6 +434,33 @@ describe("a run's trace", () => {
       // A raise has no step: its code throws it, and the run fails with
       // it, no step of it to show.
       raised: [],
+    });
+  });
+
+  it("is drawn without reading what the run returned, which it doesn't show", async () => {
+    const by = await person();
+    const workflow = await createWorkflowResource(
+      env,
+      by,
+      `traced-${unique()}`
+    );
+    await publishDefinition(env, by, workflow.id, definitionOf(routing));
+    const ran = await ranFor(by, workflow.id, 1, "Ada");
+    const counting = countingStatuses();
+    const trace = await resourceRunTrace(counting.env, by, workflow.id, ran);
+    const traced = counting.statuses();
+    const run = await resourceRunFor(counting.env, by, workflow.id, ran);
+
+    expect({
+      status: trace.status,
+      traced,
+      returned: run.status,
+      read: counting.statuses(),
+    }).toStrictEqual({
+      status: "completed",
+      traced: 0,
+      returned: "completed",
+      read: 1,
     });
   });
 
