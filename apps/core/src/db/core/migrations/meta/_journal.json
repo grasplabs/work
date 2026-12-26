@@ -2640,13 +2640,6 @@
       "when": 1798213562108,
       "tag": "0376_drop_app_data_policy",
       "breakpoints": true
-    },
-    {
-      "idx": 377,
-      "version": "6",
-      "when": 1798235226100,
-      "tag": "0377_sync_items_counted_by_index",
-      "breakpoints": true
     }
   ]
 }
