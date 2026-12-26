@@ -39,7 +39,8 @@
       "parameters": {
         "required_status_checks": [
           {
-            "context": "check"
+            "context": "check",
+            "integration_id": 15368
           }
         ],
         "strict_required_status_checks_policy": false,

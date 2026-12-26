@@ -323,12 +323,10 @@ export const adminSuggestedServerSchema = z.object({
   address: z.string(),
   suggestedAt: isoTime,
 });
-export type AdminSuggestedServer = z.output<typeof adminSuggestedServerSchema>;
 
 /** What core doesn't hold yet: null. */
 const notYetHeld = z.null();
 
-/** Everything Grasp's admin reads of one client. */
 /**
  * How Stephen fared in the chat apps over a window (core's
  * src/channels/signals.ts), every platform together: counts and answer
@@ -360,6 +358,35 @@ export const adminStephenSignalsSchema = z.object({
 });
 export type AdminStephenSignals = z.output<typeof adminStephenSignalsSchema>;
 
+/** What became of the drafts Souls wrote (`Became` in teammates.ts), however many Souls there are. */
+const soulDraftsSchema = z.object({
+  asWritten: z.int().nonnegative(),
+  changed: z.int().nonnegative(),
+  unused: z.int().nonnegative(),
+  noAnswer: z.int().nonnegative(),
+  unknown: z.int().nonnegative(),
+});
+
+/**
+ * How the company's Souls fare, all of them together (core's
+ * src/teammate-signals.ts): counts only, never which Soul, whose it is or
+ * what a draft was about, for Grasp's admin to show on the client's Setup
+ * (apps/admin/src/clients/soul-signals.ts).
+ */
+export const adminSoulSignalsSchema = z.object({
+  /** How long `lately` and `unwritten` cover, ending at the snapshot's `now`, in days. */
+  days: z.int().positive(),
+  /** How long `before` covers, ending where `lately` starts, in days. */
+  daysBefore: z.int().positive(),
+  lately: soulDraftsSchema,
+  before: soulDraftsSchema,
+  /** Drafts that were written lately and wait for somebody to use them. */
+  waiting: z.int().nonnegative(),
+  /** Drafts that were never written, whether somebody gave up on them since or not. */
+  unwritten: z.int().nonnegative(),
+});
+export type AdminSoulSignals = z.output<typeof adminSoulSignalsSchema>;
+
 /**
  * One model staff can choose for the company's Grasp's AI, as its core's
  * catalog offers it (core's `graspAiModelsOf`): the admin offers what the
@@ -383,7 +410,6 @@ export const adminGraspAiModelSchema = z.object({
   /** Where its calls run, in plain words. */
   whereItRuns: z.string(),
 });
-export type AdminGraspAiModel = z.output<typeof adminGraspAiModelSchema>;
 
 /** Grasp's AI for the company, as staff set it and as it runs now. */
 export const adminGraspAiSchema = z.object({
@@ -435,6 +461,7 @@ export const adminGraspAiSchema = z.object({
 });
 export type AdminGraspAi = z.output<typeof adminGraspAiSchema>;
 
+/** Everything Grasp's admin reads of one client. */
 export const adminSnapshotSchema = z.object({
   /** Core's clock when it answered: what the admin counts days to. */
   now: isoTime,
@@ -536,8 +563,8 @@ export const adminSnapshotSchema = z.object({
    */
   integrations: adminIntegrationsSchema.nullable(),
   /**
-   * The apps the company asked Grasp to add, oldest first: what Grasp's
-   * admin lists as apps asked for.
+   * The latest apps the company asked Grasp to add, oldest of them first:
+   * what Grasp's admin lists as apps asked for.
    */
   asked: z.array(adminAppAskedSchema),
   /**
@@ -555,6 +582,14 @@ export const adminSnapshotSchema = z.object({
    * couldn't read its counts.
    */
   stephen: adminStephenSignalsSchema.nullable(),
+  /**
+   * How the company's Souls fare: null when core couldn't read their
+   * counts. A core older than the release that sends it answers without
+   * it, read as null: the admin deploys before the cores it reads. Remove
+   * the default in the first release after this one is on every production
+   * core.
+   */
+  souls: adminSoulSignalsSchema.nullable().default(null),
   /**
    * What the company's interview reviews come to (GRA-2604): totals only,
    * never one interview's; null while too few are reviewed to show any

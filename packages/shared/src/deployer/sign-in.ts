@@ -65,6 +65,5 @@ export const clientSignInSchema = z
     }
   });
 
-export type ClientSignIn = z.input<typeof clientSignInSchema>;
 /** A client's sign-in as its record keeps it, once checked. */
 export type ClientSignInRecord = z.output<typeof clientSignInSchema>;

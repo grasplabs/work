@@ -16,10 +16,10 @@ import type {
 } from "@grasp-os/brain/contract";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { log } from "@grasp-os/shared/log";
+import { errorName, log } from "@grasp-os/shared/log";
 
+import { erasuresBegun } from "./erasure-begun.ts";
 import { eraseSource } from "./erasure.ts";
-import { erasuresBegun } from "./handover-notes.ts";
 import { accessOf, sourceReadersSchema } from "./readers.ts";
 import type { SourceReaders } from "./readers.ts";
 import { sourceKeyOf, sourceRefOf, sourceRefSchema } from "./source-keys.ts";
@@ -287,6 +287,38 @@ const answerOf = (outcome: HandOverOutcome): HandOverResult =>
   outcome.kind === "skipped" ? { kind: "nothing" } : outcome;
 
 /**
+ * Says which step a hand-over failed at, as its item keeps only that it
+ * did: never the source's id or the error's words, which could hold what
+ * it is about.
+ */
+const logFailed = (
+  step: "key" | "read" | "add" | "file" | "close" | "page",
+  error: unknown,
+  source?: SourceRef
+): void => {
+  log.warn("brain.hand_over.failed", {
+    step,
+    ...(source === undefined ? {} : { producer: source.producer }),
+    errorName: errorName(error),
+  });
+};
+
+/** Whether `run`, the `step` of handing `source` over, went through. */
+const wentThrough = async (
+  step: "file" | "close",
+  source: SourceRef,
+  run: () => Promise<void>
+): Promise<boolean> => {
+  try {
+    await run();
+    return true;
+  } catch (error) {
+    logFailed(step, error, source);
+    return false;
+  }
+};
+
+/**
  * Hands a page of sources over (`keys`), each as its producer's records
  * hold it now, through `addSource`, which takes it to the store its
  * readers belong in, and says how each ended (`HandOverAnswer`), which
@@ -332,7 +364,8 @@ const handOverPage = async (
   const named = [...new Set(keys)].flatMap((key) => {
     try {
       return [{ key, source: sourceRefOf(key) }];
-    } catch {
+    } catch (error) {
+      logFailed("key", error);
       return [];
     }
   });
@@ -358,6 +391,8 @@ const handOverPage = async (
       } else {
         adds.push({ at, source, decided });
       }
+    } else {
+      logFailed("read", read?.reason, source);
     }
   }
   const open =
@@ -381,7 +416,9 @@ const handOverPage = async (
       } catch (error) {
         const closed = closedRefusalOf(error);
         // Any other failure leaves it unanswered: tried again.
-        if (closed !== undefined) {
+        if (closed === undefined) {
+          logFailed("add", error, source);
+        } else {
           ends.push({ at, source, ...refusedFor(closed) });
         }
       }
@@ -400,9 +437,9 @@ const handOverPage = async (
     if (readers.kind === "owner" && erased.has(readers.personId)) {
       ends.push({ at, source, ...refusedFor("erased", readers) });
     } else {
-      try {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, as the adds
+      const filed = await wentThrough("file", source, async () => {
         if (handed.filed !== undefined) {
-          // oxlint-disable-next-line no-await-in-loop -- one at a time, as the adds
           await fileOnVersion(env, {
             source,
             version,
@@ -410,9 +447,10 @@ const handOverPage = async (
             filed: handed.filed,
           });
         }
+      });
+      // Else unanswered: tried again, and filed then.
+      if (filed) {
         ends.push({ at, source, outcome: { kind: "added", version } });
-      } catch {
-        // Unanswered: tried again, and filed then.
       }
     }
   }
@@ -421,20 +459,18 @@ const handOverPage = async (
   }
   const answers = new Map(unrecorded);
   for (const { at, source, outcome, closing } of ends) {
-    if (closing === undefined) {
-      answers.set(at, answerOf(outcome));
-    } else {
-      // After its refusal is recorded: closing the key takes its item off
-      // the queue with every other of its key, so a refusal recorded after
-      // could, failing, never be tried again. A close that fails leaves it
-      // unanswered: tried again, it finds nothing open, and closes it then.
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one at a time, as the adds
+    // After its refusal is recorded: closing the key takes its item off
+    // the queue with every other of its key, so a refusal recorded after
+    // could, failing, never be tried again. A close that fails leaves it
+    // unanswered: tried again, it finds nothing open, and closes it then.
+    if (
+      closing === undefined ||
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, as the adds
+      (await wentThrough("close", source, async () => {
         await closeKey(env, source, closing);
-        answers.set(at, answerOf(outcome));
-      } catch {
-        // Unanswered: tried again.
-      }
+      }))
+    ) {
+      answers.set(at, answerOf(outcome));
     }
   }
   return keys.map(
@@ -444,7 +480,14 @@ const handOverPage = async (
 
 /** Core's producers as the Brain's work reaches them, by its keys, a page at a time. */
 export const handOversOf = (env: Env, producers: Producers): HandOvers => ({
-  handOver: async (keys) => await handOverPage(env, producers, keys),
+  handOver: async (keys) => {
+    try {
+      return await handOverPage(env, producers, keys);
+    } catch (error) {
+      logFailed("page", error);
+      throw error;
+    }
+  },
 });
 
 /**

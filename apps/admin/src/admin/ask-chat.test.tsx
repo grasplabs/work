@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { emptyAdminSnapshot } from "../../../deployer/test/snapshots.ts";
 import {
   act,
   answeredAdmin,
@@ -147,6 +148,44 @@ describe("Ask Grasp", () => {
       turns: [question, "None is live yet."],
       asked: [[{ role: "user", text: question }]],
     });
+  });
+
+  it("reads the apps companies asked for, and says which organizations are missing from what it reads", async () => {
+    const down = gridRow({ id: "down", name: "Down" });
+    const page = await openAdmin("/ask", {
+      fetchClientGrid: [gridRow(), down],
+      fetchClientAdmins: [
+        answeredAdmin({
+          snapshot: {
+            ...emptyAdminSnapshot("Acme"),
+            asked: [
+              {
+                id: "twinfield",
+                name: "Twinfield",
+                askedAt: "2026-10-09T09:00:00.000Z",
+              },
+            ],
+          },
+        }),
+        { client: down, state: "unreachable", error: "timeout" },
+      ],
+      askGraspFn: { text: "One.", truncated: false, refused: null },
+    });
+    await askFirstQuestion();
+    const document = String(
+      fieldOf(
+        page.calls.find(({ fn }) => fn === "askGraspFn")?.data,
+        "document"
+      )
+    );
+
+    expect({
+      asked: document.includes("asked for by acme on 2026-10-09"),
+      named: document.includes("Twinfield"),
+      missing: document.endsWith(
+        "\n\n1 organization did not answer and is not counted above."
+      ),
+    }).toStrictEqual({ asked: true, named: true, missing: true });
   });
 
   it("says an answer didn't come, and asks the same question again from beside it", async () => {

@@ -88,7 +88,60 @@ const dock = async (direction = "ltr") => {
   return { grip, pointer, close, expand, resize };
 };
 
+/** Whether the panels can be resized, as only at rest beside the page, right after each of `steps` is shown. */
+const restingAfter = (
+  steps: { panels: string | undefined; open: boolean }[]
+): boolean[] => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  });
+  return steps.map(({ panels, open }) => {
+    act(() => {
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <Panels
+            card="Page"
+            panels={panels}
+            open={open}
+            width={400}
+            min={340}
+            max={600}
+            covered={false}
+            narrow={false}
+            aside={false}
+            resizeLabel="Resize chat"
+            keep={{ current: 0 }}
+            onNarrowChange={vi.fn<() => void>()}
+            onCrowdedChange={vi.fn<() => void>()}
+          />
+        </I18nProvider>
+      );
+    });
+    const grip = host.querySelector('[role="separator"]');
+    return grip !== null && grip.getAttribute("aria-disabled") !== "true";
+  });
+};
+
 describe(Panels, () => {
+  it("stand beside the page at once where it brings them open, and come in where the person opens them", () => {
+    expect({
+      brought: restingAfter([
+        { panels: undefined, open: true },
+        { panels: "Chat", open: true },
+      ]),
+      opened: restingAfter([
+        { panels: "Chat", open: false },
+        { panels: "Chat", open: true },
+      ]),
+    }).toStrictEqual({ brought: [false, true], opened: [false, false] });
+  });
+
   it("cancels a pull to close when the pointer is cancelled", async () => {
     const { pointer, close, resize } = await dock();
     pointer("pointermove", 920);

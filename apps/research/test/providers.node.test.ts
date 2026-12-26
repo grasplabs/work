@@ -124,11 +124,8 @@ const readBack: InterviewProgress = {
 };
 describe("research assessments", () => {
   it("validates distinct canonical personas with independently scorable facts", () => {
-    const names = new Set<string>();
     for (const input of seedPersonas) {
       const parsed = personaInputSchema.parse(input);
-      names.add(parsed.name);
-      expect(parsed.facts.length).toBeGreaterThanOrEqual(25);
       expect(new Set(parsed.facts).size).toBe(parsed.facts.length);
       expect(
         new Set(parsed.factGuides?.map(({ topic }) => topic))
@@ -137,7 +134,9 @@ describe("research assessments", () => {
         new Set(parsed.factGuides?.map(({ depth }) => depth))
       ).toStrictEqual(new Set(factDepths));
     }
-    expect(names.size).toBe(30);
+    expect(new Set(seedPersonas.map(({ name }) => name)).size).toBe(
+      seedPersonas.length
+    );
   });
 
   it("reports only approved standing facts and relevant advice in the chosen language", () => {

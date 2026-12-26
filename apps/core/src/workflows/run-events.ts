@@ -201,7 +201,8 @@ type DeliveredAs = Pick<
  * or not: a delivery sent again after its answer was lost, whatever came
  * since (the run ended, the authority it was sent on went). The same key
  * with another type, subject or data is `workflow.event_conflict`, as the
- * inbox answers a live run. It admits nothing.
+ * inbox answers a live run. It admits nothing, but wakes a run whose wake
+ * for it was lost, as sending it again would.
  */
 export const acceptedEvent = async (
   env: Env,

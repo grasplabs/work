@@ -46,7 +46,7 @@ export const MODEL_NAMES: Record<Model, string> = {
   mistralMedium: "Mistral Medium",
   mistralSmall: "Mistral Small",
   voice: "ElevenLabs Eleven v4",
-  ears: "OpenAI GPT-4o Transcribe",
+  ears: "Mistral Voxtral Realtime",
   conversation: "ElevenLabs agent",
   other: "Other models (not priced)",
 };
@@ -70,9 +70,7 @@ export const PRICES: Record<
   // ElevenLabs's list price for Eleven v4 (elevenlabs.io/pricing/api, October 2026): $0.08 a
   // thousand characters, about 900 characters a spoken minute.
   voice: { tokensIn: 0, tokensOut: 0, minute: 0.072 },
-  // OpenAI's list price (developers.openai.com/api/docs/pricing, October 2026). gpt-4o-transcribe:
-  // $6 a million audio tokens in ($2.50 a million text tokens in), $10 a million text tokens out,
-  // estimated on that page at $0.006 a minute.
+  // Mistral's list price for Voxtral Mini Transcribe Realtime (November 2026): $0.006 a minute.
   ears: { tokensIn: 0, tokensOut: 0, minute: 0.006 },
   // An interview held as one live conversation with Grasp's ElevenLabs agent, billed by the
   // minute, listening, answering and speaking together: $0.10 on ElevenLabs's Creator and Pro

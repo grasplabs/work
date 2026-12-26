@@ -366,16 +366,6 @@ export const timelinesOf = (org: Org): Map<string, Timeline> =>
 
 /** Where someone stands, as Grasp sees it: the company's six states; before those, no link yet; and away, for whom nothing waits. */
 export type LinkState = PersonState | "waiting" | "away";
-export const LINK_STATES: LinkState[] = [
-  "waiting",
-  "invited",
-  "opened",
-  "progress",
-  "incomplete",
-  "completed",
-  "expired",
-  "away",
-];
 
 /** One person on one day. */
 export interface PersonView {

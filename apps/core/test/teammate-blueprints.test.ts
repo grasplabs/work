@@ -51,6 +51,10 @@ const publish = async (maker: TeammatesApi) => {
   return { teammateId: key.teammateId, id };
 };
 
+/** A playbook of rules, a note of what they sell and a skill of its own. */
+const typed = (sells: string) =>
+  `Keep it short.\n\n## Good to know\n- What we sell:${sells}\n\n## Use when an order is late\nSay when it left us.`;
+
 describe("Company Soul blueprints", () => {
   it("publishes only the reviewed edition and creates one independent desk per Get key", async () => {
     const owner = await signedInApi(idp, "user");
@@ -79,6 +83,7 @@ describe("Company Soul blueprints", () => {
         role: setup.role,
         hue: setup.hue,
         shape: setup.shape,
+        variant: setup.variant,
         starter: setup.starter,
         ...shared,
       };
@@ -104,6 +109,8 @@ describe("Company Soul blueprints", () => {
       expect(copy).toMatchObject({
         teammateId: replay.teammateId,
         ownerId: colleague.userId,
+        shape: setup.shape,
+        variant: setup.variant,
         generation: 1,
         calendar: "none",
         management: {
@@ -279,6 +286,7 @@ describe("Company Soul blueprints", () => {
           role: setup.role,
           hue: setup.hue,
           shape: setup.shape,
+          variant: setup.variant,
           outsideMail: "review",
         },
       })
@@ -467,12 +475,13 @@ describe("Company Soul blueprints", () => {
     const provider = await fakeProvider(
       says(
         JSON.stringify({
+          asks: [],
           body: "Please share the details.",
           language: "en",
           cited: [],
           usedSlots: [],
           lines: [],
-          missing: null,
+          uncounted: [],
           noReplyReason: null,
         })
       )
@@ -502,6 +511,18 @@ describe("Company Soul blueprints", () => {
       description: "Writes short replies.",
       playbook: "Keep it short. 👩\u200D💻 ❤\uFE0F",
     });
+    // An edition shared before a Soul could have a made look says no number.
+    const before = await env.DB.prepare(
+      "UPDATE blueprints SET definition=json_remove(definition,'$.variant') WHERE id=? RETURNING definition"
+    )
+      .bind(id)
+      .first<string>("definition");
+    await env.DB.prepare("UPDATE blueprints SET definition_hash=? WHERE id=?")
+      .bind(await sha256Hex(before ?? ""), id)
+      .run();
+    await expect(
+      api.blueprints.create({ blueprint: id, key: crypto.randomUUID() })
+    ).resolves.toMatchObject({ shape: setup.shape, variant: null });
   });
 
   it("rejects known credentials, unlisted fields and outdated definitions", async () => {
@@ -575,6 +596,26 @@ describe("Company Soul blueprints", () => {
       after: after.management?.blueprintId,
       listed: after.shared,
     }).toStrictEqual({ before: id, after: null, listed: null });
+  });
+
+  it("gives nobody what its owner noted: each note is a blank in a copy", async () => {
+    const owner = await signedInApi(idp, "user");
+    const member = await signedInApi(idp, "user");
+    const maker = owner.api.teammates;
+    const { id: blueprint } = await maker.blueprints.mark({
+      ...(await source(maker)),
+      ...shared,
+      playbook: typed(" oak chairs"),
+    });
+    const copy = keyOf(
+      await member.api.teammates.blueprints.create({
+        blueprint,
+        key: crypto.randomUUID(),
+      })
+    );
+    const { items } = await member.api.teammates.playbook(copy);
+
+    expect(items.map(({ body }) => body)).toStrictEqual([typed("")]);
   });
 
   it("keeps a Soul outside App listing, creation and built-in removal", async () => {

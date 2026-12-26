@@ -5,18 +5,67 @@ import {
   asQuestion,
   companyEvidenceAs,
   companyEvidenceStatesAs,
+  meaningOf,
 } from "./brain/index.ts";
-import type { Check, Evidence, Pin } from "./brain/index.ts";
+import type { Check, Evidence, Pin, Recall } from "./brain/index.ts";
 
 export type { Check, Evidence, Pin } from "./brain/index.ts";
 
-/** The subject and task or newest request, supplied together as question. */
+/**
+ * Whether someone outside the company may have written what `pin` names: an
+ * agent read it through a shared connection (connection-capture.ts). What
+ * colleagues put in, or picked the folder of, is the company's own word. A
+ * memory's speaker doesn't tell: a colleague's upload has an outside one too.
+ */
+export const fromOutside = ({ source }: Pin): boolean =>
+  source?.source.producer === "connected";
+
+/** Most characters of what a piece of evidence is about: a document can open with a whole paragraph. */
+const aboutMax = 160;
+
+/**
+ * What whoever writes from a piece of evidence is told of it, a teammate and
+ * Home alike: its words, whom or what they are about (of a passage, how its
+ * document opens), whether they are an outsider's (`knowledgeRules`) and
+ * whether the company's sources disagree on them.
+ */
+export const toldOf = ({ pin, text, title, about }: Evidence) => ({
+  about: (about ?? title)?.slice(0, aboutMax).toWellFormed() ?? null,
+  outside: fromOutside(pin),
+  contested: pin.contested,
+  text,
+});
+
+/**
+ * What the document of a piece of evidence is called: its first line, where
+ * that reads as a heading. Only of an upload: a chat, a memory or what a sync
+ * brings, which can be a mail, opens with somebody's words.
+ */
+export const headingOf = ({ pin, title }: Evidence): string | null => {
+  const heading = title?.replace(/^#+\s*/u, "") ?? "";
+  return pin.kind === "passage" &&
+    pin.source.source.producer === "upload" &&
+    /^(?!.*[@:?])\p{L}.{0,58}[\p{L}\p{N})]$/u.test(heading)
+    ? heading
+    : null;
+};
+
+/** `question`'s vector, once for every search a draft makes of it. */
+export const meaningFor = async (env: Env, question: string) =>
+  await meaningOf(env, asQuestion(question));
+
+/**
+ * The subject and task or newest request, supplied together as question.
+ * With `asOf`, only what was known then and still stands now.
+ */
 export const readCompanyEvidence = async (
   env: Env,
   readerId: string,
-  question: string
+  question: string,
+  how: Pick<Recall, "asOf" | "meaning"> = {}
 ): Promise<Evidence[]> => {
   const results = await companyEvidenceAs(env, readerId, {
+    ...how,
     question: asQuestion(question),
   });
   if (results.includes("unavailable")) {
@@ -28,7 +77,8 @@ export const readCompanyEvidence = async (
 // The most restrictive first: "changed" still shows what was written, so it
 // never stands for a pin whose access couldn't be told.
 const failures = ["erased", "withdrawn", "unavailable", "changed"] as const;
-const stateOf = (results: readonly (Check | Evidence)[]): Check =>
+/** How what rests on all of `results` stands: as its most restrictive. */
+export const stateOf = (results: readonly (Check | Evidence)[]): Check =>
   failures.find((state) => results.includes(state)) ?? "current";
 
 const stateOfFailure = (error: unknown): Check => {
