@@ -1,8 +1,5 @@
-// @vitest-environment happy-dom
 import { WebRTCConnection } from "@elevenlabs/client";
-import { createElement } from "react";
-import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
+import { hangUp, reachMic } from "@grasp-os/web/interview/mic";
 import {
   afterEach,
   describe,
@@ -12,7 +9,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { hangUp, reachMic } from "./mic.ts";
+import { ClipRefusedError } from "./clip-refused.ts";
 import {
   configureRecording,
   primeRecording,
@@ -21,28 +18,10 @@ import {
   recordingRequired,
   recordingSaved,
   recordVoice,
+  recorder,
   retryRecording,
-  useRecordingStatus,
-} from "./research-audio.ts";
-import { ClipRefusedError } from "./research-clip.ts";
-import { stereoClips } from "./research-wav.ts";
-
-const Indicator = () => useRecordingStatus();
-
-/** The recorder's status as a page shows it now. */
-const statusShown = () => {
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  onTestFinished(() => {
-    root.unmount();
-  });
-  return () => {
-    flushSync(() => {
-      root.render(createElement(Indicator));
-    });
-    return host.textContent;
-  };
-};
+} from "./recorder.ts";
+import { stereoClips } from "./stereo-clips.ts";
 
 /** Each clip sent, by its conversation's pass, answered when the test says. */
 const heldUploads = () => {
@@ -360,18 +339,6 @@ describe("Research voice recording", () => {
     "handles an in-flight save rejection after %s",
     async (end) => {
       const { conversation, batch, connected } = await setup();
-      const host = document.createElement("div");
-      const root = createRoot(host);
-      onTestFinished(() => {
-        root.unmount();
-      });
-
-      const read = () => {
-        flushSync(() => {
-          root.render(createElement(Indicator));
-        });
-        return host.textContent;
-      };
       const upload = Promise.withResolvers<undefined>();
       configureRecording(async () => {
         await upload.promise;
@@ -379,7 +346,7 @@ describe("Research voice recording", () => {
       const recording = recordVoice(conversation, "pass", false);
       await connected;
       batch();
-      expect(read()).toBe("recording");
+      expect(recorder.status()).toBe("recording");
       if (end === "discard") {
         // Ten seconds of 20 ms frames gives an outstanding clip before discard.
         for (let frame = 0; frame < 500; frame += 1) {
@@ -387,10 +354,10 @@ describe("Research voice recording", () => {
         }
       }
       recording?.[end]();
-      expect(read()).toBe(end === "discard" ? "ready" : "saving");
+      expect(recorder.status()).toBe(end === "discard" ? "ready" : "saving");
       upload.reject(new ClipRefusedError(403));
       await vi.waitFor(() => {
-        expect(read()).toBe(end === "discard" ? "ready" : "failed");
+        expect(recorder.status()).toBe(end === "discard" ? "ready" : "failed");
       });
       const next = recordVoice(conversation, "next", false);
       expect(next === null).toBe(end === "stop");
@@ -400,7 +367,6 @@ describe("Research voice recording", () => {
 
   it("retries a clip that fails for a moment under the same id, one clip at a time, and fails only once its retries run out", async () => {
     const { conversation, batch, connected, taps } = await setup();
-    const read = statusShown();
     const attempts: string[] = [];
     let failing = 2;
     const upload = async (_pass: string, id: string) => {
@@ -439,7 +405,7 @@ describe("Research voice recording", () => {
     batch();
     second?.stop();
     await vi.advanceTimersByTimeAsync(6999);
-    const retrying = read();
+    const retrying = recorder.status();
     await vi.advanceTimersByTimeAsync(1);
     expect({
       kept: {
@@ -447,7 +413,7 @@ describe("Research voice recording", () => {
         attempts: kept.attempts.map((id) => id === kept.attempts[0]),
       },
       retrying,
-      failed: read(),
+      failed: recorder.status(),
       attempts: attempts.length,
       sameId: new Set(attempts).size,
     }).toStrictEqual({
@@ -461,7 +427,6 @@ describe("Research voice recording", () => {
 
   it("blocks the next call when the final clip reaches the recording limit", async () => {
     const { conversation, batch, connected } = await setup();
-    const read = statusShown();
     configureRecording(async () => {
       await Promise.reject(new ClipRefusedError(422));
     }, true);
@@ -471,7 +436,7 @@ describe("Research voice recording", () => {
     await recording?.started;
     recording?.stop();
     await vi.waitFor(() => {
-      expect(read()).toBe("full");
+      expect(recorder.status()).toBe("full");
     });
     expect({
       required: recordingRequired(),
@@ -515,7 +480,6 @@ describe("Research voice recording", () => {
 
   it("fails a required recording whose microphone track ends, as Firefox tells it", async () => {
     const { conversation, batch, connected, microphoneTrack } = await setup();
-    const read = statusShown();
     const { upload } = heldUploads();
     configureRecording(upload, true);
     const failures: string[] = [];
@@ -526,7 +490,7 @@ describe("Research voice recording", () => {
     batch();
     await recording?.started;
     microphoneTrack.dispatchEvent(new Event("ended"));
-    expect({ status: read(), failures }).toStrictEqual({
+    expect({ status: recorder.status(), failures }).toStrictEqual({
       status: "failed",
       failures: ["pass"],
     });
@@ -534,16 +498,15 @@ describe("Research voice recording", () => {
 
   it("says a required recording runs only once audio comes through, and holds completion until its clips are saved", async () => {
     const { conversation, batch, connected } = await setup();
-    const read = statusShown();
     const { upload, answer } = heldUploads();
     configureRecording(upload, true);
     const recording = recordVoice(conversation, "pass", false);
     await connected;
     // Set up, but nothing came through yet: no claim of a recording.
-    const before = read();
+    const before = recorder.status();
     batch();
     const started = await recording?.started;
-    const during = read();
+    const during = recorder.status();
     recording?.stop();
     const saved = recordingSaved();
     const unanswered = await settledYet(saved);
@@ -554,7 +517,7 @@ describe("Research voice recording", () => {
       during,
       unanswered,
       saved: await saved,
-      after: read(),
+      after: recorder.status(),
     }).toStrictEqual({
       before: "ready",
       started: true,
@@ -584,7 +547,6 @@ describe("Research voice recording", () => {
 
   it("fails a required recording whose agent voice ends, tells its conversation, and starts clean on a retry", async () => {
     const { conversation, remote, batch, taps } = await setup();
-    const read = statusShown();
     const { sent, upload, answer } = heldUploads();
     configureRecording(upload, true);
     const failures: string[] = [];
@@ -600,13 +562,13 @@ describe("Research voice recording", () => {
     }
     await first?.started;
     remote.dispatchEvent(new Event("ended"));
-    const failed = { status: read(), failures: [...failures] };
+    const failed = { status: recorder.status(), failures: [...failures] };
     const savedThen = await recordingSaved();
     // Nothing records on until they press to try again.
     const unasked = recordVoice(conversation, "again", false);
     retryRecording();
     primeRecording();
-    const retried = read();
+    const retried = recorder.status();
     const second = recordVoice(conversation, "second", false, () => {
       failures.push("second");
     });
@@ -619,7 +581,7 @@ describe("Research voice recording", () => {
     const inFlight = sent.map(({ pass }) => pass);
     answer("first", false);
     await settledYet(Promise.resolve());
-    const during = { status: read(), failures: [...failures] };
+    const during = { status: recorder.status(), failures: [...failures] };
     second?.stop();
     const saved = recordingSaved();
     answer("second", true);
@@ -646,7 +608,6 @@ describe("Research voice recording", () => {
 
   it("fails a required capture that never gets the agent's voice, so no conversation goes on unrecorded", async () => {
     await setup();
-    const read = statusShown();
     const { upload } = heldUploads();
     configureRecording(upload, true);
     const failures: string[] = [];
@@ -655,14 +616,13 @@ describe("Research voice recording", () => {
     });
     expect({
       started: await recording?.started,
-      status: read(),
+      status: recorder.status(),
       failures,
     }).toStrictEqual({ started: false, status: "failed", failures: ["pass"] });
   });
 
   it("never completes a required recording of which no clip was ever kept, before or after a retry, and pauses on it", async () => {
     const { conversation, batch, connected } = await setup();
-    const read = statusShown();
     const { upload, answer } = heldUploads();
     configureRecording(upload, true);
     const recording = recordVoice(conversation, "pass", false);
@@ -674,7 +634,7 @@ describe("Research voice recording", () => {
     const uploadFailed = await recordingSaved();
     retryRecording();
     const afterRetry = await recordingSaved();
-    const status = read();
+    const status = recorder.status();
     configureRecording(null);
     // Another visit kept audio of it already.
     configureRecording(upload, true, true);
@@ -693,7 +653,6 @@ describe("Research voice recording", () => {
 
   it("fails a required recording before a conversation opens where it can't start, and never one that isn't needed", async () => {
     await setup();
-    const read = statusShown();
     const { upload } = heldUploads();
     configureRecording(upload);
     // A browser without the processor a capture runs in.
@@ -701,11 +660,11 @@ describe("Research voice recording", () => {
     const optional = {
       ready: readyToRecord(),
       askedAhead: recordable(),
-      status: read(),
+      status: recorder.status(),
     };
     configureRecording(upload, true);
     const noProcessor = { askedAhead: recordable(), ready: readyToRecord() };
-    expect({ optional, noProcessor, status: read() }).toStrictEqual({
+    expect({ optional, noProcessor, status: recorder.status() }).toStrictEqual({
       optional: { ready: true, askedAhead: true, status: "ready" },
       noProcessor: { askedAhead: false, ready: false },
       status: "failed",
@@ -737,7 +696,6 @@ describe("Research voice recording", () => {
 
   it("stops the call and drops queued clips when there is no more recording space", async () => {
     const { conversation, batch, connected } = await setup();
-    const read = statusShown();
     const sent: string[] = [];
     const signals: AbortSignal[] = [];
     const upload = async (
@@ -764,14 +722,14 @@ describe("Research voice recording", () => {
     }
     await recording?.started;
     await vi.waitFor(() => {
-      expect(read()).toBe("full");
+      expect(recorder.status()).toBe("full");
     });
     expect({
       sentCount: sent.length,
       failures,
       required: recordingRequired(),
       saved: await recordingSaved(),
-      status: read(),
+      status: recorder.status(),
     }).toStrictEqual({
       sentCount: 1,
       failures: ["failed"],
@@ -818,7 +776,6 @@ describe("Research voice recording", () => {
 
   it("detaches microphone track ended listeners while muted", async () => {
     const { conversation, microphoneTrack, batch, connected } = await setup();
-    const read = statusShown();
     configureRecording(async () => {
       await Promise.resolve();
     }, true);
@@ -828,7 +785,7 @@ describe("Research voice recording", () => {
     await recording?.started;
     recording?.mute(true);
     microphoneTrack.dispatchEvent(new Event("ended"));
-    expect(read()).toBe("recording");
+    expect(recorder.status()).toBe("recording");
     recording?.stop();
   });
 
@@ -863,7 +820,7 @@ describe("Research voice recording", () => {
       }
     );
     vi.resetModules();
-    await import("./research-audio.worklet.ts");
+    await import("./recorder.worklet.ts");
     const [Registered] = registered;
     if (!Registered) {
       throw new Error("Expected worklet processor to register");

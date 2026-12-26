@@ -16,18 +16,13 @@ import {
   discardVoice,
   farewell,
   isRefused,
+  interviewRecorder,
   openVoice,
 } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { beforeLeave } from "./kept.ts";
 import { micMuted } from "./mic.ts";
-import {
-  readyToRecord,
-  recordable,
-  recordingRequired,
-  recordVoice,
-  requiredCapture,
-} from "./research-audio.ts";
+import type { Capture } from "./recorder.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 
 // The interview held as one live conversation with Grasp's ElevenLabs
@@ -54,7 +49,7 @@ import { leadsIn, summaryChars } from "./summary-words.ts";
 // (`noteFunction`): the page checks each fact against what it heard
 // (loop.ts) and keeps it.
 //
-// Consented Research audio goes to its own private service (research-audio.ts). The SDK and the
+// Consented Research audio goes to its own private service (recorder.ts). The SDK and the
 // audio transport it brings are loaded when a conversation begins, never
 // with the page: they are large, and only a talk needs them. Where the
 // recording is required, none is opened where it can't run, and a spoken
@@ -402,7 +397,7 @@ export const joinAgent = async (
   start?: StartAgent,
   opening: AgentOpening = noOpening
 ): Promise<Live | null> => {
-  const capture = textOnly ? null : requiredCapture();
+  const capture = textOnly ? null : interviewRecorder().requiredCapture();
   const recorded = capture !== null;
   /** What the page is told while the recording it needs doesn't run yet: told once it does, never if it doesn't. */
   let unrecorded: (() => void)[] | null = recorded ? [] : null;
@@ -440,7 +435,7 @@ export const joinAgent = async (
     failed: later(page.failed),
   };
   let closed = false;
-  let recording: ReturnType<typeof recordVoice> = null;
+  let recording: Capture | null = null;
   /** The conversation as heard here: what his notes are checked against. */
   const said: VoiceLine[] = [];
   /** Their stretch being heard now, and how many came before. */
@@ -902,11 +897,16 @@ export const joinAgent = async (
       // Nothing is heard, either way, until recording starts.
       conversation.setMicMuted(true);
       conversation.setVolume({ volume: 0 });
-      recording = recordVoice(conversation, join.pass, micMuted(), () => {
-        if (recordingRequired()) {
-          void close();
+      recording = interviewRecorder().record(
+        conversation,
+        join.pass,
+        micMuted(),
+        () => {
+          if (interviewRecorder().required()) {
+            void close();
+          }
         }
-      });
+      );
       const started = await recording?.started;
       if (!canJoin() || !capture.canUnmute(started)) {
         await close();
@@ -1005,7 +1005,11 @@ export const joinAgent = async (
           if (recording) {
             recording.mute(muted);
           } else {
-            recording = recordVoice(conversation, join.pass, muted);
+            recording = interviewRecorder().record(
+              conversation,
+              join.pass,
+              muted
+            );
           }
         }
       },
@@ -1149,7 +1153,8 @@ const leaveWarmLive = (): void => {
 export const warmLive = (request: OpenRequest, textOnly = false): void => {
   if (
     !textOnly &&
-    (typeof RTCPeerConnection === "undefined" || !recordable())
+    (typeof RTCPeerConnection === "undefined" ||
+      !interviewRecorder().recordable())
   ) {
     return;
   }
@@ -1256,7 +1261,7 @@ export const joinLive = async (
     return null;
   }
   // Spoken where its recording can't start, none is opened: the recording fails, and the page pauses.
-  if (!textOnly && !readyToRecord()) {
+  if (!textOnly && !interviewRecorder().ready()) {
     forgetWarmLive();
     return null;
   }

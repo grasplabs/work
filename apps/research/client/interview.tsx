@@ -15,14 +15,6 @@ import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { chooseLocale } from "@grasp-os/web/i18n";
-import {
-  LabEndedElsewhere,
-  LabInterview,
-  LabRevoked,
-  LabVoiceConsent,
-  LabWelcome,
-} from "@grasp-os/web/interview/lab";
-import type { LabRecordingHost } from "@grasp-os/web/interview/lab";
 import { voiceLost } from "@grasp-os/web/interview/live";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -31,6 +23,14 @@ import { useEffect, useState } from "react";
 
 import { ChooseInterview } from "./choose.tsx";
 import { Enroll } from "./enroll.tsx";
+import {
+  LabEndedElsewhere,
+  LabInterview,
+  LabRevoked,
+  LabVoiceConsent,
+  LabWelcome,
+} from "./lab.tsx";
+import type { LabRecordingHost } from "./lab.tsx";
 import { Report, ResultsSummary } from "./results.tsx";
 import { Hero, PageLink, PageTitle, Section, siteName } from "./site.tsx";
 import { labTransport } from "./transport.ts";

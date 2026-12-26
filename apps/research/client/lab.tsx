@@ -7,30 +7,44 @@ import type {
   InterviewSession,
 } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
+import { failureText } from "@grasp-os/web/error-words";
+import { TopError } from "@grasp-os/web/frame/top-error";
+import {
+  isRefused,
+  leaveInterview,
+  openInterview,
+  reachLab,
+} from "@grasp-os/web/interview/api";
+import type { Refused } from "@grasp-os/web/interview/api";
+import { Actions, Page, Words } from "@grasp-os/web/interview/calm";
+import { DeleteInterview } from "@grasp-os/web/interview/closed";
+import { Frame } from "@grasp-os/web/interview/frame";
+import { holdSession, releaseInterview } from "@grasp-os/web/interview/kept";
+import { stopLoop } from "@grasp-os/web/interview/loop";
+import { hangUp } from "@grasp-os/web/interview/mic";
+import {
+  AfterVoiceStops,
+  enterResearchVisit,
+  InterviewPage,
+} from "@grasp-os/web/interview/page";
+import { ResearchContext } from "@grasp-os/web/interview/research";
+import type {
+  ResearchInvite,
+  ResearchRecording,
+} from "@grasp-os/web/interview/research";
+import { fromTheTop } from "@grasp-os/web/onboarding/field/poses";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { failureText } from "../error-words.ts";
-import { TopError } from "../frame/top-error.tsx";
-import { fromTheTop } from "../onboarding/field/poses.ts";
-import { isRefused, leaveInterview, openInterview, reachLab } from "./api.ts";
-import type { Refused } from "./api.ts";
-import { Actions, Page, Words } from "./calm.tsx";
-import { DeleteInterview } from "./closed.tsx";
-import { Frame } from "./frame.tsx";
-import { holdSession, releaseInterview } from "./kept.ts";
-import { stopLoop } from "./loop.ts";
-import { hangUp } from "./mic.ts";
-import { AfterVoiceStops, enterResearchVisit, InterviewPage } from "./page.tsx";
+import { metrics as measures, restoreResearchMetrics } from "./metrics.ts";
 import {
   configureRecording,
   primeRecording,
+  recorder,
   retryRecording,
-} from "./research-audio.ts";
-import { restoreResearchMetrics } from "./research-metrics.ts";
-import { ResearchContext } from "./research.tsx";
-import type { ResearchInvite, ResearchRecording } from "./research.tsx";
+} from "./recorder.ts";
+import { researchScreens } from "./screens.tsx";
 
 /**
  * Claiming a private link requires an explicit press, even on a first
@@ -240,7 +254,14 @@ const Participant = ({
   useEffect(() => {
     let current = true;
     enterResearchVisit(api, languageChosen);
-    reachLab(api, inviteId, notice, discardVoice);
+    reachLab({
+      lab: api,
+      inviteId,
+      notice,
+      discardVoice,
+      recorder,
+      metrics: measures,
+    });
     const load = async (): Promise<void> => {
       const session = await openInterview();
       if (!current) {
@@ -502,6 +523,7 @@ export const LabInterview = ({
         voiceLimitReached,
         separateAudioDeletion,
         recording,
+        screens: researchScreens,
       }}
     >
       <Participant

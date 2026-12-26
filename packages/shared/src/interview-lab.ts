@@ -329,7 +329,7 @@ export interface InterviewerVersion extends InterviewerVersionInput {
 }
 
 /**
- * The recorder's one format (apps/web's research-wav.ts writes it, the
+ * The recorder's one format (apps/research's stereo-clips.ts writes it, the
  * lab's audio.ts accepts nothing else): 16-bit PCM WAV at 16 kHz, in two
  * channels (the participant left, the interviewer right), in clips of at
  * most ten seconds behind the canonical 44-byte header.

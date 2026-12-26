@@ -1,4 +1,5 @@
 import type { ResearchMetrics } from "@grasp-os/shared/interview-lab";
+import type { Metrics } from "@grasp-os/web/interview/recorder";
 
 // A layout category only. A narrow desktop window can look like a phone.
 const layout = (width: number): ResearchMetrics["device"] => {
@@ -102,7 +103,6 @@ const measure = (
 };
 
 let current: ReturnType<typeof measure> | undefined;
-export const researchMetrics = () => current;
 
 // Keep the first device category and totals, never an in-flight interval.
 // Time spent away from the interview does not count as silence.
@@ -125,3 +125,16 @@ export const clearResearchMetrics = (): void => {
 /** Cumulative across visits to this interview. Replace previous snapshots on save. */
 export const readResearchMetrics = (): ResearchMetrics | undefined =>
   current?.read();
+
+/** The measures as the interview takes them (`Metrics`). */
+export const metrics: Metrics = {
+  begin: (width) => {
+    beginResearchMetrics(width);
+  },
+  listen: (speaking) => current?.listen(speaking),
+  pause: () => current?.pause(),
+  participant: (speaking) => current?.participant(speaking),
+  interviewer: (speaking) => current?.interviewer(speaking),
+  failure: (kind) => current?.failure(kind),
+  clear: clearResearchMetrics,
+};
