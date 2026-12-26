@@ -7,6 +7,7 @@ import type {
   AiProviderTest,
   AiProviderUpdate,
 } from "@grasp-os/shared/ai-providers";
+import { errorName, log } from "@grasp-os/shared/log";
 import type { PersonalMonthSpend } from "@grasp-os/shared/models";
 import { personalAiChoiceSchema } from "@grasp-os/shared/personal-ai";
 import type {
@@ -321,7 +322,12 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
             addedModel = starting;
           }
         }
-      } catch {
+      } catch (error) {
+        log.error("ai_provider.model_setup_failed", {
+          scope: "personal",
+          provider: listed.provider,
+          errorName: errorName(error),
+        });
         // The key is already saved in Connect; let the page report that clearly.
         throw aiProviderErrors.create("ai_provider.model_setup_failed");
       }

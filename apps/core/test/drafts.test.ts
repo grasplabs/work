@@ -6,7 +6,7 @@ import type { AppId, ChatId } from "@grasp-os/shared/ids";
 import { frameSocketCloseCodes } from "@grasp-os/shared/page-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { turnCheck } from "../src/agent-builds.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -1248,6 +1248,66 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       ],
       quiet: [],
       someoneElse: "agent.chat_not_found",
+    });
+  });
+
+  it("is told of at its chat's turn's answer though another App's check can't run", async () => {
+    const owner = await signedInApi(idp, "builder");
+    const broken = await deskOf(owner);
+    const unchecked = await deskOf(owner);
+    const chatId = await chatOf(owner);
+    await agentWrites(
+      owner,
+      { app: broken, chatId },
+      "turn-1",
+      "{undeclaredName}"
+    );
+    await agentWrites(owner, { app: unchecked, chatId }, "turn-1", "Other");
+    const warned = vi.spyOn(console, "warn").mockReturnValue();
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
+    const down: Env = {
+      ...env,
+      APP_PREVIEWS: new Proxy(env.APP_PREVIEWS, {
+        get: (previews, key): unknown =>
+          key === "getByName"
+            ? (name: string) => {
+                const preview = previews.getByName(name);
+                return name === unchecked
+                  ? new Proxy(preview, {
+                      get: (object, method): unknown =>
+                        method === "checked"
+                          ? () => {
+                              throw new Error("down");
+                            }
+                          : Reflect.get(object, method),
+                    })
+                  : preview;
+              }
+            : Reflect.get(previews, key),
+      }),
+    };
+
+    const check = await turnCheck(
+      down,
+      {
+        workspaceId: personalWorkspaceId(owner.userId),
+        chatId,
+        agentId: chatAgentId,
+        personId: owner.userId,
+      },
+      "turn-1"
+    );
+
+    expect({
+      told: check?.notice?.includes(broken),
+      other: check?.notice?.includes(unchecked),
+      logged: warned.mock.calls.flat(),
+    }).toMatchObject({
+      told: true,
+      other: false,
+      logged: [{ event: "agent.draft_check_failed", app: unchecked }],
     });
   });
 
