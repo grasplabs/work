@@ -19,7 +19,7 @@ import type {
   OutboxedConnectorEvent,
 } from "@grasp-os/shared/connect";
 import { withinTime } from "@grasp-os/shared/deadline";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { fromBase64, sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";
 import {
   readerProofMaxAgeMs,
@@ -519,9 +519,6 @@ const extractable: ReadonlySet<string> = new Set(Object.values(uploadTypes));
 const isExtractable = (type: string): type is UploadMediaType =>
   extractable.has(type);
 
-const bytesOf = (base64: string): Uint8Array =>
-  Uint8Array.from(atob(base64), (character) => character.codePointAt(0) ?? 0);
-
 interface SourceText {
   text: string;
   /** UTF-16 units before adding any headers or the item's title. */
@@ -570,7 +567,7 @@ const textOf = async (
       ({ markdown: body } = await extract({
         name: item.title,
         mediaType: contentType,
-        bytes: bytesOf(content.base64),
+        bytes: fromBase64(content.base64),
       }));
     } catch (error) {
       // A transient loader or sandbox failure says nothing about the
