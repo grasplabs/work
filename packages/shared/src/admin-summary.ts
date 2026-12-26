@@ -70,6 +70,7 @@ export const coreNeedKinds = {
   agreement: "agreement",
   conflict: "conflict",
   ask: "ask",
+  jobs: "jobs",
   split: "split",
   few: "few",
   read: "read",

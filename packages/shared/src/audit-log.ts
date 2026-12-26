@@ -327,13 +327,15 @@ const typeRules: readonly {
   { action: "admin.kickoff.read", type: "read" },
   { action: "admin.opportunity_deck.read", type: "read" },
   // Sharing a skill with the company (GRA-1754), by the share's ID or the
-  // skill's name, never its text. A person asking; an admin's decision
+  // skill's name, never its text. A person asking, or withdrawing what waits
+  // by deleting the skill (how many, without an ID); an admin's decision
   // (approving or declining a share, retiring a company skill); and each
   // decision's one outcome, as core's reconciler recorded it from the
   // Brain: added or retired (with the version), or superseded by a later
   // decision before it could be. A decision without an outcome yet is on
   // its way: the clock reconciles it.
   { action: "skill.share.requested", type: "action" },
+  { action: "skill.share.withdrawn", type: "action" },
   { action: "skill.share.added", type: "action" },
   { action: "skill.share.superseded", type: "action" },
   { action: "skill.share", type: "decision" },

@@ -1,3 +1,4 @@
+import type { AdminFailingJob } from "../admin-snapshot.ts";
 import type { ReviewTotals } from "../interview-review.ts";
 import type { InterviewLocale as Locale } from "../onboarding.ts";
 import type { DocumentReading } from "./document-reading.ts";
@@ -453,6 +454,8 @@ export interface StaffSnapshot {
    * only, never one interview's; none while too few are reviewed, or where core doesn't say.
    */
   reviews?: ReviewTotals | null;
+  /** Its background jobs that don't do their work, as a client's core says them (`AdminSnapshot.failingJobs`). */
+  failingJobs?: AdminFailingJob[];
 }
 
 // ---------------------------------------------------------------------------------------------
