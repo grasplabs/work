@@ -722,39 +722,42 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * A new chat, which belongs to `personId`: the platform's assistant
-   * (`chatAgentId`) answers in it, acting for them. Never refused for
-   * what their storage holds: its row is under half a KB, so even the 10
-   * GB at which an object's writes fail would take some 25 million of
-   * them; what is bounded is the search index (`#full`). Made `by`
-   * someone (the person, through the chat API), it is audited with it, in
-   * the same transaction; core's own chats (tests) pass nobody.
+   * Makes `personId`'s chat `chatId`, as the question that starts it goes
+   * (`send`, `attachFile`), unless the start with `key` made it already: a
+   * repeat of it, from a page that never heard, or a second tab, finds it,
+   * and changes none of it. Refused as if there were no such chat
+   * (`agent.chat_not_found`): an ID that isn't a UUID, a person whose
+   * workspace this isn't, a chat there already (the person's own too,
+   * which a start never takes over or makes over), a deleted one
+   * (`deleted_chats`), and a start key that made another chat. One to make
+   * an agent is `agent.invalid_request`. Another person's chat is never
+   * here: whatever is kept of a chat elsewhere is keyed by its ref
+   * (`ChatRef`), this workspace's and its ID.
+   *
+   * The platform's assistant (`chatAgentId`) answers in it, acting for the
+   * person. Never refused for what their storage holds: its row is under
+   * half a KB, so even the 10 GB at which an object's writes fail would
+   * take some 25 million of them; what is bounded is the search index
+   * (`#full`). Audited as made `by` them in the same transaction.
    *
    * Started by "Make something" (`make`), it keeps what it came to make;
-   * with a teammate (`named.about`), who that is, until the chat's own
-   * object tells what it is about. A conversation in a chat app is no
-   * chat (channel-conversation.ts), so every chat here came through
-   * Grasp's own app.
-   *
-   * Its ID is taken once in this object: a random one, or the one the
-   * person's page named (`named`, with the start's key, `startChat`),
-   * refused as if there were no such chat when a chat here has it or had
-   * it (`deleted_chats`), and answered with the chat that start made
-   * before. Only here: whatever is kept of a chat elsewhere is keyed by
-   * its ref (`ChatRef`), this workspace's and its ID, so another person's
-   * chat with the same ID is another chat. What it was started with (`make`)
-   * is kept in the same write, and no repeat changes it.
+   * with a teammate (`about`), who that is, until the chat's own object
+   * tells what it is about. A conversation in a chat app is no chat
+   * (channel-conversation.ts), so every chat here came through Grasp's own
+   * app.
    *
    * Synchronous, on this object's own storage alone, so nothing else here
    * runs in between: two starts of one chat at once make it once.
    */
-  createChat(
-    title: string,
+  startChat(
+    chatId: unknown,
     personId: string,
-    by?: AuditActor,
-    make?: ChatMake,
-    named?: { id: ChatId; key: string; about?: ChatStart["about"] }
-  ): Chat {
+    { key, title, make, about, by }: ChatStart & { by: AuditActor }
+  ): void {
+    const named = newChatIdSchema.safeParse(chatId);
+    if (!named.success) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
     if (make?.kind === "agent") {
       throw agentErrors.create("agent.invalid_request");
     }
@@ -764,15 +767,11 @@ export class Workspace extends CoreObject {
     if (this.ctx.id.name !== personalWorkspaceId(personId)) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    const id = named?.id ?? chatIdSchema.parse(crypto.randomUUID());
-    const repeated =
-      named === undefined
-        ? undefined
-        : this.#startedChat(id, personId, named.key);
-    if (repeated !== undefined) {
-      return repeated;
+    const id = named.data;
+    if (this.#startedChat(id, personId, key) !== undefined) {
+      return;
     }
-    const chat = this.ctx.storage.transactionSync(() => {
+    this.ctx.storage.transactionSync(() => {
       // Never one of the person's own chats made over, nor one under a
       // deleted chat's ID.
       const taken =
@@ -789,11 +788,9 @@ export class Workspace extends CoreObject {
       if (taken !== undefined) {
         throw agentErrors.create("agent.chat_not_found");
       }
-      if (by !== undefined) {
-        this.#outboxed(by, "chat.created", id, {});
-      }
+      this.#outboxed(by, "chat.created", id, {});
       const now = new Date();
-      const made = this.#db
+      this.#db
         .insert(chats)
         .values({
           id,
@@ -802,47 +799,16 @@ export class Workspace extends CoreObject {
           lastAt: now,
           personId,
           makeKind: make?.kind ?? null,
-          subjectKind: named?.about?.kind ?? null,
-          subjectId: named?.about?.id ?? null,
+          subjectKind: about?.kind ?? null,
+          subjectId: about?.id ?? null,
           // Nothing seen yet: every answer is news until its person looks.
           readUpTo: 0,
         })
-        .returning()
-        .get();
-      if (named !== undefined) {
-        this.#keepRequest("create", named.key, id);
-      }
-      return made;
+        .run();
+      this.#keepRequest("create", key, id);
     });
     this.#deliverAudit();
     this.#listChanged(id);
-    return chat;
-  }
-
-  /**
-   * Makes the chat `start` names, `personId`'s with ID `chatId`, as the
-   * question that starts it goes (`send`, `attachFile`), unless that start
-   * made it already: a repeat of it, from a page that never heard, or a
-   * second tab, finds it, and two at once make it once. Anything else is
-   * refused as if there were no such chat (`agent.chat_not_found`): an ID
-   * that isn't a UUID, a chat there already (the person's own too, which
-   * a start never takes over or makes over), a deleted one, or a start key
-   * that made another chat. Another person's chat is never here.
-   */
-  startChat(
-    chatId: unknown,
-    personId: string,
-    start: ChatStart & { by: AuditActor }
-  ): void {
-    const named = newChatIdSchema.safeParse(chatId);
-    if (!named.success) {
-      throw agentErrors.create("agent.chat_not_found");
-    }
-    this.createChat(start.title, personId, start.by, start.make, {
-      id: named.data,
-      key: start.key,
-      about: start.about,
-    });
   }
 
   /**
@@ -2675,7 +2641,7 @@ export class Workspace extends CoreObject {
         .where(eq(chatRequestKeys.chatId, id))
         .run();
       this.#db.delete(chats).where(eq(chats.id, id)).run();
-      // Its ID stays taken here for good (`createChat`).
+      // Its ID stays taken here for good (`startChat`).
       this.#db.insert(deletedChats).values({ id }).onConflictDoNothing().run();
       for (const prefix of chatKeyPrefixes) {
         this.ctx.storage.kv.delete(`${prefix}${id}`);

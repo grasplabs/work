@@ -79,6 +79,7 @@ import { storeOfNewApp } from "./app-stores.ts";
 import { endEarlierChatGrants, standInBinding, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { teamOf } from "./brain-writing-app.ts";
+import { chatIn } from "./contexts.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { grantSharedMail } from "./mail-connection.ts";
 import { losingDb, racingDb } from "./racing-db.ts";
@@ -563,7 +564,7 @@ const grantChatWrites = async (fx: Fixture) => {
 const jobChat = async ({ userId }: Identity) => {
   const workspaceId = personalWorkspaceId(userId);
   const stub = workspace(env, workspaceId);
-  const { id: chatId } = await stub.createChat("Jobs", userId);
+  const { id: chatId } = await chatIn(stub, "Jobs", userId);
   const chat = chatObjectOf(stub, chatId);
   const read = async (source: string) => {
     const run = await openTestRun(stub, chatId, userId);

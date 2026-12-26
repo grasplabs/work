@@ -101,6 +101,7 @@ import {
   standInLive,
 } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { chatIn } from "./contexts.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
 import { grantSharedMail } from "./mail-connection.ts";
@@ -1569,7 +1570,8 @@ const agentOf = async (
 }> => {
   const agentId = chatAgentId;
   const workspaceId = personalWorkspaceId(fx.bob.userId);
-  const chat = await workspace(env, workspaceId).createChat(
+  const chat = await chatIn(
+    workspace(env, workspaceId),
     "Questions",
     fx.bob.userId
   );
