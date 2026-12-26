@@ -1,3 +1,4 @@
+import { childrenOf, holdsKind } from "../common/descriptor-children.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import { assignable } from "./descriptor-assignable.ts";
 
@@ -6,31 +7,6 @@ import { assignable } from "./descriptor-assignable.ts";
 // a store applies on its own, or anything else, which needs a migration.
 // Decided from the descriptors alone (descriptor-assignable.ts proves
 // conservatively: what it can't prove isn't a widening).
-
-/** Whether `descriptor` holds a value of one of `kinds`, at any depth. */
-const holdsKind = (
-  descriptor: ValueDescriptor,
-  kinds: ReadonlySet<ValueDescriptor["kind"]>
-): boolean => {
-  if (kinds.has(descriptor.kind)) {
-    return true;
-  }
-  if (descriptor.kind === "object") {
-    return Object.values(descriptor.fields).some((field) =>
-      holdsKind(field, kinds)
-    );
-  }
-  if (descriptor.kind === "array") {
-    return holdsKind(descriptor.item, kinds);
-  }
-  if (descriptor.kind === "union") {
-    return descriptor.members.some((member) => holdsKind(member, kinds));
-  }
-  if (descriptor.kind === "record") {
-    return holdsKind(descriptor.value, kinds);
-  }
-  return false;
-};
 
 const referenceKinds: ReadonlySet<ValueDescriptor["kind"]> = new Set([
   "id",
@@ -90,22 +66,10 @@ const referenceMadeJson = (
 };
 
 /** Whether `descriptor` has a defaulted field nested in it, at any depth. */
-const holdsNestedDefault = (descriptor: ValueDescriptor): boolean => {
-  if (descriptor.kind === "object") {
-    return Object.values(descriptor.fields).some(
-      (field) => field.presence === "default" || holdsNestedDefault(field)
-    );
-  }
-  if (descriptor.kind === "array") {
-    return holdsNestedDefault(descriptor.item);
-  }
-  if (descriptor.kind === "record") {
-    return holdsNestedDefault(descriptor.value);
-  }
-  return (
-    descriptor.kind === "union" && descriptor.members.some(holdsNestedDefault)
+const holdsNestedDefault = (descriptor: ValueDescriptor): boolean =>
+  childrenOf(descriptor).some(
+    (child) => child.presence === "default" || holdsNestedDefault(child)
   );
-};
 
 /**
  * Whether `after` gives a field nested in an object a default `before`

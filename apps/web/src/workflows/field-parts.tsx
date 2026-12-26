@@ -12,9 +12,12 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ComponentProps, ReactNode } from "react";
+
+import { formatList } from "../format.ts";
 
 const styles = stylex.create({
   parts: {
@@ -153,3 +156,14 @@ export const RemoveButton = ({
     </span>
   </Button>
 );
+
+/** What a step can't do without and isn't given yet, by name; nothing where it has it all. */
+export const Missing = ({ labels }: { labels: readonly string[] }) => {
+  const { t } = useLingui();
+  const names = formatList([...labels]);
+  return labels.length === 0 ? null : (
+    <Text color="muted" size="sm">
+      {t`Still needed before it can run: ${names}.`}
+    </Text>
+  );
+};

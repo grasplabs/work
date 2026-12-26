@@ -6,7 +6,7 @@
  * folder by default). It answers which builder it is itself
  * (`withVersion`), as the gateway does on Cloudflare
  * (apps/gateway/src/builder.ts): `GET /version`, and each build's and
- * types' answer naming it (`versionHeader`). Core keeps what a builder
+ * types' answer naming it (`builderVersionHeader`). Core keeps what a builder
  * made under its version, so one code path serves every topology.
  */
 import { createHash } from "node:crypto";
@@ -16,12 +16,13 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { builderVersionHeader } from "@grasp-os/shared/packages";
 import { parseAst } from "rolldown/parseAst";
 import { z } from "zod";
 
+import { folderOf } from "./installed.ts";
 import { createBuilderHttpServer } from "./main.ts";
 import { shimFolderName } from "./plugin.ts";
-import { versionHeader } from "./protocol.ts";
 import { builderServer, killOnExit } from "./server.ts";
 import { builderLimits } from "./settings.ts";
 import { prepareWorkDir } from "./work-dir.ts";
@@ -116,21 +117,6 @@ export const sourcesOf = (
 export const builderSources = () => sourcesOf(import.meta.dirname);
 
 /**
- * Package `name`'s package.json as this program finds it installed: in
- * the folders Node looks in for it, as one whose exports name no
- * package.json (Lightning CSS) can't be resolved by that.
- */
-const installedManifest = (name: string): string => {
-  const found = (required.resolve.paths(name) ?? [])
-    .map((folder) => path.join(folder, name, "package.json"))
-    .find((file) => existsSync(file));
-  if (found === undefined) {
-    throw new Error(`${name} isn't installed.`);
-  }
-  return readFileSync(found, "utf-8");
-};
-
-/**
  * The hash of `sources` (each by its name and text, its line ends as
  * `\n` whatever the checkout made them), of `packages`' installed
  * versions and of Node's.
@@ -148,11 +134,28 @@ const versionOf = (
   for (const name of packages) {
     const { version } = z
       .object({ version: z.string() })
-      .parse(JSON.parse(installedManifest(name)));
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(folderOf(import.meta.dirname, name), "package.json"),
+            "utf-8"
+          )
+        )
+      );
     hash.update(`${name}@${version}\0`);
   }
   return hash.digest("hex");
 };
+
+/** What this builder's package.json depends on, by name. */
+const ownDependencies = (): Record<string, string> =>
+  z
+    .object({ dependencies: z.record(z.string(), z.string()) })
+    .parse(
+      JSON.parse(
+        readFileSync(path.join(import.meta.dirname, "../package.json"), "utf-8")
+      )
+    ).dependencies;
 
 /**
  * This builder's version: the hash of its sources (`builderSources`) and of
@@ -160,13 +163,13 @@ const versionOf = (
  * may, and is the same every time it starts.
  */
 export const builderVersion = (): string =>
-  versionOf(builderSources(), [
-    "rolldown",
-    "modern-tar",
-    "lightningcss",
-    "@jspm/core",
-    "@noble/hashes",
-  ]);
+  versionOf(
+    builderSources(),
+    // All but this repository's own, whose sources are read as such.
+    Object.entries(ownDependencies()).flatMap(([name, version]) =>
+      version.startsWith("workspace:") ? [] : [name]
+    )
+  );
 
 /**
  * `handle`, answering `GET /version` with `version` itself, and naming it
@@ -184,7 +187,7 @@ export const withVersion =
       return answer;
     }
     const named = new Response(answer.body, answer);
-    named.headers.set(versionHeader, version);
+    named.headers.set(builderVersionHeader, version);
     return named;
   };
 

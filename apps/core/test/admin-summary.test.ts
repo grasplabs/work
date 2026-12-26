@@ -268,7 +268,7 @@ describe("the admin summary", () => {
       refused: refused.map(({ status }) => status),
       unrouted: unrouted.map(({ status }) => status),
     }).toStrictEqual({
-      refused: [403, 403, 403, 403, 403, 403, 403, 404],
+      refused: [401, 401, 401, 403, 403, 403, 403, 404],
       unrouted: [403, 403],
     });
   });

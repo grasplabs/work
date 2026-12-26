@@ -282,4 +282,35 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       failing: { everyApp: 0, apps: 0 },
     });
   });
+
+  it("answers a revocation for every App that can't be expanded as failed, on every run", async () => {
+    const admin = await personApi("admin");
+    await manyApps(admin.userId, 1, [admin.userId]);
+    // Someone no page is open for, and nothing else kept.
+    const theirs = JSON.stringify([crypto.randomUUID()]);
+    await env.DB.batch([
+      env.DB.prepare("delete from access_revocations"),
+      env.DB.prepare(
+        "insert into access_revocations (id, user_ids, created_at) values (?, ?, ?)"
+      ).bind(crypto.randomUUID(), theirs, Date.now()),
+    ]);
+    // Its Apps' rows can't be written; everything else can.
+    await env.DB.prepare(
+      `CREATE TRIGGER keep_unexpanded BEFORE INSERT ON access_revocations
+       WHEN NEW.app_id IS NOT NULL
+       BEGIN SELECT RAISE(ABORT, 'held by the test'); END`
+    ).run();
+    const failed: number[] = [];
+    try {
+      failed.push(await revocationsClock({}), await revocationsClock({}));
+    } finally {
+      await env.DB.prepare("DROP TRIGGER keep_unexpanded").run();
+    }
+    const answered = await revocationsClock({});
+
+    expect({ failed, answered }).toStrictEqual({
+      failed: [1, 1],
+      answered: 0,
+    });
+  });
 });

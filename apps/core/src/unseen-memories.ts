@@ -12,7 +12,7 @@ import type { MemoryCaller } from "./brain/memory-actions.ts";
 
 /** Why a memory's notice never reached its person. */
 export type UnseenCause =
-  /** The platform refused its card (channels/remembered.ts). */
+  /** The platform refused its card (channels/undo.ts). */
   | "card_refused"
   /**
    * Its turn's notices were never posted: the conversation was erased or

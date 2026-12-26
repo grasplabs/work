@@ -1,6 +1,5 @@
 // A number as a person types and reads it, in the page's language ("1,234.5",
-// "1.234,5"), the one way for every field of a workflow that takes one. It is
-// read only as that language writes it, thousands set apart or not: "1,5" is
+// "1.234,5"), the one way for every field that takes one. It is read only as that language writes it, thousands set apart or not: "1,5" is
 // no number in English, where it could be 1.5 or most of 1,500, so its field
 // says so rather than guess. What is read is exactly what was typed, no digit
 // rounded away. Pure.

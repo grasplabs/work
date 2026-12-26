@@ -3,9 +3,8 @@ import type { BrainMemoryAttribute } from "@grasp-os/shared/brain-memories";
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-// What a memory is filed under, as Grasp names it: read by the Memories
-// page (memory-words.tsx) and by the inbox, which lists the facts sources
-// disagree on (inbox/items.ts), each in the reader's language.
+// What a memory is filed under, as Grasp names it, in the reader's
+// language: read by the Memories page (memory-words.tsx).
 
 const attributeLabels: Record<GraspMemoryAttribute, MessageDescriptor> = {
   account_owner: msg({

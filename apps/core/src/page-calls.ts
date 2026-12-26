@@ -4,9 +4,15 @@ import {
   isExpectedError,
   requestErrors,
 } from "@grasp-os/shared/errors";
-import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
+import {
+  functionRequestMaxBytes,
+  waitedCallWallMs,
+} from "@grasp-os/shared/function-limits";
 import { functionErrors } from "@grasp-os/shared/functions";
-import type { AppErrorPayload } from "@grasp-os/shared/functions";
+import type {
+  FunctionResult,
+  AppErrorPayload,
+} from "@grasp-os/shared/functions";
 import { readAtMost } from "@grasp-os/shared/http";
 import { isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -122,9 +128,8 @@ import { routeMember } from "./staff-audit.ts";
 //   checked on a timer, frames or not, so a silent action is checked too;
 //   a refusal ends the relay with it and cancels the invocation at once.
 // - Progress reaches someone the run itself closes the App to: a guest
-//   once it gains a source, code core didn't serve once what it reads
-//   makes the App's data sensitive again. Their frames are each checked
-//   before they go (`relay`).
+//   once it gains a source. Their frames are each checked before they go
+//   (`relay`).
 // - Access narrowed since the stream started reaches what it computed:
 //   the relay refuses once the person's role or teams differ from those
 //   it started under (`function.access_changed`), and so does the
@@ -138,9 +143,6 @@ import { routeMember } from "./staff-audit.ts";
 // progress (`streaming: false`), so a lost answer is recovered by its key:
 // the resend, on whichever connection, joins the run under way or answers
 // its receipt, never runs it again.
-
-/** How long a page waits for a function's answer. */
-const pageCallMs = 30_000;
 
 /** The status a refusal before the call answers with. */
 export const statusOf = (code: string): number => {
@@ -425,6 +427,20 @@ const withheld = (
   details: { idempotencyKey: key, refusal: refusal.code },
 });
 
+/**
+ * What stands in for the answer of an action that ran, larger than a page
+ * takes in one: uncertain, as what it did is unknown to the page, not
+ * refused, with the key that recovers it.
+ */
+const ranTooLarge = (key: string, requestId: string): FunctionResult => ({
+  ok: false,
+  error: {
+    ...refusalOf(pageErrors.create("page.answer_too_large"), requestId),
+    category: "uncertain",
+    details: { idempotencyKey: key },
+  },
+});
+
 /** What a keyed action answers: what it ran, as far as its invocation keeps. */
 interface KeyedAnswer {
   readonly result: unknown;
@@ -543,23 +559,7 @@ const keyedAnswer = async (
   if (fitsAnswer(answer)) {
     return answer;
   }
-  // The action ran, and its receipt holds an answer larger than a page
-  // takes: what it did is unknown to the page, not refused.
-  const refusal = refusalOf(
-    pageErrors.create("page.answer_too_large"),
-    crypto.randomUUID()
-  );
-  return {
-    ...answer,
-    result: {
-      ok: false,
-      error: {
-        ...refusal,
-        category: "uncertain",
-        details: { idempotencyKey: key },
-      },
-    },
-  };
+  return { ...answer, result: ranTooLarge(key, crypto.randomUUID()) };
 };
 
 /**
@@ -585,7 +585,7 @@ const admittedPageCall = async (
     // Checks delivery itself, before the run and again before its answer.
     return await keyedAnswer(env, admittedCall, keyed);
   }
-  const deadline = Date.now() + pageCallMs;
+  const deadline = Date.now() + waitedCallWallMs;
   if (run?.kind === "draft") {
     return await shownAnswer(
       withinFrame(
@@ -687,6 +687,8 @@ const streamRecheckMs = 5000;
 interface RelayOptions {
   readonly env: Env;
   readonly call: MemberCall;
+  /** The invocation's idempotency key. */
+  readonly key: string;
   /** The access the request was admitted under (`accessOf`). */
   readonly access: string;
   /** The release versions the stream runs under, the caller's among them. */
@@ -706,7 +708,7 @@ interface RelayOptions {
  */
 const relay = (
   frames: ReadableStream<Uint8Array>,
-  { env, call, access, versions, requestId, cancel }: RelayOptions
+  { env, call, key, access, versions, requestId, cancel }: RelayOptions
 ): ReadableStream<Uint8Array> => {
   const reader = frames.pipeThrough(new TextDecoderStream()).getReader();
   const encoder = new TextEncoder();
@@ -718,14 +720,11 @@ const relay = (
   };
   // Whether what the run does itself can close its output to this caller,
   // so each frame is checked before it goes: a guest's, once the App gains
-  // a source as it runs (GRA-2235, app-access.ts); code core didn't serve
-  // (no mark), once what the run reads makes the App's data sensitive
-  // again (data-policy.ts `reachWidened`). A page core marked gets the
-  // App's data whatever its classification, and what closes it to a
+  // a source as it runs (GRA-2235, app-access.ts). What closes it to a
   // member (their session, their role, a release revoked) no run does:
   // the timer and the result's own check hold it, with no reads of the
   // database for each frame of a chatty stream.
-  const checkedEachFrame = call.person.guest === true || call.run === undefined;
+  const checkedEachFrame = call.person.guest === true;
   const finish = async (): Promise<void> => {
     done = true;
     clearTimeout(timer);
@@ -841,13 +840,7 @@ const relay = (
           : JSON.stringify({
               type: "result",
               seq: 1,
-              result: {
-                ok: false,
-                error: refusalOf(
-                  pageErrors.create("page.answer_too_large"),
-                  requestId
-                ),
-              },
+              result: ranTooLarge(key, requestId),
             });
         controller.enqueue(encoder.encode(`${out}\n`));
         controller.close();
@@ -955,6 +948,7 @@ export const appStreamResponse = async (
       relay(frames, {
         env,
         call: admittedCall,
+        key,
         access,
         versions,
         requestId,

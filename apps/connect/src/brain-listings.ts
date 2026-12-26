@@ -32,7 +32,7 @@ import { listCurrentSyncPlaces } from "./sync.ts";
 // source of its own (brain-places.ts `brainMayRead`). Connect keeps that
 // list (`brain_listed_places`) and reads it from the connector's own
 // listing (sync.ts `listCurrentSyncPlaces`), a read a sync, within the Brain's
-// call's budget and a connector's share of its time (events.ts
+// call's budget and one poll's time of it (events.ts
 // `syncBrainSources`), only of a sync and connection core names. For a
 // shared connection with an authoritative membership list, the same
 // walk restricts the admin's picks. It never grants access by itself.
@@ -57,8 +57,8 @@ import { listCurrentSyncPlaces } from "./sync.ts";
 //   fenced on the generation it read, so a read lands only if nothing
 //   wrote the listing since: of two reads at once only one lands.
 // - One hanging read taking the Brain's call: a read is given up after a
-//   poll's time (`pollTimeoutMs`), and none starts after the connector's
-//   share of the call (events.ts `syncBrainSources`).
+//   poll's time (`pollTimeoutMs`), and none starts once the call's
+//   listings took that long together (events.ts `syncBrainSources`).
 // - The list outliving its connection or its person: a disconnect
 //   deletes it with the connection's tokens (oauth.ts `stop`), and an
 //   erasure with their sources (person-erasure.ts); no write lands on a

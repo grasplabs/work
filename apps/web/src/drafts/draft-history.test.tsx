@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { AppVersion, FileDiff, ViewedApp } from "@grasp-os/shared/apps";
+import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft, DraftCheckpoint } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -145,6 +146,7 @@ const fakeApps = ({
     updatedBy: "person-ann",
   };
   let removed = false;
+  let tell: ((write: { revision: number }) => void) | undefined;
   const apps = {
     get: async (): Promise<ViewedApp> => {
       await Promise.resolve();
@@ -194,14 +196,20 @@ const fakeApps = ({
       await Promise.resolve();
       return draft;
     },
-    // Followed, and never written meanwhile.
-    watch: async () =>
-      await Promise.resolve({
+    // Followed: told of a write by someone else (`written`).
+    watch: async (
+      _subject: { kind: string; id: string },
+      told: (write: { revision: number }) => void
+    ) => {
+      await Promise.resolve();
+      tell = told;
+      return {
         release: async () => {
           await Promise.resolve();
         },
         [Symbol.dispose]: () => {},
-      }),
+      };
+    },
     // A page at a time, as core reads them: the newest fifty, or the fifty
     // before checkpoint `before`.
     checkpoints: async (
@@ -243,6 +251,14 @@ const fakeApps = ({
     session: { apps, versions, drafts, members },
     asked,
     removed: () => removed,
+    /** Someone else writes the draft, and its watch tells of it. */
+    written: async (): Promise<void> => {
+      draft = { ...draft, revision: draft.revision + 1 };
+      await act(async () => {
+        tell?.({ revision: draft.revision });
+        await Promise.resolve();
+      });
+    },
   };
 };
 
@@ -761,6 +777,44 @@ describe("An App's History", () => {
         ["discard", appId, 8],
       ],
     });
+  });
+
+  it("answers for the draft as it was when asked, never for one written while the question was open", async () => {
+    const { session, asked, written } = fakeApps({
+      role: "builder",
+      changed: ["src/routes/index.tsx"],
+    });
+    await shown(session, person("user-owner", "builder"));
+
+    await press(button("Discard all unpublished changes"));
+    await written();
+    await press(button("Discard changes", dialog()));
+
+    expect(asked).toStrictEqual([["discard", appId, 7]]);
+  });
+
+  it("says why an earlier version wasn't restored, without waiting for the page it reads again", async () => {
+    const { session, asked } = fakeApps({ role: "builder" });
+    session.versions.restore = async () => {
+      session.apps.get = async () => {
+        asked.push(["read again"]);
+        const { promise } = Promise.withResolvers<never>();
+        return await promise;
+      };
+      await Promise.reject(draftErrors.create("draft.conflict"));
+    };
+    await shown(session, person("user-owner", "builder"));
+
+    await press(button("Actions for 26.10.1"));
+    await press(menuItem("Restore"));
+    await press(button("Restore", dialog()));
+
+    expect({
+      asked,
+      said: section("draft-published")?.textContent.includes(
+        "Someone changed it meanwhile."
+      ),
+    }).toStrictEqual({ asked: [["read again"]], said: true });
   });
 
   it("opens an earlier state, and a published version, in the workspace's preview, read-only", async () => {

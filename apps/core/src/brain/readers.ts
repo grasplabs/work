@@ -251,12 +251,12 @@ const withPlaces = async (
  * (`membersGroup`), with the shared connections' audiences as core
  * keeps them now. Refused once they have no current membership.
  *
- * With `asThemselves`, also the groups of the accounts they proved are
- * theirs (`accountGroups`, source-readers.ts): those they sign in with,
- * read in the same batch, and the suite accounts they connected as their
- * own, as connect has them now. Only for a person reading as themselves:
- * an account is the person, and code acting for them reads no more of
- * what an item's own list gives them than their own store.
+ * For a `reader` who is the person, also the groups of the accounts they
+ * proved are theirs (`heldPrincipalsOf`, source-readers.ts): those they
+ * sign in with, read in the same batch, and the suite accounts they
+ * connected as their own, as connect has them now. Never for code acting
+ * for them: an account is the person, and such code reads no more of what
+ * an item's own list gives them than their own store.
  */
 export const memberGroupsOf = async (
   env: ReaderEnv,
@@ -426,7 +426,7 @@ export const readerMemberOf = async (
 };
 
 /** The personal reader of an already checked membership. */
-export const personReaderFor = ({
+const personReaderFor = ({
   person,
   groups,
   audiences,

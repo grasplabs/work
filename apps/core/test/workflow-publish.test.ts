@@ -26,20 +26,25 @@ import {
   workflowDraft,
   workflowDrafted,
 } from "../src/workflow-editor.ts";
+import { shareWorkflowResource } from "../src/workflow-members.ts";
 import {
-  workflowKind,
   createWorkflowResource,
   getWorkflowResource,
   listWorkflowResources,
-  starterDefinition,
-  workflowVersions,
 } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
+import {
+  workflowKind,
+  starterDefinition,
+  workflowVersions,
+} from "../src/workflow-versions.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { racingDb, setRole } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { person } from "./sealed-run-harness.ts";
 import { outcome, unique } from "./sign-in.ts";
+import { alteredVersion } from "./workflow-publishing.ts";
 
 // Publishing a workflow's draft, and restoring one of its versions as the
 // draft to publish again (publish.ts, workflow-publish.ts), from their
@@ -97,15 +102,9 @@ const builtByEarlierGenerator = async (id: string): Promise<void> => {
     '"generator":"grasp-workflow-ts/0"'
   );
   expect(manifest).not.toBe(row?.manifest);
-  await env.DB.batch([
-    env.DB.prepare("DROP TRIGGER workflow_resource_versions_immutable_update"),
-    env.DB.prepare(
-      "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
-    ).bind(manifest, await sha256Hex(manifest), id),
-    env.DB.prepare(
-      // As migration 0346 left it: only a version's label changes.
-      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
-    ),
+  await alteredVersion(id, "manifest = ?, manifest_hash = ?", [
+    manifest,
+    await sha256Hex(manifest),
   ]);
 };
 
@@ -533,6 +532,75 @@ describe("publishing a workflow", { timeout: 60_000 }, () => {
       triggers: [2, 3],
       newest: { version: 3, label: true },
       source: first,
+    });
+  });
+
+  it("is refused to a builder demoted while it is built, or whose team lost it as it goes live", async () => {
+    const [owner, member] = await Promise.all([
+      person("builder"),
+      person("builder"),
+    ]);
+    const team = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO teams (id, name, organization_id, created_at) VALUES (?, ?, 'organization', ?)"
+      ).bind(team, `Team ${team}`, Date.now()),
+      env.DB.prepare(
+        "INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (?, ?, ?, ?)"
+      ).bind(crypto.randomUUID(), team, member.userId, Date.now()),
+    ]);
+    const workflow = await createWorkflowResource(
+      env,
+      owner,
+      `flow-${unique()}`
+    );
+    await shareWorkflowResource(env, owner, workflow.id, {
+      type: "team",
+      id: team,
+      role: "builder",
+    });
+    // As their session read them, before what `first` takes away.
+    const by = { ...member, teams: [{ id: team, name: "Team" }] };
+    const refusedWhen = async (
+      first: () => Promise<unknown>,
+      write: RegExp
+    ) => {
+      const { revision } = await workflowDraft(env, owner, workflow.id);
+      const refused = await outcome(
+        publish(
+          { ...env, DB: racingDb(first, write) },
+          workflowKind,
+          by,
+          workflow.id,
+          revision
+        )
+      );
+      const { currentVersion } = await getWorkflowResource(
+        env,
+        owner,
+        workflow.id
+      );
+      return { refused, currentVersion };
+    };
+    await saved(owner, workflow.id, greetingOf(undefined, "Version 1"));
+
+    const demoted = await refusedWhen(async () => {
+      await setRole(member.userId, "user");
+    }, /insert into "workflow_resource_versions"/iu);
+    await setRole(member.userId, "builder");
+    const outOfTeam = await refusedWhen(
+      async () =>
+        await env.DB.prepare("DELETE FROM team_members WHERE team_id = ?")
+          .bind(team)
+          .run(),
+      /update "workflow_resources" set "current_version"/iu
+    );
+    expect({ demoted, outOfTeam }).toStrictEqual({
+      demoted: { refused: "role.forbidden", currentVersion: null },
+      outOfTeam: {
+        refused: "workflow.resource_unavailable",
+        currentVersion: null,
+      },
     });
   });
 });

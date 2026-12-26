@@ -20,14 +20,10 @@ import { signOut } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { useOrganizationName } from "./organization-name.tsx";
 import {
-  applyAccent,
-  applyTheme,
-  applyThemeId,
+  applyChoicesOf,
   chooseTheme,
   onThemeChange,
-  readAccent,
   readTheme,
-  readThemeId,
 } from "./theme.ts";
 
 // The person signed in, at the foot of the sidebar (Damsko's
@@ -71,12 +67,9 @@ export const PersonMenu = ({
   const theme = useSyncExternalStore(onThemeChange, () =>
     readTheme(identity.userId)
   );
-  // What theme.js painted first was whoever was here last; this is theirs.
   // Here, not in the theme menu, which mounts only once the menu opens.
   useEffect(() => {
-    applyTheme(readTheme(identity.userId));
-    applyThemeId(readThemeId(identity.userId));
-    applyAccent(readAccent(identity.userId));
+    applyChoicesOf(identity.userId);
   }, [identity.userId]);
   // The menu is gone once pressed: a sign-out core didn't carry out is
   // said in a toast, and the page stays.

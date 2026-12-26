@@ -127,6 +127,22 @@ describe("sending as the client's Slack app", () => {
     expect(slack.sent).toStrictEqual([]);
   });
 
+  it("doesn't follow a redirect, which would take the bot's token along", async () => {
+    slack.fail({
+      status: 307,
+      body: {},
+      headers: { location: "https://attacker.test/" },
+    });
+    const response = await connect().channelFetch(
+      "slack",
+      webApi("https://slack.com/api/chat.postMessage")
+    );
+    expect({
+      kind: response.headers.get(channelHeader),
+      hosts: slack.sent.map(({ host }) => host),
+    }).toStrictEqual({ kind: channelAnswer.failed, hosts: ["slack.com"] });
+  });
+
   it("refuses every send while the client's app isn't set up", async () => {
     const response = await connectWith({
       SLACK_BOT_TOKEN: undefined,
@@ -171,6 +187,7 @@ describe("sending as the client's Slack app", () => {
           target: { type: "channel", id: "slack" },
           detail: {
             outcome: "ok",
+            slackMethod: "chat.postMessage",
             method: "POST",
             host: "slack.com",
             status: 200,
@@ -180,6 +197,30 @@ describe("sending as the client's Slack app", () => {
     });
     expect(answer).not.toContain(botToken);
     expect(JSON.stringify(events)).not.toContain("report");
+  });
+
+  it("records a message Slack refused as failed, by what was asked, and passes its refusal back", async () => {
+    slack.fail({ status: 200, body: { ok: false, error: "not_in_channel" } });
+    const response = await connect().channelFetch(
+      "slack",
+      webApi("https://slack.com/api/chat.update")
+    );
+    const events = await audit.events();
+    expect({
+      answer: await response.json(),
+      recorded: events.map(({ detail }) => detail),
+    }).toStrictEqual({
+      answer: { ok: false, error: "not_in_channel" },
+      recorded: [
+        {
+          outcome: "failed",
+          slackMethod: "chat.update",
+          method: "POST",
+          host: "slack.com",
+          status: 200,
+        },
+      ],
+    });
   });
 
   it("reads who the bot is without recording it, and waits out a short rate limit", async () => {

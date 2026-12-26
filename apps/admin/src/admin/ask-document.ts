@@ -7,16 +7,25 @@
 import { adminDocument } from "@grasp-os/shared/admin/admin-tools";
 
 import type { ListedAdmin } from "../clients/admin.ts";
-import { organizationsOf } from "./views.ts";
+import { appsAsked } from "./integrations-asked.ts";
+import { organizationsOf, unansweredNote } from "./views.ts";
 
-/** The admin's document: every organization whose core answered, on `today`. */
+/**
+ * The admin's document: every organization whose core answered, on
+ * `today`, the apps the companies asked for, and how many cores did not
+ * answer, so the model doesn't count those out in silence.
+ */
 export const documentOf = (
   admins: readonly ListedAdmin[],
   today: string
-): string =>
-  adminDocument(
-    organizationsOf(admins).flatMap(({ view }) =>
-      view === null ? [] : [view]
-    ),
-    today
+): string => {
+  const organizations = organizationsOf(admins);
+  const views = organizations.flatMap(({ view }) =>
+    view === null ? [] : [view]
   );
+  const unanswered = organizations.length - views.length;
+  const document = adminDocument(views, today, appsAsked(admins));
+  return unanswered === 0
+    ? document
+    : `${document}\n\n${unansweredNote(unanswered)}`;
+};

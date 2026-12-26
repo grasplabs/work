@@ -161,7 +161,7 @@ describe("the Brain background model comparison", () => {
             () => {
               // The gateway records each answer's usage.
             }
-          )(() => ({ phase: "prior" }));
+          );
     const result = await compareBackground({
       ...withMail,
       ...(send === undefined

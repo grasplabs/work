@@ -958,9 +958,10 @@ export type ProfileRequest = z.input<typeof profileRequestSchema>;
  * current facts and preferences about their own entity in their own
  * word (writer and internal speaker both the reader). Excludes relations,
  * source material and instructions by type or attribute.
- * Newest first by when learned, then by id, each
- * whole, stopping at the first that won't fit. Built on demand so the
- * next read reflects changes and retirements.
+ * Preferences come first, in at most half the budget, then facts, then
+ * the preferences left: each newest first by when learned, then by id, whole, stopping at the
+ * first that won't fit. Built on demand so the next read reflects changes
+ * and retirements.
  */
 export interface Profile {
   memories: Memory[];

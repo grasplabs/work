@@ -232,7 +232,7 @@ export const probeFault = (
     };
   }
   // Two versions answering a moment after a deploy made both: its upload's,
-  // then the one removing its stray secrets (src/hosting/operation.ts,
+  // then the one removing its stray secrets (src/hosting/operation/upload.ts,
   // `removeStrays`), or an isolate of the version before. Tried again.
   if (answer.version !== version) {
     return {
@@ -255,7 +255,8 @@ export const probeFault = (
   if (unanswered.length > 0) {
     const named = listed(unanswered.map(({ words }) => words));
     // In plain words, naming each, from the signed manifest alone: what
-    // its alert and Setup page say (src/hosting/operation.ts `detailOf`).
+    // its alert and Setup page say (`detailOf`,
+    // src/hosting/operation/failure.ts).
     return {
       code: "probe_binding_unanswered",
       message: `${named.charAt(0).toUpperCase()}${named.slice(1)} didn't answer the health check after the deploy.`,

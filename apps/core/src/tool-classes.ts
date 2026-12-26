@@ -32,17 +32,20 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import {
   sharedMailboxPointers,
   teamMembers,
   toolClassSettings,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import {
   nativeMailTools,
   nativeTenants,
   nativeToolClasses,
 } from "./native-tool-classes.gen.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 
 // Which classes of tools a company turned on (D11, D13 in GRA-699), and
 // the gate core checks before it signs a call of the chat's agent for
@@ -89,6 +92,12 @@ export const nativeClasses: ReadonlyMap<
   ])
 );
 
+/** What says a connection's tools' classes: its owner row, never its `ConnectionAccess`. */
+type ClassedOwner = Pick<
+  ConnectionOwner,
+  "id" | "source" | "provider" | "toolClasses"
+>;
+
 /**
  * The class connect and the release give the tool `action` of `owner`'s
  * connection: a connector's by the rules from its server's list, a native
@@ -96,12 +105,17 @@ export const nativeClasses: ReadonlyMap<
  * Undefined for one neither knows.
  */
 export const classOf = (
-  owner: Pick<ConnectionOwner, "source" | "provider" | "toolClasses">,
+  owner: ClassedOwner,
   action: string
-): ToolClass | undefined =>
-  owner.source === "connector"
-    ? owner.toolClasses?.[action]
-    : nativeClasses.get(owner.provider)?.get(action);
+): ToolClass | undefined => {
+  if (owner.source === "connector") {
+    return owner.toolClasses !== undefined &&
+      Object.hasOwn(owner.toolClasses, action)
+      ? owner.toolClasses[action]
+      : undefined;
+  }
+  return nativeClasses.get(owner.provider)?.get(action);
+};
 
 /**
  * Whether `provider` is one of this release's suites: its connector pins
@@ -127,10 +141,7 @@ const readClasses: ReadonlySet<ToolClass> = new Set([
 ]);
 
 /** Whether the tool `action` of `owner`'s connection only reads (`classOf`). */
-export const readsOnly = (
-  owner: Pick<ConnectionOwner, "source" | "provider" | "toolClasses">,
-  action: string
-): boolean => {
+export const readsOnly = (owner: ClassedOwner, action: string): boolean => {
   const toolClass = classOf(owner, action);
   return toolClass !== undefined && readClasses.has(toolClass);
 };
@@ -323,32 +334,34 @@ export const setToolClass = async (
     toolClass: parsedClass.data,
     who: stored.who,
   };
-  await auditedBatch(env, db, [
-    db
-      .insert(toolClassSettings)
-      .values({
+  const [written] = await auditedBatch(env, db, [
+    insertWhere(
+      db,
+      toolClassSettings,
+      {
         toolClass: parsedClass.data,
         ...stored,
         changedBy: identity.userId,
         changedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: toolClassSettings.toolClass,
-        set: {
-          ...stored,
-          changedBy: identity.userId,
-          // Later than the change before, even in the same millisecond, so
-          // that a setting compared as stored shows every change made of it
-          // (`withdrawReadsChangedSince`).
-          changedAt: sql`max(${toolClassSettings.changedAt} + 1, excluded."changed_at")`,
-        },
-        // Only a different audience is a change: the same one again leaves
-        // the row, and so the log, as it was.
-        setWhere: or(
-          sql`${toolClassSettings.who} IS NOT ${stored.who}`,
-          sql`${toolClassSettings.teams} IS NOT ${stored.teams}`
-        ),
-      }),
+      },
+      stillAdminSql(env, identity)
+    ).onConflictDoUpdate({
+      target: toolClassSettings.toolClass,
+      set: {
+        ...stored,
+        changedBy: identity.userId,
+        // Later than the change before, even in the same millisecond, so
+        // that a setting compared as stored shows every change made of it
+        // (`withdrawReadsChangedSince`).
+        changedAt: sql`max(${toolClassSettings.changedAt} + 1, excluded."changed_at")`,
+      },
+      // Only a different audience is a change: the same one again leaves
+      // the row, and so the log, as it was.
+      setWhere: or(
+        sql`${toolClassSettings.who} IS NOT ${stored.who}`,
+        sql`${toolClassSettings.teams} IS NOT ${stored.teams}`
+      ),
+    }),
     outboxedIfChanged(db, {
       actor: actorOf(identity),
       action: "connection.class.changed",
@@ -356,6 +369,9 @@ export const setToolClass = async (
       detail,
     }),
   ]);
+  if (written.meta.changes === 0) {
+    await requireStillAdmin(env, identity);
+  }
   if (stored.who !== "nobody") {
     // A class on for anyone asks the grants that lack its rights to be
     // given again (GRA-717): its own rights, not every class's, so a grant
@@ -405,7 +421,7 @@ export interface ClassedCall {
  * doesn't offer (not allowed, or set to Never).
  */
 const offeredClassOf = (
-  owner: ConnectionOwner,
+  owner: ClassedOwner,
   action: string
 ): CompanyToolClass => {
   const toolClass =
@@ -492,7 +508,7 @@ export const checkedClassOf = (
  * grant without the right would fail at the provider.
  */
 const toolChoiceGate = (
-  owner: ConnectionOwner,
+  owner: ClassedOwner,
   action: string,
   choice: StandingToolChoice | undefined,
   on: readonly CompanyToolClass[],
@@ -597,7 +613,7 @@ export const withClassesOff = async (
   tools: ConnectionToolChoice[]
 ): Promise<ConnectionToolChoice[]> => {
   const [[owner], on] = await Promise.all([
-    env.CONNECT.connectionOwners([connectionId]),
+    connectionAccessOf(env, [connectionId]),
     classesOn(env),
   ]);
   return tools.map((tool) => {
@@ -628,7 +644,7 @@ export const allowReadToolsAs = async (
     throw connectionErrors.create("connection.invalid");
   }
   const [[owner], on] = await Promise.all([
-    env.CONNECT.connectionOwners([parsed.data.connectionId]),
+    connectionAccessOf(env, [parsed.data.connectionId]),
     classesOn(env),
   ]);
   const except =
@@ -668,7 +684,7 @@ export const setToolChoicesAs = async (
   }
   const { connectionId, choices } = parsed.data;
   const [[owner], on] = await Promise.all([
-    env.CONNECT.connectionOwners([connectionId]),
+    connectionAccessOf(env, [connectionId]),
     classesOn(env),
   ]);
   const offClasses = Object.fromEntries(
@@ -690,7 +706,7 @@ export const setToolChoicesAs = async (
  */
 const requireToolClassOf = async (
   env: Env,
-  owner: ConnectionOwner,
+  owner: ClassedOwner,
   action: string,
   onHome = false
 ): Promise<ClassedCall> => {
@@ -725,20 +741,22 @@ export const requireToolClassOn = async (
   if (authority.subject.type !== "agent") {
     return {};
   }
-  const [owner] = await env.CONNECT.connectionOwners([connection.connectionId]);
-  if (owner === undefined) {
+  const [access] = await connectionAccessOf(env, [connection.connectionId]);
+  if (access === undefined) {
     throw connectErrors.create("connect.connection_not_found");
   }
   // A connector's tools are classed from its server's list as it is now,
   // not as it was last kept.
-  const now =
-    owner.source === "connector"
-      ? {
-          ...owner,
-          toolClasses: await env.CONNECT.connectorToolClasses(owner.id),
-        }
-      : owner;
-  return await requireToolClassOf(env, now, action, onHome);
+  const classes =
+    access.source === "connector"
+      ? await env.CONNECT.connectorToolClasses(access.id)
+      : undefined;
+  return await requireToolClassOf(
+    env,
+    { ...access, toolClasses: classes },
+    action,
+    onHome
+  );
 };
 
 /** What the gate refuses a tool with, rather than failing. */

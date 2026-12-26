@@ -414,16 +414,16 @@ const buildsIn = ({
 
 /**
  * Whether a turn of `chat` answers its person alone, so its recall may
- * hold what only they may read (their own store): only in a chat of
- * theirs that no thread others share is in.
- * Their own chat in Grasp, and their direct message on a chat app (their
- * one chat there, `thread` null), which only a message the platform
- * itself names one-to-one reaches (`askThrough`, place `direct`): the
- * person and the agent alone (GRA-1821, decided 15 November 2026: the
- * agent there behaves as in their own chat in Grasp). The chat
- * app keeps that answer too, where its admins and compliance exports
- * read it. A chat for a thread others share (`thread`) is read by all of
- * them, however few the platform says it holds.
+ * hold what only they may read (their own store): only in a chat of theirs
+ * that no thread others share is in. That is their own chat in Grasp, and
+ * their direct message on a chat app (their one chat there, `thread`
+ * null), which only a message the platform itself names one-to-one reaches
+ * (`ChannelPlace` in channels/door.ts): the person and the agent alone
+ * (GRA-1821, decided 15 November 2026: the agent there behaves as in their
+ * own chat in Grasp). The chat app keeps that answer too, where its admins
+ * and compliance exports read it. A chat for a thread others share
+ * (`thread`) is read by all of them, however few the platform says it
+ * holds.
  */
 export const answersAlone = ({ thread }: { thread: string | null }): boolean =>
   thread === null;
@@ -570,15 +570,19 @@ const turnProfile = async (
   return profile;
 };
 
-const connectionLine = ({
-  name,
-  label,
-  scope,
-  host,
-  status,
-  readTools,
-  changeTools,
-}: AgentListedConnection): string => {
+/** `mayAsk`: how many tools more the chat may ask its person for on it. */
+const connectionLine = (
+  {
+    name,
+    label,
+    scope,
+    host,
+    status,
+    readTools,
+    changeTools,
+  }: AgentListedConnection,
+  mayAsk: number
+): string => {
   const state = {
     ready: "ready",
     needs_reauth: "needs sign-in again",
@@ -586,14 +590,17 @@ const connectionLine = ({
     no_read_tools: "no readable tools",
     closed: "closed",
   };
-  return `- ${quotedPromptText(label)}${host === undefined ? "" : ` (${host})`}: ${scope}, ${state[status]}, ${readTools} read, ${changeTools} change, id ${name}`;
+  return `- ${quotedPromptText(label)}${host === undefined ? "" : ` (${host})`}: ${scope}, ${state[status]}, ${readTools} read, ${changeTools} change${mayAsk === 0 ? "" : `, ${mayAsk} more you may ask for`}, id ${name}`;
 };
 
 /** Share this bounded lookup with the skill list. A failed lookup grants
  * nothing and cannot be mistaken for an empty list. */
 const turnConnections = async (env: Env, scope: Omit<AgentScope, "runId">) => {
   try {
-    return await withinTime(async () => await reachableTools(env, scope), 1500);
+    return await withinTime(
+      async () => await reachableTools(env, scope, true),
+      1500
+    );
   } catch (error) {
     log.warn("chat.connections_unavailable", {
       errorName: error instanceof Error ? error.name : typeof error,
@@ -645,7 +652,20 @@ const connectedNote = async (
       ? [
           "The live connection list could not be read right now. Check connectionsList before drawing conclusions.",
         ]
-      : boundedConnectionLines(found.listed.map(connectionLine).toSorted());
+      : boundedConnectionLines(
+          found.listed
+            .map((each) =>
+              connectionLine(
+                each,
+                each.status === "needs_reauth"
+                  ? 0
+                  : found.tools.filter(
+                      ({ ask, connection }) => ask && connection === each.name
+                    ).length
+              )
+            )
+            .toSorted()
+        );
   return [
     `<connected today="${today}" tz=${quotedPromptText(timeZone)}>`,
     ...lines,

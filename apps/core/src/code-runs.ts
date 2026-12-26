@@ -4,11 +4,12 @@ import type {
   ToolExecutionResult,
 } from "@earendil-works/pi-durable";
 import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 
 import { auditToolCall, isRunRefusal, requireOpenRun } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
-import { describeRun, sourceHash } from "./code-mode.ts";
+import { describeRun } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 
 // A script's run (pi's code mode, agent.ts `codeParts`): one run per code
@@ -218,7 +219,7 @@ export const codeRunHooks = ({
         const code = typeof given === "string" ? given : "";
         await runs.open({
           toolCallId: call.id,
-          sourceHash: await sourceHash(code),
+          sourceHash: await sha256Hex(code),
           sourceChars: code.length,
         });
       }

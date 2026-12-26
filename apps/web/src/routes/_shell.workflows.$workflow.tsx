@@ -34,7 +34,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import {
@@ -76,7 +76,12 @@ import {
 import { StudioShell } from "../frame/studio-frame.tsx";
 import { StudioTabs } from "../frame/studio-tabs.tsx";
 import { TitleEdit } from "../frame/title-edit.tsx";
-import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
+import {
+  loadFromCore,
+  notLoaded,
+  nullIfRefused,
+  useLastData,
+} from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
 import { useCore } from "../use-core.ts";
@@ -562,6 +567,7 @@ const BuilderViews = ({
   run,
   workflow,
   runs,
+  decisions,
   activity,
   names,
   catalog,
@@ -586,6 +592,8 @@ const BuilderViews = ({
   run: ((face: RunFace) => ReactNode) | undefined;
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
+  /** The answers its runs wait for that the reader may give. */
+  decisions: Loaded<DecisionView[]>;
   activity: Loaded<WorkflowActivity[]>;
   names: Names;
   /** The catalog, for the app each step acts in. */
@@ -658,6 +666,7 @@ const BuilderViews = ({
           <div {...stylex.props(styles.column)}>
             <Traces
               activity={activity}
+              decisions={decisions}
               labels={labels}
               names={names}
               onPartChange={setPart}
@@ -995,6 +1004,7 @@ const WorkflowResourceView = ({
           backOver={false}
           busy={chat.busy}
           catalog={read.catalog}
+          decisions={going.decisions}
           draft={draft}
           labels={labelsOf(read.versions)}
           latest={latest}
@@ -1051,29 +1061,6 @@ interface People {
 
 const noPeople: People = { people: new Map() };
 
-/**
- * People's names by ID, for the names on runs and activity lines: read
- * beside the page rather than before it, "Someone else" standing in until
- * they come.
- */
-const usePeople = (read: Promise<Loaded<People>>): People => {
-  const [people, setPeople] = useState<People>(noPeople);
-  useEffect(() => {
-    let left = false;
-    const settle = async (): Promise<void> => {
-      const loaded = await read;
-      if (!left && loaded.state === "ready") {
-        setPeople(loaded.data);
-      }
-    };
-    void settle();
-    return () => {
-      left = true;
-    };
-  }, [read]);
-  return people;
-};
-
 const WorkflowResourcePage = () => {
   const {
     resource,
@@ -1081,7 +1068,9 @@ const WorkflowResourcePage = () => {
     catalog: catalogRead,
     ...read
   } = Route.useLoaderData();
-  const people = usePeople(peopleRead);
+  // Read beside the page rather than before it, "Someone else" standing in
+  // until the names come.
+  const people = useLastData(peopleRead) ?? noPeople;
   const catalog = useStepCatalog(catalogRead);
   const { identity } = Route.useRouteContext();
   const { workflow } = Route.useParams();

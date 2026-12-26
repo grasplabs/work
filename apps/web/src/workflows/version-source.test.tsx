@@ -15,6 +15,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { press, settled } from "../test-dom.ts";
 import { VersionSource } from "./version-source.tsx";
 
 // Any published version's source, from that version's menu in History,
@@ -23,17 +24,7 @@ import { VersionSource } from "./version-source.tsx";
 // used, named by its label, its definition and each source file to
 // download; anyone who doesn't build the workflow is offered nothing.
 
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-
 let root: Root | undefined;
-
-/** Lets every reply already on its way arrive. */
-const settled = async (): Promise<void> => {
-  for (let turn = 0; turn < 10; turn += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one turn after another
-    await Promise.resolve();
-  }
-};
 
 /** A published version, as `versions` lists it, with only what the tab reads. */
 const published = (version: number): WorkflowResourceVersion => ({
@@ -133,16 +124,6 @@ const shown = async (
     await settled();
   });
   return { asked, held };
-};
-
-/** Presses the button whose text is `text`. */
-const press = async (text: string): Promise<void> => {
-  await act(async () => {
-    [...document.querySelectorAll("button")]
-      .find((each) => each.textContent.trim() === text)
-      ?.click();
-    await settled();
-  });
 };
 
 describe("a version's source", () => {

@@ -139,7 +139,8 @@ const SteeredWrites = ({ writes }: { writes: readonly SteeredWrite[] }) => (
  * What a version's model tasks may steer, under it in History (GRA-718,
  * GRA-727). A version an earlier platform release published, in a format
  * this one doesn't read (`refused`), never runs: it says so, and to
- * publish it again, in place of a review of a build it doesn't have.
+ * publish it again, in place of a review of a build it doesn't have; one
+ * whose stored build is damaged says that.
  */
 const VersionDetails = ({ version }: { version: WorkflowResourceVersion }) => {
   const { t } = useLingui();
@@ -147,7 +148,9 @@ const VersionDetails = ({ version }: { version: WorkflowResourceVersion }) => {
     return (
       <span>
         <Badge size="sm" variant="warning">
-          {t`Made by an earlier platform release: publish it again`}
+          {version.refused.code === "version.outdated"
+            ? t`Made by an earlier platform release: publish it again`
+            : t`Damaged: contact Grasp support`}
         </Badge>
       </span>
     );

@@ -274,9 +274,10 @@ export const definitionPlan = (
     addedFields: fieldsOf(plan.addedFields),
     widenedFields: fieldsOf(plan.widenedFields),
     checks: plan.checks.map(
-      ({ table, field, answer, answered, absent, nulls }) => ({
+      ({ table, field, kind, answer, answered, absent, nulls }) => ({
         table,
         field,
+        date: kind === "timestamp",
         answer,
         answered,
         absent,

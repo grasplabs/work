@@ -17,7 +17,7 @@ import { z } from "zod";
 
 import { optionalSecrets } from "./optional-secrets.ts";
 
-/** What the stand-in takes: a create's secrets, and an update's fields. */
+/** What the stand-in takes: a create's secrets, and an update's value. */
 const createdSchema = z.array(
   z.object({
     name: z.string(),
@@ -25,10 +25,7 @@ const createdSchema = z.array(
     comment: z.string().optional(),
   })
 );
-const updatedSchema = z.object({
-  value: z.string().optional(),
-  comment: z.string().optional(),
-});
+const updatedSchema = z.object({ value: z.string() });
 
 const script = path.join(import.meta.dirname, "store-secrets.ts");
 
@@ -128,15 +125,9 @@ describe("copying the runtime secrets into the Secrets Store", () => {
           ([, { id: secretId }]) => secretId === id
         );
         if (request.method === "PATCH" && entry !== undefined) {
-          const { value, comment } = updatedSchema.parse(JSON.parse(body));
-          current.set(entry[0], {
-            ...entry[1],
-            ...(value === undefined ? {} : { value }),
-            ...(comment === undefined ? {} : { comment }),
-          });
-          written.push(
-            `${value === undefined ? "comment" : "update"} ${entry[0]}`
-          );
+          const { value } = updatedSchema.parse(JSON.parse(body));
+          current.set(entry[0], { ...entry[1], value });
+          written.push(`update ${entry[0]}`);
           response.end(JSON.stringify({ result: {} }));
           return;
         }
@@ -298,33 +289,21 @@ describe("copying the runtime secrets into the Secrets Store", () => {
     });
   });
 
-  it("replaces a master key the store holds without a fingerprint with 1Password's, and compares against it from then on", async () => {
-    store.set("ROUTER_KEY_STAGING", { id: "id-old-router", value: "old" });
+  it("stops before writing anything when the store holds a master key with no fingerprint", async () => {
+    store.set("ROUTER_KEY_STAGING", { id: "id-router", value: "live" });
 
-    const stdout = await copy("staging", everySecret());
-    const claimed = store.get("ROUTER_KEY_STAGING");
-    const secrets = everySecret();
-    secrets.ROUTER_KEY = "yet-another-router-key";
-    const outcome = await outcomeOf(copy("staging", secrets));
+    const outcome = await outcomeOf(copy("staging", everySecret()));
 
     expect({
-      id: claimed?.id,
-      value: claimed?.value,
-      fingerprinted: (claimed?.comment ?? "") !== "",
-      reported: stdout.includes(
-        "no fingerprint, replaced with 1Password's value and fingerprinted: ROUTER_KEY_STAGING"
+      namesTheKey: outcome.includes(
+        "Secrets Store holds ROUTER_KEY_STAGING with no fingerprint"
       ),
-      laterMismatchStops: outcome.includes(
-        "for the master key ROUTER_KEY_STAGING"
-      ),
-      keptAfterMismatch: store.get("ROUTER_KEY_STAGING")?.value,
+      writes,
+      router: store.get("ROUTER_KEY_STAGING"),
     }).toStrictEqual({
-      id: "id-old-router",
-      value: "value-ROUTER_KEY",
-      fingerprinted: true,
-      reported: true,
-      laterMismatchStops: true,
-      keptAfterMismatch: "value-ROUTER_KEY",
+      namesTheKey: true,
+      writes: [],
+      router: { id: "id-router", value: "live" },
     });
   });
 });

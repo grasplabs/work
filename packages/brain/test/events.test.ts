@@ -612,6 +612,7 @@ describe("events", () => {
       }
     }
     const [annaKey = "", benKey = ""] = await unconfirmed();
+    const owed = await shared().workOverview();
     // The tick takes both, and waits on Anna's write; meanwhile Ben's
     // erasure is retried and written; then Anna's write goes on.
     const hold: Hold = { entered: false, released: false };
@@ -634,8 +635,9 @@ describe("events", () => {
     });
 
     expect({
+      owed: owed.erasures.person.unwritten,
       benBody: benBody?.includes(tagB),
       steps: await stepsFor(team),
-    }).toStrictEqual({ benBody: true, steps: [] });
+    }).toStrictEqual({ owed: 2, benBody: true, steps: [] });
   });
 });

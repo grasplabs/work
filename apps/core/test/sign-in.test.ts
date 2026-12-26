@@ -635,6 +635,69 @@ describe("signing in again after a refused sign-in", () => {
   });
 });
 
+/** Makes every new row of `table` fail, until the test ends. */
+const failing = async (table: "sessions" | "verifications") => {
+  onTestFinished(async () => {
+    await env.DB.exec("DROP TRIGGER IF EXISTS sign_in_down");
+  });
+  await env.DB.exec(
+    `CREATE TRIGGER sign_in_down BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'storage down'); END`
+  );
+};
+
+/** The first argument of every error logged from now on. */
+const errorsLogged = () => {
+  const errors = vi.spyOn(console, "error").mockReturnValue();
+  onTestFinished(() => {
+    errors.mockRestore();
+  });
+  return () => errors.mock.calls.map(([line]: unknown[]) => line);
+};
+
+describe("a database that fails during a sign-in", () => {
+  it("sends the person back to the sign-in page, and leaves the log to core", async () => {
+    const logged = errorsLogged();
+    await failing("sessions");
+    const { response, location, session } = await signIn(
+      idp,
+      "microsoft",
+      entraPerson(acmeTenant)
+    );
+
+    expect({
+      status: response.status,
+      error: errorOf(location),
+      signedIn: session !== undefined,
+      logged: logged(),
+    }).toStrictEqual({
+      status: 302,
+      error: "internal_server_error",
+      signedIn: false,
+      logged: [expect.objectContaining({ event: "auth.callback_failed" })],
+    });
+  });
+
+  it("answers as core does when a sign-in can't start", async () => {
+    const logged = errorsLogged();
+    await failing("verifications");
+    const response = await routed("/api/auth/sign-in/sso", {
+      method: "POST",
+      headers: { origin: clientOrigin, "content-type": "application/json" },
+      body: JSON.stringify({ providerId: "microsoft", callbackURL: "/" }),
+    });
+
+    expect({
+      status: response.status,
+      code: z.object({ code: z.string() }).parse(await response.json()).code,
+      logged: logged(),
+    }).toStrictEqual({
+      status: 500,
+      code: "internal.unexpected",
+      logged: [expect.objectContaining({ event: "request", status: 500 })],
+    });
+  });
+});
+
 describe("login CSRF, session fixation and replay", () => {
   it("won't finish a sign-in in a browser that didn't start it", async () => {
     // An attacker signs in as themselves and sends the victim the callback.

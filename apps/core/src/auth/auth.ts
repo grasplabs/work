@@ -1458,8 +1458,11 @@ const createAuth = (
         path: "/",
       },
     },
-    // Failed sign-ins land on the frontend with `?error=<code>`.
-    onAPIError: { errorURL: "/" },
+    // Refused sign-ins land on the frontend with `?error=<code>`. What fails
+    // otherwise (the database, a bug) is thrown on to core, which answers and
+    // logs it with the request's id: Better Auth would print the whole error,
+    // the statement's values with it, and answer nothing.
+    onAPIError: { errorURL: "/", throw: true },
     user: {
       // Runs with the verified ID token's claims before a user or account
       // is created or linked, and again on every sign-in.

@@ -23,6 +23,7 @@ import type {
   PackageTypesHead,
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { waitUntil } from "cloudflare:workers";
@@ -41,7 +42,6 @@ import {
 import type { CacheEnv } from "../build-cache.ts";
 import { packageTypes } from "../db/core/schema.ts";
 import { brokeOnTheWay, objectNamed } from "../durable-objects.ts";
-import { jsonOf } from "../request-body.ts";
 import {
   approvedLock,
   auditMalware,

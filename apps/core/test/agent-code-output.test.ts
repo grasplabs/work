@@ -1,7 +1,8 @@
+import { utf8Bytes } from "@grasp-os/shared/encoding";
 import { redact } from "@grasp-os/shared/redact";
 import { describe, expect, it } from "vite-plus/test";
 
-import { codeLimits, cutToBytes, utf8Bytes } from "../src/code-mode.ts";
+import { codeLimits, cutToBytes } from "../src/code-mode.ts";
 import { codeResults, codeStep, readResult, says } from "./agent-chat.ts";
 import { chatsWith } from "./agent-code-runs.ts";
 import { mockIdp } from "./idp.ts";

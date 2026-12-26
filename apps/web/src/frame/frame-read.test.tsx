@@ -414,6 +414,7 @@ const shown = async (read: FrameRead<string>) => {
 
 describe("a frame read that failed, as the parts that show it see it", () => {
   afterEach(() => {
+    vi.useRealTimers();
     act(() => {
       root?.unmount();
     });
@@ -451,6 +452,49 @@ describe("a frame read that failed, as the parts that show it see it", () => {
       again: { text: "nothing failed", renders: 2 },
       cleared: "answered fine",
       reads: 3,
+    });
+  });
+
+  it("tries a read that failed again by itself, and stops once it answers", async () => {
+    let reads = 0;
+    const read: FrameRead<string> = {
+      name: "gone-for-a-while",
+      read: async () => {
+        reads += 1;
+        await Promise.resolve();
+        if (reads === 2 || reads === 3) {
+          throw new Error("Not now.");
+        }
+        return "answered";
+      },
+    };
+    const part = await shown(read);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => {
+      await readNow(part.core, read);
+    });
+    const after = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+      return { text: part.text(), reads };
+    };
+
+    await expect(after(4900)).resolves.toStrictEqual({
+      text: "answered failed",
+      reads: 2,
+    });
+    await expect(after(100)).resolves.toStrictEqual({
+      text: "answered failed",
+      reads: 3,
+    });
+    await expect(after(10_000)).resolves.toStrictEqual({
+      text: "answered fine",
+      reads: 4,
+    });
+    await expect(after(300_000)).resolves.toStrictEqual({
+      text: "answered fine",
+      reads: 4,
     });
   });
 

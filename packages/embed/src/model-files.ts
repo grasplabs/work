@@ -14,6 +14,7 @@
  * (@grasp-os/shared/release), so changing the model is changing this
  * data and nothing else.
  */
+import { toHex } from "@grasp-os/shared/encoding";
 import { deployedModelKey } from "@grasp-os/shared/release";
 
 import type { RowFormat } from "./engine.ts";
@@ -98,12 +99,6 @@ export const engram1: ShippedModel = {
   meaningFloor: 0.35,
 };
 
-/** `bytes` as lowercase hex, as a SHA-256 is written. */
-export const hex = (bytes: ArrayBuffer): string =>
-  Array.from(new Uint8Array(bytes), (b) =>
-    b.toString(16).padStart(2, "0")
-  ).join("");
-
 /**
  * `model`'s identity as this build of the module runs it: a vector made
  * by another module or other files has another build, so it can be found
@@ -124,7 +119,10 @@ export const modelIdentity = async (
     "SHA-256",
     new TextEncoder().encode(what)
   );
-  return { name: model.name, build: hex(digest).slice(0, 16) };
+  return {
+    name: model.name,
+    build: toHex(new Uint8Array(digest)).slice(0, 16),
+  };
 };
 
 /** The token table file's header: magic, version, format, width, rows, padded to 32 bytes. */

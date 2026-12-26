@@ -68,7 +68,7 @@ const ask = async (
 /** What a line of `characters` costs at Eleven v4's $0.08 a thousand: 80 micros each. */
 const lineMicros = (characters: number): number => characters * 80;
 
-/** What GPT-4o Transcribe costs for `seconds`, at $0.60 an hour, in micros. */
+/** What Voxtral costs for `seconds`, at $0.60 an hour, in micros. */
 const heardMicros = (seconds: number): number =>
   Math.round(((seconds * 0.6) / 3600) * 1e6);
 
@@ -103,15 +103,15 @@ const said = async (month: string): Promise<number> => {
   return lineMicros(text.length);
 };
 
-/** `seconds` of a recording heard in `month`, on Grasp's key. */
+/** `seconds` heard live in `month`, on Grasp's key. */
 const heard = async (month: string, seconds: number): Promise<void> => {
   const listening = await models(inMonth(month)).listen({
-    model: "openai/gpt-4o-transcribe",
+    model: "mistral/voxtral-mini-transcribe-realtime-3",
     seconds,
     openMs: 60_000,
-    purpose: "onboarding.hear",
-    trigger: { type: "system" },
-    work: { onboarding: true },
+    purpose: "chat.dictation",
+    trigger: newPerson(),
+    work: { platform: "dictation" },
   });
   await listening.heard(seconds, "answered");
 };
@@ -168,7 +168,7 @@ const organizationOf = async () => {
   const { providers } = aiStatusReportSchema.parse(
     JSON.parse(await reportText())
   );
-  return providers.filter(({ kind }) => kind === "organization");
+  return providers;
 };
 
 describe("the organization's AI, for the admin", () => {
@@ -183,6 +183,9 @@ describe("the organization's AI, for the admin", () => {
         keyChanger
       );
     }
+    // A call on Grasp's own key says nothing of the organization's AI. In a
+    // month the report doesn't show, so it isn't among what the others sum.
+    await said(monthBack(2));
     const none = await organizationOf();
 
     const key = `test-status-key-${crypto.randomUUID()}`;
@@ -315,7 +318,7 @@ describe("the organization's AI, for the admin", () => {
           },
           {
             feature: "transcription",
-            model: "openai/gpt-4o-transcribe",
+            model: "mistral/voxtral-mini-transcribe-realtime-3",
             micros: heardMicros(30),
           },
         ],
@@ -360,7 +363,7 @@ describe("the organization's AI, for the admin", () => {
     ]);
 
     expect(statuses.map(({ status }) => status)).toStrictEqual([
-      403, 403, 403, 403, 403, 404,
+      401, 401, 401, 403, 403, 404,
     ]);
   });
 });

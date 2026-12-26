@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   fixtureVendor,
   recordedFixtures,
-} from "../../src/connector/connector.ts";
+} from "../../src/connector/fixtures.ts";
 
 const credential = "test-key-0123456789";
 

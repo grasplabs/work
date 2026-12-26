@@ -20,7 +20,9 @@ export const eventSourceTokenAt = (pathname: string): string | undefined => {
 
 /**
  * `pathname` as the request log keeps it: a source's token left out,
- * whatever follows the path.
+ * whatever follows the path. A trace of the request may still hold it
+ * (trace-sampling.ts), as Cloudflare writes those: it is no credential,
+ * since every delivery is signed.
  */
 export const withoutSourceToken = (pathname: string): string =>
   eventSourceTokenAt(pathname) === undefined

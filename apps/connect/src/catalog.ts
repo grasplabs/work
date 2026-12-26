@@ -28,6 +28,7 @@ import {
   graspClientOf,
   holdsServer,
   manifestOf,
+  needsEnteredClient,
   networkAddressOf,
   storedManifest,
 } from "./connector-providers.ts";
@@ -290,10 +291,7 @@ const connectorEntries = async (
       // One that signs in with Grasp's app asks only where the deployment
       // has none, or its row keeps the company's client.
       ...(isBuiltIn &&
-        (mcp.registration === "client" ||
-          (mcp.registration === "grasp" &&
-            (grasp === undefined ||
-              row?.registration === "preregistered"))) && {
+        needsEnteredClient(mcp, row, grasp) && {
           companyClient: entered ? ("entered" as const) : ("needed" as const),
         }),
       ...(signInHost === undefined ? {} : { signInHost }),

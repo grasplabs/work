@@ -1,4 +1,4 @@
-import type { BrainOperation } from "../common/brain-recall.ts";
+import type { BrainOperation } from "../common/brain-types.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import type {
@@ -50,7 +50,7 @@ export interface ConnectorConfig<
   readonly actions: Actions;
 }
 
-export type { BrainOperation } from "../common/brain-recall.ts";
+export type { BrainOperation } from "../common/brain-types.ts";
 
 /** What a `brain` binding may say. */
 export interface BrainConfig<Operations extends readonly BrainOperation[]> {

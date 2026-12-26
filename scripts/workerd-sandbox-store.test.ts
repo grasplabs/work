@@ -27,16 +27,15 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { maxFileBytes, sha256Pattern, storeBytes } from "./sandbox-store.ts";
 import {
-  callIdHeader,
-  cpuHeader,
-  deadlineHeader,
-  nativeWorkerd,
-  ownerHeader,
-  startSandboxSupervisor,
-  waitHeader,
-} from "./workerd-sandbox.ts";
+  sandboxCallIdHeader,
+  sandboxCpuHeader,
+  sandboxDeadlineHeader,
+  sandboxOwnerHeader,
+  sandboxWaitHeader,
+} from "../apps/core/src/sandbox-headers.ts";
+import { maxFileBytes, sha256Pattern, storeBytes } from "./sandbox-store.ts";
+import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { runIn } from "./workerd-session-cases.ts";
 import { serveStandIn } from "./workerd-stand-in.ts";
@@ -129,11 +128,11 @@ describe("App package files on the on-prem sandbox", () => {
         upgrade: "websocket",
         "sec-websocket-version": "13",
         "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
-        [deadlineHeader]: "10000",
-        [cpuHeader]: "5000",
-        [waitHeader]: "3000",
-        [callIdHeader]: id,
-        [ownerHeader]: "app-files",
+        [sandboxDeadlineHeader]: "10000",
+        [sandboxCpuHeader]: "5000",
+        [sandboxWaitHeader]: "3000",
+        [sandboxCallIdHeader]: id,
+        [sandboxOwnerHeader]: "app-files",
       },
     });
     upgrade.end();

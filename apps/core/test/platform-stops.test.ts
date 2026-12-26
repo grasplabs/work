@@ -1,14 +1,14 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { buildPages } from "../src/builds.ts";
 import {
   ExtractorUnavailableError,
   localExtractor,
 } from "../src/files/extract.ts";
-import { SandboxUnavailableError } from "../src/sandboxed.ts";
+import { SandboxUnavailableError, storedOnHost } from "../src/sandboxed.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
 import { unique } from "./sign-in.ts";
 
@@ -334,6 +334,40 @@ describe("an upload the sandbox stops the extractor on", () => {
         unavailable: true,
         busy: false,
       });
+    }
+  });
+});
+
+describe("package files for the sandbox", () => {
+  it("are given up on when the sandbox host takes the request and never answers", async () => {
+    // Only the wait's own length is cut short.
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(AbortSignal.abort());
+    const host: Fetcher = {
+      fetch: async (_input, init) => {
+        // Never answers one that waits without end.
+        if (init?.signal?.aborted !== true) {
+          await Promise.withResolvers<never>().promise;
+        }
+        throw new Error("Aborted");
+      },
+      connect: () => {
+        throw new Error("Not a socket host");
+      },
+    };
+    try {
+      await expect(
+        storedOnHost(host, {
+          files: [{ name: "a.js", sha256: "0".repeat(64), bytes: 1 }],
+          read: async () => await Promise.resolve(new Uint8Array(1)),
+        })
+      ).rejects.toMatchObject({
+        name: "SandboxUnavailableError",
+        started: false,
+      });
+    } finally {
+      timeout.mockRestore();
     }
   });
 });

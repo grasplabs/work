@@ -1,3 +1,4 @@
+import { plainRead } from "./calculations.ts";
 import { dataOf } from "./step-data.ts";
 import type { StepData } from "./step-data.ts";
 import { unfinishedIn } from "./typed-number.ts";
@@ -124,9 +125,6 @@ export const firstValue = (
   }
   return item.kind === "number" ? 0 : (choicesOf(item)[0] ?? "");
 };
-
-/** A read of one name after another: what needs no parentheses beside an operator. */
-const plainRead = /^[\w$.?[\]"-]+$/u;
 
 /** `read` beside an operator. */
 const operand = (read: string): string =>

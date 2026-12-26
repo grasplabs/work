@@ -40,7 +40,6 @@ export interface FileTransport {
   delete: (
     resource: string,
     file: string,
-    idempotencyKey?: string,
-    signal?: AbortSignal
+    idempotencyKey?: string
   ) => Promise<void>;
 }

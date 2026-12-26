@@ -16,6 +16,7 @@ import type { ComponentProps, KeyboardEvent } from "react";
 import { useFocusLanding } from "../focus-landing.ts";
 import { humanized } from "./canvas/step-words.ts";
 import { AddButton, RemoveButton } from "./field-parts.tsx";
+import { useValueKindWords } from "./insert-data.tsx";
 import { keyFor } from "./readable-data.ts";
 
 // What an Ask AI step answers in, for its builders: its `returns`, an
@@ -434,17 +435,12 @@ export const OutputFields = ({
   const rows = outputRowsIn(text) ?? [];
   const names = rows.map((row) => row.name.trim());
   const problems = flagged ? rowProblems(rows) : undefined;
-  const words: Record<OutputKind, string> = {
-    string: t({ message: "Text", context: "a kind of value" }),
-    number: t({ message: "Number", context: "a kind of value" }),
-    boolean: t({ message: "Yes or no", context: "a kind of value" }),
-    enum: t({ message: "One of a set", context: "a kind of value" }),
-    array: t({ message: "List", context: "a kind of value" }),
-    person: t({ message: "Person", context: "a kind of value" }),
-    timestamp: t({ message: "Date and time", context: "a kind of value" }),
-    file: t({ message: "File", context: "a kind of value" }),
-    details: t({ message: "List of details", context: "a kind of value" }),
-  };
+  const kindOf = useValueKindWords();
+  /** What `kind` is called: a list of details is a kind of its own here. */
+  const wordOf = (kind: OutputKind): string =>
+    kind === "details"
+      ? t({ message: "List of details", context: "a kind of value" })
+      : kindOf(kind);
   /** The rows with `key`'s changed by `change`. */
   const rowsWith = (
     key: string,
@@ -521,7 +517,7 @@ export const OutputFields = ({
                 >
                   {kinds.map((each) => (
                     <NativeSelectOption key={each} value={each}>
-                      {words[each]}
+                      {wordOf(each)}
                     </NativeSelectOption>
                   ))}
                   {kind === undefined ? (

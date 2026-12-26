@@ -4,6 +4,7 @@ import type { Key, Setup } from "@grasp-os/shared/teammates";
 import type { AgentScope } from "./agent-scope.ts";
 import type { SoulNamed, TurnContext } from "./agent.ts";
 import type { Member } from "./auth/identity.ts";
+import { isRoutineKey } from "./chat-entries.ts";
 import { teammateObject } from "./durable-objects.ts";
 import {
   live,
@@ -88,6 +89,14 @@ export const routinesIn = (
   personal && via === "web" && plan !== true && unattended !== true && !staff
     ? { routines: teammate?.id ?? "theirs" }
     : {};
+
+/** Whether a turn of `scope` is one a routine asked (`TurnContext.routine`), by its question's `key`. */
+export const routineIn = (
+  personal: boolean,
+  { via }: Pick<AgentScope, "via">,
+  key: string | undefined
+): Pick<TurnContext, "routine"> =>
+  personal && via === "web" && isRoutineKey(key) ? { routine: true } : {};
 
 /**
  * And which of `souls`, its person's own at work (`soulsOf`), a turn of

@@ -116,21 +116,106 @@ const notInherited = new Set([
   "ratelimits",
   "services",
   "queues",
+  "send_email",
 ]);
+
+/** Settings by name: `true` for one read whole, else the settings within it. */
+interface Settings {
+  readonly [name: string]: true | Settings;
+}
+
+/**
+ * Every setting of a wrangler.jsonc this knows, a list's as its entries'.
+ * Not translated on purpose: `$schema`, a migration's `tag`, and
+ * `migrations_dir` and `assets.directory`, which the deploy applies and the
+ * build writes themselves.
+ */
+const knownSettings: Settings = {
+  $schema: true,
+  name: true,
+  main: true,
+  compatibility_date: true,
+  compatibility_flags: true,
+  workers_dev: true,
+  preview_urls: true,
+  vars: true,
+  observability: {
+    enabled: true,
+    redact_query_string: true,
+    logs: { invocation_logs: true },
+    traces: { enabled: true, head_sampling_rate: true },
+  },
+  assets: { binding: true, directory: true, run_worker_first: true },
+  version_metadata: { binding: true },
+  d1_databases: { binding: true, database_name: true, migrations_dir: true },
+  r2_buckets: { binding: true, bucket_name: true, jurisdiction: true },
+  kv_namespaces: { binding: true, id: true },
+  dispatch_namespaces: { binding: true, namespace: true },
+  services: { binding: true, service: true, entrypoint: true },
+  secrets_store_secrets: { binding: true, store_id: true, secret_name: true },
+  durable_objects: {
+    bindings: { name: true, class_name: true },
+    code_update_strategy: true,
+  },
+  migrations: {
+    tag: true,
+    new_sqlite_classes: true,
+    deleted_classes: true,
+  },
+  workflows: { binding: true, name: true, class_name: true },
+  send_email: { name: true, allowed_sender_addresses: true },
+  ratelimits: {
+    name: true,
+    namespace_id: true,
+    simple: { limit: true, period: true },
+  },
+  routes: { pattern: true, zone_name: true, custom_domain: true },
+  triggers: { crons: true },
+  queues: {
+    consumers: {
+      queue: true,
+      max_batch_timeout: true,
+      max_concurrency: true,
+      max_retries: true,
+    },
+  },
+  limits: { cpu_ms: true },
+};
+
+/**
+ * The settings in `value` that aren't among `known`, each by its path; none
+ * by name (`""`) where `value` or an entry of it holds no settings, as a
+ * route written as text.
+ */
+const unknownSettings = (value: unknown, known: Settings): string[] =>
+  (Array.isArray(value) ? value : [value]).flatMap((entry) =>
+    isJson(entry)
+      ? Object.entries(entry).flatMap(([name, setting]) => {
+          const within = Object.hasOwn(known, name) ? known[name] : undefined;
+          if (within === undefined) {
+            return [name];
+          }
+          return within === true
+            ? []
+            : unknownSettings(setting, within).map((path) =>
+                path === "" ? name : `${name}.${path}`
+              );
+        })
+      : [""]
+  );
 
 /** `config`'s view for `stage`: an environment over the top level, as Wrangler merges them. */
 const stageView = (config: Json, stage: Stage): Json => {
+  const { env: environments, ...production } = config;
   if (stage === "production") {
-    return config;
+    return production;
   }
-  const env = objectOf(config.env).staging;
+  const env = objectOf(environments).staging;
   if (!isJson(env)) {
     throw new Error("wrangler.jsonc has no env.staging");
   }
   const inherited = Object.fromEntries(
-    Object.entries(config).filter(
-      ([key]) => key !== "env" && !notInherited.has(key)
-    )
+    Object.entries(production).filter(([key]) => !notInherited.has(key))
   );
   return { ...inherited, ...env };
 };
@@ -146,10 +231,7 @@ const durableObjectClasses = (
 ): Map<string, "live" | "deleted"> => {
   const classes = new Map<string, "live" | "deleted">();
   for (const migration of list(config.migrations)) {
-    for (const name of [
-      ...strings(migration.new_classes),
-      ...strings(migration.new_sqlite_classes),
-    ]) {
+    for (const name of strings(migration.new_sqlite_classes)) {
       classes.set(name, "live");
     }
     for (const name of strings(migration.deleted_classes)) {
@@ -163,7 +245,12 @@ const durableObjectClasses = (
 const textBindings = (config: Json): Env => {
   const env: Env = {};
   for (const [key, value] of Object.entries(objectOf(config.vars))) {
-    env[key] = bindings.text(text(value));
+    if (typeof value !== "string") {
+      throw new TypeError(
+        `${key} isn't text: scripts/cf-worker.ts binds no other var`
+      );
+    }
+    env[key] = bindings.text(value);
   }
   return env;
 };
@@ -320,6 +407,12 @@ const classBindings = (
 export const cfWorker = (wranglerText: string, stage: Stage): WorkerConfig => {
   const config = stageView(objectOf(parseJsonc(wranglerText)), stage);
   const name = text(config.name);
+  const unknown = unknownSettings(config, knownSettings);
+  if (unknown.length > 0) {
+    throw new Error(
+      `scripts/cf-worker.ts doesn't translate ${unknown.join(", ")} of ${name}'s wrangler.jsonc: add it there, or the deploy leaves it out`
+    );
+  }
   const observability = objectOf(config.observability);
   // The stage's share of requests traced, held to
   // @grasp-os/shared/trace-sampling by check:wrangler-configs, as this
@@ -340,7 +433,13 @@ export const cfWorker = (wranglerText: string, stage: Stage): WorkerConfig => {
     entrypoint: text(config.main),
     // Vite writes the client files into the prebuilt Worker's assets directory.
     ...(isJson(config.assets)
-      ? { assets: { runWorkerFirst: config.assets.run_worker_first === true } }
+      ? {
+          assets: {
+            runWorkerFirst: Array.isArray(config.assets.run_worker_first)
+              ? strings(config.assets.run_worker_first)
+              : config.assets.run_worker_first === true,
+          },
+        }
       : {}),
     workersDev: config.workers_dev === true,
     previewUrls: config.preview_urls === true,

@@ -1,4 +1,7 @@
-import type { OriginalEmail } from "@grasp-os/shared/home-preferences";
+import type {
+  HomeWriter,
+  OriginalEmail,
+} from "@grasp-os/shared/home-preferences";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Link } from "@grasp-os/ui/components/link";
@@ -28,6 +31,7 @@ import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatList } from "../format.ts";
+import { SoulHead } from "../souls/soul-head.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
@@ -216,11 +220,14 @@ export const Chevron = ({ turned }: { turned: boolean }) => (
 export const MailLines = ({
   item,
   word,
+  writer,
   end,
 }: {
   item: MailItem;
   /** What it still needs, beside who wrote. */
   word?: string | undefined;
+  /** The Soul that wrote its reply: its head in the logo's place, as at its own drafts (`ItemBadge`). */
+  writer?: HomeWriter | undefined;
   /** What stands after the time. */
   end?: ReactNode;
 }) => {
@@ -228,11 +235,16 @@ export const MailLines = ({
   const now = useMinute();
   const { entry } = item.subject;
   const urgent = t`Urgent`;
+  const name = writer?.name;
   // Among others no row of the list says it is urgent.
   const said = word ?? (end !== undefined && item.urgent ? urgent : undefined);
   return (
     <>
-      <HomeSourceBadge source={item.source} />
+      {writer === undefined ? (
+        <HomeSourceBadge source={item.source} />
+      ) : (
+        <SoulHead look={writer} size="pick" />
+      )}
       <span {...stylex.props(layout.grow)}>
         <span {...stylex.props(styles.sender)}>
           <Text as="span" color="default" size="sm" truncate>
@@ -246,6 +258,12 @@ export const MailLines = ({
           {item.urgent && said !== urgent ? (
             <span {...stylex.props(visuallyHidden)}>{` · ${urgent}`}</span>
           ) : null}
+          {writer === undefined ? null : (
+            <span {...stylex.props(visuallyHidden)}>
+              {" · "}
+              <Trans>Written by {name}</Trans>
+            </span>
+          )}
         </span>
         <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
           {entry.subject ?? item.title}

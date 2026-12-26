@@ -8,7 +8,6 @@ import type { DraftProblem } from "@grasp-os/shared/drafts";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
-import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -35,9 +34,8 @@ import {
   findApp,
   isPublished,
   nextVersion,
-  publishedSql,
-  requireContentUnrevoked,
-  requireUnrevokedContent,
+  requireVersionContentUnrevoked,
+  requireDraftContentUnrevoked,
   versionFiles,
 } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
@@ -83,12 +81,15 @@ import { findVersion, isOutdated, readAppVersion } from "./versions.ts";
 //   version counts as published only while a release with that hash is
 //   stored (apps.ts, `publishedSql`), whoever deleted it; making a version
 //   current reads its release back from storage, every byte checked.
-// - A failure misread as a pass: anything thrown leaves the version
-//   unmarked, its mark cleared, which nothing makes current, and is
-//   thrown as it came. A refused publish is not audited, as a workflow's
-//   isn't: nothing live changed, and the version it committed is.
+// - A failure misread as a pass: the mark is written last, so anything
+//   thrown before it marks nothing, and is thrown as it came. A refused
+//   publish is not audited, as a workflow's isn't: nothing live changed, and the version it committed is.
 // - Someone without the right: only the App's builders publish
 //   (`editableApp`, and again in `activateVersion` and `sealRelease`).
+//   One whose role, team or share is taken away while it builds and is
+//   tested is refused before the store changes, their rights read again
+//   (`actingNow`), and by the statement that makes the version live, which
+//   holds only while they build the App (`stillEditableSql`).
 //   What an admin granted the App stays granted, whichever version runs;
 //   new access a version declares waits for an admin (permissions.ts).
 // - A store another App's data is in, or a second store of its own: no
@@ -98,42 +99,9 @@ import { findVersion, isOutdated, readAppVersion } from "./versions.ts";
 //   deleted it.
 
 /**
- * Clears the mark of `version` of `app`, unless a publish passed
- * meanwhile: nothing makes it current until one does. Not audited: a
- * refused publish changes nothing live, and the version it committed is
- * (`app.committed`). Logged rather than thrown should that write fail,
- * so the caller throws the error that failed the publish.
- */
-const recordFailure = async (
-  env: Env,
-  app: AppId,
-  version: number
-): Promise<void> => {
-  try {
-    await drizzle(env.DB)
-      .update(appVersions)
-      .set({ publishedManifestHash: null })
-      .where(
-        and(
-          eq(appVersions.appId, app),
-          eq(appVersions.version, version),
-          sql`NOT ${publishedSql(app, version)}`
-        )
-      );
-  } catch (recordError) {
-    log.error("app.publish_failure_unrecorded", {
-      app,
-      version,
-      ...errorFields(recordError),
-    });
-  }
-};
-
-/**
  * Builds, seals and tests `version` of `app` for `by`, then marks it
  * published with the hash of the manifest it tested, while that release
- * is stored, audited with it. A failure clears the mark
- * (`recordFailure`), and is thrown.
+ * is stored, audited with it. A failure marks nothing, and is thrown.
  */
 const buildRelease = async (
   env: Env,
@@ -142,45 +110,40 @@ const buildRelease = async (
   version: number
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  try {
-    // The exact code of a revoked version isn't published again.
-    await requireContentUnrevoked(env, app, version);
-    const files = await versionFiles(env, app, version);
-    // Sealed on the App's one store (data-stores.ts `appStoreFor`, created
-    // the first time a version needs it).
-    const { manifestHash } = await sealRelease(env, { app, version, by });
-    requireMigrationEvidence((await sealedEvidence(env, app, version)) ?? []);
-    await requireAppTestsPass(env, app, version, files);
-    const [marked] = await auditedBatch(env, db, [
-      db
-        .update(appVersions)
-        .set({ publishedManifestHash: manifestHash })
-        .where(
-          and(
-            eq(appVersions.appId, app),
-            eq(appVersions.version, version),
-            // Only while the release it tested is stored: one deleted
-            // since leaves it unmarked.
-            sql`EXISTS (SELECT 1 FROM sdk_release_manifests
-              WHERE app_id = ${app} AND version = ${version}
-                AND manifest_hash = ${manifestHash})`
-          )
+  // The exact code of a revoked version isn't published again.
+  await requireVersionContentUnrevoked(env, app, version);
+  const files = await versionFiles(env, app, version);
+  // Sealed on the App's one store (data-stores.ts `appStoreFor`, created
+  // the first time a version needs it).
+  const { manifestHash } = await sealRelease(env, { app, version, by });
+  requireMigrationEvidence((await sealedEvidence(env, app, version)) ?? []);
+  await requireAppTestsPass(env, app, version, files);
+  const [marked] = await auditedBatch(env, db, [
+    db
+      .update(appVersions)
+      .set({ publishedManifestHash: manifestHash })
+      .where(
+        and(
+          eq(appVersions.appId, app),
+          eq(appVersions.version, version),
+          // Only while the release it tested is stored: one deleted
+          // since leaves it unmarked.
+          sql`EXISTS (SELECT 1 FROM sdk_release_manifests
+            WHERE app_id = ${app} AND version = ${version}
+              AND manifest_hash = ${manifestHash})`
         )
-        .returning({ version: appVersions.version }),
-      outboxedIfChanged(
-        db,
-        changeEntry(by, "app.version.built", app, {
-          version,
-          manifestHash,
-        })
-      ),
-    ]);
-    if (marked.length === 0) {
-      throw versionErrors.create("version.unpublished");
-    }
-  } catch (error) {
-    await recordFailure(env, app, version);
-    throw error;
+      )
+      .returning({ version: appVersions.version }),
+    outboxedIfChanged(
+      db,
+      changeEntry(by, "app.version.built", app, {
+        version,
+        manifestHash,
+      })
+    ),
+  ]);
+  if (marked.length === 0) {
+    throw versionErrors.create("version.unpublished");
   }
 };
 
@@ -245,7 +208,7 @@ const requireActivatable = async (
     files,
     definition,
   });
-  await requireUnrevokedContent(env, app.id, {
+  await requireDraftContentUnrevoked(env, app.id, {
     tree: stored.tree,
     definitionHash: stored.definition.hash,
   });

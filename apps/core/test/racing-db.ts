@@ -1,25 +1,35 @@
 import { env } from "cloudflare:workers";
 
+import { isDrainQuery } from "../src/audit-outbox.ts";
+
 /** SQL that only reads. */
 const readsOnly = /^\s*select\b/iu;
 
 /**
  * Whether a batch of `statements` writes: holds any statement but a
  * `select`, by the SQL D1's statement keeps (`statement`). A check reads
- * in a batch too (app-access.ts `appRoleReads`): only the write races.
+ * in a batch too (app-access.ts `appRoleReads`): only the write races. Nor
+ * is the drain an earlier write started in the background one
+ * (`isDrainQuery`), which lands whenever it does.
  */
 export const writes = (statements: readonly D1PreparedStatement[]): boolean =>
   statements.some((statement) => {
     const query: unknown = Reflect.get(statement, "statement");
-    return typeof query !== "string" || !readsOnly.test(query);
+    return (
+      typeof query !== "string" ||
+      !(readsOnly.test(query) || isDrainQuery(query))
+    );
   });
 
 /**
  * Core's database, with `first` run just before each batch that writes
  * lands: a change made by someone else between a check and the write it
- * allowed.
+ * allowed. `after` runs once it landed.
  */
-export const racingDb = (first: (db: D1Database) => unknown): D1Database =>
+export const racingDb = (
+  first: (db: D1Database) => unknown,
+  after?: () => unknown
+): D1Database =>
   new Proxy(env.DB, {
     get: (target, property) => {
       if (property === "batch") {
@@ -27,7 +37,11 @@ export const racingDb = (first: (db: D1Database) => unknown): D1Database =>
           if (writes(statements)) {
             await Promise.resolve(first(target));
           }
-          return await target.batch(statements);
+          const results = await target.batch(statements);
+          if (writes(statements)) {
+            await Promise.resolve(after?.());
+          }
+          return results;
         };
       }
       const value: unknown = Reflect.get(target, property);
@@ -129,3 +143,46 @@ export const steppedDb = (steps: [RegExp, Step][]): D1Database =>
         : member;
     },
   });
+
+/** What the audit log does in the background: core's drain, and its own look at who was erased (audit-log.ts). */
+const isAudits = (query: string): boolean =>
+  isDrainQuery(query) || query.startsWith("SELECT user_id AS userId FROM");
+
+/**
+ * Core's database, `before` awaited ahead of each trip to it: a statement run
+ * alone, or a batch. What the audit log does in the background, once a call
+ * wrote its event, is no trip of the code under test.
+ */
+export const interruptedDb = (before: () => Promise<unknown>): D1Database => {
+  const { DB: database } = env;
+  return new Proxy(database, {
+    get: (target, name): unknown => {
+      if (name === "prepare") {
+        return (query: string): D1PreparedStatement => {
+          const prepared = target.prepare(query);
+          return isAudits(query)
+            ? prepared
+            : stepped(prepared, async (run) => {
+                await before();
+                return await run();
+              });
+        };
+      }
+      if (name === "batch") {
+        return async (statements: D1PreparedStatement[]) => {
+          const queries = statements.map((statement) =>
+            String(Reflect.get(statement, "statement"))
+          );
+          if (!queries.every(isAudits)) {
+            await before();
+          }
+          return await target.batch(statements);
+        };
+      }
+      const member: unknown = Reflect.get(target, name);
+      return typeof member === "function"
+        ? (...given: unknown[]): unknown => Reflect.apply(member, target, given)
+        : member;
+    },
+  });
+};

@@ -40,18 +40,16 @@ const maxConversationSeconds = 30 * 60;
 const deploymentConversations = 10;
 
 /**
- * Each feature's provider and model: OpenAI's GPT-4o Transcribe writes
- * down a recording, and Mistral's Voxtral realtime transcription speech as
- * it is said, live (`liveTranscription`: a dictation, the words over the
- * box in an interview); ElevenLabs's Eleven v4 says an interview's lines
+ * Each feature's provider and model: Mistral's Voxtral realtime
+ * transcription writes speech down as it is said (`transcription`: a
+ * dictation); ElevenLabs's Eleven v4 says an interview's lines
  * outside its conversation and the admin's onboarding lines in
  * Stephen's voice (`speech`). A live interview is a
  * conversation with Grasp's ElevenLabs agent (`agent`), which also writes
  * down what was said, as it talks.
  */
 export const platformAi = {
-  transcription: { provider: "openai", model: "gpt-4o-transcribe" },
-  liveTranscription: {
+  transcription: {
     provider: "mistral",
     model: "voxtral-mini-transcribe-realtime-3",
   },

@@ -1638,17 +1638,15 @@ interface Findings {
  * because of two things outside the rules. Connect holds a native mail
  * tool's resource argument to its person's own mailbox or one pointed at
  * for them on every chat call (connect's mailboxes.ts), and an App's or a
- * workflow's to the one its permission names. And `mail` and `resource`
- * come only from the manifests of the native connectors bundled in the
- * release: an MCP server's or a URL connection's tool has no
+ * workflow's to the one its permission names. And connect takes `mail`
+ * only from the native connectors bundled in the release: it refuses a
+ * client's connector that declares it (client-connectors.ts
+ * `rulesBroken`), and an MCP server's or a URL connection's tool has no
  * resource argument (connect's mcp-connectors.ts), and is classed by
  * `classByRules`, which reads neither. `mail` is a declaration, never
  * checked against what the tool does: a native tool that called a
  * group's members its mailbox would pass, so a review of the connector is
- * what holds that. `declarationProblem` runs on every
- * manifest it reads: before connectors written by clients exist
- * (GRA-1378), these exemptions must be decided by where a manifest came
- * from (bundled in the release), not by what it declares.
+ * what holds that.
  */
 export interface DeclaredMail {
   mailbox: string;

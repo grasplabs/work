@@ -27,13 +27,6 @@ export const listWorkflows = async (
   await noneIfRefused(session.workflows.overview());
 
 /**
- * Who and what a workflow's runs name, by ID, for names only: people as
- * the directory lists them for an admin, with each workflow's owner beside
- * them (core names the owner to anyone who has the workflow, where the
- * directory is an admin's alone); and each workflow by the name people see
- * (`workflowLabel`). Either read refused or slow leaves its names out.
- */
-/**
  * Each workflow's title, by its ID, where the reader may read it
  * (`workflows.overview`). Anything else core names by its name, its slug,
  * for want of the title (core need 76).
@@ -59,6 +52,13 @@ export const titledDecision = (
     : { ...decision, workflowResource: { ...workflowResource, name: title } };
 };
 
+/**
+ * Who and what a workflow's runs name, by ID, for names only: people as
+ * the directory lists them for an admin, with each workflow's owner beside
+ * them (core names the owner to anyone who has the workflow, where the
+ * directory is an admin's alone); and each workflow by the name people see
+ * (`workflowLabel`). Either read refused or slow leaves its names out.
+ */
 export const readWorkflowNames = async (
   session: Session
 ): Promise<{

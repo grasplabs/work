@@ -77,7 +77,7 @@ const cronFieldNumbers = (
  * numbers, single spaces between them: `*`, `5`, `1-5`, `*\/15`, `1-5/2` and
  * lists of those, naming a time that comes (not 31 February). Names (`MON`)
  * and other dialects aren't one fixed form. Everything accepted here is
- * accepted by the parser schedules run on (`isCronExpression` in
+ * accepted by the parser schedules run on (`nextScheduledRun` in
  * `@grasp-os/shared/workflows`); values.test.ts holds the two together.
  */
 export const isCron = (value: unknown): value is string => {

@@ -257,17 +257,24 @@ export const connectModels = async (
     )
   );
   const resolved: string[] = [...models];
+  const organization = { scope: "organization" } as const;
   for (const provider of providers) {
     if (provider === "elevenlabs") {
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- one key at a time, as an admin adds them
+    const stored = await env.CONNECT.aiProviderKeys(organization);
+    const replaced = stored.find(
+      (each) => each.provider === provider && provider !== "openai-compatible"
+    );
+    // oxlint-disable-next-line no-await-in-loop -- as above
     const saved = await env.CONNECT.saveAiProviderKey(
-      { scope: "organization" },
+      organization,
       provider === "openai-compatible"
         ? { provider, label: "Acme LLM", key, baseUrl: compatibleBaseUrl }
         : { provider, key },
-      keyChanger
+      keyChanger,
+      replaced?.revision ?? null
     );
     if (provider === "openai-compatible") {
       for (let i = 0; i < resolved.length; i += 1) {

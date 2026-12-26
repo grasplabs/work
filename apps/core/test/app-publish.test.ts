@@ -16,7 +16,13 @@ import { publish, restoreVersion } from "../src/publish.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
-import { commitDefined, failingDb, markPublished, racingDb } from "./apps.ts";
+import {
+  commitDefined,
+  failingDb,
+  markPublished,
+  racingDb,
+  setRole,
+} from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { makeLive } from "./live-version.ts";
 import { appWith, artifactKey, failure, person } from "./sealed-apps.ts";
@@ -448,12 +454,11 @@ export const hello = query({
           ({ action, target }) =>
             action === "app.release.revoked" && target?.id === app
         )
-        .map(({ detail }) => Number(detail.version))
-        .toSorted((left, right) => left - right),
+        .map(({ detail }) => [detail.version, detail.versions]),
     }).toStrictEqual({
       live: copy,
       loads: "version.revoked",
-      audited: [1, copy],
+      audited: [[1, 2]],
     });
   });
 
@@ -569,6 +574,33 @@ export const hello = query({
       current: null,
       published: false,
       sealed: "version.not_sealed",
+    });
+  });
+
+  it("is refused to someone demoted while it builds, and as it goes live", async () => {
+    const { owner, app } = await appWith(helloFiles());
+    // Their role taken away as `write` lands; their session said builder.
+    const refusedAt = async (write: RegExp) => {
+      await setRole(owner.userId, "builder");
+      const racing = racingDb(async () => {
+        await setRole(owner.userId, "user");
+      }, write);
+      return {
+        refused: await failure(
+          async () => await makeLive({ ...env, DB: racing }, owner, app, 1)
+        ),
+        current: await currentOf(app),
+      };
+    };
+    expect({
+      built: await refusedAt(/update "app_versions" set "published/iu),
+      live: await refusedAt(/update "apps" set "current_version"/iu),
+      published: await audited(app, "version.published"),
+    }).toStrictEqual({
+      // Never live, it is there for its builders alone.
+      built: { refused: "app.not_found", current: null },
+      live: { refused: "app.not_found", current: null },
+      published: [],
     });
   });
 

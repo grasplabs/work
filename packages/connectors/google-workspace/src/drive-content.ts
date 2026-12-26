@@ -1,7 +1,16 @@
-import { toBase64, v } from "@grasp-os/sdk/connector";
+import {
+  codeOf,
+  contentBytes,
+  fileContentBytes,
+  isPathSegment,
+  maxReadBytes,
+  syncPageLimits,
+  toBase64,
+  v,
+} from "@grasp-os/sdk/connector";
 import type { Api, BrainContent, Infer } from "@grasp-os/sdk/connector";
 
-import { codeOf, filesRoute } from "./drive-feed.ts";
+import { filesRoute } from "./drive-feed.ts";
 import { isLastingRefusal } from "./google.ts";
 
 // What every declared sync of Drive's files reads alike for the Brain's
@@ -19,33 +28,8 @@ import { isLastingRefusal } from "./google.ts";
 export const fileRoute = `${filesRoute}/{item}`;
 export const exportRoute = `${fileRoute}/export`;
 
-/**
- * Every request one call of the connector may send (connect's
- * `connectorIsolateRequests`): a content read counts its own.
- */
-const requestsPerRead = 50;
-
 /** The requests a file's content takes: its metadata, its bytes, its metadata again. */
 const requestsPerFile = 3;
-
-/**
- * The largest file whose content is read: what a tool reads
- * (`maxReadBytes`), as the native syncs read, so no file has content
- * after the cutover that it hadn't before.
- */
-const maxFileBytes = 4 * 1024 * 1024;
-
-/**
- * The content one read answers together, as JSON (`syncPageLimits
- * .contentBytes`): a file that would take it past what is left of this is
- * left for the Brain to ask for again, and one past all of it gets none.
- * Checked before a download where Drive says a file's size, and again
- * after it, so no more is held than the read answers.
- */
-const maxReadBytes = 8 * 1024 * 1024;
-
-/** What a file's content takes as JSON besides itself: its ID, type, keys. */
-const contentOverheadBytes = 1024;
 
 const googleAppsPrefix = "application/vnd.google-apps.";
 
@@ -55,7 +39,7 @@ const xlsx =
 /**
  * Google's own formats with content to read, as what each is exported to:
  * documents and presentations as text; spreadsheets as an xlsx workbook,
- * every sheet of it, for core's extractor. As the native syncs read them.
+ * every sheet of it, for core's extractor.
  */
 const exportAs: Readonly<Record<string, string>> = {
   "application/vnd.google-apps.document": "text/plain",
@@ -80,9 +64,6 @@ const FileState = v.object({
 });
 export type FoundFile = Infer<typeof FileState>;
 
-/** An ID a path can carry as `{item}`: the egress's own rule for a segment. */
-const itemId = v.string().segment();
-
 /**
  * The files a sync's content read may read: the fields of a file it asks
  * for, and whether Drive's answer is one of them.
@@ -92,17 +73,10 @@ export interface ContentScope {
   holds: (found: FoundFile) => boolean;
 }
 
-/** Base64's length for `size` bytes. */
-const base64Length = (size: number): number => Math.ceil(size / 3) * 4;
-
-/** UTF-8's length of `text` as JSON. */
-const jsonBytes = (text: string): number =>
-  new TextEncoder().encode(JSON.stringify(text)).byteLength;
-
 /**
  * How a file's content is read: the type it is exported to, its own
  * bytes (`media`), or null for none (another of Google's own formats, a
- * folder, or a stored file Drive says is past `maxFileBytes`).
+ * folder, or a stored file Drive says is past `maxReadBytes`).
  */
 const howToRead = (
   file: FoundFile
@@ -113,7 +87,7 @@ const howToRead = (
   if (file.mimeType.startsWith(googleAppsPrefix)) {
     return null;
   }
-  return Number(file.size ?? 0) > maxFileBytes ? null : { media: true };
+  return Number(file.size ?? 0) > maxReadBytes ? null : { media: true };
 };
 
 /** Whether `found` is the file `id` the scope holds, as a content read may read it. */
@@ -192,18 +166,6 @@ const contentFrom = (
   };
 };
 
-/** The bytes of JSON `content` takes in a read's answer, with its ID's. */
-const sizeOf = (content: BrainContent["content"]): number => {
-  if (content === null) {
-    return contentOverheadBytes;
-  }
-  return (
-    (content.type === "file"
-      ? content.base64.length
-      : jsonBytes(content.text)) + contentOverheadBytes
-  );
-};
-
 /** The file `id`'s state as Drive says it is now, or null where Drive has it no longer. */
 const stateOf = async (
   api: Api,
@@ -228,7 +190,7 @@ const stateOf = async (
  * The content of the file `id` the scope holds, or null where none is
  * readable (an ID no path can carry, one Drive no longer has, one the
  * scope doesn't hold, a folder or another of Google's own formats, past
- * `maxFileBytes` as Drive says or as its bytes are, content past a whole
+ * `maxReadBytes` as Drive says or as its bytes are, content past a whole
  * read, text that isn't UTF-8, one whose download Drive refuses for the
  * file itself, or one that changed or left the scope while its bytes were
  * read); "later" where it would take the read past `room` bytes or past
@@ -255,8 +217,7 @@ const contentOf = async (
   moved?: true;
   requests: number;
 }> => {
-  const named = itemId["~standard"].validate(id);
-  if (named instanceof Promise || named.issues !== undefined) {
+  if (!isPathSegment(id)) {
     return { content: null, requests: 0 };
   }
   const found = await stateOf(api, scope, id);
@@ -269,14 +230,13 @@ const contentOf = async (
     return { content: null, version, requests: 1 };
   }
   if (
-    ("media" in how &&
-      base64Length(Number(found.size ?? 0)) + contentOverheadBytes > room) ||
+    ("media" in how && fileContentBytes(Number(found.size ?? 0)) > room) ||
     Date.now() >= deadline
   ) {
     return { content: "later", requests: 1 };
   }
   const bytes = await downloadOf(api, id, how);
-  if (bytes === null || bytes.byteLength > maxFileBytes) {
+  if (bytes === null || bytes.byteLength > maxReadBytes) {
     return { content: null, version, requests: 2 };
   }
   // Larger than Drive said, or an export, whose size only its bytes tell:
@@ -284,8 +244,8 @@ const contentOf = async (
   // it, and its bytes are dropped here rather than held to the end of
   // the read. One past a whole read gets none (below).
   const content = contentFrom(found, how, bytes);
-  const size = sizeOf(content);
-  if (size > room && size <= maxReadBytes) {
+  const size = contentBytes(content);
+  if (size > room && size <= syncPageLimits.contentBytes) {
     return { content: "later", requests: 2 };
   }
   // Content never runs ahead of the metadata it was let through by: a file
@@ -299,7 +259,7 @@ const contentOf = async (
     return { content: null, version: now.version, moved: true, requests: 3 };
   }
   return {
-    content: size > maxReadBytes ? null : content,
+    content: size > syncPageLimits.contentBytes ? null : content,
     version,
     requests: 3,
   };
@@ -325,15 +285,15 @@ export const scopeContent = async (
   }
 ): Promise<BrainContent[]> => {
   const read: BrainContent[] = [];
-  let requests = requestsPerRead - requestsUsed;
-  let room = maxReadBytes;
+  let requests = syncPageLimits.requests - requestsUsed;
+  let room = syncPageLimits.contentBytes;
   for (const id of ids) {
     // Out of time, of requests for a whole file, or of room for even a
     // file without content: nothing more is asked.
     if (
       Date.now() >= deadline ||
       requests < requestsPerFile ||
-      room <= contentOverheadBytes
+      room < contentBytes(null)
     ) {
       break;
     }
@@ -349,7 +309,7 @@ export const scopeContent = async (
       ...(each.version === undefined ? {} : { version: each.version }),
       ...(each.moved === true ? { moved: each.moved } : {}),
     });
-    room -= sizeOf(each.content);
+    room -= contentBytes(each.content);
   }
   return read;
 };

@@ -399,11 +399,13 @@ export const memoryEvidenceOfRuns = async (
  * (`markOutsideData`), or started by a trigger that isn't a schedule (a
  * mail to an email trigger's address, a webhook's body, a connector's
  * event: its receipt names the trigger, which keeps its kind once
- * deleted; one no longer found counts too).
+ * deleted; one no longer found counts too). Who started it is unary-plussed
+ * off `workflow_start_receipts_key`: SQLite would otherwise read every
+ * receipt a trigger ever made to find these runs'.
  */
 export const outsideTakenSql = (runs: SQL): SQL =>
   sql`(EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} IN (${runs}) AND ${workflowResourceRuns.outsideDataAt} IS NOT NULL)
-    OR EXISTS (SELECT 1 FROM ${workflowStartReceipts} WHERE ${workflowStartReceipts.id} IN (${runs}) AND ${workflowStartReceipts.invokerType} = 'trigger'
+    OR EXISTS (SELECT 1 FROM ${workflowStartReceipts} WHERE ${workflowStartReceipts.id} IN (${runs}) AND +${workflowStartReceipts.invokerType} = 'trigger'
       AND NOT EXISTS (SELECT 1 FROM ${triggerResources} WHERE ${triggerResources.id} = ${workflowStartReceipts.invokerId} AND ${triggerResources.kind} = 'schedule')))`;
 
 /**

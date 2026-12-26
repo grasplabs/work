@@ -452,11 +452,13 @@ const startScheduled = async (
         args: z.json().parse(JSON.parse(schedule.input)),
         key: startKeyOf(schedule),
       },
-      // Admitted only while this occurrence is still the schedule's next:
-      // disabled and enabled again since it was read, the schedule was
-      // worked out again, and this one starts nothing.
-      stillNext(schedule),
-      { scheduledAt: schedule.nextAt.toISOString() }
+      {
+        // Admitted only while this occurrence is still the schedule's next:
+        // disabled and enabled again since it was read, the schedule was
+        // worked out again, and this one starts nothing.
+        requires: stillNext(schedule),
+        noted: { scheduledAt: schedule.nextAt.toISOString() },
+      }
     );
   } catch (error) {
     if (await admitted(env, schedule)) {

@@ -361,7 +361,7 @@ const replyingWorkflow = async () => {
   return { by, workflow, mail, replyType: reply.type };
 };
 
-/** A run's reply address, as `WorkflowContext.inbox` has it. */
+/** A run's reply address, as `WorkflowCtx.inbox` has it. */
 const replyAddress = /^[^@+]+\+r-[a-z2-7]{26}@/u;
 
 /** A reply from `address`, as the run's inbox takes one by email. */

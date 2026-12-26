@@ -4,9 +4,9 @@
  * Core generates it from what an admin entered, once each field is
  * checked, and builds it with the `connector` target (connector.ts).
  * Connect keeps a version only when its source is exactly this, generated
- * from the fields of the manifest its code makes: until a person approves
- * a connector's code (GRA-1378), none written by a person or an agent is
- * ever stored or run.
+ * from the fields of the manifest its code makes, so no code a person
+ * or an agent wrote gets in this way. Theirs is proposed, and runs once an
+ * admin approved it (connect's client-connectors.ts).
  *
  * Each value goes in as a JSON string literal, which is a JavaScript one
  * (ECMAScript's JSON superset), so no text an admin typed is ever code;

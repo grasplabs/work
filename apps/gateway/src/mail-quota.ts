@@ -3,6 +3,9 @@ import type { MailLimits } from "@grasp-os/shared/mail-limits";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
+import { inEu } from "./jurisdiction.ts";
+import type { JurisdictionEnv } from "./jurisdiction.ts";
+
 // How much mail one hosted organization sends, and whether it sends at
 // all (@grasp-os/shared/mail-limits): one `MailQuota` object per
 // organization, by its id, which the gateway's mail (mail.ts) asks before
@@ -38,14 +41,8 @@ import { z } from "zod";
 export const mailDailyCap = 1000;
 
 /** What the gateway's mail quota binds. */
-export interface QuotaEnv {
+export interface QuotaEnv extends JurisdictionEnv {
   MAIL_QUOTA: DurableObjectNamespace<MailQuota>;
-  /**
-   * `none` where workerd runs the gateway (its tests): workerd has no
-   * jurisdictions. Never set in wrangler.jsonc, so on Cloudflare every
-   * object is in the EU.
-   */
-  DURABLE_OBJECT_JURISDICTION?: string;
 }
 
 /** What a stored value of its holds, or undefined for none: never a guess for one it can't read. */
@@ -150,7 +147,4 @@ export class MailQuota extends DurableObject<QuotaEnv> {
 
 /** `organization`'s quota, in the EU. */
 export const quotaOf = (env: QuotaEnv, organization: string) =>
-  (env.DURABLE_OBJECT_JURISDICTION === "none"
-    ? env.MAIL_QUOTA
-    : env.MAIL_QUOTA.jurisdiction("eu")
-  ).getByName(organization);
+  inEu(env, env.MAIL_QUOTA).getByName(organization);

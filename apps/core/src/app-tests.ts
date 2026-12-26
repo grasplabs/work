@@ -34,6 +34,7 @@ import { loweredLimit } from "@grasp-os/shared/lowered-limit";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { isolateArgumentDepth } from "@grasp-os/shared/stores";
 import { tracing, waitUntil } from "cloudflare:workers";
@@ -160,9 +161,9 @@ import type { FixtureRunStarted } from "./workflows/fixture-runs.ts";
 //   its CPU time, memory and wall clock bounded by the supervisor, owned
 //   by the App's tests (`appTestOwnerOf`), so the App holds at most that
 //   owner's share of the pool for them, and its open runs (an owner of
-//   their own) can't hold up its activation. Its code's failure is only what the sandbox
-//   blames the code for (`codeSession`); a place not free (`busy`) is
-//   asked for again for a while, then refused as the sandbox's, to try
+//   their own) can't hold up its build. Its code's failure is only what
+//   the sandbox blames the code for (`codeSession`); a place not free
+//   (`busy`) is asked for again for a while, then refused as the sandbox's, to try
 //   again, and never read as the suite's pass or failure. Without the
 //   sandbox host a version with App tests is refused
 //   (`version.tests_unavailable`), saying so.
@@ -319,12 +320,12 @@ import { runAppSuite } from ${JSON.stringify(kitModuleName("@grasp-os/runtime/te
 import suite from ${JSON.stringify(appModuleName(path))};
 export class AppTests extends WorkerEntrypoint {
   async run(host, started) {
-    // Started: core gives back the ticket its packages were loaded in,
+    // Started: core gives back the slot its packages were loaded in,
     // before the suite calls the App's own server code, which needs it.
     try {
       await started();
     } catch {
-      // Its ticket ends by itself then.
+      // Its slot ends by itself then.
     }
     try {
       return { ok: true, value: JSON.parse(JSON.stringify(await runAppSuite(suite, host, { testTimeoutMs: ${testMs} }))) };
@@ -472,13 +473,9 @@ const startOptionsSchema = z.strictObject({
 const identityOf = (
   request: unknown
 ): z.infer<typeof identitySchema> | { error: string } => {
-  let data: unknown;
-  try {
-    data = typeof request === "string" ? JSON.parse(request) : undefined;
-  } catch {
-    data = undefined;
-  }
-  const parsed = identitySchema.safeParse(data);
+  const parsed = identitySchema.safeParse(
+    typeof request === "string" ? jsonOf(request) : undefined
+  );
   return parsed.success
     ? parsed.data
     : {
@@ -816,33 +813,16 @@ const maxClockAdvanceMs = 366 * 24 * 60 * 60 * 1000;
  * What a test's request (its JSON text, within a call's bounds) holds;
  * nothing for any other value, which what reads it refuses.
  */
-const jsonRequestOf = (request: unknown): unknown => {
-  if (typeof request !== "string" || request.length > functionRequestMaxBytes) {
-    return undefined;
-  }
-  try {
-    const parsed: unknown = JSON.parse(request);
-    return parsed;
-  } catch {
-    return undefined;
-  }
-};
+const jsonRequestOf = (
+  request: unknown,
+  maxLength: number = functionRequestMaxBytes
+): unknown =>
+  typeof request === "string" && request.length <= maxLength
+    ? jsonOf(request)
+    : undefined;
 
 /** The most of an answer's JSON text a test sends (`respond`). */
 const maxAnswerLength = 64 * 1024;
-
-/** The answer `request` (its JSON text) is; nothing for any other value. */
-const answerOf = (request: unknown): unknown => {
-  if (typeof request !== "string" || request.length > maxAnswerLength) {
-    return undefined;
-  }
-  try {
-    const parsed: unknown = JSON.parse(request);
-    return parsed;
-  } catch {
-    return undefined;
-  }
-};
 
 /** One test's session: its principals' calls, on a fixture store of its own. */
 class FixtureSession extends TestTarget {
@@ -1111,12 +1091,7 @@ class FixtureSession extends TestTarget {
    * someone the test named.
    */
   #startOptionsOf(options: unknown): z.infer<typeof startOptionsSchema> {
-    let data: unknown;
-    try {
-      data = typeof options === "string" ? JSON.parse(options) : undefined;
-    } catch {
-      data = undefined;
-    }
+    const data = typeof options === "string" ? jsonOf(options) : undefined;
     const given = functionErrors.parse(
       "contract.invalid_args",
       startOptionsSchema,
@@ -1289,7 +1264,7 @@ class FixtureSession extends TestTarget {
         this.#env,
         this.#runOf(run).runId,
         String(name),
-        answerOf(request),
+        jsonRequestOf(request, maxAnswerLength),
         { until: this.#endsAt, stopped: () => this.#closed }
       );
       result = { ok: true, value: null };
@@ -1877,7 +1852,7 @@ export const suiteCapability = (host: FixtureHost): SessionCapability =>
 /**
  * How long a suite waits, at most, for a place in the sandbox its App
  * holds no more of (`busy`), asking again with a growing wait in between:
- * past it, the activation is refused as the sandbox's, to try again.
+ * past it, the build is refused as the sandbox's, to try again.
  */
 const placeWaitMs = 60_000;
 
@@ -1894,7 +1869,7 @@ const suiteAskMs = 2 * sandboxWaitMs;
  * Whose an App's test suites are in the sandbox: an owner of their own,
  * apart from the App's interactive calls. Not the runs of the workflows it
  * binds, whose loads hold their places for as long as their steps take,
- * so open runs never hold up its activation. Not its
+ * so open runs never hold up its build. Not its
  * interactive calls' either: the functions its tests call run as the App's
  * own calls do, in sessions of the App's that are children of the suite's
  * (`parentSession`), and the sandbox counts a child against its owner's
@@ -2159,7 +2134,7 @@ const suiteFailures = async (
     );
   } finally {
     // Cleanup has a deadline of its own: a store or D1 that stalls holds
-    // the activation no longer. Whatever it didn't discard stays recorded
+    // the build no longer. Whatever it didn't discard stays recorded
     // (`app_test_fixtures`), for the sweep; that alone fails no test.
     await within(host.closeAll(), cleanupMs).catch((error: unknown) => {
       log.warn("app_tests.cleanup_unfinished", errorFields(error));
@@ -2325,7 +2300,7 @@ export const appTestFailures = async (
 /**
  * Refuses version `version` of App `app` (with its `files`) while any of
  * its App tests fails (`version.tests_failed`, with the failures): run
- * as a version is made current. A version without tests passes.
+ * as a version is built. A version without tests passes.
  */
 export const requireAppTestsPass = async (
   env: Env,

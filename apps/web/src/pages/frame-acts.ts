@@ -25,7 +25,7 @@
 // one that arrives while the page is out of sight is never kept.
 // It is spent once for a new entry of the page's history (`entry`; a move
 // without one takes the place of the entry the page is at) and once for a
-// save or a link (`gesture`), each on its own.
+// save (`gesture`), each on its own.
 
 /**
  * The events by which input reaches Grasp's own page (a click or a key
@@ -52,7 +52,7 @@ export interface PageWindow extends EventTarget {
 export interface FrameActs {
   /** Spends the person's latest act for a new entry of the page's history. */
   readonly entry: () => boolean;
-  /** Spends the person's latest act for a save or a link. */
+  /** Spends the person's latest act for a save. */
   readonly gesture: () => boolean;
   /** Stops listening; the port is the bridge's to close. */
   readonly close: () => void;

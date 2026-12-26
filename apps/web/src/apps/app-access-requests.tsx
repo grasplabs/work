@@ -66,15 +66,15 @@ import { changeThenRefresh } from "../change-then-refresh.ts";
 import { connectionName } from "../connections/connection-name.ts";
 import { integrationsOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
-import type { Session } from "../core.ts";
-import { readTeams } from "../directory.ts";
 import { formatDateTime, formatList } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
+import type { AccessNames, AppAccess } from "./app-access.ts";
 import { buildsApp } from "./app-role.ts";
+import { nextBindingName } from "./binding-connect.ts";
 import { brainGrantName } from "./brain-grant-name.ts";
 
 // Asking for a permission for an App's App outside chat, on its
@@ -98,55 +98,21 @@ interface Connectable {
   provider: string;
 }
 
-/** What the dialog reads to ask from. */
-interface Askable {
-  connections: Connectable[];
-}
-
-/** What the section reads: the App's requests, and the names to show them by. */
-interface Read extends Askable {
-  requested: Permission[];
-  /** Teams' names by ID, where a request to read the Brain names teams. */
-  teams: ReadonlyMap<string, string>;
-}
-
-/** Whether any of `requested` is to read the Brain of teams. */
-const namesTeams = (requested: readonly Permission[]): boolean =>
-  requested.some(
-    ({ object }) => object.type === "platform" && object.teams !== undefined
+/** The connections the App may ask for, each by its integration and account. */
+const connectablesOf = (
+  { connections }: AppAccess,
+  { catalog }: AccessNames
+): Connectable[] =>
+  integrationsOf(catalog ?? [], connections).flatMap((integration) =>
+    integration.connections
+      .filter(({ status }) => status !== "disconnected")
+      .map((connection) => ({
+        id: connection.id,
+        label: connectionName(integration.name, connection.accountName),
+        source: connection.source,
+        provider: connection.provider,
+      }))
   );
-
-const nonName = /[^A-Z0-9_]+/gu;
-const nameEnds = /^_+|_+$/gu;
-const leadingDigits = /^[0-9_]+/u;
-
-/** A binding name to start from: "Microsoft 365" as "MICROSOFT_365". */
-const suggestedName = (label: string): string =>
-  label
-    .toUpperCase()
-    .replaceAll(nonName, "_")
-    .replaceAll(nameEnds, "")
-    .replace(leadingDigits, "")
-    .slice(0, 64);
-
-const readAskable = async (session: Session): Promise<Askable> => {
-  const [listed, catalog] = await Promise.all([
-    session.connections.list(),
-    session.connections.catalog(),
-  ]);
-  const connections = integrationsOf(catalog.entries, listed).flatMap(
-    (integration) =>
-      integration.connections
-        .filter(({ status }) => status !== "disconnected")
-        .map((connection) => ({
-          id: connection.id,
-          label: connectionName(integration.name, connection.accountName),
-          source: connection.source,
-          provider: connection.provider,
-        }))
-  );
-  return { connections };
-};
 
 const styles = stylex.create({
   // The tools of a connection scroll inside the dialog, so it keeps its
@@ -162,20 +128,21 @@ const styles = stylex.create({
  */
 const objectName = (
   { object, workflowNames }: Permission,
-  read: Read,
+  connections: readonly Connectable[],
+  teams: AccessNames["teams"],
   words: { connection: string }
 ): string => {
   switch (object.type) {
     case "connection": {
       const { connectionId } = object;
-      const found = read.connections.find(({ id }) => id === connectionId);
+      const found = connections.find(({ id }) => id === connectionId);
       return found === undefined ? words.connection : found.label;
     }
     case "workflow": {
       return workflowNamed(object.workflowId, workflowNames);
     }
     case "platform": {
-      return brainGrantName(object.teams ?? [], read.teams);
+      return brainGrantName(object.teams ?? [], teams);
     }
     case "app": {
       // Never an App's: only agents and workflows call an App's functions.
@@ -271,12 +238,15 @@ const ToolChoice = ({
 /** Asking for a connection's tools, under a name. */
 const AskDialog = ({
   app,
-  askable,
+  connections,
+  permissions,
   onClose,
   onAsked,
 }: {
   app: string;
-  askable: Askable;
+  connections: readonly Connectable[];
+  /** What the App holds or asked for, whose names are taken. */
+  permissions: readonly Permission[];
   onClose: () => void;
   onAsked: () => void;
 }) => {
@@ -286,7 +256,7 @@ const AskDialog = ({
   const [target, setTarget] = useState<string | null>(null);
   const [tools, setTools] = useState<string[]>([]);
   const [binding, setBinding] = useState("");
-  const connection = askable.connections.find(({ id }) => id === target);
+  const connection = connections.find(({ id }) => id === target);
   const named = bindingNameSchema.safeParse(binding).success;
   const asked: AskedObject | undefined =
     connection === undefined
@@ -313,7 +283,7 @@ const AskDialog = ({
     onAsked();
     onClose();
   };
-  const targets = askable.connections.map(({ id, label }) => ({
+  const targets = connections.map(({ id, label }) => ({
     value: id,
     label,
   }));
@@ -321,7 +291,7 @@ const AskDialog = ({
     setTarget(value);
     setTools([]);
     const label = targets.find((each) => each.value === value)?.label ?? "";
-    setBinding(suggestedName(label));
+    setBinding(nextBindingName(label, permissions));
   };
   return (
     <Dialog
@@ -415,40 +385,40 @@ const AskDialog = ({
 const RequestsView = ({
   app,
   version,
-  read,
+  access,
+  names,
   asks,
   decides,
-  onAsked,
 }: {
   app: string;
   version: number | null;
-  read: Read;
+  access: AppAccess;
+  names: AccessNames;
   /** Whether the person may ask: not on an archived App. */
   asks: boolean;
   /** Whether the person may approve requests inline (org admin, not archived). */
   decides: boolean;
-  onAsked: () => void;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
   const [asking, setAsking] = useState(false);
-  const { requested } = read;
+  const { permissions } = access;
+  const requested = permissions.filter(({ status }) => status === "requested");
+  const connections = connectablesOf(access, names);
+  const refresh = async (): Promise<void> => {
+    // `sync` waits for the page's reads, so the controls stay off until then.
+    await router.invalidate({ sync: true });
+  };
   const unnamed = {
     connection: t`A connection`,
   };
   const grant = (permission: Permission): void => {
     void run(async (session) => {
-      await changeThenRefresh(
-        async () => {
-          await grantReviewed(session.permissions, permission, version);
-          toast.success(t`Approved access`);
-        },
-        async () => {
-          onAsked();
-          await router.invalidate({ sync: true });
-        }
-      );
+      await changeThenRefresh(async () => {
+        await grantReviewed(session.permissions, permission, version);
+        toast.success(t`Approved access`);
+      }, refresh);
     });
   };
   return (
@@ -496,7 +466,12 @@ const RequestsView = ({
                   return (
                     <TableRow key={permission.id}>
                       <TableCell rowHeader>
-                        {objectName(permission, read, unnamed)}
+                        {objectName(
+                          permission,
+                          connections,
+                          names.teams,
+                          unnamed
+                        )}
                       </TableCell>
                       <TableCell wrap>
                         {formatList(permission.actions)}
@@ -536,11 +511,14 @@ const RequestsView = ({
           {asking ? (
             <AskDialog
               app={app}
-              askable={read}
-              onAsked={onAsked}
+              connections={connections}
+              onAsked={() => {
+                void refresh();
+              }}
               onClose={() => {
                 setAsking(false);
               }}
+              permissions={permissions}
             />
           ) : null}
         </CardContent>
@@ -551,83 +529,28 @@ const RequestsView = ({
 
 /**
  * An App's requests for access, and asking for more, for its builders (and
- * inline approval for organization admins): read when the Connections tab
- * opens and again after each change.
+ * inline approval for organization admins).
  */
 export const AppAccessRequests = ({
   app,
+  access,
+  names,
   decides = false,
 }: {
   app: ViewedApp;
+  access: AppAccess;
+  names: AccessNames;
   decides?: boolean;
 }) => {
-  const core = useCore();
   const builds = buildsApp(app);
-  const canView = builds || decides;
-  const [read, setRead] = useState<Loaded<Read>>();
-  // Counts the requests made here, so each reads them again.
-  const [asked, setAsked] = useState(0);
-  useEffect(() => {
-    const left = new AbortController();
-    const load = async (): Promise<void> => {
-      if (!canView) {
-        return;
-      }
-      const loaded = await loadFromCore(
-        core,
-        async (session) => {
-          const [requested, askable] = await Promise.all([
-            session.permissions.list(
-              { type: "app", appId: app.id },
-              "requested"
-            ),
-            readAskable(session),
-          ]);
-          // Teams by name only where a request names them.
-          const teams = namesTeams(requested)
-            ? await readTeams(session)
-            : new Map<string, string>();
-          return { requested, teams, ...askable };
-        },
-        left.signal
-      );
-      if (!left.signal.aborted) {
-        setRead(loaded);
-      }
-    };
-    void load();
-    return () => {
-      left.abort();
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `asked` says when to read again
-  }, [app.id, asked, canView, core]);
-  if (!canView) {
-    return null;
-  }
-  if (read === undefined) {
-    return <LoadingLines lines={2} />;
-  }
-  if (read.state !== "ready") {
-    return (
-      <NotLoadedState
-        again={() => {
-          setAsked(asked + 1);
-        }}
-        heading="h3"
-        page={read}
-      />
-    );
-  }
-  return (
+  return builds || decides ? (
     <RequestsView
+      access={access}
       app={app.id}
       asks={builds && !app.archived}
       decides={decides && !app.archived}
-      onAsked={() => {
-        setAsked((count) => count + 1);
-      }}
-      read={read.data}
+      names={names}
       version={app.currentVersion}
     />
-  );
+  ) : null;
 };

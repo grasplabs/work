@@ -34,6 +34,7 @@ import {
 import { permissions } from "./db/core/schema.ts";
 import type { WorkflowStarts } from "./function-host.ts";
 import {
+  attemptsExhausted,
   defaultMaxAttempts,
   UnconfirmedDeliveryError,
 } from "./outbox-delivery.ts";
@@ -202,33 +203,36 @@ const startAsApp = async (
     authority,
     alias,
     { args: request.args, key: request.key },
-    notedOf(agent),
-    and(
-      agent === null
-        ? undefined
-        : agentAllowedSql(appId, authority.onBehalfOf, agent),
-      request.kind === "commit"
-        ? sql`CAST(unixepoch('subsec') * 1000 AS INTEGER) < ${request.endsAt}`
-        : undefined
-    ),
-    requireGoing,
-    agent,
-    // The App's files the person may read as the start is decided: for a
-    // commit's start, at its dispatch, never as it committed (GRA-976).
-    appVersion === undefined
-      ? undefined
-      : appStartFiles(
-          env,
-          authority.onBehalfOf,
-          appId,
-          async () => await loadRelease(env, appId, appVersion),
-          {
-            kind: request.kind,
-            agent: agent?.agentId ?? null,
-          }
-        ),
-    lastDecision,
-    request.kind === "commit" ? "intent" : "start"
+    {
+      agent,
+      noted: notedOf(agent),
+      requires: and(
+        agent === null
+          ? undefined
+          : agentAllowedSql(appId, authority.onBehalfOf, agent),
+        request.kind === "commit"
+          ? sql`CAST(unixepoch('subsec') * 1000 AS INTEGER) < ${request.endsAt}`
+          : undefined
+      ),
+      beforeAdmit: requireGoing,
+      // The App's files the person may read as the start is decided: for a
+      // commit's start, at its dispatch, never as it committed (GRA-976).
+      files:
+        appVersion === undefined
+          ? undefined
+          : appStartFiles(
+              env,
+              authority.onBehalfOf,
+              appId,
+              async () => await loadRelease(env, appId, appVersion),
+              {
+                kind: request.kind,
+                agent: agent?.agentId ?? null,
+              }
+            ),
+      lastDecision,
+      refusalAudit: request.kind === "commit" ? "intent" : "start",
+    }
   );
 };
 
@@ -353,8 +357,6 @@ const permanentRefusal = (error: unknown): string | undefined => {
   }
   return error.code;
 };
-
-const exhausted = "outbox.attempts_exhausted";
 
 // A timed-out write may land and drain just before the retry inserts.
 // The log accepts the same ID again only with identical content. Use
@@ -510,11 +512,11 @@ export const dispatchStartIntent = async (
   const final = entry.attempts + 1 >= limit;
   const reason = repair ? entry.pendingRefusal : permanentRefusal(refusal);
   if (reason !== undefined || final) {
-    const code = reason ?? exhausted;
+    const code = reason ?? attemptsExhausted;
     const disposition = {
       actor: delegateActorOf(authority),
       target,
-      ...(code === exhausted
+      ...(code === attemptsExhausted
         ? { action: "workflow.start_intent.abandoned", detail }
         : {
             action: "workflow.start_intent.refused",

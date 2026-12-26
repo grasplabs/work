@@ -19,6 +19,7 @@
 // ignores one at or below it, so one handed over again, late, never
 // overwrites a newer one.
 import type { InstanceStatus } from "./contracts.ts";
+import { now } from "./history.ts";
 import type { RunRow } from "./journal.ts";
 
 /**
@@ -70,9 +71,6 @@ export const defaultNotifyTimeoutMs = 30_000;
 /** The backoff after the host failed: doubling from 1 s, up to an hour. */
 export const notifyRetryMs = (failures: number): number =>
   Math.min(60 * 60 * 1000, 1000 * 2 ** Math.max(0, failures - 1));
-
-/** Now, in milliseconds, as SQLite tells it inside a trigger. */
-const now = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
 
 export const createNotifications = (sql: SqlStorage): void => {
   sql.exec(`

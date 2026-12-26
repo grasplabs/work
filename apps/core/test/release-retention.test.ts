@@ -706,7 +706,12 @@ describe("revocation", { timeout: 120_000 }, () => {
         )
         .map((event) => event.detail)
     ).toStrictEqual([
-      { version: 1, manifestHash: first.manifestHash, reason: "Leaks data" },
+      {
+        version: 1,
+        manifestHash: first.manifestHash,
+        reason: "Leaks data",
+        versions: 1,
+      },
     ]);
   });
 });

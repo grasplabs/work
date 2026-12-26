@@ -158,6 +158,7 @@ import {
   readAttempt,
   readAttemptEnds,
   readConsumedEvent,
+  readFence,
   readMatchingEvent,
   readNextEvent,
   readRollbackWorklist,
@@ -821,7 +822,6 @@ export class Activation {
   readonly #held = new Map<number, () => void>();
   /** Whether `#handOver` is handing outcomes over. */
   #handingOver = false;
-  /** When this activation's alarm handler started: its wall time's start. */
   /** Whether this activation has claimed an attempt yet. */
   #claimed = false;
   /** Whether this activation rolls the run back rather than runs it. */
@@ -986,7 +986,7 @@ export class Activation {
    * and created again under the same ID counts its generations afresh).
    */
   #holdsGeneration(): boolean {
-    const run = readRun(this.#storage.sql);
+    const run = readFence(this.#storage.sql);
     return (
       run?.generation === this.#generation && run.run_uid === this.#run.run_uid
     );
@@ -999,12 +999,12 @@ export class Activation {
    * run's rows.
    */
   #ownsRun(): boolean {
-    return readRun(this.#storage.sql)?.run_uid === this.#run.run_uid;
+    return readFence(this.#storage.sql)?.run_uid === this.#run.run_uid;
   }
 
   /** Whether a pause was asked for: the run is `waitingForPause`. */
   #pausing(): boolean {
-    return readRun(this.#storage.sql)?.status === "waitingForPause";
+    return readFence(this.#storage.sql)?.status === "waitingForPause";
   }
 
   /**
@@ -1041,10 +1041,10 @@ export class Activation {
   }
 
   /**
-   * Ends this activation as superseded, now: a later generation took the
-   * run (its caller already wrote `supersedeIn`) while its definition waits
-   * on nothing of the engine's, or on a step still out (`restartActivation`,
-   * `terminate`). Whatever it still calls is fenced.
+   * Ends this activation as superseded, now, while its definition waits on
+   * nothing of the engine's, or on a step still out: its caller already
+   * gave the run a later generation (`restartActivation`, `terminate`) or
+   * removed it (`deleteRun`), so whatever it still calls is fenced.
    */
   supersede(): void {
     if (this.#over) {

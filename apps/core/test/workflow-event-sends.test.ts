@@ -19,6 +19,7 @@ import {
   releaseFormatVersion,
   releaseManifestSchema,
 } from "@grasp-os/shared/app-releases";
+import { whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -49,7 +50,7 @@ import { workspace } from "../src/durable-objects.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead, brainVersionRead } from "../src/history-access.ts";
-import type { OutboxConsumer } from "../src/outbox-delivery.ts";
+import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
@@ -80,7 +81,7 @@ import { allEvents } from "./audit-events.ts";
 import { teamOf } from "./brain-writing-app.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { grantSharedMail } from "./mail-connection.ts";
-import { losingDb } from "./racing-db.ts";
+import { losingDb, racingDb } from "./racing-db.ts";
 import { liveStatus, runObject } from "./runs.ts";
 import { unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
@@ -734,15 +735,25 @@ const stagedVersions = async (store: OpenStore) =>
 const drainWith = async (
   store: OpenStore,
   consumer: OutboxConsumer,
-  at = Date.now()
+  {
+    at = Date.now(),
+    ...options
+  }: { at?: number } & Pick<DrainOptions, "maxAttempts" | "timeoutMs"> = {}
 ): Promise<void> => {
   await runInDurableObject(objectOf(store), async (_instance, state) => {
     await new StoreHost(state, env).drainOutbox(
       { "workflow.send_event": consumer },
-      { now: new Date(at) }
+      { now: new Date(at), ...options }
     );
   });
 };
+
+/** Core's database while it can't be reached. */
+const down = new Proxy(env.DB, {
+  get: () => {
+    throw new Error("The database is unavailable");
+  },
+});
 
 /** The dispatch as the store's outbox runs it. */
 const dispatch: OutboxConsumer = async (entry) =>
@@ -797,7 +808,7 @@ describe(
       });
       const staged = await outboxOf(fx.store);
       await drainWith(fx.store, killedDispatch);
-      await drainWith(fx.store, dispatch, Date.now() + hour);
+      await drainWith(fx.store, dispatch, { at: Date.now() + hour });
       const run = await ended(fx, runId);
       const sent = await auditedFor("workflow.event.sent", runId);
 
@@ -866,7 +877,7 @@ describe(
       const narrow = await stagedFromChat(fx, runId);
       await drainWith(fx.store, killedDispatch);
       await narrow();
-      await drainWith(fx.store, dispatch, Date.now() + hour);
+      await drainWith(fx.store, dispatch, { at: Date.now() + hour });
       await expect(outboxOf(fx.store)).resolves.toStrictEqual([
         { kind: "workflow.send_event", settled: true, undeliverable: null },
       ]);
@@ -962,7 +973,7 @@ describe(
         datacontenttype: "application/json",
         data: { jobId: "job-1" },
       });
-      await drainWith(fx.store, dispatch, Date.now() + hour);
+      await drainWith(fx.store, dispatch, { at: Date.now() + hour });
       await expect(outboxOf(fx.store)).resolves.toStrictEqual([
         { kind: "workflow.send_event", settled: true, undeliverable: null },
       ]);
@@ -1204,6 +1215,179 @@ describe(
       await ended(fx, runId);
     });
 
+    it("never says it gave up an event its run took, though the record of that fails on its last attempt", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
+      const db = racingDb(() => {
+        throw new Error("The database is unavailable");
+      });
+      await drainWith(
+        fx.store,
+        async (entry) =>
+          await dispatchSendEventIntent({ ...env, DB: db }, entry),
+        { maxAttempts: 1 }
+      );
+      const queued = await outboxOf(fx.store);
+      await drainWith(fx.store, dispatch, { at: Date.now() + hour });
+      const run = await ended(fx, runId);
+      const sent = await auditedFor("workflow.event.sent", runId);
+
+      expect({
+        queued: queued.map(({ settled }) => settled),
+        run: run.status,
+        sent: sent.map(({ detail }) => detail?.redelivered),
+        abandoned: await auditedFor("workflow.send_event.abandoned", runId),
+      }).toStrictEqual({
+        queued: [false],
+        run: "completed",
+        sent: [true],
+        abandoned: [],
+      });
+    });
+
+    it.each<{
+      how: string;
+      last: OutboxConsumer;
+      undeliverable: string | null;
+    }>([
+      {
+        how: "failed with the database down",
+        last: async (entry) =>
+          await dispatchSendEventIntent({ ...env, DB: down }, entry),
+        undeliverable: "outbox.attempts_exhausted",
+      },
+      {
+        how: "ran out of time",
+        last: async (entry) => {
+          entry.reconcileOnTimeout?.();
+          return await whenAborted(entry.signal);
+        },
+        undeliverable: null,
+      },
+    ])(
+      "gives up an event whose last attempt $how, recorded once and never sent after",
+      async ({ last, undeliverable }) => {
+        const fx = await fixture();
+        const runId = await startedRun(fx, fx.ada);
+        await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
+        await drainWith(fx.store, last, { maxAttempts: 1, timeoutMs: 1000 });
+        const queued = await outboxOf(fx.store);
+        // One that can't record it leaves that to the next.
+        await drainWith(
+          fx.store,
+          async (entry) =>
+            await dispatchSendEventIntent({ ...env, DB: down }, entry),
+          { at: Date.now() + hour, maxAttempts: 1 }
+        );
+        await drainWith(fx.store, dispatch, {
+          at: Date.now() + 3 * hour,
+          maxAttempts: 1,
+        });
+        const abandoned = await auditedFor(
+          "workflow.send_event.abandoned",
+          runId
+        );
+
+        expect({
+          queued,
+          settled: await outboxOf(fx.store),
+          abandoned: abandoned.length,
+          sent: await auditedFor("workflow.event.sent", runId),
+          run: await liveStatus(runId),
+        }).toStrictEqual({
+          queued: [
+            { kind: "workflow.send_event", settled: false, undeliverable },
+          ],
+          settled: [
+            {
+              kind: "workflow.send_event",
+              settled: true,
+              undeliverable: "outbox.attempts_exhausted",
+            },
+          ],
+          abandoned: 1,
+          sent: [],
+          run: "waiting",
+        });
+        await terminateResourceRun(env, fx.ada, fx.workflowId, runId);
+        await ended(fx, runId);
+      }
+    );
+
+    it("records an event as sent when its last attempt ran out of time after its run took it", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
+      await drainWith(
+        fx.store,
+        async (entry) => {
+          await dispatchSendEventIntent(env, entry);
+          return await whenAborted(entry.signal);
+        },
+        { maxAttempts: 1, timeoutMs: 5000 }
+      );
+      await drainWith(fx.store, dispatch, {
+        at: Date.now() + hour,
+        maxAttempts: 1,
+      });
+      await ended(fx, runId);
+      const sent = await auditedFor("workflow.event.sent", runId);
+
+      expect({
+        settled: await outboxOf(fx.store),
+        sent: sent.map(({ detail }) => detail?.redelivered),
+        abandoned: await auditedFor("workflow.send_event.abandoned", runId),
+      }).toStrictEqual({
+        settled: [
+          { kind: "workflow.send_event", settled: true, undeliverable: null },
+        ],
+        sent: [false, true],
+        abandoned: [],
+      });
+    });
+
+    it("records an event it can't read once, though handed over again after the answer to that record was lost", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
+      const { db, lost } = losingDb(/insert into "audit_outbox"/iu);
+      let id = "";
+      const unreadable =
+        (on: Env): OutboxConsumer =>
+        async (entry) => {
+          ({ id } = entry);
+          return await dispatchSendEventIntent(on, {
+            ...entry,
+            intent: { ...entry.intent, data: {} },
+          });
+        };
+      await drainWith(fx.store, unreadable({ ...env, DB: db }));
+      await drainWith(fx.store, unreadable(env), { at: Date.now() + hour });
+      const events = await allEvents();
+
+      expect({
+        lost: lost(),
+        settled: await outboxOf(fx.store),
+        recorded: events.filter(
+          ({ action, target }) =>
+            action === "workflow.send_event.unreadable" && target?.id === id
+        ).length,
+      }).toStrictEqual({
+        lost: 1,
+        settled: [
+          {
+            kind: "workflow.send_event",
+            settled: true,
+            undeliverable: "outbox.unreadable",
+          },
+        ],
+        recorded: 1,
+      });
+      await terminateResourceRun(env, fx.ada, fx.workflowId, runId);
+      await ended(fx, runId);
+    });
+
     it("keeps a refusal after losing the audit reply even when access returns", async () => {
       const fx = await fixture();
       const shared = await grantSharedMail(fx.app);
@@ -1221,7 +1405,7 @@ describe(
         fx.store,
         async (entry) =>
           await dispatchSendEventIntent({ ...env, DB: db }, entry),
-        now
+        { at: now }
       );
       const refused = {
         kind: "workflow.send_event",
@@ -1247,7 +1431,7 @@ describe(
         nobody,
         everyone
       );
-      await drainWith(fx.store, dispatch, now + hour);
+      await drainWith(fx.store, dispatch, { at: now + hour });
       await expect(outboxOf(fx.store)).resolves.toStrictEqual([
         { ...refused, settled: true },
       ]);

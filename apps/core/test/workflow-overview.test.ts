@@ -357,11 +357,28 @@ describe("the Workflows page", buildTime, () => {
   });
 
   it("goes on from a page to the runs after it, each once, across waiting, failed and the rest, and refuses a place that isn't one", async () => {
-    const owner = await personApi("builder");
-    const workflow = await owner.api.workflowResources.create(
-      `intake-${unique()}`
-    );
+    const [owner, colleague] = await Promise.all([
+      personApi("builder"),
+      personApi("builder"),
+    ]);
+    // One they build and one they use, whose runs each page merges.
+    const [built, used] = await Promise.all([
+      owner.api.workflowResources.create(`intake-${unique()}`),
+      colleague.api.workflowResources.create(`intake-${unique()}`),
+    ]);
+    await colleague.api.workflowResources.members.add(used.id, {
+      type: "person",
+      id: owner.userId,
+      role: "user",
+    });
     const now = Date.now();
+    // A colleague's run of the one they use, which no page of theirs has.
+    await seedResourceRun({
+      workflow: used.id,
+      principal: colleague.userId,
+      status: "completed",
+      createdAt: now,
+    });
     const seeded = async (
       count: number,
       status: "running" | "failed" | "completed"
@@ -371,7 +388,7 @@ describe("the Workflows page", buildTime, () => {
           { length: count },
           async (_, at) =>
             await seedResourceRun({
-              workflow: workflow.id,
+              workflow: at % 2 === 0 ? built.id : used.id,
               principal: owner.userId,
               status,
               // Pairs share a moment, so the ID breaks a tie on every page.
@@ -540,6 +557,13 @@ describe("the Workflows page", buildTime, () => {
       )
     );
     await seedDecision(runs[0] ?? "", "review", now + day);
+    // Someone who may see few of everyone's runs.
+    const user = await personApi("user");
+    await owner.api.workflowResources.members.add(workflow.id, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
     // A fresh D1 has no statistics: SQLite goes by the queries alone.
     const stats = await env.DB.prepare(
       "SELECT name FROM sqlite_master WHERE name LIKE 'sqlite_stat%'"
@@ -552,6 +576,12 @@ describe("the Workflows page", buildTime, () => {
       all: async () => await api.workflows.runs(),
       waiting: async () => await api.workflows.runs({ status: "waiting" }),
       one: async () => await api.workflows.runs({ workflow: workflow.id }),
+      own: async () => await user.api.workflows.runs(),
+      ownDone: async () => await user.api.workflows.runs({ status: "done" }),
+      ownRunning: async () =>
+        await user.api.workflows.runs({ status: "running" }),
+      ownFailed: async () =>
+        await user.api.workflows.runs({ status: "failed" }),
     };
     const plans = [];
     for (const [call, run] of Object.entries(calls)) {
@@ -579,13 +609,41 @@ describe("the Workflows page", buildTime, () => {
       fullScans: plans.filter(({ plan }) =>
         plan.some((step) => fullScan.test(step))
       ),
-      // One workflow's runs are looked up by it, never found in a walk of
-      // everyone's.
-      walksForOne: plans.filter(
+      // One workflow's runs, and those of someone who isn't an admin, are
+      // looked up by their workflow, never found in a walk of everyone's.
+      walksForFew: plans.filter(
         ({ call, plan }) =>
-          call === "one" &&
-          plan.some((step) => step.startsWith("SCAN workflow_resource_runs"))
+          (call === "one" || call.startsWith("own")) &&
+          plan.some(
+            (step) =>
+              step.includes(" workflow_resource_runs ") &&
+              !/\((?:id|workflow_resource_id)=\?/u.test(step)
+          )
       ),
+      // Of a workflow someone only uses (the union's second half), nothing
+      // of a colleague's is read.
+      colleaguesRead: plans.filter(
+        ({ call, plan }) =>
+          call.startsWith("own") &&
+          plan
+            .slice(plan.indexOf("UNION ALL"))
+            .some((step) =>
+              /workflow_resource_id=\?(?! AND principal_id)/u.test(step)
+            )
+      ),
+      // Whether a run waits, and by which decision last, is read from its
+      // own decisions, never from everyone's open ones for each run. Only a
+      // list of the decisions themselves starts from the open ones.
+      everyonesDecisions: plans.filter(({ query, plan }) => {
+        const ofEachRun = query.includes('from "workflow_decisions"')
+          ? " later "
+          : / (?:workflow_decisions|later) /u;
+        return plan.some(
+          (step) =>
+            step.search(ofEachRun) !== -1 &&
+            !step.includes("(resource_run_id=?")
+        );
+      }),
       countWalks: plans.filter(
         ({ query, plan }) =>
           grouped.test(query) &&
@@ -595,7 +653,9 @@ describe("the Workflows page", buildTime, () => {
       stats: [],
       calls: Object.keys(calls),
       fullScans: [],
-      walksForOne: [],
+      walksForFew: [],
+      colleaguesRead: [],
+      everyonesDecisions: [],
       countWalks: [],
     });
   });

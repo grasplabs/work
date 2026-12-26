@@ -1,17 +1,12 @@
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import {
-  dayFrom,
-  monthSpan,
-  unansweredIn,
-} from "@grasp-os/shared/stephen-requests";
+import { dayFrom, unansweredIn } from "@grasp-os/shared/stephen-requests";
 import type {
-  MonthBilled,
   StephenRequest,
   StephenRequestsApi,
   StephenWeek,
 } from "@grasp-os/shared/stephen-requests";
-import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { and, gte, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { companyDay } from "./channels/stephen-requests.ts";
@@ -22,10 +17,8 @@ import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 
 // Stephen's requests as owners and admins read them (GRA-1267, GRA-1275):
-// Stephen's week in Settings › Chat apps, and this month's billed
-// requests for Settings › Billing.
-// Built from the request records (channels/stephen-requests.ts) with
-// @grasp-os/shared/stephen-requests.
+// Stephen's week in Settings › Chat apps. Built from the request records
+// (channels/stephen-requests.ts) with @grasp-os/shared/stephen-requests.
 //
 // Threat model: re-identifying a person through small groups.
 //
@@ -79,27 +72,6 @@ const questionsNamed = async (
   return rows;
 };
 
-/**
- * The requests billed this month, counted in the database: one number
- * for Settings › Billing, without the report.
- */
-const billedOf = async (env: Env): Promise<MonthBilled> => {
-  const month = monthSpan(await companyDay(env));
-  const counted = await drizzle(env.DB)
-    .select({ billed: sql<number>`count(*)` })
-    .from(stephenRequests)
-    .where(
-      and(
-        gte(stephenRequests.day, month.from),
-        lte(stephenRequests.day, month.to),
-        // Billed: what he finished.
-        eq(stephenRequests.outcome, "done")
-      )
-    )
-    .get();
-  return { billed: counted?.billed ?? 0 };
-};
-
 /** Stephen's week, for the card in Settings › Chat apps. */
 const weekOf = async (env: Env): Promise<StephenWeek> => {
   const today = await companyDay(env);
@@ -140,13 +112,6 @@ export class StephenRequestsRpc
     super();
     this.#env = env;
     this.#check = check;
-  }
-
-  async billed(): Promise<MonthBilled> {
-    return await withPerson(this.#check, async (by) => {
-      requireReader(by);
-      return await billedOf(this.#env);
-    });
   }
 
   async week(): Promise<StephenWeek> {

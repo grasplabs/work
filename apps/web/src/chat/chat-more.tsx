@@ -19,11 +19,11 @@ import { useRouteContext, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { copyText, copyTextLater } from "../copy.ts";
+import { copyTextLater } from "../copy.ts";
 import { exportAs, fileNameOf } from "../export/export-file.tsx";
 import type { ExportFormat } from "../export/export-file.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { chatMarkdown } from "./chat-markdown.ts";
+import type { chatMarkdown } from "./chat-markdown.ts";
 import { readWhole, useFollowedChat } from "./chat-watch.ts";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import { usePins } from "./pins.ts";
@@ -100,6 +100,14 @@ export const usePinItem = (soul: Soul | undefined): DropdownMenuMoreItem[] => {
   ];
 };
 
+/** `chatMarkdown`, loaded when it is asked for: this menu is on every page, and it brings the Markdown parser. */
+const asMarkdown = async (
+  chat: Parameters<typeof chatMarkdown>[0]
+): Promise<string> => {
+  const { chatMarkdown: write } = await import("./chat-markdown.ts");
+  return write(chat);
+};
+
 /**
  * The chat's menu, as items: copy it as Markdown, download it as Markdown or
  * PDF, rename it (where `onRename` opens the rename) and delete it, after a
@@ -140,8 +148,12 @@ export const useChatMenu = ({
   const ready = view.loaded;
   // The chat as Markdown: whole, its earlier pages read first, where the
   // tab hasn't them (`readWhole`), never drawn for it.
-  const markdownOf = (whole: typeof view): string =>
-    chatMarkdown({
+  const markdown = async (): Promise<string> => {
+    const whole = view.older ? await readWhole(chat.id) : view;
+    if (whole === undefined) {
+      throw new Error("The chat's earlier messages didn't load");
+    }
+    return await asMarkdown({
       title: chat.title,
       messages: whole.messages,
       partial: whole.partial,
@@ -149,12 +161,6 @@ export const useChatMenu = ({
       names: sourceNames,
       i18n,
     });
-  const markdown = async (): Promise<string> => {
-    const whole = view.older ? await readWhole(chat.id) : view;
-    if (whole === undefined) {
-      throw new Error("The chat's earlier messages didn't load");
-    }
-    return markdownOf(whole);
   };
   const download = async (format: ExportFormat): Promise<void> => {
     try {
@@ -184,10 +190,7 @@ export const useChatMenu = ({
       // The menu closes as it is chosen: a short notice says it is copied.
       onSelect: () => {
         void (async () => {
-          const copied = view.older
-            ? await copyTextLater(markdown())
-            : await copyText(markdownOf(view));
-          if (copied) {
+          if (await copyTextLater(markdown())) {
             toast.success(t`Copied`);
           } else {
             toast.error(t`Copying didn't work`);

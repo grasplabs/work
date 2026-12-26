@@ -44,11 +44,9 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { WorkflowClock, workflowClocks } from "../src/workflow-clock.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { countedWork } from "../src/workflows/clock-batch.ts";
 import {
@@ -1025,10 +1023,10 @@ describe("waits on a connection's events", () => {
       const asked: string[] = [];
       const connect = new Proxy(env.CONNECT, {
         get: (target, key): unknown => {
-          if (key === "connectionOwners") {
+          if (key === "connectionAccess") {
             return async (ids: readonly string[]) => {
               asked.push(...ids);
-              return await target.connectionOwners(ids);
+              return await target.connectionAccess(ids);
             };
           }
           const value: unknown = Reflect.get(target, key);

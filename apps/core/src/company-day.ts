@@ -35,6 +35,50 @@ export const companyDayZone = async (db: D1Database): Promise<string> => {
 };
 
 /**
+ * When the company's day that `now` falls on began: the last midnight in
+ * its time zone at or before `now`, in milliseconds since the epoch, and
+ * the zone it was read in. Read in UTC should the stored zone no longer
+ * be one the runtime knows.
+ */
+export const startOfCompanyDay = async (
+  env: Pick<Env, "DB">,
+  now: number = Date.now()
+): Promise<{ start: number; timeZone: string }> => {
+  const timeZone = await companyDayZone(env.DB);
+  // A day is at most 25 hours long, across a change of the clocks.
+  const earliest = new Date(now - 26 * 60 * 60 * 1000);
+  let start = nextScheduledRun({ ...midnight, timeZone }, earliest);
+  if (start === undefined) {
+    throw new Error("Midnight always comes");
+  }
+  for (
+    let next = nextScheduledRun({ ...midnight, timeZone }, start);
+    next !== undefined && next.getTime() <= now;
+    next = nextScheduledRun({ ...midnight, timeZone }, next)
+  ) {
+    start = next;
+  }
+  return { start: start.getTime(), timeZone };
+};
+
+/**
+ * When the company's day that `now` falls on ends: the next midnight in
+ * its time zone, in milliseconds since the epoch. Read in UTC should the
+ * stored zone no longer be one the runtime knows.
+ */
+export const endOfCompanyDay = async (
+  env: Pick<Env, "DB">,
+  now: number = Date.now()
+): Promise<number> => {
+  const timeZone = await companyDayZone(env.DB);
+  const next = nextScheduledRun({ ...midnight, timeZone }, new Date(now));
+  if (next === undefined) {
+    throw new Error("Midnight always comes");
+  }
+  return next.getTime();
+};
+
+/**
  * When each of the company's days begins after `from` and before `until`:
  * the midnights in its time zone between them, the earliest first, and
  * the zone they were read in. Read in UTC should the stored zone no longer

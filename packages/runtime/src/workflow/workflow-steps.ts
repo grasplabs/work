@@ -5,7 +5,7 @@ import type {
   BrainInput,
   BrainMembersOf,
   BrainOutput,
-} from "../common/brain-recall.ts";
+} from "../common/brain-types.ts";
 
 // What a workflow's `ctx` calls take and answer: their options and
 // results, as generated code and its types see them.

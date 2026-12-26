@@ -48,7 +48,6 @@ export interface AppIntegrationWords {
   mayDo: string;
   usedBy: string;
   workflow: string;
-  agent: string;
   /** A tool's choice it can't take now: a Read kept of a tool that now changes something. */
   staleNote: string;
   /** The same of a Read kept of a tool that costs money now. */
@@ -209,7 +208,6 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     mayDo: t`What Grasp may do`,
     usedBy: t`Used by`,
     workflow: t`Workflow`,
-    agent: t`Agent`,
     staleNote: t`This tool now makes changes. Turn it on to allow changes after confirmation.`,
     stalePaidNote: t`Each use of this tool now costs money. Turn it on to be asked each time.`,
     staleReadNote: t`This tool no longer needs to ask first. Turn it on to let it run on its own.`,

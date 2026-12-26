@@ -50,22 +50,25 @@ export const whoOf = ({
 const firstName = (name: string): string =>
   name.includes("@") ? name : (name.trim().split(/\s+/u)[0] ?? name);
 
-/** The names a row of several mails has room for. */
-const namesShown = 3;
+/** How many of a list a line has room for. */
+const itemsShown = 3;
 
-/** Who several mails are from, by their first names: "Sophie, Daan and Willem", or "Sophie, Daan, Willem and 7 more". */
-export const firstNames = (names: readonly string[]): string => {
-  const all = [...new Set(names.map(firstName))];
-  const more = all.length - namesShown;
+/** A list in one line: "€1,150, 10% and 5 working", or "€1,150, 10%, 5 working and 4 more". */
+export const firstFew = (items: readonly string[]): string => {
+  const more = items.length - itemsShown;
   return formatList(
     more > 0
       ? [
-          ...all.slice(0, namesShown),
+          ...items.slice(0, itemsShown),
           plural(more, { one: "# more", other: "# more" }),
         ]
-      : all
+      : items
   );
 };
+
+/** Who several mails are from, by their first names: "Sophie, Daan and Willem", or "Sophie, Daan, Willem and 7 more". */
+export const firstNames = (names: readonly string[]): string =>
+  firstFew([...new Set(names.map(firstName))]);
 
 /**
  * Who a reply goes to: "sophie@laurent.example and 2 more", by the first

@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { stepsOpenText } from "../src/agent-task.ts";
 import { piTablePrefix } from "../src/chat-entries.ts";
-import { openViewer } from "../src/chat-harness.ts";
+import { openViewer } from "../src/chat-shown.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
@@ -615,7 +615,7 @@ describe("many files judged by the same questions", slow, () => {
     });
   });
 
-  it("is never overdue while it goes on to a next file, however long all of them take", async () => {
+  it("says how far it is, and is never overdue while it goes on to a next file, however long all of them take", async () => {
     const ann = await member(idp);
     const held = people.map((_name, at) => pausedReply(answerOf(at), 5));
     let files: string[] = [];
@@ -650,6 +650,10 @@ describe("many files judged by the same questions", slow, () => {
         release();
         // oxlint-disable-next-line no-await-in-loop -- see above
         await held[at + 4]?.reached;
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await vi.waitFor(() => {
+          expect(tab.received()).toContain(`"read":${at + 1},"of":8}`);
+        });
         // oxlint-disable-next-line no-await-in-loop -- the heartbeat checks
         await wakeChat(ann, chatId);
       }
@@ -663,6 +667,8 @@ describe("many files judged by the same questions", slow, () => {
         { timeout: 20_000, interval: 50 }
       );
       expect(provider.requests.filter(isReader)).toHaveLength(people.length);
+      await settled(tab);
+      expect(tab.received(tab.taken() - 1)).not.toContain('"reading"');
     } finally {
       for (const { release } of held) {
         release();

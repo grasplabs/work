@@ -7,6 +7,7 @@ import type {
   Permission,
   PermissionRequest,
 } from "@grasp-os/shared/permissions";
+import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -36,6 +37,7 @@ import {
   writtenFiles,
 } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
+import { aroundTrigger } from "./around-trigger.ts";
 import type { Idp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -199,22 +201,6 @@ export const pastAccessRecheck = async <T>(
 /** Someone signed in, with their API (`signedInApi`). */
 type Builder = Pick<Awaited<ReturnType<typeof signedInApi>>, "api">;
 
-/**
- * Classifies the App's data as ordinary, as an admin does
- * (`DataPolicyApi.classify`): code core didn't serve, a call with no
- * build's mark, then gets it too. For tests that call an App's functions
- * without a frame core served, which aren't about that
- * (page-delivery.test.ts is).
- */
-export const ordinaryData = async (app: string): Promise<void> => {
-  await env.DB.prepare(
-    `INSERT INTO screen_policies (app_id, output, generation) VALUES (?, 'ordinary', 1)
-     ON CONFLICT (app_id) DO UPDATE SET output = 'ordinary', generation = generation + 1`
-  )
-    .bind(app)
-    .run();
-};
-
 /** The App versions among `versions`, as `versions.list` answers every kind's. */
 export const appVersionsOf = (versions: readonly Version[]): AppVersion[] =>
   versions.flatMap((version) => ("app" in version ? [version] : []));
@@ -277,28 +263,18 @@ export const standInLive = async (app: string): Promise<void> => {
   // Past the trigger that wants a release its publish tested
   // (`apps_current_published`), which a stand-in has none of, made again
   // as it was.
-  const trigger = await env.DB.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'apps_current_published'"
-  ).first<{ sql: string }>();
-  if (trigger === null) {
-    throw new Error("No trigger apps_current_published");
-  }
-  await env.DB.batch([
-    env.DB.prepare("DROP TRIGGER apps_current_published"),
-    env.DB.prepare("UPDATE apps SET current_version = 1 WHERE id = ?").bind(
-      app
-    ),
-    env.DB.prepare(trigger.sql),
-  ]);
+  await aroundTrigger(
+    "apps_current_published",
+    env.DB.prepare("UPDATE apps SET current_version = 1 WHERE id = ?").bind(app)
+  );
 };
 
 /**
  * A fixture that seeds a live version directly, never a publish: commits
  * `files` as the App's next version (`commitApp`: no draft, no check)
- * and makes it live as a publish does (`makeLive`), with its data classified as
- * ordinary (`ordinaryData`), so a call without a build's mark reaches it
- * too. For tests about anything but publishing, versions, bindings or
- * approvals, which publish from the draft (`publishApp`).
+ * and makes it live as a publish does (`makeLive`). For tests about
+ * anything but publishing, versions, bindings or approvals, which publish
+ * from the draft (`publishApp`).
  */
 export const release = async (
   builder: Builder,
@@ -310,7 +286,6 @@ export const release = async (
   // The build of its preview (drafts.ts `preparePreview`), waited for:
   // nothing of it runs on past the test.
   await appPreview(env, appIdSchema.parse(app)).prepare();
-  await ordinaryData(app);
   return version;
 };
 
@@ -451,6 +426,13 @@ export const racingDb = (
     dump: async () => await real.dump(),
     withSession: (constraint) => real.withSession(constraint),
   };
+};
+
+/** Gives member `userId` the role `role` in the organization, at once. */
+export const setRole = async (userId: string, role: Role): Promise<void> => {
+  await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
+    .bind(role, userId)
+    .run();
 };
 
 /**

@@ -748,8 +748,8 @@ const shownSchema = z.object({
 /**
  * Marks read the person's notifications `ids` whose latest failure is no
  * later than `upTo`, but none kept from them (`withinRole`), and drops those they read over {@link keptReadMs}
- * ago, but for a question still open that they were asked: that row is
- * how `brain.openGaps` knows it was asked of them.
+ * ago, but for a question still open that they were asked, which stays
+ * in their inbox until it closes.
  */
 export const markNotificationsRead = async (
   env: Env,

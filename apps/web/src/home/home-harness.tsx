@@ -292,6 +292,10 @@ export const openHome = async ({
     starts,
     saves,
     muted,
+    /** The rules on their Don't show me list now. */
+    get muteRules() {
+      return kept.preferences.muteRules;
+    },
     prepares,
     replies,
     uploads,
@@ -300,6 +304,10 @@ export const openHome = async ({
     opened,
     get refreshes() {
       return refreshes;
+    },
+    /** How often what waits was read. */
+    get waiting() {
+      return reads;
     },
     answers,
     sent,
@@ -662,13 +670,20 @@ export const openHome = async ({
           };
         }
         await keep(input.itemId, { status: "dismissed", updatedAt: at });
-        return {
-          rule,
-          preferences: kept.preferences,
-          version: kept.version,
-          added: !exists,
-          updatedAt: at,
-        };
+        return { rule, added: !exists, updatedAt: at };
+      },
+      removeMuteRule: async ({ rule }: { rule: string }) => {
+        await Promise.resolve();
+        const muteRules = kept.preferences.muteRules.filter(
+          (each) => each !== rule
+        );
+        // As core: a rule already gone changes nothing.
+        if (muteRules.length < kept.preferences.muteRules.length) {
+          kept = {
+            preferences: { ...kept.preferences, muteRules },
+            version: kept.version + 1,
+          };
+        }
       },
     },
     apps: { list: async () => await Promise.resolve([]) },
@@ -943,3 +958,11 @@ export const counts = () => {
 /** What Home said was done, for a screen reader. */
 export const said = (): string =>
   document.querySelector("output[aria-live]")?.textContent ?? "";
+
+/** Whether `button` can't be pressed now. */
+export const off = (
+  button: HTMLButtonElement | undefined
+): boolean | undefined =>
+  button === undefined
+    ? undefined
+    : button.disabled || button.getAttribute("aria-disabled") === "true";

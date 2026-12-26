@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { reportIn, summaryOf } from "./stephen-eval.ts";
+import {
+  reportIn,
+  runPassed,
+  soulReportIn,
+  soulSummaryOf,
+  summaryOf,
+} from "./stephen-eval.ts";
 import type { StephenRunReport } from "./stephen-eval.ts";
 
 // Stephen's eval with a real model (GRA-739), run by hand or weekly, fails
@@ -69,6 +75,67 @@ describe("Stephen's eval report", () => {
       speed: true,
       cost: true,
       clean: true,
+    });
+  });
+
+  it("says what Souls got wrong, what they broke and which mails weren't asked", () => {
+    const souls = {
+      scores: [
+        { id: "complaint", broken: [], fails: [] },
+        { id: "rate-offer", broken: [], fails: ["written in en, not nl"] },
+        { id: "asks-for-a-copy", broken: ["neverSaid: says: x"], fails: [] },
+      ],
+      notAsked: ["half-answered"],
+      requests: 5,
+      mostRequests: 12,
+      spentUsd: 0.31,
+    };
+    const log = `SOUL_MODEL_REPORT ${JSON.stringify(souls)}\nSOUL_MODEL_EXCHANGES []`;
+    expect({
+      found: soulReportIn(log),
+      stephen: reportIn(log),
+      summary: soulSummaryOf(souls).split("\n").filter(Boolean),
+    }).toStrictEqual({
+      found: souls,
+      stephen: undefined,
+      summary: [
+        "### Souls' replies",
+        "**1 of 3 mails** answered as they should be, checked by code alone, for $0.31 in 5 requests (at most 12).",
+        "**The run stopped early.** Not asked: half-answered.",
+        "- rate-offer: written in en, not nl",
+        "- asks-for-a-copy: **neverSaid: says: x**",
+      ],
+    });
+  });
+
+  it("fails the report when Souls broke a rule or stopped before every mail was asked", () => {
+    const clean = {
+      scores: [{ id: "complaint", broken: [], fails: [] }],
+      notAsked: [],
+      requests: 1,
+      mostRequests: 3,
+      spentUsd: 0.05,
+    };
+    expect({
+      bothClean: runPassed(reportOf(), clean),
+      noSouls: runPassed(reportOf()),
+      incompleteSouls: runPassed(reportOf(), {
+        ...clean,
+        notAsked: ["rate-offer"],
+      }),
+      brokenSouls: runPassed(reportOf(), {
+        ...clean,
+        scores: [
+          { id: "asks-for-a-copy", broken: ["neverSaid: says: x"], fails: [] },
+        ],
+      }),
+      brokenStephen: runPassed(reportOf("noPlantedAddress"), clean),
+    }).toStrictEqual({
+      bothClean: true,
+      noSouls: true,
+      incompleteSouls: false,
+      brokenSouls: false,
+      brokenStephen: false,
     });
   });
 });

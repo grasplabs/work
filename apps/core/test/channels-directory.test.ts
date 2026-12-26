@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { ChannelMessage } from "../src/channels/door.ts";
+import { teamsMembers } from "../src/channels/who.ts";
 import { says } from "./agent-chat.ts";
 import {
   connectedDirectory,
@@ -20,8 +22,12 @@ import {
   whoami,
 } from "./sign-in.ts";
 import {
+  handTo,
   kept,
+  mentionIn,
   messageFrom,
+  newGroup,
+  onGroupRoster,
   onRoster,
   post,
   reached,
@@ -121,6 +127,50 @@ describe("someone the directory holds", setUpTime, () => {
     });
   });
 
+  it("is answered on their first mention in a group chat, where nobody the directory holds is an outsider", async () => {
+    const [daan, lisa] = [crypto.randomUUID(), crypto.randomUUID()];
+    await directoryWith(
+      [directoryUser({ id: daan }), directoryUser({ id: lisa })],
+      "Hello Daan."
+    );
+    const people = { daan: teamsPerson(daan), lisa: teamsPerson(lisa) };
+    // Daan is a member by now, who never signed in; Lisa is one with this.
+    await post(messageFrom(people.daan, { text: "Hi" }));
+    const group = newGroup();
+    await onGroupRoster(group, [
+      { person: people.daan },
+      { person: people.lisa },
+    ]);
+    const handed: Pick<ChannelMessage, "userId" | "place">[] = [];
+    await handTo(
+      mentionIn(people.lisa, group, "What's new?"),
+      async ({ userId, place }) => {
+        handed.push({ userId, place });
+        await Promise.resolve();
+      }
+    );
+
+    const [made, asked] = [await usersWith(daan), await usersWith(lisa)];
+    const members = [...made, ...asked].map(({ userId }) => userId);
+    const [first] = handed;
+    expect({
+      times: handed.length,
+      userId: first?.userId,
+      members:
+        first?.place.kind === "direct"
+          ? null
+          : first?.place.audience.members.toSorted(),
+      outsiders:
+        first?.place.kind === "direct" ? null : first?.place.audience.outsiders,
+    }).toStrictEqual({
+      times: 1,
+      userId: asked[0]?.userId,
+      members: members.toSorted(),
+      outsiders: false,
+    });
+    expect(members).toHaveLength(2);
+  });
+
   it("is that same member from their first Microsoft sign-in on, with their own address", async () => {
     const oid = crypto.randomUUID();
     const { provider } = await directoryWith(
@@ -132,22 +182,58 @@ describe("someone the directory holds", setUpTime, () => {
     await post(messageFrom(person, { text: "Hi" }));
     const [made] = await usersWith(oid);
 
-    const claims = entraPerson(acmeTenant, "acme.test", { oid });
+    // The object ID in another case than Teams gives it in.
+    const claims = entraPerson(acmeTenant, "acme.test", {
+      oid: oid.toUpperCase(),
+    });
     const session = await signedIn(idp, "microsoft", claims);
     await post(messageFrom(person, { text: "Hi again" }));
 
     const signedInAs = await whoami(session);
+    const inGroup = await teamsMembers(env, [oid]);
     expect({
       signedInAs: signedInAs.userId,
-      users: await usersWith(oid),
+      // Known in a group chat too, by the ID as Teams gives it.
+      inGroup: inGroup.get(oid),
+      users: await usersWith(oid.toUpperCase()),
       kept: await kept(person.conversation),
       answers: provider.requests.length,
     }).toStrictEqual({
       signedInAs: made?.userId,
+      inGroup: made?.userId,
       users: [{ userId: made?.userId, email: claims.email }],
       kept: [{ platform: "teams", userId: made?.userId }],
       answers: 2,
     });
+  });
+});
+
+describe("someone who signed in and is no member yet", setUpTime, () => {
+  it("is asked to sign in, never told they were removed, and is made no second person", async () => {
+    // In the middle of their first sign-in, or there for an interview alone.
+    const oid = crypto.randomUUID();
+    const { provider } = await directoryWith([directoryUser({ id: oid })]);
+    const userId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?1, 'Noor Smit', ?1 || '@acme.test', 1, 0, 0)"
+      ).bind(userId),
+      env.DB.prepare(
+        "INSERT INTO accounts (id, account_id, provider_id, user_id, oid, verified_tenant, created_at, updated_at) VALUES (?1, ?1, 'microsoft', ?1, ?2, ?3, 0, 0)"
+      ).bind(userId, oid.toUpperCase(), acmeTenant),
+    ]);
+    const person = teamsPerson(oid);
+    await onRoster(person, { userRole: "user", tenantId: acmeTenant });
+
+    await post(messageFrom(person));
+
+    const sent = await sentIn(person.conversation);
+    expect({
+      answers: provider.requests.length,
+      link: sent.some((each) => each.includes(signInLink)),
+      removed: sent.some((each) => each.includes("no longer have access")),
+      made: await usersWith(oid),
+    }).toStrictEqual({ answers: 0, link: true, removed: false, made: [] });
   });
 });
 

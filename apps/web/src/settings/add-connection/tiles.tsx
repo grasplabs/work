@@ -231,7 +231,7 @@ const Tile = ({
           )
         }
       />
-      {provider.connected !== true && (provider.opens ?? "key") === "key" && (
+      {provider.connected !== true && (
         <span {...stylex.props(styles.chevron)}>
           <Icon icon={ChevronRightIcon} />
         </span>

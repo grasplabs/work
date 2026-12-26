@@ -1,4 +1,8 @@
-import { requestIdOf, withReference } from "@grasp-os/shared/errors";
+import {
+  errorCodeOf,
+  requestIdOf,
+  withReference,
+} from "@grasp-os/shared/errors";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -45,10 +49,7 @@ const notFoundCodes = new Set([
 // Read off the error itself: a family's codes are only known to
 // `isExpectedError` once its module has loaded, and the page loads few.
 const isNotFound = (error: unknown): boolean =>
-  error instanceof Error &&
-  "code" in error &&
-  typeof error.code === "string" &&
-  notFoundCodes.has(error.code);
+  notFoundCodes.has(errorCodeOf(error) ?? "");
 
 /**
  * What a page that couldn't get its data from core shows, by why: the
@@ -232,4 +233,17 @@ export const useAnswered = <T,>(
   return answered !== undefined && answered.page === page
     ? answered.value
     : undefined;
+};
+
+/**
+ * What `read` last found: what it found before stays while a newer read is
+ * on its way, or fails, so a refresh never empties the page.
+ */
+export const useLastData = <T,>(read: Promise<Loaded<T>>): T | undefined => {
+  const page = useAnswered(read);
+  const [last, setLast] = useState<{ data: T }>();
+  if (page?.state === "ready" && page.data !== last?.data) {
+    setLast({ data: page.data });
+  }
+  return last?.data;
 };

@@ -1,7 +1,8 @@
+import { unaccented } from "../folded.ts";
+
 /** A name as a definition takes it: words joined in camel case, as code names things. */
 export const identifierOf = (text: string): string => {
-  const words = text
-    .normalize("NFKD")
+  const words = unaccented(text)
     .replaceAll(/[^A-Za-z0-9]+/gu, " ")
     .trim()
     .split(" ")

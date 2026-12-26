@@ -32,8 +32,8 @@ import { revokeOwedOf } from "./revocations.ts";
 // Nothing of theirs is emptied while a grant of theirs may still be live
 // at its provider: core's clock asks again until it isn't.
 //
-// - A connection of theirs still live (a flow that finished after they
-//   were removed, say) is stopped as any removal stops it
+// - A connection of theirs still live (one being made with a key
+//   when they were removed, say) is stopped as any removal stops it
 //   (`disconnectPersonal`). Where its provider won't take the revoke, the
 //   revoke is owed, with a sealed copy of its tokens (src/revocations.ts),
 //   as is one owed for a grant asked to connect again: this
@@ -61,7 +61,7 @@ import { revokeOwedOf } from "./revocations.ts";
 // what the calls made through those connections returned and changed,
 // and any flow or held action of theirs, recorded every time it runs to
 // the end, with how many indexes it erased. Should one of their
-// connections be live again after it (a flow finishing as this ran), this
+// connections be live after it, against their mark, this
 // refuses, and the next try stops it. Their connections' rows
 // stay, empty of them, as the IDs the audit log and the company's records
 // name. Calls made for them through the company's shared connections are
@@ -256,7 +256,8 @@ export const erasePersonal = async (
       db.delete(oauthFlows).where(eq(oauthFlows.userId, ownerUserId)),
     ]
   );
-  // A flow that finished as this ran: refused, and stopped on the next try.
+  // Their mark refuses a new connection; should one be live even so, the
+  // next try stops it.
   if (await anyLive(env, ownerUserId)) {
     throw pending();
   }

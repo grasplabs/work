@@ -5,7 +5,7 @@
  * technical under its details.
  *
  * The lines are the operation's own steps (`provisionSteps`,
- * src/hosting/operation.ts), each in exactly one line (`cloudLines`, a
+ * src/hosting/operation/state.ts), each in exactly one line (`cloudLines`, a
  * test holds them to it), so the view can't drift from what runs; then
  * its admins, invited once it's live. An on-prem organization
  * has the steps of its install connecting instead, which arrive with
@@ -41,8 +41,8 @@ import {
   provisionOf,
   provisionSteps,
   stepReached,
-} from "./operation.ts";
-import type { ProvisionStep } from "./operation.ts";
+} from "./operation/state.ts";
+import type { ProvisionStep } from "./operation/state.ts";
 import { clientHostingOf } from "./organization.ts";
 
 /** What a line's words are made from. */

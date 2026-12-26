@@ -9,12 +9,13 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { memberMayAct } from "./auth/membership-sql.ts";
+import { erasureBegan, memberMayAct } from "./auth/membership-sql.ts";
 import {
   brainErasureForStaff,
   eraseSource,
   ownCaptureKeyState,
   sourceKeyOf,
+  isBrainRestoring,
 } from "./brain/index.ts";
 import { captureGroupOf } from "./brain/origins.ts";
 import { closed as disconnected } from "./brain/sync.ts";
@@ -29,10 +30,9 @@ import {
   mayHoldCapturesOf,
 } from "./connection-capture-key.ts";
 import type { CaptureKeyParts } from "./connection-capture-key.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { captureConsents, captureGenerations } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { erasureBegan } from "./source-readers.ts";
 
 // Forgetting one capture (GRA-2668, of GRA-1876; the threat model is on
 // the issue). A capture is what a person's agent or run read through
@@ -236,7 +236,7 @@ const ownCaptureOf = async (
   // reason, so no answer tells someone else's capture from no one's.
   const [owner] = await (parts === undefined
     ? Promise.resolve([])
-    : connectionOwnersOf(env, [parts.connectionId]));
+    : connectionAccessOf(env, [parts.connectionId]));
   if (
     parts === undefined ||
     owner === undefined ||
@@ -799,12 +799,12 @@ const owedForgetsPerTick = 100;
  * left), so a few that keep failing, or hang past the clock's time, go to
  * the back and never keep the rest waiting, nor those after them in a run
  * they hang. One that fails again is logged and left for a later run.
- * The clock calls it.
+ * The clock calls it. Answers how many failed.
  */
 export const completeOwedForgets = async (
   env: Env,
   at: Date
-): Promise<void> => {
+): Promise<number> => {
   const db = drizzle(env.DB);
   const owed = await db
     .select()
@@ -812,6 +812,7 @@ export const completeOwedForgets = async (
     .where(sql`${captureGenerations.erasing} = 1`)
     .orderBy(asc(captureGenerations.triedAt), asc(captureGenerations.sourceId))
     .limit(owedForgetsPerTick);
+  let failed = 0;
   for (const row of owed) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
@@ -825,12 +826,15 @@ export const completeOwedForgets = async (
         await finished(env, row);
       }
     } catch (error) {
+      // A restore of the Brain is a wait, not a failure.
+      failed += isBrainRestoring(error) ? 0 : 1;
       log.warn("brain.capture_forget_owed", {
         connectionId: row.connectionId,
         errorName: errorName(error),
       });
     }
   }
+  return failed;
 };
 
 /**

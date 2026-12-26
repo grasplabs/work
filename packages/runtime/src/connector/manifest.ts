@@ -78,7 +78,7 @@ export const readAsSchema = z.enum(readAs);
  * effect up by the key first (`findMetaKey`). A read-only action is
  * always `none`: it has no effect to recover.
  */
-export const recoveryModes = ["none", "repeat", "find"] as const;
+const recoveryModes = ["none", "repeat", "find"] as const;
 export type RecoveryMode = (typeof recoveryModes)[number];
 
 /** The IDs of the resources a call read, as a tool reports them. */
@@ -212,7 +212,6 @@ const actionDescribeSchema = z.strictObject({
    */
   shows: actionShowsSchema.optional(),
 });
-export type ActionDescribe = z.infer<typeof actionDescribeSchema>;
 
 /**
  * Whether `path` reaches a text in what the JSON Schema `node` allows,
@@ -384,7 +383,7 @@ export const connectorNameSchema = z.union([
  * name every object has (`constructor`), which a lookup in a plain object
  * would find where no event is.
  */
-export const eventNameSchema = z
+const eventNameSchema = z
   .string()
   .max(64)
   .regex(/^[a-z][a-z\d]*(?:[._-][a-z\d]+)*$/u)
@@ -482,7 +481,7 @@ export type PlacesManifest = z.infer<typeof placesManifestSchema>;
  * sync with a place may say how its places are found (`places`), each then read as a
  * source of its own.
  */
-export const eventManifestSchema = z
+const eventManifestSchema = z
   .strictObject({
     description: z.string().min(1).max(descriptionMaxLength),
     action: permissionActionSchema,
@@ -1175,8 +1174,8 @@ const manifestShape = z
     // What the manifest can tell is refused here, whatever made it; that a
     // connector is the release's is connect's to say, which reads a sync
     // of Brain items only of the release's own connectors
-    // (declared-events.ts `declaredSyncOf`). Connector code a client
-    // writes (GRA-1378) must be refused one before any of it is loaded.
+    // (declared-events.ts `declaredSyncOf`). A client's connector may
+    // declare no events at all (client-connectors.ts `rulesBroken`).
     "Only a release's connector carries Brain items, never one made from a URL"
   )
   .refine(
@@ -1690,9 +1689,9 @@ export const recordlessConnectors = (
  * suites: a release without a suite's connector holds none of its
  * connections' provider to compare with, so this can't refuse an MCP
  * connector taking that name there. No rule without a list of vendors'
- * names closes that, so it stays a release check: connector code an
- * organization writes (GRA-1378) must be held to these checks against the
- * release it runs beside before any of it is loaded.
+ * names closes that, so it stays a release check. A client's connector is
+ * named, and provided, by its own ID alone (connect's client-connectors.ts
+ * `rulesBroken`), so it takes no other's name.
  */
 export const shadowingConnectors = (
   manifests: readonly ConnectorManifest[]
@@ -1754,7 +1753,7 @@ export interface ContractAction {
  * an action's shape is drift on the bindings that use it, never a new
  * major.
  */
-export const generatedContractMajor = 1;
+const generatedContractMajor = 1;
 
 /** An action's name in a contract: what an App's declaration may list. */
 const contractActionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
