@@ -34,6 +34,7 @@ import { testApp } from "./app-definitions.ts";
 import { allEvents, eventsAfter, logHead } from "./audit-events.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { consentCode } from "./connect-providers.ts";
+import { chatIn } from "./contexts.ts";
 import { landingAt } from "./d1-landing.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -588,7 +589,8 @@ const keptKey = async (
   if (personId !== undefined) {
     const workspaceId = personalWorkspaceId(personId);
     const agentId = `agent-${crypto.randomUUID()}`;
-    const chat = await workspace(env, workspaceId).createChat(
+    const chat = await chatIn(
+      workspace(env, workspaceId),
       "Questions",
       personId
     );

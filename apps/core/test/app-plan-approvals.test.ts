@@ -41,6 +41,7 @@ import { testApp } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { followedChat } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -396,7 +397,7 @@ describe("a chat's mode", slow, () => {
       .slice(asked)
       .map(({ body }) => JSON.stringify(body).includes('"writeFile"'));
     const stranger = await signedInApi(idp, "builder");
-    const general = await stub.createChat("Questions", userId);
+    const general = await chatIn(stub, "Questions", userId);
 
     expect({
       after,

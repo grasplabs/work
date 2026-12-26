@@ -27,6 +27,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { heldCallsOf } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
@@ -756,7 +757,8 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
       );
       const depot = word();
       await ownSource(held.person.userId, `Depot ${depot} opens at nine.`);
-      const web = await held.ownWorkspace.createChat(
+      const web = await chatIn(
+        held.ownWorkspace,
         "Questions",
         held.person.userId
       );
