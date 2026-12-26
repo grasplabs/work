@@ -621,8 +621,8 @@ export const idempotencyStore = (
             })
             .onConflictDoNothing()
             .returning({ state: idempotentCalls.state }),
-          // Expired answers are dropped; the index on created_at keeps it
-          // cheap. Their keys stay used: their effect happened.
+          // Expired answers are dropped; the index of the rows that still
+          // keep one makes it cheap. Their keys stay used: their effect happened.
           db
             .update(idempotentCalls)
             .set({ output: null, provenance: null })

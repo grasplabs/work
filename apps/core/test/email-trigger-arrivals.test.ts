@@ -3,7 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { revokePermission } from "../src/permissions.ts";
 import { triggerArrivals } from "../src/trigger-resources.ts";
-import { deliver, emailTriggerFor, invoiceMail } from "./email-triggers.ts";
+import {
+  deliver,
+  emailTriggerFor,
+  invoiceMail,
+  mapping,
+} from "./email-triggers.ts";
 import { mockIdp } from "./idp.ts";
 import { testInbox } from "./sign-in-config.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -156,11 +161,10 @@ describe("an email trigger's latest messages", () => {
     await share(coBuilder.userId, "builder");
     await share(user.userId, "user");
     // The co-builder's own trigger, which they still see once removed.
-    const input = { fields: { subject: "/subject" }, defaults: {} };
     const theirs = await coBuilder.api.workflowResources.triggers.create({
       kind: "email",
       workflowId: workflow,
-      config: { input },
+      config: { input: mapping },
     });
     const scheduled = await triggers.create({
       kind: "schedule",

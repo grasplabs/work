@@ -1,3 +1,4 @@
+import { isNameTyped } from "@grasp-os/shared/members";
 import type {
   Erasure,
   ErasureArea,
@@ -362,7 +363,9 @@ const EraseDialog = ({
   // A guest, who has no name, is confirmed by their address.
   const confirmed =
     preview !== undefined &&
-    typed === (preview.name === "" ? preview.email : preview.name);
+    (preview.name === ""
+      ? typed === preview.email
+      : isNameTyped(typed, preview.name));
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -575,8 +578,15 @@ const Standing = ({ person }: { person: RemovedPerson }) => {
  * What can be done about someone an admin removed, in the people table's
  * last column: where an erasure stands once one started, and a menu to
  * erase them, follow the erasure, or release their address once erased.
+ * Grasp's staff (`staff`) never erase anyone, as core refuses them.
  */
-export const RemovedActions = ({ person }: { person: RemovedPerson }) => {
+export const RemovedActions = ({
+  person,
+  staff,
+}: {
+  person: RemovedPerson;
+  staff: boolean;
+}) => {
   const { t } = useLingui();
   const [open, setOpen] = useState<"erase" | "release">();
   const { erasure, email } = person;
@@ -588,12 +598,13 @@ export const RemovedActions = ({ person }: { person: RemovedPerson }) => {
       setOpen(undefined);
     }
   };
+  const erases = erasure === null && !staff;
   const erasing = erasure !== null && erasure.completedAt === null;
   const releasable = erasure?.completedAt !== null && person.addressKeptOut;
   return (
     <span {...stylex.props(styles.ends)}>
       <Standing person={person} />
-      {erasure !== null && !erasing && !releasable ? null : (
+      {erases || erasing || releasable ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -605,17 +616,15 @@ export const RemovedActions = ({ person }: { person: RemovedPerson }) => {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {erasure === null || erasing ? (
+            {erases || erasing ? (
               <DropdownMenuItem
-                {...(erasure === null ? { icon: TrashIcon } : {})}
+                {...(erases ? { icon: TrashIcon } : {})}
                 onSelect={() => {
                   setOpen("erase");
                 }}
-                {...(erasure === null
-                  ? { variant: "destructive" as const }
-                  : {})}
+                {...(erases ? { variant: "destructive" as const } : {})}
               >
-                {erasure === null ? t`Erase…` : t`Follow`}
+                {erases ? t`Erase…` : t`Follow`}
               </DropdownMenuItem>
             ) : null}
             {releasable ? (
@@ -629,7 +638,7 @@ export const RemovedActions = ({ person }: { person: RemovedPerson }) => {
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-      )}
+      ) : null}
       {open === "erase" ? (
         <EraseDialog onOpenChange={close} person={person} />
       ) : null}

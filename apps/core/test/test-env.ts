@@ -80,7 +80,7 @@ export const goneFromConnect = async (connectionId: string): Promise<void> => {
 
 /**
  * The secret the admin's calls are signed from, as vite.config.ts gives
- * core's test env (src/console-signed.ts, `adminSigned`).
+ * core's test env (src/console-signed.ts, `adminAsked`).
  */
 export const adminCallSecret = (): string => {
   const secret = env.ADMIN_CALL_SECRET;

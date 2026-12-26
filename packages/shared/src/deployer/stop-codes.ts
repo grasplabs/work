@@ -22,8 +22,6 @@ export const deployErrorCodes = [
   "release_format_retired",
   /** Two Workers give one database different migrations. */
   "migration_lists_differ",
-  /** A D1 database the release binds exists outside the EU. */
-  "database_outside_eu",
   /** An R2 bucket the release binds is outside the EU. */
   "bucket_outside_eu",
   /** A D1 migration failed to apply. */

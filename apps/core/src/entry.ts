@@ -9,7 +9,6 @@ import { appsOriginOf, isAppHost } from "./apps-origin.ts";
 import { signInConfig } from "./auth/config.ts";
 import { errorResponse } from "./errors.ts";
 import { frontendResponse, isFrontendFile } from "./frontend.ts";
-import { usualHostsOf } from "./platform-hosts.ts";
 import { checkRouterSecret } from "./router-secret.ts";
 import { setSecurityHeaders } from "./security-headers.ts";
 
@@ -171,7 +170,6 @@ export const handleRequest = async (
   setSecurityHeaders(tagged.headers, url, {
     origin: signInConfig(env)?.origin ?? url.origin,
     apps: appsOrigin === undefined ? undefined : appsFrameSource(appsOrigin),
-    usual: usualHostsOf(env),
     app,
   });
   return tagged;

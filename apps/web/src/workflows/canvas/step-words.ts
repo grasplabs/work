@@ -106,7 +106,8 @@ export const namesApart = (
   return names;
 };
 
-const everyTask = (tasks: readonly DiagramTask[]): DiagramTask[] =>
+/** Every step of `tasks`, nested ones too, in the diagram's order. */
+export const everyTask = (tasks: readonly DiagramTask[]): DiagramTask[] =>
   tasks.flatMap((task) => [
     task,
     ...task.scopes.flatMap((scope) => everyTask(scope.tasks)),

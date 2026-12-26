@@ -3,7 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { slotOf } from "../chat/chat-subject.ts";
 import { Composer } from "../chat/composer.tsx";
 import { useFindingChat, useGlobalChat } from "../chat/global-chat.tsx";
-import { useAsk } from "../chat/use-ask.ts";
+import { useAsk, useBoxDraft } from "../chat/use-ask.ts";
 import { ItemStart } from "../frame/item-shell.tsx";
 
 // An App with no page yet, in its own shell (frame/item-shell.tsx): "What
@@ -39,11 +39,12 @@ export const AppStart = ({ app }: { app: string }) => {
         : { endpointLabels: chat.offered.endpointLabels }),
     }
   );
+  const draft = useBoxDraft(composer);
   return (
     <ItemStart
       composer={
         <Composer
-          {...composer}
+          {...draft}
           {...(finding?.failure === undefined
             ? {}
             : { unavailable: finding.failure, onRetry: home.finding.retry })}

@@ -5,6 +5,7 @@ import type { CodedError } from "@grasp-os/shared/errors";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import {
   transcriptionCloseCodes,
   transcriptionCommitSchema,
@@ -24,13 +25,9 @@ import { errorResponse } from "../errors.ts";
 import { models } from "../models.ts";
 import type { Listening, ListeningCall, ListeningOutcome } from "../models.ts";
 import { isOwnOrigin } from "../own-origin.ts";
-import { jsonOf } from "../request-body.ts";
 import { sessionRecheckMs } from "../session-check.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
-import {
-  liveTranscriptionModel,
-  platformTranscription,
-} from "../transcription.ts";
+import { platformTranscription, transcriptionModel } from "../transcription.ts";
 import { interviewCaller, sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { Took, TranscriptionSessionNote } from "./store.ts";
@@ -41,8 +38,7 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 // its microphone to its own origin over a WebSocket, as `connect-src
 // 'self'` allows and nothing else; core relays it to live transcription
 // behind its interface (src/transcription.ts), which reaches the provider
-// fixed in src/platform-ai.ts, OpenAI's realtime transcription at its EU
-// host, through connect with Grasp's own key.
+// fixed in src/platform-ai.ts, through connect with Grasp's own key.
 // No provider token or host ever reaches the browser (GRA-361, A2).
 //
 // The socket's protocol, one session per socket:
@@ -181,7 +177,7 @@ export const maxOpenMs = 2 * maxSessionSeconds * 1000;
  * interview has them talk; for a person signed in, whatever their role,
  * half an hour of dictation.
  */
-export const heardBudgets = { link: 60 * 60, person: 30 * 60 } as const;
+const heardBudgets = { link: 60 * 60, person: 30 * 60 } as const;
 
 /**
  * What the gateway is told a socket is for, and where it works: the
@@ -562,7 +558,7 @@ class Relay {
     let listening: Listening;
     try {
       listening = await models(this.#env).listen({
-        model: liveTranscriptionModel,
+        model: transcriptionModel,
         seconds,
         // Open at most `maxOpenMs`, ended by the check after it.
         openMs: maxOpenMs + sessionRecheckMs,
