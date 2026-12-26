@@ -3049,7 +3049,6 @@ msgid "A work instruction, maybe?"
 msgstr "Une instruction de travail, peut-être ?"
 
 #: src/apps/draft-changes.tsx
-#: src/settings/event-sources.tsx
 msgid "A workflow"
 msgstr "Un workflow"
 
@@ -18042,10 +18041,6 @@ msgstr "Aucune règle pour le moment. Toute exécution qui arrive ici suit ce ch
 msgid "No rule yet, so no run takes this path."
 msgstr "Aucune règle pour le moment. Aucune exécution ne suit ce chemin."
 
-#: src/settings/event-sources.tsx
-msgid "No run started from it lately."
-msgstr "Aucune exécution lancée depuis elle récemment."
-
 #: src/routes/_shell.workflows.runs.tsx
 msgid "No runs match this filter."
 msgstr "Aucune exécution ne correspond à ce filtre."
@@ -21767,10 +21762,6 @@ msgstr "Lecture des emplacements"
 msgid "Reading the places {label} can open…"
 msgstr "Lecture des emplacements que {label} peut ouvrir…"
 
-#: src/settings/event-sources.tsx
-msgid "Reading the runs…"
-msgstr "Lecture des exécutions…"
-
 #: src/chat/thread.tsx
 msgid "Reading the workspace"
 msgstr "Lecture de l’espace de travail"
@@ -21878,7 +21869,6 @@ msgstr "E-mails récents"
 msgid "Recent inputs"
 msgstr "Données initiales récentes"
 
-#: src/settings/event-sources.tsx
 #: src/workflows/runs-panel.tsx
 #: src/workflows/workflow-menu.tsx
 msgid "Recent runs"
@@ -28150,10 +28140,6 @@ msgstr "L’exécution s’est arrêtée ici."
 #: src/binding-approvals.tsx
 msgid "The run's own files"
 msgstr "Les fichiers propres à l'exécution"
-
-#: src/settings/event-sources.tsx
-msgid "The runs couldn't be loaded. Reload the page to try again."
-msgstr "Les exécutions n’ont pas pu être chargées. Rechargez la page pour réessayer."
 
 #: src/workflows/trigger-input-fields.tsx
 msgid "The same for every run"

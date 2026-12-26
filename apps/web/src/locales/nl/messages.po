@@ -3049,7 +3049,6 @@ msgid "A work instruction, maybe?"
 msgstr "Een werkinstructie misschien?"
 
 #: src/apps/draft-changes.tsx
-#: src/settings/event-sources.tsx
 msgid "A workflow"
 msgstr "Een workflow"
 
@@ -18042,10 +18041,6 @@ msgstr "Er is nog geen regel. Elke uitvoering die hier komt, volgt dit pad."
 msgid "No rule yet, so no run takes this path."
 msgstr "Nog geen regel. Dit pad wordt nog niet gevolgd."
 
-#: src/settings/event-sources.tsx
-msgid "No run started from it lately."
-msgstr "Hier is de laatste tijd geen run mee gestart."
-
 #: src/routes/_shell.workflows.runs.tsx
 msgid "No runs match this filter."
 msgstr "Geen runs voldoen aan dit filter."
@@ -21767,10 +21762,6 @@ msgstr "Plekken worden gelezen"
 msgid "Reading the places {label} can open…"
 msgstr "De plekken die {label} kan openen worden gelezen…"
 
-#: src/settings/event-sources.tsx
-msgid "Reading the runs…"
-msgstr "Runs lezen…"
-
 #: src/chat/thread.tsx
 msgid "Reading the workspace"
 msgstr "Werkruimte wordt gelezen"
@@ -21878,7 +21869,6 @@ msgstr "Recente e-mails"
 msgid "Recent inputs"
 msgstr "Recente startgegevens"
 
-#: src/settings/event-sources.tsx
 #: src/workflows/runs-panel.tsx
 #: src/workflows/workflow-menu.tsx
 msgid "Recent runs"
@@ -28150,10 +28140,6 @@ msgstr "De run is hier gestopt."
 #: src/binding-approvals.tsx
 msgid "The run's own files"
 msgstr "De eigen bestanden van de run"
-
-#: src/settings/event-sources.tsx
-msgid "The runs couldn't be loaded. Reload the page to try again."
-msgstr "De runs konden niet worden geladen. Laad de pagina opnieuw om het nog eens te proberen."
 
 #: src/workflows/trigger-input-fields.tsx
 msgid "The same for every run"
