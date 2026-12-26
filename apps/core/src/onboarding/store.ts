@@ -69,17 +69,14 @@ import {
 } from "@grasp-os/shared/onboarding";
 import type {
   Agreements,
-  Difference,
   InterviewKind,
   InterviewLocale,
   FailedMail,
   LinkToSend,
-  OnboardingReview,
   MailHeld,
   OnboardingView,
   Plan,
   Roster,
-  SettleChoice,
 } from "@grasp-os/shared/onboarding";
 import type {
   Campaign,
@@ -159,7 +156,6 @@ import { handOverProducers } from "../brain/handover-notes.ts";
 import { companyNameIn } from "../company-name.ts";
 import { organizations, personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { insertWhere } from "../db/insert-where.ts";
 import { migrateOnWake } from "../db/migrate.ts";
 import migrations from "../db/onboarding/migrations/migrations.js";
 import type { Verification } from "../db/onboarding/schema.ts";
@@ -202,8 +198,6 @@ import {
   teamCoLeads,
   teamCounts,
   teams,
-  checkedDifferences,
-  settledWorks,
   works,
 } from "../db/onboarding/schema.ts";
 import { CoreObject, withOwnObject } from "../durable-objects.ts";
@@ -4634,7 +4628,6 @@ export class Onboarding extends CoreObject {
         .all()
         .map((row) => [row.work, row])
     );
-    const settled = this.#settled();
     return rows.map((row) => {
       const doers = doersOf(row.doers);
       const stored = drawings.get(row.id);
@@ -4665,7 +4658,6 @@ export class Onboarding extends CoreObject {
               told,
               doers: doers.filter((id) => !away.has(id)),
               lead,
-              holds: settled.get(row.id) ?? null,
               counted: byHand.has(row.id),
             },
             rules
@@ -4676,156 +4668,18 @@ export class Onboarding extends CoreObject {
     });
   }
 
-  /** How the admin settled each piece of work told two ways, by its id. */
-  #settled(): Map<string, SettleChoice> {
-    return new Map(
-      this.#db
-        .select()
-        .from(settledWorks)
-        .all()
-        .map(({ work, holds }) => [work, holds])
-    );
-  }
-
   /**
-   * The pieces of work of the teams that take part, as drawn, with the
-   * differences nobody could explain among them: what the review, and how
-   * much of it is known, are read from.
+   * How much of the work of the teams that take part is known, 0 to 1, for
+   * what Grasp knows of the company; 0 while it has no work yet.
    */
-  async #reviewed(): Promise<{
-    differences: Difference[];
-    mapped: number;
-    works: number;
-    known: number;
-  }> {
-    // The Brain's id of each piece of work first, a hash of its own: what
-    // follows reads the store in one go, with nothing awaited between.
-    const brainIds = await this.#brainIdsOfWorks();
-    const settled = this.#settled();
-    // A difference shows only while the drawing it was checked in stands
-    // (GRA-1987): one that fell (someone it rests on moved, went or took a
-    // line back), or was never noted, shows none.
-    const standing = new Set(
-      this.#db
-        .select({ workflow: brainDrawings.workflow })
-        .from(brainDrawings)
-        .where(standingDrawing)
-        .all()
-        .map(({ workflow }) => workflow)
-    );
-    const checked = new Map(
-      this.#db
-        .select()
-        .from(checkedDifferences)
-        .all()
-        .map((row) => [row.work, row])
-    );
-    const differences: Difference[] = [];
-    let mapped = 0;
-    let all = 0;
-    let known = 0;
+  worksKnown(): number {
     const roster = this.#roster();
-    const showing = new Set(this.#teamsShowingResults(roster));
-    for (const team of roster?.teams ?? []) {
-      if (team.off) {
-        continue;
-      }
-      // A team whose results may not be shown shows no difference either:
-      // its intake checks none (`#teamIntake`), and one checked before
-      // stays out until it may again (GRA-1084, GRA-1748).
-      const heard = showing.has(team.id);
-      for (const work of this.#worksStanding(team.id, roster)) {
-        all += 1;
-        if (
-          work.known.state === "complete" ||
-          work.known.state === "variants"
-        ) {
-          known += 1;
-        }
-        const { drawn } = work;
-        if (drawn === null || drawn.steps.length === 0) {
-          continue;
-        }
-        mapped += 1;
-        const { differs } = drawn;
-        // Shown only when the brain's intake checked someone behind each
-        // way, in this drawing, with nothing but how the work runs and
-        // without a name in either (GRA-1084, GRA-1987), never who told
-        // which.
-        const check = checked.get(work.id);
-        if (
-          differs?.why === "conflict" &&
-          heard &&
-          standing.has(brainIds.get(work.id) ?? "") &&
-          check?.drawnAt === drawn.at
-        ) {
-          differences.push({
-            work: work.id,
-            name: work.local === "" ? work.name : work.local,
-            team: team.name,
-            way: check.way,
-            other: check.other,
-            holds: settled.get(work.id) ?? null,
-          });
-        }
-      }
-    }
-    return { differences, mapped, works: all, known };
-  }
-
-  /**
-   * What needs the company's admin at the end: the steps people told two
-   * ways and nobody could say why, settled or not, and how many pieces of
-   * work are mapped. Never who told which way.
-   */
-  async review(): Promise<OnboardingReview> {
-    const { differences, mapped } = await this.#reviewed();
-    return { differences, mapped };
-  }
-
-  /**
-   * How much of the review is in, 0 to 1, for what Grasp knows: half how
-   * much of what needs the admin is settled, half how much of the work is
-   * known. Nothing counts before any piece of work is drawn.
-   */
-  async reviewKnown(): Promise<number> {
-    const { differences, mapped, works: all, known } = await this.#reviewed();
-    if (mapped === 0) {
-      return 0;
-    }
-    const settled = differences.filter(({ holds }) => holds !== null).length;
-    return (
-      0.5 * (differences.length === 0 ? 1 : settled / differences.length) +
-      0.5 * (known / all)
+    const taking = roster?.teams.filter(({ off }) => !off) ?? [];
+    const all = taking.flatMap(({ id }) => this.#worksStanding(id, roster));
+    const known = all.filter(
+      ({ known: { state } }) => state === "complete" || state === "variants"
     );
-  }
-
-  /**
-   * Settles a piece of work told two ways that nobody could explain: both
-   * ways kept, or which way holds. It can be settled again another way.
-   * Null when nothing about it needs settling.
-   */
-  async settle(
-    work: string,
-    holds: SettleChoice,
-    by: AuditActor
-  ): Promise<OnboardingReview | null> {
-    const { differences } = await this.#reviewed();
-    const open = differences.some((difference) => difference.work === work);
-    if (!open) {
-      return null;
-    }
-    const at = new Date().toISOString();
-    this.ctx.storage.transactionSync(() => {
-      this.#db
-        .insert(settledWorks)
-        .values({ work, holds, at })
-        .onConflictDoUpdate({ target: settledWorks.work, set: { holds, at } })
-        .run();
-      this.#changed(by, "onboarding.work.settled", { holds });
-    });
-    this.#deliverAudit();
-    return await this.review();
+    return all.length === 0 ? 0 : known.length / all.length;
   }
 
   /**
@@ -6265,11 +6119,6 @@ export class Onboarding extends CoreObject {
           this.#db
             .delete(drawnWorks)
             .where(inList(drawnWorks.work, forgotten))
-            .run();
-          // And the ways of a difference checked in them: words of theirs.
-          this.#db
-            .delete(checkedDifferences)
-            .where(inList(checkedDifferences.work, forgotten))
             .run();
           this.#db
             .delete(drawFailures)
@@ -9129,10 +8978,7 @@ export class Onboarding extends CoreObject {
   /**
    * Keeps a piece of work as drawn, from whose agreements, or as it was
    * when `drawn` is null; and notes as drawn whoever it was drawn for
-   * that has nothing else waiting to be drawn. A new drawing replaces the
-   * old one whole: the difference checked in the old one goes with it, so
-   * a fresh drawing never carries an old one's words (it is checked anew
-   * as it reaches the brain).
+   * that has nothing else waiting to be drawn.
    */
   #keepDrawing(due: WorkToDraw, drawn: DrawnWork | null, at: string): void {
     const exists = this.#db
@@ -9142,12 +8988,6 @@ export class Onboarding extends CoreObject {
       .all();
     if (exists.length === 0) {
       return;
-    }
-    if (drawn !== null) {
-      this.#db
-        .delete(checkedDifferences)
-        .where(eq(checkedDifferences.work, due.id))
-        .run();
     }
     const agreed = JSON.stringify(due.agreed);
     const kept = drawn === null ? null : this.#withNumbersKept(due, drawn);
@@ -9281,15 +9121,12 @@ export class Onboarding extends CoreObject {
     team: string,
     dueAt: string,
     verification: Verification | null = null
-  ): boolean {
-    return (
-      this.#db
-        .update(brainTeams)
-        .set({ dueAt: null, verification })
-        .where(and(eq(brainTeams.team, team), eq(brainTeams.dueAt, dueAt)))
-        .returning({ team: brainTeams.team })
-        .all().length > 0
-    );
+  ): void {
+    this.#db
+      .update(brainTeams)
+      .set({ dueAt: null, verification })
+      .where(and(eq(brainTeams.team, team), eq(brainTeams.dueAt, dueAt)))
+      .run();
   }
 
   /** The teams waiting to be given to the brain, the longest first, with when each may be and how often it failed. */
@@ -9445,7 +9282,8 @@ export class Onboarding extends CoreObject {
 
   /**
    * A team's pieces of work, as anyone but Grasp's staff may meet them: an
-   * interview asked about one, a drawing, the review, the team's results.
+   * interview asked about one, a drawing, how much of the work is known,
+   * the team's results.
    * None while its map no longer stands on what its lead shares (GRA-1987,
    * `#mapBacked`): a map is drawn from the lead's shared lines alone, so
    * one drawn before a line it came from stopped counting as shared, or
@@ -9650,12 +9488,11 @@ export class Onboarding extends CoreObject {
         // went since counts for nothing it rests on (the recount), and
         // what was made from them may hold what is gone: the intake then
         // writes nothing it made, neither whom anything rests on nor its
-        // week, nor which claims and drawings it no longer makes, nor the
-        // differences it checked. Each claim and drawing noted before
-        // keeps the backers and the week it was noted with, together,
-        // falls only by the recount, and the team stays due for another
-        // intake. Past here, everyone it rests on holds the interview it
-        // read, in this same transaction.
+        // week, nor which claims and drawings it no longer makes. Each
+        // claim and drawing noted before keeps the backers and the week it
+        // was noted with, together, falls only by the recount, and the
+        // team stays due for another intake. Past here, everyone it rests
+        // on holds the interview it read, in this same transaction.
         // So does anyone whose facts it holds who no longer tells this
         // team's work now (`#stillTell`): moved to another team, off the
         // list, or come to lead it. A lead's role alone says who they
@@ -9709,73 +9546,6 @@ export class Onboarding extends CoreObject {
             .onConflictDoNothing()
             .run();
         }
-        // Which differences the review may show: those whose two ways
-        // someone was checked to tell, each, in the drawing as it stands.
-        for (const work of intake.works) {
-          const support = supports.get(work.id);
-          const { differs } = work.drawn;
-          const checked =
-            support !== undefined &&
-            differs !== null &&
-            (support.steps[differs.step] ?? []).length > 0 &&
-            support.other.length > 0;
-          if (checked) {
-            // As checked: each way with the roster's names taken out now,
-            // never again with whatever names it has later.
-            const shown = {
-              drawnAt: work.drawn.at,
-              way: clean(work.drawn.steps[differs.step]?.text ?? ""),
-              other: clean(differs.other),
-              at,
-            };
-            // In one statement, only while what it was checked from still
-            // stands as the intake read it: the drawing it checked, and
-            // everyone it rests on (whose interviews are as read, above)
-            // told in this team and still in it now (`#toldHere`,
-            // GRA-1984). One forgotten, redrawn or moved to another team
-            // meanwhile leaves no copy of its words.
-            const restsOn = [
-              ...new Set([
-                ...(support.steps[differs.step] ?? []),
-                ...support.other,
-              ]),
-            ];
-            const standing = and(
-              sql`EXISTS (SELECT 1 FROM ${drawnWorks}
-              WHERE ${drawnWorks.work} = ${work.id}
-                AND json_extract(${drawnWorks.drawn}, '$.at') = ${work.drawn.at})`,
-              ...restsOn.map(
-                (person) => sql`EXISTS (SELECT 1 FROM ${people}
-              JOIN ${interviewStates} ON ${interviewStates.person} = ${people.id}
-              WHERE ${people.id} = ${person}
-                AND ${people.team} = ${teamId}
-                AND ${interviewStates.toldIn} = ${teamId})`
-              )
-            );
-            insertWhere(
-              this.#db,
-              checkedDifferences,
-              {
-                work: work.id,
-                drawnAt: shown.drawnAt,
-                way: shown.way,
-                other: shown.other,
-                at: shown.at,
-              },
-              standing
-            )
-              .onConflictDoUpdate({
-                target: checkedDifferences.work,
-                set: shown,
-              })
-              .run();
-          } else {
-            this.#db
-              .delete(checkedDifferences)
-              .where(eq(checkedDifferences.work, work.id))
-              .run();
-          }
-        }
         // The team's claims (GRA-1741) and drawings (GRA-1748), for the new
         // Brain and the Brain page, each standing as read.
         this.#noteClaims(
@@ -9789,7 +9559,7 @@ export class Onboarding extends CoreObject {
             people: restingOn(drawing.record),
           }))
         );
-        const settled = this.#brainSettled(teamId, dueAt, verification);
+        this.#brainSettled(teamId, dueAt, verification);
         // Each drawing's own counts as checked, never as drawn: what an
         // opportunity is sized by (`ownCountsOfWorkflows`), while that
         // drawing stands.
@@ -9798,12 +9568,7 @@ export class Onboarding extends CoreObject {
           this.#db
             .update(drawnWorks)
             .set({
-              // An approval during this check made the team due again.
-              // Never restore a difference's invalidated verdict over it.
-              verification:
-                settled || work.drawn.differs === null
-                  ? update.verification
-                  : null,
+              verification: update.verification,
               counts: JSON.stringify(
                 checkedOwnCounts(work.drawn, support.numbers)
               ),
@@ -11698,28 +11463,6 @@ export class Onboarding extends CoreObject {
         .set({ erase: true })
         .where(inList(brainDrawings.source, ofProducer("drawing")))
         .run();
-      // The differences the admin's review shows were checked in these
-      // drawings (`#reviewed`): one that falls (someone it rests on
-      // moved, went or took back a line) takes its team's differences
-      // with it, here, before the change commits. Its team's next intake
-      // checks them again from who still counts. Every work's of that
-      // team goes, not only the fallen drawing's: on the safe side.
-      const fallenTeams = this.#db
-        .select({ team: brainDrawings.team })
-        .from(brainDrawings)
-        .where(inList(brainDrawings.source, ofProducer("drawing")))
-        .all()
-        .map(({ team }) => team);
-      const fallenWorks = this.#db
-        .select({ id: works.id })
-        .from(works)
-        .where(inList(works.team, [...new Set(fallenTeams)]))
-        .all()
-        .map(({ id }) => id);
-      this.#db
-        .delete(checkedDifferences)
-        .where(inList(checkedDifferences.work, fallenWorks))
-        .run();
       this.#opinionsFell(ofProducer("opinion"));
       this.ctx.storage.kv.delete(key);
     });
@@ -12160,28 +11903,16 @@ export class Onboarding extends CoreObject {
     return drawingOf(row?.drawn ?? null);
   }
 
-  /** Forgets the drawings of pieces of work that are gone, how they were settled and whether they were counted. */
+  /** Forgets the drawings of pieces of work that are gone, and whether they were counted. */
   #dropOrphanDrawings(): void {
     this.#db
       .delete(drawnWorks)
       .where(sql`${drawnWorks.work} not in (select ${works.id} from ${works})`)
       .run();
     this.#db
-      .delete(settledWorks)
-      .where(
-        sql`${settledWorks.work} not in (select ${works.id} from ${works})`
-      )
-      .run();
-    this.#db
       .delete(countedWorks)
       .where(
         sql`${countedWorks.work} not in (select ${works.id} from ${works})`
-      )
-      .run();
-    this.#db
-      .delete(checkedDifferences)
-      .where(
-        sql`${checkedDifferences.work} not in (select ${works.id} from ${works})`
       )
       .run();
   }
@@ -12892,9 +12623,8 @@ export class Onboarding extends CoreObject {
 
   /**
    * A new approval can leave the synthesized claims and their citations
-   * unchanged. Check them and both sides of any standing difference again
-   * on the next intake. Keep the review itself until that intake commits.
-   * Other drawings depend only on their own evidence.
+   * unchanged. Check them again on the next intake. The team's drawings
+   * depend only on their own evidence.
    */
   #invalidateTeamChecks(person: string): void {
     // The interview knows its original team even after a move or removal.
@@ -12906,20 +12636,6 @@ export class Onboarding extends CoreObject {
       .update(brainTeams)
       .set({ verification: null })
       .where(inArray(brainTeams.team, team))
-      .run();
-    this.#db
-      .update(drawnWorks)
-      .set({ verification: null })
-      .where(
-        inArray(
-          drawnWorks.work,
-          this.#db
-            .select({ work: checkedDifferences.work })
-            .from(checkedDifferences)
-            .innerJoin(works, eq(works.id, checkedDifferences.work))
-            .where(inArray(works.team, team))
-        )
-      )
       .run();
   }
 
@@ -13228,11 +12944,6 @@ export class Onboarding extends CoreObject {
           lost.add(team);
         }
         this.#db.delete(drawnWorks).where(eq(drawnWorks.work, row.work)).run();
-        // The ways of a difference checked in it hold their words too.
-        this.#db
-          .delete(checkedDifferences)
-          .where(eq(checkedDifferences.work, row.work))
-          .run();
         this.#db
           .delete(drawFailures)
           .where(eq(drawFailures.item, `work:${row.work}`))
@@ -13272,10 +12983,9 @@ export class Onboarding extends CoreObject {
    * model's answer from their interview, from staff too, in the
    * transaction of their withdrawal, delete or erasure, or of an approval
    * they took back (GRA-1748); a map drawn again gives it anew. The
-   * team's pieces of work stay, kept for staff and for ids the company
-   * settled or counted, but no longer stand (`#mapBacked`): nobody meets
-   * them until the map is drawn again, which keeps only what it names
-   * (GRA-1987).
+   * team's pieces of work stay, for staff and the ids Grasp counted, but
+   * no longer stand (`#mapBacked`): nobody meets them until the map is
+   * drawn again, which keeps only what it names (GRA-1987).
    */
   #forgetMapOf(person: string): void {
     const led = [...this.#ledBy(person)];
