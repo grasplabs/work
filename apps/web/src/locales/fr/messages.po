@@ -19763,6 +19763,10 @@ msgstr "Ouvrir le lien"
 msgid "Open Live"
 msgstr "Ouvrir En ligne"
 
+#: src/chat/answer-words.tsx
+msgid "Open mail app"
+msgstr "Ouvrir la messagerie"
+
 #: src/drafts/share-with-team.tsx
 msgid "Open Publish to see what’s holding it up."
 msgstr "Ouvrez « Publier » pour voir ce qui bloque la publication."
@@ -29648,6 +29652,10 @@ msgstr "Cela ne fonctionne plus : son accès a été retiré, ou le modèle d’
 msgid "This only needs a connection."
 msgstr "Cela nécessite seulement une connexion."
 
+#: src/chat/answer-words.tsx
+msgid "This opens your mail app."
+msgstr "Votre application de messagerie va s’ouvrir."
+
 #: src/sign-in-errors.ts
 msgid "This organization doesn't let Grasp staff sign in right now."
 msgstr "Cette organisation n’autorise pas le personnel de Grasp à se connecter pour le moment."
@@ -33892,6 +33900,10 @@ msgstr "Rédige un court bilan de santé de notre dernière version : nouvelles 
 #: src/workflows/step-inspector.tsx
 msgid "Write a whole number above 0, such as 3."
 msgstr "Saisissez un nombre entier supérieur à 0, par exemple 3."
+
+#: src/chat/answer-words.tsx
+msgid "Write an email?"
+msgstr "Écrire un e-mail ?"
 
 #: src/connections/descriptions.ts
 msgid "Write and optimize articles for search"
