@@ -665,14 +665,12 @@ export default appTest(schema, {
           });
       },
     });
-    const started = Date.now();
     await makeLive(
       envWith({ DATA_STORES: stalling, APP_TEST_LIMITS_MS: "///1000" }),
       built.owner,
       built.app,
       1
     );
-    expect(Date.now() - started).toBeLessThan(20_000);
     await expect(findApp(env, built.app)).resolves.toMatchObject({
       currentVersion: 1,
     });

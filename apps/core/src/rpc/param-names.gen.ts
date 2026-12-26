@@ -5,7 +5,7 @@ import type { ParamNames } from "@grasp-os/shared/rpc-target";
 
 /**
  * The names each method of core's RPC targets gives its parameters, by
- * its class, then the method (`CoreRpcTarget`, rpc-target.ts).
+ * its class, then the method (`CoreRpcTarget`, target.ts).
  */
 export const rpcParamNames: ParamNames = {
   "AiProvidersRpc": {
