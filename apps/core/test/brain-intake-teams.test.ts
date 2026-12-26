@@ -28,6 +28,7 @@ import {
 import { objectIn } from "./loaded-object.ts";
 import { answeringProvider, keyChanger } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
+import { sentFor } from "./onboarding-state.ts";
 import {
   agree,
   checkedClaimsIn,
@@ -84,6 +85,12 @@ const statementsFor = async (
     .filter(({ teamIds }) => teamIds.includes(ids.team))
     .map(({ text }) => text)
     .toSorted();
+};
+
+/** The statements that rest on `person`'s interview, by their type. */
+const backs = async (person: string): Promise<string[]> => {
+  const sent = await sentFor(person);
+  return sent.flatMap(({ type }) => (type === "statement" ? [type] : []));
 };
 
 /** Draws the team's tickets again, as someone agreed anew. */
@@ -523,11 +530,6 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     // Six say it: the five, and Rik, cited last.
     await intake(ids, [{ ...zendeskClaim, cites: [...zendeskSaid, riks] }]);
     const member = await signedInApi(idp, "user");
-    const store = onboardingStore(env);
-    const backs = async (person: string) => {
-      const sent = await store.sentFor(person);
-      return sent.flatMap(({ type }) => (type === "statement" ? [type] : []));
-    };
     const before = {
       statements: await statementsFor(member.api, ids),
       pim: await backs(ids.pim),
@@ -539,8 +541,8 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       before,
       after: await statementsFor(member.api, ids),
       // Whom it rested on names Pim no more, nor him as gone.
-      restsOn: await store.sentFor(ids.pim),
-      gone: await store.sentFor(`gone:${ids.pim}`),
+      restsOn: await sentFor(ids.pim),
+      gone: await sentFor(`gone:${ids.pim}`),
     }).toStrictEqual({
       before: {
         statements: [zendeskClaim.text],
@@ -562,7 +564,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     await drawAllDue(ids);
     await intake(ids);
     const store = onboardingStore(env);
-    const noorBacked = await store.sentFor(ids.noor);
+    const noorBacked = await sentFor(ids.noor);
     // Rik says it too, and is checked first: put together again, it rests
     // on Rik, Max, Mia, Pim and Mo.
     const riks = "Our tickets land in Zendesk.";
@@ -630,8 +632,8 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     }
     /** What names Noor behind a claim, as herself or as gone; and anything as gone. */
     const noorRests = async () => {
-      const own = await store.sentFor(ids.noor);
-      const gone = await store.sentFor(`gone:${ids.noor}`);
+      const own = await sentFor(ids.noor);
+      const gone = await sentFor(`gone:${ids.noor}`);
       return [...own.filter(({ type }) => type === "statement"), ...gone];
     };
     const rightAfter = await noorRests();
@@ -772,7 +774,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     expect({
       before,
       after: await statementsFor(member.api, ids),
-      restsOn: await onboardingStore(env).sentFor(ids.max),
+      restsOn: await sentFor(ids.max),
     }).toStrictEqual({
       before: ["Tickets come in through Zendesk."],
       after: [],
@@ -864,7 +866,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       gave,
       changed,
       after: await statementsFor(member.api, ids),
-      restsOn: await onboardingStore(env).sentFor(ids.max),
+      restsOn: await sentFor(ids.max),
     }).toStrictEqual({
       gave: `brain:${ids.team}`,
       changed: true,

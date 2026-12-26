@@ -82,7 +82,6 @@ export const ChatPanelsBeside = ({
   return (
     <div {...stylex.props(styles.room)}>
       <Panels
-        aside={false}
         card={card}
         // Full screen by the chat's word only: covering for want of room
         // is the panels' own to say (crowded), and a crowded chat may

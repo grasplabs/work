@@ -20,8 +20,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   addSource,
+  brainStaffReport,
   eraseSource,
   erasePerson,
+  erasePersonShared,
+  eraseWriter,
   workBrain,
 } from "../src/brain/index.ts";
 import {
@@ -231,6 +234,12 @@ const bucketPutsFailingDuring = async (
   }
 };
 
+/** How many erasures staff's report says aren't written to the ledger yet. */
+const unwritten = async (): Promise<number> => {
+  const { ledger } = await brainStaffReport(env);
+  return ledger.source.unwritten;
+};
+
 describe("who may ask whether something was erased", () => {
   it("refuses anyone but the admin, and records nothing", async () => {
     const member = await signedInWithRole(idp, "user");
@@ -363,17 +372,53 @@ describe("whether something was erased", () => {
       ).rejects.toThrow("The Brain could not record the erasure");
     });
     const lookup = { kind: "source", key: `upload:${source.id}` } as const;
-    const unwritten = await answerTo(lookup);
+    const erasing = await answerTo(lookup);
     await workBrain(env, new Date(), noProducers);
     const written = await answerTo(lookup);
 
     expect({
-      unwritten,
+      unwritten: erasing,
       written: written?.state,
     }).toStrictEqual({
       unwritten: { state: "erasing" },
       written: "erased",
     });
+  });
+
+  it("counts a source's, a person's and a writer's erasure as unwritten in staff's report until a tick wrote them", async () => {
+    const source = await sharedSource(`${marker()} is to go.`);
+    const before = await unwritten();
+
+    await bucketPutsFailingDuring(async () => {
+      const outcomes = await Promise.allSettled([
+        eraseSource(env, {
+          source,
+          readers: { kind: "none" },
+          reason: "deleted",
+        }),
+        erasePersonShared(env, {
+          personId: `person-${crypto.randomUUID()}`,
+          email: null,
+        }),
+        eraseWriter(env, {
+          writer: `app:${crypto.randomUUID()}`,
+          reason: "deleted",
+          change: crypto.randomUUID(),
+        }),
+      ]);
+      expect(outcomes.map(({ status }) => status)).toStrictEqual([
+        "rejected",
+        "rejected",
+        "rejected",
+      ]);
+    });
+    const owed = await unwritten();
+    await workBrain(env, new Date(), noProducers);
+
+    expect({
+      owed: owed - before,
+      afterTick: await unwritten(),
+    }).toStrictEqual({ owed: 3, afterTick: 0 });
   });
 });
 

@@ -11,9 +11,10 @@ import type {
   LogTopic,
 } from "@grasp-os/shared/admin/admin-log";
 import type { AccountEvent } from "@grasp-os/shared/admin/admin-view";
-import type { Agreed } from "@grasp-os/shared/admin/onboarding-admin";
 import type { LogEvent } from "@grasp-os/shared/admin/onboarding-admin-record";
 import type { TrailEntry } from "@grasp-os/shared/admin/trail";
+
+import { agreementWords, counted } from "./words.ts";
 
 /** What an entry is about, as the log's filter names it. */
 export const topicWords: Record<LogTopic, string> = {
@@ -33,22 +34,11 @@ export const actorWords: Record<LogActor, string> = {
   itself: "Grasp automation",
 };
 
-/** Each agreement by its name. */
-const paperWords: Record<keyof Agreed, string> = {
-  processing: "Data processing agreement",
-  assessment: "Risk assessment",
-  council: "Works council",
-};
-
-/** `count` and the noun for it, one or many. */
-const counted = (count: number, one: string, other: string): string =>
-  `${count} ${count === 1 ? one : other}`;
-
 /** What happened around the company's interviews, said plainly: its agreements and platform. */
 const happenedAround = (event: AccountEvent): string => {
   switch (event.kind) {
     case "agreement": {
-      return `In place: ${paperWords[event.paper]}.`;
+      return `In place: ${agreementWords[event.paper]}.`;
     }
     case "invited": {
       return event.count === 1

@@ -21,6 +21,7 @@ import {
 } from "../src/npm.ts";
 import { npmRegistryFake } from "./npm-registry-fake.ts";
 import { osvFake } from "./osv-fake.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 // The npm registry through connect (src/npm.ts), from its threat model:
 // being sent elsewhere by a redirect, answers too large, that lie about
@@ -46,10 +47,16 @@ const fakeInternet = () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       if (new URL(request.url).origin === registry.origin) {
-        return await registry.answer(request);
+        return await asFetchAnswers(
+          request,
+          async () => await registry.answer(request)
+        );
       }
       if (new URL(request.url).origin === osv.origin) {
-        return await osv.answer(request);
+        return await asFetchAnswers(
+          request,
+          async () => await osv.answer(request)
+        );
       }
       elsewhere.push(request.url);
       return new Response("Somewhere else");
@@ -1289,9 +1296,10 @@ describe("the registry's advisories, through connect", () => {
         () =>
           new Response(null, {
             status: 302,
-            headers: { location: `${registry.origin}${bulkPath}` },
+            headers: { location: "https://elsewhere.example/advisories" },
           })
       ),
+      elsewhere,
       invalidName: await outcome(
         connect.npmAdvisories({ "../etc": ["1.0.0"] })
       ),
@@ -1307,6 +1315,7 @@ describe("the registry's advisories, through connect", () => {
       tooLarge: "package.registry_unavailable",
       failed: "package.registry_unavailable",
       redirected: "package.registry_unavailable",
+      elsewhere: [],
       invalidName: "package.invalid",
     });
   });
@@ -1431,7 +1440,7 @@ describe("OSV.dev's malware reports, through connect", () => {
         () =>
           new Response(null, {
             status: 302,
-            headers: { location: `${osv.origin}/v1/querybatch` },
+            headers: { location: "https://elsewhere.example/querybatch" },
           })
       ),
       invalidName: await outcome(

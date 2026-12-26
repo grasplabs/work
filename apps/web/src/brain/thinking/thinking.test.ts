@@ -137,6 +137,12 @@ describe("the same pain in more than one team", () => {
     });
   });
 
+  it("keeps a line up long enough to read: a short one two seconds or so, a long one longer, none for ever", () => {
+    expect([5, 40, 200].map((letters) => readFor(letters))).toStrictEqual([
+      1800, 2820, 5200,
+    ]);
+  });
+
   it("says each team's pain, then which team says the same as each thread runs, each line up as long as it takes to read", () => {
     if (teams === undefined || said === undefined || together === undefined) {
       throw new Error("The trace shows nothing");
@@ -243,8 +249,18 @@ describe("where the hours go", () => {
       move: "work",
     };
     const steps = [reading];
+    // What core counted of one; of the other, nothing yet.
+    const counted = cardGround({
+      teams: [],
+      statements: [],
+      workflows: ws.workflows.map(({ id, name }) => ({
+        id,
+        name,
+        hours: id === "email-triage" ? 10 : null,
+      })),
+    });
     expect({
-      figure: hoursAt(steps, 0, ground),
+      figure: hoursAt(steps, 0, counted),
       none: hoursAt([{ ...reading, notes: ["made-up"] }], 0, ground),
     }).toStrictEqual({
       figure: {
@@ -254,7 +270,7 @@ describe("where the hours go", () => {
           {
             id: "email-triage",
             name: "Email triage",
-            hours: null,
+            hours: 10,
           },
           {
             id: "client-onboarding",

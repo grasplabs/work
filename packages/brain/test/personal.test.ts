@@ -1372,8 +1372,14 @@ describe("a person's own store", () => {
     // every call until it can (erasure.ts `replayStep`).
     await env.BRAIN_OBJECTS.put(`${await ownPrefix()}erasures/unreadable`, "");
     await kill(own());
+    const logged = vi.spyOn(console, "error");
 
     await expect(runDurableObjectAlarm(own())).resolves.toBeTruthy();
+    // Said to staff by the error's name alone.
+    expect(logged.mock.calls).toContainEqual([
+      { event: "brain.own_tick_failed", errorName: "Error" },
+    ]);
+    logged.mockRestore();
     await expect(alarmOf(own())).resolves.not.toBeNull();
     const first = await own().accessEpoch(me());
     await expect(own().accessEpoch(me())).resolves.not.toBe(first);

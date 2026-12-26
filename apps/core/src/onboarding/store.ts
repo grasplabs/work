@@ -218,13 +218,12 @@ import {
   dropMailAbout,
   mailAbout,
   mailsByAbout,
-  mailState,
   mailWaitsForLimit,
   releaseHeld,
   queueAgain,
   queueMail,
 } from "../mail-outbox.ts";
-import type { MailState, MailToQueue } from "../mail-outbox.ts";
+import type { MailState } from "../mail-outbox.ts";
 import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
 import { forgetStored } from "../speech-cache.ts";
 import {
@@ -266,7 +265,6 @@ import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
   contextOf,
-  kickoffBrief,
   storedAnswersSchema,
   storedReadingSchema,
 } from "./kickoff.ts";
@@ -294,7 +292,7 @@ import { checksFor, teamClaims } from "./team-claims.ts";
 import { assignWork, companyName, drawTeamMap } from "./team-map.ts";
 import { tellsHowItGoes, toldAbout, toldByEnough } from "./told-work.ts";
 import { checkCloseMs, counted, OnboardingUsage, settleBy } from "./usage.ts";
-import type { ListeningRefusal, Took, UsageRow } from "./usage.ts";
+import type { ListeningRefusal, UsageRow } from "./usage.ts";
 import { drawWork, heldFor, knownOf } from "./work-drawing.ts";
 import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 
@@ -347,7 +345,6 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 /** The one store of a deployment, by the name it is reached under. */
 const storeName = onboardingStoreName;
 
-/** The deployment's onboarding store. */
 /**
  * The KV key of how often something was erased from what the onboarding
  * holds (`#purged`: the kickoff deleted, `deleteKickoff`): what anything
@@ -899,17 +896,6 @@ const listenFor = (terms: readonly string[]): string[] => {
   return kept.slice(0, listeningTermsMax);
 };
 
-/**
- * A live transcription of the onboarding's, as the onboarding notes it:
- * its ID, who it is for, and the person whose link it is on, if it is on
- * one. A member's dictation has none: it is no part of the onboarding.
- */
-export interface TranscriptionSessionNote {
-  id: string;
-  by: AuditActor;
-  person?: string;
-}
-
 /** How a line said on someone's link is counted: `link:<person>`. */
 const linkWho = "link:";
 
@@ -925,7 +911,6 @@ export const adminWho = "admin:";
  */
 const heardKey = (who: string): string => `${who}:heard`;
 
-/** What one interview turn knows of who it is with, from the store (`turnContext`). */
 /** What the drawing gets from one interview: only what its person agreed to. */
 export interface DrawInput {
   person: string;
@@ -1029,11 +1014,6 @@ const devPerson = {
 } as const;
 
 /**
- * An erasure the onboarding still owes the new Brain (`owedErasures`), for
- * core to do with `eraseSource` (onboarding/brain-bridge.ts): a source it
- * gave that no longer stands.
- */
-/**
  * A team claim that stands now: not owed an erasure. The one rule, for
  * the hand-over (`claimToHand`) and the Brain page (`standingClaims`). A
  * claim that stops standing (someone it rests on no longer counts, its
@@ -1087,6 +1067,11 @@ export interface StandingClaim {
   text: string;
 }
 
+/**
+ * An erasure the onboarding still owes the new Brain (`owedErasures`), for
+ * core to do with `eraseSource` (onboarding/brain-bridge.ts): a source it
+ * gave that no longer stands.
+ */
 export type OwedErasure =
   | {
       kind: "interview";
@@ -1319,6 +1304,7 @@ const agreedAbout = (
     return at === undefined ? [] : [[person, at]];
   });
 
+/** What one interview turn knows of who it is with, from the store (`turnContext`). */
 export interface TurnContext {
   kind: InterviewKind;
   /** Their first name, their team, and their lead's first name. */
@@ -2552,21 +2538,6 @@ export class Onboarding extends CoreObject {
     return saved;
   }
 
-  /**
-   * Records where someone's interview stands, without anything said in it:
-   * the interviews (GRA-289, GRA-290) report each change here.
-   */
-  noteInterview(state: {
-    person: string;
-    kind: "own" | "lead";
-    startedAt: string | null;
-    completedAt: string | null;
-  }): void {
-    this.ctx.storage.transactionSync(() => {
-      this.#noteState(state);
-    });
-  }
-
   /** Whoever core erased whose entry is still on the list (`eraseEntries`). */
   #erasedPeople(): Set<string> {
     return new Set(
@@ -3412,7 +3383,7 @@ export class Onboarding extends CoreObject {
       conversation: string;
     }
   ): Promise<LinkAnswer<TurnContext>> {
-    // An opening was already counted by transcriptionOnLink. Read the
+    // An opening was already counted by listeningOnLink. Read the
     // briefing only after the provider answered: the team may have changed.
     const first = this.#onLink({ account }, now, "save", opening === undefined);
     if (!first.ok) {
@@ -3462,19 +3433,6 @@ export class Onboarding extends CoreObject {
       }
       return answered(this.#contextOf(person, roster, routine));
     });
-  }
-
-  /**
-   * What a turn of someone's interview would know, by their roster ID,
-   * whether their link is out or not. Null for someone not on the roster.
-   */
-  async contextOf(id: string): Promise<TurnContext | null> {
-    const routine = await this.#routineAskedOf(id);
-    const roster = this.#roster();
-    const person = roster?.people.find((each) => each.id === id);
-    return roster === null || person === undefined
-      ? null
-      : this.#contextOf(person, roster, routine);
   }
 
   /**
@@ -3671,30 +3629,13 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The words to listen out for when someone talks (`listenFor`): the
-   * company's name, the names of `person`'s team and its lead, the
-   * company's own words from Stephen's setup, and the tools the shared
-   * documents name. Without `person`, as for someone signed in, the team's names
-   * are left out.
+   * The words to listen out for when a member dictates (`listenFor`): the
+   * company's name, its own words from Stephen's setup, and the tools the
+   * shared documents name.
    */
-  async listeningTerms(person?: string): Promise<string[]> {
-    const roster = this.#roster();
-    const own = roster?.people.find(({ id }) => id === person);
-    const team = roster?.teams.find(({ id }) => id === own?.team);
-    const names = (roster?.people ?? [])
-      .filter(
-        (each) =>
-          own !== undefined &&
-          (each.team === own.team ||
-            (team !== undefined && leadsOfTeam(team).includes(each.id))) &&
-          !each.away
-      )
-      .map(({ name }) => firstName(name));
+  async listeningTerms(): Promise<string[]> {
     return listenFor([
       await companyName(this.env),
-      ...(own === undefined ? [] : [firstName(own.name)]),
-      ...(team === undefined ? [] : [team.name]),
-      ...names,
       ...this.stephen().setup.terms,
       ...this.documents().flatMap(({ reading }) => reading.tools),
     ]);
@@ -4480,24 +4421,6 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The team claims and drawings that rest on someone's interview
-   * (brain-intake.ts): what deleting it takes down (GRA-368). For staff and
-   * the store alone; the Brain never names anyone.
-   */
-  sentFor(person: string): { record: string; type: string; team: string }[] {
-    return this.#db
-      .select({
-        record: brainSent.record,
-        type: brainSent.type,
-        team: brainSent.team,
-      })
-      .from(brainSent)
-      .where(eq(brainSent.person, person))
-      .orderBy(asc(brainSent.type), asc(brainSent.record))
-      .all();
-  }
-
-  /**
    * The interviews of the people who agreed to what was read back and
    * still take part: someone who withdrew is never counted again
    * (GRA-329), in a source's people or in a week's interviews.
@@ -4602,11 +4525,6 @@ export class Onboarding extends CoreObject {
       .toSorted((a, b) => a.week.localeCompare(b.week));
   }
 
-  /**
-   * A team's pieces of work, as its map holds them, who is asked about
-   * each, each as drawn from what its people agreed to, and how far it is
-   * known: for staff, and for the drawing of each piece.
-   */
   /** The pieces of work asked for more voices, by their onboarding ids. */
   #moreVoicesWanted(): Set<string> {
     return new Set(
@@ -4672,6 +4590,11 @@ export class Onboarding extends CoreObject {
     };
   }
 
+  /**
+   * A team's pieces of work, as its map holds them, who is asked about
+   * each, each as drawn from what its people agreed to, and how far it is
+   * known: also where its map no longer stands (`#worksStanding`).
+   */
   teamWorks(team: string): TeamWork[] {
     return this.#teamWorksOf(team).map(({ work }) => work);
   }
@@ -4904,8 +4827,6 @@ export class Onboarding extends CoreObject {
     this.#deliverAudit();
     return await this.review();
   }
-
-  /** The list after `change`, held to the roster's rules; or why it can't be. */
 
   /**
    * Every piece of work, team by team in the roster's order, as staff see
@@ -5811,17 +5732,16 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Whom a live transcription on someone's link is for, for the account
+   * Whom a live conversation on someone's link is for, for the account
    * it belongs to, while their interview may be saved, as a line said is
-   * (`speechOnLink`): the key what is heard is counted under, the seconds
-   * heard under it today, and the person, for the onboarding's own log.
+   * (`speechOnLink`): the key what is heard is counted under, the person,
+   * and when they agreed to take part.
    */
-  transcriptionOnLink(
+  listeningOnLink(
     account: string,
     now: string = new Date().toISOString()
   ): LinkAnswer<{
     who: string;
-    heard: number;
     person: string;
     participatedAt: string;
   }> {
@@ -5838,32 +5758,9 @@ export class Onboarding extends CoreObject {
     }
     return answered({
       who,
-      heard: this.voiceSaid(who, now),
       person,
       participatedAt: taking.value,
     });
-  }
-
-  /**
-   * Whether a live transcription open on someone's link may go on, as it
-   * might open (`transcriptionOnLink`): checked again while it is open,
-   * so it doesn't count as a call on the link.
-   */
-  transcriptionStill(
-    account: string,
-    now: string = new Date().toISOString()
-  ): LinkAnswer<null> {
-    const found = this.#onLink({ account }, now, "save", false);
-    if (!found.ok) {
-      return found;
-    }
-    const { person } = found.value;
-    // Withdrawing stops what is being heard, too.
-    const taking = this.#participating(person.id);
-    if (taking !== null) {
-      return refused(taking);
-    }
-    return answered(null);
   }
 
   /**
@@ -5883,45 +5780,14 @@ export class Onboarding extends CoreObject {
    * Opens a live transcription for `who`: holds the seconds it may hear
    * against `who`'s budget for today, at once, so sockets opened side by
    * side share one budget rather than each finding it untouched, and a
-   * socket whose close is never counted keeps what it held. With a
-   * `note`, the onboarding's own: on someone's link it is noted in the
-   * onboarding's own log, which only staff read, never in the audit log;
-   * for Grasp's staff
-   * in the audit log, with the session's ID and nothing heard. Without
-   * one, a member's dictation, only the seconds are held. The seconds
-   * held, and the day they are held on; none, and nothing noted, when the
-   * budget is spent.
+   * socket whose close is never counted keeps what it held. The seconds
+   * held, and the day they are held on; none when the budget is spent.
    */
   transcriptionOpened(
-    session: {
-      who: string;
-      budget: number;
-      most: number;
-      note?: TranscriptionSessionNote;
-    },
+    session: { who: string; budget: number; most: number },
     now: string = new Date().toISOString()
   ): { held: number; day: string } {
-    const day = now.slice(0, 10);
-    const { note } = session;
-    const audited = note !== undefined && note.person === undefined;
-    const held = this.ctx.storage.transactionSync(() => {
-      const most = this.#usage.hold(session, now);
-      if (most === 0) {
-        return 0;
-      }
-      if (note?.person !== undefined) {
-        this.#noted(note.person, "transcription.opened", now);
-      } else if (note !== undefined) {
-        this.#changed(note.by, "onboarding.transcription.opened", {
-          session: note.id,
-        });
-      }
-      return most;
-    });
-    if (held > 0 && audited) {
-      this.#deliverAudit();
-    }
-    return { held, day };
+    return { held: this.#usage.hold(session, now), day: now.slice(0, 10) };
   }
 
   /**
@@ -5932,49 +5798,18 @@ export class Onboarding extends CoreObject {
    * (models.ts `chargedSeconds`), and a second at least: every socket
    * opened may be an upstream session and a model call in the audit log
    * however little it heard, so opening and closing them runs out of the
-   * day's budget too, after as many sockets as it has seconds. The
-   * onboarding's own (`noted`) has the
-   * seconds of audio it heard counted in the onboarding's use, and is
-   * noted as it was opened, with how it ended; a member's dictation is
-   * neither. Never anything heard.
+   * day's budget too, after as many sockets as it has seconds.
    */
-  transcriptionClosed(
-    session: {
-      who: string;
-      seconds: number;
-      held: number;
-      day: string;
-      noted?: {
-        note: TranscriptionSessionNote;
-        purpose: Took["purpose"];
-        ended: string;
-      };
-    },
-    now: string = new Date().toISOString()
-  ): void {
-    const seconds = Math.min(counted(session.seconds), session.held);
-    const { noted } = session;
-    const audited = noted !== undefined && noted.note.person === undefined;
-    this.ctx.storage.transactionSync(() => {
-      this.#usage.giveBack(session, seconds);
-      if (noted === undefined) {
-        return;
-      }
-      const { note, purpose, ended } = noted;
-      this.meter({ purpose, model: "transcription", seconds }, now);
-      if (note.person === undefined) {
-        this.#changed(note.by, "onboarding.transcription.closed", {
-          session: note.id,
-          seconds: Math.round(seconds),
-          ended,
-        });
-      } else {
-        this.#noted(note.person, "transcription.closed", now);
-      }
-    });
-    if (audited) {
-      this.#deliverAudit();
-    }
+  transcriptionClosed(session: {
+    who: string;
+    seconds: number;
+    held: number;
+    day: string;
+  }): void {
+    this.#usage.giveBack(
+      session,
+      Math.min(counted(session.seconds), session.held)
+    );
   }
 
   /** Holds seconds for a live conversation, or says why not (`OnboardingUsage.reserveListening`). */
@@ -7215,12 +7050,6 @@ export class Onboarding extends CoreObject {
       : { at: row.at, known: this.kickoffKnown() };
   }
 
-  /** What the kickoff gives Stephen's context: empty before it is in. */
-  kickoffBrief(): string {
-    const { reading, answers } = this.kickoff();
-    return kickoffBrief(reading, answers);
-  }
-
   /**
    * Everyone on the roster whose latest mail failed for good, by id: for
    * Grasp's admin snapshot (staff), never the company's admin, as it says
@@ -7621,7 +7450,7 @@ export class Onboarding extends CoreObject {
         .set({ account: null, sentTo: null, erasedAt: now })
         .where(eq(links.person, person))
         .run();
-      forgetting = this.#deleteRows(person, { type: "system" }, now);
+      forgetting = this.#deleteRows(person, now);
       erased = "closed";
     }
     this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
@@ -7888,43 +7717,9 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Deletes someone's interview because they asked Grasp to: what they
-   * said is gone at once, a copy left open can't save it back, and their
-   * link opens a new one for the account it belongs to. False when no link of
-   * theirs went out. The audit log has that staff did, not for whom.
-   */
-  async deleteOnRequest(
-    person: string,
-    by: AuditActor,
-    now: string = new Date().toISOString()
-  ): Promise<boolean> {
-    return await this.#fallenFirst(
-      async () => await this.#deleteOnRequestOnce(person, by, now)
-    );
-  }
-
-  /** `deleteOnRequest`, once: made again by `#fallenFirst` while claims fall. */
-  async #deleteOnRequestOnce(
-    person: string,
-    by: AuditActor,
-    now: string = new Date().toISOString()
-  ): Promise<boolean> {
-    if (this.#unerasedLink(person) === undefined) {
-      return false;
-    }
-    const forgetting = this.ctx.storage.transactionSync(() =>
-      this.#deleteRows(person, by, now)
-    );
-    this.#deliverAudit();
-    await this.#afterForget(forgetting);
-    return true;
-  }
-
-  /**
    * Someone's link, unless it was erased: an erased one is closed for
    * good, and one erasure wrote for someone never sent a link is no link
-   * at all (`#eraseEntry`). Neither is started anew, deleted again or
-   * reminded of.
+   * at all (`#eraseEntry`). Neither is started anew.
    */
   #unerasedLink(person: string): typeof links.$inferSelect | undefined {
     const [link] = this.#db
@@ -7936,13 +7731,13 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Deletes `person`'s interview, in the caller's transaction, as `by`
-   * asked (`deleteOnRequest`, and core's erasure, `eraseEntries`):
-   * what they said goes, a copy left open can't save it back (the link's
-   * version moves on), and the audit log has that it was done, not for
-   * whom.
+   * Deletes an erased person's interview (`eraseEntries`), in the caller's
+   * transaction: what they said goes, a copy left open can't save it back
+   * (the link's version moves on), and the audit log has that it was done,
+   * not for whom.
    */
-  #deleteRows(person: string, by: AuditActor, now: string): string[] {
+  #deleteRows(person: string, now: string): string[] {
+    const by: AuditActor = { type: "system" };
     const forgetting = this.#forget(
       person,
       now,
@@ -8209,34 +8004,12 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Queues a mail (mail-outbox.ts) and sends it in the background: once
-   * by its key, which starts with its kind (`link/…`), so queuing it again
-   * sends nothing. False when its key was queued already, and where the
-   * deployment sends no mail: nothing is queued then.
-   */
-  sendMail(mail: MailToQueue): boolean {
-    if (!mailSends(this.env)) {
-      return false;
-    }
-    const queued = this.ctx.storage.transactionSync(() =>
-      queueMail(this.ctx.storage.sql, mail)
-    );
-    this.#deliverMailSoon();
-    return queued;
-  }
-
-  /**
    * Sends now the mail a day's limit holds, as the admin asks once staff
    * changed the organization's limit or started its mail again.
    */
   async deliverHeldMail(now: number = Date.now()): Promise<void> {
     releaseHeld(this.ctx.storage.sql, now);
     await this.deliverMail(now);
-  }
-
-  /** What became of the mail `key`; null for none queued. */
-  mailOf(key: string): MailState | null {
-    return mailState(this.ctx.storage.sql, key);
   }
 
   /**
@@ -11101,11 +10874,6 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
-   * map has it: what an opportunity counted from people's own counts is sized by. A count of
-   * whoever does it, never of who told it.
-   */
-  /**
    * What each person gave as their own count of each piece of work, by its Brain id: how many a
    * week, and how many minutes one takes them when they said, as the brain's intake checked them
    * (brain-intake.ts `checkedOwnCounts`), never as drawn. For Grasp's admins alone, as a figure
@@ -11135,6 +10903,11 @@ export class Onboarding extends CoreObject {
     return out;
   }
 
+  /**
+   * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
+   * map has it, with whoever is asked about it: what an opportunity counted from people's own counts is sized by. A count of
+   * whoever does it, never of who told it.
+   */
   async doersOfWorkflows(): Promise<Record<string, number>> {
     const rows = this.#db
       .select({ id: works.id, team: works.team, doers: works.doers })
@@ -12049,10 +11822,6 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Stops drawing a piece of work that keeps failing, until someone agrees
-   * to something new about it: what was drawn of it before stays.
-   */
-  /**
    * What Stephen learns from once someone said the work they were asked
    * about isn't theirs (GRA-1285): the work they do instead, as they said
    * it, from then on in their interview.
@@ -12122,12 +11891,6 @@ export class Onboarding extends CoreObject {
       });
   }
 
-  /**
-   * Someone said the work they were asked about isn't theirs: what they
-   * agreed to says which work they do and who does that one (referral.ts).
-   * The record is put right, whoever they named is asked about it next and
-   * sent their link at once, so that work is told by those who do it.
-   */
   /**
    * The piece of work `person` is asked about, and their team's
    * others, as a referral may name them: only pieces of a map that stands
@@ -12204,6 +11967,12 @@ export class Onboarding extends CoreObject {
     );
   }
 
+  /**
+   * Someone said the work they were asked about isn't theirs: what they
+   * agreed to says which work they do and who does that one (referral.ts).
+   * The record is put right, whoever they named is asked about it next and
+   * sent their link at once, so that work is told by those who do it.
+   */
   async #referOne(personId: string, at: string): Promise<void> {
     const done = () => {
       this.#db.delete(referrals).where(eq(referrals.person, personId)).run();
@@ -12365,6 +12134,10 @@ export class Onboarding extends CoreObject {
     }
   }
 
+  /**
+   * Stops drawing a piece of work that keeps failing, until someone agrees
+   * to something new about it: what was drawn of it before stays.
+   */
   #giveUpWork(due: WorkToDraw, at: string): void {
     this.ctx.storage.transactionSync(() => {
       this.#db
