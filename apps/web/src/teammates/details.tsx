@@ -7,16 +7,6 @@ import type {
   Profile,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
@@ -38,11 +28,9 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 
 import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
 import {
   PagePanel,
   PagePanelClose,
@@ -52,10 +40,10 @@ import { LoadingLines } from "../frame/page-states.tsx";
 import { mailTime } from "../home/home-mail-words.ts";
 import { isAddress } from "../home/home-recipients.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
+import { Asks } from "./asks.tsx";
 import { forget, ofTeammate, useKept } from "./kept.ts";
 import { LookPicker } from "./look-picker.tsx";
 import { look } from "./look-styles.ts";
@@ -84,8 +72,6 @@ const styles = stylex.create({
   version: { alignItems: "flex-start", gap: space["2"] },
   face: { alignSelf: "center" },
   grows: { overflowWrap: "anywhere" },
-  // As far in as the dialog's own words.
-  refused: { paddingBlockStart: space["3"], paddingInline: space["6"] },
 });
 
 /** The pages of how it works, the newest first. */
@@ -139,81 +125,6 @@ const useListed = <T,>(
     `${teammateId} ${generation} ${open}`
   );
   return list;
-};
-
-/** Asks before something that can't be taken back. */
-const Asks = ({
-  ask,
-  title,
-  about,
-  yes,
-  disabled = false,
-  onYes,
-}: {
-  /** What the button that asks says. */
-  ask: ReactNode;
-  title: string;
-  about: string;
-  /** What the yes is called: what it does. */
-  yes: string;
-  disabled?: boolean;
-  onYes: (session: Session) => Promise<void>;
-}) => {
-  const { busy, failure, run, clear } = useCoreAction();
-  const [open, setOpen] = useState(false);
-  return (
-    <AlertDialog
-      onOpenChange={(next, details) => {
-        if (busy) {
-          details.cancel();
-          return;
-        }
-        clear();
-        setOpen(next);
-      }}
-      open={open}
-    >
-      <span>
-        <AlertDialogTrigger asChild>
-          <Button disabled={disabled} size="sm" variant="outline">
-            {ask}
-          </Button>
-        </AlertDialogTrigger>
-      </span>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{about}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <div {...stylex.props(failure !== undefined && styles.refused)}>
-          <Failed why={failure} />
-        </div>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>
-            <Trans>Cancel</Trans>
-          </AlertDialogCancel>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void (async () => {
-                const done = await run(async (session) => {
-                  await onYes(session);
-                  return true;
-                });
-                if (done === true) {
-                  setOpen(false);
-                }
-              })();
-            }}
-            status={busy ? "loading" : "idle"}
-            variant="destructive"
-          >
-            {yes}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
 };
 
 const keyOf = ({ teammateId, generation }: Profile) => ({
