@@ -2,7 +2,7 @@ import { deadline } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
-import { isolateBase, withNode } from "@grasp-os/shared/runtime";
+import { isolateBase } from "@grasp-os/shared/runtime";
 import { transcriptSchema } from "@grasp-os/shared/transcripts";
 import type { TranscriptInput } from "@grasp-os/shared/transcripts";
 import {
@@ -137,7 +137,7 @@ export class ExtractorUnavailableError extends Error {
 /**
  * How the extractor's isolate runs: no bindings, no importable env, no
  * network (`globalOutbound: null` and no subrequests), and at most 20 s of
- * CPU. Only the fresh PDF worker adds Node compatibility for PDF.js.
+ * CPU.
  */
 const isolateSettings = {
   ...isolateBase,
@@ -307,10 +307,6 @@ const extractedInCore = async (
       await run(
         loader.load({
           ...isolateSettings,
-          compatibilityFlags:
-            kind === "pdf"
-              ? withNode(isolateBase.compatibilityFlags)
-              : isolateBase.compatibilityFlags,
           ...code,
         })
       );
