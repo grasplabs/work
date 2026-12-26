@@ -120,7 +120,7 @@ msgstr "{0, plural, one {# respuesta está lista para que la revises} other {# r
 msgid "{0, plural, one {# team} other {# teams}}"
 msgstr "{0, plural, one {# equipo} other {# equipos}}"
 
-#. placeholder {0}: effect.statements
+#. placeholder {0}: said.length
 #: src/brain/forget.tsx
 msgid "{0, plural, one {# thing that was said in it goes with it.} other {# things that were said in it go with it.}}"
 msgstr "{0, plural, one {# cosa que se dijo en ella se va con ella.} other {# cosas que se dijeron en ella se van con ella.}}"
@@ -4868,6 +4868,11 @@ msgstr "Aprobar {bindingName}"
 msgid "Approve AI"
 msgstr "Aprobar IA"
 
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "approve approval decide"
+msgstr "aprobar aprobación autorizar decidir"
+
 #: src/binding-approvals.tsx
 msgid "Approve it on the App's settings"
 msgstr "Apruébalo en la configuración de la aplicación"
@@ -5629,6 +5634,11 @@ msgstr "Adjunta archivos de"
 msgid "Attachment"
 msgstr "Archivo adjunto"
 
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "attachment document pdf csv"
+msgstr "adjunto documento pdf csv"
+
 #: src/home/home-meeting-body.tsx
 msgid "Attendees: {summary}"
 msgstr "Asistentes: {summary}"
@@ -6202,8 +6212,8 @@ msgstr "Caché"
 
 #: src/workflows/canvas/action-picker.tsx
 msgctxt "words a workflow step is searched by, apart by spaces"
-msgid "calculate add total combine text value"
-msgstr "calcular sumar total combinar unir texto valor"
+msgid "calculate add total combine text value formula variable"
+msgstr "calcular sumar total combinar unir texto valor fórmula variable"
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/canvas/kind-words.ts
@@ -6890,6 +6900,11 @@ msgstr "Aplicaciones de chat"
 msgid "Chat box"
 msgstr "Cuadro del chat"
 
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "chat grasp"
+msgstr "chat grasp"
+
 #: src/chat/chat-window.tsx
 msgid "Chat name"
 msgstr "Nombre del chat"
@@ -7455,7 +7470,6 @@ msgstr "Secreto de cliente"
 msgid "Clock in, request time off, and look up colleagues"
 msgstr "Ficha, pide vacaciones y busca a compañeros"
 
-#: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/mention-panel.tsx
 #: src/chat/picture-view.tsx
@@ -9066,6 +9080,11 @@ msgctxt "what the Brain remembers about something"
 msgid "Definition"
 msgstr "Definición"
 
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "delay pause"
+msgstr "retraso esperar pausa pausar"
+
 #: src/apps/app-remove.tsx
 #: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
@@ -10580,6 +10599,11 @@ msgctxt "where a workflow's run ends"
 msgid "End"
 msgstr "Fin"
 
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "end finish return done complete"
+msgstr "fin finalizar terminar devolver listo completar"
+
 #: src/interview/closed.tsx
 msgid "End interview and delete audio only"
 msgstr "Terminar la entrevista y eliminar solo el audio"
@@ -11388,6 +11412,11 @@ msgctxt "thinking effort"
 msgid "Extra high"
 msgstr "Muy alto"
 
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "extract summarize classify"
+msgstr "extraer resumir clasificar"
+
 #: ../research/client/results.tsx
 msgid "Facts the interviewer found"
 msgstr "Hechos que encontró el entrevistador"
@@ -12018,6 +12047,11 @@ msgstr "Para las apps y los pasos que reaccionan a esta detención. Dos o más p
 #: src/workflows/canvas/kind-words.ts
 msgid "For each item"
 msgstr "Para cada elemento"
+
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "for each repeat list every"
+msgstr "para cada repetir lista bucle for each"
 
 #: src/connections/connection-tools.tsx
 msgid "For every connection, a person's own too"
@@ -12989,7 +13023,7 @@ msgstr "Grasp no ha podido leer los eventos de esta conexión ahora mismo."
 msgid "Grasp couldn't read this file just now. Try again in a moment."
 msgstr "Grasp no ha podido leer este archivo ahora mismo. Vuelve a intentarlo en un momento."
 
-#: src/workflows/trigger-add.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Grasp couldn't read what this workflow needs to start."
 msgstr "Grasp no ha podido leer qué necesita este flujo de trabajo para iniciarse."
 
@@ -14160,6 +14194,11 @@ msgstr "ID del lugar donde ocurre"
 #: src/workflows/step-inspector.tsx
 msgid "If a step fails"
 msgstr "Si falla un paso"
+
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "if else condition rule path"
+msgstr "si sino condición regla ruta camino if else"
 
 #: src/frame/ai-key-banner.tsx
 msgid "If it lasts, check <0>{page}</0> or switch provider."
@@ -21362,6 +21401,11 @@ msgstr "Presupuestos"
 msgid "Quotes & Proposals"
 msgstr "Presupuestos y propuestas"
 
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "raise error fail end"
+msgstr "error fallo fallar detener fin"
+
 #: src/chat/thread.tsx
 msgid "Ran a code step"
 msgstr "Ejecutó un paso de código"
@@ -25716,6 +25760,11 @@ msgctxt "who writes"
 msgid "Soul"
 msgstr "Soul"
 
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "soul teammate"
+msgstr "soul compañero colega"
+
 #: src/activity/audit-log.tsx
 #: src/activity/pending.tsx
 #: src/frame/app-sidebar.tsx
@@ -28535,14 +28584,6 @@ msgstr "Estos archivos son demasiado largos juntos. Usa menos o más cortos."
 msgid "These instructions are too long. Shorten them."
 msgstr "Estas instrucciones son demasiado largas. Acórtalas."
 
-#: src/brain/forget.tsx
-msgid "These notes rest on nothing else and go too: {named} and {more} more."
-msgstr "Estas notas no se apoyan en nada más y también se van: {named} y {more} más."
-
-#: src/brain/forget.tsx
-msgid "These notes rest on nothing else and go too: {named}."
-msgstr "Estas notas no se apoyan en nada más y también se van: {named}."
-
 #: src/teammates/checking.tsx
 msgid "These prices don’t go together: {items}. Keep one price for each product, all in one currency."
 msgstr "Estos precios no encajan: {items}. Deja un solo precio por producto, todos en la misma moneda."
@@ -30878,6 +30919,7 @@ msgstr "Prueba con un PDF más pequeño con texto seleccionable o usa un archivo
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/publish-facts.tsx
 #: src/workflows/run-detail.tsx
+#: src/workflows/start-run.tsx
 #: src/workflows/trigger-add.tsx
 #: src/workflows/trigger-arrivals.tsx
 #: src/workflows/waiting-access.tsx
@@ -30900,6 +30942,11 @@ msgstr "Prueba otro rol"
 #: src/teammates/creator.tsx
 msgid "Try calling that across the office. What’s a real name for it?"
 msgstr "Prueba a gritar eso en la oficina. ¿Cuál será su nombre de verdad?"
+
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "try catch fail error retry"
+msgstr "intentar capturar fallo error reintentar try catch"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/app/stephen-perch.tsx
@@ -32292,6 +32339,11 @@ msgstr "Webhook"
 #: src/workflows/workflow-menu.tsx
 msgid "Webhook approval"
 msgstr "Aprobación del webhook"
+
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "webhook event"
+msgstr "webhook evento"
 
 #: src/workflows/trigger-description.ts
 msgid "Webhook trigger"
