@@ -22,6 +22,7 @@ on:
       - .github/workflows/model-files.yml
       - packages/embed/src/model-files.ts
       - scripts/model-files.ts
+      - scripts/release/bucket-lib.ts
   schedule:
     # Every night, 01:41 UTC: before CI's nightly run.
     - cron: "41 1 * * *"
