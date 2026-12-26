@@ -28,10 +28,10 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
+import { loadExpressionParser } from "./expression-reads.ts";
 import { TestDraft } from "./test-draft.tsx";
 import { ActionsProvider } from "./workflow-actions.ts";
 import type { ActionSource } from "./workflow-actions.ts";
-import { loadExpressionParser } from "./workflow-edit.ts";
 
 // A draft tested from its canvas, against core's workflowResources as the
 // page reaches them over RPC, faked: it runs at a press, at the draft's own

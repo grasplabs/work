@@ -18,6 +18,8 @@ import { useState } from "react";
 
 import { copyText } from "../copy.ts";
 import { formatList } from "../format.ts";
+import { followingSteps } from "./after-approval.ts";
+import type { Seen } from "./after-approval.ts";
 import { useAfter } from "./after-step.tsx";
 import { Unsaved, stepPlace, useAutosave } from "./autosave.tsx";
 import type { Outcome } from "./autosave.tsx";
@@ -25,10 +27,13 @@ import { useSoulLine, useStepLine, useWayWords } from "./canvas/kind-words.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepApp, StepCatalog } from "./canvas/step-app.tsx";
 import { humanized, recordName, stepName } from "./canvas/step-words.ts";
+import { hasNextPath, isLaterRule } from "./choice-paths.ts";
+import { documentOrEmpty, pointerOf } from "./draft-document.ts";
 import type { FormState } from "./form-state.ts";
 import { useStepData } from "./insert-data.tsx";
 import { expression, fieldPart, read, useKindParts } from "./kind-parts.tsx";
 import type { PanelOf, Part } from "./kind-parts.tsx";
+import { neverRuns } from "./never-runs.ts";
 import { outputRowsOf } from "./output-fields.tsx";
 import {
   InspectorFrame,
@@ -47,16 +52,7 @@ import type { FieldOf, StepRecord } from "./step-fields.tsx";
 import type { Called } from "./test-calls.ts";
 import { textsIn } from "./text-with-data.ts";
 import { sameValue, typedInstead } from "./typed-instead.ts";
-import {
-  documentOrEmpty,
-  followingSteps,
-  hasNextPath,
-  isLaterRule,
-  neverRuns,
-  pointerOf,
-  updateStep,
-} from "./workflow-edit.ts";
-import type { Seen } from "./workflow-edit.ts";
+import { updateStep } from "./workflow-edit.ts";
 
 // The panel of a step open on the canvas, for its builders, built as every
 // panel is (panel-frame.tsx) of the parts its kind has (kind-parts.tsx).

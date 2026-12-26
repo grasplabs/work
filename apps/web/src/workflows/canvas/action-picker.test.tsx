@@ -12,9 +12,9 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Soul } from "../souls.ts";
+import type { ActionChoice } from "../step-bindings.ts";
 import { ActionsProvider } from "../workflow-actions.ts";
 import type { ActionList, ActionSource } from "../workflow-actions.ts";
-import type { ActionChoice } from "../workflow-edit.ts";
 import { ActionPicker } from "./action-picker.tsx";
 import { catalogOf } from "./step-app.tsx";
 

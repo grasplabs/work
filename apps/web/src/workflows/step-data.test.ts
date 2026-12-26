@@ -1,9 +1,9 @@
 import type { WorkflowActionInput } from "@grasp-os/shared/workflow-actions";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { loadExpressionParser } from "./expression-reads.ts";
 import { dataOf, givenType, stepDataAt } from "./step-data.ts";
 import type { Called } from "./test-calls.ts";
-import { loadExpressionParser } from "./workflow-edit.ts";
 
 // What later steps read of an app's action or an App's function: the
 // details core says it answers, each by an expression that holds where one

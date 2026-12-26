@@ -6288,7 +6288,7 @@ msgstr "Can be connected"
 msgid "Can hand files people can read to its workflows."
 msgstr "Can hand files people can read to its workflows."
 
-#: src/workflows/workflow-edit.ts
+#: src/workflows/insert-action.ts
 msgid "Can this go ahead?"
 msgstr "Can this go ahead?"
 
@@ -20386,7 +20386,7 @@ msgstr "Paste what the customer wants and add your price list. It works out ever
 msgid "Pasted"
 msgstr "Pasted"
 
-#: src/workflows/workflow-edit.ts
+#: src/workflows/choice-paths.ts
 msgctxt "one of the ways a workflow may go"
 msgid "Path"
 msgstr "Path"
@@ -28176,7 +28176,7 @@ msgstr "The run finishes here and gives nothing back. To give something back, se
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "The run started. It is listed with the workflow's runs."
 
-#: src/workflows/workflow-edit.ts
+#: src/workflows/insert-action.ts
 msgid "The run stopped here."
 msgstr "The run stopped here."
 
@@ -34071,11 +34071,11 @@ msgstr "Wrote what a workflow keeps between its runs"
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/canvas/path-control.tsx
+#: src/workflows/choice-paths.ts
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
 #: src/workflows/test-start.tsx
-#: src/workflows/workflow-edit.ts
 msgid "Yes"
 msgstr "Yes"
 

@@ -5,7 +5,8 @@ import type {
 import { i18n } from "@lingui/core";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { emailReplyContract, loadExpressionParser } from "../workflow-edit.ts";
+import { loadExpressionParser } from "../expression-reads.ts";
+import { emailReplyContract } from "../step-bindings.ts";
 import { stepDeciders, stepSummaries } from "./step-summaries.ts";
 
 // What a step's card says of it, from the draft: its own words, or what it

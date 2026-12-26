@@ -21,15 +21,13 @@ import * as stylex from "@stylexjs/stylex";
 import { eventNameOf } from "../connections/event-names.ts";
 import { formatList } from "../format.ts";
 import { humanized, stepTitle } from "./canvas/step-words.ts";
+import { stepRecordsOf } from "./draft-document.ts";
 import { FieldParts } from "./field-parts.tsx";
+import { eventChoices } from "./insert-action.ts";
 import type { ShownData } from "./insert-data.tsx";
+import { replyAddressSteps } from "./step-readers.ts";
 import { ValueEditor } from "./value-editor.tsx";
 import type { OnValue } from "./value-editor.tsx";
-import {
-  eventChoices,
-  replyAddressSteps,
-  stepRecordsOf,
-} from "./workflow-edit.ts";
 
 // What a step waits for, chosen from the events the draft is known to take
 // (`eventChoices`): a reply to an email this workflow sent, or an event

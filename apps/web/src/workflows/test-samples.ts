@@ -1,6 +1,7 @@
 import { isRecord } from "@grasp-os/shared/json";
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 
+import { documentOf, stepRecordAt } from "./draft-document.ts";
 import {
   exampleOf,
   fittedTo,
@@ -14,15 +15,11 @@ import type {
   SampleShape,
   SampleWords,
 } from "./sample-values.ts";
+import { emailReplyType } from "./step-bindings.ts";
 import { replyAliases } from "./step-data.ts";
+import { fieldReaders } from "./step-readers.ts";
 import { noneCalled } from "./test-calls.ts";
 import type { Called } from "./test-calls.ts";
-import {
-  documentOf,
-  emailReplyType,
-  fieldReaders,
-  stepRecordAt,
-} from "./workflow-edit.ts";
 
 // What a test of a draft is given, part by part, each filled in with the
 // fields of sample-fields.tsx: what the run starts with, the settings it

@@ -12,6 +12,7 @@ import * as stylex from "@stylexjs/stylex";
 import { codeText } from "../error-words.ts";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
 import { stepName } from "./canvas/step-words.ts";
+import { stepRecordAt } from "./draft-document.ts";
 import { holdsSubjectKey } from "./people-names.ts";
 import { StartedWithout, WorkflowResult } from "./run-detail.tsx";
 import { endsUnseen } from "./run-status.ts";
@@ -22,7 +23,6 @@ import { mayHaveFailed, nameOf, stopsFor, waitKinds } from "./test-run.ts";
 import type { Shown, Tested } from "./test-run.ts";
 import { usedParts } from "./test-samples.ts";
 import { filledIn } from "./test-values.ts";
-import { stepRecordAt } from "./workflow-edit.ts";
 
 // How a test stands, as its window's title says it, and what it came to once
 // it is over: what it returned or where it stopped, and what was simulated on

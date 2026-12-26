@@ -5,7 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
 import { formatList } from "../../format.ts";
-import { firstPathOf } from "../workflow-edit.ts";
+import { firstPathOf } from "../choice-paths.ts";
 import { ruleKey } from "./canvas-layout.ts";
 import type { PlacedRule } from "./canvas-layout.ts";
 import { styles } from "./canvas.styles.ts";

@@ -6288,7 +6288,7 @@ msgstr "Se puede conectar"
 msgid "Can hand files people can read to its workflows."
 msgstr "Puede pasar a sus flujos de trabajo archivos que las personas pueden leer."
 
-#: src/workflows/workflow-edit.ts
+#: src/workflows/insert-action.ts
 msgid "Can this go ahead?"
 msgstr "¿Puede seguir adelante?"
 
@@ -20386,7 +20386,7 @@ msgstr "Pega lo que quiere el cliente y añade tu lista de precios. Calcula cada
 msgid "Pasted"
 msgstr "Pegado"
 
-#: src/workflows/workflow-edit.ts
+#: src/workflows/choice-paths.ts
 msgctxt "one of the ways a workflow may go"
 msgid "Path"
 msgstr "Ruta"
@@ -28176,7 +28176,7 @@ msgstr "La ejecución termina aquí y no devuelve nada. Para devolver algo, conf
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "La ejecución ha empezado. Aparece entre las ejecuciones del flujo de trabajo."
 
-#: src/workflows/workflow-edit.ts
+#: src/workflows/insert-action.ts
 msgid "The run stopped here."
 msgstr "La ejecución se ha detenido aquí."
 
@@ -34071,11 +34071,11 @@ msgstr "Escribió lo que un flujo de trabajo guarda entre sus ejecuciones"
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/canvas/path-control.tsx
+#: src/workflows/choice-paths.ts
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
 #: src/workflows/test-start.tsx
-#: src/workflows/workflow-edit.ts
 msgid "Yes"
 msgstr "Sí"
 

@@ -7,6 +7,7 @@ import type { ReactElement } from "react";
 import { Unsaved, useAutosave } from "./autosave.tsx";
 import type { Outcome } from "./autosave.tsx";
 import { useStartWords } from "./canvas/edge-cards.tsx";
+import { documentOrEmpty } from "./draft-document.ts";
 import { useValueKindWords } from "./insert-data.tsx";
 import { merged, namesIn, shapeOf } from "./kind-parts.tsx";
 import {
@@ -26,7 +27,6 @@ import {
 } from "./panel-frame.tsx";
 import { Shape } from "./parts-form.tsx";
 import { sameValue } from "./typed-instead.ts";
-import { documentOrEmpty } from "./workflow-edit.ts";
 
 // The panel of the canvas's Start.
 

@@ -7,11 +7,11 @@ import type {
 import type { WorkflowCandidateRun } from "@grasp-os/shared/workflow-resources";
 
 import { stepName, stepTitle } from "./canvas/step-words.ts";
+import { stepRecordAt } from "./draft-document.ts";
 import type { EmailStart } from "./sample-email.ts";
 import type { Called } from "./test-calls.ts";
 import type { TypedParts } from "./test-samples.ts";
 import type { Scope } from "./test-values.ts";
-import { stepRecordAt } from "./workflow-edit.ts";
 
 // One run of a draft's test: what it was started on, how it goes, and the
 // stop step it ended at.

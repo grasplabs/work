@@ -13,9 +13,11 @@ import * as stylex from "@stylexjs/stylex";
 
 import { Unsaved, useAutosave } from "./autosave.tsx";
 import type { Outcome } from "./autosave.tsx";
+import { documentOrEmpty, expressionOf } from "./draft-document.ts";
 import { DataPicker, useStepData } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import { namesIn } from "./kind-parts.tsx";
+import { endsBefore } from "./never-runs.ts";
 import {
   InspectorFrame,
   PanelHead,
@@ -37,7 +39,6 @@ import type { FieldOf } from "./step-fields.tsx";
 import type { Called } from "./test-calls.ts";
 import { sameValue, typedInstead } from "./typed-instead.ts";
 import { isDetails } from "./value-editor.tsx";
-import { documentOrEmpty, endsBefore, expressionOf } from "./workflow-edit.ts";
 
 // The panel of the canvas's End, and what a workflow gives back.
 

@@ -3,7 +3,8 @@ import type {
   WorkflowCandidateTrace,
 } from "@grasp-os/shared/workflow-diagrams";
 
-import type { ActionChoice, CallableMember } from "../workflow-edit.ts";
+import type { CallableMember } from "../insert-action.ts";
+import type { ActionChoice } from "../step-bindings.ts";
 import type { LackOf } from "./action-picker.tsx";
 import type { HoverStore } from "./canvas-hover.ts";
 import { endsRun } from "./canvas-layout.ts";

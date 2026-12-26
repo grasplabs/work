@@ -6288,7 +6288,7 @@ msgstr "Kan worden gekoppeld"
 msgid "Can hand files people can read to its workflows."
 msgstr "Kan bestanden die mensen mogen lezen doorgeven aan haar workflows."
 
-#: src/workflows/workflow-edit.ts
+#: src/workflows/insert-action.ts
 msgid "Can this go ahead?"
 msgstr "Mag dit doorgaan?"
 
@@ -20386,7 +20386,7 @@ msgstr "Plak wat de klant wil en voeg je prijslijst toe. Elke regel wordt uitger
 msgid "Pasted"
 msgstr "Geplakt"
 
-#: src/workflows/workflow-edit.ts
+#: src/workflows/choice-paths.ts
 msgctxt "one of the ways a workflow may go"
 msgid "Path"
 msgstr "Pad"
@@ -28176,7 +28176,7 @@ msgstr "De run eindigt hier en geeft niets terug. Wil je iets teruggeven, stel d
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "De run is gestart. Hij staat bij de runs van de workflow."
 
-#: src/workflows/workflow-edit.ts
+#: src/workflows/insert-action.ts
 msgid "The run stopped here."
 msgstr "De run is hier gestopt."
 
@@ -34071,11 +34071,11 @@ msgstr "Vastgelegd wat een workflow tussen zijn runs bewaart"
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/canvas/path-control.tsx
+#: src/workflows/choice-paths.ts
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
 #: src/workflows/test-start.tsx
-#: src/workflows/workflow-edit.ts
 msgid "Yes"
 msgstr "Ja"
 
