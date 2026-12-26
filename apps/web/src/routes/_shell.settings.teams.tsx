@@ -12,8 +12,10 @@ import { TeamsPanel } from "../settings/teams.tsx";
 
 const Teams = () => {
   const router = useRouter();
+  const { identity } = Route.useRouteContext();
   return (
     <TeamsPanel
+      canChange={!identity.staff}
       loaded={Route.useLoaderData()}
       reread={async () => {
         // This page alone, waited for: a change shows once it is read again.
