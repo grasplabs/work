@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { recordResponse } from "../src/model-usage.ts";
-import { models } from "../src/models.ts";
+import { voiceModels } from "../src/model-voice.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { platformSpeech } from "../src/speech.ts";
 import { mockIdp } from "./idp.ts";
@@ -105,7 +105,7 @@ const said = async (month: string): Promise<number> => {
 
 /** `seconds` heard live in `month`, on Grasp's key. */
 const heard = async (month: string, seconds: number): Promise<void> => {
-  const listening = await models(inMonth(month)).listen({
+  const listening = await voiceModels(inMonth(month)).listen({
     model: "mistral/voxtral-mini-transcribe-realtime-3",
     seconds,
     openMs: 60_000,

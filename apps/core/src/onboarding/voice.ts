@@ -16,7 +16,7 @@ import { companyNameOf } from "@grasp-os/shared/organization";
 import { z } from "zod";
 
 import { derivedHmacKey } from "../derived-keys.ts";
-import { models } from "../models.ts";
+import { voiceModels } from "../model-voice.ts";
 import { readOrganization } from "../organization.ts";
 import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
@@ -300,7 +300,7 @@ export const settle = async (
   const { agent } = platformAi;
   const settled = await Promise.all(
     held.map(async ({ hold, conversation }) => {
-      const read = await models(env).agentConversation(
+      const read = await voiceModels(env).agentConversation(
         `${agent.provider}/${agent.id}`,
         conversation
       );
@@ -393,7 +393,7 @@ export const openVoice = async (
   const requestId = crypto.randomUUID();
   let answered: Response;
   try {
-    answered = await models(env).converse(
+    answered = await voiceModels(env).converse(
       {
         model: `${agent.provider}/${agent.id}`,
         purpose,
