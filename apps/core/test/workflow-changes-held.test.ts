@@ -355,6 +355,85 @@ describe("a change of a workflow by someone whose rights were just taken away", 
     });
   });
 
+  it("lands on no workflow deleted a moment earlier", async () => {
+    const owner = await person("builder");
+    const { userId } = await person("user");
+    const member = { type: "person" as const, id: userId };
+    const changes: Record<
+      string,
+      (racing: Env, id: string) => Promise<unknown>
+    > = {
+      process: async (racing, id) =>
+        await setWorkflowProcess(racing, owner, id, "o2c"),
+      pause: async (racing, id) => await pauseWorkflow(racing, owner, id),
+      resetState: async (racing, id) =>
+        await resetWorkflowState(racing, owner, id),
+      unshare: async (racing, id) => {
+        await unshareWorkflowResource(racing, owner, id, member);
+      },
+    };
+    const outcomes: Record<string, unknown> = {};
+    for (const [name, change] of Object.entries(changes)) {
+      // oxlint-disable no-await-in-loop -- one at a time
+      const { id } = await createWorkflowResource(
+        env,
+        owner,
+        `held-${unique()}`
+      );
+      await shareWorkflowResource(env, owner, id, { ...member, role: "user" });
+      const racing: Env = {
+        ...env,
+        DB: racingDb(async () => {
+          await deleteWorkflowResource(env, owner, id);
+        }),
+      };
+      let refused: unknown;
+      const audited = await auditedDuring(async () => {
+        refused = await failure(async () => await change(racing, id));
+      });
+      // oxlint-enable no-await-in-loop
+      outcomes[name] = {
+        refused,
+        audited: audited.map(({ action }) => action),
+      };
+    }
+    const none = {
+      refused: "workflow.resource_unavailable",
+      audited: ["workflow.deleted"],
+    };
+    expect(outcomes).toStrictEqual({
+      process: none,
+      pause: none,
+      resetState: none,
+      unshare: none,
+    });
+  });
+
+  it("answers a schedule started again as done, though their role goes right after", async () => {
+    const { owner, off } = await workflowWithEverything();
+    await setTriggerEnabled(env, owner, off, true);
+    await env.DB.prepare(
+      "UPDATE trigger_schedules SET next_at = NULL WHERE trigger_id = ?"
+    )
+      .bind(off)
+      .run();
+    const racing: Env = {
+      ...env,
+      DB: racingDb(
+        () => {},
+        async () => {
+          await setRole(owner.userId, "user");
+        }
+      ),
+    };
+    const audited = await auditedDuring(async () => {
+      await setTriggerEnabled(racing, owner, off, true);
+    });
+    expect(audited.map(({ action }) => action)).toStrictEqual([
+      "trigger.schedule.restarted",
+    ]);
+  });
+
   it("records the role an unshared member had as they were unshared", async () => {
     const owner = await person("builder");
     const { id } = await createWorkflowResource(env, owner, `held-${unique()}`);

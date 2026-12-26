@@ -1146,7 +1146,8 @@ export const setTriggerEnabled = async (
     ),
     ...toggled,
   ]);
-  await requireAllowed(results[2].meta.changes);
+  // Its schedule started again, or it was enabled.
+  await requireAllowed(results[0].meta.changes + results[2].meta.changes);
 };
 
 /**

@@ -233,6 +233,7 @@ export const shareWorkflowResource = async (
         const now = await actingNow(env, by);
         return await shareWorkflowResource(env, now, id, input, false);
       }
+      await requireStillBuilds(env, by, workflow.id);
       throw workflowResourceErrors.create("workflow.params_conflict");
     }
     throw error;

@@ -585,10 +585,7 @@ export const setWorkflowProcess = async (
   const processes = workflowResourceProcesses;
   const before = sql`(SELECT ${processes.process} FROM ${processes}
     WHERE ${processes.workflowResourceId} = ${workflow.id})`;
-  const changes = sql`${before} IS NOT ${process} AND EXISTS (
-    SELECT 1 FROM ${workflowResources}
-    WHERE ${workflowResources.id} = ${workflow.id}
-      AND ${workflowResources.deletedAt} IS NULL)
+  const changes = sql`${before} IS NOT ${process}
     AND ${stillBuildsWorkflow(env, by.userId, workflow.id)}`;
   const set = { setBy: by.userId, setAt: new Date() };
   const db = drizzle(env.DB);
