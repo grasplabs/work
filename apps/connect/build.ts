@@ -75,6 +75,7 @@ import {
   urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
 import { canonicalText } from "@grasp-os/shared/json";
+import { publicDomainOf } from "@grasp-os/shared/public-domain";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { MiniflareOptions, Request as MiniflareRequest } from "miniflare";
@@ -83,7 +84,6 @@ import type { Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
 
 import { typesDeclaredBy } from "./src/declared-types.ts";
-import { publicDomainOf } from "./src/logo-domain.ts";
 import {
   callTimeoutMs,
   McpError,

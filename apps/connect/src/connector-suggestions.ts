@@ -10,6 +10,7 @@ import type {
   SuggestionState,
 } from "@grasp-os/shared/connect";
 import type { CodedError } from "@grasp-os/shared/errors";
+import { publicDomainOf } from "@grasp-os/shared/public-domain";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -18,7 +19,6 @@ import { recordEventIf } from "./audit.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import { builtInAt, storedManifest } from "./connector-providers.ts";
 import { connectors, connectorVersions } from "./db/schema.ts";
-import { publicDomainOf } from "./logo-domain.ts";
 
 // A server the company added by its URL (mcp-connectors.ts `addConnector`),
 // suggested to Grasp's catalog (GRA-2641): opt-in only. Until an admin

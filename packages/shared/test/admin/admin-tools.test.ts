@@ -18,7 +18,10 @@ import type { Fleet } from "../../src/admin/admin-tools.ts";
 import { adminViewOf, NEED_ORDER } from "../../src/admin/admin-view.ts";
 import type { Integration } from "../../src/admin/onboarding-admin.ts";
 import { STARTING_ORG_RULES } from "../../src/admin/onboarding-admin.ts";
-import { SAMPLE_ASKED } from "./fixtures/admin-integrations-sample.ts";
+import {
+  SAMPLE_ASKED,
+  SAMPLE_SUGGESTED,
+} from "./fixtures/admin-integrations-sample.ts";
 import {
   SAMPLE_PLATFORMS,
   SAMPLE_RELEASES,
@@ -176,7 +179,8 @@ describe("what an answer names, as it goes to an outside model", () => {
         views,
         today,
         SAMPLE_ASKED,
-        fleet
+        fleet,
+        SAMPLE_SUGGESTED
       )
     )
   );
@@ -238,11 +242,18 @@ describe("what an answer names, as it goes to an outside model", () => {
   });
 
   it("gives what a company wrote, its names, only as data beside the text", () => {
-    const written = views.flatMap((view) => [
-      view.org.name,
-      ...view.org.teams.map((team) => team.name),
-      ...view.org.works.map((work) => work.name),
-    ]);
+    const written = [
+      ...views.flatMap((view) => [
+        view.org.name,
+        ...view.org.teams.map((team) => team.name),
+        ...view.org.works.map((work) => work.name),
+      ]),
+      ...SAMPLE_SUGGESTED.servers.flatMap((server) =>
+        [server.name, server.address, server.domain].filter(
+          (part): part is string => part !== null
+        )
+      ),
+    ];
     for (const name of [...written, ...SAMPLE_ASKED.map((app) => app.app)]) {
       expect(named(text, name) ? name : null).toBeNull();
     }
@@ -349,5 +360,86 @@ describe("the sources of the admin", () => {
     expect(new Set(ADMIN_SOURCES.map((source) => source.order)).size).toBe(
       ADMIN_SOURCES.length
     );
+  });
+});
+
+describe("the servers suggested for the catalog, in a chat", () => {
+  const answer = callAdminTool(
+    "servers_suggested",
+    {},
+    views,
+    today,
+    [],
+    undefined,
+    SAMPLE_SUGGESTED
+  );
+
+  it("lists every one in the admin's order with who suggested it and when, its name and address only as data, and who couldn't be read", () => {
+    const listed = z
+      .array(
+        z.object({
+          id: z.string(),
+          suggestedBy: z.array(
+            z.object({ organization: z.string(), on: z.string() })
+          ),
+        })
+      )
+      .parse(answer.structured?.servers);
+    const { servers } = z
+      .object({
+        servers: z.array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            address: z.string(),
+            domain: z.string().nullable(),
+          })
+        ),
+      })
+      .parse(answer.structured?.names);
+    expect({
+      ids: listed.map(({ id }) => id),
+      servers,
+      text: answer.text,
+      unread: answer.structured?.unread,
+    }).toStrictEqual({
+      ids: ["suggested-1", "suggested-2"],
+      servers: SAMPLE_SUGGESTED.servers.map(
+        ({ id, name, address, domain }) => ({
+          id,
+          name,
+          address,
+          domain,
+        })
+      ),
+      text: [
+        "- server suggested-1: suggested by molen on 2026-09-03; bakkerij on 2026-09-12.",
+        "- server suggested-2: suggested by bakkerij on 2026-09-20.",
+        "",
+        "Not counted, as what they suggested couldn’t be read: veldkamp.",
+      ].join("\n"),
+      unread: ["veldkamp"],
+    });
+  });
+
+  it("says so when nothing is suggested, and only of those it could read when some couldn't be", () => {
+    const someUnread = callAdminTool(
+      "servers_suggested",
+      {},
+      views,
+      today,
+      [],
+      undefined,
+      { servers: [], unread: ["veldkamp"] }
+    );
+
+    expect([call("servers_suggested").text, someUnread.text]).toStrictEqual([
+      "No company suggested a server for Grasp’s catalog.",
+      [
+        "No company that could be read suggested a server for Grasp’s catalog.",
+        "",
+        "Not counted, as what they suggested couldn’t be read: veldkamp.",
+      ].join("\n"),
+    ]);
   });
 });

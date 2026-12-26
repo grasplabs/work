@@ -12,6 +12,7 @@ import {
   act,
   answeredAdmin,
   answeredSummary,
+  asksOf,
   gridRow,
   notLinked,
   openAdmin,
@@ -360,7 +361,10 @@ describe("the admin's frame", () => {
   });
 
   it("says nothing is asked for yet where the table of apps goes, with nothing to act on", async () => {
-    const { container, main } = await openAdmin("/connectors", frameOf([], []));
+    const { container, main } = await openAdmin(
+      "/connectors",
+      frameOf([], [], { fetchConnectorAsks: asksOf([]) })
+    );
     const page = container.querySelector("main");
     const heading = page?.querySelector("h1");
 
@@ -403,7 +407,7 @@ describe("the admin's frame", () => {
     ];
     const apps = await openAdmin(
       "/connectors",
-      frameOf([acme, globex], admins)
+      frameOf([acme, globex], admins, { fetchConnectorAsks: asksOf(admins) })
     );
     const table = apps.container.querySelector("main table");
     const rows = [...(table?.querySelectorAll("tbody tr") ?? [])];

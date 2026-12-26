@@ -48,16 +48,14 @@ import { connectorNameSchema, mcpServerKey } from "@grasp-os/runtime/connector";
 import type { McpManifest } from "@grasp-os/runtime/connector";
 import { catalogGroups, connectorTitleSchema } from "@grasp-os/shared/connect";
 import type { CatalogGroup } from "@grasp-os/shared/connect";
+import { publicDomainOf } from "@grasp-os/shared/public-domain";
 
 import {
   connectorEntries,
   contractLinesOf,
   readCatalog,
 } from "../apps/connect/build.ts";
-import {
-  logoDomainOf,
-  publicDomainOf,
-} from "../apps/connect/src/logo-domain.ts";
+import { logoDomainOf } from "../apps/connect/src/logo-domain.ts";
 import { logoDevKey, lookUpLogos } from "./built-in-logos.ts";
 import type { FoundLogo } from "./built-in-logos.ts";
 import {

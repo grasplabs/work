@@ -13,6 +13,7 @@ import {
 } from "@grasp-os/shared/connect";
 import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
 import { isRecord } from "@grasp-os/shared/json";
+import { mcpServerKey } from "@grasp-os/shared/mcp-server-key";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { syncFeedSchema } from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
@@ -1708,17 +1709,6 @@ export const shadowingConnectors = (
     .map(({ name }) => name);
 
 /**
- * An MCP server's URL as compared: its origin, which the parser lowercases,
- * and its path without a trailing slash. Two connectors at one server are
- * one: a release holds no two (connect's build.ts), and a URL a built-in
- * serves can't be added again (connect's `builtInAt`).
- */
-export const mcpServerKey = (url: string): string => {
-  const { origin, pathname } = new URL(url);
-  return `${origin}${pathname.replace(/\/+$/u, "")}`;
-};
-
-/**
  * The connectors among `manifests` that serve an MCP server one before
  * them serves (`mcpServerKey`), each named after that one: a connection
  * to a server is to one built-in. A release holds none (connect's
@@ -1786,3 +1776,5 @@ export const generatedContracts = (
   }
   return contracts;
 };
+
+export { mcpServerKey } from "@grasp-os/shared/mcp-server-key";

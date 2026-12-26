@@ -1,7 +1,7 @@
 /**
  * Every organization as its core answered, for a page that shows them
- * all (the overview, Ask Grasp, Apps asked for): its loader
- * reads them without waiting (`loadEveryAdmin`, src/admin/org-loads.ts),
+ * all (Ask Grasp, Apps asked for): its loader reads them without
+ * waiting (`loadEveryAdmin` or `loadConnectorAsks`, src/admin/org-loads.ts),
  * so the page shows at once and this part of it once they are in, a
  * skeleton until then. When they couldn't be read at all, it says so,
  * with Try again, in its place.
@@ -22,7 +22,6 @@ import { useRouter } from "@tanstack/react-router";
 import { Suspense } from "react";
 import type { ReactElement } from "react";
 
-import type { ListedAdmin } from "../clients/admin.ts";
 import { useSettled } from "./settled.tsx";
 import type { Deferred } from "./settled.tsx";
 
@@ -32,8 +31,8 @@ const styles = stylex.create({
   list: { height: "10rem" },
 });
 
-/** What a page shows of the organizations, given them. */
-type ShowAdmins = (admins: readonly ListedAdmin[]) => ReactElement;
+/** What a page shows of the organizations, given them as it read them. */
+type ShowAdmins<Read> = (admins: Read) => ReactElement;
 
 /** Where the organizations will be, until they are in. */
 export const AdminsLoading = () => (
@@ -70,26 +69,26 @@ export const AdminsUnread = () => {
   );
 };
 
-const Settled = ({
+const Settled = <Read,>({
   admins,
   children,
 }: {
-  admins: Deferred<ListedAdmin[] | null>;
-  children: ShowAdmins;
+  admins: Deferred<Read | null>;
+  children: ShowAdmins<Read>;
 }) => {
   const read = useSettled(admins);
   return read === null ? <AdminsUnread /> : children(read);
 };
 
 /** `children` with every organization, once they are in. */
-export const WithAdmins = ({
+export const WithAdmins = <Read,>({
   admins,
   children,
   fallback,
 }: {
   /** The page's read of them; none while only preloaded, which reads nothing. */
-  admins: Deferred<ListedAdmin[] | null> | undefined;
-  children: ShowAdmins;
+  admins: Deferred<Read | null> | undefined;
+  children: ShowAdmins<Read>;
   /** What shows until they are in: a skeleton unless given. */
   fallback?: ReactElement;
 }) => {

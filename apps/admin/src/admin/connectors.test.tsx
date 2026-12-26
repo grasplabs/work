@@ -14,6 +14,7 @@ import {
 import {
   act,
   answeredAdmin,
+  asksOf,
   gridRow,
   openAdmin,
   settle,
@@ -22,8 +23,9 @@ import {
 } from "../../test/app.tsx";
 
 // Finding what needs a look on an organization's Connectors and among the
-// apps every company asked Grasp for, as the browser shows them from what
-// the companies' cores answered (test/client-admins.test.ts reads them).
+// apps every company asked Grasp for, and the servers they suggested to its
+// catalog, as the browser shows them from what the companies' cores
+// answered (test/client-admins.test.ts reads them).
 
 const acme = gridRow({ id: "acme", name: "Acme" });
 
@@ -266,7 +268,7 @@ describe("the apps every company asked for", () => {
     const companies = [globex, initech];
     await openAdmin("/connectors", {
       fetchClientGrid: companies.map(({ client }) => client),
-      fetchClientAdmins: companies.map(({ admin }) => admin),
+      fetchConnectorAsks: asksOf(companies.map(({ admin }) => admin)),
       fetchClientSummaries: companies.map(({ admin }) => summaryOf(admin)),
       fetchPlatformSpend: null,
     });
@@ -302,5 +304,173 @@ describe("the apps every company asked for", () => {
       none: true,
       all: 7,
     });
+  });
+});
+
+/** Company `name`, its core having answered with these servers suggested (null: its connect didn't answer). */
+const suggesting = (
+  name: string,
+  suggested: { name: string; address: string; ago: number }[] | null
+) => {
+  const client = gridRow({
+    id: name.toLowerCase(),
+    name,
+    hostname: `${name.toLowerCase()}.grasp.test`,
+  });
+  return {
+    client,
+    admin: answeredAdmin({
+      client,
+      snapshot: {
+        ...readySnapshot(name),
+        suggested:
+          suggested?.map((server) => ({
+            name: server.name,
+            address: server.address,
+            suggestedAt: daysAgo(server.ago),
+          })) ?? null,
+      },
+    }),
+  };
+};
+
+/** The part listing the servers suggested. */
+const serversPart = () =>
+  [...document.querySelectorAll("main section")].find(
+    (section) =>
+      section.querySelector("h2, h3")?.textContent ===
+      "Servers companies suggested"
+  );
+
+describe("the servers every company suggested to the catalog", () => {
+  const ledger = "https://ledger.example.com/mcp";
+  const lookAlike = "https://notion.com.tools-hub.io/mcp";
+  const planted = '<img src="x" onerror="alert(1)"> Notion';
+  const globex = suggesting("Globex", [
+    { name: "Ledger", address: ledger, ago: 9 },
+    { name: planted, address: lookAlike, ago: 2 },
+  ]);
+  const plain = "http://plain.example.com/mcp";
+  const initech = suggesting("Initech", [
+    { name: "Books", address: ledger, ago: 4 },
+    { name: "Plain", address: plain, ago: 1 },
+  ]);
+  // Its core answered, but not its connect.
+  const hooli = suggesting("Hooli", null);
+  const umbrella = gridRow({ id: "umbrella", name: "Umbrella" });
+  // Still provisioning: no core to suggest anything with.
+  const wayne = gridRow({ id: "wayne", name: "Wayne" });
+  const companies = [globex, initech, hooli];
+  const answers = {
+    fetchClientGrid: [
+      ...companies.map(({ client }) => client),
+      umbrella,
+      wayne,
+    ],
+    fetchConnectorAsks: asksOf([
+      ...companies.map(({ admin }) => admin),
+      { client: umbrella, state: "unreachable", error: "timeout" },
+      { client: wayne, state: "unreachable", error: "not_deployed" },
+    ]),
+    fetchClientSummaries: companies.map(({ admin }) => summaryOf(admin)),
+    fetchPlatformSpend: null,
+  };
+
+  it("lists each server once, most suggested first, its domain over its address as text, never as a link, and who couldn't be read", async () => {
+    await openAdmin("/connectors", answers);
+    const part = serversPart();
+    const rows = [...(part?.querySelectorAll("table tbody tr") ?? [])];
+    await press("Copy for the catalog");
+
+    expect({
+      names: rows.map((row) => row.querySelector("th")?.textContent),
+      ledger: rows[0]?.textContent?.includes(
+        `example.com${ledger}2Globex and Initech`
+      ),
+      lookAlike: rows[1]?.textContent?.includes(`tools-hub.io${lookAlike}1`),
+      plain: rows[2]?.textContent?.includes(
+        `${plain}Not a plain https address on a public domain, so not copied for the catalog`
+      ),
+      // What a company typed is text: no element of it, no link to it.
+      planted: part?.querySelector("img") ?? null,
+      // Every link opens a server on this page, none leads to one.
+      links: [
+        ...new Set(
+          [...(part?.querySelectorAll("a") ?? [])].map((link) => {
+            const href = new URL(
+              link.getAttribute("href") ?? "",
+              window.location.href
+            );
+            return `${href.origin === window.location.origin ? "" : href.origin}${href.pathname} ${href.searchParams.get("server") ?? ""}`;
+          })
+        ),
+      ],
+      notCopied: part?.textContent?.includes(
+        "Copy for the catalog leaves out 1 server, as its address isn’t a plain https address on a public domain."
+      ),
+      notCounted: part?.textContent?.includes(
+        "Not counted: Hooli and Umbrella, whose suggestions couldn’t be read just now."
+      ),
+      copied: await navigator.clipboard.readText(),
+    }).toStrictEqual({
+      names: ["Ledger", planted, "Plain"],
+      ledger: true,
+      lookAlike: true,
+      plain: true,
+      planted: null,
+      links: [
+        `/connectors ${ledger}`,
+        `/connectors ${lookAlike}`,
+        `/connectors ${plain}`,
+      ],
+      notCopied: true,
+      notCounted: true,
+      copied: `${ledger}\tLedger\n${lookAlike}\t${planted}`,
+    });
+  });
+
+  it("opens a server with each company that suggested it, under the name it gave, each leading to its connectors", async () => {
+    await openAdmin(
+      `/connectors?server=${encodeURIComponent(ledger)}`,
+      answers
+    );
+    const sheet = document.querySelector('[role="dialog"]');
+    const companiesListed = [...(sheet?.querySelectorAll("a") ?? [])].map(
+      (link) => [link.textContent, link.getAttribute("href")]
+    );
+
+    expect({
+      title: sheet?.querySelector("h2")?.textContent,
+      place: sheet?.textContent?.includes(`example.com${ledger}`),
+      companies: companiesListed,
+      named: sheet?.textContent?.includes("as “Books”"),
+    }).toStrictEqual({
+      title: "Ledger",
+      place: true,
+      companies: [
+        ["Globex", "/organizations/globex/connectors"],
+        ["Initech", "/organizations/initech/connectors"],
+      ],
+      named: true,
+    });
+  });
+
+  it("says nothing is suggested yet, offering nothing to copy, and still who couldn't be read", async () => {
+    await openAdmin("/connectors", {
+      ...answers,
+      fetchClientGrid: [hooli.client],
+      fetchConnectorAsks: asksOf([hooli.admin]),
+      fetchClientSummaries: [summaryOf(hooli.admin)],
+    });
+    const part = serversPart()?.textContent ?? "";
+
+    expect({
+      // Only of those it could read.
+      empty: part.includes(
+        "No server suggested yet by the organizations that could be read."
+      ),
+      copy: part.includes("Copy for the catalog"),
+      notCounted: part.includes("Not counted: Hooli"),
+    }).toStrictEqual({ empty: true, copy: false, notCounted: true });
   });
 });

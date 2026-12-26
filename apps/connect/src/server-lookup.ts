@@ -4,6 +4,7 @@ import {
   websiteHostOf,
 } from "@grasp-os/shared/connect";
 import type { ServerSearch } from "@grasp-os/shared/connect";
+import { publicDomainOf } from "@grasp-os/shared/public-domain";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { recordedHostOf } from "@grasp-os/shared/website";
 import { asc } from "drizzle-orm";
@@ -14,7 +15,6 @@ import { recordEvents } from "./audit.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import { builtIns, connectorAt } from "./connector-providers.ts";
 import { connectors } from "./db/schema.ts";
-import { publicDomainOf } from "./logo-domain.ts";
 import { refuseHeld } from "./mcp-connectors.ts";
 import { firstSignIn } from "./mcp-discovery.ts";
 
