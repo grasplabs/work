@@ -3,12 +3,13 @@ import {
   featuredModels,
 } from "@grasp-os/shared/ai-providers";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { adminCommands } from "./admin-command.ts";
 import { aiProvidersControlUrl, compatibleHost } from "./ai-providers-fake.ts";
 import type { PlannedReply } from "./ai-providers-fake.ts";
 import { allEvents } from "./audit-events.ts";
+import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { streamText } from "./provider-streams.ts";
 import {
@@ -423,40 +424,29 @@ describe("personal AI", { timeout: 60_000 }, () => {
   it("answers with a mask and audits changes without recording the key or its mask", async () => {
     await adminCommands().setAiAccess("personal", true);
     const { api, userId } = await signedInApi(idp, "user");
-    const spies = [
-      vi.spyOn(console, "log"),
-      vi.spyOn(console, "warn"),
-      vi.spyOn(console, "error"),
-    ];
+    const lines = consoleLines();
     const request = openaiKey();
-    try {
-      const saved = await api.personalAi.add(request);
-      const listing = await api.personalAi.list();
-      expect(saved.mask).toBe(`…${request.key.slice(-4)}`);
-      expect(JSON.stringify([saved, listing])).not.toContain(request.key);
-      await api.personalAi.remove(saved.id, saved.revision);
-      const recorded = await allEvents();
-      const events = recorded.filter(
-        ({ actor, action }) =>
-          actor.type === "person" &&
-          actor.userId === userId &&
-          action.startsWith("personal_ai.")
-      );
-      expect(events.map(({ action }) => action).toSorted()).toStrictEqual([
-        "personal_ai.added",
-        "personal_ai.removed",
-        "personal_ai.updated",
-        "personal_ai.updated",
-      ]);
-      const output = JSON.stringify([
-        events,
-        spies.map((spy) => spy.mock.calls),
-      ]);
-      expect(output).not.toContain(request.key);
-      expect(output).not.toContain(saved.mask);
-    } finally {
-      vi.restoreAllMocks();
-    }
+    const saved = await api.personalAi.add(request);
+    const listing = await api.personalAi.list();
+    expect(saved.mask).toBe(`…${request.key.slice(-4)}`);
+    expect(JSON.stringify([saved, listing])).not.toContain(request.key);
+    await api.personalAi.remove(saved.id, saved.revision);
+    const recorded = await allEvents();
+    const events = recorded.filter(
+      ({ actor, action }) =>
+        actor.type === "person" &&
+        actor.userId === userId &&
+        action.startsWith("personal_ai.")
+    );
+    expect(events.map(({ action }) => action).toSorted()).toStrictEqual([
+      "personal_ai.added",
+      "personal_ai.removed",
+      "personal_ai.updated",
+      "personal_ai.updated",
+    ]);
+    const output = JSON.stringify([events, lines]);
+    expect(output).not.toContain(request.key);
+    expect(output).not.toContain(saved.mask);
   });
 
   it("does not erase settings saved by a concurrent add when removing the last key", async () => {

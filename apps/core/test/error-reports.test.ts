@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { errorReportsPerMinute } from "../src/error-reports.ts";
+import { logsOf } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
 import { entraPerson, routed, signedIn } from "./sign-in.ts";
@@ -44,20 +45,16 @@ const codeOf = async (response: Response) => ({
 
 const logLineSchema = z.looseObject({ event: z.string() });
 
-/** The `web.error` lines core logged while `run` ran. */
-const loggedDuring = async (
-  run: () => Promise<void>
-): Promise<Record<string, unknown>[]> => {
-  const error = vi.spyOn(console, "error").mockReturnValue();
-  try {
-    await run();
-    return error.mock.calls.flatMap(([fields]: unknown[]) => {
+/** The `web.error` lines core logged while `run` ran, and every line's words. */
+const loggedDuring = async (run: () => Promise<void>) => {
+  const { lines } = await logsOf(run);
+  return {
+    reports: lines.flat().flatMap((fields) => {
       const line = logLineSchema.safeParse(fields);
       return line.success && line.data.event === "web.error" ? [line.data] : [];
-    });
-  } finally {
-    error.mockRestore();
-  }
+    }),
+    words: JSON.stringify(lines),
+  };
 };
 
 describe("error reports", () => {
@@ -65,12 +62,12 @@ describe("error reports", () => {
     const person = entraPerson(acmeTenant);
     const cookie = await signedIn(idp, "microsoft", person);
     let response: Response | undefined;
-    const lines = await loggedDuring(async () => {
+    const { reports, words } = await loggedDuring(async () => {
       response = await send(JSON.stringify(report), { cookie });
     });
 
     expect(response?.status).toBe(204);
-    expect(lines).toStrictEqual([
+    expect(reports).toStrictEqual([
       {
         event: "web.error",
         requestId: response?.headers.get("x-request-id"),
@@ -81,7 +78,7 @@ describe("error reports", () => {
         errorStack: report.stack,
       },
     ]);
-    expect(JSON.stringify(lines)).not.toContain(person.email);
+    expect(words).not.toContain(person.email);
   });
 
   it("refuses an oversized report, whatever its length says, and logs nothing", async () => {
@@ -90,7 +87,7 @@ describe("error reports", () => {
       ...report,
       stack: "x".repeat(errorReportMaxBytes),
     });
-    const lines = await loggedDuring(async () => {
+    const { reports } = await loggedDuring(async () => {
       const refusals = [
         await codeOf(await send(oversized, { cookie })),
         // A body read as a stream, with no length to go by.
@@ -111,7 +108,7 @@ describe("error reports", () => {
         { status: 413, code: "error_report.too_large" },
       ]);
     });
-    expect(lines).toStrictEqual([]);
+    expect(reports).toStrictEqual([]);
   });
 
   it("refuses what isn't a report: another field, such as the page's URL, or no JSON", async () => {
