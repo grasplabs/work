@@ -1,6 +1,6 @@
 import type { AdminView } from "./admin-view.ts";
-import { KNOWLEDGE_SOURCES, listenDays } from "./onboarding-admin.ts";
-import type { KnowledgeSource, Org, WorkEvidence } from "./onboarding-admin.ts";
+import { listenDays } from "./onboarding-admin.ts";
+import type { Org, WorkEvidence } from "./onboarding-admin.ts";
 
 /**
  * How one organization is doing, in a few signals Grasp can act on before the company asks: its
@@ -97,14 +97,11 @@ export interface BrainTeam {
 }
 
 /**
- * What the company's brain stands on, as counts only: how much of what Grasp needs is known by
- * source, which teams it has heard and how well, and what is still open. Never what anyone said.
+ * What the company's brain stands on, as counts only: how much of what Grasp needs is known, which teams it has heard and how well, and what is still open. Never what anyone said.
  */
 export interface BrainHealth {
   percent: number;
   threshold: number;
-  /** Each source of what is known, 0 to 1, with how much it can add, the largest gap first. */
-  sources: { source: KnowledgeSource; weight: number; known: number }[];
   teams: BrainTeam[];
   /** Teams that take part and have at least one agreed interview. */
   covered: number;
@@ -140,20 +137,9 @@ export const brainOf = (view: AdminView): BrainHealth => {
       ),
     };
   });
-  const weighed = view.knowledge.sources.map(({ source, weight, known }) => ({
-    source,
-    weight,
-    known,
-  }));
   return {
     percent: view.knowledge.percent,
     threshold: view.knowledge.threshold,
-    sources: weighed.toSorted(
-      (a, b) =>
-        b.weight * (1 - b.known) - a.weight * (1 - a.known) ||
-        KNOWLEDGE_SOURCES.indexOf(a.source) -
-          KNOWLEDGE_SOURCES.indexOf(b.source)
-    ),
     teams,
     covered: teams.filter((team) => !team.off && team.agreed > 0).length,
     facts: teams.reduce((sum, team) => sum + team.facts, 0),
