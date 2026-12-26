@@ -92,11 +92,6 @@ export const unansweredNote = (count: number): string =>
     ? "1 organization did not answer and is not counted above."
     : `${count} organizations did not answer and are not counted above.`;
 
-/** Why a client's core isn't read now, in words: not deployed yet, or not answering. */
-export const unreadWords = (
-  admin: Extract<ClientAdmin, { state: "unreachable" }>
-): string => (admin.error === "not_deployed" ? "not deployed" : "unreachable");
-
 /** Why a core didn't answer, as the rest of a sentence. */
 const whyWords: Record<
   Exclude<
