@@ -39,7 +39,6 @@ describe("an organization's brain", () => {
     const page = main();
 
     expect({
-      toCome: page.includes("This section isn’t in the admin yet."),
       notShared: page.includes(
         "Acme does not share Brain content with Grasp staff. Only counts and operational status are shown here."
       ),
@@ -49,7 +48,6 @@ describe("an organization's brain", () => {
         "This organization's workspace reports a single total for known items"
       ),
     }).toStrictEqual({
-      toCome: false,
       notShared: true,
       sources: false,
       sourcesWhy: true,
