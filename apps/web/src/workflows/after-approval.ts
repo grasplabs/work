@@ -23,7 +23,8 @@ import {
 import type { RootRead } from "./expression-reads.ts";
 import { readersWhere } from "./step-readers.ts";
 
-// What may run after a step that asks for approval, whatever its answer is.
+// How a rule asks what came of an approval, and what follows an approval or a
+// branch: what of it runs whatever the answer is.
 
 /** What a rule may ask of a person's answer. */
 const answers = ["approved", "declined", "unanswered", "answered"] as const;

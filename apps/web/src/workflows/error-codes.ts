@@ -13,8 +13,8 @@ import {
   parsedExpression,
 } from "./expression-reads.ts";
 
-// The codes a draft's steps stop with: a new one for each new step, and in a
-// copy, read by its own expressions.
+// The codes a draft's Stop steps end the run with: each new or copied one gets
+// its own, and what reads it in a copy follows.
 
 /** The error label a step that stops the run stops it with. */
 export const raisedCode = (step: JsonRecord): string | undefined => {

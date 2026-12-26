@@ -12,8 +12,9 @@ import type { JsonRecord } from "./draft-document.ts";
 import { expressionParserLoaded, mentions } from "./expression-reads.ts";
 import type { RootRead } from "./expression-reads.ts";
 
-// Which steps read what another step gives, so what would break them is said
-// before it is done.
+// Which steps read what another step or the run's reply address gives, so
+// what would break them is said before it is done; and that an edit made again
+// still finds what its builder saw.
 
 /** What `referencingSteps` and `fieldReaders` name the workflow's result by: its pointer, which no step ID can be. */
 export const workflowResult = "/result";

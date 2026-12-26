@@ -14,7 +14,7 @@ import {
 import type { JsonRecord, NewStep } from "./draft-document.ts";
 import type { Soul } from "./souls.ts";
 
-// What a workflow's steps may use, its `uses`: bound as a step needs it, and
+// What a workflow's steps may use, its `bindings`: bound as a step needs it, and
 // dropped with the last step that did.
 
 /** The contract of the workflow's own model, which every release ships (core's release-contracts.ts). */
@@ -28,7 +28,7 @@ export const emailReplyContract = "grasp/email-reply";
 export const emailReplyType = "grasp.email.reply";
 
 /** The contract of a run's own files, which every release ships (core's release-contracts.ts). */
-export const filesContract = "grasp/files";
+const filesContract = "grasp/files";
 
 /** The aliases `insertAction` gives the approval, the replies and the files it declares, numbered where taken. */
 export const approvalAlias = "approval";
