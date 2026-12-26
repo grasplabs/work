@@ -18,14 +18,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { logoOf } from "../../connections/saved-logos.ts";
 import { firstPathOf } from "../workflow-edit.ts";
-import { layoutOf } from "./canvas-layout.ts";
+import { layoutOf, END_ID, START_ID } from "./canvas-layout.ts";
+import { useUnderFlow } from "./panel-place.ts";
 import { catalogOf } from "./step-app.tsx";
-import {
-  END_ID,
-  START_ID,
-  useUnderFlow,
-  WorkflowCanvas,
-} from "./workflow-canvas.tsx";
+import { WorkflowCanvas } from "./workflow-canvas.tsx";
 
 // A workflow's canvas, as a person moves round it: what it does with the
 // UI SDK's viewport and roving focus (`createViewport` and `spatialMove`

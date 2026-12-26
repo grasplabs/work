@@ -998,7 +998,7 @@ msgstr "Die Daten für {fields} passen nicht mehr, daher kann er keine Ausführu
 msgid "{files, plural, =0 {No files changed} one {# file changed} other {# files changed}}"
 msgstr "{files, plural, =0 {Keine Dateien geändert} one {# Datei geändert} other {# Dateien geändert}}"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 msgid "{first} · Not active yet"
 msgstr "{first} · Noch nicht aktiv"
 
@@ -1352,7 +1352,7 @@ msgstr "{model} aus den Favoriten entfernt"
 msgid "{model}, and {smallModel} for small tasks"
 msgstr "{model} und {smallModel} für kleine Aufgaben"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 msgid "{more, plural, one {{first} · # more} other {{first} · # more}}"
 msgstr "{more, plural, one {{first} · # weiterer} other {{first} · # weitere}}"
 
@@ -1853,7 +1853,7 @@ msgid "{name}: {value}, {share}"
 msgstr "{name}: {value}, {share}"
 
 #: src/chat/approval-parts.tsx
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-list.tsx
 msgid "{name}: {words}"
 msgstr "{name}: {words}"
 
@@ -3428,7 +3428,7 @@ msgstr "Logo hinzufügen"
 msgid "Add a mention"
 msgstr "Erwähnung hinzufügen"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-adders.tsx
 msgid "Add a path to {name}"
 msgstr "Pfad zu „{name}“ hinzufügen"
 
@@ -3457,10 +3457,11 @@ msgstr "Suchfrage hinzufügen"
 msgid "Add a step after “{name}” ({id}) that "
 msgstr "Füge nach „{name}“ ({id}) einen Schritt hinzu, der "
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-adders.tsx
 msgid "Add a step after {after}"
 msgstr "Schritt nach {after} hinzufügen"
 
+#: src/workflows/canvas/step-menus.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a step after {name}"
 msgstr "Schritt nach {name} hinzufügen"
@@ -3469,6 +3470,7 @@ msgstr "Schritt nach {name} hinzufügen"
 msgid "Add a step before “{name}” ({id}) that "
 msgstr "Füge vor „{name}“ ({id}) einen Schritt hinzu, der "
 
+#: src/workflows/canvas/step-menus.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a step before {name}"
 msgstr "Schritt vor {name} hinzufügen"
@@ -3477,6 +3479,7 @@ msgstr "Schritt vor {name} hinzufügen"
 msgid "Add a step to “{way}” of “{name}” ({id}) that "
 msgstr "Füge bei „{way}“ von „{name}“ ({id}) einen Schritt hinzu, der "
 
+#: src/workflows/canvas/step-adders.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a step to {way}"
 msgstr "Schritt zu {way} hinzufügen"
@@ -3608,7 +3611,7 @@ msgstr "Fügen Sie weitere Elemente hinzu: Es müssen mindestens {min} sein."
 msgid "Add option"
 msgstr "Option hinzufügen"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-adders.tsx
 msgid "Add path"
 msgstr "Pfad hinzufügen"
 
@@ -3674,15 +3677,15 @@ msgid "Add space"
 msgstr "Bereich hinzufügen"
 
 #: src/workflows/canvas/action-picker.tsx
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-adders.tsx
 msgid "Add step"
 msgstr "Schritt hinzufügen"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-menus.tsx
 msgid "Add step after"
 msgstr "Schritt danach einfügen"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-menus.tsx
 msgid "Add step before"
 msgstr "Schritt davor einfügen"
 
@@ -4561,7 +4564,7 @@ msgctxt "how search found a memory"
 msgid "Another side of a disputed fact"
 msgstr "Eine andere Seite eines strittigen Fakts"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 msgid "Another system calls an address an admin made."
 msgstr "Ein anderes System ruft eine von einem Admin angelegte Adresse auf."
 
@@ -5300,7 +5303,7 @@ msgstr "Fragen Sie nach der App, die Sie brauchen, und ein Admin kann sie hinzuf
 
 #: src/chat/global-chat.tsx
 #: src/settings/chat-look-settings.tsx
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-menus.tsx
 msgid "Ask Grasp"
 msgstr "Grasp fragen"
 
@@ -6177,7 +6180,7 @@ msgctxt "what starts a workflow"
 msgid "By hand"
 msgstr "Von Hand"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "By hand or from a chat"
 msgstr "Von Hand oder aus einem Chat"
@@ -6552,7 +6555,7 @@ msgstr "Logo ändern"
 msgid "Change the request"
 msgstr "Anfrage ändern"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-menus.tsx
 msgid "Change the step “{name}” ({id}) so that "
 msgstr "Ändere den Schritt „{name}“ ({id}) so, dass "
 
@@ -9114,7 +9117,7 @@ msgstr "verzögerung verzögern pause pausieren"
 #: src/settings/teams.tsx
 #: src/teammates/details.tsx
 #: src/teammates/routines.tsx
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-menus.tsx
 #: src/workflows/step-inspector.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Delete"
@@ -9198,7 +9201,7 @@ msgstr "Auslöser löschen"
 msgid "Delete the webhook"
 msgstr "Webhook löschen"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-menus.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Delete the whole choice"
 msgstr "Gesamte Entscheidung löschen"
@@ -9904,7 +9907,7 @@ msgstr "erledigt"
 #: src/teammates/checking.tsx
 #: src/teammates/draft-body.tsx
 #: src/teammates/draft-words.ts
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-card.tsx
 msgid "Done"
 msgstr "Fertig"
 
@@ -10275,12 +10278,12 @@ msgstr "Fällig am"
 msgid "Due {due}"
 msgstr "Fällig am {due}"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-menus.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Duplicate"
 msgstr "Duplizieren"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-menus.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Duplicate the whole choice"
 msgstr "Gesamte Entscheidung duplizieren"
@@ -10607,7 +10610,7 @@ msgctxt "a value a run returned"
 msgid "Empty"
 msgstr "Leer"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 #: src/workflows/step-inspector.tsx
 msgctxt "where a workflow's run ends"
 msgid "End"
@@ -11451,7 +11454,7 @@ msgstr "fehlgeschlagen"
 
 #: src/activity/audit-event.tsx
 #: src/brain/opportunity-figures.tsx
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-card.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Failed"
 msgstr "Fehlgeschlagen"
@@ -11959,7 +11962,7 @@ msgstr "Erster Tag"
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
 msgstr "Zuerst zeige ich dir ganz kurz, wie alles funktioniert. Du kannst einfach mit mir reden, genau wie mit einer Kollegin oder einem Kollegen."
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/canvas-tools.tsx
 msgid "Fit to the screen"
 msgstr "An den Bildschirm anpassen"
 
@@ -12226,12 +12229,12 @@ msgstr "Aus einer Chat-App, Version {version}"
 msgid "From a chat, version {version}"
 msgstr "Aus einem Chat, Version {version}"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 #: src/workflows/trigger-add.tsx
 msgid "From a connected app"
 msgstr "Aus einer verbundenen App"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 #: src/workflows/trigger-add.tsx
 msgid "From a webhook"
 msgstr "Über einen Webhook"
@@ -16372,7 +16375,7 @@ msgctxt "a group of an app's tools"
 msgid "Mail"
 msgstr "E-Mail"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 msgid "Mail sent to the workflow's own address starts it."
 msgstr "Eine Mail an die eigene Adresse des Workflows startet ihn."
 
@@ -16885,7 +16888,7 @@ msgstr "Monate ohne diesen Tag werden übersprungen."
 #: src/apps/app-workspace.tsx
 #: src/chat/talk-bubble.tsx
 #: src/drafts/publish-popover.tsx
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/canvas-tools.tsx
 msgid "More"
 msgstr "Mehr"
 
@@ -16911,7 +16914,7 @@ msgstr "Mehr zu dieser Einstellung"
 msgid "More about your conversations in chat apps"
 msgstr "Mehr über Ihre Unterhaltungen in Chat-Apps"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/canvas-tools.tsx
 msgid "More above"
 msgstr "Weiteres oben"
 
@@ -16926,7 +16929,7 @@ msgstr "Weitere Aktionen"
 msgid "More Apps have models of their own."
 msgstr "Weitere Apps haben eigene Modelle."
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/canvas-tools.tsx
 msgid "More below"
 msgstr "Weiteres unten"
 
@@ -16949,7 +16952,7 @@ msgstr "Mehr für {label}"
 
 #: src/frame/ui-words.tsx
 #: src/settings/event-sources.tsx
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-menus.tsx
 msgid "More for {name}"
 msgstr "Mehr zu {name}"
 
@@ -17001,11 +17004,11 @@ msgstr "Weitere Quellen sagen etwas anderes. Unter Erinnerungen sehen Sie sie al
 msgid "More than one row fits “{asked}”: {items}. Name the product as the price list does."
 msgstr "Mehr als eine Zeile passt zu „{asked}“: {items}. Nenne das Produkt so wie in der Preisliste."
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/canvas-tools.tsx
 msgid "More to the left"
 msgstr "Weiteres links"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/canvas-tools.tsx
 msgid "More to the right"
 msgstr "Weiteres rechts"
 
@@ -17078,7 +17081,7 @@ msgstr "{value} nach unten"
 msgid "Move {value} up"
 msgstr "{value} nach oben"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-menus.tsx
 msgid "Move down"
 msgstr "Nach unten"
 
@@ -17107,7 +17110,7 @@ msgctxt "puts someone on an email's To, Cc or Bcc line"
 msgid "Move to {name}"
 msgstr "Nach „{name}“ verschieben"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-menus.tsx
 msgid "Move up"
 msgstr "Nach oben"
 
@@ -17526,6 +17529,7 @@ msgstr "Weiter"
 msgid "next {day}"
 msgstr "nächstes Mal {day}"
 
+#: src/workflows/canvas/canvas-drawing.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Next item"
 msgstr "Nächstes Element"
@@ -18664,7 +18668,7 @@ msgstr "Nicht gespeichert"
 
 #: src/drafts/unsaved-note.tsx
 #: src/workflows/autosave.tsx
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-card.tsx
 msgid "Not saved yet"
 msgstr "Noch nicht gespeichert"
 
@@ -19241,7 +19245,7 @@ msgstr "Bei {type}-Ereignissen eines gelöschten Webhooks"
 msgid "On {where}"
 msgstr "Auf {where}"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 #: src/workflows/trigger-add.tsx
 msgid "On a schedule"
 msgstr "Nach Zeitplan"
@@ -19436,7 +19440,8 @@ msgstr "Nur Chats und Besprechungen, bei denen die Person dabei war."
 msgid "Only for internal servers behind your company VPN or firewall with no public URL."
 msgstr "Nur für interne Server hinter dem VPN oder der Firewall Ihres Unternehmens, ohne öffentliche URL."
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-card.tsx
+#: src/workflows/canvas/step-list.tsx
 #: src/workflows/step-inspector.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Only if its condition holds"
@@ -23312,7 +23317,7 @@ msgctxt "a run going on now"
 msgid "running"
 msgstr "läuft"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-card.tsx
 msgid "Running"
 msgstr "Läuft"
 
@@ -25435,7 +25440,7 @@ msgstr "Erstmal überspringen"
 msgid "Skip to the end"
 msgstr "Zum Ende springen"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-card.tsx
 msgid "Skipped"
 msgstr "Übersprungen"
 
@@ -25647,7 +25652,7 @@ msgstr "Jemand hat einen neuen {label}-Schlüssel gespeichert, seit Sie ihn geö
 msgid "Someone saved this file since you started. Put your changes aside to see their version, then make yours again."
 msgstr "Jemand hat diese Datei gespeichert, seit Sie angefangen haben. Legen Sie Ihre Änderungen beiseite, um die neue Version zu sehen, und nehmen Sie Ihre dann erneut vor."
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 msgid "Someone starts it, here or by asking Grasp."
 msgstr "Jemand startet ihn, hier oder indem er Grasp fragt."
 
@@ -26077,7 +26082,7 @@ msgstr "Der erste Schritt startet."
 msgid "Starting…"
 msgstr "Wird gestartet…"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 msgctxt "where a workflow starts"
 msgid "Starts"
 msgstr "Startet"
@@ -26094,11 +26099,11 @@ msgstr "Beginnt am {start}"
 msgid "Starts no workflow yet"
 msgstr "Startet noch keinen Workflow"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 msgid "Starts the workflow at set times, in your time zone."
 msgstr "Startet den Workflow zu festen Zeiten, in Ihrer Zeitzone."
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 msgid "Starts when something happens in a connected account, such as a new email or file."
 msgstr "Startet, wenn in einem verbundenen Konto etwas passiert, etwa wenn eine neue E-Mail oder Datei eingeht."
 
@@ -26217,6 +26222,7 @@ msgstr "Stephen, der KI-Interviewer von Grasp, führt ein mündliches Gespräch 
 msgid "Steps"
 msgstr "Schritte"
 
+#: src/workflows/canvas/canvas-drawing.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgctxt "a workflow's steps, drawn as a flow"
 msgid "Steps"
@@ -26334,7 +26340,7 @@ msgstr "gestoppt"
 
 #: src/chat/answer-steps.tsx
 #: src/home/home-item-details.ts
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-card.tsx
 #: src/workflows/trigger-readiness.ts
 msgid "Stopped"
 msgstr "Gestoppt"
@@ -28303,7 +28309,7 @@ msgstr "Der Test wurde nicht abgeschlossen"
 msgid "The test ended"
 msgstr "Der Test ist beendet"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-list.tsx
 msgid "The test went this way: {ways}"
 msgstr "Der Test ging diesen Weg: {ways}"
 
@@ -28480,7 +28486,7 @@ msgstr "Design"
 msgid "Theme & colour"
 msgstr "Design und Farbe"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/canvas-drawing.tsx
 msgctxt "the next group of a workflow's steps on its canvas"
 msgid "Then"
 msgstr "Dann"
@@ -31991,7 +31997,7 @@ msgstr "Warte mit dem Senden, bis alle Dateien hochgeladen sind."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/step-card.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Waiting"
 msgstr "Wartet"
@@ -32629,7 +32635,7 @@ msgstr "Was er tut"
 msgid "What it does in {apps} needs admin approval once; Grasp in the chat can ask for that. It works for people who can open {apps}."
 msgstr "Für die Aktionen in {apps} ist einmalig eine Adminfreigabe nötig. Grasp kann sie im Chat anfordern. Der Workflow funktioniert für Personen mit Zugriff auf {apps}."
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 #: src/workflows/step-inspector.tsx
 msgid "What it gives back"
 msgstr "Was er zurückgibt"
@@ -33092,7 +33098,7 @@ msgstr "Wenn bei {where, select, named {{account}} asker {dem eigenen Konto von 
 msgid "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
 msgstr "Wenn ein Agent für Sie über ein Konto liest, das Sie selbst verbunden haben, behält das Gehirn das Gelesene nur für Sie, solange dieses Konto verbunden bleibt: eine Gmail-Nachricht oder einen Anhang, eine OneNote-Seite oder die Antwort eines Lesezugriffs in einer anderen App, die Datensätze des Unternehmens eingeschlossen. Alles andere durchsuchen Agenten live, wenn Sie fragen, und das Gehirn behält nichts davon."
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 msgid "When an email arrives"
 msgstr "Wenn eine E-Mail eingeht"
 
@@ -33737,7 +33743,7 @@ msgstr "Workflow"
 msgid "Workflow {workflow}"
 msgstr "Workflow {workflow}"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/edge-cards.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Workflow finishes"
 msgstr "Workflow endet"
@@ -34062,7 +34068,7 @@ msgstr "Geschrieben, was ein Workflow zwischen seinen Ausführungen behält"
 #: src/chat/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/kind-words.ts
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/path-control.tsx
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
@@ -35218,7 +35224,7 @@ msgstr "Deine Arbeitslandkarte"
 msgid "Yours"
 msgstr "Ihre"
 
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom"
 msgstr "Zoom"
 
@@ -35227,12 +35233,12 @@ msgid "Zoom {percent}%"
 msgstr "Zoom {percent} %"
 
 #: src/frame/ui-words.tsx
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom in"
 msgstr "Vergrößern"
 
 #: src/frame/ui-words.tsx
-#: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom out"
 msgstr "Verkleinern"
 
