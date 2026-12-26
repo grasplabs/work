@@ -10,6 +10,7 @@ import {
   GmailLogo,
   GoogleCalendarLogo,
   GoogleLogo,
+  HubSpotLogo,
   LemlistLogo,
   LinearLogo,
   MicrosoftLogo,
@@ -50,6 +51,7 @@ export const brands = {
   attio: { logo: AttioLogo, name: "Attio" },
   blitz: { logo: BlitzLogo, name: "Blitz API" },
   lemlist: { logo: LemlistLogo, name: "lemlist" },
+  hubspot: { logo: HubSpotLogo, name: "HubSpot" },
 } as const;
 
 /** A connector with a mark of its own. */
