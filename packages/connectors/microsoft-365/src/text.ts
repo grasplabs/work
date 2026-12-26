@@ -224,3 +224,15 @@ export const htmlText = (html: string): string => {
     .replaceAll(blankLines, "\n")
     .trim();
 };
+
+/** Text as HTML takes it: no markup of its own. */
+export const escapeHtml = (text: string): string =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+/** Text's lines, each as HTML takes it. */
+export const htmlLines = (text: string): string[] =>
+  text.split(/\r\n|\r|\n/u).map(escapeHtml);
