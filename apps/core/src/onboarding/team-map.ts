@@ -9,6 +9,7 @@ import { companyNameIn } from "../company-name.ts";
 import { organizations } from "../db/core/schema.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { promptJsonOf } from "../prompt-text.ts";
+import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
 
 // A team's map, drawn from what its lead agreed to (GRA-365): what the team
@@ -195,7 +196,7 @@ export const drawTeamMap = async (
   count: (took: Took) => void
 ): Promise<TeamMap> => {
   const model = defaultModelOf(await modelSettings(env));
-  const { output, usage } = await models(env).call({
+  const answered = await models(env).call({
     model,
     purpose: "onboarding.drawing",
     trigger: { type: "system" },
@@ -205,14 +206,8 @@ export const drawTeamMap = async (
     input: promptOf(brief),
     schema: mapSchema,
   });
-  count({
-    purpose: "drawing",
-    model,
-    tokensIn: usage.inputTokens,
-    tokensCached: usage.cacheRead,
-    tokensOut: usage.outputTokens,
-  });
-  return mapOf(output, brief.people);
+  count(tookOf("drawing", answered));
+  return mapOf(answered.output, brief.people);
 };
 
 /** A job title as compared: the same job however it's written. */

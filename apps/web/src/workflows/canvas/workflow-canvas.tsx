@@ -1348,11 +1348,12 @@ const TestedLine = ({
 
 /** What stands of a step now, before what it does: that it isn't saved, or how its last test went; nothing where there is neither. */
 const statusOf = (
-  { path, unsaved }: Drawn,
+  { path }: Drawn,
   { task, isOutcome }: PlacedCard,
-  stopped: boolean
+  stopped: boolean,
+  isUnsaved: boolean
 ): ReactNode => {
-  if (unsaved?.has(task.id) === true) {
+  if (isUnsaved) {
     return <NotSaved />;
   }
   const tested = path?.steps.get(task.id);
@@ -1384,20 +1385,22 @@ const Grip = ({ drawn, task }: { drawn: Drawn; task: DiagramTask }) => {
  */
 const wordsOn = (
   { deciders, summaries }: Drawn,
-  { task, isOutcome }: PlacedCard,
+  { task, isOutcome, tall }: PlacedCard,
   status: ReactNode,
   plain: string
-): Pick<ComponentProps<typeof CardWords>, "line" | "under"> & {
-  title?: string;
-} => {
+): Pick<ComponentProps<typeof CardWords>, "line" | "tall" | "under"> => {
   if (task.kind === "if") {
     const isOnYes = !isNamed(task) && summaries?.has(task.id) === true;
-    return { line: status ?? (isOnYes ? undefined : plain) };
+    const line = status ?? (isOnYes ? undefined : plain);
+    return { line, tall: tall && typeof line === "string" };
   }
-  const line = status ?? summaries?.get(task.id);
-  return isOutcome
-    ? { line: line ?? undefined, title: stepName(task) }
-    : { line: line ?? plain, under: deciders?.get(task.id) };
+  const line =
+    status ?? summaries?.get(task.id) ?? (isOutcome ? undefined : plain);
+  return {
+    line,
+    under: isOutcome ? undefined : deciders?.get(task.id),
+    tall: tall && typeof line === "string",
+  };
 };
 
 /**
@@ -1417,7 +1420,7 @@ const StepCard = ({
   const { t } = useLingui();
   const lineOf = useStepLine();
   const hintOf = useStepHint();
-  const { task } = card;
+  const { task, isOutcome } = card;
   const { hover } = drawn;
   const editing = drawn.editing !== undefined;
   const app = drawn.appOf(task);
@@ -1426,13 +1429,7 @@ const StepCard = ({
   // It stops the run because the draft says so: no failure.
   const stopped = task.kind === "raise" && tested?.state === "failed";
   const skipped = drawn.path?.skipped.has(task.id) === true;
-  const status = statusOf(drawn, card, stopped);
-  const { line, under, title } = wordsOn(
-    drawn,
-    card,
-    status,
-    lineOf(task, app)
-  );
+  const plain = lineOf(task, app);
   const carried = useHovered(hover, (now) => now?.carried === task.id);
   /** The side of it a step carried over it goes to: past it, from where that one stands. */
   const drop = useHovered(hover, (now) => {
@@ -1474,7 +1471,7 @@ const StepCard = ({
       "aria-describedby": described,
       ...dragStep(drawn, task),
       // Whole, where its card cuts it.
-      title,
+      title: isOutcome ? stepName(task) : undefined,
       ...(editing
         ? {
             onPointerEnter: () => {
@@ -1487,7 +1484,7 @@ const StepCard = ({
         : {}),
       className: ({ chosen }: { chosen: boolean }) => look(chosen).className,
       style: ({ chosen }: { chosen: boolean }) => look(chosen).style,
-      children: (
+      children: ({ unsaved }) => (
         <>
           <Grip drawn={drawn} task={task} />
           {drop === null ? null : (
@@ -1505,7 +1502,12 @@ const StepCard = ({
             />
           )}
           <CardWords
-            line={line}
+            {...wordsOn(
+              drawn,
+              card,
+              statusOf(drawn, card, stopped, unsaved),
+              plain
+            )}
             mark={
               <Mark
                 app={app}
@@ -1514,9 +1516,7 @@ const StepCard = ({
                 tone={toneOf(task, app, skipped)}
               />
             }
-            tall={card.tall && typeof line === "string"}
             title={stepName(task)}
-            under={under}
           >
             {task.guarded ? (
               // Said in its description: for the eye here.
@@ -1627,7 +1627,7 @@ const PathControl = ({
   drawn: Drawn;
 }) => {
   const { t } = useLingui();
-  const { hover, paths, summaries, unsaved } = drawn;
+  const { hover, paths, summaries } = drawn;
   const { key, task } = card;
   const named = pathName(task);
   const name = named ?? t`Yes`;
@@ -1689,7 +1689,7 @@ const PathControl = ({
       },
       className: ({ chosen }: { chosen: boolean }) => look(chosen).className,
       style: ({ chosen }: { chosen: boolean }) => look(chosen).style,
-      children: (
+      children: ({ unsaved }) => (
         <>
           {drop === null ? null : (
             <span
@@ -1715,7 +1715,7 @@ const PathControl = ({
             name={name}
             covered={drawn.covered?.has(task.id) === true}
             hasMenu={move !== undefined}
-            says={unsaved?.has(key) === true ? <NotSaved /> : says}
+            says={unsaved ? <NotSaved /> : says}
             tall={card.tall}
           />
         </>
@@ -1743,7 +1743,6 @@ interface Drawn {
   /** Where each of those stands in its choice's order. */
   paths: ReadonlyMap<string, PathPlace>;
   ways: ThenOf;
-  chosen: string | null;
   appOf: StepAppOf;
   /** What each step says of itself, by its ID, where the reader may know it. */
   summaries: ReadonlyMap<string, string> | undefined;
@@ -1751,8 +1750,6 @@ interface Drawn {
   covered: ReadonlySet<string> | undefined;
   /** Who decides each step that asks for approval, by its ID, where the draft says. */
   deciders: ReadonlyMap<string, string> | undefined;
-  /** What holds something typed that isn't saved, its panel closed. */
-  unsaved: ReadonlySet<string> | undefined;
   /** How tall the card stands of each step that holds its ways too, by its ID. */
   groups: ReadonlyMap<string, number>;
   /** The rows that add a step after each step, by its ID. */
@@ -1856,8 +1853,8 @@ const MenuAt = ({
   name,
   editing,
   hover,
-  chosen,
   style,
+  chosenStyle,
   button,
   isHandedOn = false,
   onOpen,
@@ -1869,8 +1866,9 @@ const MenuAt = ({
   name: string;
   editing: Adding;
   hover: HoverStore;
-  chosen: boolean;
   style?: stylex.StyleXStyles;
+  /** Over that while its step is open. */
+  chosenStyle?: stylex.StyleXStyles;
   button?: RefObject<HTMLButtonElement | null>;
   /** What was picked opens something that takes the focus as this closes. */
   isHandedOn?: boolean;
@@ -1880,58 +1878,68 @@ const MenuAt = ({
   const { t } = useLingui();
   const pointed = useHovered(hover, (now) => now?.step === step);
   const [open, setOpen] = useState(false);
-  return (
-    <span
-      onPointerEnter={() => {
-        hover.set({ stage: box.stage, step });
-      }}
-      onPointerLeave={() => {
-        hover.leave({ stage: box.stage, step });
-      }}
-      {...stylex.props(
-        styles.placed,
-        styles.control,
-        styles.cardMenu,
-        style,
-        (pointed || open || chosen) && styles.shown,
-        place.at(
-          box.x + box.width - MENU - MENU_END,
-          box.y + (box.height - MENU) / 2
-        ),
-        place.size(MENU, MENU)
-      )}
-    >
-      <DropdownMenu
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (next) {
-            onOpen?.();
-          }
-        }}
-        open={open && !editing.locked}
-      >
-        <DropdownMenuTrigger asChild>
-          <Button
-            ref={button}
-            aria-label={t`More for ${name}`}
-            disabled={editing.locked}
-            focusableWhenDisabled
-            size="icon-xs"
-            // Its name would hang over the flow as the view moves.
-            tooltip={false}
-            variant="ghost"
-          >
-            <Icon icon={EllipsisIcon} />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          finalFocus={isHandedOn ? "none" : "trigger"}
+  const pointedAt = { stage: box.stage, step };
+  const look = (chosen: boolean) =>
+    stylex.props(
+      styles.placed,
+      styles.control,
+      styles.cardMenu,
+      style,
+      chosen && chosenStyle,
+      (pointed || open || chosen) && styles.shown,
+      place.at(
+        box.x + box.width - MENU - MENU_END,
+        box.y + (box.height - MENU) / 2
+      ),
+      place.size(MENU, MENU)
+    );
+  return usePart(
+    canvasBehaviour,
+    "menu",
+    { value: step },
+    {
+      onPointerEnter: () => {
+        hover.set(pointedAt);
+      },
+      onPointerLeave: () => {
+        hover.leave(pointedAt);
+      },
+      className: ({ chosen }) => look(chosen).className,
+      style: ({ chosen }) => look(chosen).style,
+      children: (
+        <DropdownMenu
+          onOpenChange={(next) => {
+            setOpen(next);
+            if (next) {
+              onOpen?.();
+            }
+          }}
+          open={open && !editing.locked}
         >
-          {children}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </span>
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={button}
+              aria-label={t`More for ${name}`}
+              disabled={editing.locked}
+              focusableWhenDisabled
+              size="icon-xs"
+              // Its name would hang over the flow as the view moves.
+              tooltip={false}
+              variant="ghost"
+            >
+              <Icon icon={EllipsisIcon} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            finalFocus={isHandedOn ? "none" : "trigger"}
+          >
+            {children}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ),
+    },
+    "span"
   );
 };
 
@@ -1991,7 +1999,6 @@ const CardMenu = ({
   name,
   editing,
   hover,
-  chosen,
 }: {
   card: PlacedCard;
   name: string;
@@ -2002,7 +2009,6 @@ const CardMenu = ({
   /** Where a step goes right before it and right after it; none where none can. */
   addBefore: InsertAt | undefined;
   addAfter: InsertAt | undefined;
-  chosen: boolean;
 }) => {
   const { t } = useLingui();
   const { task } = card;
@@ -2030,7 +2036,6 @@ const CardMenu = ({
         onOpen={() => {
           setAdding(undefined);
         }}
-        chosen={chosen}
         editing={editing}
         hover={hover}
         name={name}
@@ -2106,15 +2111,12 @@ const PathMenu = ({ rule, drawn }: { rule: PlacedRule; drawn: Drawn }) => {
   return (
     <MenuAt
       box={rule}
-      chosen={drawn.chosen === rule.key}
       editing={drawn.editing}
       hover={drawn.hover}
       name={ruleName(rule.task)}
       step={rule.key}
-      style={[
-        styles.pathMenu,
-        drawn.chosen === rule.key && styles.pathMenuOpen,
-      ]}
+      chosenStyle={styles.pathMenuOpen}
+      style={styles.pathMenu}
     >
       <DropdownMenuItem
         disabled={at.index === 0}
@@ -2404,7 +2406,6 @@ const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
           after={siblings?.after}
           before={siblings?.before}
           card={card}
-          chosen={drawn.chosen === task.id}
           editing={editing}
           hover={drawn.hover}
           name={name}
@@ -3076,7 +3077,7 @@ const EdgeCard = ({
   label?: string;
   chosen: boolean;
   pressable: boolean;
-  unsaved: ReadonlySet<string> | undefined;
+  unsaved: readonly string[] | undefined;
 } & Pick<ComponentProps<typeof CardWords>, "line" | "mark" | "title">) => {
   const said = useId();
   const look = stylex.props(
@@ -3088,7 +3089,7 @@ const EdgeCard = ({
     place.at(box.x, box.y),
     place.size(box.width, box.height)
   );
-  const isUnsaved = unsaved?.has(id) === true;
+  const isUnsaved = unsaved?.includes(id) === true;
   const card = isUnsaved ? (
     <CardWords {...words} line={<NotSaved id={said} />} />
   ) : (
@@ -3437,7 +3438,7 @@ const EndCard = ({
         place.size(box.width, box.height)
       )}
     >
-      {card.unsaved?.has(END_ID) === true ? (
+      {card.unsaved?.includes(END_ID) === true ? (
         <NotSaved />
       ) : (
         <>
@@ -3995,6 +3996,58 @@ const useStoppedView = (
   }, [api, block, end]);
 };
 
+/**
+ * `editing` for the cards, which stays the same while what they show of it
+ * does: what it does is asked of the latest, so a page that draws again, as a
+ * step opens, draws no card again for new functions of the same meaning.
+ * `onInsert` stays the one the cards were drawn with: an app's action is
+ * described by core before it is added, and its place is one of that drawing,
+ * not of a later draft's.
+ */
+const useSteadyEditing = (
+  editing: CanvasEditing | undefined
+): CanvasEditing | undefined => {
+  const latest = useRef(editing);
+  useLayoutEffect(() => {
+    latest.current = editing;
+  });
+  const { locked = false, members, lackOf, onInsert, trace } = editing ?? {};
+  const moves = editing?.onMove !== undefined;
+  const addsPaths = editing?.onAddPath !== undefined;
+  const movesPaths = editing?.onMovePath !== undefined;
+  if (members === undefined || lackOf === undefined || onInsert === undefined) {
+    return undefined;
+  }
+  return {
+    locked,
+    members,
+    lackOf,
+    ...(trace === undefined ? {} : { trace }),
+    onInsert,
+    onDuplicate: (task) => {
+      latest.current?.onDuplicate(task);
+    },
+    onDelete: (task) => {
+      latest.current?.onDelete(task);
+    },
+    onMove: moves
+      ? (task, beside) => {
+          latest.current?.onMove?.(task, beside);
+        }
+      : undefined,
+    onAddPath: addsPaths
+      ? (id) => {
+          latest.current?.onAddPath?.(id);
+        }
+      : undefined,
+    onMovePath: movesPaths
+      ? (id, from, to) => {
+          latest.current?.onMovePath?.(id, from, to);
+        }
+      : undefined,
+  };
+};
+
 /** What a `+` says it does where it stands, and a question to Grasp for a step there. */
 const useInsertWords = (
   diagram: WorkflowDiagram,
@@ -4122,7 +4175,7 @@ export const WorkflowCanvas = ({
   /** Who decides each step that asks for approval, and for how long, by its ID (step-summaries.ts): under its question, where `summaries` has that. */
   deciders?: ReadonlyMap<string, string>;
   /** What holds something typed that isn't saved, its panel closed: steps by their ID, `START_ID` and `END_ID`. */
-  unsaved?: ReadonlySet<string>;
+  unsaved?: readonly string[];
   /** The open step's panel, and how it closes: Escape in it or on its step, or its own close. */
   panel?: { content: ReactNode; onClose: () => void };
   /** Run, which starts the live workflow by hand, on its own at the end of its foot. */
@@ -4159,6 +4212,10 @@ export const WorkflowCanvas = ({
     t`Next item`
   );
   const tasks = tasksById(diagram.tasks);
+  // What is asked of an AI or a person takes a sentence, and a rule may.
+  // Before the next hook: across one, the compiler keeps neither, and every
+  // render would lay the drawing out anew.
+  const tall = tallOf(tasks, { summaries, covered });
   const canvasBox = useRef<HTMLElement>(null);
   const roomAbove =
     backOver && tools !== undefined ? ROOM_ABOVE_TWO : ROOM_ABOVE;
@@ -4168,8 +4225,7 @@ export const WorkflowCanvas = ({
     {
       adding: editing !== undefined,
       pathing: editing?.onAddPath !== undefined,
-      // What is asked of an AI or a person takes a sentence, and a rule may.
-      tall: tallOf(tasks, { summaries, covered }),
+      tall,
     },
     roomAbove
   );
@@ -4189,6 +4245,7 @@ export const WorkflowCanvas = ({
     },
     roomAbove,
     chosen,
+    unsaved,
     onOpen: (id: string) => {
       if (id === START_ID) {
         onTrigger?.();
@@ -4230,11 +4287,12 @@ export const WorkflowCanvas = ({
   };
   collect(diagram.tasks, topSteps);
   const { insertWords, askFor } = useInsertWords(diagram, tasks, layout);
+  const changes = useSteadyEditing(editing);
   const adding: Adding | undefined =
-    editing === undefined
+    changes === undefined
       ? undefined
       : {
-          ...editing,
+          ...changes,
           askFor,
           catalog,
         };
@@ -4243,12 +4301,10 @@ export const WorkflowCanvas = ({
     cards,
     rules,
     ways,
-    chosen,
     appOf: (task) => stepAppOf(task.app, catalog),
     summaries,
     covered,
     deciders,
-    unsaved,
     groups: new Map(layout.groups.map(({ step, height }) => [step, height])),
     adds: new Map(layout.adds.map((add) => [add.after, add])),
     addPaths: new Map(layout.addPaths.map((add) => [add.step, add])),

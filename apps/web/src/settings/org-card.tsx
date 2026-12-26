@@ -185,7 +185,9 @@ export const OrgCard = ({
   if (domains !== "") {
     facts.push({ id: "domains", icon: MailIcon, label: domains });
   }
-  facts.push({ id: "region", icon: GlobeIcon, label: t`European Union` });
+  if (organization.dataRegion === "eu") {
+    facts.push({ id: "region", icon: GlobeIcon, label: t`European Union` });
+  }
   return (
     <IdentityCard
       {...(canChange

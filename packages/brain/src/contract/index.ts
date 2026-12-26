@@ -424,15 +424,15 @@ export interface Brain {
    */
   retireEventTeams: (teams: string[], next?: string | null) => Promise<void>;
   /**
-   * The routines seen in each team's events now (routines-observed.ts):
+   * The routines seen in each team's events (routines-observed.ts):
    * sequences completed in a single task by at least `minPeople`
    * distinct people (five by default). A gap over four hours between rounded-down hour
    * buckets starts a new task, as does a change of known item. Consecutive
    * repeats collapse into one step. The search limits length, loops and
-   * branches and omits teams exceeding its working memory budget. Worked
-   * out at each call from the events there are, never kept: one resting
-   * on fewer people since (an erasure, an expiry) is gone at the next.
-   * The shared store's alone.
+   * branches and omits teams exceeding its working memory budget. An
+   * answer stands for up to an hour of new events, but not once any event
+   * is deleted: a routine resting on fewer people since (an erasure, an
+   * expiry) is gone at the next call. The shared store's alone.
    */
   observedRoutines: (
     request?: ObservedRoutinesRequest

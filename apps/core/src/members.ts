@@ -45,7 +45,6 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import {
-  activeMember,
   isRemoved,
   openInvitationAt,
   organizationId,
@@ -81,6 +80,7 @@ import { directoryKinds } from "./directory-ties.ts";
 import { emailHashOf, erasedAddress } from "./erased-people.ts";
 import { guestsOf, inviteGuest } from "./guest-members.ts";
 import { identityChanged } from "./identity-changes.ts";
+import { stillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
 import {
   erasePerson,
@@ -195,18 +195,6 @@ const reachedAs = (userId: string, role: string): SQL | undefined => {
 /** Whether going from role `from` to `to` can take a role in an App away. */
 const lowers = (from: string, to: Role): boolean =>
   (isAdmin(from) && !isAdmin(to)) || (canBuild(from) && !canBuild(to));
-
-/** That `userId` is an admin of the organization now, as a SQL condition. */
-const isActiveAdmin = (env: Pick<Env, "SIGN_IN">, userId: string): SQL =>
-  activeMember(env, userId, ["admin"]);
-
-/** Whether `userId` is an admin of the organization now. */
-const stillAdmin = async (env: Env, userId: string): Promise<boolean> => {
-  const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${isActiveAdmin(env, userId)} AS admin`
-  );
-  return row.admin === 1;
-};
 
 const memberEntry = (
   by: Identity,
@@ -369,7 +357,7 @@ const recordRemoval = async (
     "removed",
     sql`SELECT ${userId}`,
     new Date(),
-    isActiveAdmin(env, by.userId)
+    stillAdminSql(env, by)
   );
   const removing = banning(userId);
   const removed = removedSql(userId);
@@ -459,8 +447,8 @@ const recordRemoval = async (
 
 /**
  * Records that connect completed disconnecting `userIds`, so the clock
- * trigger stops retrying them once a flow can no longer finish
- * (`retryDisconnects`).
+ * trigger stops retrying them once the time it leaves for a connection
+ * that lands late is over (`retryDisconnects`).
  */
 const markDisconnected = async (
   env: Env,
@@ -575,7 +563,7 @@ const revokeMemberSessions = async (
   const [ended] = await auditedBatch(env, db, [
     db
       .delete(sessions)
-      .where(and(eq(sessions.userId, target), isActiveAdmin(env, by.userId)))
+      .where(and(eq(sessions.userId, target), stillAdminSql(env, by)))
       .returning({ id: sessions.id }),
     outboxedIfChanged(
       db,
@@ -619,7 +607,7 @@ const releaseTeamPin = async (
         and(
           eq(teamPins.userId, person.data),
           eq(teamPins.teamId, team.data),
-          isActiveAdmin(env, by.userId)
+          stillAdminSql(env, by)
         )
       )
       .returning({ userId: teamPins.userId }),
@@ -717,7 +705,7 @@ const setMemberRole = async (
             eq(members.userId, target.data),
             sql`NOT ${removedSql(target.data)}`,
             eq(members.role, membership.role),
-            isActiveAdmin(env, by.userId)
+            stillAdminSql(env, by)
           )
         )
         .returning({ id: members.id }),
@@ -747,13 +735,13 @@ const disconnectBatchesAtOnce = 4;
  * Disconnects what is still connected for removed people: everyone whose
  * disconnect hasn't completed yet, however long ago they were removed and
  * however many there are, and everyone removed within the last OAuth flow
- * lifetime, completed or not. A flow the person took back before the
- * removal (taking it needs their session) can still finish into a
- * connection after their disconnect completed; the flow's lifetime bounds
- * that with room to spare. First it revokes what their chats' agent was
- * granted or asked for (as the system), as `disconnectPersonal` does, so
- * a removal whose revoke failed ends revoked too. When nobody is pending,
- * it doesn't call connect at all. The clock calls it.
+ * lifetime, completed or not: a connection they were making with a key as
+ * they were removed can still land after their disconnect completed (a
+ * sign-in can't, its flow being spent), well within that time. First it revokes
+ * what their chats' agent was granted or asked for (as the system), as
+ * `disconnectPersonal` does, so a removal whose revoke failed ends revoked
+ * too. When nobody is pending, it doesn't call connect at all. The clock
+ * calls it.
  */
 export const retryDisconnects = async (env: Env): Promise<void> => {
   const pending = await drizzle(env.DB)
@@ -792,15 +780,14 @@ export const retryDisconnects = async (env: Env): Promise<void> => {
         // person pending for the next run, and holds up nobody else.
         // oxlint-disable-next-line no-await-in-loop -- one batch at a time per lane
         const revokes = await Promise.allSettled(
-          ownerUserIds.map(
-            async (requestedBy) =>
-              await revokeChatPermissions(
-                env,
-                { requestedBy },
-                { userId: null, actor: { type: "system" } },
-                "person_removed"
-              )
-          )
+          ownerUserIds.map(async (requestedBy) => {
+            await revokeChatPermissions(
+              env,
+              { requestedBy },
+              { userId: null, actor: { type: "system" } },
+              "person_removed"
+            );
+          })
         );
         const revoked = ownerUserIds.filter((_, index) => {
           const settled = revokes[index];
@@ -984,7 +971,7 @@ const inviteMember = async (
             AND NOT ${isRemovedEmail(address.data)}
             AND NOT ${erased}
             AND NOT ${isInvitedEmail(env, address.data, now)}
-            AND ${isActiveAdmin(env, by.userId)}`
+            AND ${stillAdminSql(env, by)}`
     ).returning({ id: invitations.id }),
     outboxedIfChanged(db, {
       actor: actorOf(by),
@@ -1047,7 +1034,7 @@ const withdrawInvitation = async (
           eq(invitations.id, parsed.data),
           eq(invitations.organizationId, organizationId),
           eq(invitations.status, "pending"),
-          isActiveAdmin(env, by.userId)
+          stillAdminSql(env, by)
         )
       )
       .returning({ id: invitations.id }),

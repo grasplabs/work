@@ -1,6 +1,5 @@
 import type { ConnectionEvent } from "@grasp-os/shared/connect";
 import type {
-  CreatedWorkflowTrigger,
   TriggerArrival,
   WorkflowTrigger,
   WorkflowTriggersApi,
@@ -63,7 +62,7 @@ export class WorkflowTriggersRpc
     );
   }
 
-  async create(input: unknown): Promise<CreatedWorkflowTrigger> {
+  async create(input: unknown): Promise<WorkflowTrigger> {
     return await withPerson(this.#check, async (person) => {
       const { id } = await createTriggerResource(this.#env, person, input);
       return await workflowTrigger(this.#env, person, id);

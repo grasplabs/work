@@ -4,7 +4,7 @@ import {
   hasUnresolvedPlaceholders,
   homeDraftOutputSchema,
   homeSkillLimits,
-  homeTriageOutputSchema,
+  homeTriageCardSchema,
   homeTriageSourceSchema,
   unresolvedPlaceholdersOf,
 } from "../src/home-skills.ts";
@@ -55,18 +55,14 @@ describe("placeholders a draft leaves", () => {
 });
 
 const labelOf = (dismissLabel: unknown) =>
-  homeTriageOutputSchema.parse({
-    cards: [
-      {
-        type: "needs_action",
-        source: { kind: "thread", id: "t-1" },
-        priority: 2,
-        title: "Check the renewal",
-        summary: "Review the dates.",
-        dismissLabel,
-      },
-    ],
-  }).cards[0]?.dismissLabel;
+  homeTriageCardSchema.parse({
+    type: "needs_action",
+    source: { kind: "thread", id: "t-1" },
+    priority: 2,
+    title: "Check the renewal",
+    summary: "Review the dates.",
+    dismissLabel,
+  }).dismissLabel;
 
 describe("a triage", () => {
   it("takes cards from a thread and refuses any other source", () => {
@@ -87,41 +83,46 @@ describe("a triage", () => {
       consultSkills: ["home-attio"],
     };
     expect({
-      ok: issuesOf(homeTriageOutputSchema, { cards: [card] }),
-      longTitle: issuesOf(homeTriageOutputSchema, {
-        cards: [{ ...card, title: "x".repeat(homeSkillLimits.title + 1) }],
+      ok: issuesOf(homeTriageCardSchema, card),
+      longTitle: issuesOf(homeTriageCardSchema, {
+        ...card,
+        title: "x".repeat(homeSkillLimits.title + 1),
       }),
-      fullTitle: issuesOf(homeTriageOutputSchema, {
-        cards: [{ ...card, title: "x".repeat(homeSkillLimits.title) }],
+      fullTitle: issuesOf(homeTriageCardSchema, {
+        ...card,
+        title: "x".repeat(homeSkillLimits.title),
       }),
-      longSummary: issuesOf(homeTriageOutputSchema, {
-        cards: [{ ...card, summary: "x".repeat(homeSkillLimits.summary + 1) }],
+      longSummary: issuesOf(homeTriageCardSchema, {
+        ...card,
+        summary: "x".repeat(homeSkillLimits.summary + 1),
       }),
-      email: issuesOf(homeTriageOutputSchema, {
-        cards: [{ ...card, summary: "Mail dana@acme.test back" }],
+      email: issuesOf(homeTriageCardSchema, {
+        ...card,
+        summary: "Mail dana@acme.test back",
       }),
-      link: issuesOf(homeTriageOutputSchema, {
-        cards: [{ ...card, title: "See https://acme.test/x" }],
+      link: issuesOf(homeTriageCardSchema, {
+        ...card,
+        title: "See https://acme.test/x",
       }),
-      fourSkills: issuesOf(homeTriageOutputSchema, {
-        cards: [{ ...card, consultSkills: ["a", "b", "c", "d"] }],
+      fourSkills: issuesOf(homeTriageCardSchema, {
+        ...card,
+        consultSkills: ["a", "b", "c", "d"],
       }),
-      ownRelated: issuesOf(homeTriageOutputSchema, {
-        cards: [{ ...card, relatedThreads: ["t-1"] }],
+      ownRelated: issuesOf(homeTriageCardSchema, {
+        ...card,
+        relatedThreads: ["t-1"],
       }),
-      priority: issuesOf(homeTriageOutputSchema, {
-        cards: [{ ...card, priority: 6 }],
-      }),
+      priority: issuesOf(homeTriageCardSchema, { ...card, priority: 6 }),
     }).toStrictEqual({
       ok: "ok",
-      longTitle: ["cards.0.title"],
+      longTitle: ["title"],
       fullTitle: "ok",
-      longSummary: ["cards.0.summary"],
-      email: ["cards.0.summary"],
-      link: ["cards.0.title"],
-      fourSkills: ["cards.0.consultSkills"],
-      ownRelated: ["cards.0.relatedThreads"],
-      priority: ["cards.0.priority"],
+      longSummary: ["summary"],
+      email: ["summary"],
+      link: ["title"],
+      fourSkills: ["consultSkills"],
+      ownRelated: ["relatedThreads"],
+      priority: ["priority"],
     });
   });
 
@@ -156,38 +157,29 @@ describe("a triage", () => {
 
   it("fills what a card leaves out, and drops what it doesn't know", () => {
     expect(
-      homeTriageOutputSchema.parse({
-        cards: [
-          {
-            type: "needs_action",
-            source: { kind: "thread", id: "t-1" },
-            priority: 5,
-            title: "Sign the lease",
-            summary: "The lease waits for a signature.",
-            commitment: true,
-          },
-        ],
+      homeTriageCardSchema.parse({
+        type: "needs_action",
+        source: { kind: "thread", id: "t-1" },
+        priority: 5,
+        title: "Sign the lease",
+        summary: "The lease waits for a signature.",
+        commitment: true,
       })
     ).toStrictEqual({
-      cards: [
-        {
-          type: "needs_action",
-          source: { kind: "thread", id: "t-1" },
-          relatedThreads: [],
-          mergeIntoCardId: null,
-          priority: 5,
-          title: "Sign the lease",
-          summary: "The lease waits for a signature.",
-          dismissLabel: null,
-          consultSkills: [],
-          expiresAt: null,
-          followUpOn: null,
-          needsCalendar: false,
-          needsBrain: false,
-          declineSuitable: false,
-        },
-      ],
-      resolvesCardIds: [],
+      type: "needs_action",
+      source: { kind: "thread", id: "t-1" },
+      relatedThreads: [],
+      mergeIntoCardId: null,
+      priority: 5,
+      title: "Sign the lease",
+      summary: "The lease waits for a signature.",
+      dismissLabel: null,
+      consultSkills: [],
+      expiresAt: null,
+      followUpOn: null,
+      needsCalendar: false,
+      needsBrain: false,
+      declineSuitable: false,
     });
   });
 });

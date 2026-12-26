@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { promptJsonOf } from "../prompt-text.ts";
+import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
 
 // A piece of work, drawn from the facts everyone who told it agreed to
@@ -496,7 +497,7 @@ export const drawWork = async (
       title: "",
     })),
   };
-  const { output, usage } = await models(env).call({
+  const answered = await models(env).call({
     model,
     purpose: "onboarding.drawing",
     trigger: { type: "system" },
@@ -506,15 +507,9 @@ export const drawWork = async (
     input: promptOf(labelled),
     schema: drawSchema,
   });
-  count({
-    purpose: "drawing",
-    model,
-    tokensIn: usage.inputTokens,
-    tokensCached: usage.cacheRead,
-    tokensOut: usage.outputTokens,
-  });
+  count(tookOf("drawing", answered));
   return peopleOf(
-    drawnOf(output, labelled, at),
+    drawnOf(answered.output, labelled, at),
     new Map(brief.tellers.map(({ person }, index) => [labels[index], person]))
   );
 };

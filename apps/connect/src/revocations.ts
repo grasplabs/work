@@ -31,7 +31,7 @@ import {
 // now: class-rights.ts, tokens.ts `markDead`) gives its tokens up without
 // asking the provider at all. Either way the revoke is owed: a
 // `token_revocations` row with its own sealed copy of the tokens, written
-// with the change that gives them up, and the cron trigger revokes with it
+// with the change that gives them up, and the clock revokes with it
 // until the revoke goes through. From its threat model:
 //
 // - A valid grant left live with nothing to revoke it: whatever gives up
@@ -78,7 +78,10 @@ import {
 // - One owed that no try can ever make, its connector's row off the sign-in
 //   its manifest pins (`offPin`): it would keep a sealed token for good and
 //   hold up its owner's erasure. It is given up at once, kept for an admin
-//   to make by hand (`revokeGivenUp` on the disconnect's event).
+//   to make by hand (`revokeGivenUp` on the disconnect's event). So is one
+//   whose tokens don't open.
+// - A renewal storing new tokens while the disconnect revokes the old
+//   ones: the new ones are owed a revoke of their own.
 // - Providers without a revocation endpoint (Microsoft): nothing is owed,
 //   and their tokens go, as ever.
 
@@ -100,11 +103,11 @@ const underWayMs = 5 * 60 * 1000;
 export const owedForMs = 365 * 24 * 60 * 60 * 1000;
 
 /**
- * Most owed revokes one cron run tries, and how many at once: one provider
- * request each, of at most ten seconds (oauth-client.ts). Fifty a minute
- * clears a company-wide class turned on (a revoke owed per connection) of
- * a few thousand people within the hour, and keeps a run well under a
- * minute however slow the providers are.
+ * Most owed revokes one run of the clock tries, and how many at once: one
+ * provider request each, of at most ten seconds (oauth-client.ts). Fifty a
+ * minute clears a company-wide class turned on (a revoke owed per
+ * connection) of a few thousand people within the hour, and keeps a run
+ * well under a minute however slow the providers are.
  */
 const retryBatchSize = 50;
 const retriesAtOnce = 5;
@@ -219,13 +222,32 @@ export const revokeAtProvider = async (
   );
 
 /**
- * The active connections that hold `connection`'s grant now, where its
- * provider's grant is the account's (`accountWideGrant`): connections of
- * the same account at a provider of the same group. By the account's ID,
+ * The connections of `connection`'s account, as SQL: by the account's ID,
  * or, where either side has none recorded, its email, so a Google account
  * named only by its address is still found; never by email between two
- * different IDs. None where each token is a
- * grant of its own: revoking the old one ends nothing new.
+ * different IDs, which are two accounts whatever address each once had.
+ * Undefined where it names no account (its person was erased).
+ */
+const sameAccountAs = ({
+  accountId,
+  accountEmail,
+}: ConnectionRow): SQL | undefined =>
+  or(
+    accountId === null ? undefined : eq(connections.accountId, accountId),
+    accountEmail === null
+      ? undefined
+      : and(
+          sql`lower(${connections.accountEmail}) = lower(${accountEmail})`,
+          accountId === null ? undefined : isNull(connections.accountId)
+        )
+  );
+
+/**
+ * The active connections that hold `connection`'s grant now, where its
+ * provider's grant is the account's (`accountWideGrant`): connections of
+ * the same account (`sameAccountAs`) at a provider of the same group. None
+ * where each token is a grant of its own: revoking the old one ends
+ * nothing new.
  */
 const liveOnSameGrant = async (
   env: Env,
@@ -237,20 +259,7 @@ const liveOnSameGrant = async (
   if (group === undefined) {
     return [];
   }
-  const { accountId, accountEmail } = connection;
-  // An email names the account only where one side has no ID: two
-  // different IDs are two accounts, whatever address each once had.
-  const sameEmail =
-    accountEmail === null
-      ? undefined
-      : and(
-          sql`lower(${connections.accountEmail}) = lower(${accountEmail})`,
-          accountId === null ? undefined : isNull(connections.accountId)
-        );
-  const sameAccount = or(
-    accountId === null ? undefined : eq(connections.accountId, accountId),
-    sameEmail
-  );
+  const sameAccount = sameAccountAs(connection);
   if (sameAccount === undefined) {
     return [];
   }
@@ -338,17 +347,16 @@ const signInOpen = async (
 };
 
 /**
- * Whether an active connection holds `refreshToken` now: the same
+ * The active connections that may hold the grant `connection` had: the same
  * connection connected again in place, or another of the same account at
- * the same provider (by its ID, or its email where an ID is missing).
+ * the same provider (`sameAccountAs`).
  */
-const heldWithToken = async (
+export const connectedAgain = async (
   env: Env,
-  connection: ConnectionRow,
-  refreshToken: string
-): Promise<boolean> => {
-  const { accountId, accountEmail } = connection;
-  const live = await drizzle(env.DB)
+  connection: ConnectionRow
+): Promise<{ id: string }[]> => {
+  const sameAccount = sameAccountAs(connection);
+  return await drizzle(env.DB)
     .select({ id: connections.id })
     .from(connections)
     .where(
@@ -356,20 +364,21 @@ const heldWithToken = async (
         eq(connections.status, "active"),
         or(
           eq(connections.id, connection.id),
-          and(
-            eq(connections.provider, connection.provider),
-            or(
-              accountId === null
-                ? undefined
-                : eq(connections.accountId, accountId),
-              accountEmail === null
-                ? undefined
-                : sql`lower(${connections.accountEmail}) = lower(${accountEmail})`
-            )
-          )
+          sameAccount === undefined
+            ? undefined
+            : and(eq(connections.provider, connection.provider), sameAccount)
         )
       )
     );
+};
+
+/** Whether one of those (`connectedAgain`) holds `refreshToken` now. */
+const heldWithToken = async (
+  env: Env,
+  connection: ConnectionRow,
+  refreshToken: string
+): Promise<boolean> => {
+  const live = await connectedAgain(env, connection);
   for (const { id } of live) {
     // oxlint-disable-next-line no-await-in-loop -- one or two connections
     const current = await revocableToken(env, id);
@@ -561,7 +570,7 @@ const owedWhere = async (env: Env, where: SQL | undefined) =>
 
 /**
  * Tries again the owed revokes that are due, a few a run, each on its own:
- * one failing waits longer, and the rest go on. The cron trigger calls it.
+ * one failing waits longer, and the rest go on. The clock calls it.
  */
 export const retryRevocations = async (env: Env): Promise<void> => {
   const now = Date.now();
@@ -594,7 +603,7 @@ export const revokeOwedOf = async (
   const now = Date.now();
   const owed = await owedWhere(env, theirs);
   // Due or not: the erasure asks now. A revoke asked twice at once (the
-  // cron trigger's try, and this) is only revoked twice, which a provider
+  // clock's try, and this) is only revoked twice, which a provider
   // takes (RFC 7009 §2.2).
   for (const { owed: each, connection } of owed) {
     // oxlint-disable-next-line no-await-in-loop -- one provider request at a time
@@ -611,7 +620,7 @@ export const revokeOwedOf = async (
 /**
  * Seals again with the current key what owed revokes hold under the
  * previous one; one that won't open can never be revoked with, and is
- * given up, on record. The cron trigger calls it.
+ * given up, on record. The clock calls it.
  */
 export const resealOwedRevokes = async (env: Env): Promise<void> => {
   await resealOwedTokens(env, async (owed) => {

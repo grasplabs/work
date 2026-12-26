@@ -6,10 +6,6 @@ import { toHex } from "./encoding.ts";
 // one. The time in it is only for an index's locality: a record's
 // creation time is the host's metadata, never read from its ID.
 
-/** A UUIDv7 in lower case. */
-export const recordIdPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-
 /**
  * A new record ID: 48 bits of the time in milliseconds, the version, 74
  * random bits and the variant (RFC 9562).

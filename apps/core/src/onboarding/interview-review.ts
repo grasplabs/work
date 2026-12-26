@@ -18,6 +18,7 @@ import type { InterviewKind } from "@grasp-os/shared/onboarding";
 
 import { defaultModelOf, modelSettings, models } from "../models.ts";
 import { promptJsonOf } from "../prompt-text.ts";
+import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
 
 // How one interview did its job (GRA-2604): once someone agreed to theirs,
@@ -156,7 +157,7 @@ export const reviewInterview = async (
   count: (took: Took) => void
 ): Promise<InterviewReview> => {
   const model = defaultModelOf(await modelSettings(env));
-  const { output, usage } = await models(env).call({
+  const answered = await models(env).call({
     model,
     purpose: "onboarding.review",
     trigger: { type: "system" },
@@ -166,12 +167,6 @@ export const reviewInterview = async (
     input: promptOf(input),
     schema: interviewReviewSchema,
   });
-  count({
-    purpose: "interviews",
-    model,
-    tokensIn: usage.inputTokens,
-    tokensCached: usage.cacheRead,
-    tokensOut: usage.outputTokens,
-  });
-  return canonicalReview(interviewReviewSchema.parse(output));
+  count(tookOf("interviews", answered));
+  return canonicalReview(interviewReviewSchema.parse(answered.output));
 };
