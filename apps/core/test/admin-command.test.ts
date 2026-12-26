@@ -1,7 +1,5 @@
 import { adminCommandAnswerSchema } from "@grasp-os/shared/admin-command";
 import type { AdminCommand } from "@grasp-os/shared/admin-command";
-import { adminKickoffPurpose } from "@grasp-os/shared/admin-kickoff";
-import { adminSnapshotPurpose } from "@grasp-os/shared/admin-snapshot";
 import { STARTING_ORG_RULES } from "@grasp-os/shared/admin/onboarding-admin";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { env } from "cloudflare:workers";
@@ -27,15 +25,13 @@ import {
   outcome,
   signedInApi,
 } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // Commands from Grasp's admin (src/admin-command.ts): every change staff
 // make to a company's onboarding, from the admin. The ways it can fail,
 // tried first:
 //
-// - Anyone but the admin, or the admin signing for another company or for
-//   another purpose (the snapshot's key, the kickoff's, the chat's),
-//   changing the onboarding: refused, and nothing applies.
+// - Anyone but the admin changing the onboarding, unsigned: refused, and
+//   nothing applies (a wrong signature: admin-signed.test.ts).
 // - A command caught on its way delivered later, or one malformed.
 // - Grasp steering while the company keeps its staff out (its Grasp staff
 //   access off).
@@ -98,7 +94,7 @@ describe("commands from Grasp's admin", { timeout: 60_000 }, () => {
     await onboardingStore(env).setPaused(false, { type: "system" });
   });
 
-  it("are refused to anyone but the admin signing for this company and this purpose, stale or malformed, and apply nothing", async () => {
+  it("are refused unsigned, stale or malformed, and apply nothing", async () => {
     const body = JSON.stringify(envelopeOf(pause));
     const stale = JSON.stringify(
       envelopeOf(pause, {
@@ -113,20 +109,9 @@ describe("commands from Grasp's admin", { timeout: 60_000 }, () => {
       envelopeOf({ type: "onboarding.remind", payload: { people: [] } })
     );
     const noId = JSON.stringify({ ...envelopeOf(pause), id: "again" });
-    const signedFor = async (purpose: string) =>
-      await commandSignature(body, adminCallSecret(), purpose);
     const tries: { body: string; signature: string | null; method?: string }[] =
       [
         { body, signature: null },
-        { body, signature: "0".repeat(64) },
-        // The admin's keys for the snapshot and the kickoff.
-        { body, signature: await signedFor(adminSnapshotPurpose) },
-        { body, signature: await signedFor(adminKickoffPurpose) },
-        // Signed for another company: its own auth secret.
-        {
-          body,
-          signature: await commandSignature(body, "another-client-auth-secret"),
-        },
         { body: stale, signature: await commandSignature(stale) },
         { body: unknownType, signature: await commandSignature(unknownType) },
         { body: badPayload, signature: await commandSignature(badPayload) },
@@ -152,7 +137,7 @@ describe("commands from Grasp's admin", { timeout: 60_000 }, () => {
       events: events.length,
       paused: await paused(),
     }).toStrictEqual({
-      statuses: [401, 401, 401, 401, 401, 403, 403, 403, 403, 404],
+      statuses: [401, 403, 403, 403, 403, 404],
       events: 0,
       paused: false,
     });

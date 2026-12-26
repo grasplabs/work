@@ -75,12 +75,12 @@ import { analysisPurpose } from "../src/turn-recall.ts";
 import {
   adminCommands,
   adminSnapshot,
-  commandSignature,
   commandStaff,
   deliver,
   envelopeOf,
   postCommand,
 } from "./admin-command.ts";
+import { signerFor } from "./admin-signing.ts";
 import { askIn, codeStep, toolStep } from "./agent-chat.ts";
 import {
   aiProvidersControlUrl,
@@ -118,7 +118,7 @@ import {
   unique,
 } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
-import { adminCallSecret, connectDb, testBinding } from "./test-env.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 
 const idp = mockIdp();
 
@@ -132,10 +132,8 @@ const aiStatusReport = async () => {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      [platformUpdateSignatureHeader]: await commandSignature(
-        body,
-        adminCallSecret(),
-        aiStatusReportPurpose
+      [platformUpdateSignatureHeader]: await signerFor(aiStatusReportPurpose)(
+        body
       ),
     },
     body,
@@ -3743,11 +3741,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         const unsigned = await commandRefusal(await postCommand(body));
         const otherKey = await commandRefusal(
           await postCommand(body, {
-            signature: await commandSignature(
-              body,
-              adminCallSecret(),
-              adminSnapshotPurpose
-            ),
+            signature: await signerFor(adminSnapshotPurpose)(body),
           })
         );
         // Its own admin, signed in, posting it with their session.
