@@ -10,7 +10,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { platformAi } from "../src/platform-ai.ts";
-import { keepLine, keptLine, sweepSpokenLines } from "../src/speech-cache.ts";
+import {
+  keepLine,
+  keptLine,
+  spokenKeepMs,
+  sweepSpokenLines,
+} from "../src/speech-cache.ts";
 import type { SpokenKey } from "../src/speech-cache.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
@@ -82,6 +87,19 @@ import { sayOnLink, stillKept } from "./spoken.ts";
 /** The speech model lines are said in: the platform's default. */
 const speechModel = `${platformAi.speech.provider}/${platformAi.speech.model}`;
 const idp = mockIdp();
+
+/** Sweeps every page of the cache from its start as of `now`, as the clock does a page a run. */
+const sweepAt = async (now: number): Promise<void> => {
+  await env.FILES.delete("spoken-lines-sweep.json");
+  for (let run = 0; run < 20; run += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one page a run, in turn
+    await sweepSpokenLines(env, new Date(now));
+    // oxlint-disable-next-line no-await-in-loop -- until the sweep is round
+    if ((await env.FILES.get("spoken-lines-sweep.json")) === null) {
+      break;
+    }
+  }
+};
 
 /** Words only one person says, to look for where they must not be. */
 const sentinelOf = (who: string) => `Quillwort ${who} ${unique()}`;
@@ -736,35 +754,25 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
     });
   });
 
-  it("leaves no line kept the flat way, by model and voice, past the cache's next sweep, whatever its age", async () => {
-    const flat = `spoken-lines/${"a".repeat(64)}.json`;
-    const fresh: SpokenKey = {
-      text: "Hello, I'm Stephen.",
+  it("sweeps a line said out of the cache once it was kept a month, not before", async () => {
+    const line: SpokenKey = {
+      text: `Hello, I'm Stephen. ${unique()}`,
       spoken: "Hello, I'm Stephen.",
       voice: platformAi.speech.voice,
       model: speechModel,
       language: "en",
     };
     const answer = JSON.stringify({ audio: "AAAA", mime: "audio/wav" });
-    await env.FILES.put(flat, answer);
-    await keepLine(env, fresh, answer);
+    await keepLine(env, line, answer);
 
-    // Every page of the cache from its start, as the clock sweeps it a
-    // page a run.
-    await env.FILES.delete("spoken-lines-sweep.json");
-    for (let run = 0; run < 20; run += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one page a run, in turn
-      await sweepSpokenLines(env, new Date());
-      // oxlint-disable-next-line no-await-in-loop -- until the sweep is round
-      if ((await env.FILES.get("spoken-lines-sweep.json")) === null) {
-        break;
-      }
-    }
+    await sweepAt(Date.now() + spokenKeepMs - 60_000);
+    const within = await keptLine(env, line);
+    await sweepAt(Date.now() + spokenKeepMs + 1000);
 
-    expect({
-      flat: await env.FILES.head(flat),
-      fresh: await keptLine(env, fresh),
-    }).toStrictEqual({ flat: null, fresh: answer });
+    expect({ within, after: await keptLine(env, line) }).toStrictEqual({
+      within: answer,
+      after: undefined,
+    });
   });
 });
 

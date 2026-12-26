@@ -6,12 +6,11 @@ import { platformAiFeatures } from "./platform-ai.ts";
 // What the admin reads of a client's AI (core's ai-status-report.ts), for
 // its Setup: the providers its organization connected, its default
 // model's first, and how each one's calls last fared, as the model
-// gateway noted them from real calls (`providerHealth`); and how Grasp's
-// own keys fared for its platform features; and what those features cost
-// on Grasp's keys this month and last, from their recorded usage. Never a
-// key, a mask or a base URL: provider ids, models, times and amounts only. Only the admin reads it: the request
-// is signed with a key both derive from the client's admin call secret for this
-// purpose alone.
+// gateway noted them from real calls (`providerHealth`); and what Grasp's
+// own features cost on its keys this month and last, from their recorded
+// usage. Never a key, a mask or a base URL: provider ids, models, times and
+// amounts only. Only the admin reads it: the request is signed with a key
+// both derive from the client's admin call secret for this purpose alone.
 
 /** Where the admin asks core for its AI's status. Behind the router-secret check. */
 export const aiStatusReportPath = "/platform/ai-status";
@@ -42,8 +41,9 @@ export const aiProviderCallStatusSchema = z.strictObject({
    */
   provider: z.string().min(1).max(64),
   /**
-   * Whose key: the organization's own, which its admins connected, or
-   * Grasp's, for its platform features (transcription, speech).
+   * Whose key: the organization's own, which its admins connected. Cores
+   * from before 2027 also send Grasp's (`platform`), which nobody reads:
+   * the field goes once no client runs one.
    */
   kind: z.enum(["organization", "platform"]),
   /** When a call last worked; null before one did. */
@@ -88,9 +88,8 @@ export type PlatformMonthSpend = z.infer<typeof platformMonthSpendSchema>;
 /** The client's AI, as core answers the admin. */
 export const aiStatusReportSchema = z.strictObject({
   /**
-   * Every provider the organization connected (`organization`), its
-   * default model's provider first, whether or not a call reached it yet;
-   * then every provider Grasp's own key was used with (`platform`).
+   * Every provider the organization connected, its default model's
+   * provider first, whether or not a call reached it yet.
    */
   providers: z.array(aiProviderCallStatusSchema).max(16),
   /** What Grasp's own features cost on its keys, this month and last. */

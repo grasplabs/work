@@ -361,7 +361,7 @@ describe("removing a line of an interview", { timeout: 60_000 }, () => {
       )) {
         state.storage.sql.exec(
           "INSERT INTO forget_lines (key, queued) VALUES (?, NULL)",
-          `spoken-lines/0-${run}-${at}`
+          `spoken-lines/0-${run}-${at}/`
         );
       }
     });
