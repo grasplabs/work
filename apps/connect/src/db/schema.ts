@@ -989,7 +989,8 @@ export const auditOutboxRejected = sqliteTable(
 
 /**
  * What a native connector's side effect changed, its old and new values
- * (an Excel row's cells before and after), kept for whoever audits it: the
+ * (an Excel row's cells before and after), kept for whoever audits it, for
+ * the days the audit log keeps an event (`pruneCallChanges`): the
  * audit log holds no input or output, only `hash` in the call's
  * `connection.call` event (`changeHash`), the SHA-256 of `change` as
  * stored here, so the log vouches for these values and anyone can check
@@ -1011,8 +1012,8 @@ export const callChanges = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
   },
   (table) => [
-    // Found by the hash its audit event carries.
-    index("call_changes_hash_idx").on(table.hash),
+    // Read to forget those older than the audit log keeps an event.
+    index("call_changes_created_idx").on(table.createdAt),
   ]
 );
 

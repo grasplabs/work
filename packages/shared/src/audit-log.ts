@@ -764,6 +764,13 @@ export interface AuditApi {
   retention: () => Promise<AuditRetention>;
 }
 
+/**
+ * Days the audit log keeps an event where admins search it, before it is
+ * archived (core's src/audit-log.ts), and connect the values a call changed
+ * (connect's src/changes.ts).
+ */
+export const auditRetentionDays = 180;
+
 /** How long Grasp keeps what it records, in days, as fixed in code. */
 export interface AuditRetention {
   /** Events stay in the log, where a search finds them, then are archived. */
