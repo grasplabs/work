@@ -1239,6 +1239,9 @@ const Talk = ({
     ]);
   };
   const message = t`Message ${name}…`;
+  // The box is named by the question only once that is asked: named earlier,
+  // whoever goes by the name answers while nothing can be sent yet.
+  const boxName = asks ? line : question.placeholder;
   return (
     <div
       data-night={night ? "" : undefined}
@@ -1290,7 +1293,7 @@ const Talk = ({
           <Foot>
             <Composer
               busy={!asks}
-              label={lives ? message : line}
+              label={lives ? message : boxName}
               onSend={(words) => {
                 if (asks) {
                   if (naming) {

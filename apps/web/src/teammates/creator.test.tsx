@@ -102,6 +102,8 @@ const says = async (words: string) => {
   await goes(90);
 };
 const page = () => document.body.textContent;
+/** What the box is called, as a screen reader says it. */
+const boxName = () => box()?.getAttribute("aria-label");
 /** New Soul from the first picture of its film on. */
 const opensDark = async (rights?: readonly string[]) => {
   const address = await opens(rights);
@@ -156,6 +158,22 @@ describe("making a Soul", () => {
     expect(page()).not.toContain("How do you do that today?");
     expect(page()).toContain("When should Mila ask you first?");
     expect(page()).not.toContain("Who decides on a refund?");
+  });
+
+  it("names the box by a question only once that is asked, as nothing can be sent before", async () => {
+    const nothing = Promise.withResolvers<null>();
+    suggest.mockReturnValueOnce(nothing.promise);
+    await opensDark();
+    await says("Mila");
+    await says("mail");
+    const waiting = boxName();
+    nothing.resolve(null);
+    await goes(60);
+
+    expect(waiting).toBe("Tell Stephen");
+    expect(boxName()).toBe(
+      "How do you do that today? Tell it as you would to a new colleague."
+    );
   });
 
   it("goes on within seconds of its last answer, though no frame of the film comes any more", async () => {
