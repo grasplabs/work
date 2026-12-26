@@ -732,7 +732,7 @@ describe("JSON workflow builds", () => {
   it("gives nothing back until every upload of a build has settled, one failing first", async () => {
     const by = await builder();
     const workflow = await createWorkflowResource(env, by, `w-${unique()}`);
-    const uploads = { failed: false, running: 0, runningAtEnd: -1 };
+    const uploads = { failed: false, running: 0, most: 0 };
     // The first sealed artifact fails at once; the others take a while.
     const files = new Proxy(env.FILES, {
       get: (target, property) => {
@@ -746,6 +746,7 @@ describe("JSON workflow builds", () => {
               throw new Error("The bucket is unavailable");
             }
             uploads.running += 1;
+            uploads.most = Math.max(uploads.most, uploads.running);
             await scheduler.wait(300);
             const put = await target.put(...args);
             uploads.running -= 1;
@@ -766,11 +767,16 @@ describe("JSON workflow builds", () => {
         definitionOf("first")
       )
     );
-    uploads.runningAtEnd = uploads.running;
+    const runningAtEnd = uploads.running;
     expect({
-      failed: failed === "ok",
-      runningAtEnd: uploads.runningAtEnd,
-    }).toStrictEqual({ failed: false, runningAtEnd: 0 });
+      failed,
+      othersRan: uploads.most > 0,
+      runningAtEnd,
+    }).toStrictEqual({
+      failed: "Error: The bucket is unavailable",
+      othersRan: true,
+      runningAtEnd: 0,
+    });
   });
 
   it("gives back what a publication referenced when storing its bytes fails, so only a saved version's stay referenced", async () => {

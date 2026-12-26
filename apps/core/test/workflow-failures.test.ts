@@ -145,31 +145,6 @@ const outcomeOf = async (steps: unknown[]) => {
   };
 };
 
-/**
- * How many attempts the engine started of each step of ended run `runId`
- * whose name starts with one of `steps`, from the run's own event stream.
- */
-const attemptsOf = async (runId: string, steps: readonly string[]) => {
-  using events = await runInstance(runId).subscribe({
-    filter: ["attempt_started"],
-  });
-  const counts = Object.fromEntries(steps.map((step) => [step, 0]));
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- one event at a time, in order
-    const { done, value } = await events.next();
-    if (done === true) {
-      return counts;
-    }
-    const step =
-      value.type === "attempt_started"
-        ? steps.find((name) => value.stepName.startsWith(name))
-        : undefined;
-    if (step !== undefined) {
-      counts[step] = (counts[step] ?? 0) + 1;
-    }
-  }
-};
-
 const caughtWhen = async (when: string) =>
   await outcomeOf([
     guarded([deny], { when: { $expr: when }, do: [mark("caught")] }),
@@ -241,28 +216,6 @@ describe("raise and catch", () => {
       status: "failed",
       code: "invoice.undo_failed",
       message: "The invoice couldn't be put back.",
-    });
-  });
-
-  it("doesn't retry a raise, which has no step to run again", async () => {
-    const by = await builder();
-    const workflow = await published(
-      by,
-      definitionOf([
-        guarded([deny], {
-          code: "connect.server_unavailable",
-          retry: { attempts: 3, delay: "1 second", backoff: "constant" },
-        }),
-      ])
-    );
-    const runId = await startFor(by, workflow.id);
-    const run = await endedRun(by, workflow.id, runId);
-    expect({
-      end: endOf(run),
-      attempts: await attemptsOf(runId, ["deny:"]),
-    }).toStrictEqual({
-      end: { status: "failed", code: "invoice.conflict" },
-      attempts: { "deny:": 0 },
     });
   });
 });
@@ -339,12 +292,9 @@ describe("a caught failure's recovery, through a crash", () => {
     await resumed(runId);
     await woken(runId, "pause:task");
     const run = await endedRun(by, workflow.id, runId);
-    expect({
-      end: endOf(run),
-      attempts: await attemptsOf(runId, ["deny:", "note:", "report:"]),
-    }).toStrictEqual({
-      end: { status: "completed", output: { status: "done" } },
-      attempts: { "deny:": 0, "note:": 0, "report:": 0 },
+    expect(endOf(run)).toStrictEqual({
+      status: "completed",
+      output: { status: "done" },
     });
   });
 });

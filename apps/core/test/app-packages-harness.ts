@@ -74,7 +74,7 @@ export const maths = async (): Promise<string> => {
     manifest: { type: "module", main: "index.js", license: "MIT" },
     files: {
       "index.js":
-        'export const double = (n) => n * 2;\nexport const reach = async () => String((await fetch("https://example.com/")).status);',
+        'export const double = (n) => n * 2;\nexport const reach = async () => { try { return String((await fetch("https://example.com/")).status); } catch (error) { return String(error); } };',
     },
   });
   return name;

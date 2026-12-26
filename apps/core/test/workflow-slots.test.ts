@@ -93,9 +93,14 @@ describe("workflow attempts running at once", { timeout: 120_000 }, () => {
       { workflowClientAttempts: 2, workflowAppAttempts: 1 },
       async () => {
         // Admitted, then its activation dies: it never settles.
-        await admit(owner, "dies", 1500);
+        await admit(owner, "dies", 60_000);
         const whileHeld = shown(await admit(owner, "next"));
-        await scheduler.wait(1600);
+        await aged(
+          "run_lineage_attempts",
+          "deadline",
+          "step_key = 'key-dies'",
+          60_000
+        );
         // An admission that dies before its write lands takes nothing.
         const database = env.DB;
         env.DB = new Proxy(database, {

@@ -2596,7 +2596,7 @@ const scopeOf = async (
  * How deep functions may call each other within one call: the caller's
  * own function and three nested in it.
  */
-export const callMaxDepth = 3;
+const callMaxDepth = 3;
 
 /**
  * What a draft's code threw in the current attempt of the function the
@@ -3023,7 +3023,7 @@ const letGo = async (
  * is kept (`keepEvidence`): long enough for an outboxed write, short of
  * holding the call.
  */
-export const useEvidenceWaitMs = 2000;
+const useEvidenceWaitMs = 2000;
 
 /**
  * Keeps the evidence of a use refused at the host's admission
