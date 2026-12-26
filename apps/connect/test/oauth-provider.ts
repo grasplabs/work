@@ -10,7 +10,7 @@ import { toBase64Url } from "@grasp-os/shared/encoding";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 import { acmeTenant, clients } from "./provider-config.ts";
-import { afterRedirect } from "./redirects.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 export type ProviderName = Exclude<
   keyof typeof clients,
@@ -244,7 +244,7 @@ export const fakeProviders = () => {
    */
   const profileOf = async (request: Request): Promise<Response> => {
     if (state.profile !== undefined) {
-      return await afterRedirect(request, await state.profile());
+      return await asFetchAnswers(request, state.profile);
     }
     const token = (request.headers.get("authorization") ?? "").replace(
       "Bearer ",

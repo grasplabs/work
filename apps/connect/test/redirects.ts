@@ -1,30 +1,46 @@
+/** Where `answer` sends its caller on to; none for one that isn't a redirect. */
+const redirectOf = (answer: Response): string | null =>
+  answer.status >= 300 && answer.status < 400
+    ? answer.headers.get("location")
+    : null;
+
+/** How many redirects fetch follows before it gives up. */
+const followedMax = 20;
+
 /**
- * What `fetch` returns for `answered`, a fake's answer to `request`: as the
- * runtime's does, a redirect is followed unless the request says not to,
- * with its method and `body` on a 307 or 308. Every header goes along, so a
- * test sees all that was sent; the runtime leaves `authorization` out on
- * the way to another origin, and keeps a key in a header of its own. One
- * hop shows where a request went: the next redirect is returned as it is.
+ * A fake server's `answer` to `request`, with a redirect followed as fetch
+ * does, unless the request says not to: so a test that a redirect
+ * isn't followed fails once the code stops saying so. It takes everything
+ * along (a token, a key, a prompt), even what fetch would drop on the way:
+ * the body after a 302, `Authorization` to another host.
  */
-export const afterRedirect = async (
+export const asFetchAnswers = async (
   request: Request,
-  answered: Response,
-  body?: string
+  answer: () => Response | Promise<Response>
 ): Promise<Response> => {
-  const location = answered.headers.get("location");
-  if (
-    answered.status < 300 ||
-    answered.status >= 400 ||
-    location === null ||
-    request.redirect === "manual"
-  ) {
+  // The server may read the body, which a redirect takes along.
+  const kept = request.clone();
+  const answered = await answer();
+  let location = redirectOf(answered);
+  if (location === null || request.redirect === "manual") {
     return answered;
   }
-  const resent = answered.status === 307 || answered.status === 308;
-  return await globalThis.fetch(new URL(location, request.url), {
-    method: resent ? request.method : "GET",
-    headers: request.headers,
-    body: resent && body !== "" ? body : undefined,
-    redirect: "manual",
-  });
+  const { method, headers } = request;
+  const body = kept.body === null ? null : await kept.arrayBuffer();
+  let { url } = request;
+  for (let followed = 0; followed < followedMax; followed += 1) {
+    url = new URL(location, url).href;
+    // oxlint-disable-next-line no-await-in-loop -- each redirect says where the next goes
+    const next = await globalThis.fetch(url, {
+      method,
+      headers,
+      body,
+      redirect: "manual",
+    });
+    location = redirectOf(next);
+    if (location === null) {
+      return next;
+    }
+  }
+  throw new TypeError("fetch failed: redirect count exceeded");
 };

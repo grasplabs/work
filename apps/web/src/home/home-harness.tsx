@@ -65,6 +65,7 @@ import { countOpenHomeItems } from "./home-items.ts";
 // second Home after teardown. The words of a Soul's answer have a chunk too.
 await homeRoute.options.component?.preload?.();
 await import("./home-answer.tsx");
+await import("@grasp-os/souls/home");
 
 /** Whether `verdict` settles `item`, as core takes it by its kind's own ID. */
 const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
@@ -291,6 +292,10 @@ export const openHome = async ({
     starts,
     saves,
     muted,
+    /** The rules on their Don't show me list now. */
+    get muteRules() {
+      return kept.preferences.muteRules;
+    },
     prepares,
     replies,
     uploads,
@@ -299,6 +304,10 @@ export const openHome = async ({
     opened,
     get refreshes() {
       return refreshes;
+    },
+    /** How often what waits was read. */
+    get waiting() {
+      return reads;
     },
     answers,
     sent,
@@ -661,13 +670,20 @@ export const openHome = async ({
           };
         }
         await keep(input.itemId, { status: "dismissed", updatedAt: at });
-        return {
-          rule,
-          preferences: kept.preferences,
-          version: kept.version,
-          added: !exists,
-          updatedAt: at,
-        };
+        return { rule, added: !exists, updatedAt: at };
+      },
+      removeMuteRule: async ({ rule }: { rule: string }) => {
+        await Promise.resolve();
+        const muteRules = kept.preferences.muteRules.filter(
+          (each) => each !== rule
+        );
+        // As core: a rule already gone changes nothing.
+        if (muteRules.length < kept.preferences.muteRules.length) {
+          kept = {
+            preferences: { ...kept.preferences, muteRules },
+            version: kept.version + 1,
+          };
+        }
       },
     },
     apps: { list: async () => await Promise.resolve([]) },

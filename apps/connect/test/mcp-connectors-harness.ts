@@ -28,7 +28,7 @@ import {
 import type { Call } from "./connect.ts";
 import { linearCopyOrigin, linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
-import { afterRedirect } from "./redirects.ts";
+import { asFetchAnswers } from "./redirects.ts";
 import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
 // The internet as the tests of connectors served through an MCP server
@@ -127,23 +127,25 @@ export const mcpInternet = (): void => {
       if (url.hostname === "cloudflare-dns.com") {
         return resolve(url);
       }
-      const body = await request.clone().text();
       sent.push({
         method: request.method,
         url: url.href,
         headers: Object.fromEntries(request.headers),
-        body,
+        body: await request.clone().text(),
       });
       const fake = [linear, linearItself].find(
         (each) => each.origin === url.origin
       );
-      const server =
-        fake === undefined
-          ? servers.get(url.origin)
-          : async (asked: Request) => await fake.handle(asked);
+      if (fake !== undefined) {
+        return await asFetchAnswers(
+          request,
+          async () => await fake.handle(request)
+        );
+      }
+      const server = servers.get(url.origin);
       return server === undefined
         ? new Response("Not Found", { status: 404 })
-        : await afterRedirect(request, await server(request), body);
+        : await asFetchAnswers(request, async () => await server(request));
     });
   });
   afterEach(() => {

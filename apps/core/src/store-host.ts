@@ -115,6 +115,7 @@ import type { FileHolder, FileReader } from "./file-host.ts";
 import { liveRuns } from "./live-runs.ts";
 import {
   assertTimeout,
+  attemptsExhausted,
   backoffMs,
   consumerFor,
   defaultBudgetMs,
@@ -2950,7 +2951,7 @@ export class StoreHost {
 
   /**
    * Marks the tables `manifest` declares sensitive as the store's sensitive
-   * tables, for good, inside `#defineIn`'s transaction: the values their
+   * tables, for good, inside `#applyIn`'s transaction: the values their
    * history kept before are cleared in the same transaction, so a table
    * declared sensitive late keeps none of them.
    */
@@ -4965,7 +4966,7 @@ export class StoreHost {
               undeliverable:
                 consumer === undefined
                   ? "outbox.no_consumer"
-                  : "outbox.attempts_exhausted",
+                  : attemptsExhausted,
             }
           : {
               attempts: failed,

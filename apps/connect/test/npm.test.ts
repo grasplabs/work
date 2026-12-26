@@ -7,6 +7,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vite-plus/test";
 import { z } from "zod";
@@ -20,7 +21,7 @@ import {
 } from "../src/npm.ts";
 import { npmRegistryFake } from "./npm-registry-fake.ts";
 import { osvFake } from "./osv-fake.ts";
-import { afterRedirect } from "./redirects.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 // The npm registry through connect (src/npm.ts), from its threat model:
 // being sent elsewhere by a redirect, answers too large, that lie about
@@ -45,15 +46,20 @@ const fakeInternet = () => {
     elsewhere.length = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);
-      const fake = [registry, osv].find(
-        ({ origin }) => origin === new URL(request.url).origin
-      );
-      if (fake === undefined) {
-        elsewhere.push(request.url);
-        return new Response("Somewhere else");
+      if (new URL(request.url).origin === registry.origin) {
+        return await asFetchAnswers(
+          request,
+          async () => await registry.answer(request)
+        );
       }
-      const body = await request.clone().text();
-      return await afterRedirect(request, await fake.answer(request), body);
+      if (new URL(request.url).origin === osv.origin) {
+        return await asFetchAnswers(
+          request,
+          async () => await osv.answer(request)
+        );
+      }
+      elsewhere.push(request.url);
+      return new Response("Somewhere else");
     });
   });
   afterEach(async () => {
@@ -97,13 +103,14 @@ const until = async <T>(
   what: string,
   check: () => T | undefined
 ): Promise<T> => {
-  const deadline = Date.now() + waitMs;
+  // Not `Date`'s clock, which a test may set.
+  const deadline = performance.now() + waitMs;
   for (;;) {
     const value = check();
     if (value !== undefined) {
       return value;
     }
-    if (Date.now() > deadline) {
+    if (performance.now() > deadline) {
       throw new Error(`Timed out waiting for ${what}`);
     }
     // oxlint-disable-next-line no-await-in-loop -- polling, one look at a time
@@ -963,7 +970,7 @@ describe("keeping metadata a while", () => {
     // `public, max-age=300`); none for plain-pad.
     const said: Record<string, Record<string, string>> = {
       "/left-pad": { "cache-control": "public, max-age=86400" },
-      "/aged-pad": { "cache-control": "max-age=300", age: "290" },
+      "/aged-pad": { "cache-control": "max-age=300", age: "100" },
       "/private-pad": { "cache-control": 'private="x, y", max-age=300' },
       "/other-pad": { "cache-control": "max-age=300" },
       // Past what a cache counts, as old as that, and an age not given
@@ -1064,7 +1071,7 @@ describe("keeping metadata a while", () => {
         "huge-pad": 2,
         "unaged-pad": 2,
       },
-      keptFor: { left: "max-age=300", aged: "max-age=10", plain: null },
+      keptFor: { left: "max-age=300", aged: "max-age=200", plain: null },
     });
   });
 });
@@ -1092,6 +1099,25 @@ describe("refusing metadata as busy", () => {
       refused: "package.registry_busy",
       cancelled: true,
       ended: new Set(["package.registry_unavailable"]),
+      after: "ok",
+    });
+  });
+
+  it("counts no share past the time its read may take: one whose request was cut off never gives it back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const held = await heldReads(metadataBudgetBytes / metadataReadBytes);
+    await registry.publish(leftPad);
+    const during = await outcome(connect.npmMetadata("left-pad"));
+    vi.setSystemTime(Date.now() + 30_000);
+    const after = await outcome(connect.npmMetadata("left-pad"));
+    held.holds.letGo = true;
+    await Promise.all(held.ending);
+    expect({ expired: held.holds.expired, during, after }).toStrictEqual({
+      expired: false,
+      during: "package.registry_busy",
       after: "ok",
     });
   });
@@ -1270,13 +1296,13 @@ describe("the registry's advisories, through connect", () => {
         () =>
           new Response(null, {
             status: 302,
-            headers: { location: `https://evil.example${bulkPath}` },
+            headers: { location: "https://elsewhere.example/advisories" },
           })
       ),
+      elsewhere,
       invalidName: await outcome(
         connect.npmAdvisories({ "../etc": ["1.0.0"] })
       ),
-      elsewhere,
     }).toStrictEqual({
       kept: ["asked"],
       manyVersions: ["asked"],
@@ -1289,8 +1315,8 @@ describe("the registry's advisories, through connect", () => {
       tooLarge: "package.registry_unavailable",
       failed: "package.registry_unavailable",
       redirected: "package.registry_unavailable",
-      invalidName: "package.invalid",
       elsewhere: [],
+      invalidName: "package.invalid",
     });
   });
 });
@@ -1414,7 +1440,7 @@ describe("OSV.dev's malware reports, through connect", () => {
         () =>
           new Response(null, {
             status: 302,
-            headers: { location: "https://evil.example/v1/querybatch" },
+            headers: { location: "https://elsewhere.example/querybatch" },
           })
       ),
       invalidName: await outcome(

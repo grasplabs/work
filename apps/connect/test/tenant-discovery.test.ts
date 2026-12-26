@@ -2,7 +2,7 @@ import { directoryErrors } from "@grasp-os/shared/directory";
 import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { afterRedirect } from "./redirects.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 // Which Entra tenant a domain belongs to, asked of Microsoft's public
 // OpenID discovery for core's onboarding, which pins another account's
@@ -28,8 +28,9 @@ const microsoftAnswers = (answer: (domain: string) => Response) => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input, init);
     asked.push({ url: request.url, redirect: request.redirect });
-    const domain = new URL(request.url).pathname.split("/")[1] ?? "";
-    return await afterRedirect(request, answer(domain));
+    return await asFetchAnswers(request, () =>
+      answer(new URL(request.url).pathname.split("/")[1] ?? "")
+    );
   });
 };
 

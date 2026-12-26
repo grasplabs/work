@@ -31,7 +31,7 @@ import {
   sampleOAuthAuthHost,
 } from "./fixtures/sample-oauth-connector.ts";
 import { appClients } from "./provider-config.ts";
-import { afterRedirect } from "./redirects.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 export type AppName = "sample-oauth" | "sample-key";
 
@@ -176,7 +176,7 @@ export const fakeApps = () => {
     credential: string | null
   ): Promise<Response> => {
     if (options.lookup !== undefined) {
-      return await afterRedirect(request, await options.lookup());
+      return await asFetchAnswers(request, options.lookup);
     }
     const account = holders.get(credential ?? "");
     if (account === undefined) {

@@ -4,14 +4,15 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { deleteWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import {
   listResourceRuns,
   repairResourceStarts,
   resourceRunFor,
+  stopRunsFor,
   terminateResourceRun,
 } from "../src/workflows/resource-runs.ts";
 import { allEvents } from "./audit-events.ts";
@@ -41,6 +42,39 @@ import {
 //
 // Here: the bounds on runs; the rest in the other
 // workflow-resource-run*.test.ts files.
+
+/** Core's environment, with `before` run ahead of each batch it sends its database. */
+const beforeEachBatch = (before: () => Promise<void>): Env => ({
+  ...env,
+  DB: {
+    prepare: (statement) => env.DB.prepare(statement),
+    batch: async <T = unknown>(statements: D1PreparedStatement[]) => {
+      await before();
+      return await env.DB.batch<T>(statements);
+    },
+    exec: async (statement) => await env.DB.exec(statement),
+    // oxlint-disable-next-line typescript/no-deprecated -- D1Database still has it
+    dump: async () => await env.DB.dump(),
+    withSession: (constraint) => env.DB.withSession(constraint),
+  },
+});
+
+/** Once run `runId`'s row says it is running, as the engine has it. */
+const running = async (runId: string): Promise<void> => {
+  await settledInEngine(runId);
+  await vi.waitFor(
+    async () => {
+      await expect(runColumn(runId, "status")).resolves.toBe("running");
+    },
+    { timeout: 10_000, interval: 50 }
+  );
+};
+
+/** Who the audit log has for each `action` of run `runId`. */
+const actorsOf = async (runId: string, action: string) => {
+  const events = await runEvents(runId, action);
+  return events.map(({ actor }) => actor);
+};
 
 describe("the bounds on runs of JSON workflows", () => {
   afterEach(endLiveResourceRuns);
@@ -147,6 +181,7 @@ describe("the bounds on runs of JSON workflows", () => {
       role: "user",
     });
     const { runId } = await start(ada, workflow.id);
+    await running(runId);
     const byReader = await outcome(
       terminateResourceRun(env, reader, workflow.id, runId)
     );
@@ -154,21 +189,54 @@ describe("the bounds on runs of JSON workflows", () => {
     const again = await outcome(
       terminateResourceRun(env, ada, workflow.id, runId)
     );
-    const audited = await runEvents(runId, "workflow.run.terminated");
     expect({
       byReader,
       status: stopped.status,
       ended: stopped.endedAt !== null,
       again,
-      audited: audited.map(({ actor }) => actor),
+      asked: await actorsOf(runId, "workflow.run.stop_requested"),
+      cancelled: await actorsOf(runId, "workflow.run.cancelled"),
       deleted: await outcome(deleteWorkflowResource(env, ada, workflow.id)),
     }).toMatchObject({
       byReader: "role.forbidden",
       status: "cancelled",
       ended: true,
       again: "workflow.run_ended",
-      audited: [{ type: "person", userId: ada.userId }],
+      asked: [{ type: "person", userId: ada.userId }],
+      cancelled: [{ type: "system" }],
       deleted: "ok",
+    });
+  });
+
+  it("says who stopped a run, though the database fails once the engine took the stop", async () => {
+    const ada = await builder();
+    const workflow = await waitingWorkflow(ada);
+    const { runId } = await start(ada, workflow.id);
+    await running(runId);
+    // Whether the call itself fails isn't fixed: the engine may have told
+    // core of the end before core's own write of it.
+    await outcome(
+      terminateResourceRun(
+        beforeEachBatch(async () => {
+          if ((await engineStatus(runId)) === "terminated") {
+            throw new Error("The database is unavailable");
+          }
+        }),
+        ada,
+        workflow.id,
+        runId
+      )
+    );
+    // Its end reaches core all the same, as the engine tells it.
+    const run = await ended(ada, workflow.id, runId);
+    expect({
+      status: run.status,
+      asked: await actorsOf(runId, "workflow.run.stop_requested"),
+      cancelled: await actorsOf(runId, "workflow.run.cancelled"),
+    }).toStrictEqual({
+      status: "cancelled",
+      asked: [{ type: "person", userId: ada.userId }],
+      cancelled: [{ type: "system" }],
     });
   });
 
@@ -176,14 +244,7 @@ describe("the bounds on runs of JSON workflows", () => {
     const ada = await builder();
     const workflow = await waitingWorkflow(ada);
     const { runId } = await start(ada, workflow.id);
-    // The engine's, its row running: stopped by the engine.
-    await settledInEngine(runId);
-    await vi.waitFor(
-      async () => {
-        await expect(runColumn(runId, "status")).resolves.toBe("running");
-      },
-      { timeout: 10_000, interval: 50 }
-    );
+    await running(runId);
     // The engine takes the terminate, then can't answer the lookup.
     const stopped = await whileEngineRefuses(
       (method) => method === "status",
@@ -191,15 +252,56 @@ describe("the bounds on runs of JSON workflows", () => {
         await outcome(terminateResourceRun(env, ada, workflow.id, runId))
     );
     await settledInEngine(runId);
-    const audited = await runEvents(runId, "workflow.run.terminated");
     expect({
       stopped,
       inEngine: await engineStatus(runId),
-      audited: audited.map(({ actor }) => actor),
-    }).toMatchObject({
+      asked: await actorsOf(runId, "workflow.run.stop_requested"),
+    }).toStrictEqual({
       stopped: "ok",
       inEngine: "terminated",
-      audited: [{ type: "person", userId: ada.userId }],
+      asked: [{ type: "person", userId: ada.userId }],
+    });
+  });
+
+  it("stops what still runs for an erased person in one pass, though runs end while it goes and a stop fails", async () => {
+    const ada = await builder();
+    const workflow = await waitingWorkflow(ada);
+    const first = await start(ada, workflow.id);
+    const second = await start(ada, workflow.id);
+    const third = await start(ada, workflow.id);
+    const runIds = [first, second, third].map(({ runId }) => runId);
+    await Promise.all(runIds.map(running));
+    // As the pass asks the first to stop, having listed all three, the
+    // first and second end and the database fails once.
+    let failed = false;
+    const stopped = await stopRunsFor(
+      beforeEachBatch(async () => {
+        if (failed) {
+          return;
+        }
+        failed = true;
+        await Promise.all(
+          [first, second].map(async ({ runId }) => {
+            await runEngine(env).terminate(runId);
+            await ended(ada, workflow.id, runId);
+          })
+        );
+        throw new Error("The database is unavailable");
+      }),
+      { type: "person", userId: "an-admin" },
+      ada.userId
+    );
+    await ended(ada, workflow.id, third.runId);
+    expect({
+      stopped,
+      asked: await Promise.all(
+        runIds.map(
+          async (runId) => await actorsOf(runId, "workflow.run.stop_requested")
+        )
+      ),
+    }).toStrictEqual({
+      stopped: { asked: 1, unasked: 0 },
+      asked: [[], [], [{ type: "person", userId: "an-admin" }]],
     });
   });
 
@@ -211,13 +313,7 @@ describe("the bounds on runs of JSON workflows", () => {
       definitionOf([{ id: "pause", type: "wait", for: "2 seconds" }])
     );
     const { runId } = await start(ada, workflow.id);
-    await settledInEngine(runId);
-    await vi.waitFor(
-      async () => {
-        await expect(runColumn(runId, "status")).resolves.toBe("running");
-      },
-      { timeout: 10_000, interval: 50 }
-    );
+    await running(runId);
     const stopped = await whileEngineRefuses(
       (method) => method === "terminate",
       async () =>
@@ -229,9 +325,6 @@ describe("the bounds on runs of JSON workflows", () => {
     // And past its wait again: it never comes back.
     await scheduler.wait(2500);
     const after = await resourceRunFor(env, ada, workflow.id, runId);
-    const asked = await runEvents(runId, "workflow.run.stop_requested");
-    const terminated = await runEvents(runId, "workflow.run.terminated");
-    const cancelled = await runEvents(runId, "workflow.run.cancelled");
     expect({
       stopped,
       meanwhile,
@@ -239,9 +332,8 @@ describe("the bounds on runs of JSON workflows", () => {
       after: after.status,
       inEngine: await engineStatus(runId),
       completed: await runEvents(runId, "workflow.run.completed"),
-      asked: asked.map(({ actor }) => actor),
-      terminated: terminated.length,
-      cancelled: cancelled.map(({ actor }) => actor),
+      asked: await actorsOf(runId, "workflow.run.stop_requested"),
+      cancelled: await actorsOf(runId, "workflow.run.cancelled"),
     }).toStrictEqual({
       // Answered: the stop is the run's, whatever the engine said.
       stopped: "ok",
@@ -250,11 +342,9 @@ describe("the bounds on runs of JSON workflows", () => {
       after: "cancelled",
       inEngine: "terminated",
       completed: [],
-      // The stop audited as asked, under Ada, never as a termination
-      // before anything terminated; the termination as it happened, when
-      // the run's object ended it.
+      // The stop audited as asked, under Ada; the end as it happened,
+      // when the run's object ended it.
       asked: [{ type: "person", userId: ada.userId }],
-      terminated: 0,
       cancelled: [{ type: "system" }],
     });
   });

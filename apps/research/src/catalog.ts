@@ -55,6 +55,15 @@ const contentOf = (data: string): PersonaInput =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   JSON.parse(data) as PersonaInput;
 
+// Never copy a staff label or the private fact sheet into Stephen's profile.
+export const personaProfile = ({
+  name,
+  company,
+  team,
+  title,
+  kind,
+}: PersonaVersion) => ({ name, company, team, title, kind });
+
 /** The study's settings and its personas, each revision kept for good. */
 export class ResearchCatalogStore {
   readonly #db: DrizzleSqliteDODatabase;

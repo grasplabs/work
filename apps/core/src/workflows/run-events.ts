@@ -201,7 +201,8 @@ type DeliveredAs = Pick<
  * or not: a delivery sent again after its answer was lost, whatever came
  * since (the run ended, the authority it was sent on went). The same key
  * with another type, subject or data is `workflow.event_conflict`, as the
- * inbox answers a live run. It admits nothing.
+ * inbox answers a live run. It admits nothing, but wakes a run whose wake
+ * for it was lost, as sending it again would.
  */
 export const acceptedEvent = async (
   env: Env,
@@ -347,9 +348,10 @@ export const admitRunEvent = async (
     throw error;
   }
   const data = acceptedEventData(descriptor, event.data);
-  // A run its lineage's age has passed can take no more steps: an event
-  // it would never take isn't accepted. An independent run is its
-  // lineage's root.
+  // A run past its age can take no more steps: an event it would never
+  // take isn't accepted. By its own start: one a trigger started late in a
+  // lineage may take an event its next step is then refused for, by the
+  // lineage's age (`workflow.lineage_limit`).
   if (Date.now() - row.createdAt.getTime() >= quotaLimits(env).workflowAgeMs) {
     throw workflowResourceErrors.create("workflow.event_refused");
   }

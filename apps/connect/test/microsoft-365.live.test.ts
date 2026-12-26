@@ -79,6 +79,19 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
         mailbox
       );
     }
+    // Graph's own reading of a phrase in quotes inside a search.
+    await expect(
+      run(
+        id,
+        "users.messages.list",
+        {
+          mailbox,
+          search: 'received>=2026-01-01 ("14 January" OR "14/1")',
+          top: 2,
+        },
+        mailbox
+      )
+    ).resolves.toHaveProperty("items");
     const now = Date.now();
     await run(
       id,

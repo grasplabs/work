@@ -1,3 +1,5 @@
+import { chatIdSchema } from "@grasp-os/shared/ids";
+import type { ChatId } from "@grasp-os/shared/ids";
 import { z } from "zod";
 
 // What a person reads of what a step of an answer gave back. Core hands
@@ -68,8 +70,8 @@ const runOf = (
  * What the step whose result core gave as `text` gave back; `from` a code
  * step, or a tool. A code step's result is always a run's. A tool's is a
  * run's only where it returned something other than words, read from
- * outside, or failed (core's `runTool`), so it says what it returned or
- * why it failed: words it returned (a file's, which may hold `{}` or
+ * outside, or failed (core's agent-tools.ts, `callAs`), so it says what
+ * it returned or why it failed: words it returned (a file's, which may hold `{}` or
  * look like a run's in any other way) stay words.
  */
 export const stepResultOf = (
@@ -99,4 +101,23 @@ export const stepResultOf = (
         ? undefined
         : { status: run.status, error: run.error },
   };
+};
+
+const askedSchema = z.object({
+  returned: z.object({ soul: z.string(), chat: chatIdSchema }),
+});
+
+/** The Soul that was asked, and the chat it worked in (core's `askSoul`), which holds what it was asked and all it said. */
+export const soulAskedOf = (
+  tool: string,
+  result: { text: string } | undefined
+): { soul: string; chat: ChatId } | undefined => {
+  if (tool !== "askSoul" || result === undefined) {
+    return undefined;
+  }
+  try {
+    return askedSchema.safeParse(JSON.parse(result.text)).data?.returned;
+  } catch {
+    return undefined;
+  }
 };

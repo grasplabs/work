@@ -1,8 +1,9 @@
 /**
- * The AI providers' credentials in connect (src/ai-providers.ts): the
- * organization's own keys, sealed here, Grasp's own as secrets, and the
- * one place a model request leaves with one (`modelFetch`). The providers
- * are the outside system, faked behind fetch.
+ * The AI providers' credentials in connect (src/ai-provider-keys.ts,
+ * src/ai-key-check.ts, src/model-transport.ts): the organization's own
+ * keys, sealed here, Grasp's own as secrets, and the one place a model
+ * request leaves with one (`modelFetch`). The providers are the outside
+ * system, faked behind fetch.
  *
  * The ways it can fail come first, deliberate attacks among them: a
  * request without core's grant, or with one for another host; a key sent
@@ -21,7 +22,7 @@ import {
   aiRefusedHeader,
   compatibleOutputTokensMax,
 } from "@grasp-os/shared/ai-providers";
-import type { AiProviderKeySave } from "@grasp-os/shared/ai-providers";
+import type { AiProviderAdd } from "@grasp-os/shared/ai-providers";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { signModelGrant } from "@grasp-os/shared/capability";
 import type { ModelGrantScope } from "@grasp-os/shared/capability";
@@ -40,7 +41,7 @@ import { ZodError } from "zod";
 
 import { checkEndpoint } from "../src/ai-endpoint-guard.ts";
 import type { EndpointPolicy } from "../src/ai-endpoint-guard.ts";
-import { resealAiProviderKeys } from "../src/ai-providers.ts";
+import { resealAiProviderKeys } from "../src/ai-provider-keys.ts";
 import { appFor, capabilityFor, connectWith } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
@@ -219,8 +220,8 @@ const personalKeyInput = (
 });
 const savePersonalKey = async (
   userId: string,
-  key = newKey(),
-  replaces?: string | null,
+  key: string,
+  replaces: string | null,
   provider: "openai" | "anthropic" = "openai"
 ) =>
   await connect().saveAiProviderKey(
@@ -358,7 +359,8 @@ describe("AI providers in connect", () => {
       await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: newKey() },
-        byAdmin
+        byAdmin,
+        null
       );
       await expect(
         askWithPersonalKey("first", second.id, second.revision)
@@ -777,7 +779,8 @@ describe("AI providers in connect", () => {
       const savedOrg = await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: newKey() },
-        byAdmin
+        byAdmin,
+        null
       );
       const scope = { provider: "openai", host: "api.openai.com" } as const;
       // A connector call's capability, made with the same key.
@@ -820,7 +823,8 @@ describe("AI providers in connect", () => {
       await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: newKey() },
-        byAdmin
+        byAdmin,
+        null
       );
       const elsewhere = [
         // Another host, with a grant for it.
@@ -852,7 +856,8 @@ describe("AI providers in connect", () => {
       await connect().saveAiProviderKey(
         orgScope,
         { provider: "gemini", key: newKey() },
-        byAdmin
+        byAdmin,
+        null
       );
       const host = "generativelanguage.googleapis.com";
       const ask = async (path: string) =>
@@ -879,7 +884,8 @@ describe("AI providers in connect", () => {
       await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: newKey() },
-        byAdmin
+        byAdmin,
+        null
       );
       const grant = await grantFor({
         provider: "openai",
@@ -963,7 +969,8 @@ describe("AI providers in connect", () => {
       await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: newKey() },
-        byAdmin
+        byAdmin,
+        null
       );
       nextAnswer = () =>
         new Response(null, {
@@ -984,7 +991,8 @@ describe("AI providers in connect", () => {
       await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: newKey() },
-        byAdmin
+        byAdmin,
+        null
       );
       nextAnswer = () => {
         throw new TypeError("Network connection lost.");
@@ -1005,7 +1013,8 @@ describe("AI providers in connect", () => {
       await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: newKey() },
-        byAdmin
+        byAdmin,
+        null
       );
       const grant = await grantFor({
         provider: "openai",
@@ -1029,7 +1038,8 @@ describe("AI providers in connect", () => {
         await connect().saveAiProviderKey(
           orgScope,
           { provider: "openrouter", key: newKey() },
-          byAdmin
+          byAdmin,
+          null
         );
         const response = await connect().modelFetch(
           modelRequest(`https://openrouter.ai/api/v1/${path}`),
@@ -1074,7 +1084,8 @@ describe("AI providers in connect", () => {
       await withKey.saveAiProviderKey(
         orgScope,
         { provider: "anthropic", key: newKey() },
-        byAdmin
+        byAdmin,
+        null
       );
       const personal = await savePersonalKey(
         "first",
@@ -1156,7 +1167,12 @@ describe("AI providers in connect", () => {
       "carries the %s key once, in its one header, with nothing else of core's",
       async (provider, url, header) => {
         const key = newKey();
-        await connect().saveAiProviderKey(orgScope, { provider, key }, byAdmin);
+        await connect().saveAiProviderKey(
+          orgScope,
+          { provider, key },
+          byAdmin,
+          null
+        );
         const placeholder: Record<string, string> =
           header === "authorization"
             ? { authorization: `Bearer ${aiCredentialPlaceholder}` }
@@ -1247,7 +1263,8 @@ describe("AI providers in connect", () => {
       await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: newKey() },
-        byAdmin
+        byAdmin,
+        null
       );
 
       await Promise.all(
@@ -1282,7 +1299,7 @@ describe("AI providers in connect", () => {
 
     /** A check of a new key at `provider`: whether it was proven, or why it was refused. */
     const checked = async (
-      provider: AiProviderKeySave["provider"],
+      provider: AiProviderAdd["provider"],
       key: string = newKey()
     ): Promise<boolean | string> => {
       try {
@@ -1302,7 +1319,7 @@ describe("AI providers in connect", () => {
     /** A check while the provider answers `answer`. */
     const answering = async (
       answer: () => Response,
-      provider: AiProviderKeySave["provider"] = "openai"
+      provider: AiProviderAdd["provider"] = "openai"
     ) => {
       nextAnswer = answer;
       return await checked(provider);
@@ -1537,7 +1554,8 @@ describe("AI providers in connect", () => {
       await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: newKey() },
-        byAdmin
+        byAdmin,
+        null
       );
       const slow = { provider: "openai", key: newKey() } as const;
       const { replaces } = await connect().checkAiProviderKey(orgScope, slow);
@@ -1545,7 +1563,8 @@ describe("AI providers in connect", () => {
       await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: newer },
-        byAdmin
+        byAdmin,
+        replaces
       );
 
       await expect(
@@ -1569,13 +1588,15 @@ describe("AI providers in connect", () => {
 
     /** One Mistral request through a connect with `vars`: why it was refused, or `sent`. */
     const throughRelay = async (vars: Partial<Env>): Promise<string> => {
+      const [kept] = await connect().aiProviderKeys(orgScope);
       await connect(vars).saveAiProviderKey(
         orgScope,
         {
           provider: "mistral",
           key: newKey(),
         },
-        byAdmin
+        byAdmin,
+        kept?.revision ?? null
       );
       const response = await connect(vars).modelFetch(
         modelRequest(mistralUrl),
@@ -2301,7 +2322,8 @@ describe("AI providers in connect", () => {
           provider: "openai",
           key,
         },
-        byAdmin
+        byAdmin,
+        null
       );
       const listed = await connect().aiProviderKeys(orgScope);
       await connect().modelFetch(
@@ -2340,7 +2362,8 @@ describe("AI providers in connect", () => {
           key,
           baseUrl: "https://llm.acme-ai.test/v1",
         },
-        byAdmin
+        byAdmin,
+        null
       );
       await connect().saveAiProviderKey(
         orgScope,
@@ -2351,7 +2374,8 @@ describe("AI providers in connect", () => {
           key: newKey(),
           baseUrl: "https://llm.acme-ai.test/v1",
         },
-        byAdmin
+        byAdmin,
+        created.revision
       );
       await connect().removeAiProviderKey(orgScope, created.id, byAdmin);
       await connect().removeAiProviderKey(orgScope, created.id, byAdmin);
@@ -2404,7 +2428,8 @@ describe("AI providers in connect", () => {
               connect().saveAiProviderKey(
                 orgScope,
                 { provider: "openai", key: newKey() },
-                by
+                by,
+                null
               )
             )
         )
@@ -2413,7 +2438,8 @@ describe("AI providers in connect", () => {
       await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: newKey() },
-        byStaff
+        byStaff,
+        null
       );
       const events = await outboxed();
 
@@ -2437,7 +2463,8 @@ describe("AI providers in connect", () => {
         await connect().saveAiProviderKey(
           orgScope,
           { provider: "openai", key },
-          byAdmin
+          byAdmin,
+          null
         );
       } catch (error) {
         failure = error;
@@ -2466,7 +2493,8 @@ describe("AI providers in connect", () => {
           key,
           baseUrl: "https://llm.acme-ai.test/v1/",
         },
-        byAdmin
+        byAdmin,
+        null
       );
       const grant = async () =>
         await grantFor({
@@ -2526,7 +2554,8 @@ describe("AI providers in connect", () => {
                   key: newKey(),
                   baseUrl,
                 },
-                byAdmin
+                byAdmin,
+                null
               )
             )
         )
@@ -2555,7 +2584,8 @@ describe("AI providers in connect", () => {
             key: newKey(),
             baseUrl: "http://models.acme.lan:8000/v1",
           },
-          byAdmin
+          byAdmin,
+          null
         )
       );
       const metadata = await outcome(
@@ -2567,7 +2597,8 @@ describe("AI providers in connect", () => {
             key: newKey(),
             baseUrl: "http://169.254.169.254/v1",
           },
-          byAdmin
+          byAdmin,
+          null
         )
       );
       const hosted = await outcome(
@@ -2579,7 +2610,8 @@ describe("AI providers in connect", () => {
             key: newKey(),
             baseUrl: "http://models.acme.lan:8000/v1",
           },
-          byAdmin
+          byAdmin,
+          null
         )
       );
 
@@ -2593,15 +2625,17 @@ describe("AI providers in connect", () => {
     it("is replaced and removed whole", async () => {
       const first = newKey();
       const second = newKey();
-      await connect().saveAiProviderKey(
+      const firstSaved = await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: first },
-        byAdmin
+        byAdmin,
+        null
       );
       const secondSaved = await connect().saveAiProviderKey(
         orgScope,
         { provider: "openai", key: second },
-        byAdmin
+        byAdmin,
+        firstSaved.revision
       );
 
       await connect().modelFetch(
@@ -2642,14 +2676,16 @@ describe("AI providers in connect", () => {
       const created = await api.saveAiProviderKey(
         orgScope,
         compatibleKeyInput(4096),
-        byAdmin
+        byAdmin,
+        null
       );
       const refusals = await Promise.all([
         outcome(
           api.saveAiProviderKey(
             orgScope,
             { provider: "openai", key: newKey(), maxOutputTokens: 4096 },
-            byAdmin
+            byAdmin,
+            null
           )
         ),
         ...refusedOutputLimits.map(
@@ -2658,7 +2694,8 @@ describe("AI providers in connect", () => {
               api.saveAiProviderKey(
                 orgScope,
                 compatibleKeyInput(limit, { id: created.id }),
-                byAdmin
+                byAdmin,
+                created.revision
               )
             )
         ),
@@ -2680,7 +2717,8 @@ describe("AI providers in connect", () => {
       await api.saveAiProviderKey(
         orgScope,
         compatibleKeyInput(undefined, { id: created.id }),
-        byAdmin
+        byAdmin,
+        created.revision
       );
       for (const entry of await limits()) {
         expect(entry).toMatchObject({ provider: "openai-compatible" });
@@ -2696,7 +2734,8 @@ describe("AI providers in connect", () => {
           provider: "openai",
           key,
         },
-        byAdmin
+        byAdmin,
+        null
       );
       const newTokenKey = btoa("another-token-key-of-32-bytes!!!");
       const rotating = {

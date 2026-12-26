@@ -36,7 +36,7 @@ import {
   clients,
   otherTenant,
 } from "./provider-config.ts";
-import { afterRedirect } from "./redirects.ts";
+import { asFetchAnswers } from "./redirects.ts";
 import {
   connectTenantApp,
   fakeTenantApp,
@@ -792,9 +792,10 @@ describe("threat model", () => {
         url: request.url,
         authorization: request.headers.get("authorization"),
       });
-      return await afterRedirect(
+      return await asFetchAnswers(
         request,
-        answers.get(request.headers.get("authorization") ?? "") ??
+        () =>
+          answers.get(request.headers.get("authorization") ?? "") ??
           new Response("Not found", { status: 404 })
       );
     });
