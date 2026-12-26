@@ -1,9 +1,9 @@
-import type { Starter } from "./teammates.ts";
+import type { Starter } from "@grasp-os/shared/teammates";
 
 /**
  * A Soul somebody can take as it is: what New Soul would have asked them,
  * answered already. Its role and what stands on its card are the page's, in
- * each language (`apps/web/src/teammates/ready.ts`).
+ * each language (ready.ts).
  */
 export interface ReadySoul {
   readonly id: string;

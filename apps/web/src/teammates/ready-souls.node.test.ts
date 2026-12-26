@@ -1,8 +1,8 @@
+import { soulDefinitionSchema } from "@grasp-os/shared/teammates";
 import { describe, expect, it } from "vite-plus/test";
 
-import { readySouls } from "../src/ready-souls.ts";
-import type { ReadySoulId } from "../src/ready-souls.ts";
-import { soulDefinitionSchema } from "../src/teammates.ts";
+import { readySouls } from "./ready-souls.ts";
+import type { ReadySoulId } from "./ready-souls.ts";
 
 const wordsIn = (text: string) => text.trim().split(/\s+/u).length;
 const between = (count: number, min: number, max: number) =>
