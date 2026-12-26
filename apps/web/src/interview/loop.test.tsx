@@ -37,6 +37,7 @@ import {
   setLoopWords,
   startLoop,
   stopLoop,
+  timeIsUp,
   useLoop,
 } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
@@ -128,6 +129,14 @@ const reading: InterviewProgress = {
   ],
   phase: "readback",
   wants: "readback",
+};
+
+/** Someone who types, in the middle of it. */
+const underWay: InterviewProgress = {
+  ...reading,
+  facts: [],
+  phase: "week",
+  wants: "answer",
 };
 
 /** How core answers the page's asking to open a conversation: one to join, or why not. */
@@ -401,6 +410,26 @@ describe("the interview as it runs", () => {
         again: false,
       },
     });
+  });
+
+  it("tells him the time is up again in the conversation a switch of language opens after it was", async () => {
+    const agents = agentSockets();
+    await running(underWay, opening);
+    await joinedTo(agents);
+    await doing(timeIsUp);
+    await doing(() => {
+      setLoopWords({ ...words, locale: "nl" });
+    }, 1000);
+    const told = agents.map(({ heard }) =>
+      heard.flatMap(({ type, text }) =>
+        type === "contextual_update" ? [text] : []
+      )
+    );
+
+    expect(told).toStrictEqual([
+      [expect.not.stringContaining("Time is up."), "Time is up."],
+      [expect.stringMatching(/Switched language\.\nTime is up\.$/u)],
+    ]);
   });
 
   it("sends his summary one yes, however often they press it", async () => {

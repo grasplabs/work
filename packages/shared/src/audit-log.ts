@@ -327,13 +327,15 @@ const typeRules: readonly {
   { action: "admin.kickoff.read", type: "read" },
   { action: "admin.opportunity_deck.read", type: "read" },
   // Sharing a skill with the company (GRA-1754), by the share's ID or the
-  // skill's name, never its text. A person asking; an admin's decision
+  // skill's name, never its text. A person asking, or withdrawing what waits
+  // by deleting the skill (how many, without an ID); an admin's decision
   // (approving or declining a share, retiring a company skill); and each
   // decision's one outcome, as core's reconciler recorded it from the
   // Brain: added or retired (with the version), or superseded by a later
   // decision before it could be. A decision without an outcome yet is on
   // its way: the clock reconciles it.
   { action: "skill.share.requested", type: "action" },
+  { action: "skill.share.withdrawn", type: "action" },
   { action: "skill.share.added", type: "action" },
   { action: "skill.share.superseded", type: "action" },
   { action: "skill.share", type: "decision" },
@@ -543,9 +545,10 @@ const typeRules: readonly {
   // resetting it (core's src/workflow-state.ts).
   { action: "workflow.state", type: "action" },
   // An independent workflow's own settings (core's workflow-resources.ts,
-  // workflow-params.ts, workflow-pause.ts): made, named, described, who may
-  // ask for it, its parameters, paused or resumed, its name released, its
-  // contract published, and deleted, or refused one of those.
+  // workflow-deletion.ts, workflow-params.ts, workflow-pause.ts): made,
+  // named, described, who may ask for it, its parameters, paused or resumed,
+  // its name released, its contract published, and deleted, or refused one
+  // of those.
   { action: "workflow.created", type: "config" },
   { action: "workflow.create_refused", type: "config" },
   { action: "workflow.title_set", type: "config" },

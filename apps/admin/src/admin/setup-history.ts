@@ -97,7 +97,7 @@ export const eventWords = ({
   }
 };
 
-/** The step a provisioning event is the end of (apps/deployer/src/hosting/operation.ts, `provisionSteps`). */
+/** The step a provisioning event is the end of (apps/deployer/src/hosting/operation/state.ts, `provisionSteps`). */
 const provisionStepOf =
   /^provision\.(?<step>validated|resources|snapshot|migrations|connect|core|probe|route)$/u;
 

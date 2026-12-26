@@ -459,13 +459,12 @@ const meetingsOf = async (
 ): Promise<AttioCall[] | null> => {
   const answer = await get(
     read,
-    `/meetings?linked_object=companies&linked_record_id=${encodeURIComponent(read.recordId)}&limit=${attioLimits.calls * 2}`
+    `/meetings?linked_object=companies&linked_record_id=${encodeURIComponent(read.recordId)}&sort=start_desc&starts_before=${encodeURIComponent(new Date().toISOString())}&limit=${attioLimits.calls}`
   );
   const parsed = meetingsSchema.safeParse(answer);
   if (answer === null || !parsed.success) {
     return null;
   }
-  const today = new Date().toISOString().slice(0, 10);
   const ours = (email: string): boolean =>
     people.has(email) ||
     domains.some((domain) => email.endsWith(`@${domain.toLowerCase()}`));
@@ -474,7 +473,7 @@ const meetingsOf = async (
     const linked = meeting.linked_records.some(
       (each) => each.record_id === read.recordId
     );
-    if (on === null || on > today || !linked) {
+    if (on === null || !linked) {
       return [];
     }
     const emails = meeting.participants.map((each) =>

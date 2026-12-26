@@ -2,8 +2,8 @@ import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import {
   allowsNull,
   indexBase,
+  readValueSchema,
   relationOf,
-  schemaFromDescriptor,
 } from "@grasp-os/runtime/host";
 import type {
   IndexBase,
@@ -363,7 +363,7 @@ export interface ReadRow extends Record<string, SqlStorageValue> {
 /** Each union member's validator, made once per descriptor. */
 const validators = new WeakMap<
   ValueDescriptor,
-  ReturnType<typeof schemaFromDescriptor>
+  ReturnType<typeof readValueSchema>
 >();
 
 /**
@@ -376,7 +376,7 @@ export const fitted = (
 ): { readonly value: unknown } | undefined => {
   let schema = validators.get(descriptor);
   if (schema === undefined) {
-    schema = schemaFromDescriptor(JSON.stringify(descriptor));
+    schema = readValueSchema(descriptor);
     validators.set(descriptor, schema);
   }
   const checked = schema["~standard"].validate(value);

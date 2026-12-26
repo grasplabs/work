@@ -307,6 +307,7 @@ export const staffSnapshotOf = (
     known: snapshot.gate.known,
     paused: snapshot.paused,
     reviews: snapshot.reviews,
+    failingJobs: snapshot.failingJobs,
   };
 };
 
