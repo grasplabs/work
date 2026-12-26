@@ -34,16 +34,15 @@ import { invocationFor } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { callMaxNested } from "../src/call-limits.ts";
+import {
+  callMaxDepth,
+  callMaxNested,
+  callMaxResourceRequests,
+} from "../src/call-limits.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { appMembers } from "../src/db/core/schema.ts";
-import {
-  callMaxDepth,
-  callMaxResourceRequests,
-  hostFunctionCall,
-  useEvidenceWaitMs,
-} from "../src/function-host.ts";
+import { hostFunctionCall, useEvidenceWaitMs } from "../src/function-host.ts";
 import type {
   BoundResource,
   ProgressSink,
@@ -58,7 +57,7 @@ import { testApp } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { allEvents } from "./audit-events.ts";
 import { makeLive } from "./live-version.ts";
-import { appWith, person as sealedPerson, seal } from "./sealed-apps.ts";
+import { appWith, person, seal } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
 
 // Actions (spec 7.4, 12): server functions with no database, which
@@ -603,20 +602,6 @@ const { manifest } = inspectApp(notesApp);
 const defaultRun: Runner = async (path, args, channel) =>
   await runFunction(notesApp, path, args, channel);
 
-/** A person of the organization in `role`, as their session has them. */
-const person = async (): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, 'builder', ?)"
-    ).bind(crypto.randomUUID(), userId, Date.now()),
-  ]);
-  return { userId, role: "builder", teams: [], staff: false };
-};
-
 interface Fixture {
   readonly owner: Acting;
   readonly appId: AppId;
@@ -624,7 +609,7 @@ interface Fixture {
 }
 
 const notes = async (): Promise<Fixture> => {
-  const owner = await person();
+  const owner = await person("builder");
   const { id: appId } = await createApp(env, owner, { name: "Notes" });
   const store = await openStore(env, await storeOfNewApp(env, owner));
   await store.applySchema(applied(manifestText(manifest.schema)));
@@ -917,7 +902,7 @@ describe("composing the App's functions", () => {
   it("runs what a function calls for the same caller, under the tables' access and row rules, internal functions included", async () => {
     const fixture = await notes();
     // Another builder the App is shared with, who owns none of its notes.
-    const other: Fixture = { ...fixture, owner: await person() };
+    const other: Fixture = { ...fixture, owner: await person("builder") };
     await drizzle(env.DB).insert(appMembers).values({
       appId: fixture.appId,
       memberType: "person",
@@ -1013,6 +998,45 @@ describe("composing the App's functions", () => {
       nested: "function.mode_mismatch",
       noEmit: "no emit",
       cancelled: "function.cancelled",
+    });
+  });
+});
+
+describe("a mutation's refused write", () => {
+  it("ends its staging: whatever its code writes after is refused as that one", async () => {
+    const fixture = await notes();
+    const attempts: unknown[] = [];
+    const result = await call(
+      fixture,
+      "mutation",
+      "notes.create",
+      { title: "x" },
+      {
+        run: misusing("notes.create", async (channel) => {
+          const insert = async (table: string) =>
+            await channel.write({
+              kind: "insert",
+              table,
+              fields: { title: "x" },
+            });
+          const id = await insert("notes");
+          for (const table of ["missing", "notes", "notes"]) {
+            try {
+              // oxlint-disable-next-line no-await-in-loop -- one after another
+              await insert(table);
+              attempts.push("staged");
+            } catch (error) {
+              attempts.push(error instanceof Error ? error.message : error);
+            }
+          }
+          return id;
+        }),
+      }
+    );
+    const unknownTable = "This store has no such table.";
+    expect({ code: codeOf(result), attempts }).toStrictEqual({
+      code: "data.unknown_table",
+      attempts: [unknownTable, unknownTable, unknownTable],
     });
   });
 });
@@ -1410,6 +1434,28 @@ const cancellable = () => {
 };
 
 describe("what an action's invocation keeps", () => {
+  it("counts no effect for a request refused before it was sent", async () => {
+    const fixture = await notes();
+    let effects = 0;
+    const result = await call(
+      fixture,
+      "action",
+      "actions.sendMail",
+      { to: "ada@acme.test" },
+      {
+        // Core bound nothing for it.
+        resources: bindingsOf({}),
+        onEffect: () => {
+          effects += 1;
+        },
+      }
+    );
+    expect({ code: codeOf(result), effects }).toStrictEqual({
+      code: "permission.unavailable",
+      effects: 0,
+    });
+  });
+
   /** Mail refused for a busy model budget, before anything was sent. */
   const busy = bindingsOf({
     mail: bound("connectors", "microsoft-365.users@1", async () => {
@@ -1671,7 +1717,37 @@ describe("cancelling a streaming action", () => {
       { progress: sink, cancelled: signal, resources }
     );
     expect({ code: codeOf(result), sent }).toStrictEqual({
-      code: "function.outcome_unknown",
+      code: "function.cancelled",
+      sent: 0,
+    });
+  });
+
+  it("sends nothing, and says so, when its time ends before a resource request goes out", async () => {
+    const fixture = await notes();
+    let sent = 0;
+    const mailBound = bound("connectors", "microsoft-365.users@1", async () => {
+      sent += 1;
+      return await Promise.resolve({});
+    });
+    const within = 3000;
+    // Resolving the binding takes until the call's time is over.
+    let resolved: Promise<unknown> | undefined;
+    const resources: ResourceBindings = async (declaration, byDefault) => {
+      resolved = scheduler.wait(within);
+      await resolved;
+      return await bindingsOf({ mail: mailBound })(declaration, byDefault);
+    };
+    const result = await call(
+      fixture,
+      "action",
+      "actions.sendMail",
+      { to: "ada@acme.test" },
+      { resources, within }
+    );
+    await resolved;
+    await scheduler.wait(50);
+    expect({ code: codeOf(result), sent }).toStrictEqual({
+      code: "function.deadline_exceeded",
       sent: 0,
     });
   });
@@ -2789,7 +2865,7 @@ export const both = action({
     const release = await loadRelease(env, fixture.app, 1);
     const appId = appIdSchema.parse(fixture.app);
     // A member of the App in no team, who isn't one of its builders.
-    const member = await sealedPerson("user");
+    const member = await person("user");
     await drizzle(env.DB).insert(appMembers).values({
       appId,
       memberType: "person",

@@ -50,7 +50,7 @@ import { MakeCard } from "./make-card.tsx";
 // is the model's plain text, shown as text. Build it and Change plan
 // are the thread's (`actions`), only while the plan waits for the person.
 // A new App's plan is reviewed full size on the New app page while it waits
-// (apps/app-plan-view.tsx); any other, and one from before, in a sheet here.
+// (apps/app-plan-view.tsx); any other in a sheet here.
 
 const styles = stylex.create({
   parts: {
@@ -228,11 +228,14 @@ export const PlanCard = ({
   plan,
   unmet = noNeeds,
   made = nothingMade,
+  unread,
   actions,
 }: {
   plan: ChatPlanned;
   unmet?: readonly ChatPlanNeed[];
   made?: readonly ChatSubject[];
+  /** Why it isn't known what it still needs, with the way to read it again. */
+  unread?: ReactNode;
   actions: {
     busy: boolean;
     disabled: boolean;
@@ -313,6 +316,7 @@ export const PlanCard = ({
                 {actions.reason}
               </Text>
             )}
+            {unread}
             <CardFoot
               tools={reviews(
                 <Button onClick={reviewFullSize} size="sm" variant="outline">
@@ -347,6 +351,7 @@ export const PlanCard = ({
         <SheetBody>
           {/* Once it is made, what it lacked is its own page's to say. */}
           <PlanParts plan={plan} unmet={actions === null ? noNeeds : unmet} />
+          {unread}
           {markdown === undefined ? null : (
             <AnswerLinks>
               <Markdown headingLevel={3} live="off">

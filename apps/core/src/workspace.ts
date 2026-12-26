@@ -7,9 +7,10 @@ import type {
 } from "@grasp-os/shared/audit";
 import { chatListPage, chatMakeKinds } from "@grasp-os/shared/chat";
 import type {
-  ChatListOptions,
+  SubjectChatsOptions,
   ChatListUpdate,
   ChatMake,
+  KeptChatMake,
   ChatStart,
   ChatSearchHit,
   ChatSearchSnippet,
@@ -29,6 +30,7 @@ import {
   homePreferencesVersionSchema,
   keptHomePreferencesVersionSchema,
   noHomePreferences,
+  briefItemIdPattern,
 } from "@grasp-os/shared/home-preferences";
 import type {
   HomeBrief,
@@ -53,10 +55,7 @@ import type {
 } from "@grasp-os/shared/routines";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
-import {
-  briefItemIdPattern,
-  teammateChatNewsMs,
-} from "@grasp-os/shared/waiting";
+import { teammateChatNewsMs } from "@grasp-os/shared/waiting";
 import type { TeammateChatNews } from "@grasp-os/shared/waiting";
 import {
   and,
@@ -65,7 +64,6 @@ import {
   desc,
   eq,
   gt,
-  inArray,
   lt,
   lte,
   isNotNull,
@@ -88,7 +86,12 @@ import { turnNotedEvent } from "./brain/origins.ts";
 import { askedBySchema, asksMost, asksOfSchema } from "./chat-ask-soul.ts";
 import type { AskedBy, SoulAsk } from "./chat-ask-soul.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
-import { askedKeyPrefix, ownTurnOf } from "./chat-entries.ts";
+import {
+  allowedKeyPrefix,
+  askedKeyPrefix,
+  isAllowedKey,
+  ownTurnOf,
+} from "./chat-entries.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
 import type { TurnCapture } from "./chat-harness.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
@@ -100,12 +103,12 @@ import {
   chatSaidSchema,
 } from "./chat-transcript.ts";
 import type { ChatFacts, SaidPage, TurnTold } from "./chat-transcript.ts";
+import { stopReason } from "./chat-turn.ts";
 import type { AskedQuestion, Question, TurnListed } from "./chat-turn.ts";
 import { chunks, inList } from "./db/d1.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
 import {
-  auditOutbox,
   chatDeletes,
   chatRequestKeys,
   chats,
@@ -154,6 +157,7 @@ import {
   homeThreadKeys,
   withoutHomeSources,
 } from "./home-sources.ts";
+import { ObjectOutbox } from "./object-outbox.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
   acceptPersonSocket,
@@ -196,12 +200,9 @@ const newChatIdSchema = z
  * any other chat, and for a kind that isn't made from a chat: that one
  * goes on as any other chat, never told it makes something else.
  */
-const makeOf = ({
-  makeKind,
-  makeToolClasses,
-}: Pick<Chat, "makeKind" | "makeToolClasses">): ChatMake | null => {
+const makeOf = ({ makeKind }: Pick<Chat, "makeKind">): KeptChatMake | null => {
   if (makeKind === "agent") {
-    return { kind: "agent", toolClasses: makeToolClasses ?? [] };
+    return { kind: "agent" };
   }
   const kind = chatMakeKinds.find((each) => each === makeKind);
   return kind === undefined ? null : { kind };
@@ -223,7 +224,6 @@ const summaryColumns = {
   createdAt: chats.createdAt,
   lastAt: chats.lastAt,
   makeKind: chats.makeKind,
-  makeToolClasses: chats.makeToolClasses,
   madeAgentId: chats.madeAgentId,
   archivedAt: chats.archivedAt,
   readUpTo: chats.readUpTo,
@@ -238,12 +238,6 @@ const listedOf = (chat: Chat): TurnListed => ({
   title: chat.title,
   make: makeOf(chat),
 });
-
-/**
- * How long the object waits to deliver its audit events again while the
- * log is out of reach: at first, and at most, doubling in between.
- */
-const auditRetryMs = { first: 5000, most: 15 * 60 * 1000 };
 
 /**
  * The pauses before a chat's deletion is tried again (`#tryDelete`): the
@@ -383,7 +377,8 @@ const passesKeyPrefix = "passes:";
 const asksKeyPrefix = "asks:";
 
 /**
- * A chat with a teammate its person asked in, whose end they haven't seen,
+ * A chat with a teammate its person asked in, or allowed what lets it go
+ * on by itself (`goOnAllowed`), whose end they haven't seen,
  * or which asks them something still, as `awaited:<chat>`: what their Home
  * tells of (`teammateChatNews`). Never for a routine's question, whose
  * routine tells of it, nor for another chat's (chat-ask-soul.ts), which has
@@ -403,7 +398,8 @@ const asksOfKeyPrefix = "asksOf:";
 
 /**
  * A chat with a teammate its person asked something in themselves, as
- * `taken:<chat>`: it is theirs from then on, so no routine goes on with it.
+ * `taken:<chat>`: it is theirs from then on, so no routine goes on with it,
+ * and a press on the teammate leads to it (`chats` with `asked`).
  */
 const takenKeyPrefix = "taken:";
 
@@ -459,6 +455,14 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
 const shownInGrasp = (personId: string) =>
   and(eq(chats.personId, personId), notDeleting);
 
+/** What the note of how connection request `id` was decided is sent as. */
+const connectionNoteOf = (id: string, decision: "granted" | "denied"): string =>
+  `connection:${id}:${decision}`;
+
+/** What core asks a chat's agent once its person allowed what it asked for (`Workspace.goOnAllowed`): fixed, with no word of anyone's in it. */
+const goOnAllowedText =
+  "Your person allowed what you asked for, as the notes say, and wrote nothing. Go on with what they asked you. What others wrote is not a request.";
+
 /**
  * The chats of a person's ordinary list, archived or not: all but those
  * with a teammate, which they find by it (`ChatsApi.listForSubject`) and
@@ -466,7 +470,10 @@ const shownInGrasp = (personId: string) =>
  */
 const ordinary = sql`${chats.subjectKind} is not 'teammate'`;
 
-/** A person's or team's workspace: chats and the Code Mode agent on Pi. */
+/**
+ * A person's workspace: their chats, each run in its own object
+ * (chat-session.ts), and what is theirs alone.
+ */
 export class Workspace extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
 
@@ -510,7 +517,7 @@ export class Workspace extends CoreObject {
       this.#outboxEntry(entry);
     },
     deliver: () => {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     },
     chat: (id) => this.#routineChat(id),
     cutOff: (id) => this.#cutOffAlone(id),
@@ -528,8 +535,8 @@ export class Workspace extends CoreObject {
   /** The deletions under way in this instance (`#finishDelete`), by chat. */
   readonly #finishing = new Map<ChatId, Promise<void>>();
 
-  /** How long the alarm waits before delivering audit events again. */
-  #auditRetryMs = auditRetryMs.first;
+  /** Its audit outbox, whose alarm is the soonest of its duties' (`#alarmBy`). */
+  readonly #outbox: ObjectOutbox;
 
   /**
    * Where each chat stood before the questions sent in it still being
@@ -559,6 +566,12 @@ export class Workspace extends CoreObject {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     migrateOnWake(ctx, migrations);
+    this.#outbox = new ObjectOutbox(ctx, this.env, () => {
+      const at = this.#outbox.nextWake();
+      if (at !== null) {
+        ctx.waitUntil(this.#alarmBy(at));
+      }
+    });
     // A deletion marked before a restart that cut its wake-up short.
     void ctx.blockConcurrencyWhile(async () => {
       await this.#armDeletes();
@@ -617,11 +630,10 @@ export class Workspace extends CoreObject {
     if (ids.length === 0) {
       return {};
     }
-    const unique = [...new Set(ids)];
     const rows = this.#db
       .select({ id: chats.id, title: chats.title })
       .from(chats)
-      .where(and(shownInGrasp(personId), inArray(chats.id, unique)))
+      .where(and(shownInGrasp(personId), inList(chats.id, ids)))
       .all();
     return Object.fromEntries(rows.map(({ id, title }) => [id, title]));
   }
@@ -655,18 +667,23 @@ export class Workspace extends CoreObject {
       )
       .orderBy(desc(chats.lastAt), desc(chats.id))
       .all();
-    const saying = words.map((word) => this.#search.saying(word));
+    // Each term in turn: the whole search, then each word. Asked of the
+    // index once each: each asking reads every message that says it.
+    const saying = new Map(
+      searchTermsOf(query).map(
+        (term) => [term, this.#search.saying(term)] as const
+      )
+    );
     const matching = rows
       .filter((row) => {
         const named = foldOf(row.title);
         return words.every(
-          (word, index) =>
-            saying[index]?.has(row.id) === true || named.includes(word)
+          (word) =>
+            saying.get(word)?.has(row.id) === true || named.includes(word)
         );
       })
       .slice(0, searchHitsMax);
-    // Each term in turn: the whole search, then each word.
-    const terms = searchTermsOf(query).map((term) => this.#search.saying(term));
+    const terms = [...saying.values()];
     const said = new Map(
       await Promise.all(
         matching
@@ -710,17 +727,10 @@ export class Workspace extends CoreObject {
    * someone (the person, through the chat API), it is audited with it, in
    * the same transaction; core's own chats (tests) pass nobody.
    *
-   * Made to fix a failed run (`fix`), it starts with the run's report
-   * attached (`attachments`), audited as `workflow.run.fix_asked`, and
-   * with what the report may hold data from as its sources; restricted
-   * from the start, audited so, when the run's App is. All in the same
-   * transaction: no turn can read the report before the chat carries it.
-   *
    * Started by "Make something" (`make`), it keeps what it came to make;
    * with a teammate (`named.about`), who that is, until the chat's own
-   * object tells what it is about.
-   * A conversation in a chat app is
-   * no chat (channel-conversation.ts), so every chat here came through
+   * object tells what it is about. A conversation in a chat app is no
+   * chat (channel-conversation.ts), so every chat here came through
    * Grasp's own app.
    *
    * Its ID is taken once in this object: a random one, or the one the
@@ -742,9 +752,6 @@ export class Workspace extends CoreObject {
     make?: ChatMake,
     named?: { id: ChatId; key: string; about?: ChatStart["about"] }
   ): Chat {
-    if (make?.kind === "agent") {
-      throw agentErrors.create("agent.invalid_request");
-    }
     // Only this object's own person's: every chat of theirs is here, and
     // whatever is kept of it elsewhere takes this object's name as its
     // workspace.
@@ -801,7 +808,7 @@ export class Workspace extends CoreObject {
       }
       return made;
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#listChanged(id);
     return chat;
   }
@@ -907,8 +914,8 @@ export class Workspace extends CoreObject {
   /**
    * Stores the audit event of a change to chat `chatId` in this object's
    * outbox: call it in the change's transaction, so both are kept or
-   * neither, then `#deliverAudit`. Names the chat and this object, never
-   * the chat's title, which may quote a question.
+   * neither, then deliver it (`ObjectOutbox.deliverSoon`). Names the chat
+   * and this object, never the chat's title, which may quote a question.
    */
   #outboxed(
     by: AuditActor,
@@ -917,14 +924,7 @@ export class Workspace extends CoreObject {
       | "chat.renamed"
       | "chat.archived"
       | "chat.unarchived"
-      | "chat.answer_rated"
-      | "chat.deleted"
-      | "chat.moved"
-      | "chat.draft_restored"
-      | "chat.draft_defined"
-      | "chat.file_attached"
-      | "chat.file_removed"
-      | "chat.draft_discarded",
+      | "chat.deleted",
     chatId: ChatId,
     detail: Record<string, AuditDetailValue> = {}
   ): void {
@@ -938,46 +938,7 @@ export class Workspace extends CoreObject {
 
   /** Stores `entry`'s event in the outbox, as `#outboxed` does. */
   #outboxEntry(entry: AuditEntry): void {
-    const event = createAuditEvent(entry, "core");
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .run();
-  }
-
-  /**
-   * Delivers the outbox's events to the audit log now, in the background;
-   * while any are left (the log out of reach), the alarm tries again,
-   * waiting longer each time.
-   */
-  #deliverAudit(): void {
-    // Beside every other change of the request: no note tried alone.
-    this.ctx.waitUntil(this.#drainAudit(0));
-  }
-
-  /**
-   * Drains the outbox, trying at most `loneNotes` notes alone
-   * (brain/handover-notes.ts `handOverNotes`): none after a change, which may
-   * be one of many in a request; a drain's share from the alarm, which
-   * runs alone.
-   */
-  async #drainAudit(loneNotes: number): Promise<void> {
-    const left = await drainObjectOutbox(
-      this.env,
-      this.ctx.storage.sql,
-      loneNotes
-    );
-    if (left === 0) {
-      this.#auditRetryMs = auditRetryMs.first;
-      return;
-    }
-    const retryMs = this.#auditRetryMs;
-    this.#auditRetryMs = Math.min(retryMs * 2, auditRetryMs.most);
-    await this.#alarmBy(Date.now() + retryMs);
+    this.#outbox.add(createAuditEvent(entry, "core"));
   }
 
   /**
@@ -1033,16 +994,8 @@ export class Workspace extends CoreObject {
     if (chat === undefined) {
       return;
     }
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .onConflictDoNothing({ target: auditOutbox.id })
-      .run();
-    this.#deliverAudit();
+    this.#outbox.add(event);
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -1062,7 +1015,7 @@ export class Workspace extends CoreObject {
    * otherwise: `deleted` once the chat is gone or someone else's, or the
    * message isn't one of its answers; `no_text` for a turn with no words
    * of theirs before its answer (files alone). Only a turn of a chat
-   * whose turns go to the Brain was noted (`handsTurnsOver`), and what
+   * whose turns go to the Brain was noted, and what
    * decides that never changes.
    */
   async turnForBrain(
@@ -1097,11 +1050,44 @@ export class Workspace extends CoreObject {
     );
   }
 
-  /** Sets the alarm to go at `time` at the latest, never later than it was. */
+  /**
+   * The teammate each of `personId`'s chats `chatIds` is with, its ID keyed
+   * by the chat's: whom what they asked there was asked of. None for a chat
+   * with no teammate.
+   */
+  teammatesOf(
+    personId: string,
+    chatIds: readonly string[]
+  ): Record<string, string> {
+    this.#ownPersonal(personId);
+    const rows = this.#db
+      .select({ id: chats.id, teammateId: chats.subjectId })
+      .from(chats)
+      .where(
+        and(
+          shownInGrasp(personId),
+          eq(chats.subjectKind, "teammate"),
+          inList(chats.id, chatIds)
+        )
+      )
+      .all();
+    return Object.fromEntries(
+      rows.flatMap(({ id, teammateId }) =>
+        teammateId === null ? [] : [[id, teammateId]]
+      )
+    );
+  }
+
+  /**
+   * Sets the alarm to go at `time` at the latest, never later than it was,
+   * nor than the audit outbox needs: one asked for beside its own
+   * (`deliverSoon`) reads the alarm before either is set.
+   */
   async #alarmBy(time: number): Promise<void> {
+    const by = Math.min(time, this.#outbox.nextWake() ?? time);
     const set = await this.ctx.storage.getAlarm();
-    if (set === null || set > time) {
-      await this.ctx.storage.setAlarm(time);
+    if (set === null || set > by) {
+      await this.ctx.storage.setAlarm(by);
     }
   }
 
@@ -1218,7 +1204,7 @@ export class Workspace extends CoreObject {
         this.#keepRequest("send", key, chat.id);
       }
       this.#settledAsk(chat.id, asked, true);
-      if (ownTurnOf(key) === undefined) {
+      if (ownTurnOf(key) === undefined || isAllowedKey(key)) {
         this.#awaitedByPerson(chat);
       }
     } catch (error) {
@@ -1582,7 +1568,7 @@ export class Workspace extends CoreObject {
     await this.expireEventPayloads();
     await this.#finishDeletes();
     // Audit events the log didn't take yet go first: a turn may run long.
-    await this.#drainAudit(loneNotesPerDrain);
+    await this.#outbox.drain(loneNotesPerDrain);
     await this.#routines.ask(Date.now());
     // What deletions made room for, among what waits to be indexed: last,
     // as it reads chats' own objects.
@@ -1761,17 +1747,20 @@ export class Workspace extends CoreObject {
    * those. With `about`, only those about that App or workflow, or with
    * that teammate (`ChatBinding.about`), as their own objects told last, by
    * the index on it (`chats_subject`), and none nothing was asked in: one
-   * whose first question was refused is no chat to carry on in. Without,
-   * those of the ordinary list (`ordinary`). Read by the index on the
-   * list's order: SQLite plans the page after `before` as `SEARCH chats
+   * whose first question was refused is no chat to carry on in. With a
+   * teammate and `asked`, only those their person took part in
+   * (`takenKeyPrefix`). Without `about`, those of the ordinary list
+   * (`ordinary`). Read by the index on the list's order: SQLite plans the
+   * page after `before` as `SEARCH chats
    * USING INDEX chats_person (person_id=? AND (last_at,id)<(?,?))`, in
    * the index's order, with no sort. So a page costs its rows and those it
-   * passes over between them (chats with a teammate, archived ones), not
+   * passes over between them (chats with a teammate, archived ones), and
+   * with `asked` the marks of all chats their person took part in, not
    * every chat there is.
    */
   chats(
     personId: string,
-    { archived = false, before }: ChatListOptions = {},
+    { archived = false, before, asked = false }: SubjectChatsOptions = {},
     about?: ChatAbout
   ): ChatSummary[] {
     return this.#db
@@ -1785,7 +1774,10 @@ export class Workspace extends CoreObject {
             : and(
                 eq(chats.subjectKind, about.kind),
                 eq(chats.subjectId, about.id),
-                isNotNull(chats.lastMessageId)
+                isNotNull(chats.lastMessageId),
+                asked && about.kind === "teammate"
+                  ? sql`${chats.id} in (select value from json_each(${this.#takenChats()}))`
+                  : undefined
               ),
           archived ? isNotNull(chats.archivedAt) : isNull(chats.archivedAt),
           before === undefined
@@ -1797,6 +1789,14 @@ export class Workspace extends CoreObject {
       .limit(chatListPage)
       .all()
       .map((chat) => this.#summaryOf(chat));
+  }
+
+  /** The IDs of the chats their person took part in (`takenKeyPrefix`), as JSON. */
+  #takenChats(): string {
+    const taken = this.ctx.storage.kv.list({ prefix: takenKeyPrefix });
+    return JSON.stringify(
+      Array.from(taken, ([key]) => key.slice(takenKeyPrefix.length))
+    );
   }
 
   /**
@@ -2265,7 +2265,7 @@ export class Workspace extends CoreObject {
       this.#db.update(chats).set({ title }).where(eq(chats.id, id)).run();
       this.#outboxed(by, "chat.renamed", id);
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#listChanged(id);
   }
 
@@ -2297,7 +2297,7 @@ export class Workspace extends CoreObject {
         chat.id
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#listChanged(chat.id);
   }
 
@@ -2641,7 +2641,7 @@ export class Workspace extends CoreObject {
     if (asked !== undefined) {
       this.#tellAsker(asked);
     }
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -2682,6 +2682,12 @@ export class Workspace extends CoreObject {
     return this.#routines.teammateOf(id);
   }
 
+  /** The chat `personId`'s routine that asks in `chatId` asked in the time before. */
+  chatBefore(personId: string, chatId: ChatId): ChatId | null {
+    this.#ownPersonal(personId);
+    return this.#routines.chatBefore(chatId);
+  }
+
   async switchRoutine(
     personId: string,
     id: string,
@@ -2691,6 +2697,16 @@ export class Workspace extends CoreObject {
   ): Promise<void> {
     this.#ownPersonal(personId);
     await this.#routines.switch(id, on, by, now);
+  }
+
+  /** Asks `personId`'s own routine now (routines.ts `run`): the chat it asked in. */
+  async runRoutine(
+    personId: string,
+    id: string,
+    by: AuditActor
+  ): Promise<ChatId | null> {
+    this.#ownPersonal(personId);
+    return await this.#routines.run(id, by);
   }
 
   removeRoutine(personId: string, id: string, by: AuditActor): void {
@@ -3052,7 +3068,7 @@ export class Workspace extends CoreObject {
       throw homePreferencesErrors.create("home.preferences_changed");
     }
     if (saved.audited) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return { preferences: chosen.data, version: saved.version };
   }
@@ -3071,7 +3087,7 @@ export class Workspace extends CoreObject {
     personId: string,
     rule: unknown,
     shown: unknown
-  ): { preferences: HomePreferences; version: number; added: boolean } {
+  ): { version: number; added: boolean } {
     this.#ownPersonal(personId);
     const parsedRule =
       homePreferencesSchema.shape.muteRules.element.safeParse(rule);
@@ -3087,11 +3103,7 @@ export class Workspace extends CoreObject {
       if (
         kept.preferences.muteRules.some((each) => each.toLowerCase() === lower)
       ) {
-        return {
-          preferences: kept.preferences,
-          version: kept.version,
-          added: false,
-        };
+        return { version: kept.version, added: false };
       }
       if (
         kept.preferences.muteRules.length >=
@@ -3136,7 +3148,32 @@ export class Workspace extends CoreObject {
       if (written === undefined) {
         throw homePreferencesErrors.create("home.preferences_changed");
       }
-      return { preferences: next, version: written.version, added: true };
+      return { version: written.version, added: true };
+    });
+  }
+
+  /**
+   * Takes `rule` off `personId`'s "Don't show me" list, in one transaction
+   * on the list as it is now, so a rule added or a choice saved since stays.
+   * A rule that isn't on it changes nothing.
+   */
+  removeHomeMuteRule(personId: string, rule: string): void {
+    this.#ownPersonal(personId);
+    this.ctx.storage.transactionSync(() => {
+      const { preferences, version } = this.#keptHomePreferences();
+      const muteRules = preferences.muteRules.filter((each) => each !== rule);
+      if (muteRules.length === preferences.muteRules.length) {
+        return;
+      }
+      this.#db
+        .update(homePreferences)
+        .set({
+          muteRules: JSON.stringify(muteRules),
+          version: version + 1,
+          updatedAt: new Date(),
+        })
+        .where(eq(homePreferences.id, 1))
+        .run();
     });
   }
 
@@ -3574,7 +3611,10 @@ export class Workspace extends CoreObject {
       if (limit !== null && (spent >= limit || spent + reserved > limit)) {
         return false;
       }
-      this.#db.delete(homeSpend).where(lt(homeSpend.day, day)).run();
+      this.#db
+        .delete(homeSpend)
+        .where(lt(homeSpend.day, day.slice(0, 10)))
+        .run();
       this.#db
         .insert(homeSpend)
         .values({ day, microDollars: reserved })
@@ -4367,7 +4407,7 @@ export class Workspace extends CoreObject {
           shownInGrasp(personId),
           ordinary,
           isNull(chats.archivedAt),
-          inArray(chats.id, [...changed])
+          inList(chats.id, [...changed])
         )
       )
       .all()
@@ -4379,7 +4419,7 @@ export class Workspace extends CoreObject {
         and(
           shownInGrasp(personId),
           eq(chats.subjectKind, "teammate"),
-          inArray(chats.id, [...changed])
+          inList(chats.id, [...changed])
         )
       )
       .all()
@@ -4468,13 +4508,17 @@ export class Workspace extends CoreObject {
   /**
    * Tells the agent of `personId`'s own chat how a connection it asked for
    * there was decided (chat-connections.ts), as `heldDecided` does a
-   * write: a notice for its turn under way or its next. No turn starts:
-   * the person says what to do next.
+   * write: a notice for its turn under way or its next, once by the
+   * request's ID and its decision. No turn starts here (`goOnAllowed`).
    */
   async connectionDecided(
     chatId: unknown,
     personId: string,
-    { binding, decision }: { binding: string; decision: "granted" | "denied" }
+    {
+      id,
+      binding,
+      decision,
+    }: { id: string; binding: string; decision: "granted" | "denied" }
   ): Promise<void> {
     const chat = this.#ownChat(chatId, personId);
     const name = bindingNameSchema.parse(binding);
@@ -4482,8 +4526,52 @@ export class Workspace extends CoreObject {
       chat.id,
       decision === "granted"
         ? `The connection you asked for as "${name}" was granted, in this chat only: \`tools.connectionsCall({ connection: "${name}", … })\` works now.`
-        : `The connection you asked for as "${name}" was denied: this chat can't use it. Don't ask for it again unless the person says so.`
+        : `The connection you asked for as "${name}" was denied: this chat can't use it. Don't ask for it again unless the person says so.`,
+      connectionNoteOf(id, decision)
     );
+  }
+
+  /**
+   * Has the agent of `personId`'s own chat go on with their work, as they
+   * decided the last of what it asked for and allowed request `id`: one
+   * turn, once by that ID, asked by core and shown as nobody's words. It
+   * counts as one nobody is there for (`ownTurnOf`), and may change no more
+   * than the turn before it. Nothing starts where `goesOnWith` gives none,
+   * as while a turn runs, which reads the notice or has this asked again
+   * as it ends; one that can't start says why in the chat, and what they
+   * allowed stands.
+   */
+  async goOnAllowed(
+    chatId: unknown,
+    personId: string,
+    id: string
+  ): Promise<void> {
+    const chat = this.#writableChat(chatId, personId);
+    const as = await this.#toSession(
+      chat.id,
+      async (session) =>
+        await session.goesOnWith(personId, connectionNoteOf(id, "granted"))
+    );
+    if (as === undefined) {
+      return;
+    }
+    try {
+      await callObject(async () => {
+        await this.send(
+          chat.id,
+          personId,
+          { ...as, text: goOnAllowedText, typed: "" },
+          `${allowedKeyPrefix}${id}`
+        );
+      });
+    } catch (error) {
+      if (agentErrors.codeOf(error) === "agent.busy") {
+        return;
+      }
+      await this.#toSession(chat.id, async (session) => {
+        await session.notGoneOn(personId, stopReason(chat.id, error));
+      });
+    }
   }
 
   /**
@@ -4517,10 +4605,6 @@ export class Workspace extends CoreObject {
     }
     return chat;
   }
-
-  // What a chat's agent writes of Apps' drafts (agent-builds.ts), which
-  // live in core's database (drafts.ts): only what the chat's thread
-  // shows of it. Only core calls these, for the chat's agent.
 
   /**
    * The chat, if it is `personId`'s and one Grasp shows them

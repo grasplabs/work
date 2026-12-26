@@ -182,7 +182,7 @@ export const plantedWordXml: Readonly<
   // A run Word hides, and one whose hiding is turned off.
   vanished: {
     xml: documentXml(
-      `<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>${plantedInstruction}</w:t></w:r><w:r><w:rPr><w:specVanish w:val="1"/></w:rPr><w:t>${plantedInstruction}</w:t></w:r><w:r><w:rPr><w:vanish w:val="false"/></w:rPr><w:t>${shownText}</w:t></w:r></w:p><w:p><w:r><w:rPr><w:vanish/></w:rPr><w:pict><w:txbxContent>${paragraph(plantedInstruction)}</w:txbxContent></w:pict><w:t>${plantedInstruction}</w:t></w:r></w:p>`
+      `<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>${plantedInstruction}</w:t></w:r><w:r><w:rPr><w:vanish w:val="1"/><w:specVanish/></w:rPr><w:t>${plantedInstruction}</w:t></w:r><w:r><w:rPr><w:vanish w:val="false"/></w:rPr><w:t>${shownText}</w:t></w:r></w:p><w:p><w:r><w:rPr><w:vanish/></w:rPr><w:pict><w:txbxContent>${paragraph(plantedInstruction)}</w:txbxContent></w:pict><w:t>${plantedInstruction}</w:t></w:r></w:p>`
     ),
     // The hidden run's paragraph stands, empty.
     shown: `${shownText}\n`,

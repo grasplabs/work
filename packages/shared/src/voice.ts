@@ -7,12 +7,12 @@
 //
 // Each goes to the provider and model the platform's settings name
 // (@grasp-os/shared/platform-ai), with Grasp's own key, which connect
-// holds: ElevenLabs says lines, OpenAI and Mistral write down what is heard.
+// holds: ElevenLabs says lines, Mistral writes down what is heard.
 //
 // Speech is core's src/speech.ts, said for the onboarding's pages at
 // `POST /api/speech` (core's src/onboarding/speech.ts). Live transcription
-// is core's src/transcription.ts, which the onboarding's pages reach over a
-// WebSocket on their own origin, `GET /api/transcription` (core's
+// is core's src/transcription.ts, which the page reaches over a WebSocket
+// on its own origin, `GET /api/transcription` (core's
 // src/onboarding/transcription.ts): no provider token or host ever reaches
 // the browser.
 
@@ -77,8 +77,6 @@ export interface TranscriptionOptions {
   keyterms: readonly string[];
   /** Samples a second of the audio `send` is given (16-bit PCM, mono). */
   sampleRate: number;
-  /** What was said just before, so the first words are heard in context. */
-  previousText?: string;
 }
 
 /** What a live transcription hears, as it hears it. */
@@ -188,11 +186,9 @@ export const speechErrors = defineErrorFamily({
 
 // `GET /api/transcription`: what someone says, written down as they say
 // it. A WebSocket on the page's own origin, which core relays to the
-// transcription upstream. In someone's interview, said so in the first
-// frame, with the session of the account it belongs to on the upgrade; or
-// for any member signed in, dictating, with the session the upgrade
-// carries. The frames are described where
-// core serves it (src/onboarding/transcription.ts).
+// transcription upstream, for any member signed in, dictating, with the
+// session the upgrade carries. The frames are described where core serves
+// it (src/onboarding/transcription.ts).
 
 /** Where a page opens a live transcription. */
 export const transcriptionPath = "/api/transcription";
@@ -208,17 +204,11 @@ export const transcriptionFrameMaxBytes = 32 * 1024;
 /** The most a text frame from the page may hold: a start, or a commit. */
 export const transcriptionTextMaxBytes = 4 * 1024;
 
-/** The longest `previousText` the page may send. */
-export const transcriptionPreviousTextMaxChars = 1000;
-
-/** The first frame: the language, the audio's rate, and whose interview. */
+/** The first frame: the language, and the audio's rate. */
 export const transcriptionStartSchema = z.strictObject({
   type: z.literal("start"),
   language: interviewLocaleSchema,
   sampleRate: z.union(transcriptionSampleRates.map((rate) => z.literal(rate))),
-  previousText: z.string().max(transcriptionPreviousTextMaxChars).optional(),
-  /** For someone's interview: the session says whose (`interviewCallSchema`). */
-  interview: interviewCallSchema.optional(),
 });
 export type TranscriptionStart = z.input<typeof transcriptionStartSchema>;
 
@@ -231,8 +221,6 @@ export const transcriptionCommitSchema = z.strictObject({
 export type TranscriptionMessage =
   | {
       type: "ready";
-      /** The session's ID, as its audit entries name it. */
-      session: string;
       /** Seconds of audio this socket takes before it ends. */
       maxSeconds: number;
     }
@@ -242,7 +230,7 @@ export type TranscriptionMessage =
 
 /**
  * How core closes the page's socket: `ended` when either side ended it, or
- * the session reached its length; `refused` after a frame or a link it
+ * the session reached its length; `refused` after a frame or a session it
  * refused, or a budget spent; `failed` when the upstream failed. An
  * `error` frame says why before any but `ended`.
  */

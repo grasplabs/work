@@ -3,8 +3,7 @@
  * (src/alerts/alert.ts): a change to what Stable's organizations run, and
  * an alert channel switched off. Each is recorded in the same batch as
  * what it tells (`noticeAlert`), for every channel set up whatever its
- * switch (the one switched off, for that), and delivered for up to a day,
- * backing off, rather than given up after a few runs (`noticeDueAt`).
+ * switch (the one switched off, for that).
  */
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import { alertChannelIds } from "@grasp-os/shared/deployer/platform";
@@ -88,22 +87,3 @@ export const noticeAlert = (db: AdminDatabase, event: NoticeEvent, now: Date) =>
     .select(
       sql`SELECT ${noticeKey(event)}, 1, ${JSON.stringify(event)}, ${now.getTime()}, ${JSON.stringify(channelsOf(event))}, 0, '[]' WHERE changes() > 0`
     );
-
-/** How long a notice is tried before it's given up on: a day. */
-export const noticeLifetimeMs = 24 * 60 * 60 * 1000;
-
-const minuteMs = 60_000;
-
-/**
- * When a notice recorded at `changedAt` that `attempts` runs tried is due
- * again: at once, then after 1, 2, 4 … minutes, at most an hour between
- * tries, so a channel that's down for hours still gets it, and its
- * service isn't pressed every minute meanwhile.
- */
-export const noticeDueAt = (changedAt: Date, attempts: number): number => {
-  let due = changedAt.getTime();
-  for (let tried = 0; tried < attempts; tried += 1) {
-    due += Math.min(2 ** tried, 60) * minuteMs;
-  }
-  return due;
-};

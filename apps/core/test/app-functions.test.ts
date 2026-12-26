@@ -7,7 +7,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
@@ -403,13 +403,13 @@ describe("an App's functions", { timeout: 120_000 }, () => {
         notes.app,
         requestOf("notes.list", { pagination: {} }),
         "agent",
-        deadline,
-        undefined,
-        undefined,
         {
-          agentId: "agent-stand-in",
-          workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
-          chatId: chatIdSchema.parse(crypto.randomUUID()),
+          deadline,
+          agent: {
+            agentId: "agent-stand-in",
+            workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
+            chatId: chatIdSchema.parse(crypto.randomUUID()),
+          },
         }
       );
       // An action that runs a query of the App's: nested in it.
@@ -547,6 +547,49 @@ describe("an App's functions", { timeout: 120_000 }, () => {
       "internal.unexpected",
       "internal.unexpected",
     ]);
+  });
+
+  it("are answered, when core itself fails before they run, with a reference the logs have", async () => {
+    const notes = await sealedNotes();
+    const away: Env = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get: () => () => {
+          throw new Error("The database is away.");
+        },
+      }),
+    };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {
+      // Read below.
+    });
+    try {
+      const { result } = await callAppFunction(
+        away,
+        notes.owner,
+        notes.app,
+        JSON.stringify({
+          reference: referenceTo(notes.release, "notes.tally"),
+          args: {},
+        }),
+        "workflow"
+      );
+
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "internal.unexpected" },
+      });
+      expect(logged.mock.calls).toMatchObject([
+        [
+          {
+            event: "app_function.failed",
+            requestId: result.ok ? undefined : result.error.requestId,
+            errorMessage: "The database is away.",
+          },
+        ],
+      ]);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it("can't send core more than any answer may be", async () => {
@@ -1766,7 +1809,7 @@ describe("a call past its deadline", { timeout: 120_000 }, () => {
         args: {},
       }),
       "workflow",
-      started + 1000
+      { deadline: started + 1000 }
     );
     const took = Date.now() - started;
     // Long enough for its write, had it gone through.

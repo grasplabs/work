@@ -1,5 +1,11 @@
-import { versionErrors } from "@grasp-os/shared/app-releases";
 // @vitest-environment happy-dom
+import { versionErrors } from "@grasp-os/shared/app-releases";
+import type { DecisionView } from "@grasp-os/shared/decisions";
+import {
+  runIdSchema,
+  workflowIdSchema,
+  workflowResourceIdSchema,
+} from "@grasp-os/shared/ids";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
 import type {
@@ -22,6 +28,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
 import { coreStandIn } from "../test-core.ts";
+import { untilShown } from "../test-dom.ts";
 import { RunPage } from "./run-page.tsx";
 
 // A run's page follows its run while it goes on: it reads the run again
@@ -54,12 +61,54 @@ const wait = {
   trouble: "refused",
 } as const;
 
+/** A decision run `run` of the workflow asks of the reader. */
+const asks = (run: string, description: string): DecisionView => ({
+  id: `decision-${description}`,
+  workflowResource: {
+    id: workflowResourceIdSchema.parse("workflow-1"),
+    name: "invoices",
+  },
+  workflow: workflowIdSchema.parse("workflow-1"),
+  run: runIdSchema.parse(run),
+  description,
+  status: "open",
+  expiresAt: "2026-11-20T09:00:00.000Z",
+  revision: "revision-asked",
+});
+
+/** Decision `id` once Max approved it. */
+const answeredAs = (id: string): DecisionView => ({
+  ...asks("run-1", id),
+  id,
+  status: "approved",
+  decided: {
+    by: { userId: "max", name: "Max" },
+    at: "2026-11-01T09:00:00.000Z",
+  },
+});
+
+/** A file the run finished, and whether listing its files fails. */
+const file = {
+  id: "file-1",
+  name: "Report.pdf",
+  type: "application/pdf",
+  size: 2048,
+  finishedAt: "2026-10-31T09:00:30.000Z",
+};
+let failingFiles = false;
+
 /** What core says of the run now, and of its read numbered `call` if given. */
 let now: WorkflowResourceRun = running;
 const nowAt = new Map<number, WorkflowResourceRun>();
 
+/** The answers its workflow's runs wait for from the reader. */
+let waiting: DecisionView[] = [];
+
 /** The page's callback for the run's tellings, once it follows the run. */
 let tell = Promise.withResolvers<(told: WorkflowRunTold) => void>();
+
+/** Whether core can't check now what an answered decision asked. */
+let unchecked = false;
 
 /** How many times the page followed the run, and let go of its follow. */
 let follows = 0;
@@ -195,8 +244,25 @@ const session = {
       tell.resolve(onTold);
       return await Promise.resolve(hold);
     },
-    get: async () => await Promise.resolve({ role }),
-    runFiles: async () => await Promise.resolve(null),
+    runFiles: async () => {
+      if (failingFiles) {
+        throw Object.assign(new Error("The files couldn't be read."), {
+          code: "internal.unexpected",
+        });
+      }
+      return await Promise.resolve([file]);
+    },
+  },
+  decisions: {
+    waiting: async (_workflow?: string, run?: string) =>
+      await Promise.resolve(waiting.filter((each) => each.run === run)),
+    get: async (id: string) =>
+      await Promise.resolve({
+        ...answeredAs(id),
+        ...(unchecked
+          ? { description: "Can't be checked now.", withheld: "unchecked" }
+          : {}),
+      }),
   },
 };
 
@@ -293,7 +359,7 @@ const opened = async (run: WorkflowResourceRun): Promise<void> => {
   const Page = () => (
     <RunPage
       admin={false}
-      decision={undefined}
+      builder={role === "builder"}
       name="Invoice intake"
       names={{ me: "ada", people: new Map() }}
       opened={run}
@@ -326,6 +392,16 @@ const opened = async (run: WorkflowResourceRun): Promise<void> => {
 const waitingLine =
   "Waiting for Anthropic, which has been refusing its key since";
 
+/** What the page shows of the answers its run waits for. */
+const waits = () => ({
+  asks: [...document.querySelectorAll("[data-item-heading]")].map(
+    (heading) => heading.textContent
+  ),
+  answerable: buttonNamed("Approve") !== undefined,
+  approved: pageText().includes("Approved by Max"),
+  elsewhere: pageText().includes("It waits for someone or something"),
+});
+
 describe("a run's page, following its run", () => {
   afterEach(() => {
     act(() => {
@@ -343,6 +419,7 @@ describe("a run's page, following its run", () => {
     nowAt.clear();
     tell = Promise.withResolvers();
     follows = 0;
+    unchecked = false;
     released = Promise.withResolvers();
     releases = 0;
     reads = 0;
@@ -350,6 +427,8 @@ describe("a run's page, following its run", () => {
     ends.steps = 0;
     readers.clear();
     failingReads = 0;
+    waiting = [];
+    failingFiles = false;
     stepsRefusal = undefined;
     failingSteps = 0;
     breakSocket = undefined;
@@ -363,12 +442,12 @@ describe("a run's page, following its run", () => {
     const before = pageText().includes(waitingLine);
 
     await changed({ ...running, aiProvider: wait });
-    const waiting = pageText().includes(waitingLine);
+    const during = pageText().includes(waitingLine);
     await changed(ended);
 
     expect({
       before,
-      waiting,
+      waiting: during,
       done: pageText().includes("Done"),
       after: pageText().includes(waitingLine),
     }).toStrictEqual({
@@ -376,6 +455,90 @@ describe("a run's page, following its run", () => {
       waiting: true,
       done: true,
       after: false,
+    });
+  });
+
+  it("shows each answer the run comes to wait for while it is open, and once answered how it ended and what it waits for next", async () => {
+    const paused: WorkflowResourceRun = { ...running, status: "paused" };
+    await opened(running);
+    const before = waits();
+    waiting = [asks("run-2", "Another run's?"), asks("run-1", "Pay Globex?")];
+    await changed(paused);
+    const first = waits();
+    waiting = [asks("run-1", "Tell the team?")];
+    await changed(paused);
+    const second = waits();
+    waiting = [];
+    await changed(paused);
+
+    expect({ before, first, second, after: waits() }).toStrictEqual({
+      before: {
+        asks: [],
+        answerable: false,
+        approved: false,
+        elsewhere: false,
+      },
+      first: {
+        asks: ["Pay Globex?"],
+        answerable: true,
+        approved: false,
+        elsewhere: false,
+      },
+      second: {
+        asks: ["Tell the team?"],
+        answerable: true,
+        approved: false,
+        elsewhere: false,
+      },
+      after: {
+        asks: ["decision-Tell the team?"],
+        answerable: false,
+        approved: true,
+        elsewhere: true,
+      },
+    });
+  });
+
+  it("reads an answered decision again while what it asked couldn't be checked", async () => {
+    const paused: WorkflowResourceRun = { ...running, status: "paused" };
+    await opened(running);
+    waiting = [asks("run-1", "Pay Globex?")];
+    await changed(paused);
+    waiting = [];
+    unchecked = true;
+    await changed(paused);
+    const before = waits().asks;
+    unchecked = false;
+    await changed(paused);
+
+    expect({ before, after: waits().asks }).toStrictEqual({
+      before: ["Can't be checked now."],
+      after: ["decision-Pay Globex?"],
+    });
+  });
+
+  it("says the files it wrote can't be read, and lists them as the person tries again", async () => {
+    failingFiles = true;
+    await opened(running);
+    const failed = {
+      listed: pageText().includes("Report.pdf"),
+      tryAgains: tryAgains(),
+    };
+    failingFiles = false;
+    act(() => {
+      buttonNamed("Try again")?.click();
+    });
+    await untilShown("a[download]");
+
+    expect({
+      failed,
+      tried: {
+        listed: pageText().includes("Report.pdf"),
+        tryAgains: tryAgains(),
+      },
+    }).toStrictEqual({
+      failed: { listed: false, tryAgains: 1 },
+      tried: { listed: true, tryAgains: 0 },
     });
   });
 

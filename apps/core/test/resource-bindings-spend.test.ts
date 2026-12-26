@@ -95,7 +95,7 @@ describe("model binding spend", { timeout: 120_000 }, () => {
           ? Math.abs(oneSpent - 2 * otherSpent) < 1e-9 && otherSpent > 0
           : false,
       idle: idleSpent,
-      month: read.month,
+      month: /^\d{4}-\d{2}$/u.test(read.month),
     }).toStrictEqual({
       listed: [
         {
@@ -119,7 +119,7 @@ describe("model binding spend", { timeout: 120_000 }, () => {
       ],
       twice: true,
       idle: 0,
-      month: read.month,
+      month: true,
     });
 
     // A revoked binding isn't listed; one whose target can't be read

@@ -6,7 +6,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { createFromBlueprint } from "../src/app-blueprints.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
-import { commitApp, outlook, release, requestGranted } from "./apps.ts";
+import {
+  commitApp,
+  outlook,
+  release,
+  requestGranted,
+  setRole,
+} from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { racingDb } from "./racing-db.ts";
@@ -508,6 +514,42 @@ describe("blueprints", { timeout: 60_000 }, () => {
       refused: "app.not_found",
       created: 0,
     });
+  });
+
+  it("aren't copied by an admin made a builder, or a builder made a user, while it was being copied", async () => {
+    const owner = await personApi("builder");
+    const source = await notesApp(owner);
+    const { id } = await owner.api.apps.blueprints.mark(source, 1);
+    // Their role as it is just before the batch that creates the App lands.
+    const copiedOnce = async (role: Role, then: Role) => {
+      const maker = await personApi(role);
+      if (role === "builder") {
+        await share(owner, source, maker, "user");
+      }
+      const by = await maker.api.whoami();
+      const racing = racingDb(async () => {
+        await setRole(maker.userId, then);
+      });
+      const refused = await outcome(
+        createFromBlueprint({ ...env, DB: racing }, by, id, {
+          name: `Demoted ${unique()}`,
+        })
+      );
+      const created = await env.DB.prepare(
+        "SELECT count(*) AS count FROM apps WHERE owner_id = ?"
+      )
+        .bind(maker.userId)
+        .first<{ count: number }>();
+      return { refused, created: created?.count };
+    };
+    expect([
+      // Nothing of the App is shared with the admin.
+      await copiedOnce("admin", "builder"),
+      await copiedOnce("builder", "user"),
+    ]).toStrictEqual([
+      { refused: "app.not_found", created: 0 },
+      { refused: "role.forbidden", created: 0 },
+    ]);
   });
 
   it("aren't copied by someone who can't read what the App read, and gain nothing from a read raced in after the check", async () => {

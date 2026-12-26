@@ -7,6 +7,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 
+import { readSettled } from "../src/journal.ts";
 import {
   deliverAlarm,
   ended,
@@ -17,7 +18,7 @@ import {
   until,
   workflow,
 } from "./helpers.ts";
-import { effectsOf } from "./outside.ts";
+import { effectsOf, hold } from "./outside.ts";
 import { send, labels, witnessed } from "./waits.ts";
 
 describe("waits raced or awaited together", () => {
@@ -91,18 +92,57 @@ describe("waits raced or awaited together", () => {
     );
   });
 
+  it("number an outcome after the others in a long journal without reading the steps before it", async () => {
+    const id = newId();
+    const before = hold(id, "before lease");
+    await workflow("leased").create({ id });
+    await before.held;
+    const reads: { rowsRead: number }[] = [];
+    await runInDurableObject(runObject("leased", id), (_, state) => {
+      const { sql } = state.storage;
+      sql.exec(`WITH RECURSIVE past(n) AS (
+        SELECT 1 UNION ALL SELECT n + 1 FROM past WHERE n < 5000
+      ) INSERT INTO steps (type, name, occurrence, idempotency_key, state, attempt, settled)
+        SELECT 'do', 'past', n, 'past-' || n, 'succeeded', 1, n FROM past`);
+      const exec = sql.exec.bind(sql);
+      Reflect.set(sql, "exec", (...args: Parameters<typeof exec>) => {
+        const cursor = exec(...args);
+        reads.push(cursor);
+        return cursor;
+      });
+    });
+    before.release();
+    await ended("leased", id);
+    const settled = await runInDurableObject(
+      runObject("leased", id),
+      (_, state) => {
+        Reflect.deleteProperty(state.storage.sql, "exec");
+        return readSettled(state.storage.sql, {
+          type: "do",
+          name: "lease",
+          occurrence: 1,
+        });
+      }
+    );
+    const rows = reads.reduce((total, cursor) => total + cursor.rowsRead, 0);
+    // The next number up, by the end of the index that holds the others.
+    expect(settled).toBe(5001);
+    expect(reads).not.toHaveLength(0);
+    expect(rows).toBeLessThan(5000);
+  });
+
   // The first run journals "a" first; a replay reaches "a" only after a
   // timer of its own, with "b" read back at once. "b" isn't held for a
   // call not yet made, and "a" is handed over once it is: nothing hangs.
   it.each([
-    ["a timer before the earlier step", 0],
-    ["random host latency before every call (1)", 15],
-    ["random host latency before every call (2)", 15],
+    ["a timer before the earlier step", [0, 0]],
+    ["host latency before both, longer before the earlier", [15, 5]],
+    ["host latency before both, longer before the later", [5, 15]],
   ])(
     "hand over a sibling's saved outcome without holding it for an earlier one reached later: %s",
-    async (_, jitter) => {
+    async (_, lags) => {
       const id = newId();
-      await workflow("late-branch").create({ id, params: { jitter } });
+      await workflow("late-branch").create({ id, params: { lags } });
 
       const status = await ended("late-branch", id);
 

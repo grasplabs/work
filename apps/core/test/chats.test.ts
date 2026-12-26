@@ -31,6 +31,7 @@ import { chatTurnPurpose } from "../src/model-spend.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import {
+  chatObjectOf,
   codeStep,
   decidedHeld,
   decidedNotes,
@@ -38,6 +39,7 @@ import {
   pausedReply,
   stepDescription,
   restartedAsTurnBegan,
+  restartObject,
   says,
   returnedText,
   setObjectEnv,
@@ -1953,22 +1955,41 @@ describe("chats", () => {
     }).toStrictEqual({ waited: true, now: null, answer: "Here it is." });
   });
 
-  it("are listed, and followed, by index: never a whole table or a sort", async () => {
+  it("are listed by index: never a whole table or a sort", async () => {
     const ann = await person();
-    const plans = await runInDurableObject(objectOf(ann), (_instance, state) =>
-      [
-        "SELECT id, title, last_at FROM chats WHERE person_id = 'p' ORDER BY last_at DESC LIMIT 200",
-      ].map((query) =>
-        state.storage.sql
-          .exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`)
-          .toArray()
-          .map(({ detail }) => detail)
-      )
+    await startedChat(ann, "Listed");
+    // What the list itself asks its object's database, and how SQLite plans it.
+    const plans = await runInDurableObject(
+      objectOf(ann),
+      (instance, { storage: { sql } }) => {
+        const asked = vi.spyOn(sql, "exec");
+        const listed = instance.chats(ann.userId);
+        const queries = asked.mock.calls.filter(([query]) =>
+          query.startsWith("select")
+        );
+        asked.mockRestore();
+        return {
+          listed: listed.length,
+          steps: queries.map(([query, ...values]: [string, ...unknown[]]) =>
+            sql
+              .exec<{ detail: string }>(
+                `EXPLAIN QUERY PLAN ${query}`,
+                ...values
+              )
+              .toArray()
+              .map(({ detail }) => detail)
+          ),
+        };
+      }
     );
-    for (const plan of plans) {
-      expect(plan.some((step) => fullScan.test(step))).toBeFalsy();
-      expect(plan.some((step) => step.includes("TEMP B-TREE"))).toBeFalsy();
-    }
+
+    expect({
+      listed: plans.listed,
+      asked: plans.steps.length > 0,
+      slow: plans.steps
+        .flat()
+        .filter((step) => fullScan.test(step) || step.includes("TEMP B-TREE")),
+    }).toStrictEqual({ listed: 1, asked: true, slow: [] });
   });
 
   it("are each person's own object's: one person's watches and restarts leave another's chats be", async () => {
@@ -2452,6 +2473,69 @@ describe("chats", () => {
         .map(({ action }) => action)
     ).toStrictEqual(["chat.created", "chat.renamed", "chat.deleted"]);
   });
+
+  it.each([
+    {
+      where: "their person's object",
+      objectFor: (ann: Person) => objectOf(ann),
+      act: async (ann: Person, chatId: string) => {
+        await ann.chats.rename(chatId, "Renamed");
+      },
+      action: "chat.renamed",
+    },
+    {
+      where: "the chat's own object",
+      objectFor: (ann: Person, chatId: string) =>
+        chatObjectOf(objectOf(ann), chatId),
+      act: async (ann: Person, chatId: string) => {
+        await ann.chats.attachFile(chatId, {
+          name: "notes.md",
+          bytes: new TextEncoder().encode("Notes"),
+        });
+      },
+      action: "chat.file_attached",
+    },
+  ])(
+    "record a change by themselves when $where restarts before it delivered its event",
+    async ({ objectFor, act, action }) => {
+      const ann = await person();
+      const chat = await startedChat(ann, "Cut off");
+      const kept = objectFor(ann, chat.id);
+      // The log answers nothing: every delivery is under way as it restarts.
+      const silent = {
+        getByName: () => ({
+          append: async () => await Promise.withResolvers<never>().promise,
+        }),
+        jurisdiction: () => silent,
+      };
+      const putBack = await setObjectEnv(kept, { AUDIT_LOG: silent });
+      let wakesIn = Number.POSITIVE_INFINITY;
+      try {
+        await act(ann, chat.id);
+        wakesIn = await runInDurableObject(kept, async (_instance, state) => {
+          const at = await state.storage.getAlarm();
+          return at === null ? wakesIn : at - Date.now();
+        });
+      } finally {
+        await putBack();
+      }
+      await restartObject(kept);
+
+      // Nobody asks for the chat again: its object's own alarm delivers it.
+      expect(wakesIn).toBeLessThanOrEqual(5000);
+      await vi.waitFor(
+        async () => {
+          const events = await allEvents();
+          expect(
+            events.filter(
+              (event) => event.action === action && event.target?.id === chat.id
+            )
+          ).toHaveLength(1);
+        },
+        { timeout: 20_000, interval: 250 }
+      );
+    }
+  );
 
   it("free a watch's slot when the page's callback fails", async () => {
     const ann = await person();

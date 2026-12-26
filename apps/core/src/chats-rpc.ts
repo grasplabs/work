@@ -4,6 +4,7 @@ import {
   chatHeldDecisionSchema,
   chatMentionsSchema,
   chatListOptionsSchema,
+  subjectChatsOptionsSchema,
   chatModes,
   chatReactionMax,
   chatStartSchema,
@@ -21,6 +22,7 @@ import type {
   ChatFileInput,
   ChatHistoryPage,
   ChatListOptions,
+  SubjectChatsOptions,
   ChatQuestion,
   ChatRating,
   ChatSearchHit,
@@ -58,14 +60,14 @@ import { createApp, editableApp } from "./apps.ts";
 import type { MadePart } from "./chat-binding.ts";
 import { decideInChat } from "./chat-connections.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
-import { readChatFile, readChatPicture } from "./chat-files.ts";
+import { extractChatFile, readChatPicture } from "./chat-files.ts";
 import {
   mentionableConnectors,
   mentionablePeople,
   mentionsOf,
 } from "./chat-mentions.ts";
 import { builtSubject } from "./chat-subjects.ts";
-import { chatTeammate } from "./chat-teammate.ts";
+import { mayChatWith } from "./chat-teammate.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
@@ -481,10 +483,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     chatId: ChatId,
     start: ChatStart
   ): Promise<ChatAbout | undefined> {
-    if (
-      start.make?.kind === "agent" ||
-      (start.make?.kind === "soul" && start.about?.kind === "teammate")
-    ) {
+    if (start.make?.kind === "soul" && start.about?.kind === "teammate") {
       throw agentErrors.create("agent.invalid_request");
     }
     const chats = this.#chatsOf(person.userId);
@@ -573,11 +572,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    */
   async listForSubject(
     subject: ChatAbout,
-    options?: ChatListOptions
+    options?: SubjectChatsOptions
   ): Promise<ChatSummary[]> {
     return await withPerson(this.#check, async (person) => {
       const about = chatAboutSchema.safeParse(subject);
-      const asked = chatListOptionsSchema.safeParse(options ?? {});
+      const asked = subjectChatsOptionsSchema.safeParse(options ?? {});
       if (!about.success || !asked.success) {
         throw agentErrors.create("agent.invalid_request");
       }
@@ -600,7 +599,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    */
   async #aboutOf(person: Identity, named: ChatAbout): Promise<ChatAbout> {
     if (named.kind === "teammate") {
-      await chatTeammate(this.#env, person.userId, named.id);
+      await mayChatWith(this.#env, person.userId, named.id);
       return named;
     }
     const { kind, id } = await builtSubject(this.#env, person, named);
@@ -755,7 +754,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             return repeated;
           }
           const read =
-            readChatPicture(file) ?? (await readChatFile(this.#env, file));
+            readChatPicture(file) ?? (await extractChatFile(this.#env, file));
           const bytes =
             "picture" in read
               ? read.picture
@@ -840,9 +839,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             start,
             ...asked
           } = parsed.data;
-          if (picked?.some(({ kind }) => kind === "agent") === true) {
-            throw agentErrors.create("agent.invalid_request");
-          }
           const id =
             start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
           const chats = this.#chatsOf(person.userId);

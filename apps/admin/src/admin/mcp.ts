@@ -41,8 +41,9 @@
  * - Bad input. Each call's arguments are checked against the tool's own
  *   schema before anything is read; a bad one is a tool error that reads
  *   nothing.
- * - Cost. Listing reads nothing. A call reads every client once, a few
- *   at a time within the grid's deadline (`clientAdmins`), and is limited
+ * - Cost. Listing reads nothing. A call naming one organization reads that
+ *   one's core alone (`oneAsked`), any other every client once, a few at a
+ *   time within the grid's deadline (`clientAdmins`), and each is limited
  *   per staff member (`ADMIN_MCP_RATE_LIMIT`, 30 a minute, each call one
  *   count): over it is a 429 that reads nothing. A request carries one
  *   message; a batch is refused, so no request holds more than one call.
@@ -51,7 +52,7 @@
  * - What an answer says. It goes to an outside model, often beside tools
  *   that can act: its text carries ids, roles and numbers, a company's
  *   names only as data in its structured content, and no person's name
- *   or research text at all (`callAdminTool`, decision D5 on GRA-656).
+ *   at all (`callAdminTool`, decision D5 on GRA-656).
  *   The apps asked for name each app by an id nobody at a company wrote
  *   (`appsAsked`); the app's name as a company asked for it is data in
  *   the structured content.
@@ -69,9 +70,11 @@ import {
   ADMIN_MCP_INSTRUCTIONS,
   ADMIN_TOOLS,
   callAdminTool,
+  severalFit,
 } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminToolAnswer } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { log } from "@grasp-os/shared/log";
 import { boundedText } from "@grasp-os/shared/request-body";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -90,12 +93,13 @@ import { directoryOf } from "../clients/directory.ts";
 import { audit, adminDatabase } from "../db/act.ts";
 import { appsAsked } from "./integrations-asked.ts";
 import { pipelineRead } from "./pipeline-read.ts";
-import { organizationsOf } from "./views.ts";
+import { organizationsOf, unansweredNote } from "./views.ts";
+import { plural } from "./words.ts";
 
 /** Where the admin's MCP is served. */
 export const adminMcpPath = "/mcp";
 
-/** The most a request's body may be: a JSON-RPC message or a small batch. */
+/** The most a request's body may be: one JSON-RPC message. */
 const maxBodyBytes = 64 * 1024;
 
 /** The longest organization name or id a call's audit keeps. */
@@ -107,20 +111,9 @@ const schemaOf = (inputSchema: object): Schema =>
   // object (`type`, `properties`, `required`, `additionalProperties`).
   inputSchema;
 
-/**
- * The admin's tools whose data the admin doesn't feed in yet: every
- * company's platform (GRA-971). Served, it would answer that there is
- * nothing, which a model would take as so; until then it isn't served at
- * all.
- */
-const unfed: ReadonlySet<string> = new Set(["platforms"]);
-
-/** The tools this MCP serves: the admin's, but those it can't feed yet. */
-export const servedTools = ADMIN_TOOLS.filter((tool) => !unfed.has(tool.name));
-
 /** Each served tool's argument check, compiled once per isolate. */
 const validators = new Map<string, Validator>(
-  servedTools.map((tool) => [
+  ADMIN_TOOLS.map((tool) => [
     tool.name,
     new Validator(schemaOf(tool.inputSchema), "2020-12"),
   ])
@@ -162,20 +155,48 @@ export interface AdminMcpOptions {
 }
 
 /**
- * Every organization whose core answered, as the admin's pages see it now,
- * and how many organizations' cores did not answer.
+ * The one client whose id, or else whole name, as the admin has them, is
+ * `asked`, so no other's core is asked or records a read; or why it can't
+ * be told, for a name two share or one that has left. Undefined for
+ * anything looser (a part of a name, or one only its core has): finding
+ * that takes reading them all.
+ */
+const oneAsked = (
+  rows: readonly GridRow[],
+  asked: unknown
+): GridRow | string | undefined => {
+  if (typeof asked !== "string") {
+    return undefined;
+  }
+  const wanted = asked.trim().toLowerCase();
+  const byId = rows.filter(({ id }) => id.toLowerCase() === wanted);
+  const fits =
+    byId.length > 0
+      ? byId
+      : rows.filter(({ name }) => name.toLowerCase() === wanted);
+  const [one] = fits;
+  if (fits.length > 1) {
+    return severalFit(fits.map(({ id }) => id));
+  }
+  return one?.status === "offboarded"
+    ? `Organization ${one.id} is offboarded.`
+    : one;
+};
+
+/**
+ * Every one of `rows` whose core answered, as the admin's pages see it now,
+ * and how many cores did not answer.
  */
 const viewsNow = async (
   env: Env,
   staff: Staff,
-  token: string,
+  rows: readonly GridRow[],
   reads: AdminReadOptions | undefined
 ): Promise<{
   views: AdminView[];
   apps: AskedApp[];
   unanswered: number;
 }> => {
-  const rows = await pipelineRead(env, token, { kind: "grid" });
   const admins = await clientAdmins(
     env,
     staff,
@@ -195,21 +216,24 @@ const viewsNow = async (
 };
 
 /**
- * The answer, with a note when some organizations did not answer, so the
- * model doesn't read a missing organization as one with nothing to say.
+ * The answer, with a note when some organizations did not answer: the model
+ * then doesn't read a missing one as one with nothing to say, nor the one
+ * that fits what was `asked` for as surely the one meant.
  */
 const withUnanswered = (
   answer: AdminToolAnswer,
-  unanswered: number
-): AdminToolAnswer =>
-  unanswered === 0
-    ? answer
-    : {
-        ...answer,
-        text: `${answer.text}\n\n${unanswered} ${
-          unanswered === 1 ? "organization" : "organizations"
-        } did not answer and ${unanswered === 1 ? "is" : "are"} not counted above.`,
-      };
+  unanswered: number,
+  asked: unknown
+): AdminToolAnswer => {
+  if (unanswered === 0) {
+    return answer;
+  }
+  const note =
+    asked === undefined
+      ? unansweredNote(unanswered)
+      : `${unanswered} ${plural(unanswered, "organization", "organizations")} did not answer and may be the one meant: name it by its id to be sure.`;
+  return { ...answer, text: `${answer.text}\n\n${note}` };
+};
 
 /**
  * The MCP server for one request, answering as `staff`. The tools are the
@@ -233,7 +257,7 @@ const serverFor = (
   const { server } = mcp;
   // Listing reads nothing.
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: servedTools.map((tool) => ({ ...tool })),
+    tools: ADMIN_TOOLS.map((tool) => ({ ...tool })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name } = request.params;
@@ -257,15 +281,33 @@ const serverFor = (
       target: name,
       detail: auditedArguments(input),
     });
+    const grid = await pipelineRead(env, token, { kind: "grid" });
+    const one = oneAsked(grid, input.organization);
+    if (typeof one === "string") {
+      return toolError(one);
+    }
     const { views, apps, unanswered } = await viewsNow(
       env,
       staff,
-      token,
+      one === undefined ? grid : [one],
       options.reads
     );
+    if (one !== undefined && views.length === 0) {
+      return toolError(`Organization ${one.id} did not answer.`);
+    }
     const today = options.today?.() ?? new Date().toISOString().slice(0, 10);
     return resultOf(
-      withUnanswered(callAdminTool(name, input, views, today, apps), unanswered)
+      withUnanswered(
+        callAdminTool(
+          name,
+          one === undefined ? input : { ...input, organization: one.id },
+          views,
+          today,
+          apps
+        ),
+        unanswered,
+        input.organization
+      )
     );
   });
   return mcp;
@@ -288,7 +330,13 @@ const plain = (
 const bodyOf = async (
   request: Request
 ): Promise<{ body: unknown } | { refused: Response }> => {
-  const text = await boundedText(request, maxBodyBytes);
+  let text: string | undefined;
+  try {
+    text = await boundedText(request.body, maxBodyBytes);
+  } catch {
+    // It took too long to arrive, or broke off.
+    return { refused: plain(408, "The request took too long to arrive.") };
+  }
   if (text === undefined) {
     return { refused: plain(413, "Too large.") };
   }

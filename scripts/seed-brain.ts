@@ -76,7 +76,6 @@ import {
 } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { visionFields } from "@grasp-os/shared/kickoff";
 import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import { organizationErrors } from "@grasp-os/shared/organization";
 
@@ -106,7 +105,13 @@ import {
   servingWorkflows,
   signingIn,
 } from "./seed/brain-records.ts";
-import { localD1, localObject, sessionOf } from "./seed/local.ts";
+import {
+  inTransaction,
+  kickoffTranscript,
+  localD1,
+  localObject,
+  sessionOf,
+} from "./seed/local.ts";
 import type { Session } from "./seed/local.ts";
 
 const dayMs = 24 * 60 * 60 * 1000;
@@ -126,27 +131,7 @@ const kickoffDaysAgo = 45;
 const leadsAskedDaysAgo = 38;
 const othersAskedDaysAgo = 26;
 
-/** A transcript long enough to be a conversation, made of what the reading quotes. */
-const transcript = visionFields
-  .map((field) => `${sponsor}: ${reading.fields[field]?.quote ?? ""}`)
-  .join("\n\n");
-
-/** Runs `write` on a local database in one transaction, then lets go of it. */
-const inTransaction = (
-  db: DatabaseSync,
-  write: (db: DatabaseSync) => void
-): void => {
-  try {
-    db.exec("BEGIN");
-    write(db);
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  } finally {
-    db.close();
-  }
-};
+const transcript = kickoffTranscript(sponsor, reading);
 
 /** Gives each of `people` their full name: the fake IdP names people by their address's first word. */
 const nameThem = (people: { userId: string; name: string }[]): void => {

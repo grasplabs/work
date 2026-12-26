@@ -10,7 +10,7 @@ import { appFunctionPath } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { accessOf, invocationName } from "../src/action-invocation.ts";
@@ -34,6 +34,7 @@ import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { enteredFrame, frameCall, fromOwnFrame } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
+import { planOf, recordedQueries } from "./query-plans.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -427,7 +428,55 @@ const deliveriesOf = async (webhook: string) => {
   return results;
 };
 
+/** Queues `count` deliveries for `webhook`, due now, each failed `attempts` times. */
+const queueFor = async (
+  app: string,
+  webhook: string,
+  { count, attempts = 0 }: { count: number; attempts?: number }
+): Promise<void> => {
+  await env.DB.batch(
+    Array.from({ length: count }, (_, index) =>
+      env.DB.prepare(
+        "INSERT INTO app_webhook_deliveries (id, webhook_id, app_id, event, dedupe, occurred_at, attempts) VALUES (?, ?, ?, 'published', ?, ?, ?)"
+      ).bind(
+        crypto.randomUUID(),
+        webhook,
+        app,
+        unique(),
+        Date.now() + index,
+        attempts
+      )
+    )
+  );
+};
+
+/** Five webhooks, all one App takes, receiving at `path`, each with deliveries queued. */
+const fiveWebhooks = async (
+  builder: Person,
+  path: string,
+  queued: { count: number; attempts?: number }
+): Promise<string[]> => {
+  const { app } = await notesApp(builder);
+  const ids: string[] = [];
+  for (let index = 0; index < 5; index += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    const { webhook } = await builder.api.apps.webhooks.add(app, {
+      url: receiver(path),
+      events: ["published"],
+    });
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await queueFor(app, webhook.id, queued);
+    ids.push(webhook.id);
+  }
+  return ids;
+};
+
 describe("an App's webhooks", { timeout: 120_000 }, () => {
+  // Drains send whatever is due, whichever test queued it.
+  afterEach(async () => {
+    await env.DB.prepare("DELETE FROM app_webhook_deliveries").run();
+  });
+
   it("takes only an https URL on the public internet, from the App's builders, never its users", async () => {
     const [builder, user] = await Promise.all([
       personApi("builder"),
@@ -736,6 +785,168 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       downCalls: 2,
       givenUp: [{ attempts: 2, outcome: "failed:status" }],
     });
+  });
+
+  it.each([
+    {
+      what: "doesn't answer",
+      path: `/after/${appWebhookLimits.timeoutMs + 1000}`,
+    },
+    { what: "fails at once", path: "/status/503" },
+  ])(
+    "gives a receiver that $what no more until the next drain",
+    async ({ path }) => {
+      const builder = await personApi("builder");
+      const { app } = await notesApp(builder);
+      const { webhook } = await builder.api.apps.webhooks.add(app, {
+        url: receiver(path),
+        events: ["published"],
+      });
+      await queueFor(app, webhook.id, { count: 2 });
+
+      // Long enough to try it again, if it were.
+      await drainWebhookDeliveries(env, {
+        budgetMs: appWebhookLimits.timeoutMs * 1.5,
+      });
+
+      await expect(deliveriesOf(webhook.id)).resolves.toStrictEqual([
+        { attempts: 1, outcome: null, settled: 0, has_values: 0 },
+        { attempts: 0, outcome: null, settled: 0, has_values: 0 },
+      ]);
+    }
+  );
+
+  it("sends what is new before trying again what a receiver refused", async () => {
+    const builder = await personApi("builder");
+    const { app } = await notesApp(builder);
+    const { webhook } = await builder.api.apps.webhooks.add(app, {
+      url: receiver("/status/503"),
+      events: ["published"],
+    });
+    await queueFor(app, webhook.id, { count: 1, attempts: 3 });
+    await scheduler.wait(5);
+    await queueFor(app, webhook.id, { count: 1 });
+
+    await drainWebhookDeliveries(env);
+
+    const deliveries = await deliveriesOf(webhook.id);
+    expect(deliveries.map(({ attempts }) => attempts)).toStrictEqual([3, 1]);
+  });
+
+  it("gives every webhook a turn before slow ones get another", async () => {
+    const builder = await personApi("builder");
+    // Twice as many as go at once.
+    const webhooks = [
+      ...(await fiveWebhooks(builder, "/after/1000", { count: 4 })),
+      ...(await fiveWebhooks(builder, "/after/1000", { count: 4 })),
+    ];
+
+    await drainWebhookDeliveries(env, { budgetMs: 3500 });
+
+    const deliveries = await Promise.all(webhooks.map(deliveriesOf));
+    expect(
+      deliveries.filter((all) => all.every(({ settled }) => settled === 0))
+    ).toStrictEqual([]);
+  });
+
+  it("sends all a webhook has waiting beside receivers known not to answer, more than go at once", async () => {
+    const builder = await personApi("builder");
+    const { app } = await notesApp(builder);
+    const { webhook } = await builder.api.apps.webhooks.add(app, {
+      url: receiver(),
+      events: ["published"],
+    });
+    await queueFor(app, webhook.id, { count: 10 });
+    const dead = `/after/${appWebhookLimits.timeoutMs + 1000}`;
+    await fiveWebhooks(builder, dead, { count: 2, attempts: 2 });
+    await fiveWebhooks(builder, dead, { count: 2, attempts: 2 });
+
+    // Over before any of the others timed out.
+    await drainWebhookDeliveries(env, {
+      budgetMs: appWebhookLimits.timeoutMs - 1000,
+    });
+
+    const deliveries = await deliveriesOf(webhook.id);
+    expect(deliveries.map(({ outcome: how }) => how)).toStrictEqual(
+      Array.from({ length: 10 }, () => "delivered")
+    );
+  });
+
+  it("sends to a webhook that failed before while others keep it busy", async () => {
+    const builder = await personApi("builder");
+    const { app } = await notesApp(builder);
+    const { webhook } = await builder.api.apps.webhooks.add(app, {
+      url: receiver(),
+      events: ["published"],
+    });
+    await queueFor(app, webhook.id, { count: 1, attempts: 1 });
+    await fiveWebhooks(builder, "/after/3000", { count: 4 });
+
+    // Over before any of the others answered.
+    await drainWebhookDeliveries(env, { budgetMs: 1500 });
+
+    await expect(deliveriesOf(webhook.id)).resolves.toStrictEqual([
+      { attempts: 2, outcome: "delivered", settled: 1, has_values: 0 },
+    ]);
+  });
+
+  it("sends a hundred deliveries at most in one drain, over every webhook, and the rest in the next", async () => {
+    const builder = await personApi("builder");
+    const { app } = await notesApp(builder);
+    const webhooks: string[] = [];
+    for (let index = 0; index < 2; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      const { webhook } = await builder.api.apps.webhooks.add(app, {
+        url: receiver(),
+        events: ["published"],
+      });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await queueFor(app, webhook.id, { count: 75 });
+      webhooks.push(webhook.id);
+    }
+    const settled = async (): Promise<number> => {
+      const deliveries = await Promise.all(webhooks.map(deliveriesOf));
+      return deliveries.flat().filter((one) => one.settled === 1).length;
+    };
+
+    // Turns are what it counts, and one that finds nothing is a turn too.
+    await drainWebhookDeliveries(env, { budgetMs: 60_000 });
+    const first = await settled();
+    await drainWebhookDeliveries(env, { budgetMs: 60_000 });
+
+    expect(first).toBeGreaterThanOrEqual(99);
+    expect(first).toBeLessThanOrEqual(100);
+    await expect(settled()).resolves.toBe(150);
+  });
+
+  it("finds what waits without reading what was sent before", async () => {
+    const builder = await personApi("builder");
+    const { app } = await notesApp(builder);
+    const { webhook } = await builder.api.apps.webhooks.add(app, {
+      url: receiver(),
+      events: ["published"],
+    });
+    await queueFor(app, webhook.id, { count: 1 });
+
+    const recorded = await recordedQueries(async () => {
+      await drainWebhookDeliveries(env);
+    });
+    const reading = recorded.filter(({ query }) =>
+      /"delivery_at" (?:is null|<=)/iu.test(query)
+    );
+    const plans = await Promise.all(
+      reading.map(async (one) => {
+        const steps = await planOf(one);
+        return steps.join("\n");
+      })
+    );
+
+    // Which webhooks have a delivery due, then its next one, until none is.
+    expect(plans).toHaveLength(3);
+    for (const plan of plans) {
+      expect(plan).toContain("app_webhook_deliveries_waiting");
+      expect(plan).not.toContain("app_webhook_deliveries_dedupe");
+    }
   });
 
   it("follows no redirect, and sends nothing to a URL connect refuses, whatever core kept", async () => {

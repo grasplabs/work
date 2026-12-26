@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { Version } from "@grasp-os/shared/drafts";
 import type {
   MemberRole,
   SubjectMember,
@@ -220,8 +221,9 @@ const shown = async (
   address: string | string[],
   {
     failsFirst = false,
+    listed = [],
     ...changed
-  }: { failsFirst?: boolean } & Partial<WorkflowRead> = {}
+  }: { failsFirst?: boolean; listed?: Version[] } & Partial<WorkflowRead> = {}
 ) => {
   const asked: string[] = [];
   /** Whom it is shared with, as core answers now, and how often it was read. */
@@ -245,12 +247,16 @@ const shown = async (
       return form;
     },
   };
+  const versions = {
+    list: async (): Promise<Version[]> => await Promise.resolve(listed),
+  };
   const core = {
     withSession: async <T,>(
       action: (session: {
         workflowResources: typeof workflowResources;
+        versions: typeof versions;
       }) => Promise<T>
-    ): Promise<T> => await action({ workflowResources }),
+    ): Promise<T> => await action({ workflowResources, versions }),
     connected: false,
     onConnected: () => () => {
       // Nothing to stop listening to.
@@ -504,6 +510,29 @@ describe("a workflow's settings, through its page's address", () => {
       asked: ["startForm workflow-1", "startForm workflow-1"],
       input: true,
     });
+  });
+
+  it("says in History why a version is refused: to publish it again, or that it is damaged", async () => {
+    await shown("user", "/workflows/workflow-1?view=settings&section=history", {
+      listed: [
+        {
+          ...versionUsing(),
+          refused: { code: "workflow.version_corrupt", message: "Damaged." },
+        },
+        {
+          ...versionUsing(),
+          version: 1,
+          refused: { code: "version.outdated", message: "Outdated." },
+        },
+      ],
+    });
+    const says = document.querySelector('[role="dialog"]')?.textContent ?? "";
+    const damaged = says.indexOf("Damaged: contact Grasp support");
+    const outdated = says.indexOf(
+      "Made by an earlier platform release: publish it again"
+    );
+    expect(damaged).toBeGreaterThan(-1);
+    expect(outdated).toBeGreaterThan(damaged);
   });
 
   it("reads whom it is shared with again once Who can use it closes, by Escape or by Back", async () => {

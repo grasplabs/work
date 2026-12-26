@@ -4,11 +4,11 @@ import { defineErrorFamily } from "./errors.ts";
 import type { RunId, WorkflowId, WorkflowResourceId } from "./ids.ts";
 import type { Json } from "./json.ts";
 
-// A decision is a person's answer a workflow run waits for
-// (`step.decision`). Only the people the decision is `from` answer it,
-// signed in, each time checked against who they are then, and never the
-// run's starter, unless `from` is exactly `person:<them>`; a decision link
-// (`/decisions/<id>`) only leads them to it (threat model R8, decision Q5).
+// A decision is a person's answer a workflow run waits for (`step.decision`).
+// Only the people the decision is `from` answer it, signed in, each time
+// checked against who they are then, and never the run's starter; a decision
+// link (`/decisions/<id>`) only leads them to it (threat model R8, decision
+// Q5).
 
 /** Who answers a decision, as `decidersSchema` holds it: its pattern. */
 export const decidersPattern =
@@ -61,7 +61,7 @@ export const decisionErrors = defineErrorFamily({
   "decision.conflict":
     "This decision changed since you opened it. Review it again before you answer.",
   "decision.withheld":
-    "Grasp can't show what this asks, so you can only reject it.",
+    "Grasp can't show what this asks, so you can only decline it.",
   "decision.unavailable":
     "What this decision asks can't be shown right now, so it takes no answer yet. Try again in a moment.",
   "decision.cancelled":
@@ -72,8 +72,7 @@ export const decisionErrors = defineErrorFamily({
 
 /**
  * The most people one decision asks, so asking stays one email each. It
- * counts only the people who may answer: the run's starter counts only
- * when `from` is exactly `person:<them>`, never as part of a role or team.
+ * counts only the people who may answer: never the run's starter.
  */
 export const maxDeciders = 50;
 
@@ -170,18 +169,18 @@ export interface DecisionConfirmation {
 }
 
 /**
- * A signed-in person's decisions. Every call checks the session, and that
- * the person is one the decision is from, as they are now: never the run's
- * starter, unless `from` is exactly `person:<them>`.
+ * A signed-in person's decisions. Every call checks the session, and that the
+ * person is one the decision is from, as they are now: never the run's
+ * starter.
  */
 export interface DecisionsApi {
   /**
    * The open decisions the person may answer now, latest first: what waits
    * for their answer (their inbox), an App's workflow's or an independent
-   * one's. Given `workflow`, only its, for someone with a role in it:
-   * anyone else is refused as for the workflow itself.
+   * one's. Given `workflow`, only its, or its `run`'s, for someone with a
+   * role in it: anyone else is refused as for the workflow itself.
    */
-  waiting: (workflow?: string) => Promise<DecisionView[]>;
+  waiting: (workflow?: string, run?: string) => Promise<DecisionView[]>;
   /** A decision the person may answer. */
   get: (decision: string) => Promise<DecisionView>;
   /** What the person confirms before `answer` takes it. */

@@ -11,11 +11,8 @@ import {
 } from "@grasp-os/ui/components/item";
 import { DownloadIcon, FileIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useEffectEvent } from "react";
 
-import { failureText } from "../error-words.ts";
 import { formatBytes } from "../format.ts";
-import { useCore } from "../use-core.ts";
 
 // The files an independent workflow's run finished writing, to download
 // from its panel (`workflowResources.runFiles`). Core lists them only
@@ -59,52 +56,4 @@ export const FileRow = ({
       </ItemActions>
     </Item>
   );
-};
-
-/** What reading a run's files came to: none yet, the files, or why not. */
-export interface RunFilesRead {
-  files: RunFileListing[] | null;
-  failure: string | undefined;
-}
-
-/**
- * Reads run `run`'s finished files once as it mounts, into `onRead`; the
- * panel mounts it again once the run ends, with what it finished last.
- */
-export const RunFilesReader = ({
-  workflow,
-  run,
-  onRead,
-}: {
-  workflow: string;
-  run: string;
-  onRead: (read: RunFilesRead) => void;
-}) => {
-  const core = useCore();
-  const told = useEffectEvent(onRead);
-  useEffect(() => {
-    let stopped = false;
-    const read = async (): Promise<void> => {
-      try {
-        const listed = await core.withSession(
-          async (session) =>
-            await session.workflowResources.runFiles(workflow, run),
-          undefined,
-          { repeatable: true }
-        );
-        if (!stopped) {
-          told({ files: listed, failure: undefined });
-        }
-      } catch (error) {
-        if (!stopped) {
-          told({ files: null, failure: failureText(error) });
-        }
-      }
-    };
-    void read();
-    return () => {
-      stopped = true;
-    };
-  }, [core, run, workflow]);
-  return null;
 };

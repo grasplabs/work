@@ -206,6 +206,56 @@ const readAfterChange = <T>(
   void readNow(core, frameRead);
 };
 
+/** How long after a read that failed it is tried again by itself, in ms, and how long after each time that failed too. */
+const triesAfter = [5000, 10_000, 20_000, 40_000, 80_000];
+
+const nothing = (): void => {
+  // It loaded: there is nothing to stop.
+};
+
+/** Reads `frameRead` again after each of the pauses, until one answers or `left`. */
+const tryAgain = async <T>(
+  core: CoreConnection,
+  frameRead: FrameRead<T>,
+  left: AbortSignal
+): Promise<void> => {
+  for (const pause of triesAfter) {
+    const { promise: paused, resolve } = Promise.withResolvers<true>();
+    setTimeout(() => {
+      resolve(true);
+    }, pause);
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    await paused;
+    if (left.aborted) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    await readUnlessFresh(core, frameRead);
+  }
+};
+
+/**
+ * Reads `frameRead` again by itself while its last read failed, with a
+ * longer pause each time: a slow start isn't left to the person to press
+ * away. After the last pause it waits for them, or for the next page.
+ */
+const useTriedAgain = (
+  core: CoreConnection,
+  frameRead: FrameRead<unknown>,
+  failed: boolean
+): void => {
+  useEffect(() => {
+    if (!failed) {
+      return nothing;
+    }
+    const left = new AbortController();
+    void tryAgain(core, frameRead, left.signal);
+    return () => {
+      left.abort();
+    };
+  }, [core, frameRead, failed]);
+};
+
 /** Every frame read shown now, each told to read again. */
 const readers = new Set<() => void>();
 
@@ -225,12 +275,14 @@ export const frameChanged = (): void => {
  * What the frame reads for itself beside every page (the sidebar's counts,
  * the chat dock's models): read as it is shown unless read less than
  * {@link frameReadMs} ago; again after a change on a page (the router
- * reads that page again, its address unchanged), or when a page's own
+ * reads that page again, its address unchanged), unless that page read or
+ * kept it meanwhile ({@link keepRead}), or when a page's own
  * read changed it ({@link frameChanged}); and on the way to another page
  * once what was read is older than that, or didn't load. Not on every
  * click: a page of its own reads what it shows. `readAgain` forgets what
- * was read and reads it now, as after core was out of reach. `failed`
- * while its last read didn't load or answer at all.
+ * was read and reads it now, as after core was out of reach. One that
+ * failed is tried again by itself for a while ({@link useTriedAgain}).
+ * `failed` while its last read didn't load or answer at all.
  */
 export const useFrameRead = <T>(
   frameRead: FrameRead<T>
@@ -246,22 +298,31 @@ export const useFrameRead = <T>(
       readAfterChange(core, frameRead);
     };
     readers.add(told);
+    // Where its reads stood as the page began to load.
+    let { begun } = one;
+    const unsubscribeLoad = router.subscribe("onBeforeLoad", () => {
+      ({ begun } = one);
+    });
     // Not when only the search changes, as a filter typed into does.
     const unsubscribe = router.subscribe(
       "onResolved",
       ({ pathChanged, hrefChanged }) => {
         if (!hrefChanged) {
-          told();
+          if (one.begun === begun || one.failed) {
+            told();
+          }
         } else if (pathChanged) {
           void readUnlessFresh(core, frameRead);
         }
       }
     );
     return () => {
+      unsubscribeLoad();
       unsubscribe();
       readers.delete(told);
     };
-  }, [router, core, frameRead]);
+  }, [router, core, frameRead, one]);
+  useTriedAgain(core, frameRead, failed);
   return {
     value,
     failed,

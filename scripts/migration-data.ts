@@ -180,7 +180,6 @@ const parentsFirst = (tables: readonly Table[]): Table[] => {
   return ordered;
 };
 
-/** A value of its own for `column`, by its type's affinity (SQLite 3.1). */
 /**
  * How text is written: each a JSON value, since a migration may read a
  * text column as JSON: an object first (so `json_set` and `json_remove`
@@ -200,6 +199,7 @@ const textValue = (value: string, style: TextStyle): string =>
     { string: value, object: { seed: value }, list: [{ seed: value }] }[style]
   );
 
+/** A value of its own for `column`, by its type's affinity (SQLite 3.1). */
 const valueFor = (
   table: Table,
   column: Column,
@@ -455,12 +455,6 @@ const shown = (value: unknown): string =>
     : JSON.stringify(value);
 
 /**
- * What `db` lost or changed of main's rows (`before`: those main wrote, as
- * the branch's earlier migrations left them), in the columns main has
- * (`main`), and those rows as they are now, for the next migration. A row,
- * a table or a column the branch added is its own to change.
- */
-/**
  * What `now` lost or changed of `old`, one table's rows, and the rows of
  * `now` that are `old`'s: found by key, or by rowid when an UPDATE changed
  * the key.
@@ -542,6 +536,12 @@ const rowChanges = (
   return { changes: found, followed };
 };
 
+/**
+ * What `db` lost or changed of main's rows (`before`: those main wrote, as
+ * the branch's earlier migrations left them), in the columns main has
+ * (`main`), and those rows as they are now, for the next migration. A row,
+ * a table or a column the branch added is its own to change.
+ */
 export const dataChanges = (
   before: Snapshot,
   db: DatabaseSync,

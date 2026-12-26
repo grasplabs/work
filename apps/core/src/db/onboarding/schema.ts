@@ -14,6 +14,8 @@ import {
   text,
 } from "drizzle-orm/sqlite-core";
 
+export { auditOutbox } from "../object-outbox.ts";
+
 /**
  * The onboarding as a whole, one row: the plan, the agreements, and
  * whether Grasp paused the interviews. A plan, once saved, is what links
@@ -589,10 +591,6 @@ export const brainSent = sqliteTable(
 );
 
 /**
- * Drawings that failed and wait to be tried again: what (`team:<id>` or
- * `work:<id>`), how often it failed, and when it may be tried again (ISO 8601).
- */
-/**
  * Someone who said the work they were asked about isn't theirs and agreed
  * to it at the read-back (GRA-1285): who does what is put right from what
  * they agreed to (referral.ts), before work is drawn, then the row goes.
@@ -657,6 +655,10 @@ export const interviewReviews = sqliteTable("interview_reviews", {
   at: text().notNull(),
 });
 
+/**
+ * Drawings that failed and wait to be tried again: what (`team:<id>` or
+ * `work:<id>`), how often it failed, and when it may be tried again (ISO 8601).
+ */
 export const drawFailures = sqliteTable("draw_failures", {
   item: text().primaryKey(),
   tries: integer().notNull(),
@@ -685,10 +687,10 @@ export const usage = sqliteTable(
 /**
  * Seconds of voice said today (`/api/speech`, onboarding/speech.ts), by
  * whom they were said for: `link:<person>` for someone's interview link,
- * `admin:<user>` for an admin; and of what was heard
- * (onboarding/transcription.ts), `link:<person>:heard` and, for anyone
- * signed in, `user:<user>:heard`. Only today's are kept: each count
- * deletes the days before it.
+ * `admin:<user>` for an admin; and of what was heard,
+ * `link:<person>:heard` in their interview (onboarding/voice.ts) and
+ * `user:<user>:heard` as they dictate (onboarding/transcription.ts). Only
+ * today's are kept: each count deletes the days before it.
  */
 export const voiceUse = sqliteTable(
   "voice_use",
@@ -733,17 +735,6 @@ export const voiceConversations = sqliteTable(
   },
   (table) => [index("voice_conversations_who").on(table.who)]
 );
-
-/**
- * Audit events of changes here, each stored in the same transaction as its
- * change, until the object has delivered it to the audit log
- * (`drainObjectOutbox` in audit-outbox.ts).
- */
-export const auditOutbox = sqliteTable("audit_outbox", {
-  id: text().primaryKey(),
-  event: text().notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-});
 
 /**
  * The voice's lines still to be taken out of the cache (speech-cache.ts),

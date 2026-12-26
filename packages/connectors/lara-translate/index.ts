@@ -6,7 +6,7 @@ export default defineConnector({
   // read lists and take none.
   id: "lara-translate",
   name: "Lara Translate",
-  catalog: { category: "AI", tags: ["Translation"] },
+  catalog: { category: "Other", tags: ["Translation"] },
   mcp: {
     url: "https://mcp.laratranslate.com/v1",
     registration: "dcr",

@@ -14,7 +14,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { PanelTitle } from "../frame/panels/head.tsx";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
@@ -26,6 +26,11 @@ import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 // confirms, leaving it for a new chat; the name renames it where it stands.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// What writes a chat as Markdown, which the menu loads the first time it is
+// asked for: fetched while this file loads, before any hook or test runs, so
+// none of the time one is given goes to it, however busy the machine is.
+await import("./chat-markdown.ts");
 
 const question = "How long is leave?";
 const answer = "Twenty-five days a year.";
@@ -363,6 +368,13 @@ const dialogButton = (name: string): HTMLButtonElement => {
   return found;
 };
 
+/** The first copy is there: what writes it loads as it is asked for. */
+const copiedOne = async () => {
+  await vi.waitFor(() => {
+    expect(copied).toHaveLength(1);
+  });
+};
+
 const disabled = (name: string): string | null =>
   byRole("menuitem", name).getAttribute("aria-disabled");
 
@@ -393,7 +405,7 @@ describe("the open chat's menu", () => {
     });
     const { writes } = await opened(leave, { paged: true });
     await choose("Copy as Markdown");
-    await settled();
+    await copiedOne();
     // Read for the copy, never into the view the thread draws: a second
     // copy reads it again.
     await choose("Copy as Markdown");
@@ -431,7 +443,7 @@ describe("the open chat's menu", () => {
     try {
       await opened(leave, { paged: true });
       await choose("Copy as Markdown");
-      await settled();
+      await copiedOne();
       const whole = copied[0] ?? "";
       act(() => {
         root?.unmount();

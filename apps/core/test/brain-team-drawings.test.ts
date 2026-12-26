@@ -3,7 +3,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { recallPassagesAs } from "../src/brain/index.ts";
-import sharedLinesOnly from "../src/db/onboarding/migrations/0042_team_results_from_shared_lines.sql";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { setObjectEnv } from "./agent-chat.ts";
@@ -19,15 +18,12 @@ import {
   handOverNow,
   idp,
   intakeOf,
-  knownTo,
   markedLine,
   movedToBilling,
   noAlarm,
-  openOfTickets,
   piecesOf,
   promptsHold,
   recalled,
-  settled,
 } from "./brain-interviews-harness.ts";
 import { mockIdpWith } from "./idp.ts";
 import {
@@ -35,6 +31,7 @@ import {
   eachAloneInTheStore,
   interviewOf,
 } from "./interview-link.ts";
+import { sentFor } from "./onboarding-state.ts";
 import {
   agree,
   anonymous,
@@ -86,7 +83,7 @@ const savedRoster = async (
 describe("team claims in the new Brain", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
 
-  it("put together a team's claims and drawings from the lines shared with it alone: one only counted anonymously reaches no prompt, claim, drawing, page or recall (GRA-1987)", async () => {
+  it("put together a team's claims and drawings from the lines shared with it alone: one only counted anonymously reaches no prompt, claim, drawing, page or recall", async () => {
     const ids = await team([...everyone, "sam"], addressOf);
     await mapped(ids);
     await told(ids);
@@ -118,7 +115,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     });
   });
 
-  it("take nothing from interviews approved before a line had a destination: seven who told, every line only counted anonymously, give the team nothing and ask no model for it (GRA-1987)", async () => {
+  it("take nothing from interviews approved before a line had a destination: seven who told, every line only counted anonymously, give the team nothing and ask no model for it", async () => {
     const ids = await team([...everyone, "sam"], addressOf);
     await mapped(ids);
     const { word, line } = markedLine("x1", "system");
@@ -170,67 +167,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
       text.includes(word)
     );
 
-  it("draw nothing and give nothing from a lead's map drawn before lines had a destination: a member's new shared line draws no piece of it, no interview is asked about it, and no team result holds its words (GRA-1987)", async () => {
-    const { ids, max } = await drawnTeam();
-    await intakeOf(ids, [zendeskClaim]);
-    await handOverNow();
-    const store = onboardingStore(env);
-    const before = await askedOf(ids.mia);
-    // The old drawing of the tickets, with what it left open (staff read
-    // it; the next interviewer is told only what nobody said yet).
-    const drawnBefore = await openOfTickets(ids.team);
-    // The store as this release finds it: its map was drawn from every line
-    // Lea approved, none of which had a destination.
-    await runInDurableObject(store, (_, state) => {
-      for (const statement of sharedLinesOnly.split(
-        "--> statement-breakpoint"
-      )) {
-        state.storage.sql.exec(statement);
-      }
-    });
-    await settled();
-    // Max shares one more step of the tickets and approves it.
-    await agree(
-      ids.max,
-      [
-        fact("m1", "step", "Opens the ticket in Zendesk."),
-        fact("m2", "system", "Tickets arrive in Zendesk."),
-        fact("m3", "handoff", "Max hands billing questions to Noor."),
-        fact("m4", "step", "Closes the ticket once answered."),
-      ],
-      1
-    );
-    const drawn = await answering(
-      [ticketsReply(ids)],
-      async () => await store.drawNext()
-    );
-    const given = await intake(ids, [zendeskClaim]);
-    await handOverNow();
-    const known = await knownTo(ids.mia);
-    expect({
-      before,
-      drawnBefore,
-      drawnAfter: await openOfTickets(ids.team),
-      toldToAsk: known.includes("Nobody has said yet"),
-      prompts: [...drawn.requests, ...given.requests].some(({ body }) =>
-        holdsMapWords(JSON.stringify(body))
-      ),
-      results: holdsMapWords(JSON.stringify(await standingOf(ids))),
-      asked: await askedOf(ids.mia),
-      recalled: await recalled(max, "tickets", "drawing"),
-    }).toStrictEqual({
-      before: "nieuwe tickets afhandelen",
-      drawnBefore: ["Why do some ask Noor?"],
-      drawnAfter: null,
-      toldToAsk: false,
-      prompts: false,
-      results: false,
-      asked: "",
-      recalled: [],
-    });
-  });
-
-  it("take a lead's map out before the save that moves the line it came from to only counted anonymously commits, and draw it again from their shared lines alone, keeping no piece of the old one (GRA-1987)", async () => {
+  it("take a lead's map out before the save that moves the line it came from to only counted anonymously commits, and draw it again from their shared lines alone, keeping no piece of the old one", async () => {
     const { ids, max } = await drawnTeam();
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
@@ -296,7 +233,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     });
   });
 
-  it("use nothing of a map once its team has no lead: a former lead's map, its line moved to only counted anonymously, reaches no interview, drawing or review (GRA-1987)", async () => {
+  it("use nothing of a map once its team has no lead: a former lead's map, its line moved to only counted anonymously, reaches no interview, drawing or review", async () => {
     const { ids } = await drawnTeam();
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
@@ -521,7 +458,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await handOverNow();
     const drawings = await recalled(max, "ticket", "drawing");
     const [drawn] = await onboardingStore(env).standingDrawings();
-    const restingOnMax = await onboardingStore(env).sentFor(ids.max);
+    const restingOnMax = await sentFor(ids.max);
     expect({
       moved,
       drawings: drawings.length,

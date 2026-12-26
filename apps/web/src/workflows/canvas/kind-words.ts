@@ -20,7 +20,7 @@ interface KindWords {
 }
 
 /** What each kind of step is, as its card says it. */
-export const useKindWords = (): ((kind: string) => KindWords) => {
+export const useStepKindWords = (): ((kind: string) => KindWords) => {
   const { t } = useLingui();
   const words: Record<string, KindWords> = {
     call: {
@@ -95,7 +95,7 @@ export const useStepLine = (): ((
   app?: StepApp
 ) => string) => {
   const { t } = useLingui();
-  const kindOf = useKindWords();
+  const kindOf = useStepKindWords();
   const soulLine = useSoulLine();
   /** What acts, or what kind of step it is, and what it does. */
   const lineWith = (kind: string, detail: string) => t`${kind} · ${detail}`;
@@ -138,7 +138,7 @@ export const useStepLine = (): ((
 
 /** What a step does, under the pointer on its mark and to a screen reader. */
 export const useStepHint = (): ((task: DiagramTask) => string | undefined) => {
-  const kindOf = useKindWords();
+  const kindOf = useStepKindWords();
   const lineOf = useStepLine();
   return (task) => (isNamed(task) ? lineOf(task) : kindOf(task.kind).hint);
 };

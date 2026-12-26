@@ -115,6 +115,7 @@ import type { FileHolder, FileReader } from "./file-host.ts";
 import { liveRuns } from "./live-runs.ts";
 import {
   assertTimeout,
+  attemptsExhausted,
   backoffMs,
   consumerFor,
   defaultBudgetMs,
@@ -394,6 +395,30 @@ const admittedOnce = (
 /** Where a staged record is kept: its table and ID, which can't collide. */
 const keyOf = (tableId: string, recordId: string): string =>
   JSON.stringify([tableId, recordId]);
+
+/**
+ * The records whose deletion follows that of record `target` (each refers
+ * to it through fields that all say `onDelete: "cascade"`), past `after`
+ * in the order of their IDs. Read from an index alone.
+ */
+export const cascadingInto = (
+  db: DrizzleSqliteDODatabase,
+  target: { tableId: string; recordId: string },
+  after?: { tableId: string; recordId: string }
+) =>
+  db
+    .select({ tableId: recordRefs.tableId, recordId: recordRefs.recordId })
+    .from(recordRefs)
+    .where(
+      and(
+        eq(recordRefs.toTableId, target.tableId),
+        eq(recordRefs.toRecordId, target.recordId),
+        eq(recordRefs.cascade, true),
+        after === undefined
+          ? undefined
+          : sql`(${recordRefs.tableId}, ${recordRefs.recordId}) > (${after.tableId}, ${after.recordId})`
+      )
+    );
 
 /** A record's fields as stored: canonical, so equal fields store equal text. */
 const storedText = (fields: StoreFields): string => canonicalJson(fields);
@@ -776,14 +801,6 @@ export interface SweepOptions {
   live?: (runIds: readonly string[]) => Promise<Set<string>>;
 }
 
-/**
- * A store's object, as the host's code works on it: the store's
- * operations with what they depend on passed in (who takes outbox
- * entries, the clock, the live-run lookup). The Durable Object
- * (`DataStore`) fixes those to the deployment's registry and the real
- * clock; tests choose them, inside the object. Not a Durable Object
- * itself, so none of this is reachable over RPC.
- */
 /** A schema hash: SHA-256, lower-case hex. */
 const schemaHashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
@@ -1213,6 +1230,14 @@ const lacks = (
 ): boolean =>
   Object.hasOwn(fields, field) ? nulls && fields[field] === null : absent;
 
+/**
+ * A store's object, as the host's code works on it: the store's
+ * operations with what they depend on passed in (who takes outbox
+ * entries, the clock, the live-run lookup). The Durable Object
+ * (`DataStore`) fixes those to the deployment's registry and the real
+ * clock; tests choose them, inside the object. Not a Durable Object
+ * itself, so none of this is reachable over RPC.
+ */
 export class StoreHost {
   readonly ctx: DurableObjectState;
   readonly env: Env;
@@ -2359,14 +2384,15 @@ export class StoreHost {
   }
 
   /**
-   * Every field `table`'s records may hold, by name, those the schema in
-   * force left out included: what references and files are read by.
-   * Call it inside a transaction.
+   * Every field a table's records may hold, by name, those the schema in
+   * force left out included: what references and files are read by. Read
+   * once for all the records a transaction works on: call it inside it.
    */
-  #storedFields(
+  #storedFields(): (
     table: string
-  ): Readonly<Record<string, ValueDescriptor>> | undefined {
-    return this.#held()?.fields.get(table);
+  ) => Readonly<Record<string, ValueDescriptor>> | undefined {
+    const fields = this.#held()?.fields;
+    return (table) => fields?.get(table);
   }
 
   /** The store's tables, by name and ID, in a stable order. */
@@ -2950,7 +2976,7 @@ export class StoreHost {
 
   /**
    * Marks the tables `manifest` declares sensitive as the store's sensitive
-   * tables, for good, inside `#defineIn`'s transaction: the values their
+   * tables, for good, inside `#applyIn`'s transaction: the values their
    * history kept before are cleared in the same transaction, so a table
    * declared sensitive late keeps none of them.
    */
@@ -3153,7 +3179,7 @@ export class StoreHost {
       this.files.index(
         written,
         principal,
-        (table) => this.#storedFields(table),
+        this.#storedFields(),
         [],
         () => false
       );
@@ -3455,7 +3481,7 @@ export class StoreHost {
       this.files.index(
         staged,
         principal.userId,
-        (table) => this.#storedFields(table),
+        this.#storedFields(),
         attachable,
         (holders) =>
           holders.some(({ tableId, recordId }) =>
@@ -3777,16 +3803,7 @@ export class StoreHost {
       // One more than the bound has room for is enough to plan a job: no
       // more is read here. (Records already staged are among them, but
       // are never more than the commit's own writes and what it cascaded.)
-      const referring = this.#db
-        .select({ tableId: recordRefs.tableId, recordId: recordRefs.recordId })
-        .from(recordRefs)
-        .where(
-          and(
-            eq(recordRefs.toTableId, gone.tableId),
-            eq(recordRefs.toRecordId, gone.recordId),
-            eq(recordRefs.cascade, true)
-          )
-        )
+      const referring = cascadingInto(this.#db, gone)
         .limit(commitMaxCascade - cascaded + staged.size + 1)
         .all();
       for (const { tableId, recordId } of referring) {
@@ -3879,22 +3896,7 @@ export class StoreHost {
       // `add` refuses at once.
       let after: { tableId: string; recordId: string } | undefined;
       for (;;) {
-        const referring = this.#db
-          .select({
-            tableId: recordRefs.tableId,
-            recordId: recordRefs.recordId,
-          })
-          .from(recordRefs)
-          .where(
-            and(
-              eq(recordRefs.toTableId, gone.tableId),
-              eq(recordRefs.toRecordId, gone.recordId),
-              eq(recordRefs.cascade, true),
-              after === undefined
-                ? undefined
-                : sql`(${recordRefs.tableId}, ${recordRefs.recordId}) > (${after.tableId}, ${after.recordId})`
-            )
-          )
+        const referring = cascadingInto(this.#db, gone, after)
           .orderBy(asc(recordRefs.tableId), asc(recordRefs.recordId))
           .limit(cascadePlanPage)
           .all();
@@ -4211,7 +4213,7 @@ export class StoreHost {
       this.files.index(
         deleted,
         job.principal,
-        (table) => this.#storedFields(table),
+        this.#storedFields(),
         [],
         () => false
       );
@@ -4476,6 +4478,7 @@ export class StoreHost {
       );
       return storeTables.get(name);
     };
+    const storedFields = this.#storedFields();
     for (const { table, tableId, recordId, base, fields } of staged) {
       // A record the commit only read (a guard) or wrote unchanged keeps
       // its references as they are: they are read again only for what a
@@ -4504,7 +4507,7 @@ export class StoreHost {
         }
         this.#db.delete(recordRefs).where(where).run();
       }
-      const declared = this.#storedFields(table);
+      const declared = storedFields(table);
       if (fields === null || declared === undefined) {
         continue;
       }
@@ -4613,20 +4616,15 @@ export class StoreHost {
     const declared = Object.hasOwn(pinned.manifest.tables, target.table)
       ? pinned.manifest.tables[target.table]
       : undefined;
-    const mode = declared?.access.read;
-    const admitted =
-      mode === "owner" ||
-      (mode === "appMembers" && (roles.appMember || roles.appBuilder)) ||
-      (mode === "appBuilders" && roles.appBuilder);
-    if (!admitted) {
+    if (declared === undefined || !readAdmits(declared, roles)) {
       return false;
     }
     const after = this.#recordAfter(staged, principal, target);
     return (
       after !== undefined &&
-      (mode !== "owner" || after.owner === principal) &&
+      (declared.access.read !== "owner" || after.owner === principal) &&
       this.#ruleAdmits(
-        ruleSql(declared?.rules?.read, { principal, ...roles }),
+        ruleSql(declared.rules?.read, { principal, ...roles }),
         after.fields,
         after.owner
       )
@@ -4965,7 +4963,7 @@ export class StoreHost {
               undeliverable:
                 consumer === undefined
                   ? "outbox.no_consumer"
-                  : "outbox.attempts_exhausted",
+                  : attemptsExhausted,
             }
           : {
               attempts: failed,

@@ -48,7 +48,7 @@ const connections = {
   calendar: ["google-workspace.calendar.calendars.events@1", ["list", "get"]],
   ownCalendar: [
     "google-workspace.calendar.calendars.primary.events@1",
-    ["list"],
+    ["list", "get"],
   ],
   drives: ["google-workspace.drive.drives@1", ["list"]],
   outlook: ["microsoft-365.users.messages@1", ["list", "get", "create"]],
@@ -256,6 +256,7 @@ describe("a draft App's connections", { timeout: 180_000 }, () => {
       ["calendar", "get", { calendarId: you, eventId: "sample-new-york" }],
       ["calendar", "get", { calendarId: you, eventId: "sample-fair" }],
       ["ownCalendar", "list", google],
+      ["ownCalendar", "get", { eventId: "sample-new-york" }],
       ["outlook", "list", { mailbox: you, top: 50 }],
       [
         "outlook",

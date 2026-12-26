@@ -28,6 +28,7 @@ import { personalWorkspaceId } from "../personal-workspace.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
+import { cursorIn, cursorOut } from "./cursors.ts";
 import type {
   ShelfEntity,
   StorePlace,
@@ -65,43 +66,6 @@ import type { MemoryCaller } from "./memory-actions.ts";
 // brain/memory-actions.ts): what they may not read answers as what doesn't
 // exist. Reads aren't audited per read, as the Sources page's aren't;
 // every change is (brain/memory-actions.ts).
-
-/** The fields of the Brain's cursors that hold a moment. */
-const momentFields = new Set(["at", "learned", "learnedAt"]);
-
-/** A field of a store's cursor as the page holds it: a moment as ISO 8601. */
-const fieldOut = (value: unknown): string | boolean | null => {
-  if (value instanceof Date) {
-    return value.toISOString();
-  }
-  return typeof value === "string" || typeof value === "boolean" ? value : null;
-};
-
-/** A store's cursor as the page holds it (`fieldOut`). */
-export const cursorOut = (cursor: object): BrainStoreCursor =>
-  Object.fromEntries(
-    Object.entries(cursor).map(([field, value]: [string, unknown]) => [
-      field,
-      fieldOut(value),
-    ])
-  );
-
-/**
- * A cursor as the page sent it back, its moments as dates again, for the
- * Brain's own schema to check (memory-listing.ts): anything else as it came,
- * refused there.
- */
-export const cursorIn = (cursor: unknown): unknown =>
-  typeof cursor === "object" && cursor !== null && !Array.isArray(cursor)
-    ? Object.fromEntries(
-        Object.entries(cursor).map(([field, value]: [string, unknown]) => [
-          field,
-          momentFields.has(field) && typeof value === "string"
-            ? new Date(value)
-            : value,
-        ])
-      )
-    : cursor;
 
 /**
  * Where a listing goes on, as the page sent it back, for memory-listing.ts to

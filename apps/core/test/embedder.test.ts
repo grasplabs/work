@@ -12,6 +12,7 @@ import {
 } from "../../../packages/embed/test/test-models.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
+  embedInBulk,
   holdsModelFiles,
   questionEmbedderOf,
   questionVectorOf,
@@ -152,6 +153,58 @@ describe("core's embedder", () => {
     await expect(embeddedBy(embedder, "Een vraag")).resolves.toMatchObject({
       model: shippedModel.name,
     });
+  });
+
+  it("starts no load for the Brain's work once the model's files are found missing, says so once, and embeds once they are back", async () => {
+    const texts = ["Een zin uit een document"];
+    const loads: string[] = [];
+    // Bulk embedders that haven't loaded the model, and so can't without its files.
+    const namespace = {
+      jurisdiction: () => namespace,
+      getByName: (name: string) => ({
+        embedBulk: async () => {
+          loads.push(name);
+          await Promise.reject(new Error("The model's files are missing"));
+        },
+      }),
+    };
+    // SAFETY: core reaches its bulk embedders by `jurisdiction` and
+    // `getByName`, and calls `embedBulk` alone (@grasp-os/embed/pool).
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const unloaded = { ...env, EMBEDDER: namespace as never };
+    const warned = vi.spyOn(console, "warn").mockReturnValue();
+    try {
+      const before = await embedInBulk(env, texts, 60_000);
+      await env.MODEL_FILES.delete(modelFileKey(shippedModel.tokens));
+      const first = await embedInBulk(unloaded, texts, 60_000);
+      const loadsFirst = loads.length;
+      const later = [
+        await embedInBulk(unloaded, texts, 60_000),
+        await embedInBulk(unloaded, texts, 60_000),
+      ];
+      const loadsLater = loads.length - loadsFirst;
+      const lines = warned.mock.calls.length;
+      await putTestModel(env.MODEL_FILES, shippedModel);
+
+      expect({
+        before: before.kind,
+        first,
+        later,
+        loadsLater,
+        lines,
+        back: await embedInBulk(env, texts, 60_000),
+      }).toStrictEqual({
+        before: "vectors",
+        first: { kind: "unavailable" },
+        later: [{ kind: "unavailable" }, { kind: "unavailable" }],
+        loadsLater: 0,
+        lines: 1,
+        back: before,
+      });
+      expect(loadsFirst).toBeGreaterThan(0);
+    } finally {
+      warned.mockRestore();
+    }
   });
 
   it("finds a model's files held only when each is there at its size and with its SHA-256", async () => {

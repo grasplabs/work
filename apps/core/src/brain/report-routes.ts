@@ -18,24 +18,21 @@ import type {
   BrainErasureAnswer,
   BrainErasureLookup,
 } from "@grasp-os/shared/brain-report";
-import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
 import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
 import { organizationId } from "../auth/auth.ts";
-import { adminSigned } from "../console-signed.ts";
-import type { ConsoleRefusal } from "../console-signed.ts";
+import { adminAsked } from "../console-signed.ts";
 import { personErasureAreas } from "../db/core/schema.ts";
-import { errorResponse } from "../errors.ts";
 import { brainErasureAreas } from "../person-erasure-inventory.ts";
-import type { ErasureAreaState } from "../person-erasure.ts";
 import {
   actOnBrainForStaff,
   brainErasureForStaff,
   brainStaffReport,
 } from "./index.ts";
+import { answer } from "./responses.ts";
 import { syncForStaff } from "./sync.ts";
 
 // How this client's Brain is doing, for Grasp's staff through the admin
@@ -76,20 +73,6 @@ import { syncForStaff } from "./sync.ts";
 // unlike the snapshot: the report names nobody, and it is how Grasp runs
 // the platform it operates.
 
-/** What a refused signed request answers: 401 when unsigned or signed otherwise, else 403. */
-const refused = (reason: ConsoleRefusal, requestId: string): Response => {
-  log.info("brain.report.refused", { reason });
-  return reason === "unsigned" || reason === "bad_signature"
-    ? errorResponse(401, authErrors.create("auth.unauthenticated"), requestId)
-    : errorResponse(403, requestErrors.create("request.forbidden"), requestId);
-};
-
-const notFound = (requestId: string): Response =>
-  errorResponse(404, requestErrors.create("request.not_found"), requestId);
-
-const answer = (body: unknown): Response =>
-  Response.json(body, { headers: { "cache-control": "no-store" } });
-
 /** Who staff act as, and on what, in the audit log. */
 const staffActor = (email: string) =>
   ({ type: "staff", userId: email, via: "console" }) as const;
@@ -111,17 +94,16 @@ export const brainReportResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return notFound(requestId);
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: brainReportPurpose,
     schema: brainReportRequestSchema,
     maxBytes: brainReportMaxBytes,
     maxSkewMs: brainReportMaxSkewMs,
+    needsStaffAccess: false,
+    refusedAs: "brain.report.refused",
   });
-  if (typeof asked === "string") {
-    return refused(asked, requestId);
+  if (asked instanceof Response) {
+    return asked;
   }
   // On record before anything is read; a log that can't take it reads
   // nothing. A read audited that then fails to load answers an error.
@@ -150,17 +132,16 @@ export const brainActionResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return notFound(requestId);
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: brainActionPurpose,
     schema: brainActionRequestSchema,
     maxBytes: brainReportMaxBytes,
     maxSkewMs: brainReportMaxSkewMs,
+    needsStaffAccess: false,
+    refusedAs: "brain.report.refused",
   });
-  if (typeof asked === "string") {
-    return refused(asked, requestId);
+  if (asked instanceof Response) {
+    return asked;
   }
   const { action, staff } = asked;
   const entry = (name: string, detail: Record<string, AuditDetailValue>) => ({
@@ -201,23 +182,22 @@ export const brainActionResponse = async (
 
 /**
  * Where the erasure of `userId` from the Brain stands, as core records it,
- * across its Brain areas: `brain` (what core holds of them for the
- * Brain: skill shares, gap answers), `brain_sources` (the new
- * Brain: pending until its call returned, which is only once their own
- * store was erased whole, files included) and `brain_shared` (what the new
- * Brain derived about them where others may read it). In the areas' own
- * states (`ErasureAreaState`): `skipped` if any was recorded skipped (no
- * step does today; the schema allows it), else `pending` while any is,
- * else `complete`; null when no erasure of them was asked for. With it,
+ * across its Brain areas: `brain` (what core holds of them for the Brain:
+ * skill shares, gap answers), `brain_sources` (the new Brain: pending until
+ * its call returned, which is only once their own store was erased whole,
+ * files included) and `brain_shared` (what the new Brain derived about them
+ * where others may read it). In the areas' own states: `pending` while any
+ * is, else `complete` (none of the three is ever recorded `skipped`,
+ * person-erasure.ts); null when no erasure of them was asked for. With it,
  * when any area last changed: once `complete`, when the last of them
- * completed. The areas alone, for Grasp's staff asking whether a person
- * was erased: one statement, whoever is named, so a
- * person never erased reads as one who never existed.
+ * completed. The areas alone, for Grasp's staff asking whether a person was
+ * erased: one statement, whoever is named, so a person never erased reads
+ * as one who never existed.
  */
 const brainErasureStateOf = async (
   env: Env,
   userId: string
-): Promise<{ state: ErasureAreaState; at: Date } | null> => {
+): Promise<{ state: "pending" | "complete"; at: Date } | null> => {
   const areas = await drizzle(env.DB)
     .select({
       state: personErasureAreas.state,
@@ -240,7 +220,7 @@ const brainErasureStateOf = async (
   }
   const at = new Date(Math.max(...areas.map((area) => area.at.getTime())));
   if (states.has("skipped")) {
-    return { state: "skipped", at };
+    throw new Error("A Brain area of an erasure was recorded skipped");
   }
   return { state: states.has("pending") ? "pending" : "complete", at };
 };
@@ -257,7 +237,6 @@ const brainErasureStateOf = async (
  * - `not_erased` when core holds no erasure of them, alike whether they
  *   ever existed: one statement either way;
  * - `erasing` while any area is pending;
- * - `skipped` when core recorded any skipped: not done, not tried again;
  * - `erased` once all are complete, at the last completion.
  */
 const personFound = async (
@@ -268,21 +247,9 @@ const personFound = async (
   if (core === null) {
     return { state: "not_erased" };
   }
-  switch (core.state) {
-    case "pending": {
-      return { state: "erasing" };
-    }
-    case "skipped": {
-      return { state: "skipped" };
-    }
-    case "complete": {
-      return { state: "erased", at: core.at.toISOString() };
-    }
-    default: {
-      const unhandled: never = core.state;
-      throw new Error(`No such erasure state (${typeof unhandled})`);
-    }
-  }
+  return core.state === "pending"
+    ? { state: "erasing" }
+    : { state: "erased", at: core.at.toISOString() };
 };
 
 /** What staff named, looked up: a source in the shared store's ledger, a person as `personFound` says. */
@@ -305,17 +272,16 @@ export const brainErasureResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return notFound(requestId);
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: brainErasurePurpose,
     schema: brainErasureRequestSchema,
     maxBytes: brainErasureMaxBytes,
     maxSkewMs: brainReportMaxSkewMs,
+    needsStaffAccess: false,
+    refusedAs: "brain.report.refused",
   });
-  if (typeof asked === "string") {
-    return refused(asked, requestId);
+  if (asked instanceof Response) {
+    return asked;
   }
   const { lookup, staff } = asked;
   const lookedUp = async (outcome: BrainErasureAnswer["state"] | "failed") => {

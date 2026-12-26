@@ -4,6 +4,7 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { chatIdSchema } from "@grasp-os/shared/ids";
+import { uploadErrors } from "@grasp-os/shared/uploads";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -46,8 +47,10 @@ import {
   activeTurnIn,
   chatObjectOf,
   chatOf,
+  codeResults,
   codeStep,
   conversationIn,
+  returnedOf,
   says,
   testRunOpening,
   waitingStep,
@@ -60,10 +63,12 @@ import { ownAlarmRun } from "./brain-worked.ts";
 import {
   askedAnd,
   consentCode,
+  graphAttachmentUrl,
   stephenGoogleUrl,
   stephenGraphUrl,
 } from "./connect-providers.ts";
 import { afterFirstRead } from "./d1-after-first-read.ts";
+import { withEarlierConnect } from "./earlier-connect.ts";
 import {
   gmailConnection,
   gmailHeld,
@@ -79,6 +84,7 @@ import {
   suiteToolsChosen,
 } from "./mail-connection.ts";
 import { clockTasks } from "./maintenance.ts";
+import { pdfWithText } from "./pdf-file.ts";
 import { acmeTenant, clientOrigin, signInConfig } from "./sign-in-config.ts";
 import { openRpc, outcome, routed, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -110,6 +116,12 @@ const markerOf = (): string => `cap${crypto.randomUUID().replaceAll("-", "")}`;
 /** Code that calls `action` on `binding` with `input`, giving its output. */
 const calling = (binding: string, action: string, input: unknown) =>
   `(await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output`;
+
+/** A test file, from the fixtures the test assets serve. */
+const fixture = async (name: string): Promise<Uint8Array> => {
+  const response = await env.ASSETS.fetch(`https://assets/uploads/${name}`);
+  return new Uint8Array(await response.arrayBuffer());
+};
 
 /** A code step running `calls` in order, returning what the last gave. */
 const step = (...calls: string[]) =>
@@ -592,6 +604,114 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     });
   });
 
+  it("gives the agent the text of a PDF or Office file a mail carries, says so when it has none, and keeps any other file's bytes", async () => {
+    const person = await signedInApi(idp, "user");
+    const marker = markerOf();
+    const { connectionId: gmail, mailbox } = await ownGmail(person);
+    const { connectionId: outlook, mailbox: outlookMailbox } =
+      await ownMicrosoft(person);
+    const quote = pdfWithText(
+      `BT /F1 12 Tf 50 700 Td (Total ${marker}: EUR 4,200) Tj ET`
+    );
+    const pixel = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0,
+    ]);
+    // Typed by its bytes: a mail's own label for a file is often wrong.
+    const files = {
+      quote: { name: "quote", data: quote, type: "application/octet-stream" },
+      travel: {
+        name: "travel-policy.docx",
+        data: await fixture("travel-policy.docx"),
+        type: "application/octet-stream",
+      },
+      scan: {
+        name: "scan.pdf",
+        data: await fixture("scan.pdf"),
+        type: "application/pdf",
+      },
+      broken: {
+        name: "broken.pdf",
+        data: await fixture("broken.pdf"),
+        type: "application/pdf",
+      },
+      picture: { name: "logo.png", data: pixel, type: "image/png" },
+    };
+    await worldHolds(stephenGoogleUrl, {
+      mailbox,
+      events: [],
+      messages: Object.entries(files).map(([id, file]) =>
+        gmailMessage(`${id}-${marker}`, id, "See the file.", file)
+      ),
+    });
+    await worldHolds(graphAttachmentUrl, {
+      mailbox: outlookMailbox,
+      message: `quote-${marker}`,
+      id: "file-1",
+      name: "quote.pdf",
+      contentType: "application/pdf",
+      contentBytes: btoa(String.fromCodePoint(...quote)),
+    });
+    const google = (id: string, as?: string) =>
+      calling("MAIL", "gmail.users.messages.attachments.get", {
+        userId: mailbox,
+        messageId: `${id}-${marker}`,
+        partId: "1",
+        ...(as === undefined ? {} : { as }),
+      });
+    const reads = {
+      google: google("quote"),
+      wordAsText: google("travel", "text"),
+      microsoft: calling("OUTLOOK", "users.messages.attachments.get", {
+        mailbox: outlookMailbox,
+        message: `quote-${marker}`,
+        attachment: "file-1",
+      }),
+      word: google("travel"),
+      scan: google("scan"),
+      broken: google("broken"),
+      picture: google("picture"),
+    };
+    const chat = await chatOf(
+      person.userId,
+      codeStep(
+        `const read = async (call) => { try { const { encoding, content } = await call(); return encoding + ": " + content; } catch (error) { return "refused: " + error.message; } };
+        return { ${Object.entries(reads)
+          .map(([name, call]) => `${name}: await read(async () => ${call})`)
+          .join(", ")} };`
+      ),
+      says("The total is EUR 4,200.")
+    );
+    await grant(chat, gmail, "MAIL", ["gmail.users.messages.attachments.get"]);
+    await grant(chat, outlook, "OUTLOOK", ["users.messages.attachments.get"]);
+
+    await chat.ask("What does the quote come to?");
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+
+    const got = z
+      .record(z.string(), z.string())
+      .parse(returnedOf(result?.text));
+    const total = `Total ${marker}: EUR 4,200`;
+
+    expect({
+      ...got,
+      google: [got.google?.startsWith("text: "), got.google?.includes(total)],
+      microsoft: [
+        got.microsoft?.startsWith("text: "),
+        got.microsoft?.includes(total),
+      ],
+      word: [got.word?.startsWith("text: "), got.word?.includes("economy")],
+      wordAsText: got.wordAsText?.includes("read it as base64"),
+    }).toStrictEqual({
+      google: [true, true],
+      wordAsText: true,
+      microsoft: [true, true],
+      word: [true, true],
+      scan: `refused: ${uploadErrors.create("upload.no_text").message}`,
+      broken: `refused: ${uploadErrors.create("upload.unreadable").message}`,
+      picture: `base64: ${btoa(String.fromCodePoint(...pixel))}`,
+    });
+  });
+
   it("counts every call as kept, failed or skipped, by what its tool answers, and gives the agent its answer whatever the Brain did", async () => {
     const person = await signedInApi(idp, "user");
     const marker = markerOf();
@@ -609,7 +729,7 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
         gmailMessage(erased, `Erased ${marker}`, "Gone."),
         gmailMessage(withFile, `File ${marker}`, "See the notes.", {
           name: "notes.txt",
-          text: `Notes ${marker}`,
+          data: `Notes ${marker}`,
         }),
       ],
     });
@@ -1288,7 +1408,7 @@ describe("a disconnected connection", setUpTime, () => {
       ...env,
       CONNECT: new Proxy(env.CONNECT, {
         get: (target, method): unknown =>
-          method === "connectionOwners"
+          method === "connectionAccess"
             ? outOfReach
             : Reflect.get(target, method),
       }),
@@ -1476,6 +1596,48 @@ describe("a disconnected connection", setUpTime, () => {
         },
       ],
       again: 1,
+    });
+  });
+
+  it("keeps a disconnect for the next drain while connect is of an earlier release, as in a rollback, and erases what was kept then", async () => {
+    const person = await signedInApi(idp, "user");
+    const marker = markerOf();
+    const { connectionId, mailbox } = await ownGmail(person);
+    const key = await capturedRead(
+      person.userId,
+      connectionId,
+      mailbox,
+      `quote-${marker}`,
+      `Quote ${marker}`
+    );
+    // Not erased as it disconnects: left to the drain.
+    const { core } = await openRpc(person.session, {
+      coreEnv: ownEraseFailing(person.userId),
+    });
+    await core.authenticate().connections.disconnect(connectionId);
+
+    await drainAuditOutboxes(withEarlierConnect());
+    const [stopped] = about(
+      await loggedEvents(),
+      "connection.disconnect",
+      connectionId
+    );
+    const held = await inConnectOutbox([stopped?.id ?? ""]);
+    const statesHeld = await ownKeyStates(person.userId, [key]);
+    const drained = await allEvents();
+
+    expect({
+      held,
+      erasedThen: statesHeld.includes("erased"),
+      left: await inConnectOutbox([stopped?.id ?? ""]),
+      states: await ownKeyStates(person.userId, [key]),
+      erased: about(drained, "brain.capture.erased", connectionId).length,
+    }).toStrictEqual({
+      held: [stopped?.id],
+      erasedThen: false,
+      left: [],
+      states: ["erased"],
+      erased: 1,
     });
   });
 
@@ -3579,7 +3741,7 @@ describe(
       );
       const first = completeOwedForgets(hangs, on(10));
       let finishedMeanwhile: unknown;
-      let second: Promise<void> | undefined;
+      let second: typeof first | undefined;
       try {
         await vi.waitFor(
           () => {
@@ -5162,7 +5324,7 @@ describe("forgetting a copy a choice retired or opened", setUpTime, () => {
                       return value;
                     }
                     return async (...args: unknown[]): Promise<unknown> => {
-                      if (property === "connectionOwners") {
+                      if (property === "connectionAccess") {
                         await hold();
                       }
                       const reply: unknown = await Reflect.apply(

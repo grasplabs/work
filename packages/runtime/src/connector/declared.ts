@@ -12,7 +12,7 @@ import type { ValueDescriptor } from "../common/value-descriptor.ts";
 // and contract (the compiler's `declaredShapesSchema` and `mirrorToolsOf`).
 
 /** A tool as the mirror rule reads it: its routes as declared, and its shapes. */
-export interface DeclaredToolShapes {
+interface DeclaredToolShapes {
   readonly routes: readonly string[];
   readonly args: Readonly<Record<string, ValueDescriptor>>;
   readonly returns: ValueDescriptor;

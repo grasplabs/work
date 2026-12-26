@@ -4,10 +4,10 @@ import path from "node:path";
 
 import {
   droppedEventsMetaKey,
-  fixturesSchema,
   mcpProtocolVersion,
 } from "@grasp-os/runtime/connector";
-import type { Fixtures } from "@grasp-os/runtime/connector";
+import { fixturesSchema } from "@grasp-os/runtime/connector/fixtures";
+import type { Fixtures } from "@grasp-os/runtime/connector/fixtures";
 import type { TestProject } from "vite-plus/test/node";
 import { z } from "zod";
 

@@ -58,6 +58,7 @@ export const nativeToolClasses: Readonly<
     "calendar.calendars.events.create": "change-own",
     "calendar.calendars.events.get": "read-company",
     "calendar.calendars.events.list": "read-company",
+    "calendar.calendars.primary.events.get": "read-own",
     "calendar.calendars.primary.events.list": "read-own",
     "drive.changes.list": "read-own",
     "drive.drives.list": "read-company",

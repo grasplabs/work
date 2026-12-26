@@ -1,5 +1,7 @@
+import { withoutGaps } from "@grasp-os/shared/pasted-mail";
 import type { Card, Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import { Badge } from "@grasp-os/ui/components/badge";
+import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
@@ -22,6 +24,7 @@ import type { CoreConnection } from "../core-connection.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { layout, surface } from "../home/home-mail-styles.ts";
 import { mailTime } from "../home/home-mail-words.ts";
+import { SoulHead } from "../souls/soul-head.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Anew } from "./anew.tsx";
@@ -33,8 +36,8 @@ import type { Thread } from "./draft-words.ts";
 import { Folded } from "./folded.tsx";
 import { look } from "./look-styles.ts";
 import { isLocked } from "./message.ts";
+import { questionsIn } from "./open-questions.tsx";
 import { Face } from "./parts.tsx";
-import { withoutGaps } from "./request-words.ts";
 import { tellDesks } from "./sync.ts";
 import { useDraft } from "./use-draft.ts";
 
@@ -44,6 +47,7 @@ import { useDraft } from "./use-draft.ts";
 
 const styles = stylex.create({
   asked: { gap: space["2"], padding: space["4"] },
+  own: { alignItems: "flex-end", gap: space["1"] },
   askedHead: { justifyContent: "space-between", flexWrap: "wrap" },
   head: { paddingBlock: space["3"] },
   names: { gap: "0.125rem" },
@@ -88,14 +92,33 @@ export const Asked = ({
   workflow,
   at,
   text,
+  own = false,
 }: {
   who: string;
+  /** The person asked it themselves: it stands as their words do in a chat. */
+  own?: boolean;
   /** The workflow that asked, where whoever reads this may open it. */
   workflow?: Card["workflow"];
-  at: string;
+  /** When, where that is known. */
+  at?: string;
   text: string;
 }) => {
   const now = useMinute();
+  const words = <Folded text={withoutGaps(text)} />;
+  if (own) {
+    return (
+      <section aria-label={who} {...stylex.props(look.stack, styles.own)}>
+        {at === undefined ? null : (
+          <time dateTime={at} {...stylex.props(look.tiny, look.muted)}>
+            {mailTime(at, now)}
+          </time>
+        )}
+        <Bubble align="end">
+          <BubbleContent>{words}</BubbleContent>
+        </Bubble>
+      </section>
+    );
+  }
   return (
     <section
       aria-label={who}
@@ -108,28 +131,36 @@ export const Asked = ({
           {who}
           <AskingWorkflow workflow={workflow} />
         </span>
-        <time dateTime={at}>{mailTime(at, now)}</time>
+        {at === undefined ? null : (
+          <time dateTime={at}>{mailTime(at, now)}</time>
+        )}
       </span>
-      <Folded text={withoutGaps(text)} />
+      {words}
     </section>
   );
 };
 
-/** Whom the reply goes to and what it is about, with how it stands. */
+/** Who wrote the reply, whom it goes to and what it is about, with how it stands. */
 export const Head = ({
+  soul,
   subject,
   contact,
   outside = false,
   end,
 }: {
+  soul: Writer["look"];
   subject: string;
   contact: string | null;
   /** The address isn't the company's. */
   outside?: boolean;
   end: ReactNode;
 }) => (
-  <div {...stylex.props(layout.row, layout.edge, styles.head)}>
-    <Face name={contact ?? "?"} />
+  // A draft taller than the page opens here: whom it goes to is read first.
+  <div
+    data-read-from=""
+    {...stylex.props(layout.row, layout.edge, styles.head)}
+  >
+    <SoulHead look={soul} size="md" />
     <div {...stylex.props(look.stack, look.grow, styles.names)}>
       <Heading level={2} size="2xs">
         {subject}
@@ -173,7 +204,6 @@ const OpenWork = ({
   writer,
   you,
   teammate,
-  threads,
   onSettled,
   onOpen,
 }: {
@@ -187,7 +217,6 @@ const OpenWork = ({
   /** It was finished or dismissed, here or by someone else, or came back. */
   onSettled: () => void;
   teammate: OpenTeammate;
-  threads: readonly Thread[];
   /** Opens another piece of its work, or whichever waits. */
   onOpen: (draftId?: string) => void;
 }) => {
@@ -201,64 +230,74 @@ const OpenWork = ({
   const before = beforeOf({ teammateId, draftId });
   const { changing, stop } = useAnew(before);
   const whom = contact ?? subject;
-  const { words, variant } = stands(card ?? work);
+  const { words, variant } = stands(
+    card === undefined
+      ? work
+      : { ...card, asks: questionsIn(card.missing).length }
+  );
   return (
     <div {...stylex.props(look.stack, styles.work)}>
       {card === undefined ? null : (
         <Asked
           at={card.requestedAt}
+          own={card.workflow === undefined && card.requester?.userId === you}
           text={card.task}
           who={whoAsked(card, you)}
           workflow={card.workflow}
         />
       )}
-      <article aria-label={t`Reply to ${whom}`} {...stylex.props(surface.tray)}>
-        <div {...stylex.props(surface.block, surface.raised)}>
-          <Head
-            contact={contact}
-            end={
-              // What is written below says the other states itself.
-              (card ?? work).state === "review" && !isLocked(card ?? work) ? (
-                <Badge dot variant={variant}>
-                  {words}
-                </Badge>
-              ) : null
-            }
-            outside={card?.outside}
-            subject={subject}
+      {card?.remarks?.map(({ by, text }, index) => (
+        <Asked
+          key={`${by?.userId ?? "left"}-${index}-${text}`}
+          own={by?.userId === you}
+          text={text}
+          who={whoAsked({ requester: by }, you)}
+        />
+      ))}
+      <article
+        aria-label={t`Reply to ${whom}`}
+        {...stylex.props(surface.block, surface.raised)}
+      >
+        <Head
+          contact={contact}
+          end={
+            // What is written below says the other states itself.
+            (card ?? work).state === "review" && !isLocked(card ?? work) ? (
+              <Badge dot variant={variant}>
+                {words}
+              </Badge>
+            ) : null
+          }
+          outside={card?.outside}
+          soul={writer.look}
+          subject={subject}
+        />
+        {changing && card?.state === "review" ? (
+          <Anew
+            before={before}
+            onCancel={stop}
+            onSent={() => {
+              stop();
+              void putAway(core, card);
+              onOpen();
+            }}
+            teammate={teammate}
           />
-          {changing && card?.state === "review" ? (
-            <Anew
-              before={before}
-              onCancel={stop}
-              onOpen={(other) => {
-                stop();
-                onOpen(other);
-              }}
-              onSent={() => {
-                stop();
-                void putAway(core, card);
-                onOpen();
-              }}
-              teammate={teammate}
-              threads={threads.filter((each) => each.draftId !== draftId)}
-            />
-          ) : (
-            <DraftBody
-              draftId={draftId}
-              onSettled={onSettled}
-              read={read}
-              teammateId={teammateId}
-              waiting={
-                <div {...stylex.props(layout.edge, styles.head)}>
-                  <LoadingLines lines={4} />
-                </div>
-              }
-              writer={writer}
-              you={you}
-            />
-          )}
-        </div>
+        ) : (
+          <DraftBody
+            draftId={draftId}
+            onSettled={onSettled}
+            read={read}
+            teammateId={teammateId}
+            waiting={
+              <div {...stylex.props(layout.edge, styles.head)}>
+                <LoadingLines lines={4} />
+              </div>
+            }
+            writer={writer}
+            you={you}
+          />
+        )}
       </article>
     </div>
   );

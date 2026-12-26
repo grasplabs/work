@@ -81,11 +81,27 @@ export interface ClockTaskState {
   runs: number;
   /** How its latest run ended; null while it hasn't. */
   outcome: "ok" | "failed" | null;
-  /** Its failures in a row. */
+  /** Its failures in a row, runs that never settled included. */
   failures: number;
   /** When its running activation started it; null when none runs it. */
   runningSince: number | null;
 }
+
+/** From how many failures in a row a task counts as failing, not as having had a bad minute. */
+const failingFrom = 5;
+
+/**
+ * Which of `tasks` don't do their work at `now`: those that failed several
+ * times in a row, and those long past due, whose clock doesn't come.
+ */
+export const failingTasks = (
+  tasks: readonly ClockTaskState[],
+  now: number
+): ClockTaskState[] =>
+  tasks.filter(
+    ({ dueAt, failures }) =>
+      failures >= failingFrom || now - dueAt > clockLeaseMs
+  );
 
 /** A clock as a probe finds it: whether its alarm is armed, and the tasks it runs, by name. */
 export interface ClockRegistration {
@@ -329,7 +345,8 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * task is due next at its period's next slot, or once its lease is
    * over if that is sooner, until its run settles and says otherwise: so
    * the alarm armed meanwhile is for the next slot, and a run that dies
-   * unsettled is taken over at its lease's end, not its period's.
+   * unsettled is taken over at its lease's end, not its period's, and
+   * counted as failed.
    */
   #claim(now: number): { claimed: ClockTask<E>[]; state: Schedule } {
     this.#forgetUnknown();
@@ -347,7 +364,8 @@ export abstract class ClockObject<E> extends DurableObject<E> {
         const dueAt = claimedDueAt(task.period, now);
         this.ctx.storage.sql.exec(
           `INSERT INTO clock_schedule (name, due_at, running_since) VALUES (?, ?, ?)
-           ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, running_since = excluded.running_since`,
+           ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, running_since = excluded.running_since,
+             failures = failures + (running_since IS NOT NULL)`,
           task.name,
           dueAt,
           now
@@ -445,30 +463,4 @@ export const clockStarter = <E>(
     };
     ctx.waitUntil(start());
   };
-};
-
-/**
- * Runs every task of `period` once on `env` for time `at`, outside any
- * clock, and waits for them all: what a test runs to see a period's tasks
- * do their work on an env of its own. A task's failure goes to `report`,
- * as the clock's alarm reports it, and stops no other.
- */
-export const runClockTasks = async <E>(
-  env: E,
-  tasks: readonly ClockTask<E>[],
-  period: ClockPeriod,
-  at: number,
-  report: ClockReport
-): Promise<void> => {
-  await Promise.all(
-    tasks
-      .filter((task) => task.period === period)
-      .map(async (task) => {
-        try {
-          await task.run(env, new Date(at));
-        } catch (error) {
-          report("clock.task_failed", task.name, error);
-        }
-      })
-  );
 };

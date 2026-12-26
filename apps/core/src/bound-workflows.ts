@@ -144,7 +144,7 @@ const decisionOf = (
 /**
  * The listen tasks version `version` of workflow `workflow` records, read
  * from its stored contract checked against its hash, as a start reads it
- * (workflow-resources.ts, `versionContract`); none for no such version.
+ * (workflow-versions.ts, `versionContract`); none for no such version.
  * Throws for a contract that no longer hashes.
  */
 const recordedListens = async (
@@ -152,9 +152,9 @@ const recordedListens = async (
   workflow: string,
   version: number
 ): Promise<StoredContract["listens"]> => {
-  // Imported here, not at the top: workflow resources reach back into
+  // Imported here, not at the top: workflow versions reach back into
   // this module through App releases.
-  const { versionContract } = await import("./workflow-resources.ts");
+  const { versionContract } = await import("./workflow-versions.ts");
   const contract = await versionContract(env, workflow, version);
   return contract?.listens ?? {};
 };

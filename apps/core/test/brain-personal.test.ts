@@ -8,11 +8,9 @@ import type { Reader } from "@grasp-os/brain/contract";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import {
   addInstructionFile,
   addSource,
@@ -29,7 +27,6 @@ import type {
   SourceReaders,
   SourceRef,
 } from "../src/brain/index.ts";
-import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   readableSources,
@@ -44,7 +41,7 @@ import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
 import { objectIn } from "./loaded-object.ts";
 import { signedInWithRole } from "./sign-in.ts";
-import { leaveTeam, joinTeam } from "./teams.ts";
+import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
 
 // A person's own store (GRA-1762), as core reaches it: what only one
 // person may read is kept in their own store, the rest in the shared one;
@@ -73,25 +70,6 @@ const markerWord = (): string => `m${crypto.randomUUID().replaceAll("-", "")}`;
 const member = async (): Promise<string> => {
   const { userId } = await signedInWithRole(idp, "user");
   return userId;
-};
-
-/** A team of the organization with `members`. */
-const teamOf = async (...members: string[]): Promise<string> => {
-  const id = crypto.randomUUID();
-  const db = drizzle(env.DB);
-  await db
-    .insert(teams)
-    .values({ id, name: `Team ${id}`, organizationId, createdAt: new Date() });
-  for (const userId of members) {
-    // oxlint-disable-next-line no-await-in-loop -- one member at a time
-    await db.insert(teamMembers).values({
-      id: crypto.randomUUID(),
-      teamId: id,
-      userId,
-      createdAt: new Date(),
-    });
-  }
-  return id;
 };
 
 /** A source of its own, as an upload names it. */
@@ -349,7 +327,7 @@ describe("personal recall and replay", () => {
 
   it("rechecks revocable pins while reusing local versions and memories", async () => {
     const personId = await member();
-    const teamId = await teamOf(personId);
+    const teamId = await newTeam(personId);
     const source = newSource();
     const readers = { kind: "team", teamId } as const;
     await add(source, markerWord(), readers);
@@ -465,7 +443,7 @@ describe("personal recall and replay", () => {
 
   it("reuses unchanged history pins and drops them on membership or source changes", async () => {
     const personId = await member();
-    const teamId = await teamOf(personId);
+    const teamId = await newTeam(personId);
     const source = newSource();
     const readers = { kind: "team", teamId } as const;
     await add(source, markerWord(), readers);
@@ -540,7 +518,7 @@ describe("personal recall and replay", () => {
 describe("what one person alone may read, in their own store", () => {
   it("is kept in their own store, and what a team or nobody may read in the shared one", async () => {
     const person = await member();
-    const team = await teamOf(person);
+    const team = await newTeam(person);
     const theirs = newSource();
     const teamsNote = newSource();
     await add(theirs, "Their own note", { kind: "owner", personId: person });
@@ -564,7 +542,7 @@ describe("what one person alone may read, in their own store", () => {
 
   it("is recalled with what is shared only in their own recall, and no one else's recall or an App's addresses their store", async () => {
     const [person, colleague] = await Promise.all([member(), member()]);
-    const team = await teamOf(person, colleague);
+    const team = await newTeam(person, colleague);
     const word = markerWord();
     await addPersonalAndTeamNotes(person, team, word, newSource());
     const theirStore = `person:${person}`;
@@ -698,7 +676,7 @@ describe("what one person alone may read, in their own store", () => {
 describe("listing a person's sources", () => {
   it("lists their own beside the team's, newest first, a page at a time across both stores, and none of theirs to anyone else", async () => {
     const [person, colleague] = await Promise.all([member(), member()]);
-    const team = await teamOf(person, colleague);
+    const team = await newTeam(person, colleague);
     // More than a page, the person's own and the team's taking turns.
     const added: { source: SourceRef; theirs: boolean }[] = [];
     for (let index = 0; index <= listPageMax; index += 1) {
@@ -766,7 +744,7 @@ describe("listing a person's sources", () => {
 describe("a source whose readers would change kind", () => {
   it("is refused when a shared source would become one person's own, and keeps nothing of it", async () => {
     const [person, colleague] = await Promise.all([member(), member()]);
-    const team = await teamOf(person, colleague);
+    const team = await newTeam(person, colleague);
     const word = markerWord();
     const source = newSource();
     await add(source, `The team's draft ${word}`, {
@@ -799,7 +777,7 @@ describe("a source whose readers would change kind", () => {
 
   it("fails, not refused, when the shared store can't be asked after it landed, leaving a copy only they can read", async () => {
     const [person, colleague] = await Promise.all([member(), member()]);
-    const team = await teamOf(person, colleague);
+    const team = await newTeam(person, colleague);
     const word = markerWord();
     const source = newSource();
     const theirs: SourceReaders = { kind: "owner", personId: person };
@@ -845,7 +823,7 @@ describe("a source whose readers would change kind", () => {
 
   it("is refused without erasing an earlier version of theirs, when the shared store holds the key", async () => {
     const [person, colleague] = await Promise.all([member(), member()]);
-    const team = await teamOf(person, colleague);
+    const team = await newTeam(person, colleague);
     const word = markerWord();
     const source = newSource();
     const theirs: SourceReaders = { kind: "owner", personId: person };
@@ -873,7 +851,7 @@ describe("a source whose readers would change kind", () => {
 
   it("is refused, and kept nowhere of theirs, when a team's add of the same new key lands while it is being added", async () => {
     const [person, colleague] = await Promise.all([member(), member()]);
-    const team = await teamOf(person, colleague);
+    const team = await newTeam(person, colleague);
     const word = markerWord();
     const source = newSource();
     // Theirs past the shared store's first answer and writing its file in
@@ -915,7 +893,7 @@ describe("a source whose readers would change kind", () => {
 
   it("is erased in the shared store whatever readers its erasure names, its key closed there", async () => {
     const [person, colleague] = await Promise.all([member(), member()]);
-    const team = await teamOf(person, colleague);
+    const team = await newTeam(person, colleague);
     const word = markerWord();
     const source = newSource();
     await add(source, `The team's draft ${word}`, {
@@ -944,7 +922,7 @@ describe("a source whose readers would change kind", () => {
 
   it("widened from one person's own to a team, keeps its private version readable to that person alone until their erasure", async () => {
     const [person, colleague] = await Promise.all([member(), member()]);
-    const team = await teamOf(person, colleague);
+    const team = await newTeam(person, colleague);
     const [draft, final] = [markerWord(), markerWord()];
     const source = newSource();
     // The producers' rule is never to widen a source: this is what holds
@@ -992,7 +970,7 @@ describe("a source whose readers would change kind", () => {
 describe("a person's own store failing", () => {
   it("leaves what is shared readable, listed and loaded for them and others' recall whole, and fails only their own recall that reads it", async () => {
     const [person, colleague] = await Promise.all([member(), member()]);
-    const team = await teamOf(person, colleague);
+    const team = await newTeam(person, colleague);
     const word = markerWord();
     const teamNote = newSource();
     await add(teamNote, `The team's note ${word}`, {
@@ -1047,7 +1025,7 @@ describe("a person's own store failing", () => {
 describe("erasing a person", () => {
   it("erases their own store whole, stays pending while it is still deleting, and then answers them as nothing does", async () => {
     const person = await member();
-    const team = await teamOf(person);
+    const team = await newTeam(person);
     const word = markerWord();
     const source = newSource();
     const readers: SourceReaders = { kind: "owner", personId: person };

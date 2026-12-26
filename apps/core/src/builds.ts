@@ -1217,7 +1217,7 @@ export const checkWorkflowExpressions = async (
   noteChecks("expressions", 1, runs, Date.now() - started);
   // A check that couldn't run (tsrs failed, its answer unread) is no
   // verdict on the expressions: thrown (and never kept), for the
-  // publication to be tried again (workflow-resources.ts).
+  // publication to be tried again (workflow-definition-checks.ts).
   const stop = stopOf(diagnostics);
   if (stop !== undefined) {
     throw new Error("The type checker couldn't check the expressions.", {

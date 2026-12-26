@@ -135,8 +135,16 @@ const preferBody = (type: "text" | "html") => ({
   prefer: `outlook.body-content-type="${type}"`,
 });
 
-/** A search term for Graph's `$search`: no quote to end it early. */
-const searchPattern = /^[^"\\]*$/u;
+/**
+ * A search as Graph's `$search` takes it: KQL, inside double quotes. Its own
+ * quotes, which hold a phrase together, and backslashes are escaped, so it
+ * can't end those around it.
+ */
+const searchOf = (search: string): string =>
+  `"${search.replaceAll(/["\\]/gu, String.raw`\$&`)}"`;
+
+/** What a message list says of its `search`. */
+const searchNamed = `search is KQL, such as 'from:billing received>=2026-09-01 ("14 January" OR "14/1")': quotes hold a phrase together, and OR and NOT are in capitals.`;
 
 /**
  * A conversation's ID, as Graph gives it in a message's `conversationId`:
@@ -187,13 +195,8 @@ interface ListFilters {
   next?: string | undefined;
 }
 
-/** Refuses, before anything is sent, a search or a conversation ID that would end its literal. */
-const checkFilters = ({ search, conversationId }: ListFilters): void => {
-  if (search !== undefined && !searchPattern.test(search)) {
-    throw new ToolError("Invalid input: search can't hold a quote", {
-      code: "invalid",
-    });
-  }
+/** Refuses, before anything is sent, a conversation ID that would end its literal. */
+const checkConversation = ({ conversationId }: ListFilters): void => {
   if (
     conversationId !== undefined &&
     !conversationPattern.test(conversationId)
@@ -244,7 +247,7 @@ const listMessages = async (
   path: Readonly<Record<string, string>>,
   filters: ListFilters
 ) => {
-  checkFilters(filters);
+  checkConversation(filters);
   const { search, conversationId } = filters;
   const filter = filterOf(filters);
   if (search !== undefined && filter !== undefined) {
@@ -264,7 +267,7 @@ const listMessages = async (
       // Search results come by relevance, and can't be sorted.
       $orderby: search === undefined ? "receivedDateTime desc" : undefined,
       $filter: filter,
-      $search: search === undefined ? undefined : `"${search}"`,
+      $search: search === undefined ? undefined : searchOf(search),
       ...positionOf(filters.next),
     },
     ...(conversation ? { headers: preferBody("text") } : {}),
@@ -438,7 +441,7 @@ export const findByEffect = async (
  */
 export const mailTools = {
   "users.messages.list": tool({
-    description: `Lists the messages of a mailbox in every folder, Sent Items included, newest first, a page at a time: filtered by isRead, flag, receivedDateTime (received at or after) or conversationId, or searched, but not both. With conversationId it reads one conversation, each message with its own text (uniqueBody, as text without the earlier messages quoted below it, cut at 8,000 characters). ${mailboxNamed}`,
+    description: `Lists the messages of a mailbox in every folder, Sent Items included, newest first, a page at a time: filtered by isRead, flag, receivedDateTime (received at or after) or conversationId, or searched, but not both. ${searchNamed} With conversationId it reads one conversation, each message with its own text (uniqueBody, as text without the earlier messages quoted below it, cut at 8,000 characters). ${mailboxNamed}`,
     readOnly: true,
     reach: "company",
     scopes: ["Mail.Read", "Mail.ReadWrite.Shared"],
@@ -454,7 +457,7 @@ export const mailTools = {
       await listMessages(api, messagesRoute, { mailbox: mailboxId }, filters),
   }),
   "users.mailFolders.messages.list": tool({
-    description: `Lists a mailbox folder's messages: those in one folder of a mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. ${mailboxNamed}`,
+    description: `Lists a mailbox folder's messages: those in one folder of a mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. ${searchNamed} ${mailboxNamed}`,
     readOnly: true,
     reach: "company",
     scopes: ["Mail.Read", "Mail.ReadWrite.Shared"],
@@ -482,8 +485,7 @@ export const mailTools = {
   // whose mailbox it is, as every route a sync sends of its own must name
   // the folder; the list itself never sends it.
   "me.mailFolders.messages.list": tool({
-    description:
-      "Lists messages in the connected mailbox, one folder at a time: those in one folder of the signed-in account's own mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. It reads no other mailbox.",
+    description: `Lists messages in the connected mailbox, one folder at a time: those in one folder of the signed-in account's own mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. ${searchNamed} It reads no other mailbox.`,
     readOnly: true,
     reach: "own",
     scopes: ["Mail.Read"],

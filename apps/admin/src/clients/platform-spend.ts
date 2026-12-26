@@ -8,10 +8,8 @@
  * cost here instead.
  */
 import "@tanstack/react-start/server-only";
-import {
-  defaultLiveReadLimits,
-  eachLimited,
-} from "@grasp-os/shared/deployer/live-reads";
+import { defaultLiveReadLimits } from "@grasp-os/shared/deployer/live-reads";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 
 import { monthSpendOf } from "../admin/platform-spend-sums.ts";
 import type { PlatformSpend } from "../admin/platform-spend-sums.ts";
@@ -39,7 +37,7 @@ export const platformSpend = async (
   const organizations = await directoryOf(env);
   const coreOf = await adminCaller(env, organizations);
   const active = organizations.filter(({ status }) => status === "active");
-  const reports = await eachLimited(
+  const reports = await mapConcurrently(
     active,
     defaultLiveReadLimits.concurrency,
     async (client) => ({

@@ -30,6 +30,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
+import { downloadText } from "../download.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
@@ -48,12 +49,7 @@ const definitionPath = "definition.json";
 
 /** Saves `text` as a file named after `path`, in the person's downloads. */
 const save = (path: string, text: string): void => {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = path.split("/").at(-1) ?? path;
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadText(path.split("/").at(-1) ?? path, text, "text/plain");
 };
 
 /** Source files, in a version's menu in History. */

@@ -12,6 +12,7 @@ import {
   connectorDraft,
   draftWatch,
 } from "./durable-objects.ts";
+import { erasureOverdue } from "./owed-erasures.ts";
 
 // Erasing the draft of a removed App, a deleted workflow or a deleted
 // client connector, kept in the subject's own object (draft-store.ts),
@@ -108,9 +109,6 @@ const erasable: Record<SubjectKind, Erasable> = {
 /** Most gone subjects of each kind one sweep erases the draft of. */
 const draftErasuresPerSweep = 50;
 
-/** How long an erasure may stay owed before it is logged as an error. */
-const draftErasureOverdueMs = 24 * 60 * 60 * 1000;
-
 /**
  * Erases gone subject `id`'s draft in its object, and records it erased.
  * Thrown when its object couldn't: it stays owed, for the clock.
@@ -134,9 +132,11 @@ export const eraseDraft = async (
  * never keep the rest waiting. Each failure is noted and logged, as an
  * error once the subject has been gone a day and the clock tried it
  * before: one gone long before this mechanism (an App removed before its
- * draft had an object) is never an error at its first try.
+ * draft had an object) is never an error at its first try. Answers how
+ * many failed.
  */
-export const eraseOwedDrafts = async (env: Env): Promise<void> => {
+export const eraseOwedDrafts = async (env: Env): Promise<number> => {
+  let failed = 0;
   for (const kind of subjectKinds) {
     // oxlint-disable-next-line no-await-in-loop -- one kind at a time
     const owed = await erasable[kind].owed(env, draftErasuresPerSweep);
@@ -149,12 +149,9 @@ export const eraseOwedDrafts = async (env: Env): Promise<void> => {
         // oxlint-disable-next-line no-await-in-loop -- one object at a time
         await eraseDraft(env, kind, id);
       } catch (error) {
+        failed += 1;
         const fields = { kind, id, ...errorFields(error) };
-        if (
-          triedAt !== null &&
-          goneAt !== null &&
-          Date.now() - goneAt.getTime() > draftErasureOverdueMs
-        ) {
+        if (triedAt !== null && goneAt !== null && erasureOverdue(goneAt)) {
           log.error("draft.erasure_overdue", fields);
         } else {
           log.warn("draft.unerased", fields);
@@ -162,4 +159,5 @@ export const eraseOwedDrafts = async (env: Env): Promise<void> => {
       }
     }
   }
+  return failed;
 };

@@ -349,6 +349,8 @@ describe("automatic passage recall", () => {
       version: 1,
     });
     const explicit = await shared().recall({ ...asked, mode: undefined });
-    expect(explicit.items.every((item) => item.whole)).toBeTruthy();
+    expect(explicit.items.map(({ whole }) => whole)).toStrictEqual(
+      Array.from({ length: recallLimit }, () => true)
+    );
   });
 });

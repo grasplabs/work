@@ -4,6 +4,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
+import { useOpensChat } from "../chat/chat-soul.ts";
 import { folded } from "../folded.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { GetSoul } from "./get-soul.tsx";
@@ -66,7 +67,7 @@ const teamsWith = (
     : [];
 };
 
-/** One of them: it leads to its page, and can be got where it is shared. */
+/** One of them: a press opens its chat, and it can be got where it is shared. */
 export const CompanySoul = ({
   teammate,
   meta,
@@ -79,6 +80,7 @@ export const CompanySoul = ({
   canGet: boolean;
 }) => {
   const { teammateId, name, shared } = teammate;
+  const opens = useOpensChat();
   return (
     <QuietRow
       action={
@@ -89,6 +91,7 @@ export const CompanySoul = ({
       meta={meta}
       mood={mood}
       name={name}
+      onOpen={opens(teammate)}
       roomy
       soul={teammate}
       to={{ to: "/teammates", search: { item: teammateId } }}
@@ -108,7 +111,6 @@ export const Company = ({
   teams,
   team,
   onTeam,
-  field,
 }: {
   teammates: readonly Teammate[];
   /** They are all of them: only then are they counted, and does finding none mean there is none. */
@@ -124,8 +126,6 @@ export const Company = ({
   /** Only the Souls of this team's people are listed. */
   team: string | undefined;
   onTeam: (team: string | undefined) => void;
-  /** Where one is looked for. */
-  field: ReactNode;
 }) => {
   const { t } = useLingui();
   const words = folded(sought.trim());
@@ -235,10 +235,7 @@ export const Company = ({
     </div>
   );
   return filters.length === 0 ? (
-    <>
-      {field}
-      {parts}
-    </>
+    parts
   ) : (
     <PillTabs
       label={t`Teams`}
@@ -252,7 +249,6 @@ export const Company = ({
         },
         ...filters.map(({ name }) => ({ value: `team ${name}`, label: name })),
       ]}
-      trailing={field}
       value={chosen === undefined ? EVERY : `team ${chosen}`}
     >
       {parts}

@@ -184,7 +184,7 @@ export const exportHref = (
   const params = new URLSearchParams();
   params.set("format", format);
   if (archive) {
-    // With what retention archived, in the chain's order (`AuditApi.export`).
+    // With what retention archived, in the chain's order (`auditExportPath`).
     params.set("archive", "1");
   }
   for (const [name, value] of Object.entries(filter)) {
@@ -845,7 +845,7 @@ const LogExport = ({
               </div>
             </RadioGroup>
             {format === "json" ? (
-              // What the filters don't narrow (core's `AuditApi.export`):
+              // What the filters don't narrow (`auditExportPath`):
               // the calls of unknown outcome as the export ends, and the
               // filter as core ran it, which names staff accounts by ID.
               <Text size="sm">

@@ -4,10 +4,10 @@ import {
   interviewLeaveSchema,
 } from "@grasp-os/shared/interview-leave";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
+import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 
 import { signInConfig } from "../auth/config.ts";
 import { errorResponse } from "../errors.ts";
-import { boundedText, jsonOf } from "../request-body.ts";
 import { fromOwnSite } from "./interview-caller.ts";
 import {
   interviewHeaders,

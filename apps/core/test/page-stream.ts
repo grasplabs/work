@@ -157,6 +157,17 @@ export const huge = action({
     return "sent";
   },
 });
+
+// A return as large as an action's may be: past a page's once it is wrapped.
+export const long = action({
+  args: {},
+  returns: v.string(),
+  stream: v.object({ step: v.number() }),
+  handler: async (ctx) => {
+    await ctx.emit({ step: 1 });
+    return "x".repeat(262_130);
+  },
+});
 `,
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 import { useStream } from "@grasp-os/sdk/app/react";
@@ -239,6 +250,10 @@ export const apiOf = (release: Release) => ({
   wrong: streamTo<Record<never, never>, null, { text: string }>(
     release,
     "writer.wrong"
+  ),
+  long: streamTo<Record<never, never>, string, { step: number }>(
+    release,
+    "writer.long"
   ),
   huge: streamTo<Record<never, never>, string, { text: string }>(
     release,

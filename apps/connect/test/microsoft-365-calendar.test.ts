@@ -1,3 +1,5 @@
+import { calendarInputHash } from "@grasp-os/shared/capability";
+import { authoritySchema } from "@grasp-os/shared/permissions";
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -213,6 +215,65 @@ describe("the Microsoft 365 connector's view of the person's own calendar", () =
       },
       { path: "/v1.0/me/calendarView", query: { $skiptoken: "2" } },
     ]);
+  });
+
+  it("tells a person's Desk when they are busy, and nothing else of their calendar", async () => {
+    const { id: connectionId, person } = await connected();
+    graph.holdEvents(person.email, [
+      { start: "2026-10-26T08:00:00", end: "2026-10-26T09:00:00" },
+      {
+        start: "2026-10-26T14:00:00",
+        end: "2026-10-26T15:00:00",
+        showAs: "free",
+      },
+    ]);
+    const teammateId = "tm_78aa2446-832b-43c7-8fa4-bfab4ca198be";
+    const read = {
+      connectionId,
+      action: "me.calendarView.list",
+      input: {
+        startDateTime: "2026-10-26T00:00:00Z",
+        endDateTime: "2026-10-27T00:00:00Z",
+      },
+    };
+    const context = {
+      type: "teammate",
+      actor: {
+        type: "teammate",
+        ownerId: person.userId,
+        teammateId,
+        generation: 1,
+      },
+      inputHash: await calendarInputHash(read),
+    } as const;
+    const capability = await signedAs(
+      authoritySchema.parse({
+        subject: { type: "teammate", teammateId },
+        mode: "teammate",
+        onBehalfOf: person.userId,
+      }),
+      {
+        ...read,
+        context,
+        origin: { context, permissionId: "consent-1" },
+        readOnly: true,
+        classesOn: ["read-own"],
+      }
+    );
+
+    const result = await exports.default.call({ ...read, capability });
+
+    expect(result.provenance).toStrictEqual([]);
+    expect(JSON.parse(result.output)).toStrictEqual({
+      busy: [
+        {
+          start: "2026-10-26T08:00:00.000Z",
+          end: "2026-10-26T09:00:00.000Z",
+        },
+      ],
+      next: null,
+      complete: true,
+    });
   });
 
   it("names no mailbox, and refuses a range that doesn't end after it starts or spans more than a month, before anything goes out", async () => {

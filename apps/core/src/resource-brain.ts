@@ -1,6 +1,5 @@
 import { isBrainRead, isBrainWrite } from "@grasp-os/runtime/brain";
 import type { BrainOutput, BrainRead } from "@grasp-os/runtime/brain";
-import type { AuditActor } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { permissionIdSchema } from "@grasp-os/shared/ids";
@@ -12,7 +11,6 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { tellKept } from "./access-revocations.ts";
 import { markBrainOutsideRead } from "./app-provenance.ts";
-import { auditedBatch } from "./audit-outbox.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
 import { appUsersReadBy, appWriteFor } from "./brain/app-write-gate.ts";
 import {
@@ -26,9 +24,9 @@ import type {
   SkillsCaller,
   SourceVersionRef,
 } from "./brain/code-recall.ts";
-import { reachWidened } from "./data-policy.ts";
 import { brainDefaultReads } from "./db/core/schema.ts";
 import type { BoundResource } from "./function-host.ts";
+import { reachWidened } from "./reach-widened.ts";
 import type {
   BindingCaller,
   InvocationSources,
@@ -233,16 +231,13 @@ export const brainAdapter: ResourceAdapter<"brain"> = {
  * reading the Brain by default, before anything is read: from then on it
  * counts as a grant to read the Brain (app-provenance.ts `heldBy`), so an
  * App that may hold its data takes no guests. The first mark widens what
- * those Apps may hold in its own batch (data-policy.ts `reachWidened`),
- * by `actor`, whose call reads: their open pages look again, and data an
- * admin had classified `ordinary` is `sensitive` again before the read's
- * answer is handed over. Already marked, it writes nothing. Throws when
- * the mark can't be written, which refuses the read.
+ * those Apps may hold in its own batch (`reachWidened`): their open pages
+ * look again before the read's answer is handed over. Already marked, it writes
+ * nothing. Throws when the mark can't be written, which refuses the read.
  */
 export const markBrainReadByDefault = async (
   env: Env,
-  subject: { type: "app" | "workflow"; id: string },
-  actor: AuditActor
+  subject: { type: "app" | "workflow"; id: string }
 ): Promise<void> => {
   const db = drizzle(env.DB);
   const mark = and(
@@ -256,7 +251,7 @@ export const markBrainReadByDefault = async (
     return;
   }
   const firstReadAt = new Date();
-  const [, kept] = await auditedBatch(env, db, [
+  const [, kept] = await db.batch([
     db
       .insert(brainDefaultReads)
       .values({ subjectType: subject.type, subjectId: subject.id, firstReadAt })
@@ -265,10 +260,8 @@ export const markBrainReadByDefault = async (
     // has a mark of another moment.
     ...reachWidened(
       db,
-      actor,
       { kind: subject.type, id: subject.id },
-      sql`EXISTS (SELECT 1 FROM ${brainDefaultReads} WHERE ${and(mark, eq(brainDefaultReads.firstReadAt, firstReadAt))})`,
-      { brainReadByDefault: subject.id }
+      sql`EXISTS (SELECT 1 FROM ${brainDefaultReads} WHERE ${and(mark, eq(brainDefaultReads.firstReadAt, firstReadAt))})`
     ),
   ]);
   await tellKept(env, kept);
@@ -298,11 +291,7 @@ export const brainByDefault = (
       // In the function host's words, as a refused read of the Brain.
       throw functionErrors.create("permission.unavailable");
     }
-    await markBrainReadByDefault(
-      env,
-      { type: "app", id: caller.app },
-      caller.actor
-    );
+    await markBrainReadByDefault(env, { type: "app", id: caller.app });
     return await readForApp(env, caller, null, method, args[0]);
   },
 });

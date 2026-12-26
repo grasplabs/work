@@ -127,7 +127,8 @@ describe("today's runs", () => {
     const askedOwner = await seedRun(workflow.id, {
       status: "running",
       at: minutesIn(20),
-      principal,
+      // Someone else's: nobody answers their own run's.
+      principal: other.userId,
       asks: { deciders: `person:${owner.userId}`, open: true },
     });
     const askedAdmins = await seedRun(workflow.id, {
@@ -237,7 +238,10 @@ describe("today's runs", () => {
   });
 
   it("keeps the newest runs of a busy day, and every run waiting on the reader however early, and counts the rest apart", async () => {
-    const owner = await signedInApi(idp, "builder");
+    const [owner, other] = await Promise.all([
+      signedInApi(idp, "builder"),
+      signedInApi(idp, "builder"),
+    ]);
     await env.DB.prepare(
       "UPDATE organizations SET time_zone = 'UTC' WHERE id = 'organization'"
     ).run();
@@ -252,7 +256,8 @@ describe("today's runs", () => {
     const asksFirst = await seedRun(workflow.id, {
       status: "running",
       at: first,
-      principal,
+      // Someone else's: nobody answers their own run's.
+      principal: other.userId,
       asks: { deciders: `person:${owner.userId}`, open: true },
     });
     const earlier = 1001;
@@ -268,7 +273,7 @@ describe("today's runs", () => {
     const asksLast = await seedRun(workflow.id, {
       status: "running",
       at: first + 1 + earlier,
-      principal,
+      principal: other.userId,
       asks: { deciders: `person:${owner.userId}`, open: true },
     });
 

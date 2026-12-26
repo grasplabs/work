@@ -67,24 +67,6 @@ export const embedderModel = async (): Promise<ModelIdentity> =>
   await modelIdentity(shippedModel);
 
 /**
- * `texts` embedded by the bulk embedders (@grasp-os/embed/pool), in core's
- * jurisdiction, within `timeoutMs`: for the Brain's background work, never
- * a question.
- */
-export const embedInBulk = async (
-  env: Pick<
-    Env,
-    "EMBEDDER" | "DURABLE_OBJECT_JURISDICTION" | "RUNTIME_PROFILE"
-  >,
-  texts: readonly string[],
-  timeoutMs: number
-): Promise<PoolReply> =>
-  await embedWithPool(inJurisdiction(env, env.EMBEDDER), texts, {
-    timeoutMs,
-    sharedThread: env.RUNTIME_PROFILE !== "cloudflare",
-  });
-
-/**
  * Whether `head` is `file`: there at its size, and with its SHA-256 where
  * the bucket kept one (R2 keeps the one a put was made with). One kept
  * without a SHA-256 passes on its size: the embedder's own hash check, as
@@ -116,26 +98,71 @@ export const holdsModelFiles = async (
 
 /**
  * Whether this isolate last found the model's files missing from
- * `MODEL_FILES` when a question couldn't be embedded: a local stack
- * started without them (scripts/local-model-files.ts), or a deployment
- * whose deploy didn't put them there, which fails its probe.
+ * `MODEL_FILES`: a local stack started without them
+ * (scripts/local-model-files.ts), or a deployment whose deploy didn't put
+ * them there, which fails its probe. Undefined until it has looked.
  */
-let filesMissing = false;
+let filesMissing: boolean | undefined;
 
 /**
  * Whether the model's files are known to be missing from `bucket`, asked
- * within `ms`: a read that fails or answers late knows nothing, so a
- * bucket that is down or slow never holds a recall up past its limit.
+ * within `ms`, and said once in the log: a read that fails or answers late
+ * knows nothing, so a bucket that is down or slow never holds a recall up
+ * past its limit.
  */
 const knownMissing = async (bucket: R2Bucket, ms: number): Promise<boolean> => {
+  let missing = false;
   try {
-    return !(await withinTime(
+    missing = !(await withinTime(
       async () => await holdsModelFiles(bucket),
       Math.max(0, ms)
     ));
   } catch {
-    return false;
+    // Not known.
   }
+  if (missing && filesMissing !== true) {
+    log.warn("embed.model_files_missing", {
+      model: shippedModel.name,
+      from: "bucket",
+    });
+  }
+  filesMissing = missing;
+  return missing;
+};
+
+/**
+ * `texts` embedded by the bulk embedders (@grasp-os/embed/pool), in core's
+ * jurisdiction, within `timeoutMs`: for the Brain's background work, never
+ * a question. It looks for the model's files before the first batch, after
+ * one that gave nothing, and while they are missing: without them every
+ * batch would start loads that can only fail, each an error of its own.
+ */
+export const embedInBulk = async (
+  env: Pick<
+    Env,
+    | "EMBEDDER"
+    | "MODEL_FILES"
+    | "DURABLE_OBJECT_JURISDICTION"
+    | "RUNTIME_PROFILE"
+  >,
+  texts: readonly string[],
+  timeoutMs: number
+): Promise<PoolReply> => {
+  const endsAt = Date.now() + timeoutMs;
+  if (
+    filesMissing !== false &&
+    (await knownMissing(env.MODEL_FILES, timeoutMs))
+  ) {
+    return { kind: "unavailable" };
+  }
+  const reply = await embedWithPool(inJurisdiction(env, env.EMBEDDER), texts, {
+    timeoutMs: endsAt - Date.now(),
+    sharedThread: env.RUNTIME_PROFILE !== "cloudflare",
+  });
+  if (reply.kind === "unavailable") {
+    filesMissing = undefined;
+  }
+  return reply;
 };
 
 /**
@@ -160,11 +187,8 @@ export const questionVectorOf = async (
 ): Promise<QuestionVector | { kind: "files_missing" }> => {
   const endsAt = Date.now() + questionVectorMs;
   const left = (): number => endsAt - Date.now();
-  if (filesMissing) {
-    if (await knownMissing(env.MODEL_FILES, left())) {
-      return { kind: "files_missing" };
-    }
-    filesMissing = false;
+  if (filesMissing === true && (await knownMissing(env.MODEL_FILES, left()))) {
+    return { kind: "files_missing" };
   }
   if (left() <= 0) {
     // The look at the bucket took the whole limit: a call now would reach
@@ -184,7 +208,6 @@ export const questionVectorOf = async (
     embedded.reason === "failed" &&
     (await knownMissing(env.MODEL_FILES, left()))
   ) {
-    filesMissing = true;
     return { kind: "files_missing" };
   }
   return embedded;
@@ -263,6 +286,7 @@ export const warmQuestionEmbedder = async (env: Env): Promise<void> => {
       model: shippedModel.name,
       from: copied === "missing" ? "release_directory" : "bucket",
     });
+    filesMissing = true;
     return;
   }
   await questionEmbedderOf(env).warm();

@@ -288,7 +288,7 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
       }).toStrictEqual({
         draftNone: 4409,
         draftReleased: 4409,
-        crossed: "function.not_found",
+        crossed: "page.unreviewed",
         created: "string",
         draft: ["Drafted"],
         real: [],

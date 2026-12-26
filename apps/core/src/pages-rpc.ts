@@ -1,4 +1,3 @@
-import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
 import type { LinkDecision } from "@grasp-os/shared/app-links";
 import { appErrors } from "@grasp-os/shared/apps";
 import type { App } from "@grasp-os/shared/apps";
@@ -559,24 +558,36 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
       app,
       build,
       "link",
-      async (by, id) => await pageLink(this.#env, by, id, { resource, url })
+      async (by, id) =>
+        await pageLink(
+          this.#env,
+          by,
+          id,
+          { resource, url },
+          { confirmed: false }
+        )
     );
   }
 
-  async openLink(
+  async openConfirmedLink(
     app: string,
     build: PageBuild,
     resource: string,
-    url: string,
-    intent: LinkIntent
+    url: string
   ): Promise<LinkDecision> {
     return await this.#forBuild(
-      "pages.openLink",
+      "pages.openConfirmedLink",
       app,
       build,
       "link",
       async (by, id) =>
-        await pageLink(this.#env, by, id, { resource, url, intent })
+        await pageLink(
+          this.#env,
+          by,
+          id,
+          { resource, url },
+          { confirmed: true }
+        )
     );
   }
 

@@ -81,8 +81,6 @@ const neverCaught: ReadonlySet<string> = new Set([
   "execution.stale_attempt",
   // Its call took effect: a catch would take it as one that didn't.
   "workflow.failed_after_effect",
-  // A branch a race or an `end` settled over (GRA-956): as a cancellation.
-  "workflow.branch_cancelled",
   "connect.outcome_unknown",
   // A step result of a format this release doesn't run (host.ts,
   // `markerOf`): a catch or a retry would run the step again under

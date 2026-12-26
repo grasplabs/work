@@ -22,7 +22,7 @@
  *   `env.staging` for staging;
  * - across the platform's configs, binds the deployer from the admin's
  *   alone, and gives the deployer the admin's Access application, set, and
- *   its MCP's, another one, in each stage (`deployerErrors`);
+ *   its MCP's, another one, in each stage (`adminServiceErrors`);
  * - for the admin, binds only what its pages need, never the deploy
  *   pipeline's (`adminBindingErrors`);
  * - keeps, in every stage, main's Durable Object migrations first and
@@ -49,16 +49,7 @@ import {
 import type { PlatformWorker, Stage } from "@grasp-os/shared/names";
 import { traceSampleRate } from "@grasp-os/shared/trace-sampling";
 
-import { parseJsonc } from "./jsonc.ts";
-
-// Read by the scripts that take a config as JSONC, as they always have.
-export { parseJsonc } from "./jsonc.ts";
-
-/** `value[key]` when value is an object, else undefined. */
-const field = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null
-    ? Reflect.get(value, key)
-    : undefined;
+import { field, parseJsonc } from "./jsonc.ts";
 
 const observabilityErrors = (
   where: string,
@@ -550,11 +541,6 @@ const migrationsByStage = (config: unknown): Map<string, unknown[]> => {
  * main's (`mainText`), unchanged and in order: Cloudflare applies each tag
  * once, so a branch merged after another that added one must list that one
  * first, or the merge silently drops it.
- *
- * One exception: the admin's config declaring no migration at all. Its
- * Durable Objects moved to the deployer, and its script is deleted and
- * created fresh, so it applies no tag of main's. Every other config, and
- * the admin's once it declares any, is held to main's list.
  */
 export const migrationOrderErrors = (
   file: string,
@@ -562,12 +548,6 @@ export const migrationOrderErrors = (
   branchText: string
 ): string[] => {
   const branch = migrationsByStage(parseJsonc(branchText));
-  if (
-    file === adminConfig &&
-    [...branch.values()].every((migrations) => migrations.length === 0)
-  ) {
-    return [];
-  }
   return [...migrationsByStage(parseJsonc(mainText))].flatMap(
     ([where, onMain]) => {
       const own = branch.get(where) ?? [];

@@ -5,6 +5,7 @@ import type {
   ChatPartialUpdate,
   ChatProvenance,
   ChatQueued,
+  ChatReading,
   ChatStop,
   ChatToolEvent,
   ChatWaits,
@@ -42,6 +43,8 @@ export interface ChatState {
   checking: boolean;
   /** What its turn's model request waits on now, if anything. */
   waiting: ModelWait | null;
+  /** How far its call that reads many files is, if one does. */
+  reading: ChatReading | null;
 }
 
 /**
@@ -172,6 +175,7 @@ export class ChatUpdates {
       waits,
       checking,
       waiting,
+      reading,
     } = state;
     // Each whole, and only when it isn't what the follower has.
     const workedNow = json(worked);
@@ -188,6 +192,7 @@ export class ChatUpdates {
       ...first,
       partial: partialUpdate(this.#shown, partial),
       ...(tools.length === 0 ? {} : { tools }),
+      ...(reading === null ? {} : { reading }),
       running,
       ...(queued.length === 0 ? {} : { queued }),
       stopped,

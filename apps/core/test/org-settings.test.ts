@@ -93,6 +93,41 @@ describe("the organization's settings", () => {
     });
   });
 
+  it("change the details a change names alone, so two admins' changes at once are both kept", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const other = await signedInApi(idp, "admin");
+    await admin.api.orgSettings.updateBilling(billing);
+
+    const events = await auditedDuring(async () => {
+      await Promise.all([
+        admin.api.orgSettings.updateBilling({ company: "Acme Labs" }),
+        other.api.orgSettings.updateBilling({ emailReceipts: true }),
+        other.api.orgSettings.updateBilling({ email: null }),
+      ]);
+      await admin.api.orgSettings.updateBilling({});
+    });
+
+    expect({
+      kept: await admin.api.orgSettings.billing(),
+      recorded: events
+        .map(({ detail }) => JSON.stringify(detail))
+        .toSorted((a, b) => a.localeCompare(b)),
+    }).toStrictEqual({
+      kept: {
+        ...billing,
+        company: "Acme Labs",
+        email: null,
+        emailReceipts: true,
+        vatNumber: "NL123456789B01",
+      },
+      recorded: [
+        '{"fields":"company"}',
+        '{"fields":"email"}',
+        '{"fields":"emailReceipts"}',
+      ],
+    });
+  });
+
   it("refuse what isn't a billing detail, and keep what was saved", async () => {
     const admin = await signedInApi(idp, "admin");
     const api = admin.api.orgSettings;
@@ -101,9 +136,11 @@ describe("the organization's settings", () => {
       outcome(api.updateBilling({ ...billing, email: "not an email" })),
       outcome(api.updateBilling({ ...billing, company: "Two\nlines" })),
       outcome(api.updateBilling({ ...billing, vatNumber: "123" })),
+      outcome(api.updateBilling({ company: undefined })),
     ]);
     expect({ sent, kept: await api.billing() }).toStrictEqual({
       sent: [
+        "org_settings.billing_invalid",
         "org_settings.billing_invalid",
         "org_settings.billing_invalid",
         "org_settings.billing_invalid",

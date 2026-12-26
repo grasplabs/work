@@ -1,7 +1,6 @@
 import { v } from "@grasp-os/runtime/app";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { sampleRunFileId } from "@grasp-os/shared/run-files";
 import {
@@ -21,13 +20,11 @@ import { z } from "zod";
 
 import { sweepReleases } from "../src/release-retention.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { writeWorkflowState } from "../src/workflow-state.ts";
 import {
   candidateRunFor,
@@ -37,11 +34,13 @@ import {
   terminateCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
 import { runEngine, runObjectOf } from "../src/workflows/engine.ts";
+import { aroundTrigger } from "./around-trigger.ts";
 import { allEvents } from "./audit-events.ts";
 import { withCpuKills } from "./cpu-kills.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { whileEngineRefuses } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
@@ -51,30 +50,6 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // the workflow (a sensitive one above all), it runs only the draft at the
 // revision it names, once it passes, verified, starts nothing else, and only builders start or read
 // one.
-
-const identityOf = (userId: string, role: Role): Identity => ({
-  userId,
-  email: `${userId}@acme.test`,
-  name: "Person",
-  role,
-  teams: [],
-  staff: false,
-  expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-});
-
-/** A member of the organization with `role`, as their session has them. */
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return identityOf(userId, role);
-};
 
 /**
  * A definition: what it starts with, its permissions, parameters and steps, and what its `status`
@@ -214,30 +189,6 @@ const countOf = async (sql: string, ...values: string[]): Promise<number> => {
     .bind(...values)
     .first<{ n: number }>();
   return row?.n ?? 0;
-};
-
-/**
- * Runs `update` on a row the database's `trigger` keeps from changing, as
- * only a write around the platform could: the trigger dropped and put back
- * in the same transaction.
- */
-const aroundTrigger = async (
-  trigger: string,
-  update: D1PreparedStatement
-): Promise<void> => {
-  const kept = await env.DB.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?"
-  )
-    .bind(trigger)
-    .first<{ sql: string }>();
-  if (kept === null) {
-    throw new Error(`No trigger ${trigger}`);
-  }
-  await env.DB.batch([
-    env.DB.prepare(`DROP TRIGGER ${trigger}`),
-    update,
-    env.DB.prepare(kept.sql),
-  ]);
 };
 
 /** A catalog contract of `kind` published by `admin`: its key. */

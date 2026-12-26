@@ -38,7 +38,7 @@ const fontFaces = (): string => {
 };
 
 /** A picture as the frame hands it on: its type and its bytes. */
-export interface PagePicture {
+interface PagePicture {
   readonly type: string;
   readonly bytes: ArrayBuffer;
 }

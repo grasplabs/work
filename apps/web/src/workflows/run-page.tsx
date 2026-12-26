@@ -1,4 +1,3 @@
-import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import {
@@ -68,29 +67,28 @@ const RunPath = ({ trace }: { trace: WorkflowRunTrace }) => {
 
 /**
  * The page of run `opened` of workflow `workflow` (named `name`), read again
- * until it ends; `decision`, the answer it waits for, where the reader may
- * give it.
+ * until it ends, for a reader who builds that workflow or not (`builder`).
  */
 export const RunPage = ({
   workflow,
   name,
   opened,
-  decision,
+  builder,
   names,
   admin,
 }: {
   workflow: string;
   name: string;
   opened: WorkflowResourceRun;
-  decision: DecisionView | undefined;
+  builder: boolean;
   names: Names;
   /** Whether the reader is one of the organization's admins. */
   admin: boolean;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
-  const followed = useFollowedRun(workflow, opened);
-  const { run, trace, builder, stop } = followed;
+  const followed = useFollowedRun(workflow, opened, builder);
+  const { run, trace, waits, stop } = followed;
   const going = run.endedAt === null;
   return (
     <div {...stylex.props(styles.room, calmPageStyles.clearance)}>
@@ -110,18 +108,11 @@ export const RunPage = ({
                 ]}
               />
             }
-            description={
-              <RunFacts
-                names={names}
-                run={run}
-                waits={going && decision?.status === "open"}
-              />
-            }
+            description={<RunFacts names={names} run={run} waits={waits} />}
             title={useRunTitle()(run)}
           />
           <RunBody
             admin={admin}
-            decision={decision}
             followed={followed}
             level={2}
             names={names}

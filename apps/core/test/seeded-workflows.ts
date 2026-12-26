@@ -6,6 +6,7 @@ import type { CatalogBindingKind } from "@grasp-os/shared/workflow-resources";
 import { env } from "cloudflare:workers";
 import { onTestFinished } from "vite-plus/test";
 
+import { aroundTrigger } from "./around-trigger.ts";
 import { unique } from "./sign-in.ts";
 
 /** A binding a version declares, as core keeps it. */
@@ -75,36 +76,6 @@ const kinds = {
     id: () => crypto.randomUUID(),
   },
 } as const;
-
-/**
- * Makes each seeded App live at its `live` version, past the trigger that
- * wants a release its publish tested, made again as it was; a workflow is
- * inserted live already.
- */
-const madeLive = async (
-  type: BindingSubject["type"],
-  made: readonly { subject: SeededWorkflow; id: string }[]
-) => {
-  if (type === "workflow") {
-    return [];
-  }
-  const trigger = await env.DB.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'apps_current_published'"
-  ).first<string>("sql");
-  if (trigger === null) {
-    throw new Error("No trigger apps_current_published");
-  }
-  return [
-    env.DB.prepare("DROP TRIGGER apps_current_published"),
-    ...made.map(({ subject, id }) =>
-      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
-        subject.live === undefined ? 1 : subject.live,
-        id
-      )
-    ),
-    env.DB.prepare(trigger),
-  ];
-};
 
 /**
  * Writes `subjects` of `type`, of `owner`, straight to the database, as
@@ -178,12 +149,23 @@ const seeded = async (
       }),
     ];
   });
-  await env.DB.batch([...statements, ...(await madeLive(type, made))]);
+  await env.DB.batch(statements);
   onTestFinished(async () => {
     await env.DB.prepare(kind.cleared)
       .bind(seededAt, seededAt - made.length)
       .run();
   });
+  if (type === "app") {
+    await aroundTrigger(
+      "apps_current_published",
+      ...made.map(({ subject, id }) =>
+        env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
+          subject.live === undefined ? 1 : subject.live,
+          id
+        )
+      )
+    );
+  }
   return {
     subjects: made.map(({ id, name }) => ({ id, name })),
     grants,

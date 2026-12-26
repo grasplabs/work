@@ -88,7 +88,7 @@ describe("ranking a pull request's complexity", () => {
 });
 
 describe("the Security floor", () => {
-  it("marks sign-in, everything under .github, patched dependencies, the scripts that release, deploy or hold secrets, what's installed and this classifier as Security", () => {
+  it("marks sign-in, everything under .github, patched dependencies, the scripts that release, deploy, hold secrets or guard on-prem, each Worker's config, what's installed and this classifier as Security", () => {
     for (const filename of [
       "apps/core/src/auth/claims.ts",
       ".github/workflows/ci.yml",
@@ -112,6 +112,16 @@ describe("the Security floor", () => {
       "scripts/builder-smoke.ts",
       "scripts/model-files.ts",
       "scripts/github-setup.ts",
+      "scripts/stored-secrets.sh",
+      "scripts/research-storage.sh",
+      "scripts/relay-signing-key.ts",
+      "scripts/wrangler-config-rules.ts",
+      "scripts/workerd-connect-networks.ts",
+      "scripts/workerd-sandbox.ts",
+      "scripts/workerd-sandbox-usage.ts",
+      "scripts/sandbox-store.ts",
+      "apps/admin/wrangler.jsonc",
+      "apps/admin/cloudflare.config.ts",
       ".github/CODEOWNERS",
       "pnpm-workspace.yaml",
       "pnpm-lock.yaml",
@@ -122,7 +132,7 @@ describe("the Security floor", () => {
     }
   });
 
-  it("marks server code named for what it guards as Security", () => {
+  it("marks server code that guards something as Security, by its name", () => {
     for (const filename of [
       "apps/core/src/permissions.ts",
       "apps/core/src/sandbox-session.ts",
@@ -140,6 +150,26 @@ describe("the Security floor", () => {
       "apps/core/src/knowledge/access.ts",
       "apps/connect/src/policy.ts",
       "apps/core/src/oauth_tokens.ts",
+      "apps/connect/src/vault.ts",
+      "apps/connect/src/credential.ts",
+      "apps/connect/src/revocations.ts",
+      "apps/connect/src/mcp-discovery.ts",
+      "apps/connect/src/company-network.ts",
+      "apps/connect/src/session-login.ts",
+      "apps/router/src/sign-in-broker.ts",
+      "apps/core/src/draft-seals.ts",
+      "apps/connect/src/ai-endpoint-guard.ts",
+      "apps/core/src/function-host.ts",
+      "apps/core/src/page-frame.ts",
+      "apps/core/src/app-hosts.ts",
+      "apps/core/src/frame-codes.ts",
+      "apps/core/src/private-reads.ts",
+      "apps/core/src/call-admission.ts",
+      "apps/core/src/sharing.ts",
+      "apps/core/src/app-roles-sql.ts",
+      "apps/core/src/binding-approvals.ts",
+      "apps/core/src/console-signed.ts",
+      "apps/core/src/brain/readers.ts",
     ]) {
       expect(assess([changed(filename, 1)]).security).toBeTruthy();
     }
@@ -157,6 +187,8 @@ describe("the Security floor", () => {
       "scripts/dev.ts",
       "scripts/release/upload-release.test.ts",
       "scripts/platform-artifact.test.ts",
+      "scripts/workerd-sandbox.test.ts",
+      "apps/web/vite.config.ts",
     ]) {
       expect(assess([changed(filename, 1)]).security).toBeFalsy();
     }
@@ -164,7 +196,7 @@ describe("the Security floor", () => {
 
   it("judges a renamed file by where it was too", () => {
     const moved = {
-      filename: "apps/core/src/lib/guard.ts",
+      filename: "apps/core/src/lib/moved.ts",
       previous_filename: "apps/core/src/auth/guard.ts",
       additions: 0,
       deletions: 0,
@@ -212,7 +244,6 @@ describe("reading the changed files", () => {
       },
       {
         filename: "c.ts",
-        previous_filename: undefined,
         additions: 1,
         deletions: 0,
       },
@@ -225,7 +256,7 @@ describe("reading the changed files", () => {
 
   it("refuses a line that isn't a changed file", () => {
     expect(() => parseFiles('{"filename":"a.ts"}')).toThrow(
-      "expected number, received undefined"
+      "Not a changed file"
     );
   });
 });

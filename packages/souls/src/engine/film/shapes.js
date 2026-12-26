@@ -238,6 +238,22 @@ export function formOf(name) {
   }
   return made.get(name);
 }
+/** What there is to see of a head from the front, with all that bulges from it: [half its width, how far its middle is over the middle of the head]. */
+export function headSeen(name) {
+  const form = formOf(name);
+  if (!form.seen) {
+    let x = 0, low = 0, top = 0;
+    for (let i = 0; i < 24; i++) for (let j = 0; j <= 16; j++) {
+      const [a, b] = form.skull.at(i / 24, j / 16);
+      x = Math.max(x, Math.abs(a));
+      low = Math.min(low, b);
+      top = Math.max(top, b);
+    }
+    const size = form.build.size ?? 1;
+    form.seen = [x * size, ((low + top) / 2) * size];
+  }
+  return form.seen;
+}
 /** Adds a build of your own under a name, for a Soul with the head of one and the body of another. */
 export function addBuild(name, build) {
   builds[name] = build;

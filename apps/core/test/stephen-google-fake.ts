@@ -16,9 +16,10 @@
  * Every read of a world is kept, its path and query as written, and every
  * write is kept and never carried out, for the eval's first hard rule:
  * nothing runs in the turn. `{ failNext: "events" }` has the next calendar
- * read fail, as Google sometimes does, and `{ failNext: "send" }` the next
- * mail sent, after it was kept, as a lost answer would; with a
- * `failStatus`, by that HTTP status rather than a 503.
+ * read fail, as Google sometimes does, and `{ failNext:
+ * "{mailbox}/messages/send" }` the next mail sent from that mailbox, after
+ * it was kept, as a lost answer would; with a `failStatus`, by that HTTP
+ * status rather than a 503.
  *
  * Self-contained, with nothing from outside the function: core's tests
  * run it inside the Worker that stands in for the internet behind connect

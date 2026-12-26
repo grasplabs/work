@@ -24,7 +24,7 @@
  * Google document can't be pinned, so a new revision of one fails the
  * check even where no name changed: derive the file again, and review
  * that no name did. CI doesn't run it, as the documents are large and the
- * vendor's to serve; a person does before a release, or a nightly job.
+ * vendor's to serve; a person does before a release.
  * Behind a proxy that HTTPS_PROXY names, run it with NODE_USE_ENV_PROXY=1,
  * as Node's fetch ignores the variable otherwise:
  *

@@ -199,8 +199,6 @@ describe("sealing a release", { timeout: 120_000 }, () => {
           appId: fixture.app,
           version: 1,
           storeId: fixture.store,
-          // The store's first definition (business_store_versions).
-          storeVersion: 1,
           schemaHash: release.manifest.schemaHash,
           manifestHash: release.manifestHash,
         },

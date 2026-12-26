@@ -1,4 +1,5 @@
 import { speechRequestSchema } from "@grasp-os/shared/voice";
+import { expect } from "@playwright/test";
 import type { Locator, Page, Request, WebSocket } from "@playwright/test";
 import { z } from "zod";
 
@@ -241,9 +242,7 @@ const waitingOnCore = (traffic: Traffic | undefined): boolean => {
 
 /**
  * How long a step's way on may take to come on the page's clock: its
- * line's reading time, or with the voice on and never heard that and
- * 3.5 s more (apps/web/src/onboarding/setup-parts.tsx's `explainedWait`),
- * for the longest line with room to spare.
+ * line's reading time, for the longest line with room to spare.
  */
 const wayOnMs = 30_000;
 
@@ -251,8 +250,7 @@ const wayOnMs = 30_000;
  * Goes on the page's clock a second at a time until `ready` passes, for at
  * most `withinMs` of it, then fails as `ready` last did. A line read
  * silently, and the way on after it, wait the time it takes to read the
- * line on the page's clock (apps/web/src/voice/voice.ts's `hold`,
- * apps/web/src/onboarding/setup-parts.tsx's `explainedWait`): over a
+ * line on the page's clock (apps/web/src/voice/voice.ts's `hold`): over a
  * minute of a walkthrough's steps in real time. With Playwright's clock
  * (`installReadingClock` before the page loads) a test reads them at
  * once. Only that wait goes faster, still bounded as a real wait was:
@@ -356,13 +354,16 @@ export const readOnto = async (
 
 /**
  * `readUntil` the step's way on (`wayOn`) can be clicked: it fades in,
- * inert until then, once the step's line has been read.
+ * inert until then, once the step's line has been read. Looked for with a
+ * hover, never a trial click: that one sends a real press and holds it back
+ * in the page, so a look would lean on it never getting through.
  */
 export const readOn = async (page: Page, wayOn: Locator): Promise<void> => {
   await readUntil(
     page,
     async () => {
-      await wayOn.click({ trial: true, timeout: lookMs });
+      await expect(wayOn).toBeEnabled({ timeout: lookMs });
+      await wayOn.hover({ trial: true, timeout: lookMs });
     },
     wayOnMs
   );

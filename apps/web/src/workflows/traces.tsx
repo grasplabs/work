@@ -1,3 +1,4 @@
+import type { DecisionView } from "@grasp-os/shared/decisions";
 import type {
   WorkflowActivity,
   WorkflowResourceRun,
@@ -89,6 +90,7 @@ const ActivityList = ({
 export const Traces = ({
   workflow,
   runs,
+  decisions,
   activity,
   names,
   part,
@@ -97,6 +99,8 @@ export const Traces = ({
 }: {
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
+  /** The answers its runs wait for that the reader may give. */
+  decisions: Loaded<DecisionView[]>;
   /** Each version's label, as History names it, by its number. */
   labels: ReadonlyMap<number, string> | undefined;
   activity: Loaded<WorkflowActivity[]>;
@@ -139,6 +143,8 @@ export const Traces = ({
         <div {...stylex.props(styles.traces, part !== "runs" && styles.away)}>
           {runs.state === "ready" ? (
             <WorkflowRunsTable
+              // Not read, its runs say they wait, without the way to answer.
+              decisions={decisions.state === "ready" ? decisions.data : []}
               labels={labels}
               names={names}
               runs={runs.data}

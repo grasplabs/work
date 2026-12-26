@@ -50,7 +50,7 @@ import type { ResolvedDependencyRequest } from "@grasp-os/shared/dependencies";
 import { diagnosticCategories } from "@grasp-os/shared/diagnostics";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { sha256Hex, utf8Bytes } from "@grasp-os/shared/encoding";
 import { isExpectedError, messageOf } from "@grasp-os/shared/errors";
 import { draftSealFailures, functionErrors } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -113,7 +113,7 @@ import { memberOf } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
 import { timedStage, withStages } from "./build-stages.ts";
-import { codeLimits, utf8Bytes } from "./code-mode.ts";
+import { codeLimits } from "./code-mode.ts";
 import { liveStoreOf, openStore } from "./data-stores.ts";
 import { callDraft, draftRelease, draftRunOf } from "./draft-runs.ts";
 import type { DraftRun } from "./draft-runs.ts";
@@ -1142,6 +1142,37 @@ export interface TurnCheck {
   notice?: string;
 }
 
+/** What App `id`'s `draft` fails its check with, if it does. */
+const failedIn = async (
+  env: Env,
+  id: AppId,
+  draft: Awaited<ReturnType<typeof draftOf>>
+): Promise<DraftTurnCheck[]> => {
+  if (!changesAnything(draft)) {
+    return [];
+  }
+  const check = await checkedDraft(env, id, draft.revision);
+  if (check.passed) {
+    return [];
+  }
+  const { diagnostics, ...counted } = writtenDiagnostics(check);
+  return [
+    {
+      app: id,
+      ...counted,
+      diagnostics: diagnostics.map(({ file, line, rule, severity }) => ({
+        file,
+        line,
+        rule,
+        severity,
+      })),
+      previewProblems: check.preview.problems.filter(
+        ({ kind }) => kind !== "warning"
+      ).length,
+    },
+  ];
+};
+
 /**
  * Checks the drafts the chat's agent wrote this turn (as the chat's work
  * names them: chat-work.ts) as the turn would answer (chat-harness.ts):
@@ -1205,31 +1236,17 @@ export const turnCheck = async (
     shown = true;
     await chat.turnChecking(scope.personId, true);
     const found = await Promise.all(
-      drafts.map(async ({ id, draft }): Promise<DraftTurnCheck[]> => {
-        if (!changesAnything(draft)) {
-          return [];
-        }
-        const check = await checkedDraft(env, id, draft.revision);
-        if (check.passed) {
-          return [];
-        }
-        const previewProblems = check.preview.problems.filter(
-          ({ kind }) => kind !== "warning"
-        ).length;
-        const { diagnostics, ...counted } = writtenDiagnostics(check);
-        return [
-          {
+      drafts.map(async ({ id, draft }) => {
+        try {
+          return await failedIn(env, id, draft);
+        } catch (error) {
+          // This check couldn't run: the agent is told of the others.
+          log.warn("agent.draft_check_failed", {
             app: id,
-            ...counted,
-            diagnostics: diagnostics.map(({ file, line, rule, severity }) => ({
-              file,
-              line,
-              rule,
-              severity,
-            })),
-            previewProblems,
-          },
-        ];
+            ...errorFields(error),
+          });
+          return [];
+        }
       })
     );
     const failed = found.flat();
@@ -1237,8 +1254,8 @@ export const turnCheck = async (
       ? { drafts: at }
       : { drafts: at, notice: `${turnCheckNote}\n${JSON.stringify(failed)}` };
   } catch (error) {
-    // Refused (no longer a builder), or the check
-    // couldn't run: the turn answers as it is, and publishing checks again.
+    // Refused (no longer a builder), or the drafts couldn't be read: the
+    // turn answers as it is, and publishing checks again.
     log.warn("agent.turn_check_failed", errorFields(error));
     return undefined;
   } finally {
@@ -1880,7 +1897,6 @@ export class BuildApi extends RunApi {
   }
 }
 
-/** The types the `build` API returns, as the model reads them. */
 /** One build's findings, as the model reads them. */
 const diagnostics = arr(
   obj({
@@ -2025,6 +2041,7 @@ export const definitionAnswer = union([
         obj({
           table: str(),
           field: str(),
+          date: bool(),
           answer: unknown(),
           answered: bool(),
           absent: bool(),
@@ -2577,12 +2594,15 @@ export const buildFileCapabilities: readonly Capability[] = [
       // the draft still holds it as it knew it: the shared draft may hold
       // another builder's change to it, which a blind replace would lose.
       // One as the version the draft is over has it loses nothing: that
-      // version keeps it.
+      // version keeps it. Nor does one the draft deleted, which there is
+      // nothing of to read.
       const draft = await draftFilesOf(call, app);
       const paths = Object.keys(files);
       const unread = paths.filter(
         (path) =>
-          draft.changed.includes(path) && !turn.known.has(fileKey(app, path))
+          draft.changed.includes(path) &&
+          Object.hasOwn(draft.files, path) &&
+          !turn.known.has(fileKey(app, path))
       );
       if (unread.length > 0) {
         throw new Error(

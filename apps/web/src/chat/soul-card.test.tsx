@@ -224,6 +224,7 @@ describe("a Soul proposed in a chat's thread", () => {
       },
     ]);
     const answered = { way: wayIn(cards()[0]), yes: yesIn(cards()[0]) };
+    expect(cards()[0]?.textContent).toContain("Mira is yours now");
     // As the chat itself has it from then on, in every tab: the look that stands.
     await show([
       said(1, "Get me somebody for the parcels."),

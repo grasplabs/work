@@ -1,5 +1,4 @@
 import { needsAnswer } from "@grasp-os/shared/home-preferences";
-import type { HomePreferences } from "@grasp-os/shared/home-preferences";
 import type { Card as TeammateCard } from "@grasp-os/shared/teammates";
 import { dismissItemSchema } from "@grasp-os/shared/waiting";
 import type { HomeItemStateEntry } from "@grasp-os/shared/waiting";
@@ -27,11 +26,12 @@ import type { HomeItem } from "./home-items.ts";
 import { HomeMailBody } from "./home-mail-body.tsx";
 import { CardTray, MailRow } from "./home-mail-card.tsx";
 import type { Disclosure } from "./home-mail-card.tsx";
-import { isMail } from "./home-mail-stack.ts";
+import { isMail, pickedOf } from "./home-mail-stack.ts";
 import type { MailReply } from "./home-mail-stack.ts";
 import { HomeMeetingBody } from "./home-meeting-body.tsx";
 import { HomeNoticeBody } from "./home-notice-body.tsx";
 import type { SentReply } from "./home-send-grace.ts";
+import { isToCheck } from "./home-writer.tsx";
 import { hasLiveFocus, useRestsIn } from "./use-rests-in.ts";
 
 // A card on Home, in the contrast tray (home-mail-card.tsx): its head, its
@@ -69,8 +69,6 @@ export type CardOutcome =
       kind: "muted";
       rule: string;
       added: boolean;
-      preferences: HomePreferences;
-      version: number;
       state: HomeItemStateEntry;
     };
 
@@ -254,18 +252,24 @@ const HomeCardBody = ({
   </div>
 );
 
-/** What a folded mail still needs, in a word or two: a choice, or a moment; nothing once its reply is ready, or while the person has to ask for it. */
+/** What a folded mail still needs, in a word or two: a choice, a look at what its Soul wasn't sure of, or a moment; nothing once its reply is ready, or while the person has to ask for it. */
 const useNeeds = (reply: MailReply | undefined): string | undefined => {
   const { t } = useLingui();
   if (reply === undefined) {
     return undefined;
   }
-  const { prepared, preparing, canPrepare } = reply;
+  const { prepared, preparing, canPrepare, work } = reply;
   if (prepared === null) {
     return canPrepare && preparing.state === "busy" ? t`Preparing…` : undefined;
   }
-  return needsAnswer(prepared) || prepared.options.length > 0
-    ? t({ message: "Your choice", context: "a mail that needs a decision" })
+  if (needsAnswer(prepared) || prepared.options.length > 0) {
+    return t({
+      message: "Your choice",
+      context: "a mail that needs a decision",
+    });
+  }
+  return isToCheck(prepared, pickedOf(prepared, work).text)
+    ? t`To check`
     : undefined;
 };
 
@@ -467,14 +471,12 @@ export const HomeCard = ({
   const mute = () => {
     void attempt(
       async (session) => await session.home.muteSimilar({ itemId }),
-      async ({ rule, preferences, version, added, updatedAt }) => {
+      async ({ rule, added, updatedAt }) => {
         await finish(
           {
             kind: "muted",
             rule,
             added,
-            preferences,
-            version,
             state: { status: "dismissed", updatedAt },
           },
           t`Added to Don't show me: ${rule}`
@@ -495,15 +497,7 @@ export const HomeCard = ({
           return;
         }
         if (outcome?.kind === "muted" && outcome.added) {
-          await session.home.setPreferences(
-            {
-              ...outcome.preferences,
-              muteRules: outcome.preferences.muteRules.filter(
-                (each) => each !== outcome.rule
-              ),
-            },
-            outcome.version
-          );
+          await session.home.removeMuteRule({ rule: outcome.rule });
         }
         await session.waiting.reopen({ itemId });
       },
@@ -592,6 +586,7 @@ export const HomeCard = ({
         receipt={receipt}
         ref={cardRef}
         word={word}
+        writer={reply?.prepared?.writer}
       >
         {body}
       </MailRow>

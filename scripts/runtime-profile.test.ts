@@ -16,8 +16,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { wranglerDevArgs } from "./core-dev.ts";
+import { parseJsonc } from "./jsonc.ts";
 import { smokeConfig } from "./workerd-smoke-config.ts";
-import { parseJsonc } from "./wrangler-config-rules.ts";
 
 const root = path.join(import.meta.dirname, "..");
 const read = (file: string): string =>

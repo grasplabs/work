@@ -10,6 +10,7 @@
   },
   "exports": {
     "./connector": "./src/connector/connector.js",
+    "./connector/fixtures": "./src/connector/fixtures.js",
     "./connector/mail-addresses": "./src/connector/mail-addresses.js",
     "./host": "./src/app/host.js",
     "./server": "./src/app/server.js",

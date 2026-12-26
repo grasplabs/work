@@ -5,6 +5,7 @@ import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
 import { modelSettings, defaultModelOf, models } from "../models.ts";
+import { promptJsonOf } from "../prompt-text.ts";
 import { ownId, withoutNames } from "./brain-intake.ts";
 import { wordsPattern } from "./names.ts";
 import {
@@ -15,6 +16,7 @@ import {
   writingRunsOf,
 } from "./team-claims.ts";
 import type { CheckItem, Checks, Judgment } from "./team-claims.ts";
+import { tookOf } from "./took.ts";
 
 // What people across the company think of their work (GRA-1987, rule 2,
 // the owner's decision of 17 November): what someone told and left only
@@ -255,7 +257,7 @@ const askCareful = async <T>(
   schema: z.ZodType<T>
 ): Promise<T> => {
   const { env, count } = checks;
-  const { output, usage } = await models(env).call({
+  const answered = await models(env).call({
     model,
     purpose: "onboarding.claims",
     trigger: { type: "system" },
@@ -265,14 +267,8 @@ const askCareful = async <T>(
     input,
     schema,
   });
-  count({
-    purpose: "opinions",
-    model,
-    tokensIn: usage.inputTokens,
-    tokensCached: usage.cacheRead,
-    tokensOut: usage.outputTokens,
-  });
-  return output;
+  count(tookOf("opinions", answered));
+  return answered.output;
 };
 
 /**
@@ -323,7 +319,7 @@ export const teamCandidates = async (
       checks,
       model,
       candidatesSystem,
-      `<lines>\n${JSON.stringify(dataOf(run), null, 1)}\n</lines>`,
+      `<lines>\n${promptJsonOf(dataOf(run))}\n</lines>`,
       candidatesSchema
     );
     const inRun = new Set(run.map(({ label }) => label));
@@ -558,7 +554,7 @@ const mergedOpinions = async (
       checks,
       model,
       opinionsSystem,
-      `<views>\n${JSON.stringify(mergeDataOf(run), null, 1)}\n</views>`,
+      `<views>\n${promptJsonOf(mergeDataOf(run))}\n</views>`,
       opinionsSchema
     );
     const byLabel = new Map(run.map((view) => [view.label, view]));

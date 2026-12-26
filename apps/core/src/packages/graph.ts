@@ -799,7 +799,7 @@ const releaseOf = async (
   }
 };
 
-/** Each package's types walked in turn, as `walkTypes` says. */
+/** Each package's types walked in turn. */
 const typesWalked = async (
   code: GraphState,
   reader: MetadataReader,
