@@ -12,8 +12,8 @@ import type {
   AdminKickoffView,
   AdminTranscript,
 } from "@grasp-os/shared/admin-kickoff";
-import type { VisionField } from "@grasp-os/shared/admin/interviews";
 import { toBase64 } from "@grasp-os/shared/encoding";
+import type { VisionField } from "@grasp-os/shared/kickoff";
 import {
   answerMaxLength,
   isVisionShared,

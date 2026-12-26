@@ -52,9 +52,10 @@ import {
   copyGuard,
   groundedQueries,
   offersWebSearch,
+  highestWebSource,
   opaqueAddress,
   queryRefusal,
-  webSourcesProgress,
+  webSourceIdPattern,
 } from "./web-query.ts";
 import type { ReadLook } from "./web-query.ts";
 
@@ -199,19 +200,35 @@ export const hidesRead = async (
 
 const webSourcesOf = z.object({ webSources: z.array(webSourceSchema) });
 
+/** The results of web tools in `entry`. */
+const webResultsOf = ({ kind, model }: EntryRecord) =>
+  kind === "pi.tool-result"
+    ? (model ?? []).flatMap((message) =>
+        message.role === "toolResult" && isWebTool(message.toolName)
+          ? [message]
+          : []
+      )
+    : [];
+
 /**
  * What the web tools of the conversation gave so far: the highest citation
- * index (`wN`), each source by it, the latest question and which calls opened
- * a page since. Keeps short citation IDs strictly monotonic across
- * multiple searches, turns, and Durable Object restarts so an earlier turn's
- * ID can never be misattributed to a later turn's source.
+ * index (`wN`), sources by it, the latest question and which calls opened a
+ * page since. A short ID is never given twice, across searches, turns and
+ * Durable Object restarts, so an earlier turn's never names a later turn's
+ * source. A round runs its web tools one by one (chat-agent.ts `roundTools`)
+ * and a search numbers on from all before it. So it reads newest first and
+ * no further than the newest search that found something, past it only for
+ * the latest question, whose opened pages are counted, and the source
+ * `wanted`.
  */
-const persistedWeb = async (conversation: Conversation) => {
+const persistedWeb = async (conversation: Conversation, wanted?: string) => {
   const sources = new Map<string, WebSource>();
   const opened: string[] = [];
   let question: EntryRecord["id"] | undefined;
-  let highest = 0;
-  let total = 0;
+  let max = 0;
+  let searched = false;
+  // An address the person typed is no source's ID.
+  let sought = wanted === undefined || !webSourceIdPattern.test(wanted);
   let cursor: Cursor | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- newest first across the chat
@@ -225,33 +242,32 @@ const persistedWeb = async (conversation: Conversation) => {
       if (entry.kind === questionKind) {
         question ??= entry.id;
       }
-      if (entry.kind !== "pi.tool-result") {
-        continue;
-      }
-      for (const message of entry.model ?? []) {
-        if (message.role !== "toolResult" || !isWebTool(message.toolName)) {
-          continue;
-        }
+      for (const message of webResultsOf(entry)) {
         if (question === undefined && message.toolName === "openPage") {
           opened.push(message.toolCallId);
         }
         if (message.isError) {
           continue;
         }
-        const { maxId, count } = webSourcesProgress(message.details);
-        highest = Math.max(highest, maxId);
-        total += count;
+        const highest = highestWebSource(message.details);
+        max = Math.max(max, highest);
+        // A page opened by its ID is stored under it again: only a search's are new.
+        searched ||= message.toolName === "webSearch" && highest > 0;
         const found = webSourcesOf.safeParse(message.details);
         for (const source of found.data?.webSources ?? []) {
           if (source.id !== undefined) {
             sources.set(source.id, source);
+            sought ||= source.id === wanted;
           }
         }
       }
     }
     cursor = page.next;
-  } while (cursor !== undefined);
-  return { max: Math.max(highest, total), sources, opened, question };
+  } while (
+    cursor !== undefined &&
+    !(searched && sought && question !== undefined)
+  );
+  return { max, sources, opened, question };
 };
 
 // Which of the pages it knows a chat opens can tell their owners a little of
@@ -351,8 +367,10 @@ export const webFor = async (
             return new Error(message);
           };
           const { typed } = await said();
-          const { max, sources, opened, question } =
-            await persistedWeb(conversation);
+          const { max, sources, opened, question } = await persistedWeb(
+            conversation,
+            asked
+          );
           openedNow.set(callId, question);
           const found = sources.get(asked);
           const url = found?.url ?? (await typedPage(typed, asked));

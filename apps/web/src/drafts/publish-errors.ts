@@ -1,9 +1,10 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { draftSealFailures } from "@grasp-os/shared/functions";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
-import { codeOf, codeText } from "../error-words.ts";
+import { codeText } from "../error-words.ts";
 
 // What the page says when core refuses to publish the draft of an App or
 // a workflow (share-with-team.tsx), or to restore or discard it
@@ -15,7 +16,7 @@ import { codeOf, codeText } from "../error-words.ts";
  * of server code that doesn't build in `version.build_failed`'s words.
  */
 export const publishFailureText = (error: unknown): string => {
-  const code = codeOf(error);
+  const code = errorCodeOf(error);
   return code !== undefined && draftSealFailures.has(code)
     ? codeText("version.build_failed", changeFailureText(error))
     : changeFailureText(error);
@@ -23,7 +24,7 @@ export const publishFailureText = (error: unknown): string => {
 
 /** Whether core refused because the draft moved since it was read. */
 export const isConflict = (error: unknown): boolean =>
-  codeOf(error) === "draft.conflict";
+  errorCodeOf(error) === "draft.conflict";
 
 /** How a change against core went: its answer, or why it didn't go through. */
 export type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };

@@ -28,6 +28,10 @@ export const catalogGroups = [
 ] as const;
 export type CatalogGroup = (typeof catalogGroups)[number];
 
+/** A region a vendor keeps accounts in, reached at a server of its own. */
+export const catalogRegions = ["EU", "US"] as const;
+export type CatalogRegion = (typeof catalogRegions)[number];
+
 /**
  * What an app is for, in the words the search of the Integrations page finds
  * it by. One word for one thing: a new app takes a tag from here, and a new

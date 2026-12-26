@@ -1043,7 +1043,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
         app.app,
         requestOf("remember", fact(`Wfco ${unique()}`)),
         "workflow",
-        Date.now() + 60_000
+        { deadline: Date.now() + 60_000 }
       );
       return answerOf(result);
     };

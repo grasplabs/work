@@ -31,7 +31,7 @@ import { channelPoster } from "./channels/poster.ts";
 import type { Conversation } from "./channels/poster.ts";
 import { countSignal } from "./channels/signals.ts";
 import { takeRequest } from "./channels/stephen-requests.ts";
-import { channelLocales, say } from "./channels/words.ts";
+import { channelLocaleOf, channelLocales, say } from "./channels/words.ts";
 import type { ChannelLocale } from "./channels/words.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
@@ -134,7 +134,7 @@ const askedBy = (
 ): { locale: ChannelLocale; request: string | null } => {
   const [locale, ...request] = (key ?? "").split(" ");
   return {
-    locale: channelLocales.find((each) => each === locale) ?? "en",
+    locale: channelLocaleOf(locale),
     request: request.length === 0 ? null : request.join(" "),
   };
 };

@@ -15,8 +15,16 @@ import {
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
+import { press, typeInto } from "../test-dom.ts";
 import { BrainQuestions } from "./brain-questions.tsx";
 
 // The brain's open questions in its chat, against core's brain as the page
@@ -26,8 +34,6 @@ import { BrainQuestions } from "./brain-questions.tsx";
 // kept, and an ask nobody could receive is said and shows nothing as
 // asked. Once one is dealt with, the questions that move up into its place
 // hold Ask and Close a moment.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
@@ -136,43 +142,24 @@ const shown = async (gaps: Gap[], who: Who, refusal?: BrainGapCode) => {
 const buttons = (): string[] =>
   [...document.querySelectorAll("button")].map((each) => each.textContent);
 
-/** Presses the button labelled `label`. */
-const press = async (label: string): Promise<void> => {
-  const button = [...document.querySelectorAll("button")].find(
-    (each) => each.textContent === label
+/** Close of the first question. */
+const topClose = (): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find(
+    (each) => each.textContent === "Close without an answer"
   );
-  if (!button) {
-    throw new TypeError(`No button ${label}`);
-  }
-  await act(async () => {
-    button.click();
-    await Promise.resolve();
-  });
-};
-
-/** Types `text` into the answer box. */
-const write = async (text: string): Promise<void> => {
-  const box = document.querySelector("textarea");
-  if (!box) {
-    throw new TypeError("No answer box");
-  }
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value"
-    )?.set?.call(box, text);
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-    await Promise.resolve();
-  });
-};
 
 describe(BrainQuestions, () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("lets a member answer an open question in their own words, and shows no closed one", async () => {
@@ -186,7 +173,7 @@ describe(BrainQuestions, () => {
     expect(document.body.textContent).toContain(
       "Everyone in the company reads your answer, with your name."
     );
-    await write("About 400.");
+    await typeInto(document.querySelector("textarea"), "About 400.");
     await press("Send answer");
 
     expect({
@@ -249,10 +236,8 @@ describe(BrainQuestions, () => {
       question: "Who signs a quote?",
     };
     const { calls } = await shown([open, next], { role: "admin" });
-    await press("Close without an answer");
-    const close = [...document.querySelectorAll("button")].find(
-      (each) => each.textContent === "Close without an answer"
-    );
+    await press(topClose());
+    const close = topClose();
     const moved = {
       shown: document.body.textContent.includes(next.question),
       held: close?.getAttribute("aria-disabled") === "true",
@@ -261,17 +246,13 @@ describe(BrainQuestions, () => {
       )?.textContent,
     };
     // The second press of a double click, on what is now under the pointer.
-    await press("Close without an answer");
+    await press(topClose());
     const pressedInThePause = [...calls];
+    // Longer than the pause (answer-pause.tsx).
     await act(async () => {
-      const { promise, resolve } = Promise.withResolvers<boolean>();
-      // Longer than the pause (answer-pause.tsx).
-      setTimeout(() => {
-        resolve(true);
-      }, 1100);
-      await promise;
+      await vi.advanceTimersByTimeAsync(1100);
     });
-    await press("Close without an answer");
+    await press(topClose());
 
     expect({ moved, pressedInThePause, calls }).toStrictEqual({
       moved: {
@@ -320,7 +301,7 @@ describe(BrainQuestions, () => {
     );
 
     await press("Answer");
-    await write("About 400.");
+    await typeInto(document.querySelector("textarea"), "About 400.");
     await press("Send answer");
 
     expect({

@@ -2400,6 +2400,29 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
     await expect(list()).resolves.toMatchObject([{ task: routine.task }]);
   });
 
+  it("has its person's object wake for its audit event at once, not only when it is due, tomorrow at the latest", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await askedSoul(ann);
+    const kept = own(ann);
+    // As in an object nothing else has to wake.
+    await runInDurableObject(kept, async (_instance, state) => {
+      await state.storage.deleteAlarm();
+    });
+    await ann.api.teammates.routines.save({
+      ...said,
+      id: crypto.randomUUID(),
+      teammateId,
+    });
+    const wakesAt = await runInDurableObject(
+      kept,
+      async (_instance, state) => await state.storage.getAlarm()
+    );
+
+    expect((wakesAt ?? Number.POSITIVE_INFINITY) - Date.now()).toBeLessThan(
+      5001
+    );
+  });
+
   it("is gone on a no though a yes was lost on its way, and kept as its person has it on a yes given again after a restart", async () => {
     const ann = await member(idp);
     await fakeProvider(

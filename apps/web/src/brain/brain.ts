@@ -499,13 +499,17 @@ const howTheBrainWorks = (company: string): string[] => [
   t`Vision holds the board’s goals, Teams how each team works, Pieces of work the time-consuming work that could be automated, Tools the apps in use, Questions what is still unknown, and Sources every conversation and document, word for word.`,
 ];
 
-/** What the brain holds: "5 teams, 40 statements, 6 workflows". */
+/** What the brain holds: "5 teams, 40 statements and 6 pieces of work", as the language joins them. */
 const inTheBrain = (
   teams: number,
   statements: number,
   candidates: number
 ): string =>
-  t`${plural(teams, { one: "# team", other: "# teams" })}, ${plural(statements, { one: "# statement", other: "# statements" })}, ${plural(candidates, { one: "# piece of work", other: "# pieces of work" })}`;
+  formatList([
+    plural(teams, { one: "# team", other: "# teams" }),
+    plural(statements, { one: "# statement", other: "# statements" }),
+    plural(candidates, { one: "# piece of work", other: "# pieces of work" }),
+  ]);
 
 /** "4 of 5 invited teams". */
 const interviewedOf = (done: number, invited: number): string => {

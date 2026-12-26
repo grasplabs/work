@@ -2,6 +2,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatChannel, HeldAppCall } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { waitedCallWallMs } from "@grasp-os/shared/function-limits";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -78,9 +79,6 @@ import { requireWorkContext } from "./work-contexts.ts";
 // them (`chat.app_call.confirmed`, `.declined`), and how a confirmed one
 // ended once it did (`.ended`, its outcome alone, taken from the App's
 // answer before anything after the call can fail).
-
-/** How long a confirmed write waits for the App's answer: as a chat's code does. */
-const functionCallMs = 30_000;
 
 /** Whether `permissions` hold `action` on App `app` (an `app` permission). */
 export const grantsAppAction =
@@ -286,22 +284,16 @@ const runConfirmed = async (
   // The App's current version runs, as for any call: a hold names the App
   // and its request, never a version, so one published since takes it,
   // checking its arguments again.
-  return await callAppFunction(
-    env,
-    person,
-    app,
-    row.request,
-    "agent",
-    Date.now() + functionCallMs,
+  return await callAppFunction(env, person, app, row.request, "agent", {
+    deadline: Date.now() + waitedCallWallMs,
     stillAllowed,
-    undefined,
-    {
+    agent: {
       agentId: row.agentId,
       heldAppCallId: row.id,
       workspaceId: scope.workspaceId,
       chatId: scope.chatId,
-    }
-  );
+    },
+  });
 };
 
 /**
