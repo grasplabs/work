@@ -14,8 +14,8 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { organizationId } from "./auth/auth.ts";
 import { membersAmong, nameableRoleOf } from "./auth/identity.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { eventSources, permissions, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";

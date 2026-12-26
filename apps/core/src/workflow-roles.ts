@@ -2,8 +2,12 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { activeMember, organizationId } from "./auth/auth.ts";
-import { buildsNow, rowsOfNow } from "./auth/membership-sql.ts";
+import {
+  activeMember,
+  buildsNow,
+  organizationId,
+  rowsOfNow,
+} from "./auth/membership-sql.ts";
 import {
   workflowResourceMembers,
   workflowResources,

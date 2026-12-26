@@ -58,7 +58,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import type { AppsRpc } from "./apps-rpc.ts";
-import { activeMember } from "./auth/auth.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
 import { homeFeeds, statesAtConnect } from "./brain/sync.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";

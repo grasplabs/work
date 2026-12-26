@@ -119,7 +119,7 @@ import { connectionOf } from "./onboarding/directory.ts";
 // - Their first sign-in landing on someone else: they hold an account of
 //   the directory's own, by the provider's ID and the tenant read; their
 //   sign-in takes the member over by the object ID its verified token
-//   names (auth.ts `adoptDirectoryMember`), never by an address: theirs is
+//   names (joining.ts `adoptDirectoryMember`), never by an address: theirs is
 //   a placeholder no mail reaches and no sign-in or invitation matches.
 // - Thousands at once: they go as JSON values within D1's 2 MB a value
 //   (`jsonValuesOf`), one bound value a statement, in the one batch.

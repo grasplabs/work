@@ -12,8 +12,8 @@ import { uuidSql } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
 import { accountNaming, entra, entraPersonOf } from "../directory-ties.ts";
 import { entraSubject, isErasedSubject } from "../erased-people.ts";
-import { mayAct, organizationId } from "./auth.ts";
 import { directoryProviderId, signInConfig } from "./config.ts";
+import { mayAct, organizationId } from "./membership-sql.ts";
 
 // Members made from the organization's directory (GRA-748), so Stephen
 // knows the client's people before anyone signs in (D7). The ways it can
@@ -41,7 +41,7 @@ import { directoryProviderId, signInConfig } from "./config.ts";
 //   (`accounts_provider_account_idx`), so two first messages make one
 //   member. Their first Microsoft sign-in, whose verified ID token names
 //   the same object id, is folded into that member (`adoptDirectoryMember`
-//   in auth.ts) rather than making a second.
+//   in joining.ts) rather than making a second.
 // - An admin made from the directory: members made here are users, never
 //   admins, and take up no invitation (invitations are by email) until
 //   their first sign-in brings their address.

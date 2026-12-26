@@ -43,7 +43,7 @@ import type { WorkKnowledge } from "@grasp-os/shared/work-knowledge";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { organizationId } from "../auth/auth.ts";
+import { organizationId } from "../auth/membership-sql.ts";
 import { companyNameIn } from "../company-name.ts";
 import { mayHoldCapturesOf } from "../connection-capture-key.ts";
 import { catalogEntries, personOf } from "../connections.ts";

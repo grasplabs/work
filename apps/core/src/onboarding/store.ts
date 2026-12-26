@@ -7215,7 +7215,7 @@ export class Onboarding extends CoreObject {
   /**
    * Moves the interview that belongs to `from` to `to`: as `from` turned out
    * to be the member the directory made (`to`), at their first sign-in once
-   * the gate opened (auth.ts `adoptDirectoryMember`), while their interview
+   * the gate opened (joining.ts `adoptDirectoryMember`), while their interview
    * was opened under the account their sign-in made before. Its copy in the
    * new Brain is replaced under `to` (`#decideInterview`: the mark names the
    * account), erased under `from` by core's clock. Nothing when `from` holds

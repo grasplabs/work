@@ -36,10 +36,10 @@ import { dropOwnAgentsOf } from "./agent-builder.ts";
 import { dropAgentWakesFor } from "./agent-wakes.ts";
 import { auditLog } from "./audit-log.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { isRemoved, removedSql, removedUser } from "./auth/auth.ts";
 import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { isStaffUser } from "./auth/identity.ts";
+import { isRemoved, removedSql, removedUser } from "./auth/membership-sql.ts";
 import { eraseGapAnswerer } from "./brain/gaps.ts";
 import {
   erasePerson as eraseFromBrain,

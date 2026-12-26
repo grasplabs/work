@@ -17,8 +17,8 @@ import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { identify } from "./auth/identity.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { organizations } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
 import {

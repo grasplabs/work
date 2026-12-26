@@ -30,7 +30,7 @@ export interface DirectoryKind {
    * The provider of the accounts the directory itself made its people
    * members under, before they signed in (auth/directory-members.ts): the
    * same ID, and the tenant it was read in, until their first sign-in
-   * takes the member over (auth.ts `adoptDirectoryMember`). Null for a
+   * takes the member over (joining.ts `adoptDirectoryMember`). Null for a
    * directory whose people become members only as they sign in: no first
    * sign-in takes a made member over but Entra's, by its object ID.
    */

@@ -11,8 +11,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
-import { organizationId } from "../auth/auth.ts";
 import { identify } from "../auth/identity.ts";
+import { organizationId } from "../auth/membership-sql.ts";
 import { errorResponse } from "../errors.ts";
 import { isOwnOrigin } from "../own-origin.ts";
 import { routeMember } from "../staff-audit.ts";

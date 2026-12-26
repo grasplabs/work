@@ -2,7 +2,7 @@ import type { OrganizationTeam } from "@grasp-os/shared/members";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { teamMembers, teams } from "./db/core/schema.ts";
 
 /**

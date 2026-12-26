@@ -18,7 +18,7 @@ import {
   rootLetters,
   sharedStopWords,
 } from "../../../packages/brain/test/words-apart.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   readSourceVersionAs,

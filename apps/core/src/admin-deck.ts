@@ -7,7 +7,7 @@ import {
 } from "@grasp-os/shared/opportunity-deck";
 
 import { appendAuditEvent } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { adminAsked } from "./console-signed.ts";
 import { deckSourcesFor } from "./onboarding/opportunity-deck.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
