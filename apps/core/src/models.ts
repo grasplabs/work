@@ -48,6 +48,7 @@ import type {
   IdleDeadline,
   Stopped,
 } from "@grasp-os/shared/deadline";
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema, identifierSchema } from "@grasp-os/shared/ids";
 import { alignedWordsOf } from "@grasp-os/shared/interview-speech";
 import { isRecord } from "@grasp-os/shared/json";
@@ -561,12 +562,17 @@ const sessionShape = {
        */
       z.strictObject({ platform: z.literal("dictation") }),
       /**
+       * What a teammate writes (teammate-writing.ts), counted as
+       * `person`'s: who asked for it, or else who it is written for. Only
+       * core's own code makes such a call.
+       */
+      z.strictObject({ platform: z.literal("teammate"), person: z.string() }),
+      /**
        * A member's Home brief (home-brief.ts): what Grasp synced from the
        * apps they chose, which they may read, asked by them and made for
        * them alone, counted as theirs. Only core's own code makes such a
        * call.
        */
-      z.strictObject({ platform: z.literal("teammate"), person: z.string() }),
       z.strictObject({ platform: z.literal("home_briefing") }),
       /**
        * Core's own sample records for the picture on an App's card
@@ -2221,6 +2227,11 @@ const parseCall = <Schema extends z.ZodType>(
   return parsed.data;
 };
 
+/** The one connected key a provider's test goes on. */
+type ProviderTestTarget =
+  | { credential: "organization"; keyId: string }
+  | { credential: "personal"; userId: string; keyId: string };
+
 /**
  * How a call is let through to a model:
  * - `chosen`: an ordinary call, to one of the models the organization's
@@ -2244,10 +2255,6 @@ const parseCall = <Schema extends z.ZodType>(
  * With `expectedKey`, whose key pays for the turn it belongs to, a call
  * goes on that payer's or nowhere (`admit`).
  */
-type ProviderTestTarget =
-  | { credential: "organization"; keyId: string }
-  | { credential: "personal"; userId: string; keyId: string };
-
 type Via =
   | {
       kind: "chosen";
@@ -3672,7 +3679,7 @@ const speechRequestOf = (
 /** Base64 as bytes; `undefined` for text that isn't base64. */
 const bytesOf = (base64: string): Uint8Array | undefined => {
   try {
-    return Uint8Array.from(atob(base64), (char) => char.codePointAt(0) ?? 0);
+    return fromBase64(base64);
   } catch {
     return undefined;
   }

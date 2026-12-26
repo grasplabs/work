@@ -5,6 +5,7 @@ import type { CodedError } from "@grasp-os/shared/errors";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import {
   transcriptionCloseCodes,
   transcriptionCommitSchema,
@@ -24,13 +25,13 @@ import { errorResponse } from "../errors.ts";
 import { models } from "../models.ts";
 import type { Listening, ListeningCall, ListeningOutcome } from "../models.ts";
 import { isOwnOrigin } from "../own-origin.ts";
-import { jsonOf } from "../request-body.ts";
 import { sessionRecheckMs } from "../session-check.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
 import { platformTranscription, transcriptionModel } from "../transcription.ts";
 import { interviewCaller, sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
-import type { Took, TranscriptionSessionNote } from "./store.ts";
+import type { TranscriptionSessionNote } from "./store.ts";
+import type { Took } from "./usage.ts";
 
 // `GET /api/transcription` (`@grasp-os/shared/voice`): what someone says
 // on the onboarding's pages, or dictates into the chat's composer

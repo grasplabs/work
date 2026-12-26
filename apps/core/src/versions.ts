@@ -364,7 +364,7 @@ const definitionCheck = (row: DefinitionRow): CheckResult =>
   });
 
 /**
- * A version's contract, as stored (workflow-resources.ts writes it): the
+ * A version's contract, as stored (workflow-versions.ts writes it): the
  * SDK descriptors of what a run takes (`args`) and answers (`returns`),
  * its parameters' descriptors, labels and sensitivity, and its listen
  * tasks, by task ID, each with the event binding it listens through and
@@ -410,7 +410,7 @@ const workflowContracts = keptByHash<StoredContract>();
  * hash (`workflow.version_corrupt` otherwise) and parsed once per isolate
  * (`workflowContracts`); `version.outdated` for one of another shape. A run
  * under way reads it so; a start, a form and an App binding the workflow
- * read it through `versionContract` (workflow-resources.ts), which checks
+ * read it through `versionContract` (workflow-versions.ts), which checks
  * its input too.
  */
 export const readContract = async (

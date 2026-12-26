@@ -3,6 +3,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
 import {
   billingSettingsSchema,
+  memberTeammatesSettingsSchema,
   noBilling,
   orgSettingsErrors,
   staffAccessDefault,
@@ -25,11 +26,12 @@ import { z } from "zod";
 
 import { appsOriginOf } from "./apps-origin.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/auth.ts";
 import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
 import { adminReaches } from "./console-signed.ts";
 import { orgSettings, sessions } from "./db/core/schema.ts";
 import { identityChanged } from "./identity-changes.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -63,9 +65,9 @@ interface Kind<T> {
     | "org_settings.member_teammates_invalid";
 }
 
-const memberCreation: Kind<{ on: boolean }> = {
+const memberTeammates: Kind<{ on: boolean }> = {
   key: "member_teammates",
-  schema: staffAccessSettingsSchema,
+  schema: memberTeammatesSettingsSchema,
   fallback: { on: true },
   unreadable: { on: false },
   invalid: "org_settings.member_teammates_invalid",
@@ -141,16 +143,6 @@ const changedFields = (before: object, next: object): string => {
     .join(",");
 };
 
-/** Refuses `by` unless they are an admin still, now. */
-const requireStillAdmin = async (env: Env, by: Identity): Promise<void> => {
-  const still = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
-  );
-  if (still.admin !== 1) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
-
 /**
  * Changes the fields of a setting that `input` names, checked with the
  * others as they stand, while `by` is an admin (Grasp's staff access: one
@@ -192,7 +184,7 @@ const saveSetting = async <T extends object>(
       updatedAt: sql<Date>`${now}`.as("updated_at"),
     })
     .from(sql`(SELECT 1)`)
-    .where(activeMember(env, by.userId, ["admin"]));
+    .where(stillAdminSql(env, by));
   const [written] = await auditedBatch(env, db, [
     db
       .insert(orgSettings)
@@ -294,13 +286,13 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
   async memberTeammates() {
     return await withPerson(this.#check, async (by) => {
       requireReader(by);
-      return await readSetting(this.#env, memberCreation);
+      return await readSetting(this.#env, memberTeammates);
     });
   }
   async updateMemberTeammates(input: { on: boolean }) {
     return await withPerson(
       this.#check,
-      async (by) => await saveSetting(this.#env, by, memberCreation, input)
+      async (by) => await saveSetting(this.#env, by, memberTeammates, input)
     );
   }
   async billing(): Promise<BillingSettings> {

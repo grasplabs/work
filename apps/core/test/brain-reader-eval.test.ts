@@ -128,7 +128,7 @@ describe("the Brain reader comparison", () => {
             () => {
               // The gateway records each answer's usage.
             }
-          )(() => ({ phase: "prior" }));
+          );
     const sent: { read: boolean; model: string }[] = [];
     const result = await compareReaders({
       ...comparison,

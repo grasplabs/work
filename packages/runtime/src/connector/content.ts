@@ -1,3 +1,7 @@
+import {
+  fromBase64 as bytesOfBase64,
+  toBase64,
+} from "@grasp-os/shared/encoding";
 import type { z } from "zod";
 
 import type { readAsSchema } from "./manifest.ts";
@@ -23,27 +27,9 @@ export const maxContentBytes = 8 * 1024 * 1024;
 
 type ReadAs = z.infer<typeof readAsSchema>;
 
-/** Base64 of `bytes`, a chunk at a time to spare the call stack. */
-export const toBase64 = (bytes: Uint8Array): string => {
-  const chunk = 0x80_00;
-  const parts: string[] = [];
-  for (let start = 0; start < bytes.length; start += chunk) {
-    parts.push(String.fromCodePoint(...bytes.subarray(start, start + chunk)));
-  }
-  return btoa(parts.join(""));
-};
-
 /** Bytes from base64, or from base64url as some APIs send it. */
-export const fromBase64 = (base64: string): Uint8Array<ArrayBuffer> => {
-  const binary = atob(base64.replaceAll("-", "+").replaceAll("_", "/"));
-  // Not `Uint8Array.from`: it lists every character first, some 40 MB for
-  // a file of 4 MiB, in an isolate of 128 MB.
-  const bytes = new Uint8Array(binary.length);
-  for (let at = 0; at < binary.length; at += 1) {
-    bytes[at] = binary.codePointAt(at) ?? 0;
-  }
-  return bytes;
-};
+export const fromBase64 = (base64: string): Uint8Array<ArrayBuffer> =>
+  bytesOfBase64(base64.replaceAll("-", "+").replaceAll("_", "/"));
 
 /** Refuses content past the read limit. */
 export const checkReadable = (size: number): void => {

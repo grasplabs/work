@@ -48,8 +48,8 @@ export interface AdmittedEngineEvent {
   readonly key: string;
   readonly attributes: Readonly<Record<string, string>>;
   /**
-   * Whether it may take the inbox's reserve (@grasp-os/workerflow's
-   * `reservedInboxEvents`): only for what core owes the run itself, a
+   * Whether it may go past the inbox's limits (@grasp-os/workerflow's
+   * `reserved`): only for what core owes the run itself, a
    * child's end, so no sender can crowd it out.
    */
   readonly reserved?: boolean;

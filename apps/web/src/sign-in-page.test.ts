@@ -12,11 +12,19 @@ import {
 } from "@tanstack/react-router";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { CoreConnection } from "./core-connection.ts";
 import { keptKey } from "./onboarding/kept.ts";
+import { Route as DecisionRoute } from "./routes/decisions.$decision.tsx";
 import { Route } from "./routes/sign-in.tsx";
 import { coreStandIn } from "./test-core.ts";
 
@@ -25,10 +33,10 @@ import { coreStandIn } from "./test-core.ts";
 // own session read faked as `fetch` answers it. While the company's
 // onboarding keeps Grasp closed, someone an interview went to who signs
 // in here gets a session for their interview alone, which the connection
-// never sees, as a guest nothing is shared with yet does: the page reads
-// it, and keeps nobody's typed text for them, as an interview's own
-// sign-in doesn't (core-connection.ts `forgetTyped`); the one with an
-// interview goes to it, the page loaded anew there. Nobody signed in at
+// never sees: the page reads it, keeps nobody's typed text for them, as an
+// interview's own sign-in doesn't (core-connection.ts `forgetTyped`), and
+// sends them to it, the page loaded anew there. A decision's link comes
+// here first too, and back once signed in. Nobody signed in at
 // all forgets none of it: it stays for the person whose session it was,
 // until the next sign-in. A press on a way in starts a sign-in that asks
 // the IdP for nothing more, and for its account picker once the page
@@ -89,10 +97,21 @@ const pageAt = {
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
 const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
 
-/** The sign-in route alone, as the app's router has it, on `core`, opened at `at`. */
+const decisionAt = {
+  id: "/decisions/$decision",
+  path: "/decisions/$decision",
+  getParentRoute: () => top,
+};
+const decision = DecisionRoute.update(
+  // SAFETY: as above.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  decisionAt as Parameters<typeof DecisionRoute.update>[0]
+);
+
+/** The sign-in route and a decision's, as the app's router has them, on `core`, opened at `at`. */
 const routerOn = (core: CoreConnection, at = "/sign-in") =>
   createRouter({
-    routeTree: top.addChildren([page]),
+    routeTree: top.addChildren([page, decision]),
     history: createMemoryHistory({ initialEntries: [at] }),
     context: { core },
   });
@@ -217,15 +236,29 @@ describe("the sign-in page", () => {
     });
   });
 
-  it("keeps nobody's typed text once a guest is signed in that nothing is shared with yet", async () => {
-    typed();
-
-    await loaded({
-      session: { guest: true },
-      user: { email: "guest@partner.test" },
+  it("shows the ways in when core doesn't say within seconds whether an interview is open", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
     });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
+        async (_input, init) => {
+          const { promise, reject } = Promise.withResolvers<Response>();
+          init?.signal?.addEventListener("abort", () => {
+            reject(new Error("Given up"));
+          });
+          return await promise;
+        }
+      )
+    );
+    const router = routerOn(signedOut());
+    const loading = router.load();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await loading;
 
-    expect(stillTyped()).toStrictEqual({ draft: false, setup: false });
+    expect(router.state.matches.at(-1)?.status).toBe("success");
   });
 
   it("asks the IdP for its account picker on the sign-in after a refused one alone", async () => {
@@ -235,6 +268,21 @@ describe("the sign-in page", () => {
     expect({ fresh, again }).toStrictEqual({
       fresh: [undefined],
       again: [{ prompt: "select_account" }],
+    });
+  });
+
+  it("has whoever opens a decision's link sign in here first, and go back to it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async () => await Promise.resolve(Response.json(null))
+    );
+    const router = routerOn(signedOut(), "/decisions/run-1?error=denied");
+    await router.load();
+
+    expect(router.state.location.pathname).toBe("/sign-in");
+    expect({ ...router.state.location.search }).toStrictEqual({
+      returnTo: "/decisions/run-1",
+      error: "denied",
     });
   });
 
