@@ -16,22 +16,21 @@ import {
   shownVisibly,
   chatPlanSchema,
   chatProposedPlanSchema,
+  chatReplySchema,
   chatToolPreviewChars,
   scriptDescription,
   webSourceSchema,
 } from "@grasp-os/shared/chat";
 import type {
-  ChatAppPlanned,
-  ChatAsked,
   ChatSecretRequest,
   ChatCode,
-  ChatDocumentWritten,
   ChatPlan,
   ChatFile,
   ChatMessage,
   ChatPartial,
   ChatPlanned,
   ChatReasoning,
+  ChatReply,
   ChatReplyEnd,
   ChatReplyUsage,
   ChatSoul,
@@ -42,8 +41,11 @@ import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
 import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
-import { soulProposalSchema } from "@grasp-os/shared/teammates";
-import type { SoulMade } from "@grasp-os/shared/teammates";
+import {
+  noteProposalSchema,
+  soulProposalSchema,
+} from "@grasp-os/shared/teammates";
+import type { NoteProposal, SoulMade } from "@grasp-os/shared/teammates";
 import { thinkingStepSchema } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import { z } from "zod";
@@ -52,17 +54,19 @@ import {
   isDedicatedTool,
   proposeAddMcpName,
   proposeConnectAppName,
+  proposeNoteName,
   proposeRoutineName,
   proposeSoulName,
   rememberName,
   showStepsName,
   showThinkingName,
+  teammateWriteName,
   writeAppPlanName,
   writeDocumentName,
 } from "./agent-messages.ts";
 import { contextWindowOf, modelFailureOf } from "./models.ts";
 
-// A chat's transcript as pi keeps it (workspace.ts), shown as the person
+// A chat's transcript as pi keeps it (chat-transcript.ts), shown as the person
 // reads it: their questions, the agent's answers with the code it ran and
 // what the model thought before them, and each code step's result. The
 // agent's instructions, and the APIs and the memory it was shown, stay out.
@@ -129,6 +133,18 @@ const connectorProposalOf = (
   return proposal.success ? proposal.data : undefined;
 };
 
+/** What a Soul proposed to keep for its replies (chat-teammate-notes.ts), for the chat's card, which only Grasp's own app has (`asking`). */
+const noteOf = (
+  message: ToolResultMessage,
+  asking: boolean
+): { note?: NoteProposal } => {
+  if (!asking || message.toolName !== proposeNoteName || message.isError) {
+    return {};
+  }
+  const proposal = noteProposalSchema.safeParse(message.details);
+  return proposal.success ? { note: proposal.data } : {};
+};
+
 /** The routine a Soul proposed and what the person said to it (chat-routines.ts), for the chat's line. */
 const routineOf = (message: ToolResultMessage): { routine?: RoutineAnswer } => {
   if (message.toolName !== proposeRoutineName || message.isError) {
@@ -139,12 +155,16 @@ const routineOf = (message: ToolResultMessage): { routine?: RoutineAnswer } => {
 };
 
 const webPagesOf = (message: ToolResultMessage) => {
-  if (message.toolName !== "webSearch" || message.isError) {
+  if (
+    (message.toolName !== "webSearch" && message.toolName !== "openPage") ||
+    message.isError
+  ) {
     return {};
   }
   const pages = z
     .object({
       webSources: z.array(webSourceSchema),
+      webQueries: z.array(z.string()).exactOptional(),
     })
     .safeParse(message.details);
   return pages.success ? pages.data : {};
@@ -175,6 +195,30 @@ const textOf = (
     }
   }
   return text;
+};
+
+const returnedReplySchema = z
+  .string()
+  .transform((text, context): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      context.addIssue({ code: "custom", message: "Not JSON" });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.object({ returned: chatReplySchema }));
+
+/** The reply a Soul wrote to a mail pasted in its chat (chat-teammate-tools.ts), for the draft's own card there. */
+export const replyOf = (
+  message: ToolResultMessage,
+  asking: boolean
+): { reply?: ChatReply } => {
+  if (!asking || message.toolName !== teammateWriteName || message.isError) {
+    return {};
+  }
+  const written = returnedReplySchema.safeParse(textOf(message.content));
+  return written.success ? { reply: written.data.returned } : {};
 };
 
 /**
@@ -243,21 +287,21 @@ const toolsOf = (message: AssistantMessage, chars?: number): ChatToolCall[] =>
   });
 
 /**
- * The questions a response asked the person (`askQuestions`), as the tool
- * took them: its first call the tool took; none when it asked none, or
- * only in shapes the tool refused (the model was told why).
+ * The calls of `tool` in a response that the tool took, as it took them,
+ * oldest first: one outside `schema` it refused (the model was told why).
  */
-const askedOf = (message: AssistantMessage): ChatAsked | undefined => {
-  for (const part of message.content) {
-    if (part.type === "toolCall" && part.name === "askQuestions") {
-      const ask = chatAskSchema.safeParse(part.arguments);
-      if (ask.success) {
-        return { callId: part.id, ...ask.data };
-      }
+const takenOf = <T extends object>(
+  message: AssistantMessage,
+  tool: string,
+  schema: z.ZodType<T>
+): (T & { callId: string })[] =>
+  message.content.flatMap((part) => {
+    if (part.type !== "toolCall" || part.name !== tool) {
+      return [];
     }
-  }
-  return undefined;
-};
+    const call = schema.safeParse(part.arguments);
+    return call.success ? [{ callId: part.id, ...call.data }] : [];
+  });
 
 /**
  * What a plan names its chat after, as a first question names it after
@@ -266,25 +310,11 @@ const askedOf = (message: AssistantMessage): ChatAsked | undefined => {
 export const planNameOf = ({ parts }: ChatPlan): string | undefined =>
   (parts.find(({ kind }) => kind === "app") ?? parts[0])?.name;
 
-/**
- * The plan a response proposed (`proposePlan`), as the tool took it: its
- * first call the tool took; none when it proposed none, or only in shapes
- * the tool refused (the model was told why).
- */
+/** The plan a response proposed (`proposePlan`): its first call the tool took. */
 export const proposedOf = (
   message: AssistantMessage,
   schema: typeof chatPlanSchema = chatProposedPlanSchema
-): ChatPlanned | undefined => {
-  for (const part of message.content) {
-    if (part.type === "toolCall" && part.name === "proposePlan") {
-      const plan = schema.safeParse(part.arguments);
-      if (plan.success) {
-        return { callId: part.id, ...plan.data };
-      }
-    }
-  }
-  return undefined;
-};
+): ChatPlanned | undefined => takenOf(message, "proposePlan", schema)[0];
 
 /**
  * The plan a response shows: the one it proposed, else an App's without
@@ -295,58 +325,16 @@ const plannedOf = (message: AssistantMessage): ChatPlanned | undefined =>
   proposedOf(message) ?? proposedOf(message, chatPlanSchema);
 
 /**
- * The plan of a change to an App a response wrote in Plan mode
- * (`writeAppPlan`), as the tool took it: its last call the tool took;
- * none when it wrote none.
- */
-const appPlannedOf = (
-  message: AssistantMessage
-): ChatAppPlanned | undefined => {
-  let written: ChatAppPlanned | undefined;
-  for (const part of message.content) {
-    if (part.type === "toolCall" && part.name === writeAppPlanName) {
-      const plan = chatAppPlanSchema.safeParse(part.arguments);
-      if (plan.success) {
-        written = { callId: part.id, ...plan.data };
-      }
-    }
-  }
-  return written;
-};
-
-/**
- * The documents a response wrote (`writeDocument`), as the tool took them,
- * oldest first; one of a call that never ran, or was refused, has a failed
- * result.
- */
-const documentsOf = (message: AssistantMessage): ChatDocumentWritten[] =>
-  message.content.flatMap((part) => {
-    if (part.type !== "toolCall" || part.name !== writeDocumentName) {
-      return [];
-    }
-    const document = chatDocumentSchema.safeParse(part.arguments);
-    return document.success ? [{ callId: part.id, ...document.data }] : [];
-  });
-
-/**
- * The Soul a response proposed (`proposeSoul`), as the tool took it: its
- * last call the tool took, read as the yes reads it (`soulProposalSchema`),
- * so the card shows exactly what gets made; and what was made of it, once
- * it was.
+ * The Soul a response proposed (`proposeSoul`): its last call the tool took,
+ * read as the yes reads it (`soulProposalSchema`), so the card shows exactly
+ * what gets made; and what was made of it, once it was.
  */
 const soulOf = (
   id: number,
   message: AssistantMessage,
   made: CardStates["soulMade"] | undefined
 ): ChatSoul | undefined => {
-  const proposed = message.content.flatMap((part) => {
-    if (part.type !== "toolCall" || part.name !== proposeSoulName) {
-      return [];
-    }
-    const soul = soulProposalSchema.safeParse(part.arguments);
-    return soul.success ? [{ callId: part.id, ...soul.data }] : [];
-  });
-  const last = proposed.at(-1);
+  const last = takenOf(message, proposeSoulName, soulProposalSchema).at(-1);
   const soul = made?.(id);
   return last === undefined || soul === undefined
     ? last
@@ -420,10 +408,12 @@ const cardsOf = (
 > => {
   const secretRequest =
     cards === undefined ? undefined : secretCardOf(id, message, cards);
-  const asked = askedOf(message);
+  const [asked] = takenOf(message, "askQuestions", chatAskSchema);
   const planned = plannedOf(message);
-  const appPlan = appPlannedOf(message);
-  const documents = documentsOf(message);
+  // Written again, the last is the plan.
+  const appPlan = takenOf(message, writeAppPlanName, chatAppPlanSchema).at(-1);
+  // One of a call that never ran, or was refused, has a failed result.
+  const documents = takenOf(message, writeDocumentName, chatDocumentSchema);
   const soul = soulOf(id, message, cards?.soulMade);
   return {
     ...(secretRequest === undefined ? {} : { secretRequest }),
@@ -489,7 +479,7 @@ const endOf = ({
 
 /**
  * What core names the messages it writes itself by, as their provider,
- * API and model (workspace.ts): no model wrote them, so they used nothing.
+ * API and model: no model wrote them, so they used nothing.
  */
 export const coreMessageProvider = "grasp";
 
@@ -633,6 +623,8 @@ export const chatMessageOf = (
       ...(saved === undefined ? {} : { saved }),
       ...(connectorProposal === undefined ? {} : { connectorProposal }),
       ...routineOf(message),
+      ...noteOf(message, asking),
+      ...replyOf(message, asking),
       ...stepsOf(message),
       ...webPagesOf(message),
     };

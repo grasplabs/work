@@ -1260,10 +1260,6 @@ const usePageLinked = (app: string): string | undefined => {
   });
 };
 
-/**
- * The workspace with the App's chat (`chatId`, once found) beside it, and
- * the App's draft previewed.
- */
 const isPagelessDraft = ({
   app,
   theirs,
@@ -1428,6 +1424,7 @@ const useFrameHelp = ({
       };
 };
 
+/** The workspace with the App's chat beside it, and the App's draft previewed. */
 const Building = ({
   app,
   back,

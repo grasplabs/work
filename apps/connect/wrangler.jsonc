@@ -26,10 +26,10 @@
   // Every secret connect needs: deploys fail while one is unset. Local dev
   // loads these and every other key .dev.vars sets
   // (scripts/wrangler-local-config.ts). CAPABILITY_SIGNING_KEY is shared
-  // with core, which signs a capability for every call connect gets.
-  // TOKEN_ENCRYPTION_KEY seals what connect keeps (src/vault.ts): OAuth
-  // tokens, and the organization's AI provider keys, without which no model
-  // call can be made, locally too.
+  // with core, which signs a capability or grant for each tool call, model
+  // call and web search. TOKEN_ENCRYPTION_KEY seals the secrets connect
+  // keeps (src/vault.ts), the AI providers' keys among them, without which
+  // no model call can be made, locally too.
   //
   // Connecting accounts needs more, set by the admin, but connect takes
   // calls without them, so they aren't required: each provider's app credentials,

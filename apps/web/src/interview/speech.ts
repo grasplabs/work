@@ -589,16 +589,6 @@ const playSound = (
   return mine;
 };
 
-/** Who wants to know when a line is first heard: how fast he answers is measured to it. */
-const soundListeners = new Set<(at: number) => void>();
-
-/** Tells `listener` the moment each line said out loud is first heard, on the page's clock; until stopped. */
-export const onFirstSound = (listener: (at: number) => void): (() => void) => {
-  soundListeners.add(listener);
-  return () => {
-    soundListeners.delete(listener);
-  };
-};
 /** Who waits for the line being said to be over. */
 let ending: (() => void) | null = null;
 
@@ -767,12 +757,6 @@ const playHeard = (
         }
       })();
     });
-    if (at === 0) {
-      const heardAt = performance.now();
-      for (const listener of soundListeners) {
-        listener(heardAt);
-      }
-    }
   };
   const onward = async (at: number): Promise<void> => {
     const next = coming[at];
@@ -1002,10 +986,4 @@ export const useSaidOf = (text: string): number => {
     return -1;
   }
   return reached.id === being.id ? reached.at : 0;
-};
-
-/** How many characters of `line` are said, while what follows `from` in it is being said; what comes before stands said. */
-export const useSaidIn = (line: string, from: number): number => {
-  const said = useSaidOf(line.slice(from));
-  return said < 0 ? -1 : from + said;
 };

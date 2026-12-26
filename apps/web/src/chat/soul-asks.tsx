@@ -8,7 +8,7 @@ import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
 
-import { isOpenQuestion, wordsOfItem } from "./asked-questions-data.ts";
+import { isOpenQuestion, untoldOf } from "./asked-questions-data.ts";
 
 // What a Soul asks the person is part of what it says: in its bubble, after
 // its words, with the choices as rows there, while the box stays under the
@@ -122,9 +122,7 @@ export const SoulSays = ({
   const left = useRef<number>(undefined);
   const says = useRef<HTMLDivElement>(null);
   const name = asking?.name;
-  const untold = (asked?.questions ?? [])
-    .map(wordsOfItem)
-    .filter((question) => !text.includes(question));
+  const untold = asked === undefined ? [] : untoldOf(asked, text);
   const under = text !== "" && styles.under;
   const lines = untold.map((question) => (
     <p key={question} {...stylex.props(styles.line)}>

@@ -127,7 +127,7 @@ export const labSpeech = async (
     await response.body?.cancel();
     return failed("http", response.status);
   }
-  const answer = await boundedText(response, maxResponseBytes).catch(
+  const answer = await boundedText(response.body, maxResponseBytes).catch(
     () => null
   );
   if (answer === undefined) {

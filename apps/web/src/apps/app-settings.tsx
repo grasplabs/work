@@ -49,7 +49,7 @@ import { integrationsOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
 import { timeoutMs, withTimeout } from "../core.ts";
 import type { Session } from "../core.ts";
-import { readPeople, readTeams } from "../directory.ts";
+import { readPeople } from "../directory.ts";
 import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
@@ -60,6 +60,8 @@ import { InstructionFileEditor } from "../settings/instruction-file.tsx";
 import { RowAlert, SettingRow, SettingsGroup } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { AppAccessRequests } from "./app-access-requests.tsx";
+import { readAccessNames, readAppAccess } from "./app-access.ts";
+import type { AccessNames, AppAccess } from "./app-access.ts";
 import { AppDataConfirmation } from "./app-data-confirmation.tsx";
 import { ExportDefinition } from "./app-export.tsx";
 import { AppIntegrations } from "./app-integrations.tsx";
@@ -70,11 +72,10 @@ import { RemoveApp, removesApp } from "./app-remove.tsx";
 import { appSharingMode, buildsApp } from "./app-role.ts";
 import { ArchiveDialog, useStatusMove, useStatusNote } from "./app-status.tsx";
 import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
-import { AppWorkflows } from "./app-workflows.tsx";
-import { catalogOrNone, connectionsOrEmpty } from "./binding-connect.ts";
+import { AppWorkflows, readAppWorkflows } from "./app-workflows.tsx";
+import type { AppBindingsRead } from "./app-workflows.tsx";
 import { SaveAsBlueprint } from "./blueprints.tsx";
 import { ResourceBindings } from "./resource-bindings.tsx";
-import type { ResourcesPage } from "./resource-bindings.tsx";
 import { settingsRail } from "./settings-rail.stylex.ts";
 import { SettingsRail } from "./settings-rail.tsx";
 import { shownSections } from "./settings-sections.ts";
@@ -826,17 +827,10 @@ export const AppManagement = ({
  * that the viewer can't see (someone else's personal one, or one since
  * disconnected) isn't listed: core has no read of it for them.
  */
-const readUsed = async (
-  session: Session,
-  app: string
-): Promise<Integration[]> => {
-  const [permissions, connections, catalog] = await Promise.all([
-    session.permissions.list({ type: "app", appId: app }),
-    session.connections.list(),
-    // Only for names: a catalog slow to answer, or refused, leaves the
-    // integrations by their IDs.
-    catalogOrNone(session),
-  ]);
+const usedBy = (
+  { permissions, connections }: AppAccess,
+  { catalog }: AccessNames
+): Integration[] => {
   const used = new Set<string>(
     permissions.flatMap(({ object, status }) =>
       object.type === "connection" && status !== "revoked"
@@ -852,34 +846,30 @@ const readUsed = async (
     .filter(({ connections: held }) => held.length > 0);
 };
 
-const readDeclared = async (session: Session, app: string) => {
-  const [integrations, catalog] = await Promise.all([
-    session.apps.integrations.list(app),
-    // Only for names and what may be added: a catalog slow to answer, or
-    // refused, leaves integrations by their IDs and nothing to add.
-    catalogOrNone(session),
-  ]);
-  return { integrations, catalog };
-};
+const readDeclared = async (session: Session, app: string) =>
+  await session.apps.integrations.list(app);
 
-/** The App's declared resources and their approvals, the teams to name them by, and for an admin what waits. */
+/** The App's declared resources and their approvals, and for an admin what waits. */
 const readResources =
-  (decides: boolean) =>
-  async (session: Session, app: string): Promise<ResourcesPage> => {
-    const [review, pending, teams, connections, catalog] = await Promise.all([
+  (decides: boolean) => async (session: Session, app: string) => {
+    const [review, pending] = await Promise.all([
       session.bindingApprovals.review(app),
       decides
         ? session.bindingApprovals.pendingOf({ type: "app", id: app })
         : [],
-      readTeams(session),
-      connectionsOrEmpty(session),
-      catalogOrNone(session),
     ]);
-    return { review, pending, teams, connections, catalog };
+    return { review, pending };
   };
 
 const readResourcesAsAdmin = readResources(true);
 const readResourcesAsBuilder = readResources(false);
+
+/** Whom core shows what the App binds: its builders alone. */
+const readNoWorkflows = async (): Promise<AppBindingsRead> =>
+  await Promise.resolve({ bindings: [], workflows: [] });
+
+/** What is shown while nothing can be named: everything by its ID. */
+const unnamed: AccessNames = { catalog: null, teams: new Map() };
 
 const Connections = ({
   app,
@@ -893,20 +883,33 @@ const Connections = ({
   const { t } = useLingui();
   const decides = decidesRequests(identity);
   const declared = useAppRead(app.id, readDeclared);
-  const used = useAppRead(app.id, readUsed);
+  const access = useAppRead(app.id, readAppAccess);
   const resources = useAppRead(
     app.id,
     decides ? readResourcesAsAdmin : readResourcesAsBuilder
   );
+  const workflows = useAppRead(
+    app.id,
+    builds ? readAppWorkflows : readNoWorkflows
+  );
+  const named = useAppRead(app.id, readAccessNames);
+  const names = named?.state === "ready" ? named.data : unnamed;
+  // A part that names what it shows waits for the names, which come in time
+  // or not at all, so that nothing shows by its ID first.
+  const withNames = <T,>(read: T | undefined): T | undefined =>
+    named === undefined ? undefined : read;
   return (
     <div {...stylex.props(styles.sections)}>
-      <RefreshFailed part="connections" reads={[declared, used, resources]} />
-      <Read notedAbove part="connections" read={declared}>
-        {({ integrations, catalog }) => (
+      <RefreshFailed
+        part="connections"
+        reads={[declared, access, resources, workflows, named]}
+      />
+      <Read notedAbove part="connections" read={withNames(declared)}>
+        {(integrations) => (
           <AppIntegrations
             app={app}
             builds={builds}
-            catalog={catalog}
+            catalog={names.catalog}
             integrations={integrations}
           />
         )}
@@ -920,9 +923,10 @@ const Connections = ({
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <Read notedAbove part="connections" read={used}>
-              {(integrations) =>
-                integrations.length === 0 ? (
+            <Read notedAbove part="connections" read={withNames(access)}>
+              {(held) => {
+                const integrations = usedBy(held, names);
+                return integrations.length === 0 ? (
                   <Text size="sm" color="muted">
                     <Trans>This App doesn&apos;t use a connection yet.</Trans>
                   </Text>
@@ -938,19 +942,46 @@ const Connections = ({
                       ))}
                     </ul>
                   </div>
-                )
-              }
+                );
+              }}
             </Read>
           </CardContent>
         </section>
       </Card>
-      <AppAccessRequests app={app} decides={decides} />
-      <Read notedAbove part="connections" read={resources}>
-        {(page) => (
-          <ResourceBindings builds={builds} decides={decides} page={page} />
+      <Read notedAbove part="connections" read={withNames(access)}>
+        {(held) => (
+          <AppAccessRequests
+            access={held}
+            app={app}
+            decides={decides}
+            names={names}
+          />
         )}
       </Read>
-      <AppWorkflows app={app} />
+      <Read
+        notedAbove
+        part="connections"
+        read={access === undefined ? undefined : withNames(resources)}
+      >
+        {(read) => (
+          <ResourceBindings
+            builds={builds}
+            decides={decides}
+            page={{
+              ...read,
+              ...names,
+              // None to offer where they couldn't be read.
+              connections:
+                access?.state === "ready" ? access.data.connections : [],
+            }}
+          />
+        )}
+      </Read>
+      {builds ? (
+        <Read notedAbove part="connections" read={workflows}>
+          {(held) => <AppWorkflows app={app} {...held} />}
+        </Read>
+      ) : null}
     </div>
   );
 };

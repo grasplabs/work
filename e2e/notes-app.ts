@@ -513,10 +513,7 @@ import { Button } from "@grasp-os/app-kit/components/button";
 import { useState } from "react";
 import { bindings } from "@server/_generated/api";
 
-/**
- * A page that opens its help site on a click, opens it a while after
- * the click (its activation spent), and tries a site it didn't declare.
- */
+/** A page that opens its help site, and tries a site it didn't declare. */
 const Notes = () => {
   const client = useClient();
   const [outcome, setOutcome] = useState("waiting");
@@ -534,13 +531,6 @@ const Notes = () => {
       <Button onClick={() => void open("https://help.example.com/guide")}>
         Open help
       </Button>
-      <Button
-        onClick={() => {
-          setTimeout(() => void open("https://help.example.com/later"), 6000);
-        }}
-      >
-        Open help later
-      </Button>
       <Button onClick={() => void open("https://help.example.com.evil.test/")}>
         Open elsewhere
       </Button>
@@ -553,7 +543,7 @@ export const Route = createFileRoute("/")({ component: Notes });
 
 /**
  * The Notes App with a page that opens links through a help site it
- * declares, for what opening one needs: a click, or the person's say.
+ * declares, for what opening one needs: the person's say.
  */
 export const linksFiles = (): TestApp =>
   testApp(

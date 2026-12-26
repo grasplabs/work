@@ -39,13 +39,10 @@ const dayMs = 24 * hourMs;
 
 /**
  * How long something took, `ms`, in its largest whole unit (seconds,
- * minutes, hours or days), as the page's language says it: `long`
- * ("12 seconds"), or `narrow` for a quiet line ("12s").
+ * minutes, hours or days), as the page's language says it in a quiet line
+ * ("12s").
  */
-export const formatDuration = (
-  ms: number,
-  unitDisplay: "long" | "narrow" = "long"
-): string => {
+export const formatDuration = (ms: number): string => {
   const units = [
     { unit: "day", size: dayMs },
     { unit: "hour", size: hourMs },
@@ -58,7 +55,7 @@ export const formatDuration = (
   return new Intl.NumberFormat(i18n.locale, {
     style: "unit",
     unit,
-    unitDisplay,
+    unitDisplay: "narrow",
   }).format(Math.max(0, Math.floor(ms / size)));
 };
 
@@ -225,12 +222,16 @@ export const formatDayMonth = (value: string | number | Date): string =>
     month: "short",
   }).format(new Date(value));
 
-/** An amount in US dollars, to the cent: what the model gateway counts spend in. */
-export const formatDollars = (value: number): string =>
-  new Intl.NumberFormat(i18n.locale, {
+/** An amount in US dollars, to the cent: what the model gateway counts spend in; one under a cent as "<$0.01", never as nothing. */
+export const formatDollars = (value: number): string => {
+  const least = 0.01;
+  const small = value > 0 && value < least;
+  const dollars = new Intl.NumberFormat(i18n.locale, {
     style: "currency",
     currency: "USD",
-  }).format(value);
+  }).format(small ? least : value);
+  return small ? `<${dollars}` : dollars;
+};
 
 /** The ISO week number (1 to 53) of a day kept as an ISO date: week 1 holds the year's first Thursday. */
 export const isoWeek = (iso: string): number => {
@@ -446,7 +447,7 @@ export const formatMeetingTime = (
   const start = new Date(startIso);
   const end = endIso === null ? null : new Date(endIso);
   const durationMs = end === null ? 0 : end.getTime() - start.getTime();
-  const length = durationMs > 0 ? formatDuration(durationMs, "narrow") : null;
+  const length = durationMs > 0 ? formatDuration(durationMs) : null;
   const { when, isToday } = formatEventRange({
     start,
     end,

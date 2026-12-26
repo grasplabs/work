@@ -1,4 +1,5 @@
-import { toBase64 } from "./content.ts";
+import { toBase64 } from "@grasp-os/shared/encoding";
+
 import { stampHeader } from "./protocol.ts";
 
 // Send only checked addresses, Message-IDs, stamps and attachment metadata.

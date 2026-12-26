@@ -43,11 +43,9 @@ import {
 } from "./test-interview.ts";
 
 // The live interview with the ElevenLabs agent (live.ts, `joinAgent`),
-// with the SDK's start faked: their words as our own ear hears them stand
-// over the box while they talk, the agent's words for their turn take
-// their place, whatever our ear still hears of a turn taken up is dropped,
-// and what our ear heard that the agent never took up goes again. The
-// agent hanging up after his goodbye ends the interview; a drop does not.
+// with the SDK's start faked: the agent's guess at their words stands over
+// the box while they talk, and its words for their turn take its place.
+// The agent hanging up after his goodbye ends the interview; a drop does not.
 // Without sound, the conversation is started as text only, what they type
 // goes to him marked as typed, and nothing is muted or hushed. What the
 // agent writes down with its `note` tool goes to the loop as it sent it,
@@ -412,12 +410,9 @@ describe("the live interview with the ElevenLabs agent", () => {
     });
   });
 
-  it("never shows our own ear's words: only the agent's, which are the ones kept", async () => {
-    const { live, options, segments } = await joined();
+  it("shows the agent's guess at what they say, and keeps it when an empty one follows", async () => {
+    const { options, segments } = await joined();
     options.onMessage?.(lineOf("agent", "What do you do here?"));
-    live.overheard("I hand all", false);
-    live.overheard("I handle the invoices", true);
-    expect(shown(segments, "you-0")?.text ?? "").toBe("");
     const guess = (text: string) =>
       options.onIncomingEvent?.({
         type: "tentative_user_transcript",
@@ -714,15 +709,54 @@ describe("the live interview with the ElevenLabs agent", () => {
     asked.options.onModeChange?.({ mode: "listening" });
     await vi.advanceTimersByTimeAsync(3000);
     expect(asked.ends).toStrictEqual(["typeInstead"]);
-    expect(
-      [
-        "Ik wil liever typen.",
-        "I, I wanna type. I'm tired.",
-        "Uh, I wanna type. Please, let me type.",
-        "I want that type of report.",
-        "I'd like to write better reports.",
-      ].map(asksToType)
-    ).toStrictEqual([true, true, true, false, false]);
+  });
+
+  it.each([
+    "I wanna type instead, I'm tired of talking.",
+    "I, I wanna type. I'm tired.",
+    "Uh, I wanna type. Please, let me type.",
+    "I'm tired, can I type my answers instead?",
+    "I think I’d rather type instead of talking.",
+    "I actually want to type.",
+    "I prefer typing.",
+    "Hey Stephen, can I type instead?",
+    "Can I type instead, Stephen?",
+    "I'd rather type than talk.",
+    "Ik wil liever typen, ik ben moe.",
+    "I would prefer typing.",
+    "Oké, ik wil liever typen.",
+    "Ik wil toch liever typen dan praten.",
+    "Mag ik ook typen, alsjeblieft?",
+    "Ich möchte lieber tippen als sprechen.",
+    "Kann ich stattdessen tippen?",
+    "Hola, ¿puedo escribir en vez de hablar?",
+    "Quiero teclear, por favor.",
+    "Euh, je préfère taper au clavier.",
+    "Je veux taper au lieu de parler.",
+  ])("hears an ask to type in: %s", (said) => {
+    expect(asksToType(said)).toBeTruthy();
+  });
+
+  it.each([
+    "I want that type of report.",
+    "I'd like to write better reports.",
+    // Typing as a part of their work, which these interviews are about.
+    "I want to type the order into SAP.",
+    "When they call, I'll type it.",
+    "The scanner fails, so I'd rather type it.",
+    "I'd rather type, because the scanner is broken.",
+    "I'd rather not keep typing.",
+    "I like typing.",
+    "Ik wil niet meer typen.",
+    "Als het fout is, kan ik het typen.",
+    "Ich will die Rechnungen nicht mehr tippen.",
+    "Wenn die Mail kommt, kann ich tippen.",
+    "Cuando llega el pedido, puedo teclear.",
+    "Quand il appelle, je peux taper.",
+    // The ask itself, in a turn long enough to tell of their work.
+    "Most of my day goes to copying orders from mail into the system. I'd rather type.",
+  ])("hears no ask to type in: %s", (said) => {
+    expect(asksToType(said)).toBeFalsy();
   });
 
   it("ends as stopped for now when they said yes to stopping, however the call ends", async () => {

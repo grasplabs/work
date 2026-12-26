@@ -11,8 +11,10 @@ import { parseModelRef } from "../src/model-catalog.ts";
 import {
   answerCapOf,
   endUnanswered,
+  heldFor,
   quoteModel,
   reserveRequest,
+  unseenNanosOf,
   usageCounter,
 } from "../src/model-meter.ts";
 import type { Reservation } from "../src/model-meter.ts";
@@ -69,7 +71,11 @@ const responded = (usage: unknown, type = "response.completed") => [
   { type, response: { usage } },
 ];
 
-const record = async (reservation: Reservation, estimated: boolean) => {
+const record = async (
+  reservation: Reservation,
+  estimated: boolean,
+  cost = estimated ? 125 : 0.004557
+) => {
   const { id } = reservation;
   const trigger = { type: "person", userId: "meter-user" } as const;
   await recordResponse(env, {
@@ -86,10 +92,11 @@ const record = async (reservation: Reservation, estimated: boolean) => {
       outputTokens: 100,
       cacheReadTokens: 90,
       cacheWriteTokens: 10,
-      cost: estimated ? 125 : 0.004557,
+      cost,
       estimated,
       settlement: {
         reservation,
+        unseenNanos: cost * 1_000_000_000,
         cacheWriteHourTokens: 10,
         providerRequestId: "req_123",
       },
@@ -107,8 +114,8 @@ describe("Grasp AI admission and settlement", () => {
     if (!first) {
       throw new Error("Missing reservation");
     }
-    await endUnanswered(env, first, true);
-    await endUnanswered(env, first, false);
+    await endUnanswered(env, first, 0);
+    await endUnanswered(env, first, first.reservedNanos);
     await expect(reserve(month, 100)).resolves.toBeDefined();
     await expect(graspAiMeter(env, month)).resolves.toMatchObject({
       heldUsd: 100,
@@ -168,7 +175,7 @@ describe("Grasp AI admission and settlement", () => {
       throw new Error("Missing reservation");
     }
     await Promise.all([record(hold, false), record(hold, false)]);
-    await endUnanswered(env, hold, true);
+    await endUnanswered(env, hold, 0);
     await expect(graspAiSpent(env, month)).resolves.toBe(0.004557);
     await expect(graspAiMeter(env, month)).resolves.toStrictEqual({
       heldUsd: 0,
@@ -195,7 +202,7 @@ describe("Grasp AI admission and settlement", () => {
     await expect(reserve(month, 100)).resolves.toBeUndefined();
   });
 
-  it("keeps ambiguous and interrupted dispatches funded and separates estimates from reported spend", async () => {
+  it("holds twice what a broken-off request is estimated at, up to its reservation, and separates estimates from reported spend", async () => {
     const month = "2071-03";
     const [lost, partial, orphan] = await Promise.all([
       reserve(month, 30),
@@ -205,15 +212,16 @@ describe("Grasp AI admission and settlement", () => {
     if (!lost || !partial || !orphan) {
       throw new Error("Missing reservation");
     }
-    await endUnanswered(env, lost, false, "req_lost");
-    await record(partial, true);
+    await endUnanswered(env, lost, heldFor(lost, 2_000_000_000), "req_lost");
+    await record(partial, true, 5);
     const db = drizzle(env.DB);
     await db
       .update(graspAiRequests)
       .set({ createdAt: new Date(0) })
       .where(eq(graspAiRequests.id, orphan.id));
     await expect(graspAiMeter(env, month)).resolves.toMatchObject({
-      heldUsd: 90,
+      // The orphan's outcome is unknown, so all of its 30 stay.
+      heldUsd: 4 + 10 + 30,
       review: 3,
       reported: 0,
     });
@@ -227,12 +235,49 @@ describe("Grasp AI admission and settlement", () => {
     ).resolves.toMatchObject([
       { state: "review", providerRequestId: "req_lost" },
     ]);
-    const past = await reserve(month, 11);
-    const fits = await reserve(month, 10);
+    const past = await reserve(month, 57);
+    const fits = await reserve(month, 56);
     expect([past, fits]).toStrictEqual([
       undefined,
       expect.objectContaining({ period: month }),
     ]);
+  });
+
+  it("takes an answer nobody saw all of to be as long as its time and its cap allowed", () => {
+    const usage = {
+      input: 1000,
+      output: 200,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 1200,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+    const taken = (ms: number, answerCap?: number) =>
+      Math.round(unseenNanosOf(refOf(model), usage, { ms, answerCap }));
+    const input = 1000 * 3000;
+    expect({
+      atOnce: taken(0),
+      // Two minutes of thinking it showed nothing of.
+      thinking: taken(120_000),
+      capped: taken(120_000, 500),
+      unknownPrompt: unseenNanosOf(
+        refOf(model),
+        { ...usage, input: 0 },
+        { ms: 120_000 }
+      ),
+    }).toStrictEqual({
+      atOnce: input + 200 * 15_000,
+      thinking: input + 12_000 * 15_000,
+      capped: input + 500 * 15_000,
+      unknownPrompt: 0,
+    });
+  });
+
+  it("holds all of a reservation without an estimate, and never more than it", () => {
+    const reservation = { reservedNanos: 100 };
+    expect(
+      [0, 0.2, 50, 51].map((estimate) => heldFor(reservation, estimate))
+    ).toStrictEqual([100, 1, 100, 100]);
   });
 
   it("holds the whole window at the long-context price, and of the answer only what the request's cap allows", () => {
@@ -569,7 +614,8 @@ describe("Grasp's staff settling a hold", () => {
   };
 
   it("counts it once at the provider's counts and its own prices, however often it is delivered, and on record without anyone's name", async () => {
-    const { request, payload } = await brokenOff();
+    // It cost more than its estimate held, and less than was reserved for it.
+    const { request, payload } = await brokenOff({ heldNanos: 1_000_000 });
     const envelope = envelopeOf({ type: "grasp_ai.settle", payload });
     const before = await spentNanos();
     const answers: unknown[] = [];
@@ -652,7 +698,7 @@ describe("Grasp's staff settling a hold", () => {
     { name: "given another record", given: { providerRequestId: "req_no" } },
     { name: "whose provider ID another request has", shared: true },
     {
-      name: "at counts past what it held",
+      name: "at counts past what was reserved for it",
       given: { providerUsage: { ...providerUsage, outputTokens: 400_000 } },
     },
   ];

@@ -147,13 +147,6 @@ const startedFrom = async (
   startedOf(await called(await pageOf(person, app), startCommand(reference)))
     .runId;
 
-/** A run of the App's workflow, started from its page, asleep in its hold. */
-const holdingRun = async (holding: Holding): Promise<string> => {
-  const runId = await startedFrom(holding, holding.builder);
-  await sleeping(runId, "hold:task");
-  return runId;
-};
-
 /** Run `runId`'s status, as the workflow's builder reads it. */
 const statusOf = async ({ builder, workflow }: Holding, runId: string) => {
   const { status } = await runFor(builder, workflow, runId);
@@ -173,6 +166,17 @@ const reached = async (
     (read) => read.status === status
   );
   return run.status;
+};
+
+/**
+ * A run of the App's workflow, started from its page, asleep in its hold,
+ * its row running.
+ */
+const holdingRun = async (holding: Holding): Promise<string> => {
+  const runId = await startedFrom(holding, holding.builder);
+  await sleeping(runId, "hold:task");
+  await reached(holding, runId, "running");
+  return runId;
 };
 
 describe("an App's archive", () => {
@@ -339,10 +343,10 @@ describe("an App's archive", () => {
     await runMinuteTasks({}, new Date());
     const racedStatus = await reached(holding, raced, "cancelled");
     const logged = await allEvents();
-    const cancelled = logged
+    const asked = logged
       .filter(
         ({ action, target }) =>
-          action === "workflow.run.terminated" &&
+          action === "workflow.run.stop_requested" &&
           (target?.id === found || target?.id === raced)
       )
       .map(({ target, actor }) => ({ run: target?.id, actor }));
@@ -350,11 +354,11 @@ describe("an App's archive", () => {
     expect({
       late,
       statuses: [foundStatus, racedStatus],
-      cancelled,
+      asked,
     }).toStrictEqual({
       late: 0,
       statuses: ["cancelled", "cancelled"],
-      cancelled: [
+      asked: [
         { run: found, actor: { type: "person", userId: builder.userId } },
         { run: raced, actor: { type: "person", userId: builder.userId } },
       ],
@@ -680,14 +684,12 @@ describe("an App's archive", () => {
     await expect(statusOf(holding, runId)).resolves.toBe("running");
   });
 
-  it("keeps an archived App's page data and sharing as they are, an archive raced in included", async () => {
-    const [builder, admin, user] = await Promise.all([
+  it("keeps an archived App's sharing as it is, an archive raced in included", async () => {
+    const [builder, user] = await Promise.all([
       signedInApi(idp, "builder"),
-      signedInApi(idp, "admin"),
       signedInApi(idp, "user"),
     ]);
     const app = await liveApp(builder);
-    const { generation } = await admin.api.dataPolicy.read(app);
     const by = await builder.api.whoami();
     const archive = async (): Promise<void> => {
       await archivedRaw(app);
@@ -703,18 +705,13 @@ describe("an App's archive", () => {
       )
     );
     const members = await builder.api.apps.members.list(app);
-    const classified = await outcome(
-      admin.api.dataPolicy.classify(app, "ordinary", generation)
-    );
 
     expect({
       shared,
       members: members.map(({ id }) => id),
-      classified,
     }).toStrictEqual({
       shared: "app.archived",
       members: [],
-      classified: "app.archived",
     });
   });
 });

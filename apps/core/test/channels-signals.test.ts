@@ -12,6 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { routed } from "./sign-in.ts";
+import { post as postToSlack } from "./slack-door.ts";
 import {
   member,
   messageFrom,
@@ -100,7 +101,7 @@ describe("Stephen's counts in the admin snapshot", setUpTime, () => {
     expect(after.p90Ms).toBeGreaterThanOrEqual(after.p50Ms ?? 0);
   });
 
-  it("count a turn that failed, and a request the door refused", async () => {
+  it("count a turn that failed, and the requests the door refused from Teams and from Slack", async () => {
     const before = await stephenNow();
     const { teams } = await member(idp, {
       status: 500,
@@ -110,9 +111,11 @@ describe("Stephen's counts in the admin snapshot", setUpTime, () => {
     await post(messageFrom(teams, { text: "Anything new?" }));
     const refused = await post(messageFrom(teams), { authorization: null });
 
-    expect(refused).toBe(401);
+    const slack = await postToSlack({}, { signed: null });
+
+    expect([refused, slack.status]).toStrictEqual([401, 401]);
     expect(rose(before, await stephenNow())).toStrictEqual({
-      refused: 1,
+      refused: 2,
       answered: 0,
       failed: 1,
       sendFailed: 0,

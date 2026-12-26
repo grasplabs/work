@@ -10,7 +10,7 @@
  *
  * Every client the admin knows is read, the live set from D1 each time,
  * so one added since shows up at once; a few at a time, as the grid reads
- * (src/live-reads.ts), each within the grid's deadline from when its own
+ * (`@grasp-os/shared/deployer/live-reads`), each within the grid's deadline from when its own
  * read starts, so one slow or failing core never holds up or fails the
  * others. A Worker request has only a few connections out at once and
  * queues the rest: read all at once, clients waiting in that queue would
@@ -48,13 +48,11 @@ import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
-import {
-  defaultLiveReadLimits,
-  eachLimited,
-} from "@grasp-os/shared/deployer/live-reads";
+import { defaultLiveReadLimits } from "@grasp-os/shared/deployer/live-reads";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
@@ -333,7 +331,7 @@ export const clientAdmins = async (
   // waiting for a turn isn't counted against it. Stripe is read beside
   // them all, once.
   const [read, listed] = await Promise.all([
-    eachLimited(
+    mapConcurrently(
       known,
       options.concurrency,
       async (row) => await readSnapshot(sources, row)
