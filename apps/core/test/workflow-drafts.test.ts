@@ -33,10 +33,10 @@ import { greetingOf } from "./json-workflow-apps.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 
-// A workflow's draft in its own object (apps/drafts/store.ts, in apps/drafts/watch.ts),
-// from its threat model: it follows what core's database made live, also
-// when its object heard nothing of it, refuses a call read at an older
-// generation, answers a change sent again under its key as landed and
+// A workflow's draft in its own object (apps/drafts/store.ts, in
+// draft-watch.ts), from its threat model: it follows what core's database made
+// live, also when its object heard nothing of it, refuses a call read at an
+// older generation, answers a change sent again under its key as landed and
 // refuses its key with another, writes nothing once erased, and is erased
 // by the clock when its deletion's erasure failed. Each test makes its own
 // people and workflows.

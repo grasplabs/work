@@ -831,7 +831,7 @@ const receiveForTrigger = async (
  * Audits `action` about a reply to `inbox`'s run, with `detail`, at `at`,
  * once: the event's ID is derived from all it holds, so the same event
  * however often, which the outbox and the log each keep once (as
- * `auditDownload` in apps/address/file-route.ts).
+ * `auditDownload` in apps/pages/file-route.ts).
  */
 const auditReplyOnce = async (
   env: Env,

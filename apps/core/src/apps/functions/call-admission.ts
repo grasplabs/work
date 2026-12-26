@@ -11,12 +11,9 @@ import type { Member } from "../../auth/identity.ts";
 import { listedStoreRead } from "../../data-stores.ts";
 import { appRoleReads, decidedFunctionRoles } from "../access.ts";
 import type { FunctionRoles } from "../access.ts";
-import {
-  deliveryStateFrom,
-  deliveryStateQuery,
-} from "../address/page-delivery.ts";
-import type { DeliveryState, FrameBuild } from "../address/page-delivery.ts";
 import { appRead, currentVersionSql, toApp } from "../apps.ts";
+import { deliveryStateFrom, deliveryStateQuery } from "../pages/delivery.ts";
+import type { DeliveryState, FrameBuild } from "../pages/delivery.ts";
 import {
   boundStoreSql,
   manifestReads,
@@ -45,8 +42,8 @@ import { formListenersRead } from "../webhook-queue.ts";
 // stream's relay, a keyed action's answer). The snapshot is the call's
 // alone, never kept past the call that read it, but for the live queries
 // of one page, which share one read after they asked for it, within a
-// second (apps/address/query-subscriptions.ts `#look`). A page's call reads it
-// as it arrives (apps/address/page-calls.ts), a streaming action's once its body has,
+// second (apps/pages/query-subscriptions.ts `#look`). A page's call reads it
+// as it arrives (apps/pages/calls.ts), a streaming action's once its body has,
 // so between it and the call's first gate lies only core's own work, of
 // milliseconds, unless the release had to be verified from storage, which
 // can take seconds: then that gate reads again (`rolesAdmitted`), as does
@@ -60,7 +57,7 @@ export interface AdmittedCall {
   readonly app: App;
   /** What they may do through its functions (`functionRoles`). */
   readonly roles: FunctionRoles;
-  /** What core held for the build the call runs (apps/address/page-delivery.ts). */
+  /** What core held for the build the call runs (apps/pages/delivery.ts). */
   readonly standing: DeliveryState;
   /** The App's current release, as sealed, and its store binding. */
   readonly release: ManifestRows;

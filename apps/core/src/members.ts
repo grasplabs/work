@@ -535,8 +535,8 @@ const removeMember = async (
   identityChanged(env, [target]);
   await tellKept(env, kept);
   // What they typed into Apps' previews stays with each App's test data,
-  // which its other builders share (apps/drafts/preview.ts): no preview is theirs
-  // alone, and they no longer reach any.
+  // which its other builders share (apps/drafts/preview.ts): no preview is
+  // theirs alone, and they no longer reach any.
   return {
     connectionsDisconnected: await disconnectPersonal(env, by, target),
   };

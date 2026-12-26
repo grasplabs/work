@@ -59,8 +59,8 @@ const inspectModule = "grasp-inspect.js";
  * The inspection isolate's main module: the App's registration as JSON
  * text, through the SDK's runner. The call module first, before any App
  * module, and the built-ins frozen once every module has loaded, as in
- * the isolate the App's functions run in (apps/functions/call-modules.ts): the App's
- * modules load here as they will there, so one that fails there
+ * the isolate the App's functions run in (apps/functions/call-modules.ts): the
+ * App's modules load here as they will there, so one that fails there
  * (assigning the clock or randomness the call runtime locked, or leaving
  * a built-in the freezing refuses) fails here, and the App is refused.
  * Everything in the isolate is untrusted, this module too; it only bounds

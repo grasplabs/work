@@ -49,12 +49,12 @@ import {
 import { callRuntimeStandIn } from "./workerd/call-runtime-stand-in.ts";
 
 // An App's server package files as core hands them to the isolate that
-// runs its functions (apps/versions/server-packages.ts, apps/functions/release-runner.ts): read,
-// checked and decoded only as the Worker Loader starts the isolate, in
-// turn for a core isolate's room, nothing kept after. The Loader keeps a
-// start's failure under the isolate's name, so a start that couldn't read
-// its files is started afresh by the next call, and one whose own code
-// fails never is.
+// runs its functions (apps/versions/server-packages.ts,
+// apps/functions/release-runner.ts): read, checked and decoded only as the
+// Worker Loader starts the isolate, in turn for a core isolate's room, nothing
+// kept after. The Loader keeps a start's failure under the isolate's name, so a
+// start that couldn't read its files is started afresh by the next call, and
+// one whose own code fails never is.
 
 const schema = defineSchema({
   notes: defineTable({ title: v.string() }).access({

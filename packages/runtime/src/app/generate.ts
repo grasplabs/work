@@ -29,7 +29,8 @@ import {
 //   declares no function), never from running the code, so it is the
 //   same bytes for the same files and definition. Nothing builds from the
 //   copy: a draft's check and a seal generate it again from the manifest
-//   inspection read (core's apps/drafts/references.ts, apps/versions/releases.ts).
+//   inspection read (core's apps/drafts/references.ts,
+//   apps/versions/releases.ts).
 //   - `server.ts` (`@server/_generated/server`): the server constructors
 //     and `doc`, specialized to the App's schema and bindings. Its code
 //     is the same for every App (`serverModule(schema, config)`); the

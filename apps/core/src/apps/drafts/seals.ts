@@ -32,16 +32,16 @@ import type { PackageReader } from "../versions/server-packages.ts";
 import { filesOf } from "./drafts.ts";
 import type { DraftState } from "./store.ts";
 
-// A draft App sealed (apps/versions/releases.ts `sealDraftRelease`): its code and
-// tests built, inspected and checked into the release the version it
+// A draft App sealed (apps/versions/releases.ts `sealDraftRelease`): its code
+// and tests built, inspected and checked into the release the version it
 // would become seals to, which its preview runs (runs.ts). A seal
 // takes seconds when its builds are cached and minutes when they aren't,
 // so it is made once for what decides it and kept:
 //
-// - in R2, signed as the build cache's entries are (apps/versions/build-cache.ts), under
-//   a key of exactly what decides the seal (`draftSealKey`), so a seal
-//   outlives the isolate and the object that made it, and any isolate
-//   reads it back rather than seal again;
+// - in R2, signed as the build cache's entries are
+//   (apps/versions/build-cache.ts), under a key of exactly what decides the
+//   seal (`draftSealKey`), so a seal outlives the isolate and the object that
+//   made it, and any isolate reads it back rather than seal again;
 // - made by the App's preview object alone (preview.ts `seal`), once
 //   per key however many ask, from whichever isolate (`DraftSeals`): its
 //   work belongs to the object, so a caller that goes, cancelled or past
@@ -64,18 +64,18 @@ import type { DraftState } from "./store.ts";
 // bundles it from loading (`requireApprovedPackages`), as it stops a
 // version (`loadRelease`). A sealed draft names its packages' files but
 // holds none: its preview reads them where the builder keeps them
-// (apps/versions/server-packages.ts `packageFilesReader`), before a call. Kept there as
-// a cache, they may be swept: a call that finds one gone has the preview
-// build its draft again, which asks the builder again and seals again
+// (apps/versions/server-packages.ts `packageFilesReader`), before a call. Kept
+// there as a cache, they may be swept: a call that finds one gone has the
+// preview build its draft again, which asks the builder again and seals again
 // (`draftPackagesReader`).
 //
 // Threat model, on top of the preview's (runs.ts):
 //
 // - A forged or changed entry in the bucket, to run other code than the
 //   draft's: its MAC under a key derived from core's secret binds its text
-//   to its key (apps/versions/build-cache.ts), and every byte is checked against the
-//   manifest's hashes as it loads (`loadDraftRelease`); one that fails
-//   either is a miss, logged, and the draft is sealed again over it.
+//   to its key (apps/versions/build-cache.ts), and every byte is checked
+//   against the manifest's hashes as it loads (`loadDraftRelease`); one that
+//   fails either is a miss, logged, and the draft is sealed again over it.
 // - One App's seal served for another: the key names the App, under a
 //   prefix of its own, which the MAC binds; the object that seals is the
 //   App's own and works out the key itself, never taking one from a
@@ -85,9 +85,9 @@ import type { DraftState } from "./store.ts";
 // - What a removed App leaves: its preview's discard deletes its seals
 //   (`DraftSeals.forget`), and only that object writes them, never once it
 //   discarded them: a read never rewrites one. The build cache's sweep
-//   deletes any seal 30 days after it was made (apps/versions/builds.ts `sweepBuilds`),
-//   and the next ask seals it again; but not one a build of the App's
-//   preview runs on (`holdSeal`), which lives as long as that build.
+//   deletes any seal 30 days after it was made (apps/versions/builds.ts
+//   `sweepBuilds`), and the next ask seals it again; but not one a build of the
+//   App's preview runs on (`holdSeal`), which lives as long as that build.
 
 /**
  * The shape of a sealed draft's entry (`entrySchema`); another is a miss.
@@ -119,7 +119,10 @@ export interface DraftSeal {
   readonly app: AppId;
   /** The version it would become. */
   readonly version: number;
-  /** Its code and test files (apps/versions/builds.ts `appCodeAndTestFiles`), by path. */
+  /**
+   * Its code and test files (apps/versions/builds.ts `appCodeAndTestFiles`), by
+   * path.
+   */
   readonly files: Readonly<Record<string, string>>;
   readonly definition: AppDefinition;
 }
@@ -230,7 +233,10 @@ const manifestPathsSchema = z.object({
   artifacts: z.array(z.object({ path: z.string() })),
 });
 
-/** Where a release names its server code's package files: `packages/<graph>/<address>.js` (apps/versions/releases.ts). */
+/**
+ * Where a release names its server code's package files:
+ * `packages/<graph>/<address>.js` (apps/versions/releases.ts).
+ */
 const packagePathGraph = /^packages\/(?<graph>[0-9a-f]{64})\//u;
 
 /**

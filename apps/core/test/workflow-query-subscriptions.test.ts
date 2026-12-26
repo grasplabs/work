@@ -41,8 +41,8 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's live workflow queries (`workflows.<alias>.queries.runs`,
 // workflow-reference-queries.ts), followed through a frame's `watchQuery` as
-// a page follows any live query (apps/address/query-subscriptions.ts). They read no
-// store, so no write tells core to read them again: a run the App starts
+// a page follows any live query (apps/pages/query-subscriptions.ts). They read
+// no store, so no write tells core to read them again: a run the App starts
 // for the person, and each change of its status, does instead
 // (workflows/run-changes.ts, `tellQueryFollowers`), through the App's host
 // to the person's connections, which read it again through the same gate,

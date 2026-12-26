@@ -8,8 +8,8 @@ export type SessionCheck = (() => Promise<Identity>) & {
   /**
    * Drops the latest reading, so the next check reads who is behind the
    * connection now: for when core learns their role or teams may have
-   * changed (apps/address/query-subscriptions.ts). A check that keeps no reading has
-   * none.
+   * changed (apps/pages/query-subscriptions.ts). A check that keeps no reading
+   * has none.
    */
   readonly forget?: () => void;
 };

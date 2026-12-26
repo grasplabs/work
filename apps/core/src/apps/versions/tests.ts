@@ -83,12 +83,6 @@ import {
   sweepFixtureRuns,
 } from "../../workflows/fixture-runs.ts";
 import type { FixtureRunStarted } from "../../workflows/fixture-runs.ts";
-import { QuerySubscriptions } from "../address/query-subscriptions.ts";
-import type {
-  LiveRead,
-  Reader,
-  SnapshotCallback,
-} from "../address/query-subscriptions.ts";
 import { releaseIdsOf } from "../apps.ts";
 import {
   publicFunctionOf,
@@ -99,6 +93,12 @@ import { hostFunctionCall } from "../functions/host.ts";
 import type { Invocation } from "../functions/host.ts";
 import { hostedRelease, noStore } from "../functions/release-runner.ts";
 import type { IsolateKind } from "../functions/release-runner.ts";
+import { QuerySubscriptions } from "../pages/query-subscriptions.ts";
+import type {
+  LiveRead,
+  Reader,
+  SnapshotCallback,
+} from "../pages/query-subscriptions.ts";
 import { fixturePeople } from "../people.ts";
 import { loadRelease, sealedTests } from "./releases.ts";
 import type { Release } from "./releases.ts";
@@ -128,8 +128,8 @@ import type { TestTransaction } from "./test-transactions.ts";
 //   the release's own runner, isolate and store host. Only the principal
 //   and the store are the fixture's. A principal's live query
 //   (`subscribe`) is followed by the realtime manager a page's page
-//   follows one through (apps/address/query-subscriptions.ts), each principal as a
-//   connection of its own: only who reads, the release and the store are
+//   follows one through (apps/pages/query-subscriptions.ts), each principal as
+//   a connection of its own: only who reads, the release and the store are
 //   the fixture's, so its snapshots are read as that principal, gated and
 //   ordered as a page's are.
 // - Tests read or change the App's data: each test runs on a store of its
@@ -796,8 +796,8 @@ class OneAtATime {
 
 /**
  * What a function's call is refused with when the sandbox, not its code,
- * stopped it (apps/functions/host.ts, `sandboxFailureOf`): its owner at its share,
- * the sandbox down or lost, or the call it ran in over.
+ * stopped it (apps/functions/host.ts, `sandboxFailureOf`): its owner at its
+ * share, the sandbox down or lost, or the call it ran in over.
  */
 const sandboxRefusals: ReadonlySet<string> = new Set([
   "function.sandbox_busy",
@@ -1414,7 +1414,7 @@ class FixtureSession extends TestTarget {
 
   /**
    * Identity `name`'s live queries: a connection of its own to the
-   * realtime manager, as a page's page has (apps/address/query-subscriptions.ts),
+   * realtime manager, as a page's page has (apps/pages/query-subscriptions.ts),
    * read as the principal, with its role, on the session's store, until
    * the session closes. Its reads are the test's own and bounded by its
    * deadline, so none is charged to a budget.

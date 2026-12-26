@@ -11,7 +11,7 @@ import {
   previewFrame,
   previewPackageFiles,
   stageFrame,
-} from "../address/page-frame.ts";
+} from "../pages/frame.ts";
 import { versionPages } from "../versions/builds.ts";
 import type { BuiltPage } from "../versions/builds.ts";
 import { withReferencesText } from "./references.ts";
@@ -19,7 +19,7 @@ import type { PageModules } from "./references.ts";
 
 // A preview's build (GRA-1665): its pages built against the references
 // their server code generates, and staged where its frame loads them
-// (apps/address/page-frame.ts). The draft as it is now is built once per change by its
+// (apps/pages/frame.ts). The draft as it is now is built once per change by its
 // App's gate, in the App's object, which keeps what passed for every open
 // and update (gate.ts, preview.ts, preview-results.ts); a
 // checkpoint or a version opened read-only is built as it is asked
@@ -61,7 +61,7 @@ export const refreshOf = (
   ).length,
   // Each file of the App's packages by the name the frame's import map
   // points its address at, which carries its SHA-256, the map's integrity
-  // for it (apps/address/page-frame.ts `pageFrameResponse`).
+  // for it (apps/pages/frame.ts `pageFrameResponse`).
   packages: { ...packages },
   pages: [...pages],
   ...(appVersion === undefined ? {} : { appVersion }),

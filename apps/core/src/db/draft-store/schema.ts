@@ -2,8 +2,8 @@
  * A draft's own SQLite, in the object of the App or workflow it drafts
  * (apps/drafts/store.ts): its revision, its checkpoints, their contents, and
  * the version it is over; and, for an App's draft, what its gate built of
- * it (apps/drafts/gate.ts), which a workflow's draft leaves empty. Migrates itself
- * on first wake-up after a release.
+ * it (apps/drafts/gate.ts), which a workflow's draft leaves empty. Migrates
+ * itself on first wake-up after a release.
  */
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
@@ -71,7 +71,8 @@ export const checkpoints = sqliteTable(
     /**
      * The paths (and `definition`, for the data model) a publish made
      * elsewhere changed as this draft did, whose live content the draft
-     * took in place of its own (apps/drafts/store.ts, the fence); null for none.
+     * took in place of its own (apps/drafts/store.ts, the fence); null for
+     * none.
      */
     setAside: text("set_aside", { mode: "json" }).$type<string[]>(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),

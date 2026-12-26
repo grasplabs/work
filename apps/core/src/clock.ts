@@ -12,8 +12,8 @@ import type {
 import { sql } from "drizzle-orm";
 
 import { retryAccessRevocations } from "./access-revocations.ts";
-import { sweepPageFrames } from "./apps/address/page-frame.ts";
 import { eraseOwedDrafts } from "./apps/drafts/erasures.ts";
+import { sweepPageFrames } from "./apps/pages/frame.ts";
 import { cancelArchivedRuns } from "./apps/status.ts";
 import { sweepBuilds } from "./apps/versions/builds.ts";
 import { sweepReleases } from "./apps/versions/release-retention.ts";

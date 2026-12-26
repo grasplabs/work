@@ -86,7 +86,7 @@ export interface SignInProvider {
 }
 
 /**
- * Where an install's Apps open (core's apps/address/addresses.ts), as the install
+ * Where an install's Apps open (core's apps/pages/addresses.ts), as the install
  * set it up: the wildcard name every App's address is one label of
  * (`origin`, such as `https://*.apps.example.com`), or null while none is
  * set, when no App opens. Only an install on its own premises has it to

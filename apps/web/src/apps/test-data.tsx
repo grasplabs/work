@@ -20,7 +20,8 @@ import { useCoreRead } from "./use-core-read.ts";
 // Grasp asks it to fix something (fix-with-grasp.ts), its agent adding
 // them through the App's own functions; and the notice, above the preview
 // and in Data, that a change of the data model emptied it (core's
-// apps/drafts/preview.ts `testStore`), which this browser remembers once closed.
+// apps/drafts/preview.ts `testStore`), which this browser remembers once
+// closed.
 
 /** Why the App's chat can't be asked now, in the chat box's own words, if so. */
 export const useAskUnavailable = (): string | undefined => {

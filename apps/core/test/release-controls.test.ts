@@ -11,9 +11,9 @@ import { appWith, failure, seal } from "./sealed-apps.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // An admin's controls over an App's sealed releases over the session's
-// `/rpc` (`apps.releases`), from apps/versions/release-controls.ts's threat model:
-// revoking a release stops it running, and a legal hold keeps it, so only
-// the organization's admins see or change either, never its builders;
+// `/rpc` (`apps.releases`), from apps/versions/release-controls.ts's threat
+// model: revoking a release stops it running, and a legal hold keeps it, so
+// only the organization's admins see or change either, never its builders;
 // and an admin demoted since signing in changes nothing.
 
 const idp = mockIdp();

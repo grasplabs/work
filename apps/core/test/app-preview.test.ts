@@ -13,9 +13,9 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { checkedDraft } from "../src/agent-builds.ts";
-import { frameKey, previewAccessMs } from "../src/apps/address/page-frame.ts";
 import { appDraftedAt } from "../src/apps/drafts/drafted.ts";
 import { eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
+import { frameKey, previewAccessMs } from "../src/apps/pages/frame.ts";
 import { sweepBuilds } from "../src/apps/versions/builds.ts";
 import { kitEntries } from "../src/apps/versions/kit-changes.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";

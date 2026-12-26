@@ -325,8 +325,8 @@ export class PackageFilesUnreadError extends Error {
  */
 export const packageFilesFailure = (error: unknown): unknown => {
   if (error instanceof PackageFileGoneError) {
-    // Its draft built again meanwhile (apps/functions/release-runner.ts): sent again, it
-    // runs once that is done.
+    // Its draft built again meanwhile (apps/functions/release-runner.ts): sent
+    // again, it runs once that is done.
     return new PackageFilesUnreadError(pageErrors.create("page.build_slow"));
   }
   if (error instanceof SandboxUnavailableError) {

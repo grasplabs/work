@@ -415,7 +415,7 @@ const statusOf = async (decision: string): Promise<string> => {
 
 /**
  * `database`, but ending run `runId` (completed, with an output) right
- * after the read that admits a person to its snapshot (apps/address/page-workflows.ts,
+ * after the read that admits a person to its snapshot (apps/pages/workflows.ts,
  * `visibleRun`), before the snapshot reads the run again.
  */
 const endsRunAfterAdmission = (database: D1Database, runId: string) => {

@@ -17,13 +17,13 @@ import { openRpc, signedInApi } from "./sign-in.ts";
 
 // An App's external links (spec 10.7.7, 32.3), as Grasp's page around a
 // running App's frame asks core over the tab's own connection
-// (`PagesApi.checkLink`, `openConfirmedLink`; core's apps/address/page-links.ts): which URL
-// may open through the App's `binding.links` declaration, for whom, through
-// which build, and the record of each opened. From the threat model on GRA-762:
-// adversarial URLs (userinfo, Unicode names and punycode, ports, trailing dots,
-// schemes, private networks, redirects through an allowed origin), a revoked
-// permission or build, another site or another person asking, and what the
-// record keeps.
+// (`PagesApi.checkLink`, `openConfirmedLink`; core's apps/pages/links.ts):
+// which URL may open through the App's `binding.links` declaration, for whom,
+// through which build, and the record of each opened. From the threat model on
+// GRA-762: adversarial URLs (userinfo, Unicode names and punycode, ports,
+// trailing dots, schemes, private networks, redirects through an allowed
+// origin), a revoked permission or build, another site or another person
+// asking, and what the record keeps.
 
 const idp = mockIdp();
 
@@ -105,7 +105,7 @@ const openedApp = async (files = linkedFiles()) => {
 
 /**
  * Core's database with the first read of App `app`'s page delivery held
- * once it is reached (apps/address/page-delivery.ts `deliveryStateOf`): a link's ask
+ * once it is reached (apps/pages/delivery.ts `deliveryStateOf`): a link's ask
  * waits there, past its admission and before its decision, until
  * `release`.
  */

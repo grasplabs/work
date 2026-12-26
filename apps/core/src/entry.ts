@@ -5,7 +5,7 @@ import { requestIdHeader } from "@grasp-os/shared/http";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { LogFields } from "@grasp-os/shared/log";
 
-import { appsOriginOf, isAppHost } from "./apps/address/apps-origin.ts";
+import { appsOriginOf, isAppHost } from "./apps/pages/apps-origin.ts";
 import { signInConfig } from "./auth/config.ts";
 import { errorResponse } from "./errors.ts";
 import { frontendResponse, isFrontendFile } from "./frontend.ts";

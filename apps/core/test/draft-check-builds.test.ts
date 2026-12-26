@@ -15,8 +15,8 @@ import { makeLive } from "./live-version.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // A draft's builds as its App's gate reports them (apps/drafts/gate.ts,
-// apps/drafts/check-builds.ts `checkedBuild`): whoever wrote (an agent, most of all)
-// hears what doesn't build, where and of which kind, in the same call. A
+// apps/drafts/check-builds.ts `checkedBuild`): whoever wrote (an agent, most of
+// all) hears what doesn't build, where and of which kind, in the same call. A
 // build never fails the write, and one that can't finish is reported as
 // such within a bound.
 

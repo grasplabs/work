@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 // What each stage of a build took, for the line it logs (`build.gate`,
-// apps/drafts/drafts.ts; `preview.prepare`, apps/drafts/preview.ts): noted by the code that
-// runs each stage, however deep (the tidy, the compiler's call, the type
-// check), into the line under way, if one is; outside one, noting does
+// apps/drafts/drafts.ts; `preview.prepare`, apps/drafts/preview.ts): noted by
+// the code that runs each stage, however deep (the tidy, the compiler's call,
+// the type check), into the line under way, if one is; outside one, noting does
 // nothing. Milliseconds are wall time as the stage is awaited: an
 // isolate's clock stands still while it computes, so the stages inside
 // one call of the compiler (transform, imports, route tree, CSS) are one.

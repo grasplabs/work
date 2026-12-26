@@ -4,7 +4,7 @@ import { RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import type { PageFrameRpc } from "../src/apps/address/frame-rpc.ts";
+import type { PageFrameRpc } from "../src/apps/pages/frame-rpc.ts";
 import { openStore } from "../src/data-stores.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
@@ -130,7 +130,10 @@ const countedBatches = () => {
   return { db, seen };
 };
 
-/** Whether `statements` are a look at someone's access (apps/functions/call-admission.ts `readCall`). */
+/**
+ * Whether `statements` are a look at someone's access
+ * (apps/functions/call-admission.ts `readCall`).
+ */
 const isLook = (statements: readonly D1PreparedStatement[]): boolean =>
   statements.some((statement) =>
     String(Reflect.get(statement, "statement")).includes('"app_webhooks"')
@@ -138,9 +141,10 @@ const isLook = (statements: readonly D1PreparedStatement[]): boolean =>
 
 /**
  * Core's database for a connection of its own, on which the look at
- * someone's access to an App after `afterNextLook` (apps/functions/call-admission.ts
- * `readCall`, the batch that reads who hears the App's forms) runs `then`
- * once D1 answered it, before its caller hears the answer.
+ * someone's access to an App after `afterNextLook`
+ * (apps/functions/call-admission.ts `readCall`, the batch that reads who hears
+ * the App's forms) runs `then` once D1 answered it, before its caller hears the
+ * answer.
  */
 const lookingDb = () => {
   let next: (() => Promise<unknown>) | undefined;

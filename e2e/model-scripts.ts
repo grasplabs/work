@@ -745,7 +745,10 @@ const scriptOf = (words: string): ModelScript | undefined =>
     .filter(({ opener }) => words.includes(opener))
     .toSorted((a, b) => b.opener.length - a.opener.length)[0];
 
-/** How core's request for an App card's sample records begins its instructions (core's apps/picture-samples.ts). */
+/**
+ * How core's request for an App card's sample records begins its instructions
+ * (core's apps/picture-samples.ts).
+ */
 const pictureOpening = "You write sample data for a picture of a business app";
 
 /**

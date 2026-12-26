@@ -384,7 +384,8 @@ export const startCandidateRun = async (
   const readable = await readableStateOf(env, workflow.id, by.userId);
   const snapshot = await snapshotFrom(readable.values);
   const runId = crypto.randomUUID();
-  // Its build's own seal (apps/versions/sealed-artifacts.ts), which its row names.
+  // Its build's own seal (apps/versions/sealed-artifacts.ts), which its row
+  // names.
   const reservation = newSeal();
   const manifest = canonicalJson({
     formatVersion: workflowManifestFormat,
@@ -437,7 +438,8 @@ export const startCandidateRun = async (
         draftRevision: revision,
         manifest,
         // Only while its seal references every artifact its build names:
-        // otherwise NULL, which fails the batch (apps/versions/sealed-artifacts.ts).
+        // otherwise NULL, which fails the batch
+        // (apps/versions/sealed-artifacts.ts).
         manifestHash: sql`(SELECT ${manifestHash} WHERE ${sealReferencedSql(reservation, manifest, "$.build.artifacts")})`,
         buildHash: built.compiled.build.hash,
         reservation,
@@ -1045,7 +1047,8 @@ const removed = async (
         .delete(workflowItemTests)
         .where(eq(workflowItemTests.candidateRunId, id)),
     ]);
-    // What a failure leaves, the sweep takes (apps/versions/sealed-artifacts.ts).
+    // What a failure leaves, the sweep takes
+    // (apps/versions/sealed-artifacts.ts).
     await releaseSealQuietly(env, reservation);
     return true;
   } catch (error) {
@@ -1063,8 +1066,8 @@ const removed = async (
  * kept (`endOverdue`), then removes those that ended and are older, oldest
  * first, batch after batch for as long as the sweep's time allows: each
  * with its engine record and lineage, and its row, whose build's
- * references go with it (apps/versions/sealed-artifacts.ts). From the clock, for the
- * time `at`.
+ * references go with it (apps/versions/sealed-artifacts.ts). From the clock,
+ * for the time `at`.
  */
 export const sweepCandidateRuns = async (
   env: Env,

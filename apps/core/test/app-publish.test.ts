@@ -26,8 +26,8 @@ import { allEvents } from "./audit-events.ts";
 import { makeLive } from "./live-version.ts";
 import { appWith, artifactKey, failure, person } from "./sealed-apps.ts";
 
-// Publishing (apps/versions/publish.ts), from its threat model: no path makes code
-// current that didn't pass. Each way it could fail, broken on purpose: a
+// Publishing (apps/versions/publish.ts), from its threat model: no path makes
+// code current that didn't pass. Each way it could fail, broken on purpose: a
 // base that changed, a build or a test that fails, two publishes at once,
 // a crash midway, bytes changed in storage, and someone without the right.
 

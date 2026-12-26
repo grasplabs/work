@@ -912,8 +912,8 @@ const apps: ErasureStep = {
         .delete(appWebhookDeliveries)
         .where(eq(appWebhookDeliveries.personId, userId)),
       // The codes, keys and seals their Apps' frames were opening with
-      // (apps/address/frame-codes.ts): each a grant of theirs for a minute at most,
-      // gone now rather than then.
+      // (apps/pages/frame-codes.ts): each a grant of theirs for a minute at
+      // most, gone now rather than then.
       db.delete(appFrameCodes).where(eq(appFrameCodes.userId, userId)),
       completed(db, userId, "apps"),
     ]);

@@ -471,8 +471,8 @@ const messageOf = async (classes: readonly string[]) => {
 
 // The design system's checks of a page's classes, in its build's Tailwind
 // step (packages/compiler/src/classes.ts): they fail every checked build,
-// as the type check does, a draft's gate too (apps/drafts/gate.ts), never what a
-// frame alone runs: a checkpoint or a version opened read-only, shown as
+// as the type check does, a draft's gate too (apps/drafts/gate.ts), never what
+// a frame alone runs: a checkpoint or a version opened read-only, shown as
 // it was whatever today's checks say of it.
 describe("the design system's class checks", { timeout: 60_000 }, () => {
   it("fails the checked builds of a restyled kit component, never a frame's", async () => {

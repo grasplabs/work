@@ -147,8 +147,8 @@ describe("the App compiler on-prem", () => {
 
   it("keeps no build of a page the compiler was stopped on at a limit, so the next view tries again", async () => {
     // Every whole build kept. The compiler's transforms are kept besides
-    // (apps/versions/build-cache.ts): it ends, and the type checker is what the types
-    // stop.
+    // (apps/versions/build-cache.ts): it ends, and the type checker is what the
+    // types stop.
     let kept = 0;
     const counting = {
       ...endlessCheck,

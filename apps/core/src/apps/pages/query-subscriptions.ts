@@ -39,8 +39,8 @@ import {
   refusalOf,
 } from "../functions/functions.ts";
 import type { Commit, EvaluatedQuery } from "../functions/functions.ts";
-import { checkDelivery, runKey } from "./page-delivery.ts";
-import type { FrameBuild, FrameRun } from "./page-delivery.ts";
+import { checkDelivery, runKey } from "./delivery.ts";
+import type { FrameBuild, FrameRun } from "./delivery.ts";
 
 // Live queries (spec 11): what one page's connection to core (one browser
 // tab) follows of its Apps' public queries, kept fresh by core. A page
@@ -78,8 +78,8 @@ import type { FrameBuild, FrameRun } from "./page-delivery.ts";
 //   only after the connection's access check (the person's role and the
 //   build's trust, read again once a read is done, by a look begun after
 //   it ended). A page's look at its access is what a call of the App is
-//   admitted on, read in one round trip (apps/functions/call-admission.ts); a read is
-//   admitted only on a look begun after it was asked for, never on one
+//   admitted on, read in one round trip (apps/functions/call-admission.ts); a
+//   read is admitted only on a look begun after it was asked for, never on one
 //   begun before, which decides pushes only. One look serves every query
 //   of an App that asked before it began (`#look`), so a write that a
 //   page's queries all read again costs fewer looks than two a query: a
@@ -122,9 +122,10 @@ import type { FrameBuild, FrameRun } from "./page-delivery.ts";
 //   longer may see.
 // - A subscription outlives its session or the App's version: a session
 //   that ended refuses the read (`check`) and ends it; every read is of
-//   the App's current release, by the function's name (apps/functions/functions.ts,
-//   `publicFunctionOf`), so a page open across a publish reads the new
-//   code, and one whose function is gone is refused, which ends it.
+//   the App's current release, by the function's name
+//   (apps/functions/functions.ts, `publicFunctionOf`), so a page open across a
+//   publish reads the new code, and one whose function is gone is refused,
+//   which ends it.
 // - Results cross people or builds: a connection is one session's, and
 //   one read is shared only by subscriptions of the same App, build,
 //   person and canonical request on it; the build is the one the
@@ -475,10 +476,10 @@ const maxQueuedAppTellings = 16 * 1024;
  * What the connection's look at someone's access to an App says, before
  * each push of data: open, no role in the App (for a draft's, none that
  * builds it), or the build refused (`revoked`, `blocked`, `unreviewed`:
- * page-delivery.ts `deliveryOf`); the roles
+ * delivery.ts `deliveryOf`); the roles
  * they read its tables with (`rolesKey`), none once they have none; and,
- * for a page's release, the call the look admitted (apps/functions/call-admission.ts),
- * which a read the look lets in runs as.
+ * for a page's release, the call the look admitted
+ * (apps/functions/call-admission.ts), which a read the look lets in runs as.
  */
 export interface Access {
   readonly access: "open" | "role" | "revoked" | "blocked" | "unreviewed";
@@ -538,9 +539,9 @@ export interface LiveReads<By extends Reader> {
    * Reads the query `request` names as `by`, as `build`, by
    * `deadline`; a throw is a refusal that ends the subscription.
    * `refusalsKept` holds the refused uses the subscription kept already,
-   * each kept once a subscription (apps/functions/functions.ts, `refusalsKept`).
-   * `looked` is the gate's look that let it in, begun after the read was
-   * asked for: what the read is admitted on.
+   * each kept once a subscription (apps/functions/functions.ts,
+   * `refusalsKept`). `looked` is the gate's look that let it in, begun after
+   * the read was asked for: what the read is admitted on.
    */
   evaluate: (
     by: By,
@@ -556,7 +557,7 @@ export interface LiveReads<By extends Reader> {
 /**
  * Whether `by` has a role in `app` now, for a live query's gate before
  * each push of a draft's preview, and the Apps a person may open
- * (pages-rpc.ts): false when refused, while a failure nobody expected (the
+ * (rpc.ts): false when refused, while a failure nobody expected (the
  * database away for a moment) is thrown, so the gate refuses as one to
  * try again, never as a lost role, which would sign the page out of the
  * App. `by` is the gate's own reading of the session, and the gate keeps
@@ -582,9 +583,9 @@ export const hasRoleNow = async (
 /**
  * A page's look at `by`'s access to the current release of App `app`, as
  * `build`, in one round trip: what a call of it is admitted on
- * (apps/functions/call-admission.ts `readCall`), decided as the gate always did: their
- * role in the App first (`admittedFrom`'s refusals: no role), then the
- * build's delivery, a refusal recorded as the push's (`checkDelivery`).
+ * (apps/functions/call-admission.ts `readCall`), decided as the gate always
+ * did: their role in the App first (`admittedFrom`'s refusals: no role), then
+ * the build's delivery, a refusal recorded as the push's (`checkDelivery`).
  */
 const releaseAccess = async (
   env: Env,
@@ -634,9 +635,9 @@ const draftAccess = async (
 };
 
 /**
- * What a page's live query reads, as its frame runs it (page-delivery.ts):
- * the App's draft on its preview's test store (apps/drafts/runs.ts), or the App's
- * current release, admitted on the gate's look that let the read in
+ * What a page's live query reads, as its frame runs it (delivery.ts):
+ * the App's draft on its preview's test store (apps/drafts/runs.ts), or the
+ * App's current release, admitted on the gate's look that let the read in
  * (`looked`), whose role check and build's trust check it passed; the
  * gate decides the push on a look begun once the read is done.
  */
@@ -1930,7 +1931,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * queries are then (`#lose`); its own check before each push stays.
    * `versioned`, if given, is called each time the App's host says another
    * of its versions was made current (`versionChanged`): a page following
-   * the App's version (pages-rpc.ts, `watchVersion`). An event missed
+   * the App's version (rpc.ts, `watchVersion`). An event missed
    * while the host restarted is made up for as the connection's socket to
    * it opens again (`#follow`).
    */
@@ -2148,7 +2149,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   /**
    * Another version of `app` was made current: each callback of it that
    * follows its version is told. Its live queries are left as they are:
-   * each reads under its own reference, which decides (apps/functions/functions.ts).
+   * each reads under its own reference, which decides
+   * (apps/functions/functions.ts).
    */
   #versionChanged(app: AppId): void {
     for (const { versioned } of this.#looks.get(app) ?? []) {

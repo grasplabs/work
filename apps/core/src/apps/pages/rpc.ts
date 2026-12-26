@@ -43,15 +43,15 @@ import {
 } from "../../workflows/page-decisions.ts";
 import { appFor, listApps, usableApp } from "../apps.ts";
 import { sealedPages } from "../versions/releases.ts";
-import { openFrame, renewalFor, saveAddressOf } from "./hosts.ts";
 import {
   deliveryOf,
   deliveryStateOf,
   requireDelivery,
   withDelivery,
-} from "./page-delivery.ts";
-import type { FrameBuild } from "./page-delivery.ts";
-import { pageLink } from "./page-links.ts";
+} from "./delivery.ts";
+import type { FrameBuild } from "./delivery.ts";
+import { openFrame, renewalFor, saveAddressOf } from "./hosts.ts";
+import { pageLink } from "./links.ts";
 import {
   QuerySubscriptions,
   hasRoleNow,
@@ -79,7 +79,7 @@ import {
 // builders read its error log.
 //
 // A page's build needs nobody's approval: it reaches only its App's
-// functions, as its viewer (page-delivery.ts says why that is enough).
+// functions, as its viewer (delivery.ts says why that is enough).
 // What still keeps the App's data from a page is its release revoked:
 // every call here that reaches the App's data or its runs passes that
 // gate. The build a decision is asked for is the one the page's own
@@ -143,7 +143,7 @@ const admittedApp = async (
  * request of theirs is counted (`admittedApp`). One that doesn't is refused
  * before a frame can load its code; one that does is handed to the frame
  * at the App's own address, where its document and modules are read from
- * what its release sealed (page-frame.ts `publishedFrameResponse`), with
+ * what its release sealed (frame.ts `publishedFrameResponse`), with
  * a code for this person's session (`openFrame`), its document marked
  * with that build and version. Which route the frame shows is its
  * router's, from the page's address: the routes are the App's code,

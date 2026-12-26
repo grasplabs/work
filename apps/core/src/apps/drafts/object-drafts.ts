@@ -24,7 +24,7 @@ import type {
 } from "./store.ts";
 
 // Core's side of a draft kept in its subject's own object (store.ts;
-// a workflow's: watch.ts): each call made once its caller's kind
+// a workflow's: draft-watch.ts): each call made once its caller's kind
 // let them in (a workflow's: workflow-editor.ts `workflowDrafted`), with
 // what is live of the subject as that check read it. Each call is made
 // again should a restart break it on its way (`callObject`), which a
@@ -32,7 +32,7 @@ import type {
 
 /**
  * A subject's draft object, as core calls it (store.ts, behind each
- * kind's object: a workflow's watch.ts, an App's preview.ts).
+ * kind's object: a workflow's draft-watch.ts, an App's preview.ts).
  */
 export interface DraftObject {
   draft: (live: Live) => Promise<DraftMeta>;
@@ -176,7 +176,10 @@ export const filesOfObject = async ({
 }: Drafted): Promise<DraftFiles> =>
   await callObject(async () => await object().files(live));
 
-/** The file at `path` of `drafted`'s draft, read at one revision (store.ts `file`). */
+/**
+ * The file at `path` of `drafted`'s draft, read at one revision (store.ts
+ * `file`).
+ */
 export const fileOfObject = async (
   { live, object }: Drafted,
   path: string

@@ -50,9 +50,9 @@ import type {
   FunctionRequest,
 } from "../functions/functions.ts";
 import { requireInForce } from "../versions/release-in-force.ts";
+import { requireDelivery, withDelivery } from "./delivery.ts";
+import type { DeliveryState, FrameRun } from "./delivery.ts";
 import type { FrameCaller } from "./hosts.ts";
-import { requireDelivery, withDelivery } from "./page-delivery.ts";
-import type { DeliveryState, FrameRun } from "./page-delivery.ts";
 
 // How a page calls its App's functions (spec 32.6). A running App's page
 // and a builder's preview of their draft both call over the frame's own
@@ -61,7 +61,7 @@ import type { DeliveryState, FrameRun } from "./page-delivery.ts";
 // already running, as the frame's session already read, and its answer
 // comes back the way its refreshed results do; each call is decided here
 // (`pageCall`). What a call runs on is what core marked the frame's build
-// with (page-delivery.ts, hosts.ts `frameMarkOf`): the App's current
+// with (delivery.ts, hosts.ts `frameMarkOf`): the App's current
 // release on the App's store, at its published address, or the builder's
 // draft on a throwaway store with no resources, at its draft's
 // (apps/drafts/runs.ts). Threat model, and how each is closed:
@@ -71,10 +71,10 @@ import type { DeliveryState, FrameRun } from "./page-delivery.ts";
 //   draft runs on its throwaway store, which no inventory lists, with
 //   nothing bound (apps/drafts/runs.ts); its actions run in the same invocation
 //   objects as a release's, by a name of their own, and tell no webhook
-//   (apps/functions/action-invocation.ts). A frame at a draft's address runs nothing but
-//   the draft, and nothing without a draft's mark; one at the published
-//   address never the draft. A draft's frame is refused on a path that
-//   only a release's page reaches (files, links).
+//   (apps/functions/action-invocation.ts). A frame at a draft's address runs
+//   nothing but the draft, and nothing without a draft's mark; one at the
+//   published address never the draft. A draft's frame is refused on a path
+//   that only a release's page reaches (files, links).
 // - A page of one App calling another. Each App's address is an origin
 //   of its own, answering only its own App, and its socket and requests
 //   are taken only from its own documents (`Origin`, `Sec-Fetch-Site`),
@@ -91,7 +91,7 @@ import type { DeliveryState, FrameRun } from "./page-delivery.ts";
 // - A session that ended. The connection reads it again with a call
 //   once its reading is a few seconds old, at once when the person's
 //   object says it may have ended, and again before the answer goes back
-//   (rpc.ts, call-context.ts). Who they are now (a member and their role
+//   (src/rpc.ts, call-context.ts). Who they are now (a member and their role
 //   and teams, or a guest) is read with the call's admission, in its own
 //   batch (`callerNow`), and a keyed action's answer goes out only on a
 //   reading made for it (`recheckCall`).
@@ -101,27 +101,27 @@ import type { DeliveryState, FrameRun } from "./page-delivery.ts";
 //   ends at. The count is read beside the call's session and its
 //   admission, and nothing of the call runs until all three pass.
 // - A request or an answer too large: the connection refuses a message
-//   past its bound before anything parses it (rpc.ts), the frame a
+//   past its bound before anything parses it (src/rpc.ts), the frame a
 //   request past `functionRequestMaxBytes`, and the call reads one no
 //   further (`readFunctionRequest`); an answer larger than a frame takes
 //   is refused (`page.answer_too_large`).
 // - Someone who lost their role, a build whose release was revoked. The
 //   role is read on every call, by the call itself, with everything else
-//   the call is admitted on, as one snapshot (apps/functions/call-admission.ts), never
-//   kept past the call; a release's build is checked before the call and
-//   read again before its answer (`withDelivery`), its roles again before
-//   each commit and each resource request (apps/functions/host.ts), and a
-//   draft's builder before each commit.
+//   the call is admitted on, as one snapshot
+//   (apps/functions/call-admission.ts), never kept past the call; a release's
+//   build is checked before the call and read again before its answer
+//   (`withDelivery`), its roles again before each commit and each resource
+//   request (apps/functions/host.ts), and a draft's builder before each commit.
 //
 // A streaming action (spec 10.7.6) stays a request of its own, at
 // `POST <appFunctionPath>/<stream | attach | cancel>` on the App's
 // address, through the same admission (`admitMember`), and runs in an
-// object of its own (apps/functions/action-invocation.ts), which keeps its latest
-// progress and its receipt. Not the socket: a stream's frames outlive the
-// call that started it, held until the page reads them and checked again
+// object of its own (apps/functions/action-invocation.ts), which keeps its
+// latest progress and its receipt. Not the socket: a stream's frames outlive
+// the call that started it, held until the page reads them and checked again
 // on a timer (`relay`): on the socket they would count against what the
 // frame may hold unreleased (`coreRpcAccounting`), and its checks against
-// the socket's one invocation's subrequests (rpc.ts), so one long or
+// the socket's one invocation's subrequests (src/rpc.ts), so one long or
 // chatty stream could end the frame's socket for everything on it. A
 // request of its own has its own backpressure and its own budget. Its
 // frames outlive the request that started them too, so:
@@ -223,8 +223,8 @@ export const buildOf = (run: FrameRun | undefined) =>
   run?.kind === "release" ? run.build : undefined;
 
 /**
- * A page's call core admitted (apps/functions/call-admission.ts): who, the App and what
- * else it was admitted on, what it runs on.
+ * A page's call core admitted (apps/functions/call-admission.ts): who, the App
+ * and what else it was admitted on, what it runs on.
  */
 interface PageCall extends AdmittedCall {
   readonly person: Identity;
@@ -244,8 +244,8 @@ interface MemberCall extends PageCall {
  * `caller`, whom the App's address read from its cookie and counted
  * against the person's requests of the App before reading anything
  * (hosts.ts `frameCaller`): the body bounded, then, from one snapshot
- * read after the body (apps/functions/call-admission.ts), who its person is and their
- * role in the App, refused in that order, before a body that couldn't be
+ * read after the body (apps/functions/call-admission.ts), who its person is and
+ * their role in the App, refused in that order, before a body that couldn't be
  * read is. Read after the body, so a client that sends its body slowly
  * is decided on the database as it is once it has, never as it was when
  * it began.
@@ -477,9 +477,9 @@ const shownAnswer = async (
 
 /**
  * The answer to the plain action `call`, under `key`, for `admittedCall`:
- * from the invocation its key names (apps/functions/action-invocation.ts), which starts
- * it, joins it or answers its receipt, read to its result, on the release
- * or the draft it runs on. Its result comes from core's own object,
+ * from the invocation its key names (apps/functions/action-invocation.ts),
+ * which starts it, joins it or answers its receipt, read to its result, on the
+ * release or the draft it runs on. Its result comes from core's own object,
  * so it is handed on as it is.
  */
 const keyedAnswer = async (
@@ -522,7 +522,8 @@ const keyedAnswer = async (
     streaming: false,
     attach: false,
     // A page's form, told to the App's webhooks once the run succeeds,
-    // named as its own release resolves it (apps/functions/action-invocation.ts).
+    // named as its own release resolves it
+    // (apps/functions/action-invocation.ts).
     form: { key },
   });
   const text = await new Response(frames).text();
@@ -639,9 +640,9 @@ const admittedPageCall = async (
  * socket at its App's address hands it over (frame-rpc.ts,
  * `PageFrameRpc.call`), once counted: `by` is who the connection's session
  * says calls, the person the frame is for; `rows` what the call is
- * admitted on, read in one batch (apps/functions/call-admission.ts); `run` the frame's;
- * `current` reads its session again. Answers the call's `FunctionAnswer`,
- * whatever its result; throws a refusal of the call itself.
+ * admitted on, read in one batch (apps/functions/call-admission.ts); `run` the
+ * frame's; `current` reads its session again. Answers the call's
+ * `FunctionAnswer`, whatever its result; throws a refusal of the call itself.
  */
 export const pageCall = async (
   env: Env,
@@ -878,8 +879,8 @@ const streamRequestOf = (
  * against the person's role now. `stream` starts the invocation its key
  * names (or joins it, with the same input) and `attach` reads it again
  * without ever starting it, each answering its frames as JSON lines
- * (apps/functions/action-invocation.ts), relayed only while the person and the build
- * still get the App's data; `cancel` asks it to stop, answering
+ * (apps/functions/action-invocation.ts), relayed only while the person and the
+ * build still get the App's data; `cancel` asks it to stop, answering
  * `{ requested }`: whether it was still running, never what stopping did,
  * which its result says.
  */
@@ -942,7 +943,8 @@ export const appStreamResponse = async (
       streaming: true,
       attach: action === "attach",
       // A start's form, told to the App's webhooks once its run succeeds,
-      // named as its own release resolves it (apps/functions/action-invocation.ts).
+      // named as its own release resolves it
+      // (apps/functions/action-invocation.ts).
       ...(action === "stream" ? { form: { key } } : {}),
     });
     // The release it runs under, besides the caller's: a join or an attach

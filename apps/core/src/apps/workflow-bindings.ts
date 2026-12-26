@@ -286,7 +286,7 @@ export const requireBoundAppsDeclare = async (
 /**
  * Tells App `app`'s pages following its workflows to read them again
  * (app.ts, `workflowPolicyChanged`): a binding changed what each watch may
- * show and what its person may start (apps/address/page-workflows.ts). Best effort:
+ * show and what its person may start (apps/pages/workflows.ts). Best effort:
  * the change stands if the App can't be reached, and its pages read
  * again at their runs' next change.
  */
@@ -795,7 +795,7 @@ export const startAppBinding = async (
  * as SQL, whichever of its versions a run is of: a binding follows the
  * workflow's live version, and a run keeps the one it started on. What a
  * page's run, and a run a mutation sends an event, are read through
- * (apps/address/page-workflows.ts, workflow-event-sends.ts).
+ * (apps/pages/workflows.ts, workflow-event-sends.ts).
  */
 export const bindingNamesSql = (
   app: AppId,

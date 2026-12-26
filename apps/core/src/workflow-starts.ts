@@ -494,7 +494,7 @@ const appGrantHoldsSql = (
  * `person` now, as SQL: the App's own grant, from a version the App has
  * whose release isn't revoked,
  * for someone who may use the App now. What a start by the App is
- * admitted on, and what a page is told it may do (apps/address/page-workflows.ts),
+ * admitted on, and what a page is told it may do (apps/pages/workflows.ts),
  * so the two never differ.
  */
 export const appStartHoldsSql = (

@@ -330,7 +330,7 @@ const called = async (
     /**
      * The idempotency key a page's session client sends every mutation
      * and action with: an action under one runs in its own invocation
-     * (apps/address/page-calls.ts), checked before it runs and before its
+     * (apps/pages/calls.ts), checked before it runs and before its
      * answer as an unkeyed call is.
      */
     key?: string;

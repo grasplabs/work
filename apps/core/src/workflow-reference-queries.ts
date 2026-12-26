@@ -28,8 +28,8 @@ import {
   mayStartNow,
   needsOutcome,
   readRun,
-} from "./apps/address/page-workflows.ts";
-import type { WorkflowCaller } from "./apps/address/page-workflows.ts";
+} from "./apps/pages/workflows.ts";
+import type { WorkflowCaller } from "./apps/pages/workflows.ts";
 import { mayReadWorkflowData } from "./apps/provenance.ts";
 import type { Release } from "./apps/versions/releases.ts";
 import {
@@ -59,7 +59,7 @@ import type { SealedSteps } from "./workflows/sealed-steps.ts";
 // them itself, from the independent workflow the App's binding of
 // `<alias>` names now. `run` and `canStart` are `useWorkflow`'s, read
 // only for a page (apps/functions/functions.ts, `callPageFunction`), and
-// their threat model is apps/address/page-workflows.ts's. The others' (also on
+// their threat model is apps/pages/workflows.ts's. The others' (also on
 // GRA-673), and how each is closed:
 //
 // - A reference made up, or kept from another release: it is a name and
@@ -94,8 +94,8 @@ import type { SealedSteps } from "./workflows/sealed-steps.ts";
 //   only by an ID the version's sealed build declares.
 // - A run offered as followable that a page can't follow: a row's
 //   `canWatch` is true only for a run the reference's `useWorkflow` would
-//   show now (apps/address/page-workflows.ts): of the workflow the release binds, while
-//   the binding names it, started by an App version declaring the same
+//   show now (apps/pages/workflows.ts): of the workflow the release binds,
+//   while the binding names it, started by an App version declaring the same
 //   contract. It tells nothing past the row: the caller already
 //   sees the run, and the list is read again as bindings and grants change.
 // - Another person's decision, or an App's view of runs it didn't start
@@ -152,7 +152,7 @@ export const isWorkflowQueryPath = (contractId: string): boolean =>
  * Whether `contractId` names a query a decision's change may change for
  * people other than its run's: the decision queries, and `run`, which a
  * reviewer reads only while one of its decisions asks them
- * (apps/address/page-workflows.ts, `visibleRun`).
+ * (apps/pages/workflows.ts, `visibleRun`).
  */
 export const isDecisionQueryPath = (contractId: string): boolean => {
   const name = queryOf(contractId)?.name;
@@ -330,7 +330,7 @@ const sealedBound = (
 
 /**
  * Which of `rows`, runs of the caller's on a page, their page can follow
- * through the reference's `useWorkflow` now, as apps/address/page-workflows.ts serves
+ * through the reference's `useWorkflow` now, as apps/pages/workflows.ts serves
  * a watch: a run of the workflow the release binds, while the App's
  * binding names it, started by an App version whose contract the release
  * still declares, and whose outcome, if required, is still readable.
@@ -1150,7 +1150,7 @@ const answerOf = async (
   args: Readonly<Record<string, Json | undefined>>
 ): Promise<Json> => {
   // A run and whether one may be started, as `useWorkflow` reads them
-  // (apps/address/page-workflows.ts): each checks the binding in force itself.
+  // (apps/pages/workflows.ts): each checks the binding in force itself.
   if (query.name === "run") {
     return await readRun(
       env,

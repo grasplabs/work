@@ -32,18 +32,18 @@ import { auditStaffRoute } from "../../staff-audit.ts";
 import { Subscription } from "../../subscription.ts";
 import { usableApp } from "../apps.ts";
 import { readCall } from "../functions/call-admission.ts";
+import { buildOf, pageCall, statusOf } from "./calls.ts";
+import { requireDelivery } from "./delivery.ts";
+import type { FrameBuild, FrameRun } from "./delivery.ts";
 import type { FrameCaller } from "./hosts.ts";
-import { buildOf, pageCall, statusOf } from "./page-calls.ts";
-import { requireDelivery } from "./page-delivery.ts";
-import type { FrameBuild, FrameRun } from "./page-delivery.ts";
-import { countedRequest } from "./pages-rpc.ts";
 import { QuerySubscriptions, pageReads } from "./query-subscriptions.ts";
+import { countedRequest } from "./rpc.ts";
 
 // A frame's own connection to its App, at the App's own address
 // (hosts.ts, `pageLivePath`): the socket the runtime in the frame
 // opens, over which its calls and live queries go, with no page between.
 // Who calls is the person the address's cookie names, read again as every
-// connection's session is (rpc.ts `connectionAuthority`); which build is
+// connection's session is (src/rpc.ts `connectionAuthority`); which build is
 // core's mark the frame's document was handed (hosts.ts
 // `frameMarkOf`), never what the frame says.
 
@@ -63,7 +63,7 @@ interface FrameConnection {
 /**
  * One frame's way to its App: a running App's page, or a builder's
  * preview of their draft, as its address and its build's mark say
- * (page-calls.ts says how one path for both is kept apart). Threat model,
+ * (calls.ts says how one path for both is kept apart). Threat model,
  * and how each is closed:
  *
  * - Another App's frame, or a page of another site, connecting: the
@@ -167,11 +167,11 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
   }
 
   /**
-   * One call of the App's functions (page-calls.ts): `request` as the
+   * One call of the App's functions (calls.ts): `request` as the
    * page's client wrote it. The connection's session (read again once its
    * reading is a few seconds old) and what the call is admitted on
-   * (apps/functions/call-admission.ts) are read together once the call counted against
-   * the person's requests of the App's pages (`countedRequest`), and
+   * (apps/functions/call-admission.ts) are read together once the call counted
+   * against the person's requests of the App's pages (`countedRequest`), and
    * nothing of the call runs until all three pass. A staff member's call is in the
    * client's audit log by its App, as each is made (staff-audit.ts). A
    * mutation's commit is answered once the frame shows it in every query
@@ -286,7 +286,7 @@ const closedSocket = (code: number, why: CodedError): Response => {
  * Serves a frame's socket for `caller` (`pageLivePath`), as its address
  * read them (hosts.ts `frameCaller`): its calls and live queries as
  * `PageFrameRpc` decides them, over Cap'n Web as a browser's connection
- * is served (rpc.ts `serveRpc`), its session read again as every
+ * is served (src/rpc.ts `serveRpc`), its session read again as every
  * connection's is, and closed as one is when it ends, sized as the
  * frame's port to its page is (`frameRpcAccounting`), and kept by the
  * person's object apart from Grasp's own connections, so a frame's

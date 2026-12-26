@@ -248,8 +248,8 @@ const submissionIdOf = async ({
  * only for any other. A repeat of the run finds it told and queues
  * nothing; a webhook removed meanwhile is skipped; one with too many
  * waiting counts it dropped instead. Throws when it couldn't, for its
- * caller to try again: the run's receipt (apps/functions/action-invocation.ts) or the
- * mutation's outbox (`dispatchFormSent`) keeps it until it is told.
+ * caller to try again: the run's receipt (apps/functions/action-invocation.ts)
+ * or the mutation's outbox (`dispatchFormSent`) keeps it until it is told.
  */
 export const queueFormSent = async (
   env: Env,

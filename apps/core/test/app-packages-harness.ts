@@ -542,7 +542,10 @@ export const typeErrorsOf = async (
   };
 };
 
-/** `files`' pages as a draft's gate reports their build (apps/drafts/check-builds.ts `checkedBuild`). */
+/**
+ * `files`' pages as a draft's gate reports their build
+ * (apps/drafts/check-builds.ts `checkedBuild`).
+ */
 export const pagesSaved = async (app: string, files: Record<string, string>) =>
   await checkedBuild(
     "pages",
@@ -657,8 +660,8 @@ export const previewChecked = async (
   );
 
 /**
- * The clock's sweep (apps/versions/builds.ts `sweepBuilds`) a day past how long a
- * package file is kept, run through the build cache and the package
+ * The clock's sweep (apps/versions/builds.ts `sweepBuilds`) a day past how long
+ * a package file is kept, run through the build cache and the package
  * builder's files until none of those is left.
  */
 export const packageFilesSwept = async (): Promise<void> => {

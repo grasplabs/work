@@ -278,9 +278,9 @@ const checkedDraftCode = async (
   }
   const { manifest, evidence = [] } = inspected;
   const functions = serverFunctionsIn(code);
-  // Checked as it sealed, where it did (apps/versions/releases.ts `sealedCheck`):
-  // with the references it generates and the workflows it binds, so
-  // never type-checked twice.
+  // Checked as it sealed, where it did (apps/versions/releases.ts
+  // `sealedCheck`): with the references it generates and the workflows it
+  // binds, so never type-checked twice.
   const checked =
     inspected.checked ??
     (await buildAppCode(
@@ -289,8 +289,8 @@ const checkedDraftCode = async (
       app,
       options
     ));
-  // What a seal refuses (apps/versions/releases.ts, `requireDeclaredFunctions`),
-  // the check says first, by name.
+  // What a seal refuses (apps/versions/releases.ts,
+  // `requireDeclaredFunctions`), the check says first, by name.
   const undeclared = undeclaredFunctions(manifest, functions).map(
     (path): Diagnostic => ({
       file: `server/${path.split(".").slice(0, -1).join("/")}.ts`,
@@ -300,7 +300,8 @@ const checkedDraftCode = async (
     })
   );
   // A migration that failed on its fixtures as the draft sealed refuses
-  // its publish (apps/versions/migration-run.ts `requireMigrationEvidence`): named too.
+  // its publish (apps/versions/migration-run.ts `requireMigrationEvidence`):
+  // named too.
   const failedFixtures = evidence
     .filter(({ passed }) => !passed)
     .map((failed): Diagnostic => ({
@@ -323,7 +324,7 @@ const checkedDraftCode = async (
  * errors and every gate a seal holds it to, against the references its
  * seal would generate (`checkedDraftCode`); its registration runs in the
  * sandbox to say what they are, none of its functions (server code with
- * no apps/app.ts and schema.ts fails there, saying so); `none` when it has
+ * no app.ts and schema.ts fails there, saying so); `none` when it has
  * no server code. Never throws, as
  * `checkedBuild`. `inspection` is the one its caller shares with the
  * pages' build (gate.ts `gate`).

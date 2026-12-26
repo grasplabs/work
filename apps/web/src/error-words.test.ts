@@ -526,7 +526,6 @@ const settingsCodes: [string, string][] = [
     "onboarding.nudged_today": true,
     "onboarding.nobody_to_nudge": true,
     "onboarding.no_mail": true,
-    "onboarding.no_difference": true,
   }),
   ...personCodes(speechErrors, {
     "speech.invalid": false,

@@ -21,7 +21,7 @@ export class Teammate extends lazyObject(
   "Teammate"
 ) {}
 export class DraftWatch extends lazyObject(
-  async () => await import("./apps/drafts/watch.ts"),
+  async () => await import("./draft-watch.ts"),
   "DraftWatch"
 ) {}
 export class ConnectorDraft extends lazyObject(

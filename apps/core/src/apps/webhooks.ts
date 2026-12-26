@@ -102,8 +102,8 @@ import { formKeptMs } from "./webhook-queue.ts";
 //   functions or two runs under one key are two, and each is told once.
 // - A form that succeeded but is never told: an action's is kept with its
 //   receipt in one write and told from there, again on every alarm until
-//   it is (apps/functions/action-invocation.ts); a mutation's is an intent of its commit,
-//   in its store's outbox, handed over until it is (store-outbox-
+//   it is (apps/functions/action-invocation.ts); a mutation's is an intent of
+//   its commit, in its store's outbox, handed over until it is (store-outbox-
 //   consumers.ts). Neither depends on anyone reading the answer.
 // - An old form reaching a new receiver: a form is told only to the
 //   webhooks there as its run started, with its values only for one

@@ -17,8 +17,8 @@ import { withSandbox } from "./sandbox-holds.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
-// The one gate every change of an App's draft passes (apps/drafts/gate.ts), built
-// once per change in the App's object: the write waits for it and answers
+// The one gate every change of an App's draft passes (apps/drafts/gate.ts),
+// built once per change in the App's object: the write waits for it and answers
 // what it found; the turn's check and publishing look it up. From its
 // threat model: an edit refused or lost; a refused change shown; a change
 // built twice, or checked again where it is only looked up; a verdict of

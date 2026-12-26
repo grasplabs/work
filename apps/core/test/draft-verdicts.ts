@@ -42,8 +42,8 @@ export const gateVerdict = async (
 
 /**
  * `changes` (null deletes a path) written into App `app`'s draft over its
- * revision now, as `by`'s own save (apps/drafts/drafted.ts `saveDraft`), and its
- * gate's verdict (`gateVerdict`) with the revision written.
+ * revision now, as `by`'s own save (apps/drafts/drafted.ts `saveDraft`), and
+ * its gate's verdict (`gateVerdict`) with the revision written.
  */
 export const savedVerdict = async (
   app: AppId,

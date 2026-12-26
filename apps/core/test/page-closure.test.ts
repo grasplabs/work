@@ -176,7 +176,7 @@ describe("what an App's pages load", { timeout: 60_000 }, () => {
       different: both.filter((name) => heavyKit[name] !== smallKit[name]),
       // At one path for both, the hash of its file's bytes, on each
       // App's own address: one copy for every build of an App, in a
-      // browser that keeps it (apps/address/page-frame.ts).
+      // browser that keeps it (apps/pages/frame.ts).
       moved: both.filter(
         (name) =>
           new URL(heavy.addresses[name] ?? "").pathname !==

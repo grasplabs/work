@@ -1158,9 +1158,9 @@ export interface ExportedBinding {
 }
 
 /**
- * A workflow version as a definition export reads it (apps/definition-export.ts),
- * or why it can't: `missing` for a workflow or version that isn't there,
- * `forbidden` for one `by` doesn't build.
+ * A workflow version as a definition export reads it
+ * (apps/definition-export.ts), or why it can't: `missing` for a workflow or
+ * version that isn't there, `forbidden` for one `by` doesn't build.
  */
 export type ExportedWorkflowVersion =
   | { readonly status: "missing" | "forbidden" }
@@ -1227,9 +1227,9 @@ export const exportedWorkflowVersion = async (
 };
 
 /**
- * A workflow as drafts and versions see it (apps/drafts/drafts.ts, publish.ts): its
- * draft holds no files, only its definition (apps/drafts/store.ts), written by
- * its builders while it isn't deleted, over its live version. How it is
+ * A workflow as drafts and versions see it (apps/drafts/drafts.ts, publish.ts):
+ * its draft holds no files, only its definition (apps/drafts/store.ts), written
+ * by its builders while it isn't deleted, over its live version. How it is
  * published is workflow-publish.ts' `workflowSteps`.
  */
 export const workflowKind: DraftKind = {

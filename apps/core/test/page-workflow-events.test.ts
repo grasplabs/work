@@ -42,7 +42,7 @@ import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { rolesOf } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// A page's typed `send` (spec 10.4.6; apps/address/page-workflows.ts, and the run
+// A page's typed `send` (spec 10.4.6; apps/pages/workflows.ts, and the run
 // inbox it admits to, workflows/run-events.ts) through the real host, from
 // its threat model: only a run the page shows takes a send, through an
 // event its release declares, with data its contract takes, under the

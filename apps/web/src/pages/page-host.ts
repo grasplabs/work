@@ -34,11 +34,11 @@ import { tabLink } from "./tab-link.ts";
 import type { FrameLink } from "./tab-link.ts";
 
 // The page's side of an App's page. The page runs in a sandboxed frame
-// at its App's own address (core's apps/address/page-frame.ts and apps/address/hosts.ts), whose
-// document core serves for the one build it handed the page, and which
-// runs that build's modules and nothing else. The frame reaches its App
-// itself, at that address, as the person its cookie names: its calls,
-// live queries, streams, files and problems never pass through the page
+// at its App's own address (core's apps/pages/frame.ts and
+// apps/pages/hosts.ts), whose document core serves for the one build it handed
+// the page, and which runs that build's modules and nothing else. The frame
+// reaches its App itself, at that address, as the person its cookie names: its
+// calls, live queries, streams, files and problems never pass through the page
 // (runtime/src/app/frame-link.ts). The page hands it a Cap'n Web bridge
 // over a `MessagePort` for what is the page's alone (page-bridge.ts): a
 // decision the person confirms in the page's own dialog, a link the page
@@ -60,7 +60,7 @@ import type { FrameLink } from "./tab-link.ts";
 //
 // Core hands an App's data to the build it served the frame, as the
 // person viewing it, and to nothing once that build's release was revoked
-// (core's apps/address/page-delivery.ts), read on every call and push. So a page of a
+// (core's apps/pages/delivery.ts), read on every call and push. So a page of a
 // revoked release isn't started at all (`open` refuses it), and one whose
 // release is revoked while it runs is stopped: when the App's version
 // subscription says access may have dropped, the page asks core about the
@@ -97,7 +97,7 @@ const recheckTries = 6;
  * for core to check, as `call` passes its arguments.
  */
 const forCore = (value: unknown): never =>
-  // SAFETY: core checks every value a page sends (apps/address/pages-rpc.ts); the
+  // SAFETY: core checks every value a page sends (apps/pages/rpc.ts); the
   // page only binds the call to the page's own App and build.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   value as never;
@@ -494,7 +494,7 @@ export const runFrame = <Bundle extends FrameCode>(
   // addresses, core's security-headers.ts), where nothing of ours runs,
   // whatever it says. A browser doesn't say which, so the page asks the
   // frame at each: only the document it started answers (core's
-  // apps/address/page-frame.ts), and a frame that doesn't in a stage's time is
+  // apps/pages/frame.ts), and a frame that doesn't in a stage's time is
   // stopped. A `load` before `ready` (an empty frame's own) is none of
   // its document's.
   let listening: { origin: string; load: string } | undefined;

@@ -326,22 +326,22 @@ const typeRules: readonly {
   // A person signing out one of their devices: who can get in.
   { action: "session", type: "permission" },
   // An App's server code refused a use its sealed manifest doesn't allow
-  // (core's src/function-host.ts): a function, resource or workflow it
+  // (core's src/apps/functions/host.ts): a function, resource or workflow it
   // doesn't list, or a request its declaration doesn't allow.
   { action: "app.use.refused", type: "permission" },
   // An App reading the organization's people for the person using it
-  // (core's src/app-people.ts): which read, and how many people it
+  // (core's src/apps/people.ts): which read, and how many people it
   // answered, never whom; and a read refused to an App that doesn't
   // declare it reads them.
   { action: "app.people.read", type: "read" },
   { action: "app.people.refused", type: "permission" },
-  // Code refused an App's data (core's src/page-delivery.ts): a page
+  // Code refused an App's data (core's src/apps/pages/delivery.ts): a page
   // of a revoked release, or a call with no build mark.
   { action: "app.artifact.refused", type: "action" },
-  // An App's webhooks (core's src/app-webhooks.ts): an admin letting its
+  // An App's webhooks (core's src/apps/webhooks.ts): an admin letting its
   // data go to one's URL, a delivery given up, and connect sending one
   // (`webhook.call`); adding and removing one are the App's configuration.
-  // An App's data read and changed from its page (core's src/app-data.ts):
+  // An App's data read and changed from its page (core's src/apps/data.ts):
   // a builder or admin exporting a table, and importing rows into one.
   { action: "app.data.exported", type: "read" },
   // A table its schema declares sensitive read (core's
@@ -563,8 +563,8 @@ const typeRules: readonly {
   { action: "store.deleted", type: "config" },
   { action: "store.delete_refused", type: "config" },
   // An App's file downloaded or previewed from its page, handed to a run,
-  // published or deleted (core's apps/address/file-route.ts, apps/functions/start-files.ts,
-  // file-host.ts).
+  // published or deleted (core's apps/pages/file-route.ts,
+  // apps/functions/start-files.ts, file-host.ts).
   { action: "file.downloaded", type: "read" },
   { action: "file.previewed", type: "read" },
   { action: "file", type: "action" },

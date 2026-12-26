@@ -45,8 +45,8 @@ import {
 } from "./workflow-publishing.ts";
 
 // A workflow's draft as its editor writes it (workflow-editor.ts, on
-// apps/drafts/drafts.ts), from its threat model: two edits at once never both land,
-// text that doesn't pass is kept but never drawn or published, only
+// apps/drafts/drafts.ts), from its threat model: two edits at once never both
+// land, text that doesn't pass is kept but never drawn or published, only
 // builders read it, and it goes with its workflow. Each test makes its own
 // people and workflows.
 

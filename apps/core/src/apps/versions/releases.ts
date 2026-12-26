@@ -88,14 +88,14 @@ import {
 } from "../../resource-declarations.ts";
 import { liveStoreSql } from "../../store-deletion.ts";
 import { readAppVersion, storedDefinition } from "../../versions.ts";
+import { appFor, versionFiles, versionTree } from "../apps.ts";
+import { pageModulesOf, withReferencesText } from "../drafts/references.ts";
 import {
   sealedChunkPath,
   sealedPagesPath,
   preloadAddresses,
-} from "../address/page-frame.ts";
-import type { PublishedPages, SealedPages } from "../address/page-frame.ts";
-import { appFor, versionFiles, versionTree } from "../apps.ts";
-import { pageModulesOf, withReferencesText } from "../drafts/references.ts";
+} from "../pages/frame.ts";
+import type { PublishedPages, SealedPages } from "../pages/frame.ts";
 import { buildAppTests, pageArtifact, versionPages } from "./builds.ts";
 import type { BuildProfile, BuiltPage } from "./builds.ts";
 import { checkEvidenceText, evidenceMatches } from "./check-evidence.ts";
@@ -148,8 +148,8 @@ import type { PackageReader, ServerPackage } from "./server-packages.ts";
 //   registration; the host then generates the real modules from what it
 //   read and builds and type-checks the code again with them, which is
 //   what is sealed. It isn't inspected again: the host decides everything
-//   a call may do from the registration read here (apps/functions/host.ts), never
-//   from what the code would register, so code that registered otherwise
+//   a call may do from the registration read here (apps/functions/host.ts),
+//   never from what the code would register, so code that registered otherwise
 //   with the real modules gains nothing. Nothing symbolic is sealed.
 // - A release is changed after it was sealed: its manifest is canonical
 //   text stored once with its SHA-256 (a second seal of the version with
@@ -507,7 +507,7 @@ const artifactText = async (
   );
 
 /**
- * Where a release's sealed pages are among its artifacts (apps/address/page-frame.ts
+ * Where a release's sealed pages are among its artifacts (apps/pages/frame.ts
  * `sealedPagesPath`): one build of them all, named by its artifact
  * (`pageArtifact`, what an admin approves and its frame's scope), each of
  * its App modules, bundled, an artifact of its own (`sealedChunkPath`),
@@ -524,7 +524,7 @@ const sealedChunksDir = "page-chunks/";
  * sealed by every App and version is stored once, and kept while any
  * release names it (sealed-artifacts.ts). Their pages' frame loads it
  * from where core archives it, put back from here when it is gone
- * (apps/address/page-frame.ts `publishedFrameResponse`).
+ * (apps/pages/frame.ts `publishedFrameResponse`).
  */
 const kitArtifactPath = (file: string): string => `kit/${file}.js`;
 
@@ -537,7 +537,7 @@ const isPagesPath = (path: string): boolean =>
 const kitFileSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
- * Sealed pages, as their artifact holds them (apps/address/page-frame.ts
+ * Sealed pages, as their artifact holds them (apps/pages/frame.ts
  * `SealedPages`): core's own build of them, the App's alone, each module
  * by the SHA-256 of its bytes; those modules and the kit's files they
  * load are artifacts of their own (`sealedChunkPath`, `kitArtifactPath`).
@@ -613,7 +613,7 @@ const verifiedRelease = async (
 ): Promise<VerifiedRelease> => {
   // Its packages' files are never read here: an isolate's start reads
   // its server code's (server-packages.ts), a published frame serves its
-  // pages' from the release's own (apps/address/page-frame.ts).
+  // pages' from the release's own (apps/pages/frame.ts).
   const wanted = manifest.artifacts.filter(
     ({ path }) =>
       !packagePattern.test(path) &&
@@ -1026,7 +1026,7 @@ export const sealedTests = async (
 };
 
 /**
- * The sealed pages of `app`'s `version`, not read yet (apps/address/page-frame.ts
+ * The sealed pages of `app`'s `version`, not read yet (apps/pages/frame.ts
  * `PublishedPages`): the build they are (`artifact`), as the release's
  * manifest names them, how to read that build (`read`), each kit file it
  * loads (`kitFile`), and where the release keeps each of its modules and
@@ -1379,8 +1379,8 @@ const sealedSource = (
  * (`inspectForSeal`, `checkedCode`), with the modules generated for it
  * and the workflows it binds: passed, with nothing to say, as nothing
  * that doesn't check is sealed. What a draft's server check takes for its
- * own once the draft sealed (apps/drafts/check-builds.ts `checkedDraftCode`), rather
- * than check the same code again.
+ * own once the draft sealed (apps/drafts/check-builds.ts `checkedDraftCode`),
+ * rather than check the same code again.
  */
 export const sealedCheck = { ok: true } as const;
 
@@ -1504,7 +1504,7 @@ const builtPages = async (
 };
 
 /**
- * The artifacts of `pages`, as a release seals them (apps/address/page-frame.ts
+ * The artifacts of `pages`, as a release seals them (apps/pages/frame.ts
  * `SealedPages`): their build, named by its artifact (`sealedPagesPath`),
  * each of its App modules apart (`sealedChunkPath`), named in it by the
  * SHA-256 of its bytes, and each kit file it loads apart
@@ -1793,8 +1793,8 @@ const copiesAtOnce = 4;
 
 /**
  * Copies `copies`, the files of a release's approved packages, from the
- * builder's files into the artifacts seal `seal` references (sealed-
- * artifacts.ts `referencedArtifactKeys`), each by stream, storage to
+ * builder's files into the artifacts seal `seal` references (
+ * sealed-artifacts.ts `referencedArtifactKeys`), each by stream, storage to
  * storage, checked against its SHA-256 as it is put (packages/files.ts
  * `copyPackageFile`), a few at a time; every copy settles before a
  * failure is thrown. One gone there forgets every manifest that names it,
@@ -1871,8 +1871,8 @@ interface SealedDraft extends StoredDraft {
  * Seals `files` and `definition`, the draft of App `key.app`, as the
  * release of the version it would become (`key.version`), exactly as
  * `sealRelease` seals a version (see the header), but bound to no store
- * and stored nowhere: its keeper (apps/drafts/seals.ts) keeps what this answers,
- * and loads it back through `loadDraftRelease`. Stored nowhere a
+ * and stored nowhere: its keeper (apps/drafts/seals.ts) keeps what this
+ * answers, and loads it back through `loadDraftRelease`. Stored nowhere a
  * version's release is, so nothing that runs a version (`loadRelease`)
  * ever finds it, even when it names a committed one (a read-only
  * preview's, `draftReferences`).

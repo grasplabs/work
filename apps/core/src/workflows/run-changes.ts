@@ -26,8 +26,8 @@ import { appHost } from "../durable-objects.ts";
  * that follows a workflow query of the App (`workflows.<alias>.queries.*`,
  * workflow-reference-queries.ts) reads it again, through the gate, the
  * coalescing and the live-read budget a write to a table it read goes
- * through (apps/address/query-subscriptions.ts). The signal names no run and carries
- * nothing: what a read answers is what the person may see now. Best
+ * through (apps/pages/query-subscriptions.ts). The signal names no run and
+ * carries nothing: what a read answers is what the person may see now. Best
  * effort, after the change is written: it never fails what changed the
  * run, and a page not told keeps what it shows until it follows again.
  */

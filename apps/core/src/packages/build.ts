@@ -215,9 +215,9 @@ const keptAnswer = async (
 /**
  * The App's approved packages as they are now, as a verdict and an
  * inspection are keyed by them (apps/drafts/gate.ts `GateStore.verdict`,
- * apps/versions/inspection.ts `inspectionKey`): the graph of its latest approval,
- * which an approval changes and a revocation of it changes back, with the
- * version of the package builder that builds it (`versionFor`; `unread`
+ * apps/versions/inspection.ts `inspectionKey`): the graph of its latest
+ * approval, which an approval changes and a revocation of it changes back, with
+ * the version of the package builder that builds it (`versionFor`; `unread`
  * where it can't be read now, so no verdict kept by a version is used),
  * so a builder's release checks the draft again, never answering what
  * the one before refused or passed; null for none.
@@ -262,8 +262,8 @@ export const newPackageWork = (): PackageWork => ({
 });
 
 /**
- * An explicit ask (apps/drafts/preview.ts `checked`, asked): every final refusal
- * kept before it asked again by the next build or types of the App, as
+ * An explicit ask (apps/drafts/preview.ts `checked`, asked): every final
+ * refusal kept before it asked again by the next build or types of the App, as
  * the agent may have changed what the builder sees since.
  */
 export const checkedExplicitly = (work: PackageWork): void => {
@@ -658,8 +658,8 @@ export const appPackageModules = async (
 
 /**
  * Forgets the manifests kept under `keys`, each the very key a build read
- * it by (`appPackageModules`, apps/versions/builds.ts `WithManifest`): for a stage, a
- * seal or a call that found a file one names gone (files.ts
+ * it by (`appPackageModules`, apps/versions/builds.ts `WithManifest`): for a
+ * stage, a seal or a call that found a file one names gone (files.ts
  * `PackageFileGoneError`), so the next build asks the builder again,
  * which puts its files again. Logged, never thrown.
  */

@@ -12,7 +12,7 @@ import {
   failureOf,
   readStartCall,
   resultAsDeclared,
-} from "../apps/address/page-workflows.ts";
+} from "../apps/pages/workflows.ts";
 import type { Release } from "../apps/versions/releases.ts";
 import type { Swept } from "../cleanup.ts";
 import { appTestRuns } from "../db/core/schema.ts";
@@ -35,12 +35,13 @@ import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
 // Threat model, and how each is closed:
 //
 // - Test code starts a run of the organization's: a test's start is only
-//   ever this module's, asked by the test's session in core (apps/versions/tests.ts),
-//   never by anything the test's isolate holds; it writes no receipt and
-//   no run row (`workflow_start_receipts`, `workflow_resource_runs`, which
-//   the database keeps for good), only its own record (`app_test_runs`),
-//   and the engine runs it under a pin of its own (`fixture`), which no
-//   reader of runs, notification or control of the organization's knows.
+//   ever this module's, asked by the test's session in core
+//   (apps/versions/tests.ts), never by anything the test's isolate holds; it
+//   writes no receipt and no run row (`workflow_start_receipts`,
+//   `workflow_resource_runs`, which the database keeps for good), only its own
+//   record (`app_test_runs`), and the engine runs it under a pin of its own
+//   (`fixture`), which no reader of runs, notification or control of the
+//   organization's knows.
 // - It starts what the release doesn't bind: the reference is resolved
 //   against the release under test exactly as a page's against the
 //   current release (`readStartCall`), to the workflow version its seal pinned,

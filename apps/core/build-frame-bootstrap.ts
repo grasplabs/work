@@ -1,9 +1,9 @@
 /**
  * Bundles the script that starts an App's page in its frame
  * (frame/bootstrap.ts) into dist/frame-bootstrap.js, which core imports as
- * `#frame-bootstrap` (src/apps/address/frame-bootstrap.d.ts): its text, one function
- * expression called at once, which core puts inline in every frame's
- * document under its hash (src/apps/address/page-frame.ts). Nothing of it is a binding
+ * `#frame-bootstrap` (src/apps/pages/frame-bootstrap.d.ts): its text, one
+ * function expression called at once, which core puts inline in every frame's
+ * document under its hash (src/apps/pages/frame.ts). Nothing of it is a binding
  * of the window's global scope, where the page's code would find what it
  * keeps. Not minified: what it does stays readable where it runs, and a
  * minifier that folds a name it keeps (`const toText = String`) into its

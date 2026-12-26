@@ -55,12 +55,12 @@ import { appWorkflowStarts } from "../../workflow-start-intents.ts";
 import type { CallingAgent } from "../../workflow-start-intents.ts";
 import { decidedFunctionRoles, functionRoleReads } from "../access.ts";
 import type { FunctionRoles } from "../access.ts";
+import { releaseFunctionsOf } from "../apps.ts";
+import { appPeopleNotifications } from "../notifications.ts";
 import {
   answerWorkflowMutation,
   isWorkflowMutationPath,
-} from "../address/page-workflows.ts";
-import { releaseFunctionsOf } from "../apps.ts";
-import { appPeopleNotifications } from "../notifications.ts";
+} from "../pages/workflows.ts";
 import {
   answerPeople,
   isPeoplePath,
@@ -445,7 +445,7 @@ export interface FunctionAnswer {
    * A page's mutation's: its store, and the generation each table its
    * commit changed moved to (`Committed.generations`). Core answers the
    * page once its live queries that read those tables include it
-   * (apps/address/query-subscriptions.ts `settled`), and never hands it on.
+   * (apps/pages/query-subscriptions.ts `settled`), and never hands it on.
    */
   readonly commit?: Commit;
 }
@@ -491,7 +491,7 @@ export const refusalOf = (
 
 /**
  * Which App a call is of: the admission its caller made of it (a page's,
- * apps/address/page-calls.ts), or the App it names, which the call admits itself
+ * apps/pages/calls.ts), or the App it names, which the call admits itself
  * (`admitCall`).
  */
 export type CallOf =
@@ -520,7 +520,8 @@ interface FunctionCallOptions {
    * Where the call comes from, as its entry point names it: a person's
    * page (or what follows it live), an agent, a Code Mode run, a workflow
    * run. Only a page reads a run of a workflow reference (`run`,
-   * `canStart`, apps/address/page-workflows.ts), as only a page starts or controls one.
+   * `canStart`, apps/pages/workflows.ts), as only a page starts or controls
+   * one.
    */
   readonly origin: InvocationOrigin;
   readonly stillAllowed?: () => Promise<void>;
@@ -1154,7 +1155,7 @@ export const callAppFunction = async (
   });
 
 /**
- * A page's call of a workflow reference's mutation (apps/address/page-workflows.ts),
+ * A page's call of a workflow reference's mutation (apps/pages/workflows.ts),
  * answered as a call is.
  */
 const workflowMutationAnswer = async (
@@ -1201,7 +1202,7 @@ export const callPageFunction = async (
   options: Pick<FunctionCallOptions, "tellsForm"> = {}
 ): Promise<FunctionAnswer> => {
   // Read once: a workflow reference's mutation is core's to answer, and
-  // only for a page (apps/address/page-workflows.ts); anything else is a call.
+  // only for a page (apps/pages/workflows.ts); anything else is a call.
   const read = readCall(request);
   return "call" in read && isWorkflowMutationPath(read.call.reference.name)
     ? await workflowMutationAnswer(env, by, admitted, read.call)
@@ -1258,7 +1259,7 @@ export interface EvaluatedQuery {
  * Evaluates a public query of the App `of` names for `by`, as
  * `callAppFunction` calls it, refusing any other kind (`contract.invalid_request`), and
  * answers what it read with its answer: a live query's evaluation
- * (apps/address/query-subscriptions.ts). Never throws.
+ * (apps/pages/query-subscriptions.ts). Never throws.
  */
 export const evaluateAppQuery = async (
   env: Env,
@@ -1339,7 +1340,7 @@ export const invokeAppAction = async (
     const path = publicFunctionOf(release, call.reference);
     resolved = path;
     // Only a person's page starts an action's invocation
-    // (action-invocation.ts, through apps/address/page-calls.ts).
+    // (action-invocation.ts, through apps/pages/calls.ts).
     const invocation = invocationFor(env, release, {
       by,
       kind: call.reference.kind,

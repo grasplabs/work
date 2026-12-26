@@ -22,8 +22,8 @@ import { keepAuditEvent } from "./audit-outbox.ts";
 //   (store-host.ts, `#readIn`), and handed to the function host, never
 //   to App code; the host keeps the record once the call is over,
 //   answered or failed, thrown, timed out or cancelled alike
-//   (apps/functions/host.ts, `hostFunctionCall`). Every read App code makes goes
-//   through that host, live queries' reads again on each push and the
+//   (apps/functions/host.ts, `hostFunctionCall`). Every read App code makes
+//   goes through that host, live queries' reads again on each push and the
 //   functions a call nests included.
 // - App code hides a read in a failure: a read that failed after it
 //   looked at records (`data.not_unique`, a conflict) is counted as one

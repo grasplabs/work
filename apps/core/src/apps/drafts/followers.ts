@@ -13,15 +13,15 @@ import {
 
 // The pages that follow one App's or workflow's draft, held by the object
 // that holds the draft (an App's: preview.ts; a workflow's:
-// watch.ts). Each is a socket core's Worker opened to it
-// (upstream.ts, drafts-rpc.ts), which hibernates with the object
+// draft-watch.ts). Each is a socket core's Worker opened to it
+// (upstream.ts, rpc.ts), which hibernates with the object
 // (socket-watchers.ts): a draft nobody writes costs nothing, however many
 // pages follow it. Every change the draft lands is told to each
 // (`tell`), so every open page of the subject takes it at once, whoever
 // made it; so is each build an App's preview settled of it (preview.ts
 // `#tellBuilt`), so an open preview takes it without asking. Core checks
 // the caller builds the subject before it follows, and again before each
-// push reaches the page (drafts-rpc.ts).
+// push reaches the page (rpc.ts).
 //
 // Each telling is numbered, and the latest kept: a socket opened after a
 // reset, or one opened late, names the last telling its page took and is

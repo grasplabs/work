@@ -17,7 +17,7 @@ import type { ChatWriter, DraftState } from "./store.ts";
 
 // The drafts of Apps and workflows, as their kinds see them (GRA-1665).
 // Each draft is kept in its subject's own object (store.ts; an
-// App's: preview.ts, a workflow's: watch.ts), whose revisions,
+// App's: preview.ts, a workflow's: draft-watch.ts), whose revisions,
 // conflicts, checkpoints and audit are the store's; core calls it through
 // object-drafts.ts, having checked the caller may (drafted.ts,
 // workflow-editor.ts). Here: what differs by kind (`DraftKind`, in apps/apps.ts

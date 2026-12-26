@@ -16,9 +16,9 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { moduleCheckMs } from "../src/apps/address/hosts.ts";
 import { versionFiles } from "../src/apps/apps.ts";
 import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { moduleCheckMs } from "../src/apps/pages/hosts.ts";
 import { versionPages } from "../src/apps/versions/builds.ts";
 import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import {
@@ -67,9 +67,9 @@ import {
 import { signedInApi } from "./sign-in.ts";
 
 // A page of a published version opens from the bytes its release sealed
-// (apps/versions/releases.ts, `sealedPages`): built while the candidate is built,
-// its hashes in the candidate's report, never compiled when someone opens
-// it, and refused, not built, when the sealed bytes are missing.
+// (apps/versions/releases.ts, `sealedPages`): built while the candidate is
+// built, its hashes in the candidate's report, never compiled when someone
+// opens it, and refused, not built, when the sealed bytes are missing.
 
 const idp = mockIdp();
 

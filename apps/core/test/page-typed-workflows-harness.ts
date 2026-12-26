@@ -2,10 +2,10 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { failureOf } from "../src/apps/address/page-workflows.ts";
 import { admitCall } from "../src/apps/functions/call-admission.ts";
 import type { AdmittedCall } from "../src/apps/functions/call-admission.ts";
 import { callPageFunction } from "../src/apps/functions/functions.ts";
+import { failureOf } from "../src/apps/pages/workflows.ts";
 import { createIdp } from "./fake-idp.ts";
 import {
   called,

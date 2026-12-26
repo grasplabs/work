@@ -11,7 +11,7 @@ import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { PageFrameRpc } from "../src/apps/address/frame-rpc.ts";
+import { PageFrameRpc } from "../src/apps/pages/frame-rpc.ts";
 import { staffAudited } from "../src/staff-audit.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -494,7 +494,9 @@ describe("Grasp staff's views, audited", () => {
     const events = await auditedDuring(
       async () => {
         await outcome(api.onboarding.linksTaken([person]));
-        await outcome(api.onboarding.settle(person, "both"));
+        await outcome(
+          api.onboarding.correctAddress(person, "someone@acme.test")
+        );
       },
       { staffAccesses: true }
     );
@@ -504,7 +506,7 @@ describe("Grasp staff's views, audited", () => {
       surfaces: views.map(({ detail }) => detail.surface),
       named: JSON.stringify(views).includes(person),
     }).toStrictEqual({
-      surfaces: ["onboarding.linksTaken", "onboarding.settle"],
+      surfaces: ["onboarding.linksTaken", "onboarding.correctAddress"],
       named: false,
     });
   });

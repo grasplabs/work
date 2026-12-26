@@ -23,7 +23,7 @@
       "default": "./dist/seal-code.js"
     },
     "#frame-bootstrap": {
-      "types": "./src/apps/address/frame-bootstrap.d.ts",
+      "types": "./src/apps/pages/frame-bootstrap.d.ts",
       "default": "./dist/frame-bootstrap.js"
     }
   },

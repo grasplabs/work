@@ -69,7 +69,7 @@ export class App extends CoreObject {
 
   /**
    * Each person's reads of their live queries that writes caused
-   * (`querySubscriptionLimits.liveReads`, apps/address/query-subscriptions.ts).
+   * (`querySubscriptionLimits.liveReads`, apps/pages/query-subscriptions.ts).
    */
   readonly #liveReads = new TokenBuckets(
     liveReadLimitsOf(this.env.LIVE_READ_LIMITS)
@@ -425,7 +425,7 @@ export class App extends CoreObject {
   /**
    * Tells every connection that follows the App that another of its
    * versions was made current (apps.ts, `activateVersion`): each tells the
-   * pages that follow its version (apps/address/pages-rpc.ts, `watchVersion`), which
+   * pages that follow its version (apps/pages/rpc.ts, `watchVersion`), which
    * read it again as their person. Returns at once, with how many it told.
    */
   versionChanged(): number {
@@ -447,7 +447,7 @@ export class App extends CoreObject {
    * the App may start may have changed (a permission of the App granted or
    * revoked, permissions.ts): each reads its workflow queries
    * of the App again, as its person, so a page's `canStart` and
-   * `canCancel` follow the grant (apps/address/page-workflows.ts). Returns at once,
+   * `canCancel` follow the grant (apps/pages/workflows.ts). Returns at once,
    * with how many it told.
    */
   workflowPolicyChanged(): number {

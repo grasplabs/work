@@ -319,24 +319,24 @@ export interface Invocation {
   /** How core binds the App's resources for this call; none bound without it. */
   readonly resources?: ResourceBindings;
   /**
-   * Set for an App's preview of its own draft (apps/drafts/runs.ts), which binds
-   * sample data alone (apps/drafts/sample-resources.ts): what the App asks for past it
-   * is refused as the preview's limit (`app.preview_no_sample`, or
-   * `app.preview_side_effect` for a change), never as a permission someone
-   * has to give (`unboundRefusal`).
+   * Set for an App's preview of its own draft (apps/drafts/runs.ts), which
+   * binds sample data alone (apps/drafts/sample-resources.ts): what the App
+   * asks for past it is refused as the preview's limit
+   * (`app.preview_no_sample`, or `app.preview_side_effect` for a change), never
+   * as a permission someone has to give (`unboundRefusal`).
    */
   readonly preview?: true;
   /**
    * Told what a query the caller named read, once its reads stand as one
    * state of the store (`readConsistently`): the generation of each table
-   * it read, which a live query watches (apps/address/query-subscriptions.ts).
+   * it read, which a live query watches (apps/pages/query-subscriptions.ts).
    */
   readonly observeReads?: (readSet: Record<string, number>) => void;
   /**
    * Told what the mutation the caller named committed, or committed
    * before (a receipt answered again): the generation each table it
    * changed moved to, which a page's answer waits for its live queries
-   * to have read (apps/address/query-subscriptions.ts `settled`).
+   * to have read (apps/pages/query-subscriptions.ts `settled`).
    */
   readonly observeCommit?: (generations: Record<string, number>) => void;
   /**
@@ -397,15 +397,15 @@ export interface Invocation {
   readonly draftFailure?: (message: string) => void;
   /**
    * Who the call is for, and what of the organization's people it may
-   * read (apps/people.ts): App code's `ctx.auth.getUser()` and `ctx.people`, read
-   * through the channel. Resolved by core with the rest of the
+   * read (apps/people.ts): App code's `ctx.auth.getUser()` and `ctx.people`,
+   * read through the channel. Resolved by core with the rest of the
    * invocation, never from App code. Without it, App code is told nothing
    * of either: a function that asks is refused (`function.not_found`).
    */
   readonly people?: PeopleAccess;
   /**
-   * Set only by a test's own transaction (`t.run`, apps/versions/tests.ts), on a
-   * test's fixture store: what it reads and writes isn't held to the
+   * Set only by a test's own transaction (`t.run`, apps/versions/tests.ts), on
+   * a test's fixture store: what it reads and writes isn't held to the
    * App's access modes or row rules. The store takes it on no other store
    * (data-store.ts).
    */
@@ -1301,8 +1301,8 @@ const isSandboxVerdict = (
  * any other failure: the App's (CPU time, memory, deadline, what its code
  * sent) or the platform's, to try again (its share of the sandbox in use,
  * the sandbox down), or its release's package files not read before
- * the call (apps/versions/server-packages.ts `PackageFilesUnreadError`). A crash
- * stays `internal.unexpected`. Only what core made: never a property App
+ * the call (apps/versions/server-packages.ts `PackageFilesUnreadError`). A
+ * crash stays `internal.unexpected`. Only what core made: never a property App
  * code may set on an error it throws.
  */
 const sandboxFailureOf = (

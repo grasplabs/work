@@ -104,8 +104,8 @@ import type {
 //   keeps is bound to it (`app_release_stores`, whose rows retention
 //   deletes with their release), read in the statement that marks the
 //   store closing, before its object is touched; a seal's binding in turn
-//   requires the store live and not closing (apps/versions/releases.ts), so of the
-//   two, one wins. Deleting an App never deletes its store; a deleted
+//   requires the store live and not closing (apps/versions/releases.ts), so of
+//   the two, one wins. Deleting an App never deletes its store; a deleted
 //   store is replaced by a new one for the versions sealed after it.
 // - A deletion stops half-way, or its records go unaudited: the object is
 //   marked first, with who deleted it and when; then the inventory row and
@@ -493,8 +493,9 @@ const managedBy = async (
  * That some sealed release is bound to store `id` (`app_release_stores`):
  * a retained version of its App, which may still run (as current, a
  * pinned run or an open page's lease), or is one of its last kept.
- * Retention deletes a release's bindings with it (apps/versions/release-retention.ts),
- * so a binding is there exactly while its release is kept.
+ * Retention deletes a release's bindings with it
+ * (apps/versions/release-retention.ts), so a binding is there exactly while its
+ * release is kept.
  */
 const boundSql = (id: StoreId): SQL =>
   sql`EXISTS (SELECT 1 FROM app_release_stores AS bound
@@ -760,7 +761,7 @@ export const openStore = async (
 
 /**
  * The files of store `id`, which an App's release names, as core's file
- * channel reaches them (apps/address/file-route.ts): the store's object, which
+ * channel reaches them (apps/pages/file-route.ts): the store's object, which
  * holds every call to that store. Opened only for a store the inventory
  * lists and hasn't deleted (`openStore`).
  */
@@ -776,8 +777,8 @@ export const storeFiles = async (
 };
 
 /**
- * A fixture store an App's tests run on (apps/versions/tests.ts): an object of the
- * stores' namespace that core's inventory never lists, so it is opened
+ * A fixture store an App's tests run on (apps/versions/tests.ts): an object of
+ * the stores' namespace that core's inventory never lists, so it is opened
  * only here, never by `openStore`, and no release binds it. Core mints
  * its ID and records it (`app_test_fixtures`) before it is first opened.
  */

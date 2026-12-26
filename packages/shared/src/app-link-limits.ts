@@ -1,6 +1,6 @@
 // An App's external links (spec 10.7.7, 32.3): which URL a page may ask
 // the page to open through its App's `binding.links` declaration, decided
-// the same way by core (apps/address/page-links.ts), which alone decides, and by
+// the same way by core (apps/pages/links.ts), which alone decides, and by
 // the SDK as a declaration is checked. Apart and with nothing imported
 // but the private-host rule (private-hosts.ts), which imports nothing: the
 // runtime in every page's frame carries the message types, and can't

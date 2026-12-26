@@ -8,7 +8,7 @@ import type { Json } from "./json.ts";
 
 // A company's webhooks for an App (GRA-1208): https URLs its builders give
 // it, which Grasp POSTs the App's events to, signed, through connect.
-// Core keeps them and queues each delivery (app-webhooks.ts); connect
+// Core keeps them and queues each delivery (its apps/webhooks.ts); connect
 // alone sends one (webhooks.ts). What a delivery carries depends on an
 // admin: until one approves the webhook's URL, IDs and the event only,
 // never what someone sent through a form.

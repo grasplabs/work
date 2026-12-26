@@ -1668,7 +1668,8 @@ const requesterFor = (caller: WorkflowCaller, release: Release): Requester => ({
  * Run `runId` of `alias` as `caller` may see it now, for the reference's
  * `run` query: its snapshot, or null for a run they may not see, one that
  * doesn't exist alike (`visibleRun`), so a run's ID is no oracle. The caller
- * passed the gate a call core answers itself passes (apps/functions/functions.ts).
+ * passed the gate a call core answers itself passes
+ * (apps/functions/functions.ts).
  */
 export const readRun = async (
   env: Env,

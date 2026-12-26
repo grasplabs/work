@@ -34,9 +34,9 @@ import type { signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // An App's preview of its one shared draft, as a test drives it
-// (apps/drafts/runs.ts, apps/drafts/preview.ts): the draft written as a chat's agent
-// writes it, and calls of its functions as a frame of the draft sends them,
-// over its socket at the draft's address, by references read from the
+// (apps/drafts/runs.ts, apps/drafts/preview.ts): the draft written as a chat's
+// agent writes it, and calls of its functions as a frame of the draft sends
+// them, over its socket at the draft's address, by references read from the
 // draft sealed as its preview seals it.
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
@@ -45,7 +45,10 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 export const chatsOf = (person: Pick<Person, "userId">) =>
   workspace(env, personalWorkspaceId(person.userId));
 
-/** The object that holds App `app`'s preview of its draft (apps/drafts/preview.ts). */
+/**
+ * The object that holds App `app`'s preview of its draft
+ * (apps/drafts/preview.ts).
+ */
 export const previewOf = (app: AppId) => appPreview(env, app);
 
 /**

@@ -62,7 +62,7 @@ import type { AppSources, OnSourceFailure } from "./provenance.ts";
 //
 // Roles in an App are read from the database on every call, so unsharing
 // applies to the next call. The person's session, role and teams come from
-// their connection's latest reading (auth/identity.ts, rpc.ts), at most a
+// their connection's latest reading (auth/identity.ts, src/rpc.ts), at most a
 // few seconds old, so a team change or a new role in the organization
 // applies within those seconds.
 // Grasp staff, who are admins while the organization lets them sign in

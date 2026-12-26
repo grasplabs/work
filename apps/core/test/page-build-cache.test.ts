@@ -14,9 +14,9 @@ import type { TestApp } from "./app-definitions.ts";
 import { notesFiles } from "./notes-client-app.ts";
 
 // The toolchain's output kept in R2, served again only as core kept it
-// (apps/versions/build-cache.ts). From its threat model: bytes core never kept under a
-// key (forged, cut short, rotted, or moved there from another key) served
-// as a build; an entry that can't be read failing the build; views of
+// (apps/versions/build-cache.ts). From its threat model: bytes core never kept
+// under a key (forged, cut short, rotted, or moved there from another key)
+// served as a build; an entry that can't be read failing the build; views of
 // one App's page at once each running the compiler; and a build waiting
 // on R2 to keep what it made. A build keeps its entry in the background,
 // so a test that reads R2 after one waits for it to land (`landed`).

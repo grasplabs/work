@@ -14,15 +14,15 @@ import type { Invocation, Runner } from "../functions/host.ts";
 // A test's own transaction (`t.run`, tests.ts): the test reads and
 // writes the App's tables directly, as convex-test's `t.run` does, for
 // what to seed and what to inspect. It runs as a mutation does, through
-// the function host (apps/functions/host.ts), so its reads see its own writes and
-// it commits once, whole, when the test's function returns, or not at all;
+// the function host (apps/functions/host.ts), so its reads see its own writes
+// and it commits once, whole, when the test's function returns, or not at all;
 // only its "handler" is the test isolate's function, which drives the
 // mutation's channel from outside through this module. Threat model, and
 // how each is closed:
 //
 // - Reaching past the App's access rules anywhere but a test's store: the
-//   transaction is `unrestricted` (apps/functions/host.ts), which only this module
-//   sets, for the test session's own invocation (tests.ts), and the
+//   transaction is `unrestricted` (apps/functions/host.ts), which only this
+//   module sets, for the test session's own invocation (tests.ts), and the
 //   store takes it only on a fixture store core recorded and no inventory
 //   lists (data-store.ts, `#admitScope`), so a business store refuses it
 //   whoever asks (app-tests.test.ts tries it).

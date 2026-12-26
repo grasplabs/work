@@ -46,9 +46,9 @@ import type { EventEvidence } from "./workflows/run-evidence.ts";
 
 // The events a mutation sends workflow runs (spec 10.7.4): `ctx.sendEvent(event,
 // { runId, data })`, staged as an intent of its commit in its store's
-// outbox (apps/functions/host.ts) and delivered from there, after the commit, into
-// the run's inbox (workflows/run-events.ts), the inbox a page's send
-// reaches too (apps/address/page-workflows.ts). Threat model, and how each is closed:
+// outbox (apps/functions/host.ts) and delivered from there, after the commit,
+// into the run's inbox (workflows/run-events.ts), the inbox a page's send
+// reaches too (apps/pages/workflows.ts). Threat model, and how each is closed:
 //
 // - A sent event outliving a mutation that didn't commit: it is an
 //   outbox entry written in its commit's transaction with its records and

@@ -127,9 +127,9 @@ export const isProviderUnreachable = (error: unknown): boolean =>
 
 /**
  * Where an App's invocation comes from, as core resolved it
- * (apps/functions/functions.ts), never as App code or a request says: a person's own
- * call on the App's page (`page`: a page's call, a page's action, a live
- * query it follows), and every function that call runs nested; a chat's
+ * (apps/functions/functions.ts), never as App code or a request says: a
+ * person's own call on the App's page (`page`: a page's call, a page's action,
+ * a live query it follows), and every function that call runs nested; a chat's
  * agent (`agent`); a Code Mode run (`code_mode`); a workflow's step
  * calling the App (`workflow`).
  */

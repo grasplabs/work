@@ -4,7 +4,7 @@
 /**
  * Why `paths` can't all exist on a disk: a file and a folder of the same
  * name (`a` and `a/b.ts`), or names of files or folders that differ only
- * in case (`App.ts` and `apps/app.ts`, `components/` and `Components/`), which
+ * in case (`App.ts` and `app.ts`, `components/` and `Components/`), which
  * a case-insensitive file system, and whoever reads the code, can't tell
  * apart. Only collisions with a path of `added` count, so files that
  * already collide can still be changed, and fixed. One issue each, as

@@ -3,7 +3,7 @@ import { brotliCompress, brotliDecompressSync, constants } from "node:zlib";
 
 // The kit's files are compressed once, as a release is built (build.ts),
 // at Brotli's highest quality, and served so to a browser that takes
-// Brotli (core's apps/address/page-frame.ts `kitFileResponse`): some 15% smaller than
+// Brotli (core's apps/pages/frame.ts `kitFileResponse`): some 15% smaller than
 // the Brotli Cloudflare's edge compresses with on the fly, at a few
 // seconds of CPU per release rather than per request. `node:zlib` has
 // Brotli in Node and, under `nodejs_compat`, in workerd, whose

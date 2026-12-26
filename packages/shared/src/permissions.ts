@@ -247,7 +247,8 @@ export const permissionMaxActions = 16;
  * as, a platform binding. Tests check this list against both Workers' env.
  */
 const platformBindingNames: ReadonlySet<string> = new Set([
-  // One foreground action's invocation (core's src/action-invocation.ts).
+  // One foreground action's invocation (core's
+  // src/apps/functions/action-invocation.ts).
   "ACTION_INVOCATIONS",
   // On-prem, the AI endpoints' network (connect's src/ai-endpoint-route.ts).
   "AI_NETWORK",
@@ -256,10 +257,10 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "APP_CALL_TIMEOUT_MS",
   // Grasp's OAuth apps at the apps that aren't suites (connect's providers.ts).
   "APP_OAUTH_CLIENTS",
-  // One App's preview of its draft (core's src/app-preview.ts).
+  // One App's preview of its draft (core's src/apps/drafts/preview.ts).
   "APP_PREVIEWS",
   "APPS",
-  // Where the Apps' addresses are (core's src/app-addresses.ts).
+  // Where the Apps' addresses are (core's src/apps/pages/addresses.ts).
   "APPS_ORIGIN",
   "ASSETS",
   "AUDIT_ARCHIVE",
@@ -316,7 +317,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // The documents' Google client (connect's providers.ts).
   "GOOGLE_DOCUMENTS_CLIENT_ID",
   "GOOGLE_DOCUMENTS_CLIENT_SECRET",
-  // A lower live-read budget, which tests set (core's src/app.ts).
+  // A lower live-read budget, which tests set (core's src/apps/app.ts).
   "LIVE_READ_LIMITS",
   "LOADER",
   // Who core's mail is from, and the address it receives mail at (core's

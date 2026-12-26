@@ -21,8 +21,8 @@ import type { sealedCheck } from "../versions/releases.ts";
 // call by name in the release that answers it, the App's current one,
 // refuses a name it doesn't hold or a function of another kind, and
 // checks the arguments with that function's own validator
-// (apps/functions/functions.ts, `publicFunctionOf`). With them, the types of the
-// App's records the pages import as `@server/_generated/dataModel`.
+// (apps/functions/functions.ts, `publicFunctionOf`). With them, the types of
+// the App's records the pages import as `@server/_generated/dataModel`.
 //
 // Generation is deterministic: the same files and manifest make the same
 // references (named from the functions their syntax declares, typed from
@@ -32,7 +32,8 @@ import type { sealedCheck } from "../versions/releases.ts";
 // module makes them from files as they are, never from their copy of
 // `server/_generated/`, which is what a save and a draft's check build
 // (check-builds.ts): nothing of them is sealed. A running version's pages
-// get them from its release, built into its sealed pages (apps/versions/releases.ts).
+// get them from its release, built into its sealed pages
+// (apps/versions/releases.ts).
 
 /**
  * The modules of what the host generates that a page's build holds, by
@@ -102,8 +103,8 @@ export const withReferencesText = async (
  * registers, with what running its migrations on their fixtures found
  * as its seal ran them (`evidence`, gate.ts; none from an inspection
  * alone) and what its seal's type check answered (`checked`,
- * apps/versions/releases.ts `sealedCheck`; none from an inspection alone), or the
- * expected error it was refused with (it doesn't build, its registration
+ * apps/versions/releases.ts `sealedCheck`; none from an inspection alone), or
+ * the expected error it was refused with (it doesn't build, its registration
  * threw, or the sandbox ended it).
  */
 export type DraftInspection =

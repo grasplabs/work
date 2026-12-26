@@ -5,8 +5,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appFrameCodes } from "../../db/core/schema.ts";
+import type { FrameRun } from "./delivery.ts";
 import type { FrameGrant } from "./hosts.ts";
-import type { FrameRun } from "./page-delivery.ts";
 
 // The one-time codes, keys and seals a frame opens, enters and renews an
 // App's address with (hosts.ts), kept in core's database by their hash:
@@ -25,7 +25,7 @@ import type { FrameRun } from "./page-delivery.ts";
 export const frameSecret = (): string =>
   toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
 
-/** What a grant's build runs on (page-delivery.ts), as it is kept. */
+/** What a grant's build runs on (delivery.ts), as it is kept. */
 const runSchema: z.ZodType<FrameRun> = z.union([
   z.strictObject({
     kind: z.literal("release"),

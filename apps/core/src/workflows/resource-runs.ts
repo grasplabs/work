@@ -426,7 +426,7 @@ export const settleControl = async (
 };
 
 /**
- * Settles run `row`'s admitted controls (a page's, apps/address/page-workflows.ts)
+ * Settles run `row`'s admitted controls (a page's, apps/pages/workflows.ts)
  * by how it ended: its cancel `applied` when it was cancelled after the
  * receipt asked its stop, `superseded` when it ended otherwise first (on
  * its own, or by a builder's terminate before the receipt's stop went
@@ -1685,7 +1685,7 @@ const sendTermination = async (env: Env, runId: string): Promise<void> => {
 /**
  * Stops run `row`, which hasn't ended, as `actor` asks, audited under
  * them: whoever asks has been decided already (`terminateResourceRun`, a
- * builder's; a page's cancel, apps/address/page-workflows.ts, the run's person's; a
+ * builder's; a page's cancel, apps/pages/workflows.ts, the run's person's; a
  * lookup's, teammate-lookup.ts, of the run it started itself).
  * See `terminateResourceRun` for how a run still starting is ended.
  */
@@ -1991,7 +1991,7 @@ export const stopsUnsettled = async (
 
 /**
  * Asks the engine to stop run `runId` for cancel receipt `receiptId` (a
- * page's, apps/address/page-workflows.ts), as `actor`, unless it ended already,
+ * page's, apps/pages/workflows.ts), as `actor`, unless it ended already,
  * then settles the receipt once the run has ended (`settleCancels`); one
  * whose end isn't told yet stays admitted until it is. Stopping is
  * idempotent, so a cancel whose answer was lost, or whose stop failed, is
@@ -2102,7 +2102,7 @@ export const settleResourceControls = async (
 };
 
 /**
- * Sends an admitted pause or resume (a page's, apps/address/page-workflows.ts) to
+ * Sends an admitted pause or resume (a page's, apps/pages/workflows.ts) to
  * the engine with its generation, which the engine takes only if no newer
  * control reached the run (engine.ts), and settles it from what the
  * engine then says it took (`settleResourceControls`). One a newer control
@@ -2141,7 +2141,7 @@ export const applyResourceControl = async (
 
 /**
  * How long a page's cancel stays admitted before the repair first applies
- * it (its `next_at` as written, apps/address/page-workflows.ts): the request that
+ * it (its `next_at` as written, apps/pages/workflows.ts): the request that
  * admitted it applies it at once, unless its stop failed.
  */
 export const cancelRepairAfterMs = 60_000;

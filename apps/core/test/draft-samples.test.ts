@@ -28,10 +28,10 @@ import { startedChat } from "./started-chats.ts";
 
 type Builder = Awaited<ReturnType<typeof signedInApi>>;
 
-// What a draft App's connections answer (apps/drafts/sample-resources.ts), called as its
-// page and its agent call it, checked by the contracts this release's
-// connectors serve. From the ways it can fail: an answer that isn't what was
-// asked for (a search that finds everything, a page that never ends, a
+// What a draft App's connections answer (apps/drafts/sample-resources.ts),
+// called as its page and its agent call it, checked by the contracts this
+// release's connectors serve. From the ways it can fail: an answer that isn't
+// what was asked for (a search that finds everything, a page that never ends, a
 // message nobody wrote), one the live App's contract refuses, a write that
 // seems to have happened, a real mailbox reached, or a sample taken for the
 // real thing by the live App, the audit log or the agent.

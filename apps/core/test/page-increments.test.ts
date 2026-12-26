@@ -15,14 +15,14 @@ import { compiledPreview } from "../src/apps/versions/builds.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { platformRunner } from "../src/platform-sandbox.ts";
 
-// What a draft's pages build reuses of earlier ones (GRA-958, apps/drafts/gate.ts
-// and the compiler's increments.ts): each module's transform, and what each
-// part of its type check found (the compiler's check-parts.ts), kept in the
-// App's object, exactly the set the latest build used. From its threat
-// model: a build that reuses what doesn't stand for its files (a stale
-// transform, a file whose import changed shape passed, a check of files
-// since changed), a record kept under another file's key or whose bytes
-// changed, and an incremental build that differs from one from nothing.
+// What a draft's pages build reuses of earlier ones (GRA-958,
+// apps/drafts/gate.ts and the compiler's increments.ts): each module's
+// transform, and what each part of its type check found (the compiler's
+// check-parts.ts), kept in the App's object, exactly the set the latest build
+// used. From its threat model: a build that reuses what doesn't stand for its
+// files (a stale transform, a file whose import changed shape passed, a check
+// of files since changed), a record kept under another file's key or whose
+// bytes changed, and an incremental build that differs from one from nothing.
 
 /** Files of this test's own, so nothing else built them: a page and two components. */
 const appFiles = (badge = "New", tag = crypto.randomUUID()) => ({
@@ -110,7 +110,10 @@ const compiled = async (app: AppId, files: Record<string, string>) =>
     return built;
   });
 
-/** How many checks of its type check's parts ran while `build` ran (apps/versions/builds.ts `runTypeChecker`). */
+/**
+ * How many checks of its type check's parts ran while `build` ran
+ * (apps/versions/builds.ts `runTypeChecker`).
+ */
 const checksOf = async (build: () => Promise<unknown>) => {
   const info = vi.spyOn(console, "info");
   try {
@@ -179,8 +182,8 @@ const againstNothing = async <Built>(
 
 /**
  * The records the compiler's builds of each App keep, as core keeps them
- * (apps/versions/builds.ts `compiledPreview`): by key, only a build's own files' records
- * under the keys it gives them, the set the latest build used.
+ * (apps/versions/builds.ts `compiledPreview`): by key, only a build's own
+ * files' records under the keys it gives them, the set the latest build used.
  */
 const keptRecords = new Map<AppId, Record<string, string>>();
 

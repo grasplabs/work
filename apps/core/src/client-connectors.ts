@@ -62,8 +62,8 @@ import { pathCollisions } from "./path-collisions.ts";
 //   object is called (`connectorDrafted`).
 // - A call that names another kind's draft: an App's, a workflow's and a
 //   connector's drafts are kept in objects of different classes, each of
-//   which holds only its own kind's (apps/drafts/subject-draft-object.ts), and each
-//   kind finds its subject only in its own table; a connector's ID is
+//   which holds only its own kind's (apps/drafts/subject-draft-object.ts), and
+//   each kind finds its subject only in its own table; a connector's ID is
 //   `cc_` and 32 hex digits, refused before anything is read otherwise.
 // - A write after the connector was deleted: refused by the check, and
 //   its object is erased once the deletion lands (apps/drafts/erasures.ts), the
@@ -601,9 +601,9 @@ export const deleteClientConnector = async (
 };
 
 /**
- * A client connector as drafts see it (apps/drafts/drafts.ts): its draft, written by
- * the company's builders while it isn't deleted. It has no versions yet:
- * sealing one comes with proposing it.
+ * A client connector as drafts see it (apps/drafts/drafts.ts): its draft,
+ * written by the company's builders while it isn't deleted. It has no versions
+ * yet: sealing one comes with proposing it.
  */
 export const connectorKind: DraftKind = {
   kind: "connector",

@@ -470,13 +470,13 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.run_mail_stamp_claims": { company: "mail a run sent (D3), hashed" },
   "core.workflow_run_file_chunks": { company: "files of runs (D3)" },
   "core.app_default_stores": noPerson,
-  // Which App each App's address is (apps/address/addresses.ts): a host, an App
+  // Which App each App's address is (apps/pages/addresses.ts): a host, an App
   // and what the address runs. Nobody's.
   "core.app_addresses": noPerson,
   // The one-time codes, keys and seals a frame opens an App's address
-  // with (apps/address/frame-codes.ts): each a person's grant, by their ID and session,
-  // for a minute at most, swept after. Erasing them deletes theirs at once
-  // rather than wait out the minute.
+  // with (apps/pages/frame-codes.ts): each a person's grant, by their ID and
+  // session, for a minute at most, swept after. Erasing them deletes theirs at
+  // once rather than wait out the minute.
   "core.app_frame_codes": { erased: "apps" },
   "core.app_test_fixtures": noPerson,
   "core.channel_signals": noPerson,
@@ -659,12 +659,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.brain_opinions": {
     company: "what five or more across the company say, no team, names out",
   },
-  "onboarding.checked_differences": {
-    company: "a team's difference as its people told each way, names out",
-  },
   "onboarding.forget_lines": noPerson,
   "onboarding.onboarding": noPerson,
-  "onboarding.settled_works": noPerson,
   "onboarding.team_counts": noPerson,
   "onboarding.usage": noPerson,
   "onboarding.referrals": { erased: "interview" },
@@ -911,8 +907,9 @@ export const storesWithoutTables: Readonly<Record<string, ErasureClass>> = {
   "FILES/app-files/": { company: "the App's files they own" },
   "FILES/artifacts/": { company: "what a release or a draft was built to" },
   "FILES/blueprints/": noPerson,
-  // Builds, by hashes: swept 30 days after they were last used (apps/versions/builds.ts,
-  // apps/address/page-frame.ts), or gone with the preview that holds them.
+  // Builds, by hashes: swept 30 days after they were last used
+  // (apps/versions/builds.ts, apps/pages/frame.ts), or gone with the preview
+  // that holds them.
   "FILES/build-cache/": { company: "what a build made of an App's code" },
   "FILES/page-frames/": { company: "what a build made of an App's pages" },
   "FILES/page-modules/": { company: "what a build made of an App's pages" },

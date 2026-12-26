@@ -4,8 +4,9 @@ import { sampleMailbox } from "../src/apps/drafts/sample-mailbox.ts";
 import type { SampleClock } from "../src/apps/drafts/sample-mailbox.ts";
 import { searchMatches } from "../src/apps/drafts/sample-search.ts";
 
-// The made-up mailbox and calendar by a clock passed in (apps/drafts/sample-mailbox.ts),
-// and its search (apps/drafts/sample-search.ts).
+// The made-up mailbox and calendar by a clock passed in
+// (apps/drafts/sample-mailbox.ts), and its search
+// (apps/drafts/sample-search.ts).
 
 const clocks = {
   winter: {

@@ -15,7 +15,7 @@ import { pageFrameMounted, pageFrameReady, pageLimits } from "./page-limits.ts";
 
 // An App's pages run in a sandboxed frame in the frontend (apps/web), at
 // the App's own address (./app-addresses.ts): a document core serves for
-// one build (core's apps/address/page-frame.ts), which runs that build's modules and
+// one build (core's apps/pages/frame.ts), which runs that build's modules and
 // nothing else, and calls its App's server at that address itself
 // (@grasp-os/runtime's frame-link.ts). Core checks the person's session
 // and role on every call; the frame asks Grasp's page only for what is
@@ -72,7 +72,7 @@ const stageValue = z.string().min(1).max(128);
 /**
  * The frame's `ready`, as the page reads it: `supported` is false when the
  * browser doesn't enforce what keeps a page from making a document of
- * its own (core's apps/address/page-frame.ts), and the frame then starts nothing.
+ * its own (core's apps/pages/frame.ts), and the frame then starts nothing.
  */
 export const pageReadySchema = z.strictObject({
   type: z.literal(pageFrameReady),
@@ -125,7 +125,7 @@ export interface OpenableApp {
  * one-time key, which only the page hands the frame, by message, and the
  * frame enters the App's address with (`pageEnterPath`): core turns it
  * into the frame's own cookie, for that person and their session alone
- * (core's apps/address/hosts.ts).
+ * (core's apps/pages/hosts.ts).
  */
 export interface PageFrameOpen {
   address: string;
@@ -445,7 +445,7 @@ export interface SubscriptionApi {
 
 /**
  * One frame's way to its App, over its own socket to the App's own
- * address (`pageLivePath`, core's apps/address/frame-rpc.ts): bound to the App,
+ * address (`pageLivePath`, core's apps/pages/frame-rpc.ts): bound to the App,
  * the build core marked the frame's document with and the person the
  * address's cookie names. Each call is decided on that build alone:
  * every call that reaches the App's data is refused with `page.revoked`
@@ -555,7 +555,7 @@ export interface PagesApi {
   /**
    * A key that gives a frame at `address`, one of the App's own addresses,
    * that entered for this person before, the cookie of their session now
-   * (`pageRenewPath`, core's apps/address/hosts.ts): once, within a minute.
+   * (`pageRenewPath`, core's apps/pages/hosts.ts): once, within a minute.
    * Refused unless they may use the App at that address now; counted
    * against their requests of its pages.
    */
@@ -563,7 +563,7 @@ export interface PagesApi {
   /**
    * Whether `url` may open through the App's links resource `resource`
    * (spec 10.7.7), for the page's frame running `build`, before the page
-   * asks the person (core's apps/address/page-links.ts): the URL to open, and its
+   * asks the person (core's apps/pages/links.ts): the URL to open, and its
    * origin.
    */
   checkLink: (
@@ -585,7 +585,7 @@ export interface PagesApi {
   /**
    * Where Grasp's page saves file `file` of the App's files resource
    * `resource` from, for the page's frame running `build`, once the
-   * person clicked to save it there (core's apps/address/hosts.ts): an address on
+   * person clicked to save it there (core's apps/pages/hosts.ts): an address on
    * the App's own, signed for this person's session, this build and this
    * file, good for 30 s. Refused as a download of the file would be;
    * counted against their requests of the App's pages.

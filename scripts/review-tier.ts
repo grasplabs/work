@@ -62,7 +62,7 @@ const securityPaths: readonly RegExp[] = [
   /^apps\/[^/]+\/(?:wrangler\.jsonc|cloudflare\.config\.ts)$/u,
   // Core's folders that guard, whatever a file in them is called: where App
   // code and pages run and what they reach, and which App an address is.
-  /^apps\/core\/src\/apps\/(?:address|functions)\//u,
+  /^apps\/core\/src\/apps\/(?:functions|pages)\//u,
   // Guards whose names don't say so: where App code and pages run and what
   // they reach, which App an address is, what only one person may read, and
   // which servers and company networks connect may reach.

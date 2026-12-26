@@ -91,8 +91,8 @@ export type GateVerdict = "passed" | "refused" | "unchecked";
  * What a gate answers of the draft at `revision`: its verdict and every
  * build's findings; `superseded` once a newer revision was written before
  * it built, by whom, never with that revision's findings; `pending` while
- * its build outlasts the build wait (apps/versions/builds.ts `buildWaitMs`), to look up
- * again.
+ * its build outlasts the build wait (apps/versions/builds.ts `buildWaitMs`), to
+ * look up again.
  */
 export type GateAnswer =
   | {
@@ -223,7 +223,10 @@ export class GateStore {
     this.#db = drizzle(ctx.storage);
   }
 
-  /** Its records of `kind` as a draft's pages build reuses and keeps them (apps/versions/builds.ts): its modules', or its type check's parts'. */
+  /**
+   * Its records of `kind` as a draft's pages build reuses and keeps them
+   * (apps/versions/builds.ts): its modules', or its type check's parts'.
+   */
   previewRecords(kind: "module" | "check"): PreviewRecords {
     return {
       reused: (keys) => this.records(kind, keys),
@@ -548,7 +551,7 @@ const draftLint = async (
  */
 export interface GateFrame {
   page: BuiltPage;
-  /** Its frame's artifact (apps/address/page-frame.ts `previewFrame`). */
+  /** Its frame's artifact (apps/pages/frame.ts `previewFrame`). */
   artifact: string;
   /** Staged now, as no build before had staged it (`stageFrame`). */
   staged: boolean;
@@ -727,8 +730,8 @@ type Staging = (artifact: string, modules: readonly string[]) => void;
  * The gate of `draft`, App `app`'s draft at one revision (or the version
  * it shows while it changes nothing): its pages, its server code and its
  * lint at once, each stage timed on the line of the build under way
- * (apps/versions/build-stages.ts). Its seals are `sealer`'s; its frame is told to
- * `staging` before it is staged. Throws only what isn't a build's own (the
+ * (apps/versions/build-stages.ts). Its seals are `sealer`'s; its frame is told
+ * to `staging` before it is staged. Throws only what isn't a build's own (the
  * draft unread); a build that couldn't run is in its verdict.
  */
 export const gate = async (

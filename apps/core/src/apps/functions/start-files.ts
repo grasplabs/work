@@ -21,7 +21,7 @@ import type { Release } from "../versions/releases.ts";
 // then, never taken from the call, under the release of the App version
 // whose code made the start, through a files resource that release
 // declares with `read`, as the page's own download of it would be
-// (apps/address/file-route.ts). Anything else, a file still uploading, another
+// (apps/pages/file-route.ts). Anything else, a file still uploading, another
 // person's unattached upload, a record they no longer see or a person no
 // longer a member, answers `file.not_found`, the same however it isn't
 // theirs.

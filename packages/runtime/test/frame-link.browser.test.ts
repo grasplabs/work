@@ -40,7 +40,7 @@ const held = 0;
 
 /**
  * A socket core closes as it opens (`core`): what a browser sees of a
- * refused upgrade (core's apps/address/frame-rpc.ts); or one it keeps open.
+ * refused upgrade (core's apps/pages/frame-rpc.ts); or one it keeps open.
  */
 class ClosedAtOnce extends EventTarget {
   static readonly CONNECTING = CONNECTING;

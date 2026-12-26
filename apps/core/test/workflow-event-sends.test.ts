@@ -89,13 +89,13 @@ import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// The events a mutation sends workflow runs (spec 10.7.4; apps/functions/host.ts stages
-// them, workflow-event-sends.ts admits and delivers them), from their
-// threat model: a sent event commits with its mutation's records and
-// receipt or not at all; it is delivered from the store's outbox into the
-// run's inbox once, its event's ID from the receipt and its place, a
-// dispatch that dies after the inbox took it delivering the same event;
-// only an event the function lists, of a run the App started through its
+// The events a mutation sends workflow runs (spec 10.7.4;
+// apps/functions/host.ts stages them, workflow-event-sends.ts admits and
+// delivers them), from their threat model: a sent event commits with its
+// mutation's records and receipt or not at all; it is delivered from the
+// store's outbox into the run's inbox once, its event's ID from the receipt and
+// its place, a dispatch that dies after the inbox took it delivering the same
+// event; only an event the function lists, of a run the App started through its
 // binding, under the App's `send` grant, with data its contract takes, is
 // staged; one the run can no longer take is settled undeliverable,
 // audited, the mutation standing.

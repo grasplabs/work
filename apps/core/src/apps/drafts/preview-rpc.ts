@@ -28,7 +28,6 @@ import { CoreRpcTarget } from "../../rpc-target.ts";
 import { withPerson } from "../../session-check.ts";
 import type { SessionCheck } from "../../session-check.ts";
 import { findVersion } from "../../versions.ts";
-import { openFrame } from "../address/hosts.ts";
 import {
   appFor,
   appKind,
@@ -36,6 +35,7 @@ import {
   editableApp,
   isPublished,
 } from "../apps.ts";
+import { openFrame } from "../pages/hosts.ts";
 import { pictureOf } from "../pictures.ts";
 import { withPackagesKept } from "../versions/inspection.ts";
 import { appDraftedAt } from "./drafted.ts";
@@ -58,9 +58,9 @@ import type { DraftState } from "./store.ts";
 // of test data. Only a builder of the App previews it, checked at every
 // call, and an archived App has none. The preview's frames call the draft
 // at the draft's own address, where every page calls its App
-// (apps/address/frame-rpc.ts, apps/address/page-calls.ts, runs.ts); each open frame takes
-// the builds of the draft's writes as `drafts.watch` pushes them
-// (drafts-rpc.ts).
+// (apps/pages/frame-rpc.ts, apps/pages/calls.ts, runs.ts); each open frame
+// takes the builds of the draft's writes as `drafts.watch` pushes them
+// (rpc.ts).
 //
 // Opening the draft as it is now builds nothing here: the App's preview
 // object built each change as it came, and keeps the last build that
@@ -90,7 +90,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   /**
    * Where `by`'s frame of App `app`'s draft opens the build staged as
    * `artifact` (its frame's, `previewFrame`), taking the draft's updates
-   * and calling the draft as it is then, or neither (apps/address/hosts.ts
+   * and calling the draft as it is then, or neither (apps/pages/hosts.ts
    * `openFrame`): the draft's own address, or its card picture's (`kind`).
    */
   async #frameOpen(
@@ -232,7 +232,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
    * build its object answers (`AppPreview.opened`), framed with a code that takes
    * the draft's updates and calls the draft. Its updates follow the
    * draft's revisions from the one it shows, and its calls the draft as
-   * it is then, at the draft's own address (apps/address/page-calls.ts), nothing of
+   * it is then, at the draft's own address (apps/pages/calls.ts), nothing of
    * the App's release. Said to be a `fallback`, which the frame shows as a problem
    * being fixed, when it shows the last build in place of the draft's
    * newest change, which doesn't build ("fixing").

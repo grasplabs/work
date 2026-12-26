@@ -13,7 +13,7 @@ import type { SessionCheck } from "./session-check.ts";
 // and only what asks with a name from this list ever reads a guest's
 // identity. Everything else, a namespace or route added later included,
 // keeps refusing them. An App's calls, streams and files are its own
-// address's (apps/address/hosts.ts), which answers whoever may use the App there,
+// address's (apps/pages/hosts.ts), which answers whoever may use the App there,
 // a guest included. Threat model on GRA-2235.
 //
 // Besides these, Better Auth's `GET /get-session` and `POST /sign-out`

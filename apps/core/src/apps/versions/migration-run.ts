@@ -931,7 +931,8 @@ const fixturesFailedError = (evidence: MigrationEvidence): Error =>
 /**
  * What `fixturesFailedError` says of `evidence`, a migration whose
  * fixtures failed, its details in words: the migration, the fixture and
- * why, as a draft's check names it before it is published (apps/drafts/gate.ts).
+ * why, as a draft's check names it before it is published
+ * (apps/drafts/gate.ts).
  */
 export const fixturesFailedMessage = (evidence: MigrationEvidence): string => {
   const fixture = failedFixture(evidence);

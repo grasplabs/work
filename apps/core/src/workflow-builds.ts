@@ -52,10 +52,10 @@ import type { PinnedResourceRun } from "./workflows/engine.ts";
 // type-checked and compiled into JavaScript by the App compiler, as App code
 // is, and sealed with the version: the generated code, the table of tasks the
 // host holds it to, the compiled modules and the SDK modules they were
-// compiled against, each a content-addressed artifact (apps/versions/sealed-artifacts.ts,
-// as an App release's) named by the version's manifest. A run loads exactly
-// those bytes, every hash checked; nothing is generated or compiled when a
-// run starts or resumes.
+// compiled against, each a content-addressed artifact
+// (apps/versions/sealed-artifacts.ts, as an App release's) named by the
+// version's manifest. A run loads exactly those bytes, every hash checked;
+// nothing is generated or compiled when a run starts or resumes.
 //
 // Threat model, and how each is closed:
 //
@@ -181,10 +181,10 @@ export const compileWorkflow = async (
   const generated = generateWorkflow(checked);
   // A build that runs past the build wait, or whose isolate gave up (its
   // CPU on a large module, or any stop of the sandbox host's: CPU, memory,
-  // a crash, its deadline, never cached, apps/versions/builds.ts), is the platform's to
-  // finish, never the definition's fault: the publication is refused as
-  // one to try again (`workflow.build_slow`), and a late build runs on and
-  // is cached for it.
+  // a crash, its deadline, never cached, apps/versions/builds.ts), is the
+  // platform's to finish, never the definition's fault: the publication is
+  // refused as one to try again (`workflow.build_slow`), and a late build runs
+  // on and is cached for it.
   let built: Awaited<ReturnType<typeof buildGeneratedWorkflow>> | "late";
   try {
     built = await withinBuildWait(

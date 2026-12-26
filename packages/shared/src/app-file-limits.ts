@@ -6,7 +6,7 @@ import { platformLimits } from "./platform-limits.ts";
 
 /**
  * Where core's file channel is, on an App's own address (core's
- * apps/address/file-route.ts): `<path>/<resource alias>/…`.
+ * apps/pages/file-route.ts): `<path>/<resource alias>/…`.
  */
 export const appFilesPath = "/_grasp/files";
 
@@ -42,7 +42,7 @@ export const fileLimits = {
   uploadMs: platformLimits.appFileUploadMs,
   orphanMs: platformLimits.appFileOrphanMs,
   /**
-   * How long the address a file is saved from holds (core's apps/address/hosts.ts
+   * How long the address a file is saved from holds (core's apps/pages/hosts.ts
    * `saveAddressOf`): Grasp's page follows it at once, and once more,
    * within it, after the frame renewed its cookie.
    */

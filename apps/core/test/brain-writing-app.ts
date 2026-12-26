@@ -262,7 +262,7 @@ export const onPage = async (
   input: unknown,
   { key, on = env }: { key?: string; on?: Env } = {}
 ): Promise<unknown> => {
-  // Admitted first, as a page's call is (apps/address/page-calls.ts): someone without
+  // Admitted first, as a page's call is (apps/pages/calls.ts): someone without
   // the App is refused there.
   let admitted: AdmittedCall;
   try {

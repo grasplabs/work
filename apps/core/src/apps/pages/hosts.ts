@@ -62,6 +62,7 @@ import { fileStatusOf, fileStatusRead } from "../versions/release-in-force.ts";
 import type { FileStatus, ServedFrom } from "../versions/release-in-force.ts";
 import { sealedPages } from "../versions/releases.ts";
 import { appAddress, appAtHost } from "./addresses.ts";
+import type { FrameBuild, FrameRun } from "./delivery.ts";
 import {
   bindFrameKey,
   dropFrameKey,
@@ -73,15 +74,14 @@ import {
   takeFrameOpen,
   takeFrameRenewal,
 } from "./frame-codes.ts";
-import type { FrameBuild, FrameRun } from "./page-delivery.ts";
 import {
   forgetDocument,
   kitFileResponse,
   pageFrameResponse,
   publishedFrameResponse,
   pageModuleResponse,
-} from "./page-frame.ts";
-import type { FrameDocument, ModuleGate } from "./page-frame.ts";
+} from "./frame.ts";
+import type { FrameDocument, ModuleGate } from "./frame.ts";
 
 // What core answers on an App's own address (addresses.ts): the
 // document a frame of the App runs in, its modules and the kit's files,
@@ -131,10 +131,10 @@ import type { FrameDocument, ModuleGate } from "./page-frame.ts";
 // still a user's on its published address or a builder's on its draft's.
 // So it holds exactly as long as the session and the role, and signing
 // out of Grasp ends it on every App's address at once. A socket checks
-// again as a connection to Grasp does (rpc.ts `connectionAuthority`):
+// again as a connection to Grasp does (src/rpc.ts `connectionAuthority`):
 // before each call, on a session's sign-out or revocation as it is told,
 // and once its session expires; each call then checks the App's release
-// as an open does (page-delivery.ts). Once the session is gone the frame
+// as an open does (delivery.ts). Once the session is gone the frame
 // is told so (a socket's close code, a request's `auth.unauthenticated`),
 // asks its page for a renewal's key (`renewalFor`), which the page's own
 // connection hands only for the person it is signed in as, and renews
@@ -145,7 +145,7 @@ import type { FrameDocument, ModuleGate } from "./page-frame.ts";
 // cookie's key over the host, the build and its version. The runtime
 // sends it with its socket and each request. On a published address only
 // a release's mark counts, on a draft's only a draft's. No mark is code
-// core didn't serve: it reaches nothing (page-delivery.ts). The mark is a
+// core didn't serve: it reaches nothing (delivery.ts). The mark is a
 // label, not a secret: the App's code can read it, it holds nothing of
 // the person or the session, so every person of the App gets the same mark for
 // one version, and code of an older or newer version at the same address can
@@ -211,14 +211,14 @@ export interface FrameGrant {
   sessionId: string;
   /** The App's host it opens on. */
   host: string;
-  /** What the build is staged under (page-frame.ts). */
+  /** What the build is staged under (frame.ts). */
   frame: string;
   /** What the page knows the build by. */
   artifact: string;
   /** Whether the frame takes the draft's updates. */
   updates: boolean;
   /**
-   * What the build's calls run on (page-delivery.ts), which its document
+   * What the build's calls run on (delivery.ts), which its document
    * is handed core's mark of (`frameMarkOf`); none for a build that calls
    * nothing (a read-only preview, a card picture).
    */
@@ -268,7 +268,7 @@ const macOf = async (
 /**
  * The mark of `session` at the App's address `host`: what a frame's
  * start-up script keeps in its tab's `sessionStorage` once that tab forgot
- * what it kept there for anyone else (page-frame.ts). A MAC of core's
+ * what it kept there for anyone else (frame.ts). A MAC of core's
  * over the host, the person and the session: the same for each open of
  * theirs there, another for anyone else's, and nothing any code at the
  * address can make, or learn anything of the session from.
@@ -360,7 +360,7 @@ const markParts = (host: string, run: FrameRun): Json[] =>
  * Core's mark of `run` at the App's address `host`: the build a frame's
  * document runs and what its calls run on, named to core with each of
  * them (`frameRunOf`). Handed only to the document core serves that build
- * in (page-frame.ts), whose start-up script hands it to the runtime alone
+ * in (frame.ts), whose start-up script hands it to the runtime alone
  * before any of the App's code runs. It names nobody: who calls is the
  * cookie's to say. Code that learns it learns only what it runs itself,
  * so a document of an older build of the App, or another document of the
@@ -522,7 +522,7 @@ const callerFrom = async (
 
 /**
  * Who `caller`'s session is at App `app`'s address (its draft's,
- * `draft`), as an open of it decides (pages-rpc.ts, apps/drafts/preview-rpc.ts),
+ * `draft`), as an open of it decides (rpc.ts, apps/drafts/preview-rpc.ts),
  * on what `callerReads` read: `signed-out` once the session isn't signed
  * in (ended, expired, or never this person's); `refused` unless its person
  * is still who it was signed in as, a member (Grasp's staff while they
@@ -734,7 +734,8 @@ const openResponse = async (
   };
   const { run } = grant;
   // A published build's document is made from its release, as its version
-  // is now (apps/versions/releases.ts `sealedPages`); a preview's from its staging.
+  // is now (apps/versions/releases.ts `sealedPages`); a preview's from its
+  // staging.
   const response = draft
     ? await pageFrameResponse(env, document)
     : await publishedFrameResponse(env, document, async () => {
@@ -1056,7 +1057,7 @@ const enteredResponse = async (
  * of this browser's, it held nothing of a session (its next open forgets
  * whatever is there before it enters): the page only says so. Otherwise
  * the frame's own start-up script forgets what the address kept, every
- * lock of it in place first (page-frame.ts `forgetDocument`: no other
+ * lock of it in place first (frame.ts `forgetDocument`: no other
  * script of the address's origin, which a frame beside it could reach
  * into), with the browser's own `Clear-Site-Data: "storage"`, of this
  * origin alone, as Firefox and WebKit honour it here in part at most;
@@ -1431,7 +1432,7 @@ const frameRequestResponse = async (
     );
   }
   if (asked.kind === "stream") {
-    const { appStreamResponse } = await import("./page-calls.ts");
+    const { appStreamResponse } = await import("./calls.ts");
     return await appStreamResponse(
       request,
       env,
@@ -1476,7 +1477,7 @@ const saveParts = (
 
 /**
  * Where Grasp's page saves `named`, a file of App `app` the person
- * `userId` may read now (pages-rpc.ts `saveFile`), from the build the
+ * `userId` may read now (rpc.ts `saveFile`), from the build the
  * page opened: the file's own address on the App's published address
  * (`saveResponse`), with the build, until when it holds
  * (`fileLimits.saveAddressMs`), and core's MAC over those, the host and

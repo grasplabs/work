@@ -46,7 +46,7 @@ import { requireMigrationEvidence } from "./migration-run.ts";
 import { sealedEvidence, sealedPages, sealRelease } from "./releases.ts";
 import { requireAppTestsPass } from "./tests.ts";
 
-// Publishing an App (spec 8, 16, 22, GRA-1665): its steps of publish.ts's
+// Publishing an App (spec 8, 16, 22, GRA-1665): its steps of src/publish.ts's
 // publish (`appSteps`). Building a version seals its
 // release, bound to the App's store (releases.ts), checks its
 // migrations passed on their fixtures, runs its App tests on fixture
@@ -282,7 +282,7 @@ const publishRefusals = async (
 };
 
 /**
- * How an App's draft is published (publish.ts): checked as
+ * How an App's draft is published (src/publish.ts): checked as
  * a chat's agent's turn checks it (`checkedDraft`: its gate's verdict of
  * the exact revision published, looked up, with what the App's preview of
  * it ran into) and for what making it live would refuse

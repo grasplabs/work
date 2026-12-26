@@ -1228,7 +1228,8 @@ const compileAppCodeFile = (
 ): { code: string; map?: string } | { errors: Diagnostic[] } => {
   const { reads, functions, bundled, sourceMap = true } = options;
   // With its source map for built modules, so a stack trace of the module
-  // is read back to the line of the file to fix (core's apps/versions/inspection.ts).
+  // is read back to the line of the file to fix (core's
+  // apps/versions/inspection.ts).
   const transformed = stripTypes(path, source, { sourceMap });
   if (transformed.code === null) {
     return { errors: transformErrors(path, transformed, unparsed) };
@@ -1579,7 +1580,8 @@ const buildAppCode = (
   // Only tests that build (`compiledAppTests`: what a test may import and
   // name, no directive, suppression or ambient module) join it, so none
   // can steer the server code's check; tests that don't build are
-  // refused where they run, as a version is made current (apps/versions/tests.ts).
+  // refused where they run, as a version is made current
+  // (apps/versions/tests.ts).
   const candidates = Object.fromEntries(
     Object.entries(files).filter(([path]) => appCodeKind(path) === "test")
   );

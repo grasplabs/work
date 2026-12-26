@@ -47,7 +47,10 @@ const modelFingerprint = sha256Hex(canonicalJson(modelContract));
 /** The longest one request may wait, as the gateway allows. */
 const maxTimeoutMs = 15 * 60_000;
 
-/** What the request schema of the function host lets through (apps/functions/host.ts). */
+/**
+ * What the request schema of the function host lets through
+ * (apps/functions/host.ts).
+ */
 const requestSchema = z.strictObject({
   prompt: z.string(),
   instructions: z.string().optional(),

@@ -68,7 +68,7 @@ import { artifactKey, generationsOf } from "../versions/sealed-artifacts.ts";
 // The frontend frames it from the App's own address (addresses.ts),
 // an origin of its own apart from Grasp's, at `/_grasp/open?code=…`
 // (hosts.ts), with a one-time code core handed it with the build
-// (pages-rpc.ts, apps/drafts/preview-rpc.ts): the only way to a document. It is
+// (rpc.ts, apps/drafts/preview-rpc.ts): the only way to a document. It is
 // served with a policy of its own (`pageFramePolicy`), because a `srcdoc`
 // or `data:` frame inherits the policy of the page around it; only a
 // document loaded over the network gets its own.
@@ -196,16 +196,16 @@ export interface FrameCode {
    * `KitFiles`): each kit module's flat name its frame's import map names,
    * by the file that holds it, the hash of its bytes. Every name of a file
    * it loads, not only those it imports; a preview's, every name of the
-   * kit (apps/versions/builds.ts `kitOfClosure`): its update may import any of them,
-   * which its import map, fixed once it loaded, must already name.
+   * kit (apps/versions/builds.ts `kitOfClosure`): its update may import any of
+   * them, which its import map, fixed once it loaded, must already name.
    */
   kit: Record<string, string>;
   /**
    * The code of each of `kit`'s files the App's modules load, by its name,
    * as this release has it: archived as the build's frame opens, so it
    * loads after this release too (`archiveKitFiles`); a release seals
-   * each as an artifact of its own (apps/versions/releases.ts). A preview's `kit`
-   * names more files than it loads; those it doesn't are this release's.
+   * each as an artifact of its own (apps/versions/releases.ts). A preview's
+   * `kit` names more files than it loads; those it doesn't are this release's.
    */
   kitCode: Record<string, string>;
   /**
@@ -217,8 +217,8 @@ export interface FrameCode {
 }
 
 /**
- * A build as a release seals it (apps/versions/releases.ts): each App module by the
- * SHA-256 of its bytes, which the release keeps as an artifact of its
+ * A build as a release seals it (apps/versions/releases.ts): each App module by
+ * the SHA-256 of its bytes, which the release keeps as an artifact of its
  * own, as it keeps each kit file the build loads; and what its page
  * loads as it starts (`preloadAddresses`), which its document asks for
  * as it opens.
@@ -232,11 +232,11 @@ export interface SealedPages extends Omit<FrameCode, "modules" | "kitCode"> {
 export type ArtifactCode = Omit<SealedPages, "preload">;
 
 /**
- * Where a release keeps its pages' build among its artifacts (apps/versions/releases.ts):
- * named by its artifact, what an admin approves and what its frame's
- * scope is, so whoever reads the manifest, as every open does, knows
- * which build the pages are without reading them; and each of its App
- * modules, by its address.
+ * Where a release keeps its pages' build among its artifacts
+ * (apps/versions/releases.ts): named by its artifact, what an admin approves
+ * and what its frame's scope is, so whoever reads the manifest, as every open
+ * does, knows which build the pages are without reading them; and each of its
+ * App modules, by its address.
  */
 export const sealedPagesPath = (artifact: string): string =>
   `page-builds/${artifact}.json`;
@@ -285,7 +285,10 @@ interface KitSource {
 // and its bytes, checked on serve (`pageModuleResponse`), so another
 // App's, another scope's address, or bytes moved from one, reads nothing.
 
-/** How long a frame of a preview may still load a build it was handed once the preview let go of it (apps/drafts/preview-results.ts). */
+/**
+ * How long a frame of a preview may still load a build it was handed once the
+ * preview let go of it (apps/drafts/preview-results.ts).
+ */
 export const previewAccessMs = 60 * 60 * 1000;
 
 /**
@@ -336,8 +339,8 @@ const encoder = new TextEncoder();
 //
 // A published build is never staged: its document is made from its
 // release as it opens, every artifact read checked against the SHA-256
-// its manifest names (apps/versions/releases.ts `sealedPages`), and each module is
-// served from the release's artifact of it, only when storage recorded it
+// its manifest names (apps/versions/releases.ts `sealedPages`), and each module
+// is served from the release's artifact of it, only when storage recorded it
 // as that SHA-256 (`releasedFileResponse`), at a name core's MAC binds to
 // the App, scope, SHA-256 and generation.
 //
@@ -445,8 +448,8 @@ const frameManifestSchema = z
     packageGraph: z.string().regex(hashPattern).optional(),
     /**
      * Where the manifest of its packages is kept, as its build read it
-     * (apps/versions/builds.ts `WithManifest`): what a file of them found gone forgets,
-     * so the builder puts them again (`dropManifestListing`).
+     * (apps/versions/builds.ts `WithManifest`): what a file of them found gone
+     * forgets, so the builder puts them again (`dropManifestListing`).
      */
     packagesManifest: z.string().optional(),
   })
@@ -824,8 +827,8 @@ const putStaged = async (
 
 /**
  * Deletes the modules staged for App `app`'s preview, as its removal does
- * (apps/drafts/preview.ts `discard`): every write's, in its preview's scope. The
- * object deletes the manifests it names (`deletePreviewBuilds`); a version
+ * (apps/drafts/preview.ts `discard`): every write's, in its preview's scope.
+ * The object deletes the manifests it names (`deletePreviewBuilds`); a version
  * opened read-only, staged in a scope of its own build, goes with the
  * sweep.
  */
@@ -954,8 +957,8 @@ const appModules = (
 
 /**
  * Where a published build's file is kept: the generation of its release's
- * artifact of it (apps/versions/releases.ts `sealedPages`), which no sweep of the
- * builder's files takes. A preview's package files are core's copy of the
+ * artifact of it (apps/versions/releases.ts `sealedPages`), which no sweep of
+ * the builder's files takes. A preview's package files are core's copy of the
  * builder's (packages/files.ts).
  */
 type ReleasedGeneration = (sha256: string) => Promise<string>;
@@ -1052,8 +1055,8 @@ export const previewPackageFiles = async (
  * (`previewPackageFiles`), is served under, by its address
  * (`packageFileName`): what the frame's import map points each address
  * at, and what an update a preview's frame takes must name alike
- * (apps/drafts/preview-build.ts `refreshOf`). Its modules alone: the rest are served
- * at their SHA-256 (`packageAssetResponse`), never imported by address.
+ * (apps/drafts/preview-build.ts `refreshOf`). Its modules alone: the rest are
+ * served at their SHA-256 (`packageAssetResponse`), never imported by address.
  */
 export const packageFileNames = (
   named: NamedPackageFiles,
@@ -1079,11 +1082,11 @@ export const packageFileNames = (
  * build names them as its imports reach them (the compiler's
  * `packageFilesFor`), never re-sorted by their bytes' hash:
  * the page's CSS, as its frame's document and every update its preview's
- * frame takes puts it in place (`pageFrameResponse`, apps/drafts/preview-build.ts
- * `refreshOf`), so a stylesheet a build no longer has goes with the CSS
- * that imported it. The page's own comes last, so it wins a tie. Imported
- * as a page loads any stylesheet: the frame refuses any `<link>` with an
- * address (frame/bootstrap.ts).
+ * frame takes puts it in place (`pageFrameResponse`,
+ * apps/drafts/preview-build.ts `refreshOf`), so a stylesheet a build no longer
+ * has goes with the CSS that imported it. The page's own comes last, so it wins
+ * a tie. Imported as a page loads any stylesheet: the frame refuses any
+ * `<link>` with an address (frame/bootstrap.ts).
  */
 export const pageCss = (
   named: NamedPackageFiles,
@@ -2610,14 +2613,14 @@ const scriptJson = (value: unknown): string =>
 // - The production frame's directory holds more than its build: its
 //   scope is its artifact, the hash of exactly its code, and a preview's
 //   build has an artifact of its own profile and preview, never one a
-//   production frame is staged under (apps/versions/builds.ts, `previewFrame`). A frame
-//   whose scope isn't its own artifact runs only if it takes updates.
+//   production frame is staged under (apps/versions/builds.ts, `previewFrame`).
+//   A frame whose scope isn't its own artifact runs only if it takes updates.
 // - The frame runs a module of another App, or a release revoked since:
 //   the directory is its own preview's scope, on the draft's own address,
 //   and core serves a module there only with its MAC over its App,
 //   address and scope (`pageModuleResponse`), which only staging the
-//   App's own preview puts there (apps/drafts/preview-build.ts `stagedPreview`, for
-//   someone who builds the App).
+//   App's own preview puts there (apps/drafts/preview-build.ts `stagedPreview`,
+//   for someone who builds the App).
 // - The frame runs other bytes than core built: core checks its MAC over
 //   the bytes as it serves them.
 // - Draft code loads a module of its own: it already runs unreviewed
@@ -3030,7 +3033,10 @@ export const pageFrameResponse = async (
   );
 };
 
-/** A published build as its release keeps it (apps/versions/releases.ts `sealedPages`), not read yet. */
+/**
+ * A published build as its release keeps it (apps/versions/releases.ts
+ * `sealedPages`), not read yet.
+ */
 export interface PublishedPages {
   /** The build's artifact, which its frame's scope is. */
   artifact: string;
@@ -3134,8 +3140,8 @@ const publishedPlan = async (
 /**
  * The frame's document of App `document.app`'s published build, on its
  * published address, made from its release as it opens (`pages`, what
- * apps/versions/releases.ts `sealedPages` reads), nothing staged: its scope is its
- * artifact, each App module named where its release keeps it under
+ * apps/versions/releases.ts `sealedPages` reads), nothing staged: its scope is
+ * its artifact, each App module named where its release keeps it under
  * core's MAC (`releasedModuleName`), each package file likewise
  * (`namedPackageFiles`), every integrity the SHA-256 the release names.
  * The kit's files it loads are archived first (`archiveKitFiles`), put

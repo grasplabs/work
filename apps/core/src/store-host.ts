@@ -1007,8 +1007,8 @@ const summaryOf = (
  * that publish goes over it: far longer than the step from applying a
  * schema to making its version current takes. It decides only one case:
  * a schema applied before the publish began, by a version core's database
- * doesn't show current as the publish reads it next (apps/versions/schema.ts), so
- * one whose publish stopped between its apply and its batch. Anything
+ * doesn't show current as the publish reads it next (apps/versions/schema.ts),
+ * so one whose publish stopped between its apply and its batch. Anything
  * applied after the publish began is refused by its `onlyIfAppliedAt`,
  * however long its migration took.
  */

@@ -59,8 +59,8 @@ import {
 } from "../versions/release-in-force.ts";
 import { loadRelease } from "../versions/releases.ts";
 import type { Release } from "../versions/releases.ts";
+import { withDelivery } from "./delivery.ts";
 import type { FrameCaller } from "./hosts.ts";
-import { withDelivery } from "./page-delivery.ts";
 
 // Core's file channel (spec 10.7.5): how a running App's page moves the
 // bytes of its App's files, which never travel in a JSON call, at its
@@ -121,7 +121,7 @@ import { withDelivery } from "./page-delivery.ts";
 //   another name than core's: the App's frame can't download at all (its
 //   sandbox has no `allow-downloads`). Grasp's page saves, on the person's
 //   click in the frame, asking core over its own connection
-//   (pages-rpc.ts `saveFile`), which checks the person may read the file
+//   (rpc.ts `saveFile`), which checks the person may read the file
 //   now, from the build the page opened (`requireSaveable`), and signs a
 //   link to it for 30 s (hosts.ts `saveAddressOf`), bound to the
 //   App's published host, the person, the build, the binding and the
@@ -463,7 +463,7 @@ const readerOf = (
 /**
  * Refuses, as a download of it would be, unless `person` may read file
  * `file` of App `app`'s files binding `resource`, its alias, now: what Grasp's page
- * asks before it saves one (pages-rpc.ts `saveFile`). Names held to what
+ * asks before it saves one (rpc.ts `saveFile`). Names held to what
  * core names them by, so neither carries a path into the link.
  */
 export const requireSaveable = async (
@@ -511,7 +511,9 @@ export const savedFileOf = (
     : undefined;
 };
 
-/** Whether `url` sends a chunk of an upload, which counts on its own (hosts.ts). */
+/**
+ * Whether `url` sends a chunk of an upload, which counts on its own (hosts.ts).
+ */
 export const isFileChunk = (url: URL, method: string): boolean =>
   fileRouteOf(url, method)?.request.kind === "chunk";
 

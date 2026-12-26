@@ -602,8 +602,8 @@ export class DataStore extends CoreObject {
 
   /**
    * Admits this object as an App's preview's throwaway store
-   * (apps/drafts/runs.ts), before its preview first touches it: only a store the
-   * inventory doesn't list, whatever asks, so a business store is never
+   * (apps/drafts/runs.ts), before its preview first touches it: only a store
+   * the inventory doesn't list, whatever asks, so a business store is never
    * one; never one emptied for good (`emptyThrowaway`), so a call that
    * read its name before then, still under way, can't bring it back. It
    * keeps what it holds until it is emptied so.

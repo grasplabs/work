@@ -674,8 +674,8 @@ const carriedDefinitions = async (
 /**
  * The paths of the queries and mutations `files`' server code exports,
  * as the App compiler finds them building it with the symbolic references
- * an inspection lends it (apps/versions/inspection.ts `symbolicCode`), from their
- * syntax, so code
+ * an inspection lends it (apps/versions/inspection.ts `symbolicCode`), from
+ * their syntax, so code
  * that doesn't build yet (a package not approved yet) has them too;
  * undefined for a server file that doesn't parse, a build refused (a
  * bound passed, the builders busy) or one that doesn't answer within the
@@ -1101,9 +1101,9 @@ export const readFiles = async (
 /**
  * Applies changes (`FileChanges`: new content by path, or null to delete a
  * file) to an App's `files`, its latest version's or its draft's, in the
- * App's `AppPreview` (apps/drafts/drafts.ts), with the config and schema `definition` generates,
- * refused as a whole when they would be over the App's limits, or hold
- * paths that can't both exist. The changes, checked.
+ * App's `AppPreview` (apps/drafts/drafts.ts), with the config and schema
+ * `definition` generates, refused as a whole when they would be over the App's
+ * limits, or hold paths that can't both exist. The changes, checked.
  */
 export const applyChanges = (
   files: Map<string, string>,
@@ -1447,8 +1447,8 @@ const contentUnrevokedSql = (app: AppId, version: number) =>
  * code isn't published again as a new version, from a checkpoint or a
  * version restored. Code changed in the least is another version's: a
  * guard against bringing the same back by accident, not a review of it.
- * Checked for a draft before it is committed (apps/versions/publish.ts), and for a
- * version before its build (`requireVersionContentUnrevoked`); held again
+ * Checked for a draft before it is committed (apps/versions/publish.ts), and
+ * for a version before its build (`requireVersionContentUnrevoked`); held again
  * as it goes live (`contentUnrevokedSql`).
  */
 export const requireDraftContentUnrevoked = async (
@@ -1514,8 +1514,8 @@ const requireRunnableRelease = async (
 };
 
 /**
- * Holds while `version` of `app` is published (apps/versions/publish.ts), as the
- * statement runs: it passed publishing, and the release it tested, by its
+ * Holds while `version` of `app` is published (apps/versions/publish.ts), as
+ * the statement runs: it passed publishing, and the release it tested, by its
  * manifest's hash, is still stored. A release deleted, by whatever
  * release of core, or sealed again, is published again before it runs.
  * The database's own trigger, `apps_current_published`, asks exactly
@@ -1593,10 +1593,11 @@ const rebound = ({
  * that was live before is refused (`draft.invalid`): a version goes live once.
  * Its first live version opens the App to everyone it is shared with. That
  * batch records `made`, who made it live and from which revision of the draft
- * (apps/drafts/object-drafts.ts, `madeLiveStatement`), audited as `version.published`; one
- * whose answer was lost is answered as live once it landed (`landedLive`). What
- * an admin granted the App stays granted, whichever version runs: only new
- * access waits for an admin, asked for as the version declares it.
+ * (apps/drafts/object-drafts.ts, `madeLiveStatement`), audited as
+ * `version.published`; one whose answer was lost is answered as live once it
+ * landed (`landedLive`). What an admin granted the App stays granted, whichever
+ * version runs: only new access waits for an admin, asked for as the version
+ * declares it.
  */
 export const activateVersion = async (
   env: Env,
@@ -1662,8 +1663,8 @@ export const activateVersion = async (
     await versionBindingChanges(env, await actingNow(env, by), found, release);
   // Last before the batch, after every gate above, so no refused gate
   // leaves the store changed: the version's schema applied to its store,
-  // its migrations with it, all or nothing (apps/versions/schema.ts). The store and
-  // D1 share no transaction: the store's state is read first, D1's current
+  // its migrations with it, all or nothing (apps/versions/schema.ts). The store
+  // and D1 share no transaction: the store's state is read first, D1's current
   // version after it (still `previous`, or `draft.conflict`), and the store
   // takes the schema only over the state read, so of two publishes at once
   // one goes on, whatever their hashes and however long a migration ran;
@@ -1865,16 +1866,17 @@ export const activateVersion = async (
     waitUntil(tellBindingChanged(env, appId));
   }
   // The pages open on the App hear of it (spec 11.5): their pages show
-  // a new version ready, and switch to it (apps/address/pages-rpc.ts, `watchVersion`).
+  // a new version ready, and switch to it (apps/pages/rpc.ts, `watchVersion`).
   waitUntil(versionMadeCurrent(env, appId));
   // Its label, taken in the same batch, after this row was returned.
   return toApp({ ...changed, liveLabel: label });
 };
 
 /**
- * An App as drafts and versions see it (apps/drafts/drafts.ts, publish.ts): its draft,
- * kept in its own object (apps/drafts/drafted.ts), written by its builders while
- * it isn't archived. How it is published is apps/versions/publish.ts' `appSteps`.
+ * An App as drafts and versions see it (apps/drafts/drafts.ts, publish.ts): its
+ * draft, kept in its own object (apps/drafts/drafted.ts), written by its
+ * builders while it isn't archived. How it is published is
+ * apps/versions/publish.ts' `appSteps`.
  */
 export const appKind: DraftKind = {
   kind: "app",

@@ -33,12 +33,13 @@ import { drawnFor } from "./workflows/step-apps.ts";
 
 // A workflow's draft as its editor and its builders' agents write it
 // (platform specification 13.10 and 22.7): its definition, the draft's
-// own as an App's is (apps/drafts/store.ts), kept in the workflow's own draft object (apps/drafts/watch.ts, the store
-// apps/drafts/store.ts), whose revisions, conflicts, checkpoints and audit are
-// the store's. Every call is let in here first (`workflowDrafted`), with
-// what is live of the workflow as that check read it. Nothing runs a
-// draft but a test run of an exact revision (workflows/candidate-runs.ts);
-// a person publishes it (publish.ts, workflow-publish.ts).
+// own as an App's is (apps/drafts/store.ts), kept in the workflow's own draft
+// object (draft-watch.ts, the store apps/drafts/store.ts), whose revisions,
+// conflicts, checkpoints and audit are the store's. Every call is let in here
+// first (`workflowDrafted`), with what is live of the workflow as that check
+// read it. Nothing runs a draft but a test run of an exact revision
+// (workflows/candidate-runs.ts); a person publishes it (publish.ts,
+// workflow-publish.ts).
 //
 // Threat model, and how each is closed:
 //

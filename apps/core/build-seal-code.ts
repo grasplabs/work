@@ -1,10 +1,10 @@
 /**
  * Writes the version of core's own part of a draft's seal into
  * dist/seal-code.js, which core imports as `#seal-code`
- * (src/apps/versions/seal-code.d.ts): a hash of the code that decides what a seal holds
- * beside the toolchain's output, which `compilerVersion` stands for. A
- * sealed draft is kept under a key that names it (src/apps/drafts/seals.ts), so
- * a change of that code seals every draft again, and a deploy that
+ * (src/apps/versions/seal-code.d.ts): a hash of the code that decides what a
+ * seal holds beside the toolchain's output, which `compilerVersion` stands for.
+ * A sealed draft is kept under a key that names it (src/apps/drafts/seals.ts),
+ * so a change of that code seals every draft again, and a deploy that
  * changes none of it seals nothing again: nothing to remember to raise.
  * Core's build runs it, and its tests' setup.
  */
@@ -26,13 +26,13 @@ const sealCodeModule = path.join(import.meta.dirname, "dist/seal-code.js");
  * What decides a seal, by path from core's folder: what core inspects,
  * generates, checks, builds and packages (apps/versions/releases.ts
  * `sealDraftRelease`, and the modules it runs for that: the builds and
- * their cache, apps/versions/builds.ts, packages/build.ts and apps/versions/build-cache.ts; the
- * package builder's answers as read and their files as copied into a
- * seal, packages/builder.ts and packages/files.ts, and the package texts
- * its inspection runs, apps/versions/server-packages.ts and apps/functions/call-modules.ts; what the
- * sandbox's answers are read as, sandboxed.ts; the definitions it seals,
- * apps/apps.ts `versionTree` and `draftDefinition` and versions.ts
- * `storedDefinition`; the
+ * their cache, apps/versions/builds.ts, packages/build.ts and
+ * apps/versions/build-cache.ts; the package builder's answers as read and their
+ * files as copied into a seal, packages/builder.ts and packages/files.ts, and
+ * the package texts its inspection runs, apps/versions/server-packages.ts and
+ * apps/functions/call-modules.ts; what the sandbox's answers are read as,
+ * sandboxed.ts; the definitions it seals, apps/apps.ts `versionTree` and
+ * `draftDefinition` and versions.ts `storedDefinition`; the
  * stores' rules it writes, store-rules.ts), the entry it keeps
  * (apps/drafts/seals.ts), the release manifest it writes and the canonical JSON
  * and hashes it writes it with (shared's json.ts and encoding.ts), and the

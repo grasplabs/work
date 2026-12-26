@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 // What a page's frame shows while there is nothing of the page to see:
 // never the frame itself, which is blank, then an empty document, until
-// the page's own code has drawn (core's apps/address/page-frame.ts). The frame goes on
+// the page's own code has drawn (core's apps/pages/frame.ts). The frame goes on
 // starting under the cover, unseen and inert, so it is there to fade in
 // the moment it runs; nothing of it is reached before.
 

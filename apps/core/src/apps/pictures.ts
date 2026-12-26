@@ -62,8 +62,8 @@ import {
 //   streams, files, links and acts are refused, and a page error means no
 //   picture.
 // - Cost: only editors trigger it, three captures per version
-//   (apps/drafts/preview.ts), each with at most two model calls, never on a path a
-//   person waits on.
+//   (apps/drafts/preview.ts), each with at most two model calls, never on a
+//   path a person waits on.
 // - Setting one: only who may publish the App (`appKind.editable`), and the
 //   write lands only while that holds (`stillEditableSql`), the version is
 //   the current, published one, and it has no picture: of two at once one

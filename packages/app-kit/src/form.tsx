@@ -1370,7 +1370,7 @@ const FileUpload = <Reference extends FilesReference>({
         }}
         // A file dropped on the field is taken here: a page's frame
         // cancels the browser's own handling of every drop (core's
-        // apps/address/page-frame.ts), which is what would otherwise hand it over.
+        // apps/pages/frame.ts), which is what would otherwise hand it over.
         onDrop={(event) => {
           event.preventDefault();
           const [file] = event.dataTransfer.files;

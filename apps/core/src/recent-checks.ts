@@ -3,7 +3,7 @@
  * holds for `holdsMs` after it passed, and at most `most` are kept, the
  * oldest let go first. Only a check that passed is kept: what fails is
  * asked again every time. What a key names is its caller's to make exact
- * (apps/address/hosts.ts `moduleGate`): two checks never share one.
+ * (apps/pages/hosts.ts `moduleGate`): two checks never share one.
  */
 export class RecentChecks {
   readonly #most: number;

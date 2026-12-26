@@ -33,10 +33,10 @@ type StandIn = FunctionReference<any, any, any, any, any> & { readonly [name: st
  * the code again with them; nothing symbolic survives into a release.
  *
  * Typed `any`, they also stand in for the real modules in a draft's type
- * check while its server code doesn't register (core's apps/drafts/check-builds.ts):
- * what imports them is checked for everything else, and the one reason
- * the server code doesn't register is the one error, never one per file
- * that names a reference.
+ * check while its server code doesn't register (core's
+ * apps/drafts/check-builds.ts): what imports them is checked for everything
+ * else, and the one reason the server code doesn't register is the one error,
+ * never one per file that names a reference.
  */
 export const symbolicModules = (): Record<string, string> => {
   const prelude = `${banner}const symbolic = () => {

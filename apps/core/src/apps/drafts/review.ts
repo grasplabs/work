@@ -544,8 +544,8 @@ const indexUses = async (
       // relative imports of them resolve: the inspection's build, cached.
       inspectAppCode(env, symbolicCode(given), app),
       // Compiled for what each page calls, as for a frame alone, with no
-      // class checks or type check (apps/versions/builds.ts): a page that calls a
-      // function reads as calling it whether or not it builds.
+      // class checks or type check (apps/versions/builds.ts): a page that calls
+      // a function reads as calling it whether or not it builds.
       buildPages(env, given, app, { profile: "preview" }),
     ]);
     return usesOf(code.ok ? (code.indexReads ?? []) : [], pages.calls ?? {});

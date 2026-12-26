@@ -78,7 +78,6 @@ import {
 } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { asApproved, requireApproved, requireTarget } from "./agent-targets.ts";
-import { countedRequest } from "./apps/address/pages-rpc.ts";
 import {
   appFor,
   appKind,
@@ -111,6 +110,7 @@ import type { DraftRun } from "./apps/drafts/runs.ts";
 import type { DraftFile, DraftState } from "./apps/drafts/store.ts";
 import type { FunctionAnswer } from "./apps/functions/functions.ts";
 import { refuseAppWorkflows } from "./apps/no-workflows.ts";
+import { countedRequest } from "./apps/pages/rpc.ts";
 import { timedStage, withStages } from "./apps/versions/build-stages.ts";
 import type { Release } from "./apps/versions/releases.ts";
 import {
@@ -133,8 +133,8 @@ import { requireWorkContext } from "./work-contexts.ts";
 // Building Apps from a chat: `await tools.buildWrite({ app, changes, revision })`. The
 // chat's agent creates Apps (new, or from a blueprint the person may
 // create from, by the rules people follow: apps/blueprints.ts), and
-// changes one in the App's draft (apps/drafts/drafts.ts): one per App, shared by
-// every builder of it and their chats' agents, over the App's live
+// changes one in the App's draft (apps/drafts/drafts.ts): one per App, shared
+// by every builder of it and their chats' agents, over the App's live
 // version. Each write lands only over the revision it read,
 // so two agents', or an agent's and a person's, never overwrite each
 // other: the second is refused, and its agent reads the draft again. A
@@ -148,8 +148,8 @@ import { requireWorkContext } from "./work-contexts.ts";
 // version that declares it. So nothing the agent writes reaches a binding that no review
 // lists.
 //
-// Every write answers with what its App's gate found (apps/drafts/gate.ts), the one
-// build the App's object makes of each change, which its preview shows
+// Every write answers with what its App's gate found (apps/drafts/gate.ts), the
+// one build the App's object makes of each change, which its preview shows
 // once it passes: the pages with their type check, the server code as its
 // seal type-checks it and Ultracite's lint, every gate at once and none
 // hiding another, sorted by file, each named once (`writtenDiagnostics`).
@@ -162,10 +162,10 @@ import { requireWorkContext } from "./work-contexts.ts";
 // draft while anything fails. The agent can also call
 // the draft's server code itself (`call`), in that same preview: the draft
 // sealed into a draft release, on the preview's one store of test data,
-// never the App's live data (apps/drafts/runs.ts). Tests run in isolates with an empty
-// env: nothing they do leaves them. The agent never publishes: a builder
-// of the App does, in Grasp, as themselves (publish.ts, `publish`), and what
-// the App asks for waits for an admin to grant it.
+// never the App's live data (apps/drafts/runs.ts). Tests run in isolates with
+// an empty env: nothing they do leaves them. The agent never publishes: a
+// builder of the App does, in Grasp, as themselves (publish.ts, `publish`), and
+// what the App asks for waits for an admin to grant it.
 //
 // The repair loop is the agent loop itself: a write answers with what
 // doesn't compile, the turn's check with what else fails, and the agent
@@ -206,8 +206,8 @@ const maxReportedStack = 1000;
 /**
  * Most lines of the draft's server output a check hands the model, and
  * most characters of them together: the newest. The preview keeps more
- * (apps/drafts/preview-reports.ts), up to 100,000 characters, which would crowd the
- * model's context on every check.
+ * (apps/drafts/preview-reports.ts), up to 100,000 characters, which would crowd
+ * the model's context on every check.
  */
 const maxReportedLogs = { lines: 20, characters: 4000 } as const;
 
@@ -454,9 +454,9 @@ export interface DraftCheck {
   kitChanges?: string;
   /**
    * What the App's preview of the draft ran into so far, open by any of
-   * its builders (apps/drafts/preview-reports.ts): any problem but a `warning` fails the check. `seen` is
-   * false when it reported nothing on this revision within
-   * {@link previewWaitMs}. With the newest of what the draft's server
+   * its builders (apps/drafts/preview-reports.ts): any problem but a `warning`
+   * fails the check. `seen` is false when it reported nothing on this revision
+   * within {@link previewWaitMs}. With the newest of what the draft's server
    * code wrote with `console` there, the agent's calls included, which
    * fails nothing, and how many older lines were left out.
    */
@@ -575,9 +575,9 @@ const writtenDiagnostics = (builds: Partial<GateBuilds>): DraftFailures => {
  * that revision ran into: a check fails while it has any problem. Builds
  * nothing here: the gate built the revision as it was written, and is
  * waited for while it builds; `page.build_slow` once its build outlasts
- * the build wait (apps/versions/builds.ts `buildWaitMs`), to check again in a moment,
- * never a check that fails with nothing to fix; `draft.conflict` once the
- * draft moved past `revision` before it built.
+ * the build wait (apps/versions/builds.ts `buildWaitMs`), to check again in a
+ * moment, never a check that fails with nothing to fix; `draft.conflict` once
+ * the draft moved past `revision` before it built.
  */
 export const checkedDraft = async (
   env: Env,
@@ -664,11 +664,11 @@ export type DraftCall = CallAnswer & {
   olderBuild?: true;
   /**
    * Said of every call: a draft's mail and calendars are samples
-   * (apps/drafts/sample-resources.ts), and so is what it saved of them, whichever call
-   * reads it back. What the agent may not tell the person is theirs. Not
-   * all a draft answers is made up: who is signed in and the colleagues the
-   * App declares are real (apps/drafts/runs.ts `invocationOf`), as is what its
-   * builders typed there.
+   * (apps/drafts/sample-resources.ts), and so is what it saved of them,
+   * whichever call reads it back. What the agent may not tell the person is
+   * theirs. Not all a draft answers is made up: who is signed in and the
+   * colleagues the App declares are real (apps/drafts/runs.ts `invocationOf`),
+   * as is what its builders typed there.
    */
   testData: true;
 };
@@ -807,7 +807,8 @@ export const saveDraftChanges = async (
   admit?: () => Promise<void>
 ): Promise<Draft & { gate: GateAnswer }> =>
   // The write's own stages, for the line of the change it makes
-  // (apps/drafts/drafts.ts `build.gate`): its tidy, and how long it took to land.
+  // (apps/drafts/drafts.ts `build.gate`): its tidy, and how long it took to
+  // land.
   await withStages({}, async () => {
     // The draft's own definition, else its base's, read only when none is
     // given. The draft's object keeps no copy of the base's, nor of a file
@@ -860,8 +861,8 @@ export const saveDraftChanges = async (
 
 /**
  * What a plan of App `app`'s `draft` starts from (`PlanBasis`), as its
- * publish would apply it (apps/versions/schema.ts `applyVersionSchema`): the schema
- * the App's store holds, read without changing it, with its catalog, the
+ * publish would apply it (apps/versions/schema.ts `applyVersionSchema`): the
+ * schema the App's store holds, read without changing it, with its catalog, the
  * tables and fields earlier versions left out included (none for an App
  * without a store); and the tables the release the draft seals to
  * migrates from that schema. A draft whose release doesn't seal migrates

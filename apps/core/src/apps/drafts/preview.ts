@@ -49,6 +49,7 @@ import type { PackageTarget } from "../../packages/builder.ts";
 import type { AppAnswer } from "../../plain-data.ts";
 import type { SchemaIds } from "../../schema-changes.ts";
 import { watcherHandlers } from "../../socket-watchers.ts";
+import { appKind } from "../apps.ts";
 import {
   deletePreviewBuilds,
   dropManifestListing,
@@ -56,9 +57,8 @@ import {
   deletePreviewModules,
   isFrameStaged,
   packageAssetNames,
-} from "../address/page-frame.ts";
-import type { GoneFile } from "../address/page-frame.ts";
-import { appKind } from "../apps.ts";
+} from "../pages/frame.ts";
+import type { GoneFile } from "../pages/frame.ts";
 import { generatedSamples } from "../picture-samples.ts";
 import type { SamplesAsked } from "../picture-samples.ts";
 import { withStages } from "../versions/build-stages.ts";
@@ -98,7 +98,7 @@ import type {
 
 // One App's preview of its draft (GRA-1665), named by the App's ID: one
 // object per App, shared by everyone who builds it. The draft runs on the
-// path every page calls on (runs.ts, apps/address/page-calls.ts), each call as
+// path every page calls on (runs.ts, apps/pages/calls.ts), each call as
 // its caller, with their own roles, on one store of test data the
 // preview's builders share: only the data is shared. Core checks the
 // caller builds the App before every call reaches this object
@@ -660,7 +660,7 @@ export class AppPreview extends CoreObject {
   /**
    * A page of the person the request names follows the App's draft
    * (followers.ts): core's Worker's socket, once core checked they
-   * build the App (drafts-rpc.ts). What it hears is brought up to the
+   * build the App (rpc.ts). What it hears is brought up to the
    * draft (`#resume`), unless a pass pauses to build it again
    * (`#buildsAgain`), which tells every page how it ended.
    */
@@ -918,8 +918,8 @@ export class AppPreview extends CoreObject {
    *   after; one that read it before a change emptied it goes on, on the
    *   new store;
    * - only the build the preview shows (`run`) moves the store to another
-   *   schema, by the path a publish takes (apps/versions/schema.ts): its migrations
-   *   from the schema the store holds, then the schema applied, the
+   *   schema, by the path a publish takes (apps/versions/schema.ts): its
+   *   migrations from the schema the store holds, then the schema applied, the
    *   records carried as the App's own would be, back too: what the
    *   build doesn't have goes from the test data. A call of another build
    *   is refused (`app.preview_outdated`);
@@ -1625,7 +1625,7 @@ export class AppPreview extends CoreObject {
   /**
    * Lets go of the frame of the build kept when it lists `gone`, one of
    * its App modules or package files, gone or not as core staged it
-   * (apps/address/page-frame.ts `dropManifestListing`): its manifest goes, so the next
+   * (apps/pages/frame.ts `dropManifestListing`): its manifest goes, so the next
    * open builds the draft as it is again, the draft unchanged.
    */
   async dropKeptFrame(gone: GoneFile): Promise<void> {
@@ -1854,7 +1854,7 @@ export class AppPreview extends CoreObject {
    * refused change: the last good build, staged again from the draft it
    * was built from (preview-results.ts `keptFrom`), at its own revision,
    * once its frame is no longer staged: trusted to load the files of its
-   * packages only so long (apps/address/page-frame.ts `isFrameStaged`), and let go of
+   * packages only so long (apps/pages/frame.ts `isFrameStaged`), and let go of
    * once one of them was found gone (`dropKeptFrame`); with none, the
    * App's version that `draft` is over (`base`, none for an App with no
    * version), built as a draft that changes nothing is (`#gateNow`).
@@ -2324,7 +2324,8 @@ export class AppPreview extends CoreObject {
   /**
    * Keeps what the draft's server code at `revision` wrote with `console`
    * in the preview: for the draft's runs alone (runs.ts), each
-   * call's lines as its isolate handed them back (apps/functions/release-runner.ts).
+   * call's lines as its isolate handed them back
+   * (apps/functions/release-runner.ts).
    */
   logs(revision: number, logs: ServerLog[]): void {
     this.#reports.log(revision, logs);

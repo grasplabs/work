@@ -15,11 +15,11 @@ import type { Fixed, MutationStart } from "./mutation-runtime.ts";
 // other call has. Core keeps one isolate per App, kind (live, preview,
 // a test run) and build, and runs every call of it there, by everyone in
 // the organisation, one after another
-// and at once (core's apps/functions/release-runner.ts). Everything else a call has is
-// made for it and handed down: its context and channel (run-function.ts),
-// and on core's side its budget, its transaction and who it is for
-// (apps/functions/host.ts). Two things App code reads through globals, so no
-// argument reaches them, and each call gets its own through the async
+// and at once (core's apps/functions/release-runner.ts). Everything else a call
+// has is made for it and handed down: its context and channel
+// (run-function.ts), and on core's side its budget, its transaction and who it
+// is for (apps/functions/host.ts). Two things App code reads through globals,
+// so no argument reaches them, and each call gets its own through the async
 // context it runs in (`AsyncLocalStorage`, the isolate's `nodejs_als`):
 //
 // - A mutation's time and randomness (mutation-runtime.ts): a query or an

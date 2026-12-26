@@ -61,7 +61,7 @@ import { Submissions } from "./submissions.ts";
 // - A page shows what was there before a save it awaited: core normally
 //   waits for the page's affected queries to catch up with the commit.
 //   Deferred subscriptions and excess pending saves can catch up later
-//   (core's apps/address/query-subscriptions.ts `settled`).
+//   (core's apps/pages/query-subscriptions.ts `settled`).
 // - Retries spend the person's request budget: reads run at most
 //   `maxReadsInFlight` at once, a refusal for the budget waits as long as it
 //   says, a save is sent again for `submissionBudgetMs` rather than a few

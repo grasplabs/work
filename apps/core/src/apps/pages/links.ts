@@ -28,7 +28,7 @@ import { loadRelease } from "../versions/releases.ts";
 // asking and through what. Threat model, and how each is closed:
 //
 // - Another site, or an App's frame, asks: only Grasp's own page asks,
-//   over the tab's own connection (rpc.ts), which only the deployment's
+//   over the tab's own connection (src/rpc.ts), which only the deployment's
 //   own origin opens; an App's frame runs at its App's own address,
 //   another origin, and asks the page over its bridge.
 // - Another person signed in, in another tab, while the frame stayed: the
@@ -39,7 +39,7 @@ import { loadRelease } from "../versions/releases.ts";
 //   revoked, an App archived (nobody uses one): the session, the role and
 //   the App's status (`usableApp`), the current version's release and its
 //   revocation are read on every ask, inside `withDelivery`
-//   (page-delivery.ts), which checks the build the page names still gets
+//   (delivery.ts), which checks the build the page names still gets
 //   the App's data before and after. A check and its open each decide anew, so a
 //   revocation while the person reads the confirmation opens nothing.
 // - A page opens what its App didn't declare: the origins are the
@@ -47,9 +47,9 @@ import { loadRelease } from "../versions/releases.ts";
 //   page says; a binding of another kind, or none, opens nothing.
 // - A page sends what it read out in a URL: no admin reviews a page's
 //   code, so its links open only once the person confirmed each in the
-//   page's dialog, which shows the whole URL (page-links.ts in the page).
+//   page's dialog, which shows the whole URL (links.ts in the page).
 // - A flood: each ask counts against the person's requests of the App's
-//   pages (`countedRequest`, pages-rpc.ts) before anything else is read.
+//   pages (`countedRequest`, rpc.ts) before anything else is read.
 // - The record holds what it shouldn't: each open is audited with its
 //   origin, binding alias and version, never its path or
 //   query, which may carry personal data.

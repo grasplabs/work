@@ -1,5 +1,5 @@
-import { workflowKind } from "../../workflow-versions.ts";
-import { SubjectDraftObject } from "./subject-draft-object.ts";
+import { SubjectDraftObject } from "./apps/drafts/subject-draft-object.ts";
+import { workflowKind } from "./workflow-versions.ts";
 
 /**
  * A workflow's draft object, named `workflow:<id>`. Its class keeps its

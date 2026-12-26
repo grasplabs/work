@@ -162,7 +162,7 @@ const endedWith = (
         )
       ),
     db.delete(appMembers).where(and(eq(appMembers.appId, appId), gone)),
-    // Its addresses answer nothing from now on (apps/address/hosts.ts).
+    // Its addresses answer nothing from now on (apps/pages/hosts.ts).
     db.delete(appAddresses).where(and(eq(appAddresses.appId, appId), gone)),
     // Nor do the codes handed out to open or enter them.
     db.delete(appFrameCodes).where(and(eq(appFrameCodes.appId, appId), gone)),

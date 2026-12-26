@@ -6,7 +6,7 @@ import { holdsBigInt, isPlainData } from "./plain-data.ts";
 import type { SessionCheck } from "./session-check.ts";
 
 // Callbacks a page passes over `/rpc` for an object to keep and call later:
-// a page's for its App (apps/address/pages-rpc.ts), a chat page's for the chat's
+// a page's for its App (apps/pages/rpc.ts), a chat page's for the chat's
 // Workspace object (chats-rpc.ts). The object gets a function that passes
 // plain data on and nothing back, and that checks before each push that
 // the person may still have it.

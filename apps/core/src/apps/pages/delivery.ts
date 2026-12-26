@@ -18,12 +18,12 @@ import { releaseRevocationSql } from "../versions/release-in-force.ts";
 import type { Revocation } from "../versions/release-in-force.ts";
 
 // Whether a page gets its App's data: the one gate every way from an
-// App to a page passes (frame-rpc.ts, page-calls.ts), and which build
+// App to a page passes (frame-rpc.ts, calls.ts), and which build
 // of which version a frame runs.
 //
 // A page's build needs nobody's approval. It runs in a frame at its App's
 // own address (hosts.ts), with no network but that address
-// (`connect-src 'self'`, page-frame.ts and security-headers.ts), which
+// (`connect-src 'self'`, frame.ts and security-headers.ts), which
 // answers nothing of Grasp's and nothing of any other App's: it reaches
 // only its own App's functions, as the person viewing it (the address's
 // cookie), with that person's role in the App. So a page gets no more
@@ -41,7 +41,7 @@ import type { Revocation } from "../versions/release-in-force.ts";
 // length, and pass it on only through the second App's own grants). The
 // one way out its App declares, a link to its own listed sites, opens
 // only once the person confirmed it with the whole URL shown
-// (page-links.ts). What a
+// (links.ts). What a
 // page puts on the clipboard (a copy behind a click) or in a drag can
 // carry data the person doesn't see, but only if the person then pastes
 // or drops it elsewhere themselves: accepted, as no browser offers a
@@ -50,8 +50,8 @@ import type { Revocation } from "../versions/release-in-force.ts";
 //
 // What the gate still refuses, read on every call and every push:
 //
-// - A build of a release that was revoked (apps/versions/release-retention.ts): its
-//   pages get nothing more.
+// - A build of a release that was revoked (apps/versions/release-retention.ts):
+//   its pages get nothing more.
 // - Code core didn't serve: a request at the App's published address
 //   with no mark of the build its document runs (hosts.ts
 //   `frameRunOf`). It never gets the App's data.
@@ -65,22 +65,22 @@ import type { Revocation } from "../versions/release-in-force.ts";
 //   didn't serve (above).
 // - A revocation while a call runs. Whether the release is in force (an
 //   admin's revocation, or a package graph of it revoked as malware:
-//   apps/versions/release-in-force.ts) is read before the App is called and again
-//   before its answer or its error is handed over (an error carries the
+//   apps/versions/release-in-force.ts) is read before the App is called and
+//   again before its answer or its error is handed over (an error carries the
 //   App's own message), and before every push: a revocation that
 //   committed stops the next of them.
 // - Code other than the build running in the frame: HTML from the App's
 //   server that the page renders, a module from a string, eval. The
 //   frame's document runs its build's modules and nothing else, by its
-//   own policy (page-frame.ts).
+//   own policy (frame.ts).
 
 /**
  * One build of an App's page as core handed it out: its hash, and the
  * App's version it was opened from, whose revocation stops it
  * (`deliveryStateOf`). It says what core served, never which code answers:
  * every call of the frame's is answered by the App's current release
- * (apps/functions/functions.ts, `publicFunctionOf`), so a mark kept from an older
- * version reaches only the current code. The same hash can be a page of
+ * (apps/functions/functions.ts, `publicFunctionOf`), so a mark kept from an
+ * older version reaches only the current code. The same hash can be a page of
  * several versions, so the version is in core's mark with it, never read
  * from the frame.
  */
@@ -303,8 +303,8 @@ export const requireDelivery = async (
  * App's own message travels in it (`app.failed`), and can hold what it
  * read. What `run` already changed stays changed. `admittedState` is
  * the delivery state the call was admitted on, when its admission read
- * it in the same request (apps/functions/call-admission.ts): the check before `run` is
- * decided on it; the one after always reads again.
+ * it in the same request (apps/functions/call-admission.ts): the check before
+ * `run` is decided on it; the one after always reads again.
  */
 export const withDelivery = async <Answer>(
   env: Env,

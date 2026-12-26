@@ -3,7 +3,7 @@ import { z } from "zod";
 import { toBase32 } from "./encoding.ts";
 
 // Every App, its draft's preview and its card picture run at addresses of
-// their own, on a domain apart from Grasp's (core's apps/address/hosts.ts): a
+// their own, on a domain apart from Grasp's (core's apps/pages/hosts.ts): a
 // published App at `<key>…`, its draft at `draft-<key>…`, its card
 // picture at `picture-<key>…`, each shown inside Grasp's frame. Each
 // address is its own origin, so what one keeps in the browser (its
@@ -14,7 +14,7 @@ import { toBase32 } from "./encoding.ts";
 // pages, its draft's preview and its card picture are three origins, and
 // each view mounts at most one frame of each. Two frames of one origin
 // could reach into each other's windows, past what each frame's start-up
-// script locks (core's apps/address/page-frame.ts); the browser keeps frames of two
+// script locks (core's apps/pages/frame.ts); the browser keeps frames of two
 // origins apart.
 //
 // Where those addresses are is one setting of core's, `APPS_ORIGIN`: the
@@ -32,8 +32,8 @@ import { toBase32 } from "./encoding.ts";
 //   Node resolve to this machine by themselves.
 //
 // Nothing reads an App from its address: core looks the whole host up in
-// its table of addresses (core's apps/address/addresses.ts), where an App's own is
-// recorded as the App is opened, so a custom domain later is one more row.
+// its table of addresses (core's apps/pages/addresses.ts), where an App's own
+// is recorded as the App is opened, so a custom domain later is one more row.
 
 /**
  * `APPS_ORIGIN` as core takes it: a scheme, then a host whose first label
@@ -163,7 +163,7 @@ export const appsShareSiteWith = (
  * address under `appsOrigin` is below, whatever its port, trailing dots
  * or a label taken away or added: `graspusercontent.com` and anything
  * below it for `https://*-acme.graspusercontent.com`. Everything there is
- * the Apps' (core's apps/address/hosts.ts), which answers only an App's exact
+ * the Apps' (core's apps/pages/hosts.ts), which answers only an App's exact
  * address; nothing there reaches Grasp's own routes. Which App, if any,
  * only core's table says.
  */

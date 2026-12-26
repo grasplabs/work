@@ -55,7 +55,7 @@ import { requireInForce } from "./versions/release-in-force.ts";
 
 // Apps telling people (`ctx.notifyPeople`, of an action or a mutation): a
 // notification in the person's Grasp notifications
-// (notifications.ts, `app_message`), which their inbox lists and which
+// (src/notifications.ts, `app_message`), which their inbox lists and which
 // opens the App. It is the one
 // channel the platform tells people through; nothing here sends mail or
 // chat messages. Threat model, and how each is closed:

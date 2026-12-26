@@ -83,8 +83,8 @@ interface __BaseEnv_Env {
    */
   MODEL_STREAM_CEILING_MS?: string;
   /**
-   * Where the Apps' addresses are (src/apps/address/addresses.ts): the origin every
-   * App's is made from, `*` standing for its label
+   * Where the Apps' addresses are (src/apps/pages/addresses.ts): the origin
+   * every App's is made from, `*` standing for its label
    * (@grasp-os/shared/app-addresses), such as
    * `https://*-acme.graspusercontent.com`, as the admin deploys it, or an
    * install's own `https://*.apps.example.com`. Unset, no App opens.
@@ -198,11 +198,14 @@ interface __BaseEnv_Env {
   APP_CALL_TIMEOUT_MS?: string;
   /**
    * Tests only: shorter limits on an App's tests, in milliseconds,
-   * `test/suite/run/cleanup/cpu` (src/apps/versions/tests.ts): never longer than
-   * the defaults; a part left empty keeps its default.
+   * `test/suite/run/cleanup/cpu` (src/apps/versions/tests.ts): never longer
+   * than the defaults; a part left empty keeps its default.
    */
   APP_TEST_LIMITS_MS?: string;
-  /** Tests only: a shorter bound on one build of an App's code (src/apps/versions/builds.ts). */
+  /**
+   * Tests only: a shorter bound on one build of an App's code
+   * (src/apps/versions/builds.ts).
+   */
   BUILD_WAIT_MS?: string;
   /**
    * Tests only: a shorter bound on one load of a release, before it is

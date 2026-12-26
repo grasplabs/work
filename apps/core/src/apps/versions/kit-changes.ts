@@ -3,8 +3,8 @@
  * SDK, as the kit's changelog says it (packages/app-kit/CHANGELOG.md,
  * shipped with this release as text): for the agent fixing a draft a
  * platform release refused, the entries added since the App last built
- * (apps/drafts/preview.ts `checked`). Entries are only ever added, newest on top
- * (the changelog's format, which scripts/check-kit-changelog.ts holds to
+ * (apps/drafts/preview.ts `checked`). Entries are only ever added, newest on
+ * top (the changelog's format, which scripts/check-kit-changelog.ts holds to
  * the kit), so a build records how many there were (`kitEntries`) and
  * those above that many are the ones added since.
  */

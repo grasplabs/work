@@ -31,8 +31,8 @@ import type { Fixture } from "./sealed-apps.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // Every call of an App's server code runs in the one isolate core keeps
-// for that code and what it runs for (apps/functions/release-runner.ts): the live
-// release, a draft's preview or the App's tests. Whoever makes them, one
+// for that code and what it runs for (apps/functions/release-runner.ts): the
+// live release, a draft's preview or the App's tests. Whoever makes them, one
 // after another and at once, calls of one kind share it, and the code it
 // imported once, through the real Loader: what each call has of its own
 // there, and what nobody's call can carry into another's (GRA-383,

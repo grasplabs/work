@@ -61,7 +61,7 @@
   // Query strings stay out of logs and traces: the OAuth callback's carries
   // the code and state (threat model R17, CN3).
   // Page modules' and package artifacts' tokens ride in the query for
-  // this reason, never in a path, which traces keep whole (apps/address/page-frame.ts).
+  // this reason, never in a path, which traces keep whole (apps/pages/frame.ts).
   "observability": {
     "enabled": true,
     "redact_query_string": true,
@@ -158,7 +158,7 @@
       // (src/apps/drafts/preview.ts).
       { "name": "APP_PREVIEWS", "class_name": "AppPreview" },
       // One object per workflow's draft, named by its subject: the draft
-      // and the pages that follow it (src/apps/drafts/watch.ts).
+      // and the pages that follow it (src/draft-watch.ts).
       { "name": "DRAFT_WATCHES", "class_name": "DraftWatch" },
       { "name": "TEAMMATES", "class_name": "Teammate" },
       // One object per client connector's draft, named by its subject: the

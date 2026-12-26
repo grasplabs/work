@@ -452,8 +452,8 @@ const requireDecider = async (env: Env, by: Acting, row: Row) => {
 /**
  * That no approval of graph `graphHash`, any App's, is revoked from now
  * on, as SQL. An approval puts its graph in force for every App
- * (apps/versions/release-in-force.ts), so it lands only on a malware check that no
- * revocation overtook.
+ * (apps/versions/release-in-force.ts), so it lands only on a malware check that
+ * no revocation overtook.
  */
 const unrevokedSinceNow = async (
   db: DrizzleD1Database,

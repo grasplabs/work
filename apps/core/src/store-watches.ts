@@ -15,8 +15,8 @@ import {
 
 // The live queries a business store's object tells of its writes
 // (data-store.ts): each one core is keeping fresh for a page
-// (apps/address/query-subscriptions.ts) is a socket core's Worker opened to the store
-// (upstream.ts), which hibernates with it (socket-watchers.ts), so a page
+// (apps/pages/query-subscriptions.ts) is a socket core's Worker opened to the
+// store (upstream.ts), which hibernates with it (socket-watchers.ts), so a page
 // left open on a store nobody writes costs nothing. The socket carries the
 // tables its query read and the generation it read each at, and is tagged
 // by each of those tables. Every write that moves a table's generation (a
@@ -37,8 +37,9 @@ import {
 // - A telling twice, or late: a socket is told only of a table it read at
 //   an older generation than the one now, and takes that generation as
 //   told, so each write is told once. A telling the query's latest read
-//   already saw reads nothing again (apps/address/query-subscriptions.ts `#storeTold`),
-//   and one a read under way saw is read once (`#missedWhatWasTold`).
+//   already saw reads nothing again (apps/pages/query-subscriptions.ts
+//   `#storeTold`), and one a read under way saw is read once
+//   (`#missedWhatWasTold`).
 // - A table a query read is dropped or renamed while its socket is down:
 //   as core opens it again, a table it read that the store no longer
 //   holds is told, and the query read again.

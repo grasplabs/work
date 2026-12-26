@@ -364,7 +364,7 @@ export const addMember = async (
     ),
     // Shared with a guest: the App holds what they write from now on,
     // for good (provenance.ts `guestsIn`). Read in this batch, once
-    // the share is written: a guest stays a guest (members.ts).
+    // the share is written: a guest stays a guest (src/members.ts).
     ...(member.type === "person"
       ? [
           db
@@ -399,7 +399,7 @@ export const addMember = async (
  * Stops sharing an App with a person or team. Their next call is refused,
  * and their open pages of it stop: at once, as the App's server code
  * restarts and lets go of their subscriptions, and within seconds anyway,
- * as every push checks their role again (apps/address/pages-rpc.ts); their live
+ * as every push checks their role again (apps/pages/rpc.ts); their live
  * queries are cleared as soon as the App's host tells their connections
  * (access-revocations.ts), with no commit needed. Unsharing with
  * someone it isn't shared with changes, records and restarts nothing.

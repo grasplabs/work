@@ -13,7 +13,8 @@ import { isOutOfReach } from "@grasp-os/shared/preview-reach";
 // server code failed with on the page's calls. The agent's own calls
 // (`tools.buildCall`) answer it directly and add nothing here. Next to the
 // problems, what the draft's server code wrote with `console`, on anyone's
-// calls (apps/functions/release-runner.ts): for the agent to read, failing nothing.
+// calls (apps/functions/release-runner.ts): for the agent to read, failing
+// nothing.
 //
 // Only the draft's current revision's problems are kept, in memory: a
 // write starts the list afresh, and a restart loses it. With them, whether
@@ -210,7 +211,8 @@ export class PreviewReports {
 
   /**
    * Keeps `logs`, what the draft's server code at `revision` wrote with
-   * `console` in its preview (apps/functions/release-runner.ts): the newest ones.
+   * `console` in its preview (apps/functions/release-runner.ts): the newest
+   * ones.
    */
   log(revision: number, logs: ServerLog[]): void {
     const reports = this.#reportsAt(revision);

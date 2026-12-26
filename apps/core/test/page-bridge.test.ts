@@ -23,8 +23,8 @@ import {
   frameKey,
   stageFrame,
   sweepPageFrames,
-} from "../src/apps/address/page-frame.ts";
-import { PagesRpc } from "../src/apps/address/pages-rpc.ts";
+} from "../src/apps/pages/frame.ts";
+import { PagesRpc } from "../src/apps/pages/rpc.ts";
 import { versionPages } from "../src/apps/versions/builds.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { release } from "./apps.ts";
@@ -508,7 +508,7 @@ export const Route = createFileRoute("/")({ component: Plain });
       older: allowed(appAddresses(older)).some(Boolean),
       another: allowed(appAddresses(another)).some(Boolean),
       // Any file of the kit's at its own address: the platform's own
-      // public code (apps/address/page-frame.ts), what core serves under it.
+      // public code (apps/pages/frame.ts), what core serves under it.
       kit: allowed([
         ...Object.values(kitAddressesOf(another)).map(
           (address) => `${origin}${new URL(address).pathname}`

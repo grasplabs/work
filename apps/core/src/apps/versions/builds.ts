@@ -60,7 +60,7 @@ import {
 import { PlatformBoundError, platformRunner } from "../../platform-sandbox.ts";
 import type { PlatformEnv, PlatformRunner } from "../../platform-sandbox.ts";
 import { sessionHost } from "../../sandboxed.ts";
-import type { ArtifactCode, FrameCode } from "../address/page-frame.ts";
+import type { ArtifactCode, FrameCode } from "../pages/frame.ts";
 import {
   buildCachePrefix,
   cacheKeyOf,
@@ -229,8 +229,8 @@ const stageOf: Record<BuildKind, string> = {
  * (apps/drafts/gate.ts), which is what the preview shows and what publishing
  * looks up; what is built here is no verdict: a checkpoint or a version
  * opened read-only, shown as it was whatever today's checks say, the
- * version standing in for a refused draft (apps/drafts/preview.ts), and what the
- * draft's pages call, for its data model (apps/drafts/review.ts).
+ * version standing in for a refused draft (apps/drafts/preview.ts), and what
+ * the draft's pages call, for its data model (apps/drafts/review.ts).
  */
 const compilerCallOf = (
   kind: BuildKind,
@@ -1326,7 +1326,10 @@ const kitOfClosure = async (
   };
 };
 
-/** `modules`, a build's App modules, by the SHA-256 of their bytes, as a release seals them (apps/address/page-frame.ts `SealedPages`). */
+/**
+ * `modules`, a build's App modules, by the SHA-256 of their bytes, as a release
+ * seals them (apps/pages/frame.ts `SealedPages`).
+ */
 const moduleHashes = async (
   modules: Readonly<Record<string, string>>
 ): Promise<Record<string, string>> =>
@@ -1369,7 +1372,7 @@ export const pageArtifact = async (
         modules,
         addresses,
         // Its packages' files by their bytes' SHA-256: what is approved is
-        // what the frame loads, which checks those bytes (apps/address/page-frame.ts).
+        // what the frame loads, which checks those bytes (apps/pages/frame.ts).
         packages,
         packageGraph: packageGraph ?? null,
         kit,
@@ -1416,7 +1419,7 @@ export const framedPages = async (
     css: build.css,
   };
   // Which code a frame runs, in core's words: what an admin approves,
-  // what the frame's document runs and nothing else (apps/address/page-frame.ts),
+  // what the frame's document runs and nothing else (apps/pages/frame.ts),
   // and what the page expects the frame to say back once the pages have
   // mounted (page-host.ts).
   return {
@@ -1564,11 +1567,11 @@ export const versionPages = async (
 };
 
 /**
- * Where the App's gate keeps what a draft's pages builds made (apps/drafts/gate.ts),
- * of each module or each of its type check's parts: the records it hands
- * a build, by key, as their JSON text, of the keys the build works out
- * (`pageIncrementKeys`, `checkKeyOf`), and how it keeps what the build made
- * now and lets go of what it no longer uses.
+ * Where the App's gate keeps what a draft's pages builds made
+ * (apps/drafts/gate.ts), of each module or each of its type check's parts: the
+ * records it hands a build, by key, as their JSON text, of the keys the build
+ * works out (`pageIncrementKeys`, `checkKeyOf`), and how it keeps what the
+ * build made now and lets go of what it no longer uses.
  */
 export interface PreviewRecords {
   reused: (keys: readonly string[]) => Record<string, string>;

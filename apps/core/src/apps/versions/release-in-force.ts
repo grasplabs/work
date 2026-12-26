@@ -129,7 +129,7 @@ export const releaseInForceSql = (app: string, version: number | SQL): SQL =>
 export type FileStatus = "revoked" | "unheld" | "moved" | "served";
 
 /**
- * What a frame's file is served as of (apps/address/page-frame.ts): the package graph
+ * What a frame's file is served as of (apps/pages/frame.ts): the package graph
  * its build is of, none for a published build's own module, whose
  * release's graphs stand for it (`releaseRevocationSql`); for a file a
  * release keeps among its artifacts (a published build's module or
@@ -238,7 +238,7 @@ const fileHeldSql = (
 
 /**
  * Where a file of App `app` served as of `from` stands now, as one
- * statement to batch with others (apps/address/hosts.ts reads it with who asks):
+ * statement to batch with others (apps/pages/hosts.ts reads it with who asks):
  * `revoked` once its graph is in force for nobody (`bundlesRevoked`), or
  * a published build's file once its page build is (`pagesRevokedSql`);
  * for a file a release keeps, `unheld` unless a release of the App in

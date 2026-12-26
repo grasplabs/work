@@ -46,8 +46,8 @@ import type {
 // An App's definition (@grasp-os/runtime's definition-types.ts), what the App is,
 // and the code generated among its files. The definition is no file:
 // each version holds it as metadata (apps.ts), the App's draft its own
-// copy, in the App's `AppPreview` (apps/drafts/drafts.ts). Every write of an App's
-// files, a draft's and a commit's alike, writes what is generated as
+// copy, in the App's `AppPreview` (apps/drafts/drafts.ts). Every write of an
+// App's files, a draft's and a commit's alike, writes what is generated as
 // `withGeneratedCode` generates it, whatever the files held: the config
 // and schema from the definition, and `server/_generated/` (the
 // references, the server constructors and the data model) from the
@@ -69,8 +69,8 @@ import type {
 // - A copy that is stale or forged in storage (a tree written another
 //   way, or by an earlier generator): nothing builds from it. A seal
 //   generates what is generated again from the version's files and
-//   definition and seals that (apps/versions/releases.ts, `sealedSource`); pages,
-//   previews and checks build with what they generate themselves
+//   definition and seals that (apps/versions/releases.ts, `sealedSource`);
+//   pages, previews and checks build with what they generate themselves
 //   (apps/drafts/references.ts). A stale copy is only ever an earlier
 //   generator's, which is no reason to refuse a version.
 // - A definition change not reflected in it (a workflow's events, a

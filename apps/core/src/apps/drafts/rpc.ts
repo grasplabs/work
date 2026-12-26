@@ -290,7 +290,10 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
         kind,
         id: await draftKinds[kind].readable(this.#env, by, id),
       };
-      /** The last telling the page took (followers.ts): where a socket opened again starts. */
+      /**
+       * The last telling the page took (followers.ts): where a socket opened
+       * again starts.
+       */
       let after = 0;
       return await this.#follows.follow(onTold, {
         stillOpen: async () => await this.#mayNow("readable", found),

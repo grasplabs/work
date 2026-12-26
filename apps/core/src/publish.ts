@@ -108,8 +108,8 @@ export interface PublishSteps {
    * Makes `version` live over `basedOn` (null for none), audited as
    * `version.published`, recording `made` (none for a version no draft
    * was published to: a blueprint's) in the batch that does and only if
-   * it does (apps/drafts/object-drafts.ts, `madeLiveStatement`), building it first if
-   * it never was: its label. A version live already is answered as it
+   * it does (apps/drafts/object-drafts.ts, `madeLiveStatement`), building it
+   * first if it never was: its label. A version live already is answered as it
    * is, and so is one whose batch landed though its answer was lost
    * (`landedLive`). `draft.conflict` once another version went live since
    * `basedOn`.

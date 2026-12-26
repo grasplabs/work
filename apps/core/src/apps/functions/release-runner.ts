@@ -637,8 +637,8 @@ let runModulesDigest: string | undefined;
  * What an App's server code runs for, which its isolate is named by, so
  * no two share module state or globals: the live release, a draft's
  * preview (the agent's own calls of it too), or one run of a suite of the
- * App's tests, by its random ID (apps/versions/tests.ts), so no run depends on what
- * an earlier one left.
+ * App's tests, by its random ID (apps/versions/tests.ts), so no run depends on
+ * what an earlier one left.
  */
 export type IsolateKind = "live" | "preview" | `tests:${string}`;
 
@@ -737,9 +737,9 @@ const releaseKeyOf = async (
 
 /**
  * How long an isolate's start waits for a slot to load its packages'
- * files in (apps/versions/server-packages.ts `loadPackages`): its own deadline, never the
- * first caller's, as every call that waits on that start shares it. Past
- * it the start is told the App is busy.
+ * files in (apps/versions/server-packages.ts `loadPackages`): its own deadline,
+ * never the first caller's, as every call that waits on that start shares it.
+ * Past it the start is told the App is busy.
  */
 const coldStartWaitMs = packageRoomWaitMs;
 
@@ -1202,8 +1202,8 @@ export const releaseRunner =
     // The platform's modules last: no App module takes one's name. The
     // App's modules can still fail as they load, which sealing refuses
     // (call-modules.ts). Its packages' files are read, checked and decoded
-    // only as an isolate of them starts (apps/versions/server-packages.ts), in a slot
-    // of this isolate's.
+    // only as an isolate of them starts (apps/versions/server-packages.ts), in
+    // a slot of this isolate's.
     const modules: Record<string, string> = {
       ...release.modules,
       ...release.sdk,

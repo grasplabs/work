@@ -25,7 +25,7 @@ import type {
 // (a workflow's: workflow-editor.ts; a client connector's:
 // client-connectors.ts), and the pages that follow it
 // (followers.ts), each told of every change the draft lands. A
-// workflow's is `DraftWatch` (watch.ts), a client connector's
+// workflow's is `DraftWatch` (draft-watch.ts), a client connector's
 // `ConnectorDraft` (connector-draft.ts): one class each, so an object of
 // one kind never holds another's draft. An App's draft and its followers
 // are the App's own object's (preview.ts).
@@ -162,7 +162,7 @@ export abstract class SubjectDraftObject extends CoreObject {
   /**
    * A page of the person the request names follows the subject's draft
    * (followers.ts): core's Worker's socket, once core checked they
-   * build it (drafts-rpc.ts).
+   * build it (rpc.ts).
    */
   override fetch(request: Request): Response {
     return this.#followers.follow(request);

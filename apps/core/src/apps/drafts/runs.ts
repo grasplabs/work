@@ -28,10 +28,6 @@ import {
   workflowQueryOf,
 } from "../../workflow-reference-queries.ts";
 import { memberFunctionRoles } from "../access.ts";
-import {
-  checkedValue,
-  isWorkflowMutationPath,
-} from "../address/page-workflows.ts";
 import { editableApp } from "../apps.ts";
 import { testDataOf } from "../data.ts";
 import { schemaIdsOf } from "../definition.ts";
@@ -48,6 +44,7 @@ import type {
 import { hostFunctionCall } from "../functions/host.ts";
 import type { Invocation, ProgressSink, RunOrigin } from "../functions/host.ts";
 import { hostedRelease, noStore } from "../functions/release-runner.ts";
+import { checkedValue, isWorkflowMutationPath } from "../pages/workflows.ts";
 import {
   answerPeople,
   isPeoplePath,
@@ -72,11 +69,11 @@ import type { DraftState } from "./store.ts";
 // An App's preview of its one shared draft (GRA-1665): the draft, sealed
 // as the version it would become, run by the function host as a version
 // is (apps/functions/host.ts), and reached through pages' one call path
-// (apps/address/page-calls.ts for calls and actions, apps/address/frame-rpc.ts for live
+// (apps/pages/calls.ts for calls and actions, apps/pages/frame-rpc.ts for live
 // queries) at the draft's own address, by a frame whose build core marked
-// as the draft's (apps/address/hosts.ts, apps/address/page-delivery.ts). Every builder of the App previews the same draft,
-// each as themselves, on one store of test data they share (the App's
-// preview, preview.ts, names it).
+// as the draft's (apps/pages/hosts.ts, apps/pages/delivery.ts). Every builder
+// of the App previews the same draft, each as themselves, on one store of test
+// data they share (the App's preview, preview.ts, names it).
 // A draft is code nobody reviewed, written by an agent from what it was
 // told. Threat model, and how each is closed:
 //
@@ -353,8 +350,8 @@ export const releaseOfRun = async (
 /**
  * What App `app`'s preview runs on now, for `by`: only while they build
  * the App and it isn't archived, as `admitted` decided it (the roles a
- * page's call was admitted on, apps/functions/call-admission.ts, which refuse an
- * archived App) or as read now. The build the preview shows now (its
+ * page's call was admitted on, apps/functions/call-admission.ts, which refuse
+ * an archived App) or as read now. The build the preview shows now (its
  * last that passed, or the App's version in its place), on the server
  * code its pages were built against, never the draft's newer code.
  */
@@ -429,8 +426,8 @@ const builderGate =
  * The one gate of a preview's call (`Invocation.authorize`), starting from
  * `first`, the roles its first check let it in on: the call's start is
  * decided on them, as a release's call starts on its admission
- * (apps/functions/functions.ts `invocationFor`), and every later gate (each commit,
- * and who calls read after the start) reads its builder again (`read`).
+ * (apps/functions/functions.ts `invocationFor`), and every later gate (each
+ * commit, and who calls read after the start) reads its builder again (`read`).
  */
 const gateFrom = (
   read: () => Promise<WriterRoles>,
@@ -651,9 +648,9 @@ const invocationOf = (
  * Keeps what a call of the draft's own revision failed with for the
  * agent's next check of the draft (preview-reports.ts), and that the
  * preview ran: never for a draft that changes nothing. Behind the answer,
- * never in its way, as the draft's log lines are (apps/functions/release-runner.ts):
- * the agent's check waits for the report (`AppPreview.reports`), and one
- * that can't be kept is no failure of the call.
+ * never in its way, as the draft's log lines are
+ * (apps/functions/release-runner.ts): the agent's check waits for the report
+ * (`AppPreview.reports`), and one that can't be kept is no failure of the call.
  */
 const reportCall = (
   env: Env,
@@ -699,8 +696,8 @@ interface DraftCallOptions {
   readonly origin: "page" | "agent";
   /**
    * The roles a page's call was admitted on, read in its own batch with
-   * everything else it was admitted on (apps/functions/call-admission.ts): its first
-   * gate. Without them, its first gate reads them.
+   * everything else it was admitted on (apps/functions/call-admission.ts): its
+   * first gate. Without them, its first gate reads them.
    */
   readonly admitted?: WriterRoles;
 }
@@ -913,8 +910,8 @@ export const callDraftOn = async (
 
 /**
  * Runs the public action `call` of `run` once for `by`, for the invocation
- * object that holds it (apps/functions/action-invocation.ts), as a version's runs
- * (`invokeAppAction`): what it returned, whether App code may have run,
+ * object that holds it (apps/functions/action-invocation.ts), as a version's
+ * runs (`invokeAppAction`): what it returned, whether App code may have run,
  * and how many effects it made. Never throws.
  */
 export const invokeDraftAction = async (
@@ -942,7 +939,8 @@ export const invokeDraftAction = async (
     const read = builderGate(env, by.userId, run.app);
     const authorize = gateFrom(read, await read());
     const store = await draftStore(env, run);
-    // Only a person's page invokes an action (apps/functions/action-invocation.ts).
+    // Only a person's page invokes an action
+    // (apps/functions/action-invocation.ts).
     const invocation = invocationOf(env, by, run, store, {
       requestId,
       deadline,

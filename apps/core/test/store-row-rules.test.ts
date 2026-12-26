@@ -1537,9 +1537,9 @@ const ticketsStore = async (
 
 /**
  * Migrates `store` to v2, standing in for core's transform as a publish
- * runs it (apps/versions/migration-run.ts): every ticket the store hands out answered
- * with `rewrite` of its fields and staged, after `meanwhile` ran on what
- * was handed; then v2 applied with what was staged. What was handed, and
+ * runs it (apps/versions/migration-run.ts): every ticket the store hands out
+ * answered with `rewrite` of its fields and staged, after `meanwhile` ran on
+ * what was handed; then v2 applied with what was staged. What was handed, and
  * what applying answered or why it was refused.
  */
 const migrateTickets = async (
@@ -1609,8 +1609,8 @@ const storedTickets = async (store: OpenStore): Promise<StoreFields[]> =>
 
 // A migration's transform reads every ticket, whichever team it is for.
 // A builder in Sales, or the AI for them, ships one that hands Support's
-// tickets to Sales (apps/versions/migration-run.ts keeps each call to one team's
-// tickets, so its module state carries nothing between teams).
+// tickets to Sales (apps/versions/migration-run.ts keeps each call to one
+// team's tickets, so its module state carries nothing between teams).
 describe("a migration of a table with row rules", () => {
   it("applies every ticket's output with the schema, in one transaction", async () => {
     const { store } = await ticketsStore(

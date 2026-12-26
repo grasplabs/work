@@ -10,16 +10,13 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  deliveryOf,
-  deliveryStateOf,
-} from "../src/apps/address/page-delivery.ts";
 import { admitCall } from "../src/apps/functions/call-admission.ts";
 import {
   callAppFunction,
   callPageFunction,
 } from "../src/apps/functions/functions.ts";
 import type { FunctionAnswer } from "../src/apps/functions/functions.ts";
+import { deliveryOf, deliveryStateOf } from "../src/apps/pages/delivery.ts";
 import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import {
