@@ -77,6 +77,7 @@ import {
   urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
 import { canonicalText } from "@grasp-os/shared/json";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { MiniflareOptions, Request as MiniflareRequest } from "miniflare";
@@ -830,15 +831,25 @@ export const readConnector = async (
 };
 
 /**
- * What `work` gives for each of `entries`, all at once; if any fails, one
- * error with every failure, in the order of `entries`, whichever came
- * first.
+ * How many connectors are read at once. Each takes a workerd of its own:
+ * with all of them together, many didn't answer in time on a busy CI
+ * runner, and the build was no faster.
+ */
+const readsAtOnce = 8;
+
+/**
+ * What `work` gives for each of `entries`, `readsAtOnce` at a time; if any
+ * fails, one error with every failure, in the order of `entries`,
+ * whichever came first.
  */
 const eachOf = async <Value>(
   entries: readonly string[],
   work: (entry: string) => Promise<Value>
 ): Promise<Value[]> => {
-  const settled = await Promise.allSettled(entries.map(work));
+  const settled = await mapConcurrently(entries, readsAtOnce, async (entry) => {
+    const [ended] = await Promise.allSettled([work(entry)]);
+    return ended;
+  });
   const failures = settled.flatMap((each): unknown[] =>
     each.status === "rejected" ? [each.reason] : []
   );
@@ -1002,7 +1013,7 @@ export const buildConnectors = async (
   const builder = await connectorBuilder();
   const retainedBuilder = async (files: ConnectorFiles) =>
     await builder({ ...files, [releaseEgress]: true });
-  // Read together, each in an isolate of its own; checked one at a time.
+  // Read some at a time, each in an isolate of its own; checked one at a time.
   const reads = await eachOf(entries, async (entry) => {
     const retained = retainedEntries.has(entry);
     const bundle = await readConnector(
